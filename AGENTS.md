@@ -76,6 +76,7 @@ This is a regression checklist and record of user expectations, not a claim that
 - Never point a block at the original dashboard instead: deleting a database block trashes its view or that view's database container (`resolveDatabaseBlockDeletionTarget`).
 - Review follow-up (2026-11-28): the picker stays open while a view is created or copied. Picks are handled one at a time (`linkingRef`); a second pick had started a second copy that no block showed. The dashboard goes into the slash block captured before the copy (`captureBlockCreationTarget`), as other layouts do, not wherever the cursor is when it finishes; if that block is gone, the new dashboard is deleted.
 - Coverage: `linked-database-options.test.ts`, `SlashPanel.creation.test.tsx`, and `dashboard-linked-existing.feature` (both `dashboard-bdd` shards): the copy with listing, View mode, server round trip, reload and a separate arrangement; a picked database still starting empty; a `/dashboard` dashboard from another document; own copies of owned widget views. With the copy turned off (`duplicate: false`) its three copy scenarios fail.
+- In a dark document, a linked dashboard and a linked grid must share the document background. `linked-dashboard-theme.spec.ts` checks the canvas, empty state and widget body, plus the usual dashboard canvas in light mode and on a full page.
 
 ## Row duplication relation regressions
 
