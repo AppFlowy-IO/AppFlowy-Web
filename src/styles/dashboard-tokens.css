@@ -109,6 +109,20 @@
   }
 }
 
+.dash-canvas {
+  background-color: var(--surface-container-layer-00);
+}
+
+.dash-card-surface {
+  background-color: var(--surface-primary);
+}
+
+/* Embedded database views share the document background in dark mode. */
+:root[data-dark-mode=true] .dash-canvas[data-embedded=true],
+:root[data-dark-mode=true] .dash-canvas[data-embedded=true] .dash-card-surface {
+  background-color: var(--background-primary);
+}
+
 /* The widget card surface (WP03): the page color, a 1px ring drawn as a shadow, never a border. */
 .dash-card {
   background-color: var(--dash-card-bg);

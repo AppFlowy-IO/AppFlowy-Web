@@ -50,7 +50,7 @@ export function WidgetBody({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        'relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-surface-primary',
+        'dash-card-surface relative flex min-h-0 w-full flex-1 flex-col overflow-hidden',
         widget?.showWidgetTitles ? 'rounded-b-400' : 'rounded-400'
       )}
       data-editing={widget?.editing ? 'true' : 'false'}
