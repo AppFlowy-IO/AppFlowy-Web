@@ -112,6 +112,9 @@ jobs:
           context: .
           platforms: ${{ matrix.job.platform }}
           file: ./docker/Dockerfile.ssr
+          pull: true
+          # Fetch current Alpine security updates for each release.
+          no-cache-filters: runtime
           push: true
           cache-from: type=gha,scope=appflowy_web-${{ matrix.job.arch }}
           cache-to: type=gha,mode=max,scope=appflowy_web-${{ matrix.job.arch }}
