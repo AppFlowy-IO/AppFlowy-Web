@@ -320,7 +320,10 @@ jobs:
         with:
           repository: AppFlowy-IO/AppFlowy-Cloud-Premium
           # The archived data, restore recipe and service images are one tested contract.
-          ref: 3f12e76324f5fb7b6e2e4910605acd7714364114
+          # fccf8fd0 is 3f12e763 with the fixture's from-source servers built optimized and with
+          # RUST_MIN_STACK (branch ci/web-search-overview-fixture): prebuilt images last a day,
+          # and the unoptimized fallback build made this job fail since 2026-11-26.
+          ref: fccf8fd04466ce3528412948dae350846e81cb4d
           path: AppFlowy-Cloud-Premium
           token: ${{ secrets.CI_TOKEN }}
           persist-credentials: false
