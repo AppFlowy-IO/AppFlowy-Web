@@ -40,6 +40,10 @@ export async function followPdfExportJob({ workspaceId, job, fileName, t }: Foll
   const progressToast = toast.loading(t('shareAction.exportPdfInBackground'), {
     duration: Infinity,
     action: { label: t('button.cancel'), onClick: () => controller.abort() },
+    // The Share popover the export started from may still be open. As a modal layer it turns
+    // pointer events off for the rest of the page, so without this the first click on Cancel
+    // would only close the popover.
+    style: { pointerEvents: 'auto' },
   });
 
   try {

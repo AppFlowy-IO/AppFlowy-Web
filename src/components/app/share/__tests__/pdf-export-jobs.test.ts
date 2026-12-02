@@ -58,6 +58,8 @@ describe('followPdfExportJob', () => {
     await followPdfExportJob({ workspaceId: 'ws', job: job(), fileName: () => 'Project tracker.pdf', t });
 
     expect(mockToast.loading).toHaveBeenCalledWith('shareAction.exportPdfInBackground', expect.any(Object));
+    // Cancel must be clickable while the modal Share popover the export came from is still open.
+    expect(mockToast.loading.mock.calls[0][1]).toMatchObject({ style: { pointerEvents: 'auto' } });
     expect(mockWait).toHaveBeenCalledWith('ws', job(), { signal: expect.any(AbortSignal) });
     expect(mockToast.dismiss).toHaveBeenCalledWith('progress-toast');
     expect(mockDownloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'Project tracker.pdf');
