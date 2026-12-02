@@ -62,7 +62,33 @@ interface PdfExportState {
   /** Mixed-field fixture: which rows are checked and which tag each row has. */
   checkedRows?: string[];
   tagByRow?: Record<string, string>;
+  /** The background job the server answers the next export with, in a job scenario. */
+  job?: PdfExportJobRoute;
 }
+
+/**
+ * A server that renders an export in a Worker answers it with `202 Accepted` and a
+ * job, which the app follows until it can download the file. CI's server renders a
+ * small grid inside the request, so a job scenario answers for it: the real server
+ * still renders the PDF, and the job hands that file out once the scenario lets
+ * the job finish.
+ */
+interface PdfExportJobRoute {
+  jobId: string;
+  /** Whether the app's export request offered to take a job (`Prefer: respond-async`). */
+  offeredJob?: boolean;
+  /** The PDF the real server rendered for the export. */
+  file?: Buffer;
+  ready: boolean;
+  cancelled: boolean;
+  /** Looks at the job the app made, and downloads it started. */
+  looks: number;
+  downloads: Download[];
+}
+
+const PDF_EXPORT_JOB_URL = /\/api\/export\/pdf-jobs\/[^/]+\/[^/?]+(\?|$)/;
+const PDF_EXPORT_JOB_FILE_URL = /\/api\/export\/pdf-jobs\/[^/]+\/[^/?]+\/file(\?|$)/;
+const PDF_EXPORT_JOB_TOAST = 'being prepared in the background';
 
 const states = new WeakMap<Page, PdfExportState>();
 
@@ -709,4 +735,170 @@ Then('the downloaded PDF shows ticks and Status tags beside their own rows only'
   }
 
   await caption(page, `✓ Ticks beside ${checkedRows!.join(' and ')}; each Status tag beside its row`);
+});
+
+/** CORS headers for an answer the scenario gives in the server's place: CI serves the app and the API from different origins. */
+function corsHeadersFor(route: Route): Record<string, string> {
+  const origin = route.request().headers()['origin'];
+
+  return origin
+    ? {
+        'access-control-allow-origin': origin,
+        'access-control-allow-credentials': 'true',
+        'access-control-expose-headers': 'Content-Disposition',
+      }
+    : {};
+}
+
+function backgroundJob(job: PdfExportJobRoute, state: string, failure?: string) {
+  const now = Date.now();
+
+  return {
+    job_id: job.jobId,
+    view_id: '00000000-0000-4000-8000-000000000000',
+    state,
+    ...(failure && { failure }),
+    file_name: 'Grid.pdf',
+    content_type: 'application/pdf',
+    ...(state === 'ready' && job.file && { size_bytes: job.file.length }),
+    created_at_ms: now,
+    expires_at_ms: now + 24 * 60 * 60 * 1000,
+  };
+}
+
+function jobToast(page: Page, text: string) {
+  return page.locator('[data-sonner-toast]').filter({ hasText: text });
+}
+
+Given('the server renders the next PDF export as a background job', async ({ page }) => {
+  const job: PdfExportJobRoute = {
+    jobId: '7f3c2a10-5b1e-4c6d-9a8b-0e1f2a3b4c5d',
+    ready: false,
+    cancelled: false,
+    looks: 0,
+    downloads: [],
+  };
+
+  stateOf(page).job = job;
+  page.on('download', (download) => job.downloads.push(download));
+
+  // The export request: the real server renders the PDF (asked without `Prefer`,
+  // so it answers with the file), and the app is answered with a job instead.
+  await page.route(PDF_EXPORT_URL, async (route) => {
+    const headers = { ...route.request().headers() };
+
+    job.offeredJob = (headers['prefer'] ?? '').toLowerCase().includes('respond-async');
+    delete headers['prefer'];
+    const rendered = await route.fetch({ headers, timeout: 60_000 });
+
+    job.file = await rendered.body();
+    await route.fulfill({
+      status: 202,
+      contentType: 'application/json',
+      headers: { ...corsHeadersFor(route), 'preference-applied': 'respond-async' },
+      body: JSON.stringify({ code: 0, message: 'Operation completed successfully.', data: backgroundJob(job, 'queued') }),
+    });
+  });
+  await page.route(PDF_EXPORT_JOB_FILE_URL, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/pdf',
+      headers: { ...corsHeadersFor(route), 'content-disposition': 'attachment; filename="Grid.pdf"' },
+      body: job.file,
+    });
+  });
+  await page.route(PDF_EXPORT_JOB_URL, async (route) => {
+    if (PDF_EXPORT_JOB_FILE_URL.test(route.request().url())) return route.fallback();
+    if (route.request().method() === 'DELETE') {
+      job.cancelled = true;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: corsHeadersFor(route),
+        body: JSON.stringify({ code: 0, message: 'ok', data: backgroundJob(job, 'failed', 'cancelled') }),
+      });
+    }
+
+    job.looks += 1;
+    // A look waits a little for the job to end, as the server's does.
+    if (!job.ready) await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: corsHeadersFor(route),
+      body: JSON.stringify({ code: 0, message: 'ok', data: backgroundJob(job, job.ready ? 'ready' : 'running') }),
+    });
+  });
+  await caption(page, 'The server renders the next export in a Worker, as a background job');
+});
+
+When('I export the database to PDF and the server answers with a job', async ({ page }) => {
+  const accepted = page.waitForResponse((response) => PDF_EXPORT_URL.test(response.url()) && response.status() === 202);
+
+  await caption(page, 'Export to PDF');
+  await ExportSelectors.pdfButton(page).click({ force: true });
+  await accepted;
+});
+
+Then('the export offered to take a background job', async ({ page }) => {
+  expect(stateOf(page).job!.offeredJob, 'the export request carries Prefer: respond-async').toBe(true);
+  await caption(page, '✓ The app offered to take a job (Prefer: respond-async)');
+});
+
+Then('a toast says the PDF is being prepared in the background', async ({ page }) => {
+  const toast = jobToast(page, PDF_EXPORT_JOB_TOAST);
+
+  await expect(toast).toBeVisible({ timeout: 15_000 });
+  await expect(toast.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await caption(page, '✓ A toast says the PDF is being prepared, with Cancel');
+});
+
+Then('the page is not blocked while the PDF is prepared', async ({ page }) => {
+  const job = stateOf(page).job!;
+
+  await expect(page.getByTestId('blocking-loader')).toHaveCount(0);
+  await expect(ExportSelectors.pdfButton(page)).toBeEnabled();
+  // The app keeps looking at the job while the page is in use.
+  await expect.poll(() => job.looks, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(job.downloads, 'nothing downloads before the job is ready').toHaveLength(0);
+  await closeSharePopover(page);
+  await caption(page, '✓ No blocking loader: the page can be used while the job renders');
+});
+
+When('the background job finishes', async ({ page }) => {
+  const job = stateOf(page).job!;
+  const download = job.downloads.length ? Promise.resolve(job.downloads[0]) : page.waitForEvent('download', { timeout: 60_000 });
+
+  job.ready = true;
+  stateOf(page).download = await download;
+  await expect(jobToast(page, 'PDF downloaded')).toBeVisible({ timeout: 15_000 });
+  await expect(jobToast(page, PDF_EXPORT_JOB_TOAST)).toHaveCount(0);
+  await caption(page, '✓ The job is ready and its PDF downloads');
+});
+
+When('I cancel the export from its toast', async ({ page }) => {
+  const toast = jobToast(page, PDF_EXPORT_JOB_TOAST);
+
+  await expect(toast).toBeVisible({ timeout: 15_000 });
+  await toast.getByRole('button', { name: 'Cancel' }).click();
+  await caption(page, 'Cancel the export from its toast');
+});
+
+Then('the server is asked to cancel the background job', async ({ page }) => {
+  await expect.poll(() => stateOf(page).job!.cancelled, { timeout: 15_000 }).toBe(true);
+  await caption(page, '✓ The app cancelled the job on the server');
+});
+
+Then('a toast says the PDF export was cancelled', async ({ page }) => {
+  await expect(jobToast(page, 'PDF export cancelled')).toBeVisible({ timeout: 15_000 });
+  await expect(jobToast(page, PDF_EXPORT_JOB_TOAST)).toHaveCount(0);
+});
+
+Then('no PDF is downloaded', async ({ page }) => {
+  const job = stateOf(page).job!;
+
+  // Long enough for a look that was already on its way to come back.
+  await page.waitForTimeout(2_000);
+  expect(job.downloads, 'a cancelled export downloads nothing').toHaveLength(0);
+  await caption(page, '✓ Nothing was downloaded');
 });

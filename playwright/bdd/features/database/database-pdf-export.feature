@@ -81,3 +81,27 @@ Feature: Export a database to PDF with readable paper settings
       | paper | orientation |
       | A4    | portrait    |
       | A3    | landscape   |
+
+  # A server whose Worker renders large exports answers with a job instead of the
+  # file (AppFlowy-Cloud-Premium #1691). CI's server renders a small grid inside
+  # the request, so these scenarios answer for it with a job that hands out the PDF
+  # the real server rendered.
+  Scenario: A large database export downloads when its background job is ready
+    Given the server renders the next PDF export as a background job
+    When I open Export as from the database Share menu
+    And I export the database to PDF and the server answers with a job
+    Then the export offered to take a background job
+    And a toast says the PDF is being prepared in the background
+    And the page is not blocked while the PDF is prepared
+    When the background job finishes
+    Then the downloaded file is a PDF
+    And the downloaded PDF is named "New Database.pdf"
+
+  Scenario: A background PDF export can be cancelled from its toast
+    Given the server renders the next PDF export as a background job
+    When I open Export as from the database Share menu
+    And I export the database to PDF and the server answers with a job
+    And I cancel the export from its toast
+    Then the server is asked to cancel the background job
+    And a toast says the PDF export was cancelled
+    And no PDF is downloaded
