@@ -25,6 +25,7 @@ overrides:
   minimatch@>=9.0.0 <9.0.7: 9.0.7
   picomatch@<2.3.2: 2.3.2
   postcss@<8.5.10: 8.5.10
+  react-katex>katex: 0.18.2
   rollup@>=4.0.0 <4.59.0: 4.59.0
   update-browserslist-db: 1.2.3
   yaml@>=1.0.0 <1.10.3: 1.10.3
@@ -248,8 +249,8 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3
       katex:
-        specifier: ^0.16.7
-        version: 0.16.45
+        specifier: ^0.18.2
+        version: 0.18.2
       lib0:
         specifier: ^0.2.109
         version: 0.2.109
@@ -6365,6 +6366,10 @@ packages:
 
   katex@0.16.45:
     resolution: {integrity: sha512-pQpZbdBu7wCTmQUh7ufPmLr0pFoObnGUoL/yhtwJDgmmQpbkg/0HSVti25Fu4rmd1oCR6NGWe9vqTWuWv3GcNA==}
+    hasBin: true
+
+  katex@0.18.2:
+    resolution: {integrity: sha512-3snve4y0SXTMequLim1FMiPvLGElySam0blN5xQZBqEY3lOJz1TnuaaiugnBZBqHzlSAGmFTYL7MCQkORuLKCA==}
     hasBin: true
 
   keycode@2.2.1:
@@ -15438,6 +15443,10 @@ snapshots:
     dependencies:
       commander: 8.3.0
 
+  katex@0.18.2:
+    dependencies:
+      commander: 8.3.0
+
   keycode@2.2.1: {}
 
   keyv@4.5.4:
@@ -16655,7 +16664,7 @@ snapshots:
 
   react-katex@3.1.0(prop-types@15.8.1)(react@18.3.1):
     dependencies:
-      katex: 0.16.45
+      katex: 0.18.2
       prop-types: 15.8.1
       react: 18.3.1
 
