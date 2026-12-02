@@ -395,9 +395,6 @@ importers:
       rxjs:
         specifier: ^7.8.0
         version: 7.8.2
-      sass:
-        specifier: ^1.70.0
-        version: 1.89.0
       semver:
         specifier: 7.7.2
         version: 7.7.2
@@ -669,6 +666,9 @@ importers:
       rollup-plugin-visualizer:
         specifier: ^5.12.0
         version: 5.14.0(rollup@4.59.0)
+      sass:
+        specifier: ^1.70.0
+        version: 1.89.0
       storybook:
         specifier: ^10.0.7
         version: 10.0.7(@testing-library/dom@10.4.0)(prettier@2.8.4)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(vite@6.4.2(@types/node@20.19.27)(jiti@1.21.7)(sass@1.89.0)(terser@5.44.1)(yaml@2.8.3))
