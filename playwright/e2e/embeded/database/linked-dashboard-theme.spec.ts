@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 import { waitForAtomicCreationCompletion } from '../../../support/atomic-creation-helpers';
 import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
@@ -12,7 +12,7 @@ import { AddPageSelectors, DatabaseGridSelectors } from '../../../support/select
 import { grantTestProSubscription, mockProBillingResponses } from '../../../support/subscription-test-helpers';
 import { generateRandomEmail } from '../../../support/test-config';
 
-test('a linked dashboard uses the document background in dark mode', async ({ page, request }) => {
+test('a linked dashboard uses the document background in both themes', async ({ page, request }) => {
   const seededEmail = process.env.SEEDED_USER_EMAIL;
 
   if (seededEmail) {
@@ -38,33 +38,41 @@ test('a linked dashboard uses the document background in dark mode', async ({ pa
   const block = page.locator(`#editor-${docId} [data-block-type="dashboard"]`);
   const dashboard = block.getByTestId('dashboard-view');
   const empty = dashboard.getByTestId('dashboard-empty-placeholder');
-  const theme = page.locator('html');
-  const dashboardLayer = () => page.evaluate(() => {
-    const swatch = document.createElement('span').style;
+  const themes = ['light', 'dark'] as const;
+  const setTheme = async (colorScheme: 'light' | 'dark') => {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveAttribute('data-dark-mode', String(colorScheme === 'dark'));
+  };
+  const expectDocumentBackground = async (content: Locator) => {
+    for (const theme of themes) {
+      await setTheme(theme);
+      const documentColor = await page
+        .locator('.appflowy-layout')
+        .evaluate((layout) => getComputedStyle(layout).backgroundColor);
 
-    swatch.backgroundColor = getComputedStyle(document.body).getPropertyValue('--surface-container-layer-00');
-    return swatch.backgroundColor;
-  });
+      await expect(dashboard).toHaveCSS('background-color', documentColor);
+      await expect(content).toHaveCSS('background-color', documentColor);
+    }
+  };
 
   await expect(empty).toBeVisible();
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(theme).toHaveAttribute('data-dark-mode', 'true');
-  const documentColor = await page.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
-
-  await expect(dashboard).toHaveCSS('background-color', documentColor);
-  await expect(empty).toHaveCSS('background-color', documentColor);
+  await expectDocumentBackground(empty);
   await empty.getByRole('button', { name: 'New view' }).click();
   await DashboardSelectors.pickerOption(page, gridId).click();
   await expect(dashboard.getByTestId('database-grid')).toBeVisible();
-  await expect(dashboard.getByTestId('dashboard-widget-body')).toHaveCSS('background-color', documentColor);
+  await expectDocumentBackground(dashboard.getByTestId('dashboard-widget-body'));
 
-  await page.emulateMedia({ colorScheme: 'light' });
-  await expect(theme).toHaveAttribute('data-dark-mode', 'false');
-  await expect(dashboard).toHaveCSS('background-color', await dashboardLayer());
-
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(theme).toHaveAttribute('data-dark-mode', 'true');
   await block.getByRole('button', { name: 'Open as full page' }).click();
   await expect(block).toHaveCount(0);
-  await expect(DashboardSelectors.view(page)).toHaveCSS('background-color', await dashboardLayer());
+  for (const theme of themes) {
+    await setTheme(theme);
+    const dashboardLayer = await page.evaluate(() => {
+      const swatch = document.createElement('span').style;
+
+      swatch.backgroundColor = getComputedStyle(document.body).getPropertyValue('--surface-container-layer-00');
+      return swatch.backgroundColor;
+    });
+
+    await expect(DashboardSelectors.view(page)).toHaveCSS('background-color', dashboardLayer);
+  }
 });
