@@ -319,6 +319,11 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
     }
 
     // If not URL and not Markdown, insert as plain text
+    // A paste over an expanded selection replaces it, like any native paste.
+    if (editor.selection && Range.isExpanded(editor.selection)) {
+      Transforms.delete(editor);
+    }
+
     const point = editor.selection?.anchor as BasePoint;
 
     if (point) {
@@ -408,6 +413,11 @@ function handleURLPaste(editor: ReactEditor, url: string): boolean {
     currentWorkspaceId &&
     appFlowyPageLink.workspaceId.toLowerCase() === currentWorkspaceId.toLowerCase()
   ) {
+    // A paste over an expanded selection replaces it, like any native paste.
+    if (editor.selection && Range.isExpanded(editor.selection)) {
+      Transforms.delete(editor);
+    }
+
     const point = editor.selection?.anchor as BasePoint;
 
     if (point) {
