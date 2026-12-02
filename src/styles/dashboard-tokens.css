@@ -117,9 +117,9 @@
   background-color: var(--surface-primary);
 }
 
-/* Embedded database views share the document background in dark mode. */
-:root[data-dark-mode=true] .dash-canvas[data-embedded=true],
-:root[data-dark-mode=true] .dash-canvas[data-embedded=true] .dash-card-surface {
+/* Embedded dashboards share the surrounding document's page color. */
+.dash-canvas[data-embedded=true],
+.dash-canvas[data-embedded=true] .dash-card-surface {
   background-color: var(--background-primary);
 }
 
