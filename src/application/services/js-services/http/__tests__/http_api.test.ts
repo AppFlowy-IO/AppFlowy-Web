@@ -23,6 +23,7 @@ const mockAxiosInstance = {
 
 const mockAxiosCreate = jest.fn(() => mockAxiosInstance);
 const mockVerifyAndRefreshGoTrueToken = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockCaptureTokenSession = jest.fn(() => ({ generation: 1, userId: null }));
 const mockGetTokenParsed = jest.fn(() => null as { user?: { id?: string } } | null);
 
 jest.mock('axios', () => ({
@@ -43,6 +44,7 @@ jest.mock('@/application/services/js-services/http/gotrue', () => ({
 }));
 
 jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => mockCaptureTokenSession(),
   getTokenParsed: () => mockGetTokenParsed(),
   invalidToken: jest.fn(),
 }));
@@ -926,6 +928,8 @@ describe('http_api client (unit)', () => {
 
     await auth.signInWithLdap('alice', 'alice-secret-pw');
 
+    expect(mockCaptureTokenSession.mock.invocationCallOrder.at(-1)).toBeLessThan(mockAxiosInstance.post.mock.invocationCallOrder.at(-1)!);
+
     const requestLog = debugSpy.mock.calls.find(([message]) => message === '[executeAPIRequest]');
 
     expect(requestLog?.[1]).toEqual(
@@ -933,7 +937,6 @@ describe('http_api client (unit)', () => {
         method: 'POST',
         url: `${baseConfig.baseURL}/api/auth/ldap/login`,
         response_code: 0,
-        response_message: 'OK',
       })
     );
     expect(requestLog?.[1]).not.toHaveProperty('response_data');
@@ -942,8 +945,9 @@ describe('http_api client (unit)', () => {
     expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/auth/ldap/login', {
       username: 'alice',
       password: 'alice-secret-pw',
-    });
+    }, { skipSessionAuth: true });
     expect(mockVerifyAndRefreshGoTrueToken).toHaveBeenCalledWith({
+      session: { generation: 1, userId: null },
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       logContext: 'signInWithLdap',
@@ -975,7 +979,7 @@ describe('http_api client (unit)', () => {
       username: 'alice@example.com',
       password: 'alice-secret-pw',
       connection_id: 'corp-directory-id',
-    });
+    }, { skipSessionAuth: true });
   });
 
   it('does not log LDAP credentials when a response has no body', async () => {

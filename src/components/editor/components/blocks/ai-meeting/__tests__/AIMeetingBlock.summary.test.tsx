@@ -194,7 +194,7 @@ describe('AI transcript summary UI with the real generation hook and Yjs documen
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upgrade' })); });
     expect(getSubscriptionLink).toHaveBeenCalledWith('workspace', SubscriptionPlan.Pro, SubscriptionInterval.Month);
-    expect(window.open).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/test-pro-checkout', '_current');
+    expect(window.open).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/test-pro-checkout', '_self');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('status')).toBeNull();
     expect(traverseBlock(summaryId, sharedRoot)).toEqual(summaryBefore);

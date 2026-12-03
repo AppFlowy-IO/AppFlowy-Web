@@ -12,7 +12,7 @@ import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
 import SlideCountDropdown from '@/components/presentation/SlideCountDropdown';
 import { usePresentationAccess } from '@/components/presentation/usePresentationAccess';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
 import '@/styles/global.css';
 import '@/components/presentation/presentation.css';
@@ -22,14 +22,13 @@ const user = { uid: member ? 'member' : 'owner' } as User;
 const info = { workspaces: [{ id: 'workspace', role: member ? Role.Member : Role.Owner, owner: { uid: 'owner' } }] } as UserWorkspaceInfo;
 const operations = { getSubscriptions: async () => [], getPricingCatalog: async () => presentationPricing } as unknown as AppOperationsContextType;
 
-updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+updateServerInfo(getCloudBaseURL(), {
   status: 'available', info: { self_hosted: false, enable_page_history: true },
 });
 
 function Fixture() {
   // Real upgrade handler/router, with status loading disabled: no auth, Cloud, or model calls.
   const { onUpgrade } = usePresentationAccess(false);
-  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('Keep my presentation instructions');
   const [count, setCount] = useState(4);
   const surface = useRef<HTMLDivElement>(null);
@@ -40,7 +39,7 @@ function Fixture() {
       <SlideCountDropdown value={count} maxCount={12} disabled={false} allowed={false} onValueChange={setCount} onUpgrade={onUpgrade} />
       <button onClick={() => void surface.current?.requestFullscreen()}>Enter fullscreen</button>
     </div>
-    <UpgradePlan open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} />
+    <UpgradePlan />
     <Toaster />
   </>;
 }

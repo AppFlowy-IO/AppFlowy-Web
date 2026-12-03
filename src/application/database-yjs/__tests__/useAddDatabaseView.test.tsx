@@ -139,7 +139,7 @@ function createAddViewUpdate(databaseDoc: YDoc, viewId: string): number[] {
 
 describe('database layout conversion admission', () => {
   beforeEach(() => {
-    updateServerInfo('https://test.appflowy.cloud', {
+    updateServerInfo(window.location.origin, {
       status: 'available', info: { enable_page_history: true, self_hosted: false },
     });
   });
@@ -185,7 +185,7 @@ describe('database layout conversion admission', () => {
   });
 
   it.each([DatabaseViewLayout.Form, DatabaseViewLayout.Chart])('allows self-hosted layout %s conversion offline without a billing reachability read', (layout) => {
-    updateServerInfo('https://test.appflowy.cloud', {
+    updateServerInfo(window.location.origin, {
       status: 'available', info: { enable_page_history: true, self_hosted: true },
     });
     jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

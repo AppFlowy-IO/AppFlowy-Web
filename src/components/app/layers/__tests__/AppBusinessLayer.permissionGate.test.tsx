@@ -252,7 +252,7 @@ function renderBusinessLayer(
   });
 
   return render(
-    <MemoryRouter initialEntries={[`/${routeViewId}`]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[`/${routeViewId}`]}>
       <Routes>
         <Route path={'/:viewId'} element={<AppBusinessLayer>{child}</AppBusinessLayer>} />
       </Routes>
@@ -1164,7 +1164,6 @@ describe('AppBusinessLayer permission gates', () => {
     const makeTree = () => (
       <MemoryRouter
         initialEntries={[`/${routeViewId}`]}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <Routes>
           <Route
@@ -1226,7 +1225,6 @@ describe('AppBusinessLayer permission gates', () => {
     const makeTree = () => (
       <MemoryRouter
         initialEntries={[`/${routeViewId}`]}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <Routes>
           <Route
@@ -1305,7 +1303,6 @@ describe('AppBusinessLayer permission gates', () => {
     const makeTree = () => (
       <MemoryRouter
         initialEntries={[`/${routeViewId}`]}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <Routes>
           <Route

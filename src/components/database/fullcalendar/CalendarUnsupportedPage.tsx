@@ -26,7 +26,7 @@ export function CalendarUnsupportedPage() {
       {/* Buttons */}
       <div className="flex flex-col max-sm:w-full sm:flex-row gap-3">
         <Button
-          onClick={() => window.open('https://appflowy.com/download', '_blank')}
+          onClick={() => window.open('https://appflowy.com/download', '_blank', 'noopener,noreferrer')}
         >
           Download AppFlowy
         </Button>

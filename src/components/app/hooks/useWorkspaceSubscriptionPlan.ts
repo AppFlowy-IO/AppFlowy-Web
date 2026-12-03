@@ -4,7 +4,7 @@ import { captureTokenSession } from '@/application/session/token';
 import { Subscription } from '@/application/types';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 import { useServerHostingMode } from './useServerInfo';
 import { useSubscriptionPlan } from './useSubscriptionPlan';
@@ -22,7 +22,7 @@ export function useWorkspaceSubscriptionPlan({
   const auth = useContext(AuthInternalContext);
   const userId = useAuthenticatedUserIdOptional() ?? auth?.userWorkspaceInfo?.userId;
   const hostingMode = useServerHostingMode();
-  const serverUrl = getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud');
+  const serverUrl = getCloudBaseURL();
   const session = captureTokenSession();
   // Standalone/public hosts may supply their own reader without an account.
   // Never pool these readers, or reuse a result across a new login lifetime.

@@ -1,10 +1,7 @@
-import { LinkPreviewData, LinkPreviewProvider, registerLinkPreviewProvider } from '@/utils/link-preview';
+import type { LinkPreviewData, LinkPreviewProvider } from '@/utils/link-preview';
 
 const REMOTE_PREVIEW_ENDPOINT = '/api/link-preview';
 
-// Run ahead of the microlink (100) and github (110) providers so the
-// AppFlowy-hosted unfurler — which mirrors the desktop scraper — is the primary
-// source, leaving those third-party services as graceful fallbacks.
 const REMOTE_PREVIEW_PRIORITY = 60;
 
 export const appflowyLinkPreviewProvider: LinkPreviewProvider = {
@@ -16,7 +13,12 @@ export const appflowyLinkPreviewProvider: LinkPreviewProvider = {
     return protocol === 'http:' || protocol === 'https:';
   },
   async fetch(context) {
-    const endpoint = `${REMOTE_PREVIEW_ENDPOINT}?url=${encodeURIComponent(context.normalizedUrl)}`;
+    const target = context.parsedUrl && new URL(context.parsedUrl.href);
+
+    if (!target || !['http:', 'https:'].includes(target.protocol) || target.username || target.password) return undefined;
+    // A fragment is client-side state and is never needed for an HTTP preview.
+    target.hash = '';
+    const endpoint = `${REMOTE_PREVIEW_ENDPOINT}?url=${encodeURIComponent(target.href)}`;
     const response = await fetch(endpoint, { signal: context.signal });
 
     if (!response.ok) return undefined;
@@ -41,16 +43,3 @@ export const appflowyLinkPreviewProvider: LinkPreviewProvider = {
     };
   },
 };
-
-let registered = false;
-
-/**
- * Registers the AppFlowy-hosted link preview provider. Called once at app
- * startup; kept out of the link-preview module itself so unit tests exercise
- * the default providers in isolation.
- */
-export function registerAppflowyLinkPreviewProvider(): void {
-  if (registered) return;
-  registered = true;
-  registerLinkPreviewProvider(appflowyLinkPreviewProvider);
-}

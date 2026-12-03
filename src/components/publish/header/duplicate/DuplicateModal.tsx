@@ -154,7 +154,7 @@ function DuplicateModal({ open, onClose }: { open: boolean; onClose: () => void 
               link: (
                 <span
                   onClick={() => {
-                    window.open(downloadPage, '_blank');
+                    window.open(downloadPage, '_blank', 'noopener,noreferrer');
                   }}
                   className={'cursor-pointer text-text-action hover:underline'}
                 >

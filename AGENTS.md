@@ -87,6 +87,8 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## CI regression history
 
+- PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.
+
 - PR #737 CI follow-up (2026-11-26): since #736, Calendar meetings require server info with `enable_meeting`. The integrations fixture must load server info through `useServerInfo` under the configured base URL, and its mock must opt in; otherwise the Calendar integration renders nothing. Quarter timeline labels omit the year: resolve each to the year nearest today, because late-November views include next January.
 
 - PR #731 CI follow-up (2026-11-17): dashboard Done flushes owned-view deletion separately from the collab outbox. Await the authoritative owned-view list before reloading, then retain the post-reload assertion; an early reload can cancel the move-to-trash request. Current main also retries transient trash `RetryLater` replies. SSR smoke-test failure logs must include nginx's error file, which is absent from `docker logs`.
@@ -282,3 +284,9 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - Constrain editor width and height for narrow/short viewports, keep all properties reachable by scrolling, and cover wide anchors near viewport edges.
 
 - Follow-up (2026-11-06): the user still saw `data-side="left"`, a fixed `w-[360px]` draft editor and negative popup X after the first fix. The running main-checkout server had not received the worktree change. Verify the actual user-facing origin serves the changed component; a passing isolated wrapper test does not prove the real application loaded the fix.
+
+## Web media and credential boundaries (2026-12-03)
+
+- Resolve a media URL against the configured API and use the resulting URL for both the route check and the authenticated request. Preserve anonymous published images and signed storage redirects.
+- Scope protected thumbnail blobs and pending downloads to their account. Cover same-account token refresh, account changes during a download, and rendering the same file across logins.
+- Document history can mount a meeting editor without an injected HTTP client. Cover that entry point with a self-hosted API URL when changing template requests.

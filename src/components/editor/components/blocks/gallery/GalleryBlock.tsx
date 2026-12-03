@@ -82,7 +82,7 @@ const GalleryBlock = memo(
         return;
       }
 
-      window.open(image.src, '_blank');
+      window.open(image.src, '_blank', 'noopener,noreferrer');
     }, [photos]);
 
     const handlePreviewIndex = useCallback((index: number) => {

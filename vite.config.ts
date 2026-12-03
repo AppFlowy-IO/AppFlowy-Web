@@ -123,15 +123,15 @@ function linkPreviewApiPlugin() {
           return next();
         }
 
-        const configuredBaseURL = process.env.APPFLOWY_BASE_URL || server.config.env.APPFLOWY_BASE_URL || 'https://test.appflowy.cloud';
-        const backend = new URL(configuredBaseURL);
-        const localCloud = backend.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(backend.hostname) && ['8000', '8100'].includes(backend.port);
+        const configuredBaseURL = process.env.APPFLOWY_BASE_URL || server.config.env.APPFLOWY_BASE_URL;
+        const backend = youtube && configuredBaseURL ? new URL(configuredBaseURL) : undefined;
+        const localCloud = backend?.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(backend.hostname) && ['8000', '8100'].includes(backend.port);
         const baseURL = localCloud ? process.env.APPFLOWY_DEV_API_PROXY_TARGET || LOCAL_GATEWAY_TARGET : configuredBaseURL;
 
         server
           .ssrLoadModule(youtube ? '/api/youtube-audio.ts' : pdf ? '/api/pdf-proxy.ts' : '/api/link-preview.ts')
           .then((mod) =>
-            (mod.default as (req: IncomingMessage, res: ServerResponse, options?: { baseURL: string }) => Promise<void>)(
+            (mod.default as (req: IncomingMessage, res: ServerResponse, options?: { baseURL?: string }) => Promise<void>)(
               req as IncomingMessage,
               res as ServerResponse,
               youtube ? { baseURL } : undefined

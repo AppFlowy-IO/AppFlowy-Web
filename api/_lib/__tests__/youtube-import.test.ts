@@ -73,6 +73,14 @@ function captionRequests(fetcher: ReturnType<typeof fakeUpstreams>) {
 }
 
 describe('authenticated YouTube caption import', () => {
+  it('keeps credentials local when the deployment API is unconfigured', async () => {
+    const fetcher = fakeUpstreams();
+    const response = await handleYoutubeImport(request('metadata', {}), { fetcher });
+
+    expect(response.status).toBe(503);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('rejects unauthenticated, cross-site and obsolete audio requests without any upstream request', async () => {
     const fetcher = fakeUpstreams();
 

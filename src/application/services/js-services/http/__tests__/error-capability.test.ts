@@ -3,6 +3,7 @@ import MockAdapter from 'axios-mock-adapter';
 import i18next from 'i18next';
 import { TextDecoder, TextEncoder } from 'util';
 
+import { Log } from '@/utils/log';
 import { ServerInfoState, updateServerInfo } from '@/utils/server-info';
 
 import { verifyToken } from '../cloud-auth';
@@ -116,6 +117,16 @@ describe('Cloud error capability negotiation through real Axios requests', () =>
     expect(advertisedSchema(mock.history.get[1])).toBeUndefined();
     expect(mock.history.get[1].headers?.get?.('Accept')).toBe('application/pdf');
     expect(mock.history.get[1].headers?.get?.(header)).toBeUndefined();
+  });
+
+  it('redacts the credential-bearing verification route and response in diagnostics', async () => {
+    const credential = 'verify-log-fixture';
+    mock.onGet(matchRequestUrl('/api/user/verify/' + credential)).reply(200, { code: 0, message: credential, data: { is_new: false } });
+    jest.mocked(Log.debug).mockClear();
+    await verifyToken(credential);
+    const calls = JSON.stringify(jest.mocked(Log.debug).mock.calls);
+    expect(calls).toContain('/api/user/verify/[redacted]');
+    expect(calls).not.toContain(credential);
   });
 
   it('does not reuse capability state from another server', async () => {

@@ -146,7 +146,7 @@ function createWrapper(
 
     return (
       <AFConfigContext.Provider value={appConfigContext}>
-        <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+        <MemoryRouter>
           <AuthInternalContext.Provider value={activeAuthContext}>
             <SyncInternalContext.Provider value={syncContext}>{children}</SyncInternalContext.Provider>
           </AuthInternalContext.Provider>
