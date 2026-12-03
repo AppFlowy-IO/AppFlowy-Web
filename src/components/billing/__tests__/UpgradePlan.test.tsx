@@ -182,7 +182,7 @@ function renderModal(
     info: { enable_page_history: true, self_hosted: !isOfficialHosted },
   });
   const content = (workspaceId: string) => (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/?action=change_plan']}>
       <AuthInternalContext.Provider
         value={{
           currentWorkspaceId: workspaceId,
@@ -193,7 +193,7 @@ function renderModal(
         <AppOperationsContext.Provider
           value={{ getSubscriptions, getPricingCatalog } as unknown as AppOperationsContextType}
         >
-          <UpgradePlan open onClose={() => undefined} onOpen={() => undefined} />
+          <UpgradePlan />
         </AppOperationsContext.Provider>
       </AuthInternalContext.Provider>
     </MemoryRouter>
@@ -296,7 +296,7 @@ describe('UpgradePlan', () => {
 
     fireEvent.click(within(proColumn).getByTestId('pricing-upgrade-pro'));
     expect(screen.queryByTestId('change-period-confirm')).toBeNull();
-    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout.example', '_current'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout.example', '_self'));
     expect(BillingService.getSubscriptionLink).toHaveBeenCalledWith(
       'workspace-id',
       SubscriptionPlan.Pro,
@@ -327,7 +327,7 @@ describe('UpgradePlan', () => {
     expect(screen.queryByTestId('change-period-confirm')).toBeNull();
 
     await act(async () => resolveCheckout('https://checkout/monthly'));
-    expect(openSpy).toHaveBeenCalledWith('https://checkout/monthly', '_current');
+    expect(openSpy).toHaveBeenCalledWith('https://checkout/monthly', '_self');
   });
 
   it('shows checkout errors and allows a direct monthly retry', async () => {
@@ -346,7 +346,7 @@ describe('UpgradePlan', () => {
     expect(upgrade.disabled).toBe(false);
     expect(openSpy).not.toHaveBeenCalled();
     fireEvent.click(upgrade);
-    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/retry', '_current'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/retry', '_self'));
     expect(BillingService.getSubscriptionLink).toHaveBeenLastCalledWith(
       'workspace-id', SubscriptionPlan.Pro, SubscriptionInterval.Month
     );
@@ -365,7 +365,7 @@ describe('UpgradePlan', () => {
     fireEvent.click(await screen.findByTestId('pricing-upgrade-pro'));
     view.changeWorkspace('workspace-b');
     fireEvent.click(await screen.findByTestId('pricing-upgrade-pro'));
-    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/workspace-b', '_current'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/workspace-b', '_self'));
     expect(BillingService.getSubscriptionLink).toHaveBeenLastCalledWith(
       'workspace-b', SubscriptionPlan.Pro, SubscriptionInterval.Month
     );

@@ -19,7 +19,7 @@ import { GoogleDriveBrowser } from '@/components/editor/components/blocks/google
 import { EditorContextProvider } from '@/components/editor/EditorContext';
 import '@/i18n/config';
 import '@/styles/global.css';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 
@@ -87,7 +87,7 @@ function Recording({ payload }: { payload: CreatePagePayload }) {
 
 function Fixture() {
   // Like the app's auth layer: Calendar meetings follow the server's `enable_meeting` opt-in.
-  useServerInfo(true, getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'));
+  useServerInfo(true, getCloudBaseURL());
   const [selected, setSelected] = useState('');
   const [payload, setPayload] = useState<CreatePagePayload>();
   const [privateSpace, setPrivateSpace] = useState<number>();

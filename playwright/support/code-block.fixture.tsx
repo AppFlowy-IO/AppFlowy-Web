@@ -21,7 +21,7 @@ import { AFConfigContext } from '@/components/main/app.hooks';
 import { i18nInstance } from '@/i18n/config';
 import en from '@/@types/translations/en.json';
 import '@/styles/global.css';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 const doc = new Y.Doc() as YDoc;
@@ -47,7 +47,7 @@ const events = new EventEmitter();
 let editor: YjsEditor;
 
 function Fixture() {
-  useServerInfo(new URLSearchParams(location.search).has('server-info'), getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'));
+  useServerInfo(new URLSearchParams(location.search).has('server-info'), getCloudBaseURL());
   const [readOnly, setReadOnly] = useState(false);
   const [snapshot, setSnapshot] = useState('');
   const [ready, setReady] = useState(false);
