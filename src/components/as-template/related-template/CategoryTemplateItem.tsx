@@ -3,6 +3,7 @@ import { debounce } from 'lodash-es';
 import React, { useMemo } from 'react';
 
 import { TemplateSummary } from '@/application/template.type';
+import { templatePreviewUrl, usePublishedTemplateUrl } from '@/components/as-template/usePublishedTemplateUrl';
 import { RichTooltip } from '@/components/_shared/popover';
 
 function CategoryTemplateItem ({
@@ -28,13 +29,9 @@ function CategoryTemplateItem ({
     }, 100);
   }, [debounceOpen]);
 
+  const { url } = usePublishedTemplateUrl(open ? template.view_id : undefined);
   const iframePreview = useMemo(() => {
-    const url = new URL(template.view_url);
-
-    url.searchParams.set('theme', 'light');
-    url.searchParams.set('template', 'true');
-    url.searchParams.set('thumbnail', 'true');
-
+    if (!url) return <></>;
     return <iframe
       onMouseLeave={debounceClose}
       onMouseEnter={() => {
@@ -42,10 +39,10 @@ function CategoryTemplateItem ({
         debounceOpen();
       }}
       loading={'lazy'}
-      src={url.toString()}
+      src={templatePreviewUrl(url, true)}
       className={'aspect-video h-[230px]'}
     />;
-  }, [template, debounceOpen, debounceClose]);
+  }, [url, debounceOpen, debounceClose]);
 
   return (
     <div
@@ -57,7 +54,7 @@ function CategoryTemplateItem ({
         <div className={'flex items-center overflow-hidden gap-2 w-full '}
         >
           <Checkbox checked={isSelected} onChange={(e) => onChange(e.target.checked)} />
-          <RichTooltip placement={'bottom-start'} content={iframePreview} open={open} onClose={debounceClose}>
+          <RichTooltip placement={'bottom-start'} content={iframePreview} open={open && Boolean(url)} onClose={debounceClose}>
             <div
               onMouseEnter={() => {
                 debounceClose.cancel();

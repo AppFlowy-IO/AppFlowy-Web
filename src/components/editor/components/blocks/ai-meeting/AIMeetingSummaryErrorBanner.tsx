@@ -52,7 +52,7 @@ export function AIMeetingSummaryErrorBanner({
       const link = await getSubscriptionLink(workspaceId, SubscriptionPlan.Pro, SubscriptionInterval.Month);
 
       if (checkoutRequest.current !== request) return;
-      if (link) window.open(link, '_current');
+      if (link) window.open(link, '_self');
     } catch (error) {
       if (checkoutRequest.current === request) notify.error(getErrorMessage(error));
     } finally {

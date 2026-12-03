@@ -149,7 +149,7 @@ function ExportPanel({ viewId, exportTarget }: { viewId: string; exportTarget?: 
             SubscriptionInterval.Month,
           );
 
-          window.open(link, '_blank');
+          window.open(link, '_blank', 'noopener,noreferrer');
           // eslint-disable-next-line
         } catch (e: any) {
           toast.error(e?.message ?? t('shareAction.exportPdfError'));

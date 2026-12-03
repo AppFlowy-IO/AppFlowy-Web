@@ -4,21 +4,17 @@ import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
 import { useAppView } from '@/components/app/app.hooks';
-import { useLoadPublishInfo } from '@/components/app/share/publish.hooks';
+import { openTemplateEditor } from '@/components/as-template/usePublishedTemplateUrl';
 import { useCurrentUser } from '@/components/main/app.hooks';
 
 function AsTemplateButton ({ viewId }: { viewId: string }) {
   const { t } = useTranslation();
 
-  const {
-    url: publishUrl,
-  } = useLoadPublishInfo(viewId);
   const view = useAppView(viewId);
 
   const handleClick = useCallback(() => {
-
-    window.open(`${window.origin}/as-template?viewUrl=${encodeURIComponent(publishUrl)}&viewName=${view?.name || ''}&viewId=${view?.view_id || ''}`, '_blank');
-  }, [view, publishUrl]);
+    if (view?.view_id) openTemplateEditor(view.view_id, view.name || '');
+  }, [view]);
 
   const currentUser = useCurrentUser();
 

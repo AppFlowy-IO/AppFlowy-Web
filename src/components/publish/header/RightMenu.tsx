@@ -2,6 +2,7 @@ import { Divider, IconButton, Tooltip } from '@mui/material';
 import { useCallback, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { openTemplateEditor } from '@/components/as-template/usePublishedTemplateUrl';
 import { PublishContext, usePublishContext } from '@/application/publish';
 import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
@@ -18,14 +19,7 @@ function RightMenu() {
   const duplicateEnabled = usePublishContext()?.duplicateEnabled;
 
   const handleTemplateClick = useCallback(() => {
-    const url = `${window.origin}${window.location.pathname}`;
-
-    window.open(
-      `${window.origin}/as-template?viewUrl=${encodeURIComponent(url)}&viewName=${viewName || ''}&viewId=${
-        viewId || ''
-      }`,
-      '_blank'
-    );
+    if (viewId) openTemplateEditor(viewId, viewName || '');
   }, [viewId, viewName]);
 
   const currentUser = useCurrentUser();

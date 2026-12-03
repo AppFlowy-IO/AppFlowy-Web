@@ -282,3 +282,9 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - Constrain editor width and height for narrow/short viewports, keep all properties reachable by scrolling, and cover wide anchors near viewport edges.
 
 - Follow-up (2026-11-06): the user still saw `data-side="left"`, a fixed `w-[360px]` draft editor and negative popup X after the first fix. The running main-checkout server had not received the worktree change. Verify the actual user-facing origin serves the changed component; a passing isolated wrapper test does not prove the real application loaded the fix.
+
+## Web media and credential boundaries (2026-12-03)
+
+- Resolve a media URL against the configured API and use the resulting URL for both the route check and the authenticated request. Preserve anonymous published images and signed storage redirects.
+- Scope protected thumbnail blobs and pending downloads to their account. Cover same-account token refresh, account changes during a download, and rendering the same file across logins.
+- Document history can mount a meeting editor without an injected HTTP client. Cover that entry point with a self-hosted API URL when changing template requests.
