@@ -636,7 +636,7 @@ async function finishAuthFlow(
 
     afterAuth();
   } catch (e) {
-    Log.error(`[Auth] ${logContext}: failed`, e);
+    Log.error(`[Auth] ${logContext}: failed`);
     // A failed account-switch attempt must not hide the still-valid current
     // session. Lower layers remove invalid credentials before rejecting.
     if (!isTokenValid()) {

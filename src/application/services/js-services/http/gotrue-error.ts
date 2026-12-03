@@ -72,8 +72,7 @@ export function parseGoTrueErrorFromUrl(url: string): GoTrueError | null {
       errorDescription,
       errorCode,
     });
-  } catch (e) {
-    console.error('[GoTrue Error Parser] Failed to parse URL:', e);
+  } catch {
     return null;
   }
 }

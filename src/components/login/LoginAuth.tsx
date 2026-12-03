@@ -42,7 +42,7 @@ function LoginAuth () {
         Log.info('[Auth] LoginAuth: login completed successfully');
         // eslint-disable-next-line
       } catch (e: any) {
-        Log.error('[Auth] LoginAuth: login failed', { code: e.code, message: e.message });
+        Log.error('[Auth] LoginAuth: login failed', { code: e.code });
         setError(e);
         setModalOpened(true);
       } finally {

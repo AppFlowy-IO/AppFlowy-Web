@@ -97,7 +97,6 @@ export async function signInWithUrl(url: string) {
   if (gotrueError) {
     Log.error('[Auth] signInWithUrl: GoTrue error in callback URL', {
       code: gotrueError.code,
-      message: gotrueError.message,
     });
     return Promise.reject(gotrueError);
   }
@@ -108,7 +107,6 @@ export async function signInWithUrl(url: string) {
   if (!code) throw new Error('Start sign-in again in this browser.');
   const session = captureTokenSession();
   const token = await exchangeLoginCode(code, takeLoginVerifier(callback));
-
 
   return verifyAndRefreshGoTrueToken({
     session,

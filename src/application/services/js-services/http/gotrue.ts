@@ -155,7 +155,7 @@ export async function verifyAndRefreshGoTrueToken({
   } catch (error: unknown) {
     const normalized = normalizeAuthFlowError(error, verifyErrorMessage, useVerifyErrorMessage);
 
-    Log.error(`[Auth] ${logContext}: verifyToken failed`, normalized);
+    Log.error(`[Auth] ${logContext}: verifyToken failed`, { code: normalized.code, status: normalized.httpStatus });
     return Promise.reject(normalized);
   }
 
@@ -170,7 +170,7 @@ export async function verifyAndRefreshGoTrueToken({
   } catch (error: unknown) {
     const normalized = normalizeAuthFlowError(error, refreshErrorMessage, false);
 
-    Log.error(`[Auth] ${logContext}: refreshToken failed`, normalized);
+    Log.error(`[Auth] ${logContext}: refreshToken failed`, { code: normalized.code, status: normalized.httpStatus });
     return Promise.reject(normalized);
   }
 }
