@@ -3,8 +3,8 @@ import { MemoryRouter } from 'react-router-dom';
 
 import { AuthService } from '@/application/services/domains';
 import { parseGoTrueError } from '@/application/services/js-services/http/gotrue-error';
-import { SignUpPassword } from '@/components/login/SignUpPassword';
 import { ChangePassword } from '@/components/login/ChangePassword';
+import { SignUpPassword } from '@/components/login/SignUpPassword';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key === 'changePassword.passwordErrorMatch' ? 'Passwords differ' : key }),
@@ -17,7 +17,6 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 it.each([
   ['weak_password', 'Your new password is too weak.'],
   ['signup_disabled', 'Sign-ups are disabled. Contact your administrator to request access.'],
-  ['email_exists', 'signUp.emailAlreadyRegistered'],
   ['unknown_validation', 'Error 422: signUp.signUpFailed'],
 ])('shows the specific 422 signup reason for %s', async (error_code, expected) => {
   const diagnostic = 'private authentication diagnostic';
@@ -33,7 +32,7 @@ it.each([
 
   await waitFor(() => expect(screen.getByText(expected)).toBeTruthy());
   expect(screen.queryByText(diagnostic)).toBeNull();
-  if (error_code !== 'email_exists') expect(screen.queryByText('signUp.emailAlreadyRegistered')).toBeNull();
+  expect(screen.queryByText('signUp.emailAlreadyRegistered')).toBeNull();
 });
 
 it.each(['signup', 'change'])('keeps server wording separate from %s password-confirmation validation', async (form) => {

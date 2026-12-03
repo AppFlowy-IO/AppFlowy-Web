@@ -877,7 +877,7 @@ export async function signInWithPasswordWithRedirect(params: { email: string; pa
 
 export async function signUpWithPasswordWithRedirect(params: { email: string; password: string; redirectTo: string }) {
   saveRedirectTo(params.redirectTo);
-  return finishAuthFlow('signUpWithPassword', () => signUpWithPassword(params));
+  return finishAuthFlow('signUpWithPassword', () => signUpWithPassword(params, getAuthCallbackUrl(params.redirectTo)));
 }
 
 export async function signInMagicLinkWithRedirect({ email, redirectTo }: { email: string; redirectTo: string }) {

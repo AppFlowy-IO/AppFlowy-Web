@@ -42,6 +42,13 @@ export function resolveConfigValue(
     if (OPTIONAL_KEYS.has(key)) return defaultValue;
   }
 
+  // A runtime Cloud override chooses the deployment. Avoid falling back to
+  // credentials endpoints baked for a different Cloud into the static build.
+  if ((key === 'APPFLOWY_GOTRUE_BASE_URL' || key === 'APPFLOWY_WS_BASE_URL') &&
+      runtimeConfig?.APPFLOWY_BASE_URL && !runtimeConfig.APPFLOWY_BASE_URL.startsWith('${')) {
+    return defaultValue;
+  }
+
   const envValue = buildEnv[key];
 
   return typeof envValue === 'string' && envValue ? envValue : defaultValue;

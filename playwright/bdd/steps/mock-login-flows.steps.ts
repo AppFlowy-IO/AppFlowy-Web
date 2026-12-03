@@ -354,7 +354,7 @@ async function mockGoTrueSignInApis(page: Page, state: MockLoginState) {
     })
   );
 
-  await page.route(/\/magiclink$/, (route) =>
+  await page.route(/\/magiclink\?redirect_to=/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -392,7 +392,7 @@ async function completeEmailOtpSignIn(page: Page, state: MockLoginState) {
   await expect(AuthSelectors.emailInput(page)).toBeVisible();
   await AuthSelectors.emailInput(page).fill(state.email);
 
-  const magicLinkResponse = page.waitForResponse(/\/magiclink$/);
+  const magicLinkResponse = page.waitForResponse(/\/magiclink\?redirect_to=/);
 
   await AuthSelectors.magicLinkButton(page).click();
   await magicLinkResponse;
@@ -407,14 +407,20 @@ async function completeEmailOtpSignIn(page: Page, state: MockLoginState) {
 }
 
 async function completeOAuthCallbackSignIn(page: Page, state: MockLoginState) {
+  await page.route(/\/authorize\?provider=google/, async (route) => {
+    const authorization = new URL(route.request().url());
+    const callback = new URL(authorization.searchParams.get('redirect_to')!);
+    expect(authorization.searchParams.get('code_challenge_method')).toBe('s256');
+    callback.searchParams.set('code', 'mock-login-code');
+    await route.fulfill({ status: 302, headers: { location: callback.toString() } });
+  });
+  await page.route(/\/token\?grant_type=pkce$/, async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ auth_code: 'mock-login-code', code_verifier: expect.any(String) });
+    await route.fulfill({ json: createGoTrueToken(state, 'initial') });
+  });
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   const refreshResponse = page.waitForResponse(/\/token\?grant_type=refresh_token$/);
-
-  await page.goto(
-    `/auth/callback#access_token=${encodeURIComponent(state.initialAccessToken)}&refresh_token=${encodeURIComponent(
-      state.initialRefreshToken
-    )}`,
-    { waitUntil: 'domcontentloaded' }
-  );
+  await page.getByRole('button', { name: /continue with google/i }).click();
   await refreshResponse;
 }
 
