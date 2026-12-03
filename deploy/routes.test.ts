@@ -18,6 +18,7 @@ jest.mock('./logger', () => ({
 const mockFetchPublishMetadata = jest.fn<() => Promise<unknown>>();
 
 jest.mock('./api', () => ({
+  PublishReadError: class extends Error {},
   fetchPublishMetadata: (...args: unknown[]) => mockFetchPublishMetadata(...(args as [])),
 }));
 
@@ -414,7 +415,7 @@ describe('routes - static file handling', () => {
 
       expect(response).toBeDefined();
       expect(await response!.text()).toBe('<html>publish</html>');
-      expect(mockFetchPublishMetadata).toHaveBeenCalledWith('authors', 'my-page');
+      expect(mockFetchPublishMetadata).toHaveBeenCalledWith('authors', 'my-page', expect.any(Number));
     });
 
     it('serves publish pages with no-cache so stale shells are never reused', async () => {
@@ -467,7 +468,7 @@ describe('routes - static file handling', () => {
 
       expect(await response!.text()).toBe('<html>publish</html>');
       expect(response!.headers.get('X-Frame-Options')).toBeNull();
-      expect(mockFetchPublishMetadata).toHaveBeenCalledWith('oauthors', 'my-page');
+      expect(mockFetchPublishMetadata).toHaveBeenCalledWith('oauthors', 'my-page', expect.any(Number));
     });
   });
 });

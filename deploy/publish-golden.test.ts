@@ -57,7 +57,7 @@ const SSR_ENV_KEYS = [
   'APPFLOWY_SSR_MAX_INLINE_BYTES',
 ];
 
-const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+const okJson = (body: unknown) => Response.json(body);
 
 type Scenario = {
   name: string;

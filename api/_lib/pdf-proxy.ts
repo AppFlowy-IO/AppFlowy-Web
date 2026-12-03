@@ -1,34 +1,10 @@
-import { lookup } from 'node:dns/promises';
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
-import { isIP } from 'node:net';
-
-import ipaddr from 'ipaddr.js';
+import { fetchPublicUrl } from './public-http';
 
 import type { IncomingMessage } from 'node:http';
 
+export { parsePublicUrl as parsePublicPDFUrl, isPublicAddress } from './public-http';
+
 export const MAX_PDF_BYTES = 512 * 1024 * 1024;
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-
-export function isPublicAddress(address: string): boolean {
-  try {
-    return ipaddr.process(address).range() === 'unicast';
-  } catch {
-    return false;
-  }
-}
-
-export function parsePublicPDFUrl(value: string): URL {
-  const url = new URL(value);
-  const hostname = url.hostname.replace(/^\[|\]$/g, '');
-
-  if (
-    !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port ||
-    hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.internal') ||
-    (isIP(hostname) && !isPublicAddress(hostname))
-  ) throw new Error('Blocked PDF URL');
-  return url;
-}
 
 export function parsePDFRange(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -41,64 +17,13 @@ export function parsePDFRange(value: string | undefined): string | undefined {
   return `bytes=${start}-${end}`;
 }
 
-async function requestPublicPDF(url: URL, range: string | undefined, signal: AbortSignal): Promise<IncomingMessage> {
-  signal.throwIfAborted();
-  const hostname = url.hostname.replace(/^\[|\]$/g, '');
-  const addresses = isIP(hostname)
-    ? [{ address: hostname, family: isIP(hostname) }]
-    : await new Promise<{ address: string; family: number }[]>((resolve, reject) => {
-      const abort = () => reject(signal.reason);
-
-      signal.addEventListener('abort', abort, { once: true });
-      void lookup(hostname, { all: true, verbatim: true }).then(resolve, reject)
-        .finally(() => signal.removeEventListener('abort', abort));
-    });
-
-  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address)))
-    throw new Error('Blocked PDF address');
-  signal.throwIfAborted();
-  const address = addresses[0];
-
-  return new Promise((resolve, reject) => {
-    const request = url.protocol === 'https:' ? httpsRequest : httpRequest;
-    const req = request(url, {
-      signal,
-      // Connect to the checked IP directly; retain the original host for TLS
-      // verification and virtual hosting. This also avoids a second DNS lookup
-      // in runtimes that do not support Node's custom lookup callback.
-      hostname: address.address,
-      servername: isIP(hostname) ? undefined : hostname,
-      family: address.family,
-      headers: {
-        Host: url.host,
-        Accept: 'application/pdf,application/octet-stream;q=0.9',
-        'Accept-Encoding': 'identity',
-        ...(range ? { Range: range } : {}),
-      },
-      agent: false,
-    }, resolve);
-
-    req.on('error', reject);
-    req.end();
-  });
-}
-
 export async function fetchPublicPDF(rawUrl: string, range: string | undefined, signal: AbortSignal): Promise<IncomingMessage> {
-  let url = parsePublicPDFUrl(rawUrl);
+  const headers: Record<string, string> = { Accept: 'application/pdf,application/octet-stream;q=0.9' };
 
-  for (let redirect = 0; redirect <= 5; redirect++) {
-    const response = await requestPublicPDF(url, range, signal);
+  if (range) headers.Range = range;
+  const { response } = await fetchPublicUrl(rawUrl, headers, signal);
 
-    if (!REDIRECT_STATUSES.has(response.statusCode ?? 0)) return response;
-    const location = response.headers.location;
-
-    response.destroy();
-    if (!location) throw new Error('Missing PDF redirect');
-    // Validate every hop, including its resolved address in requestPublicPDF.
-    url = parsePublicPDFUrl(new URL(location, url).href);
-  }
-
-  throw new Error('Too many PDF redirects');
+  return response;
 }
 
 /** Check PDF bytes before serving them from the application origin. */

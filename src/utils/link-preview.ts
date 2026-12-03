@@ -1,14 +1,11 @@
 import axios from 'axios';
 
+import { appflowyLinkPreviewProvider } from '@/utils/link-preview-remote';
 import { processUrl } from '@/utils/url';
 
-const LINK_PREVIEW_REQUEST_TIMEOUT = 10_000;
-const DESCRIPTION_MAX_LENGTH = 240;
 const LINK_PREVIEW_CACHE_TTL = 10 * 60 * 1000;
 const LINK_PREVIEW_CACHE_MAX_ENTRIES = 200;
 const DEFAULT_CUSTOM_PROVIDER_PRIORITY = 50;
-const UNIVERSAL_PROVIDER_PRIORITY = 100;
-const DOMAIN_PROVIDER_PRIORITY = 110;
 const FALLBACK_PROVIDER_PRIORITY = 1000;
 
 export interface LinkPreviewImageData {
@@ -40,43 +37,6 @@ export interface LinkPreviewProvider {
   fetch: (context: LinkPreviewProviderContext) => Promise<LinkPreviewData | undefined>;
 }
 
-interface MicrolinkResponse {
-  statusCode?: number;
-  data?: {
-    image?: LinkPreviewImageData | null;
-    logo?: LinkPreviewImageData | null;
-    title?: string | null;
-    description?: string | null;
-  };
-}
-
-interface GitHubIssueResponse {
-  body?: string | null;
-  html_url?: string;
-  number?: number;
-  pull_request?: unknown;
-  title?: string;
-  user?: {
-    avatar_url?: string;
-  } | null;
-}
-
-interface GitHubRepositoryResponse {
-  description?: string | null;
-  full_name?: string;
-  html_url?: string;
-  owner?: {
-    avatar_url?: string;
-  } | null;
-}
-
-interface GitHubPreviewTarget {
-  owner: string;
-  repo: string;
-  kind: 'issue' | 'pull' | 'repo';
-  number?: string;
-}
-
 interface LinkPreviewCacheEntry {
   data: LinkPreviewData;
   expiresAt: number;
@@ -87,81 +47,6 @@ const linkPreviewDataCache = new Map<string, LinkPreviewCacheEntry>();
 const inFlightLinkPreviewRequests = new Map<string, Promise<LinkPreviewData>>();
 let providerRegistryVersion = 0;
 
-const microlinkProvider: LinkPreviewProvider = {
-  id: 'microlink',
-  priority: UNIVERSAL_PROVIDER_PRIORITY,
-  canHandle: () => true,
-  async fetch(context) {
-    const response = await axios.get<MicrolinkResponse>('https://api.microlink.io/', {
-      params: { url: context.normalizedUrl },
-      signal: context.signal,
-      timeout: LINK_PREVIEW_REQUEST_TIMEOUT,
-    });
-
-    const payload = response.data;
-
-    if (!payload.data || (payload.statusCode !== undefined && payload.statusCode >= 400)) {
-      return undefined;
-    }
-
-    return normalizePreviewData(payload.data, context.fallbackData);
-  },
-};
-
-const githubProvider: LinkPreviewProvider = {
-  id: 'github',
-  priority: DOMAIN_PROVIDER_PRIORITY,
-  canHandle: (context) => Boolean(parseGitHubPreviewTarget(context)),
-  async fetch(context) {
-    const target = parseGitHubPreviewTarget(context);
-
-    if (!target) return undefined;
-
-    const requestConfig = {
-      headers: {
-        Accept: 'application/vnd.github+json',
-      },
-      signal: context.signal,
-      timeout: LINK_PREVIEW_REQUEST_TIMEOUT,
-    };
-
-    if ((target.kind === 'issue' || target.kind === 'pull') && target.number) {
-      const response = await axios.get<GitHubIssueResponse>(
-        `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/issues/${
-          target.number
-        }`,
-        requestConfig
-      );
-      const issue = response.data;
-      const type = issue.pull_request ? 'Pull request' : 'Issue';
-      const title = issue.title
-        ? `${issue.title} - ${target.owner}/${target.repo}#${target.number}`
-        : `${type} #${target.number} - ${target.owner}/${target.repo}`;
-      const description = truncateDescription(cleanupGitHubText(issue.body) || issue.html_url || '');
-
-      return {
-        title,
-        description,
-        siteName: 'GitHub',
-        ...(issue.user?.avatar_url ? { image: { url: issue.user.avatar_url } } : {}),
-      };
-    }
-
-    const response = await axios.get<GitHubRepositoryResponse>(
-      `https://api.github.com/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`,
-      requestConfig
-    );
-    const repository = response.data;
-
-    return {
-      title: repository.full_name || `${target.owner}/${target.repo}`,
-      description: truncateDescription(repository.description || repository.html_url || ''),
-      siteName: 'GitHub',
-      ...(repository.owner?.avatar_url ? { image: { url: repository.owner.avatar_url } } : {}),
-    };
-  },
-};
-
 const fallbackProvider: LinkPreviewProvider = {
   id: 'url-fallback',
   priority: FALLBACK_PROVIDER_PRIORITY,
@@ -171,7 +56,7 @@ const fallbackProvider: LinkPreviewProvider = {
   },
 };
 
-const defaultLinkPreviewProviders: LinkPreviewProvider[] = [microlinkProvider, githubProvider, fallbackProvider];
+const defaultLinkPreviewProviders: LinkPreviewProvider[] = [appflowyLinkPreviewProvider, fallbackProvider];
 
 export function registerLinkPreviewProvider(provider: LinkPreviewProvider): () => void {
   const existingIndex = customLinkPreviewProviders.findIndex((item) => item.id === provider.id);
@@ -416,74 +301,6 @@ function fetchFirstSuccessfulProviderData(
         });
     });
   });
-}
-
-export function parseGitHubPreviewTarget(
-  contextOrUrl: LinkPreviewProviderContext | string
-): GitHubPreviewTarget | undefined {
-  const parsed =
-    typeof contextOrUrl === 'string' ? parseUrl(processUrl(contextOrUrl) || contextOrUrl) : contextOrUrl.parsedUrl;
-
-  if (!parsed) return undefined;
-  if (!['github.com', 'www.github.com'].includes(parsed.hostname.toLowerCase())) return undefined;
-
-  const [owner, rawRepo, resource, number] = parsed.pathname.split('/').filter(Boolean);
-
-  if (!owner || !rawRepo) return undefined;
-
-  const repo = rawRepo.replace(/\.git$/, '');
-
-  if ((resource === 'issues' || resource === 'pull') && number && /^\d+$/.test(number)) {
-    return {
-      owner,
-      repo,
-      kind: resource === 'pull' ? 'pull' : 'issue',
-      number,
-    };
-  }
-
-  if (!resource) {
-    return {
-      owner,
-      repo,
-      kind: 'repo',
-    };
-  }
-
-  return undefined;
-}
-
-function normalizePreviewData(
-  data: NonNullable<MicrolinkResponse['data']>,
-  fallbackData: LinkPreviewData
-): LinkPreviewData {
-  return {
-    title: normalizeString(data.title) || fallbackData.title,
-    description: truncateDescription(normalizeString(data.description) || fallbackData.description),
-    ...(normalizeString(data.image?.url) ? { image: { url: normalizeString(data.image?.url) } } : {}),
-    ...(normalizeString(data.logo?.url) ? { logo: { url: normalizeString(data.logo?.url) } } : {}),
-  };
-}
-
-function cleanupGitHubText(value?: string | null): string {
-  return normalizeString(value)
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[[^\]]*]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-    .replace(/[#>*_~]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function truncateDescription(value: string): string {
-  if (value.length <= DESCRIPTION_MAX_LENGTH) return value;
-
-  return `${value.slice(0, DESCRIPTION_MAX_LENGTH - 1).trimEnd()}...`;
-}
-
-function normalizeString(value?: string | null): string {
-  return typeof value === 'string' ? value.trim() : '';
 }
 
 function safeDecodeURIComponent(value: string): string {

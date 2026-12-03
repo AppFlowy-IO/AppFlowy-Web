@@ -1,7 +1,7 @@
 import { combineAbortSignals, YoutubeCaptionRepository, YoutubeImportError } from './youtube';
 
 interface YoutubeImportOptions {
-  baseURL: string;
+  baseURL?: string;
   fetcher?: typeof fetch;
 }
 
@@ -29,6 +29,7 @@ export async function handleYoutubeImport(request: Request, { baseURL, fetcher =
 
   if (!['metadata', 'captions'].includes(action) || request.method !== 'GET') return reply(405, 405, 'Method not allowed');
   if (request.headers.get('sec-fetch-site') === 'cross-site') return reply(403, 403, 'Forbidden');
+  if (!baseURL?.trim()) return reply(503, 503, 'usageUnavailable');
   const authorization = request.headers.get('authorization');
   const workspaceId = url.searchParams.get('workspace_id');
   const language = url.searchParams.get('language') || undefined;
