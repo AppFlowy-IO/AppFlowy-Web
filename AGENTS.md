@@ -87,6 +87,8 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## CI regression history
 
+- PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.
+
 - PR #737 CI follow-up (2026-11-26): since #736, Calendar meetings require server info with `enable_meeting`. The integrations fixture must load server info through `useServerInfo` under the configured base URL, and its mock must opt in; otherwise the Calendar integration renders nothing. Quarter timeline labels omit the year: resolve each to the year nearest today, because late-November views include next January.
 
 - PR #731 CI follow-up (2026-11-17): dashboard Done flushes owned-view deletion separately from the collab outbox. Await the authoritative owned-view list before reloading, then retain the post-reload assertion; an early reload can cancel the move-to-trash request. Current main also retries transient trash `RetryLater` replies. SSR smoke-test failure logs must include nginx's error file, which is absent from `docker logs`.

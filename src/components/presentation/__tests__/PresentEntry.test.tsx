@@ -109,7 +109,10 @@ jest.mock('@/components/app/app.hooks', () => ({
   useAppOperations: () => ({ loadView: mockLoadView, loadRowDocument: mockLoadRowDocument, toView: mockToView }),
   useUserWorkspaceInfoOptional: () => ({ selectedWorkspace: { role: mockWorkspaceRole } }),
 }));
-jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ uid: mockUserId }) }));
+jest.mock('@/components/main/app.hooks', () => ({
+  useCurrentUserOptional: () => ({ uid: mockUserId }),
+  useAuthenticatedUserIdOptional: () => mockUserId,
+}));
 jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
   useViewActionPermissions: (...args: unknown[]) => mockPermissionHook(...args),
 }));
