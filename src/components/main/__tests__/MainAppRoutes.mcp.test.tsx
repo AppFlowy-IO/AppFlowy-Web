@@ -35,7 +35,7 @@ jest.mock('@/components/error/NotFound', () => ({
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[path]}>
       <MainAppRoutes />
     </MemoryRouter>
   );

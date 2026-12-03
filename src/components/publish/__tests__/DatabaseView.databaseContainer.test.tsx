@@ -79,7 +79,6 @@ describe('published DatabaseView database container', () => {
     render(
       <MemoryRouter
         initialEntries={['/published/database']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <DatabaseView doc={createDatabaseDoc()} workspaceId='workspace-id' viewMeta={viewMeta} />
       </MemoryRouter>
@@ -111,7 +110,6 @@ describe('published DatabaseView database container', () => {
     render(
       <MemoryRouter
         initialEntries={['/published/database']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <DatabaseView
           doc={createDatabaseDoc(['inline-view-id', 'grid-view-id'])}
@@ -168,7 +166,6 @@ describe('published DatabaseView database container', () => {
     render(
       <MemoryRouter
         initialEntries={['/published/database']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <DatabaseView
           doc={createDatabaseDoc([childView.view_id])}
@@ -195,7 +192,6 @@ describe('published DatabaseView database container', () => {
       render(
         <MemoryRouter
           initialEntries={['/published/database']}
-          future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
         >
           <DatabaseView doc={doc} workspaceId='workspace-id' viewMeta={viewMeta} />
         </MemoryRouter>

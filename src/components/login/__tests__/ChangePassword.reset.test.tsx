@@ -17,7 +17,7 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 it('resets a forgotten password without asking for the current one', async () => {
   jest.mocked(AuthService.resetPassword).mockResolvedValueOnce(undefined);
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter>
       <ChangePassword email='user@example.com' redirectTo='/app' />
     </MemoryRouter>
   );

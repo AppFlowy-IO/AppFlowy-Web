@@ -103,7 +103,6 @@ describe('MobileFavorite row navigation', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/start']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <MobileFavorite onClose={onClose} />
         <LocationDisplay />

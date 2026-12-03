@@ -189,8 +189,7 @@ describe('ViewModal permission cleanup', () => {
       </AppNavigationContext.Provider>;
     }
 
-    render(<MemoryRouter initialEntries={['/app/workspace/page']}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    render(<MemoryRouter initialEntries={['/app/workspace/page']}>
       <ModalRoute />
     </MemoryRouter>);
     const label = await screen.findByRole('button', { name: 'document.mention.pageInTrash' });

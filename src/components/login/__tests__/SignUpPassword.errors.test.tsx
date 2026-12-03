@@ -43,7 +43,7 @@ it.each(['signup', 'change'])('keeps server wording separate from %s password-co
 
   jest.mocked(AuthService.signUpWithPassword).mockRejectedValueOnce(error);
   jest.mocked(AuthService.resetPassword).mockRejectedValueOnce(error);
-  render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  render(<MemoryRouter>
     {form === 'signup' ? <SignUpPassword redirectTo='/app' /> : <ChangePassword email='user@example.com' redirectTo='/app' />}
   </MemoryRouter>);
   const password = screen.getByPlaceholderText('changePassword.placeholder');

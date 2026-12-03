@@ -29,7 +29,7 @@ it.each([
   { viewId: 'view' },
 ])('explains how to recover from missing access request context: %j', async (props) => {
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter>
       <RequestAccessContent {...props} />
     </MemoryRouter>
   );
@@ -44,7 +44,7 @@ it.each([
 it('does not use raw server diagnostics as the access request description', async () => {
   jest.mocked(AccessService.sendRequestAccess).mockRejectedValue({ message: 'SQLSTATE: private access diagnostic' });
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter>
       <RequestAccessContent workspaceId='workspace' viewId='view' />
     </MemoryRouter>
   );

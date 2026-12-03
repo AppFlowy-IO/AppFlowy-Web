@@ -20,7 +20,7 @@ function renderAt(entry: string) {
 
   return render(
     <AuthInternalContext.Provider value={context}>
-      <MemoryRouter initialEntries={[entry]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path='/app' element={<AppWorkspaceRedirect />} />
           <Route path='/app/:workspaceId' element={<LocationProbe />} />

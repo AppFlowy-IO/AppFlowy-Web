@@ -81,7 +81,7 @@ function setServerInfo(state: ServerInfoState) {
 
 function renderSettings({ search = '', onRequestOpen = jest.fn() } = {}) {
   return render(
-    <MemoryRouter initialEntries={[`/${search}`]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[`/${search}`]}>
       <SettingsDialog open onClose={jest.fn()} onRequestOpen={onRequestOpen} />
     </MemoryRouter>
   );

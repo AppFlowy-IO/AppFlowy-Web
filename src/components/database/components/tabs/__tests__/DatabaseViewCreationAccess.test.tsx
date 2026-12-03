@@ -82,7 +82,7 @@ function expectPlanComparison() {
 
 function CreationMenu({ surface, showMenu = true }: { surface: 'page' | 'view'; showMenu?: boolean }) {
   return (
-    <MemoryRouter initialEntries={[initialLocation]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={[initialLocation]}>
       <LocationProbe />
       <AuthInternalContext.Provider
         value={{
