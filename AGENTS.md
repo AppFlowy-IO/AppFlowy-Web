@@ -92,6 +92,8 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## CI regression history
 
+- PR #753 CI follow-up (2026-12-05): `connected-features.spec.ts` sets launch options, so Playwright gives it a worker of its own with a cold Vite server, and a retry starts another cold one. Its first click used the 15s action timeout and failed twice on a slow runner while the page was still blank. Wait up to 60s for a fixture's first control before acting on it, as the other integrations specs do.
+
 - PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.
 
 - PR #737 CI follow-up (2026-11-26): since #736, Calendar meetings require server info with `enable_meeting`. The integrations fixture must load server info through `useServerInfo` under the configured base URL, and its mock must opt in; otherwise the Calendar integration renders nothing. Quarter timeline labels omit the year: resolve each to the year nearest today, because late-November views include next January.
