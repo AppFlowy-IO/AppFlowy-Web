@@ -2,9 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import * as React from 'react';
 
 import { aiMapUnavailableReason } from '../ai-map-availability';
-import PresentationStudio from '../PresentationStudio';
 import { createGenerationRunner, loadPresentation, loadSourceSnapshot, loadStructuralMap, openReusableGeneration, saveSession, serverOptions } from '../presentation-client';
-
+import PresentationStudio from '../PresentationStudio';
 import { useReusableGeneration } from '../useReusableGeneration';
 
 import type { Artifact, PresentationStatus } from '../server-contract';
@@ -16,7 +15,7 @@ type ViewerProps = {
   canGenerate: boolean;
   generationPaywall?: string;
   onUpgrade?: () => void;
-  onMapChange?: (map: MindMap) => Promise<void>;
+  onStyleChange?: (style: { structure: 'left'; branchLine: 'curved' }) => Promise<void>;
   onClosePresentation?: () => void;
 };
 let mockViewerProps: ViewerProps | undefined;

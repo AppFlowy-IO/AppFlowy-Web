@@ -1,5 +1,7 @@
 import { cellText } from './server-adapter';
+import { numberSourceIds } from './source-numbering';
 
+import type { ServerSourceBlock } from './server-contract';
 import type { PageSnapshot, Slide, SourceBlock, StoryPlan } from './types';
 
 export interface SourceDetails {
@@ -92,8 +94,46 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
     }
   }
 
+  // The UI projection keeps only the first source ID per block. Citations may use
+  // another canonical ID or a page-root reference, so resolve through the envelope
+  // instead of treating a missing projected ID as missing evidence.
+  const source = snapshot.serverSource;
+  const pageTitles = new Map(source?.sources?.map((page) => [page.pageId, page.title]));
+  const blockDetails = new Map<string, Map<string, SourceDetails>>();
+  const registerBlocks = (blocks: ServerSourceBlock[]) => {
+    for (const block of blocks) {
+      // Row properties are separate evidence locations already described above.
+      // Their source IDs belong to different fields, not aliases of this container.
+      if (block.kind === 'row_properties') continue;
+      const projected = details.get(block.sourceIds[0] ?? block.id);
+
+      if (projected) {
+        const detail = { ...projected, documentTitle: pageTitles.get(block.pageId) || projected.documentTitle };
+        const pageBlocks = blockDetails.get(block.pageId) ?? new Map<string, SourceDetails>();
+
+        pageBlocks.set(block.id, detail);
+        blockDetails.set(block.pageId, pageBlocks);
+        for (const id of block.sourceIds) details.set(id, detail);
+      }
+
+      registerBlocks(block.children);
+    }
+  };
+
+  registerBlocks(source?.blocks ?? []);
+
   for (const [id, reference] of Object.entries(snapshot.serverSource?.references ?? {})) {
     const location = reference.location;
+
+    if (location.kind === 'document' || location.kind === 'code') {
+      const detail = location.blockId ? blockDetails.get(location.pageId)?.get(location.blockId) : undefined;
+      const title = pageTitles.get(location.pageId);
+
+      if (detail) details.set(id, detail);
+      else if (location.kind === 'document' && !location.blockId && !location.propertyId && title)
+        details.set(id, { documentTitle: title, excerpt: 'Document title' });
+      continue;
+    }
 
     if (location.kind !== 'web') continue;
     try {
@@ -124,22 +164,16 @@ export function slideSourceIds(slide: Slide): string[] {
 /** One number per document location across the full deck, in order of first citation. */
 export function numberSlideSources(
   plan: StoryPlan | undefined,
-  details: ReadonlyMap<string, SourceDetails>
+  details: ReadonlyMap<string, SourceDetails>,
+  identities?: ReadonlyMap<string, string>
 ): ReadonlyMap<string, SlideSourceReference> {
-  const references = new Map<string, SlideSourceReference>();
+  const numbers = numberSourceIds(plan?.slides.flatMap(slideSourceIds) ?? [], identities);
 
-  for (const slide of plan?.slides ?? []) {
-    for (const id of slideSourceIds(slide)) {
-      if (references.has(id)) continue;
-      references.set(id, {
-        number: references.size + 1,
-        ...(details.get(id) ?? {
-          documentTitle: 'Source unavailable',
-          excerpt: 'This location is not available in the saved document snapshot.',
-        }),
-      });
-    }
-  }
-
-  return references;
+  return new Map([...numbers].map(([id, number]) => [id, {
+    number,
+    ...(details.get(id) ?? {
+      documentTitle: 'Source unavailable',
+      excerpt: 'This location is not available in the saved document snapshot.',
+    }),
+  }]));
 }

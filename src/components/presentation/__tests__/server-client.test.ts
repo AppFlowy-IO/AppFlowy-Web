@@ -70,11 +70,11 @@ beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: tr
 beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; sessionStorage.clear(); });
 
 test('generation sends IDs and version fences, never prototype authority or source snapshots', () => {
-  const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', style: undefined };
+  const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };
   const wire = generationRequest(input, id);
 
   expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'preset', slideCount: 6 } });
-  for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system']) expect(wire).not.toHaveProperty(field);
+  for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system', 'narrative']) expect(wire).not.toHaveProperty(field);
   expect(JSON.stringify(wire)).not.toContain('server snapshot');
   expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow('Reload the authorized source');
 });

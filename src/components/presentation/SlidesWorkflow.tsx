@@ -34,6 +34,7 @@ import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
+import { sourceIdentities } from './source-numbering';
 import {
   GenerationOptions,
   DeckAction,
@@ -296,7 +297,11 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     () => (sourceChanged ? new Map() : describeSlideSources(sourceSnapshot)),
     [sourceChanged, sourceSnapshot]
   );
-  const sourceReferences = useMemo(() => numberSlideSources(plan, sourceDetails), [plan, sourceDetails]);
+  const identities = useMemo(() => sourceIdentities(sourceSnapshot), [sourceSnapshot]);
+  const sourceReferences = useMemo(
+    () => numberSlideSources(plan, sourceDetails, identities),
+    [plan, sourceDetails, identities]
+  );
 
   useEffect(() => () => downloadController.current?.abort(), []);
   useEffect(() => {

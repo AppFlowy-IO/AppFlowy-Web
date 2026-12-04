@@ -87,7 +87,7 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## Presentation setup (2026-12-04)
 
-- In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. A selected mind map still supplies the narrative for slide generation.
+- In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. PPT uses the original document without mind-map guidance; preserve explicit user-edited story plans separately.
 
 ## CI regression history
 
@@ -236,6 +236,33 @@ This is a regression checklist and record of user expectations, not a claim that
 - When merging shared editor spacing changes, put `data-media-placeholder` on the empty Drive surface itself. Keep the populated preview outside placeholder padding, and verify both surfaces in the browser.
 - Include new Playwright configs in the dedicated test TypeScript project and the existing main ESLint exclusions. Run the full `pnpm lint` command to catch root config files missed by focused source lint.
 - In provider-error tests, wait for the initial authenticated metadata response before installing the failure mock; Picker metadata can render the footer before the preview request finishes. For scroll containment, record the outer scroll position after hovering the target, because Playwright may scroll it into view.
+
+### AI mind maps
+
+- React review follow-up (2026-12-04): `row_properties.sourceIds` refer to distinct fields, not aliases of the first field. Preserve each field’s source label/value (including zero and false) when resolving citation details. Recheck current editor access after asynchronous evidence loading and before starting generation; retain a saved-story draft if access is lost. Keep the source-identity index memoized by snapshot so story typing does not retraverse all evidence. Regression tests reproduce both the incorrect property tooltip and the deferred-save permission race.
+
+- Imported PPT template regression (2026-12-04): generated template-slot text overlaps an appended native table, and the slide number appears twice. In Cloud Premium main `ee6cf68a7eb8e3dffb04435828875daa0990d2c8`, `render/scene.rs` emits all template slots then `append_exhibits` at a fixed body rectangle; it always appends `slide-number` too. `render/template.rs` omits native PPT tables. The supplied McKinsey example has separate card/table layouts; its three card text boxes intersect the renderer's fixed table rectangle. Use compatible template exhibit slots or a clean fallback layout, and a single page-number owner. Do not hide elements in Web to mask a bad server scene; keep preview/PPTX export consistent. This is code/template evidence, not verification of the saved server artifact.
+
+- Imported PPT template review omits the redundant “Save this template to use its theme in future presentations.” hint; keep “Use this template” as the action.
+
+- PPT setup omits the “N slides available for this request. Generating and regenerating use this allowance.” informational hint. Keep actual slide limits, quota errors and upgrade behavior intact.
+
+- Saved PPT story plans must remain editable when reopened before the source envelope has loaded. The pencil action edits a local draft; saving resolves authorized evidence and validates the saved artifact version/source revision before regeneration. Retain drafts on source-read or revision failures, preserve read-only/version guards, and cover discard, save/reopen, and both themes in browser tests. Do not treat a deferred source as a known revision mismatch.
+
+- 2026-12-04: Cloud Premium main `1a3dca668e9838a34610ba727c9ebad5e29de88a` exposes the all-“1” cause: native documents have one top-level root; `libs/appflowy-presentation/src/source/model_input.rs` keeps root citations and filters ordinary descendant references, and `prompt.rs` injects `sources.plain_text.v1`, instructing whole-document citations. Fix the backend text-to-passage mapping and prompt together; frontend renumbering cannot recover missing passage associations. See the backend handoff for exact paths and regression cases. This code inspection does not verify the deployed beta revision or the user's saved artifact.
+
+- Source numbers are cumulative across the complete mind map/deck, independent of the selected node, visible branches, drill-down and fullscreen. Repeated references to the same evidence location reuse one number, including different canonical IDs for that location. Deduplicate repeated badges within one node/slide; never merge distinct blocks merely because their excerpts match.
+- The user confirmed all-“1” sources in both mind maps and generated PPTs. Inspect saved node/slide `sourceIds`, table `sourceIds`, chart-item `sourceId` and the authorized source envelope before claiming a display reset. If all cite one page-level reference, renumbering nodes or slides would invent distinct evidence; backend generation must provide the actual supporting passage IDs for both tasks. Cover deck-wide labels 1, 2, 1 for two passages plus a repeat, including slide changes, saved-deck reopening and presentation mode. Preserve source navigation and document-revision safeguards.
+
+- 2026-12-04 correction: remove “Use mind map as outline” from AI PPT completely, superseding the earlier opt-in requirement. No switch, hint, selection state, or map reference belongs in PPT generation/reuse requests, even when launched from a map. The backend must stop injecting maps into PPT and exclude old map-guided reuse results. Preserve explicit user-edited story plans and source/version validation.
+- Keep the saved session map pointer for independent mind-map discovery/viewing only. Removing the PPT option must not delete maps, block document-based PPT because a map is stale, or regenerate existing decks automatically.
+- Backend handoff for this contract is in `docs/presentation-mindmap-opt-in-backend.md` in the AI mind-map task worktree/branch. Frontend mocked-service tests do not establish live backend prompt or reuse behavior.
+
+- Node details show the summary and sources without an Edit node action or editable fields. Preserve map-style saving and its permissions/race guards.
+- Disable Drill down when no node is selected, when the selection has no child nodes, or when it is already the current root. Hovering the disabled toolbar/popover button must explain the reason: “Select a node to drill down”, “This node has no child nodes”, or “You are already viewing this node”.
+- Check children in the complete map, not just visible nodes: collapsed branches can still be drilled into. Apply the same guard to context menus and keyboard shortcuts; keep parent/breadcrumb navigation working.
+- Source hover details must resolve all authorized canonical citation IDs, including alternate references for a block and page-root references. The UI block projection retains only the first source ID, so do not mistake an unprojected ID for unavailable evidence. Keep stale-source revision and unknown-reference navigation safeguards.
+- Cover no selection, leaves, current roots, collapsed branches, light/dark hover, keyboard navigation, and citation clicks into real Slate/Yjs editor blocks. Distinguish deterministic source-envelope tests from live backend verification.
 
 ## Other issues from previous reviews — apply when relevant
 

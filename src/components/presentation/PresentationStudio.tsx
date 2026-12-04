@@ -36,6 +36,7 @@ import { describeSlideSources } from './slide-sources';
 import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
 import SlidesWorkflow, { type PreparedSlideGeneration, type SlidesWorkflowProps } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
+import { sourceIdentities } from './source-numbering';
 import { hasStoryPlanChanges, prepareStoryPlan } from './story-plan';
 import StyleSettings from './StyleSettings';
 import { Action, Notice } from './ui';
@@ -178,11 +179,6 @@ export default function PresentationStudio({
   const showAIMap = mapChoice?.identity === identity ? mapChoice.ai : true;
   const setShowAIMap = useCallback((ai: boolean) => setMapChoice({ identity, ai }), [identity]);
   const defaultMapAttempt = useRef<string>();
-  const [narrativeSelection, setNarrativeSelection] = useState<{
-    reference: VersionedId;
-    sourceRevision: string;
-  }>();
-  const narrative = narrativeSelection?.sourceRevision === snapshot.revision ? narrativeSelection.reference : undefined;
   const [outlineDraft, setOutlineDraft] = useState<{ plan: StoryPlan; baseline: StoryPlan }>();
   const [stage, setStage] = useState<SlidesStage>(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
   const [notice, setNotice] = useState('');
@@ -218,6 +214,9 @@ export default function PresentationStudio({
   const sourceHeadings = useMemo(() => documentOutline(splitDocument(snapshot)).headings, [snapshot]);
   const sourceMatches =
     !!activeDeck?.version && !!snapshot.serverSource && activeDeck.sourceRevision === snapshot.revision;
+  // Reopened decks load their saved plan before evidence. Editing the draft does not
+  // need evidence; saving resolves it again and checks the immutable source revision.
+  const canEditStory = canWrite && !busy && !!activeDeck?.version && (!snapshot.serverSource || sourceMatches);
   // Plans are compared by serializing them, so do it when the draft changes rather than on every render.
   const outlineChanged = useMemo(
     () => !!outlineDraft && hasStoryPlanChanges(outlineDraft.plan, outlineDraft.baseline),
@@ -234,7 +233,6 @@ export default function PresentationStudio({
     source: snapshot,
     options,
     style,
-    ...(mode === 'slides' && narrative && { narrative }),
   };
   const reuse = useReusableGeneration(
     reuseInput,
@@ -271,14 +269,13 @@ export default function PresentationStudio({
     setOptions(initialDeck?.options ?? DEFAULT_OPTIONS);
     setStage(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
     setOutlineDraft(undefined);
-    setNarrativeSelection(undefined);
     session.current = undefined;
     savedSession.current = undefined;
     sessionQueue.current = Promise.resolve();
     window.clearTimeout(preferenceTimer.current);
     pendingPreferences.current = {};
     // Share already read this deck and its scene. Only normal page entry restores a saved deck.
-    void loadPresentation(scope, controller.signal, initialMode === 'slides' && !initialDeck)
+    void loadPresentation(scope, controller.signal, initialMode === 'slides' && !initialDeck, initialMode !== 'slides')
       .then((loaded) => {
         const selected = initialDeck ?? loaded.deck;
 
@@ -310,11 +307,6 @@ export default function PresentationStudio({
         setCompanyStyles(loaded.styles);
         setMapArtifact(loaded.mapArtifact);
 
-        if (!initialDeck && loaded.mapArtifact?.sourceRevision)
-          setNarrativeSelection({
-            reference: { id: loaded.mapArtifact.id, version: loaded.mapArtifact.version },
-            sourceRevision: loaded.mapArtifact.sourceRevision,
-          });
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
       })
@@ -393,7 +385,7 @@ export default function PresentationStudio({
 
   function persistSelection(
     artifact: VersionedId | null,
-    selectedNarrative?: VersionedId | null,
+    savedMap?: VersionedId | null,
     mapStyle?: MindMapStyle,
     selection: { style: PresentationStyle; options?: GenerationOptions } = { style, options }
   ) {
@@ -401,7 +393,7 @@ export default function PresentationStudio({
     pendingPreferences.current = {};
     persistSession({
       artifact,
-      ...(selectedNarrative !== undefined && { narrative: selectedNarrative }),
+      ...(savedMap !== undefined && { narrative: savedMap }),
       ...(mapStyle && { mapStyle }),
       style: styleReference(selection.style) ?? null,
       options: serverOptions(selection.options ?? options, selection.style),
@@ -524,11 +516,8 @@ export default function PresentationStudio({
     };
 
     if (signal.aborted) return null;
-    const selectedNarrative =
-      narrativeSelection?.sourceRevision === source.revision ? narrativeSelection.reference : undefined;
     const result = await tryOpenReusableGeneration({
       scope, task: 'slides', source, options, style,
-      ...(selectedNarrative && { narrative: selectedNarrative }),
     }, signal);
 
     if (signal.aborted) return null;
@@ -551,7 +540,7 @@ export default function PresentationStudio({
     const options = prepared?.options ?? preferences.current.options;
     const style = prepared?.style ?? preferences.current.style;
 
-    if (busy || !status) return;
+    if (!canWrite || busy || !status) return;
     const count = editedPlan?.slides.length ?? (slide ? 1 : options.slideCountMode === 'auto' ? 1 : options.slideCount);
     const custom = serverOptions(options, style).slideCountMode === 'custom';
     const denial = task === 'mindmap' ? aiMapUpgradeMessage(status)
@@ -569,7 +558,7 @@ export default function PresentationStudio({
       return;
     }
 
-    if (task === 'slides' && (slide || editedPlan) && activeDeck && !sourceMatches) {
+    if (task === 'slides' && (slide || editedPlan) && activeDeck && snapshot.serverSource && !sourceMatches) {
       report(
         new PresentationAPIError(
           'Select the original, unchanged source before regenerating this saved presentation.',
@@ -597,6 +586,9 @@ export default function PresentationStudio({
       };
 
       if (controller.signal.aborted) return;
+      // Source loading may outlive editor access. Read current permissions before
+      // starting a paid job instead of the render that initiated the save.
+      if (!mapContext.current.canWrite) throw new Error('Editor access is required to generate a presentation.');
       setSnapshot(sourceSnapshot);
       if (
         task === 'slides' &&
@@ -609,8 +601,6 @@ export default function PresentationStudio({
           'SOURCE_REVISION_CONFLICT',
           409
         );
-      const currentNarrative =
-        narrativeSelection?.sourceRevision === sourceSnapshot.revision ? narrativeSelection.reference : undefined;
       const result = await runGeneration(
         {
           scope,
@@ -623,7 +613,6 @@ export default function PresentationStudio({
             activeDeck.sourceRevision === sourceSnapshot.revision && {
               artifact: regenerationReference(activeDeck, sourceSnapshot),
             }),
-          ...(task === 'slides' && currentNarrative && { narrative: currentNarrative }),
           ...(slide && { targetSlideIds: [slide.id] }),
           ...(editedPlan && { storyPlan: editedPlan, storyPlanSourceRevision: activeDeck!.sourceRevision }),
         },
@@ -814,12 +803,14 @@ export default function PresentationStudio({
     ? { message: 'The source has no content to show as a mind map.' }
     : { message: 'Loading page structure…', loading: true };
   const mapSourceDetails = useMemo(() => describeSlideSources(snapshot), [snapshot]);
+  const mapSourceIdentities = useMemo(() => sourceIdentities(snapshot), [snapshot]);
   const mapViewer = currentMap?.nodes.length ? (
     <MindMapViewer
       // Another map starts with its own view state; edits keep the artifact ID, so they keep it.
       key={currentArtifact?.id}
       map={currentMap}
       sourceDetails={mapSourceDetails}
+      sourceIdentities={mapSourceIdentities}
       origin={showAIMap ? (savedMapArtifact?.origin === 'ai' ? 'ai' : 'imported') : undefined}
       onUpgrade={upgrade}
       canUsePaidStyles={capabilities?.mindmapStyles}
@@ -830,7 +821,6 @@ export default function PresentationStudio({
         if (reuse.job) void openExisting();
         else void generate('mindmap');
       }}
-      onMapChange={currentArtifact && canWrite ? saveMap : undefined}
       mapStyle={
         currentArtifact
           ? {
@@ -849,16 +839,7 @@ export default function PresentationStudio({
           : undefined
       }
       onSlides={() => {
-        if (!currentArtifact?.sourceRevision) {
-          setNotice('Generate a mind map from the current source to use it as a presentation narrative.');
-          return;
-        }
-
-        setNarrativeSelection({
-          reference: { id: currentArtifact.id, version: currentArtifact.version },
-          sourceRevision: currentArtifact.sourceRevision,
-        });
-        persistSelection(null, { id: currentArtifact.id, version: currentArtifact.version });
+        if (currentArtifact) persistSelection(null, { id: currentArtifact.id, version: currentArtifact.version });
         setActiveDeck(undefined);
         setStage('setup');
         setMode('slides');
@@ -1030,8 +1011,9 @@ export default function PresentationStudio({
                   onPlan={updatePlan}
                   stage={stage}
                   onStage={(next) => {
+                    if (next === 'story' && (!plan || !canEditStory)) return;
                     setOutlineError(undefined);
-                    if (next === 'story' && plan && sourceMatches)
+                    if (next === 'story' && plan)
                       setOutlineDraft({ plan: structuredClone(plan), baseline: structuredClone(plan) });
                     else setOutlineDraft(undefined);
                     setStage(next);
@@ -1077,7 +1059,7 @@ export default function PresentationStudio({
                   }
                   promptBundleVersion={status?.promptBundleVersion}
                   assessmentCache={assessmentCache.current}
-                  canEdit={canWrite && !busy && sourceMatches}
+                  canEdit={canEditStory}
                   maxSlides={status?.maxSlides}
                   maxTemplateBytes={templateUploadLimit(status)}
                   remainingSlides={status?.remainingSlides}

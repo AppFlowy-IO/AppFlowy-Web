@@ -60,7 +60,7 @@ jest.mock('../SlidesWorkflow', () => {
           <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: !props.options.allowWebSearch })}>
             Toggle web search
           </button>
-          <button onClick={() => props.onStage('story')}>Edit story</button>
+          <button disabled={!props.canEdit} onClick={() => props.onStage('story')}>Edit story</button>
           <button onClick={props.onCancel}>Cancel setup</button>
           <button onClick={() => props.onPlan((plan) => ({ ...plan, title: 'Edited title' }))}>Change story</button>
           <span data-testid='outline-changed'>{String(props.hasOutlineChanges)}</span>
@@ -185,7 +185,7 @@ test('job polls that repeat the shown state do not render the studio again', asy
     report = onJob;
     return new Promise(() => undefined);
   });
-  open();
+  open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
   fireEvent.click(screen.getByText('Edit story'));
   fireEvent.click(generateButton());
@@ -240,10 +240,12 @@ test('story plans are compared when the draft changes, not on unrelated renders'
 });
 
 test('the setup stage reaches the dialog before any stage paints', async () => {
-  open();
+  open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
+  fireEvent.click(screen.getByText('Regenerate'));
   fireEvent.click(screen.getByText('Edit story'));
   expect(mockStageReports).toEqual([
+    ['preview', false],
     ['setup', true],
     ['story', false],
   ]);

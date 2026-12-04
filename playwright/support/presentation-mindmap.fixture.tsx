@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 
 import AppTheme from '@/components/main/AppTheme';
 import { METRICS_MAP } from '@/components/presentation/__tests__/fixtures/mindmap-tables';
+import { SAMPLE_SNAPSHOT } from '@/components/presentation/fixtures';
+import { describeSlideSources } from '@/components/presentation/slide-sources';
 import MindMapViewer from '@/components/presentation/MindMapViewer';
 import type { MindMap } from '@/components/presentation/types';
 import '@/components/presentation/presentation.css';
@@ -23,6 +25,8 @@ function Fixture() {
     <div className='ps-root'>
       <MindMapViewer
         map={map}
+        sourceDetails={describeSlideSources(SAMPLE_SNAPSHOT)}
+        canUsePaidStyles
         mapStyle={{ structure: 'balanced', branchLine: 'curved' }}
         canGenerate={false}
         // PresentationStudio always passes a label, including to a presented map.

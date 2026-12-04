@@ -149,7 +149,7 @@ export interface LoadedPresentation {
   status: PresentationStatus; session: StoredSession | null | undefined; warnings: string[]; styles: PresentationStyle[];
   map?: MindMap; mapArtifact?: Artifact<MindMap>; deck?: SavedDeck;
 }
-export async function loadPresentation(scope: PresentationScope, signal?: AbortSignal, restoreDeck = false): Promise<LoadedPresentation> {
+export async function loadPresentation(scope: PresentationScope, signal?: AbortSignal, restoreDeck = false, restoreMap = true): Promise<LoadedPresentation> {
   const warnings: string[] = [];
   const sessionRead = getSession(scope, signal).catch((error: unknown) => {
     if (!(error instanceof PresentationAPIError) || ![403, 404].includes(error.status)) throw error;
@@ -159,15 +159,15 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
   });
   const [status, session, styles, mapArtifact, deck] = await Promise.all([
     getPresentationStatus(scope, signal), sessionRead, listStyles(scope, signal),
-    // The saved narrative needs only the session, so it does not wait for status or styles.
-    sessionRead.then(async (stored) => {
+    // The saved map pointer restores the independent mind-map view, not PPT guidance.
+    restoreMap ? sessionRead.then(async (stored) => {
       const narrative = stored?.payload.narrative;
 
       if (!narrative) return undefined;
       const record = await readArtifact(scope, narrative.id, narrative.version, signal);
 
       return isMapArtifact(record) ? record : undefined;
-    }),
+    }) : undefined,
     restoreDeck ? sessionRead.then((stored) => restorePageDeck(scope, stored?.payload.artifact, signal)) : undefined,
   ]);
 

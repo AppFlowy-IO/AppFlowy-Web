@@ -64,17 +64,14 @@ const map: MindMap = {
 function Viewer({
   value = map,
   mapStyle,
-  onMapChange,
 }: {
   value?: MindMap;
   mapStyle?: { structure: MapStructure; branchLine: MapBranchLine };
-  onMapChange?: (map: MindMap) => Promise<void>;
 }) {
   return (
     <MindMapViewer
       map={value}
       mapStyle={mapStyle}
-      onMapChange={onMapChange}
       canGenerate={false}
       onGenerate={() => undefined}
       onSlides={() => undefined}
@@ -157,21 +154,19 @@ test('measures the canvas on mount, so the first fit uses its real size', () => 
   expect(zoom()).toBe('60%');
 });
 
-test('refits a resized canvas in place without remounting the map or an unsaved node edit', () => {
-  render(<Viewer onMapChange={jest.fn()} />);
+test('refits a resized canvas in place without remounting the map or its open node details', () => {
+  render(<Viewer />);
   const wrapper = canvas().querySelector('.react-transform-wrapper');
 
   fireEvent.click(screen.getByRole('button', { name: 'Scope' }));
-  fireEvent.click(screen.getByText('Edit node'));
-  const label = screen.getByLabelText<HTMLInputElement>('Node label');
+  const details = screen.getByRole('dialog', { hidden: true });
 
-  fireEvent.change(label, { target: { value: 'Unsaved scope' } });
   expect(zoom()).toBe('90%');
   resizeCanvas(400, 300);
   expect(zoom()).toBe('60%');
   expect(canvas().querySelector('.react-transform-wrapper')).toBe(wrapper);
-  expect(screen.getByLabelText('Node label')).toBe(label);
-  expect(label.value).toBe('Unsaved scope');
+  expect(screen.getByRole('dialog', { hidden: true })).toBe(details);
+  expect(details.textContent).toContain('What ships first.');
 });
 
 test('ignores resize notifications that keep the rounded size or come from a hidden canvas', () => {
@@ -236,31 +231,17 @@ test('lays out a new map with its saved style in the first commit', () => {
   expect(commits).toEqual(['launch plan: right rounded', 'roadmap: down curved']);
 });
 
-test('keeps a newer selection when a node save finishes, and shows the node from the current map', async () => {
-  let accept!: () => void;
-  const onMapChange = jest.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        accept = resolve;
-      })
-  );
+test('keeps the selection and refreshes its details when the map changes', () => {
   const pressed = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-pressed');
-  const view = render(<Viewer onMapChange={onMapChange} />);
+  const view = render(<Viewer />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Scope' }));
-  fireEvent.click(screen.getByText('Edit node'));
-  fireEvent.change(screen.getByLabelText('Node label'), { target: { value: 'Scope v2' } });
-  fireEvent.click(screen.getByText('Save node'));
-  expect(onMapChange).toHaveBeenCalledTimes(1);
-  // Choose another node while the map write is still in flight.
   fireEvent.click(screen.getByRole('button', { name: 'Risks' }));
-  await act(async () => accept());
   expect([pressed('Scope'), pressed('Risks')]).toEqual(['false', 'true']);
 
   view.rerender(
     <Viewer
       value={{ ...map, nodes: map.nodes.map((node) => (node.id === 'risks' ? { ...node, label: 'Accepted' } : node)) }}
-      onMapChange={onMapChange}
     />
   );
   expect(screen.getByRole('dialog', { hidden: true }).querySelector('h3')?.textContent).toBe('Accepted');

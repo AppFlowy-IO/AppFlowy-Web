@@ -101,6 +101,23 @@ test('opening the studio reads no deck catalog and reads the saved narrative as 
   expect(mockRequest).toHaveBeenCalledTimes(4);
 });
 
+test('PPT loads independently of a missing saved mind map without clearing its session pointer', async () => {
+  const session = { payload: { narrative: { id: 'missing-map', version: 4 } } };
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/status`) return ok(status);
+    if (config.url === `${root}/session`) return ok(session);
+    if (config.url === `${root}/styles` || config.url === `${root}/decks`) return ok({ items: [], nextCursor: null });
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+  const loaded = await loadPresentation(scope, undefined, true, false);
+
+  expect(loaded.session).toEqual(session);
+  expect(loaded.mapArtifact).toBeUndefined();
+  expect(calls().some((call) => call.includes('/artifacts/'))).toBe(false);
+  expect(mockRequest).toHaveBeenCalledTimes(4);
+});
+
 test('a saved deck of a known version reads its artifact and scene together', async () => {
   const artifactRead = deferred();
 
