@@ -77,6 +77,7 @@ This is a regression checklist and record of user expectations, not a claim that
 - Review follow-up (2026-11-28): the picker stays open while a view is created or copied. Picks are handled one at a time (`linkingRef`); a second pick had started a second copy that no block showed. The dashboard goes into the slash block captured before the copy (`captureBlockCreationTarget`), as other layouts do, not wherever the cursor is when it finishes; if that block is gone, the new dashboard is deleted.
 - Coverage: `linked-database-options.test.ts`, `SlashPanel.creation.test.tsx`, and `dashboard-linked-existing.feature` (both `dashboard-bdd` shards): the copy with listing, View mode, server round trip, reload and a separate arrangement; a picked database still starting empty; a `/dashboard` dashboard from another document; own copies of owned widget views. With the copy turned off (`duplicate: false`) its three copy scenarios fail.
 - An embedded dashboard uses the surrounding document background in both themes, as on Desktop. In dark mode this also matches a linked grid. `linked-dashboard-theme.spec.ts` checks the empty and populated dashboard against the document and checks the full-page dashboard against its own canvas token in each theme.
+- Reopening a document with a saved, empty dashboard shows it in View mode. Choosing Edit still works. A newly created dashboard opens in Edit mode on its first visit, and an empty standalone dashboard also opens in Edit mode.
 
 ## Row duplication relation regressions
 
