@@ -121,7 +121,7 @@ export const CodeBlock = forwardRef<HTMLDivElement, EditorElementProps<CodeNode>
                   focus: pointAt(editor, path, end < 0 ? text.length : end),
                 });
               }}
-              className={`code-block-source appflowy-scroller ${node.data.wrap_code ? 'is-wrapped' : ''} ${
+              className={`code-block-source appflowy-scroller ${node.data.wrap_code === true ? 'is-wrapped' : ''} ${
                 isMermaid && mode === 'preview' ? 'code-source-hidden' : ''
               }`}
             >
