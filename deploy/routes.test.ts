@@ -524,6 +524,37 @@ describe('routes - static file handling', () => {
       expect(await response.text()).toContain(`[Web app](${appLink})`);
     });
 
+    // Requirement (2026-12-04): once a page is unpublished, nothing of it may
+    // stay in llms.txt. The file is fixed text that names no published page,
+    // and the route never asks which pages are published.
+    it('names no published page, so unpublishing one leaves nothing behind', async () => {
+      // The real file of any deployment, not the short template of the other cases.
+      mockReadFileSync.mockReturnValue(jest.requireActual<typeof import('fs')>('fs').readFileSync(siteFile, 'utf8'));
+
+      const whilePublished = await (await runRoutes('/llms.txt', 'wiki.example.org')).text();
+
+      mockFetchPublishMetadata.mockRejectedValue(new Error('page is not published'));
+
+      const afterUnpublishing = await (await runRoutes('/llms.txt', 'wiki.example.org')).text();
+      const ownLinks = Array.from(whilePublished.matchAll(/\]\((https:\/\/wiki\.example\.org[^)]*)\)/g), ([, url]) => url);
+
+      expect(afterUnpublishing).toBe(whilePublished);
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+      // A published page lives at /<namespace>/<page-name>: no link has that shape.
+      expect(ownLinks).toEqual(['https://wiki.example.org/app', 'https://wiki.example.org/login']);
+    });
+
+    // Another port is another site: the official file's links are fixed.
+    it('serves appflowy.com on another port the file of any deployment', async () => {
+      mockReadFileSync.mockReturnValue(template);
+
+      const response = await runRoutes('/llms.txt', 'appflowy.com:8443');
+
+      expect(await response.text()).toContain('- [Web app](https://appflowy.com:8443/app)');
+      expect(mockReadFileSync).toHaveBeenCalledWith(siteFile, 'utf8');
+      expect(mockReadFileSync).not.toHaveBeenCalledWith(officialSiteFile, 'utf8');
+    });
+
     it.each(['appflowy.com', 'appflowy.com:443', 'AppFlowy.COM'])(
       'serves the official site file, which lists the marketing pages, when the request host is %s',
       async (host) => {
@@ -598,6 +629,9 @@ describe('routes - static file handling', () => {
       'wiki.example.org:080',
       'wiki.example.org:',
       'wiki.example.org:8443:9',
+      'wiki.example.org:8443.',
+      'wiki.0x1a',
+      'wiki.example.0x',
       `${'a'.repeat(64)}.example.org`,
     ])('answers 404 for the malformed address %s', async (host) => {
       const response = await runRoutes('/llms.txt', host);

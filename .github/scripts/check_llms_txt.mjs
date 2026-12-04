@@ -62,6 +62,13 @@ for (const host of refused) {
   check(!response.body.includes('# AppFlowy') && !response.body.includes('{{origin}}'), `${name}: served the file`);
 }
 
+// The address comes from the Host header alone. A request line may hold a
+// full URL with another host: that host must never reach the file.
+const full = await request('wiki.example.org:8443', 'GET', 'http://other.example/llms.txt');
+
+check(full.status === 200 || full.status === 404, `A full URL in the request line answered ${full.status}`);
+check(!full.body.includes('other.example'), 'A full URL in the request line put its own host into the file');
+
 // The rules apply to this one path: the app's other pages are untouched.
 const app = await request('wiki.example.org', 'GET', '/app');
 

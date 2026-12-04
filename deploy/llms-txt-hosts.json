@@ -104,6 +104,26 @@
       "host": "notappflowy.com",
       "origin": "https://notappflowy.com",
       "file": "llms.txt"
+    },
+    {
+      "host": "appflowy.com:80",
+      "origin": "https://appflowy.com",
+      "file": "llms.official.txt"
+    },
+    {
+      "host": "appflowy.com:8443",
+      "origin": "https://appflowy.com:8443",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.0xyz",
+      "origin": "https://wiki.0xyz",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.x0",
+      "origin": "https://wiki.x0",
+      "file": "llms.txt"
     }
   ],
   "refused": [
@@ -134,6 +154,12 @@
     "wiki.example.org:8443abc",
     "wiki.example.org:8443:9",
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org",
-    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "wiki.example.org:8443.",
+    "wiki.example.org.:8443.",
+    "wiki.0x1a",
+    "wiki.example.0x",
+    "0x7f.0.0.1",
+    "wiki.example.org.0X1A"
   ]
 }

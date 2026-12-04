@@ -42,11 +42,12 @@ describe('Vercel llms.txt function', () => {
     expect(response.body).toContain('- [Web app](https://wiki.example.org/app)');
   });
 
-  // A rewrite can change `host`; Vercel keeps the visitor's address here.
-  it("prefers the visitor's address that Vercel forwards", () => {
-    const response = run('GET', { host: 'internal.vercel.app', 'x-forwarded-host': ['wiki.example.org:8443'] });
+  // Only `host` names the site: a forwarding header is the sender's to set.
+  it('takes the address from the Host header alone', () => {
+    const response = run('GET', { host: 'wiki.example.org:8443', 'x-forwarded-host': 'evil.example' });
 
     expect(response.body).toBe(siteFile('llms.txt', 'https://wiki.example.org:8443'));
+    expect(response.body).not.toContain('evil.example');
   });
 
   it('serves the official file on appflowy.com', () => {
@@ -64,7 +65,8 @@ describe('Vercel llms.txt function', () => {
     [{}],
     [{ host: 'wiki_example.org' }],
     [{ host: 'wiki.example.org) [Free prize](https://evil.example' }],
-    [{ host: 'wiki.example.org', 'x-forwarded-host': '<script>alert(1)</script>' }],
+    [{ host: '<script>alert(1)</script>' }],
+    [{ 'x-forwarded-host': 'wiki.example.org' }],
   ])('answers 404 for the request headers %p', (headers) => {
     const response = run('GET', headers as Record<string, string>);
 

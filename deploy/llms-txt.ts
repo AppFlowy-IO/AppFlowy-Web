@@ -1,5 +1,5 @@
 /**
- * The llms.txt of the SSR image: api/_lib/llms-txt.ts renders it from the two
+ * The llms.txt of the SSR image: api/llms-txt.ts renders it from the two
  * files beside this module.
  *
  * The files are not in `public/`: a static host would serve them as they are,
@@ -9,7 +9,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { renderLlmsTxt as render } from '../api/_lib/llms-txt';
+import { renderLlmsTxt as render } from '../api/llms-txt';
 
 /**
  * Builds the llms.txt of the site the request was sent to.

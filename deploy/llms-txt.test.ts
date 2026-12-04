@@ -3,12 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import {
-  OFFICIAL_HOSTNAME,
-  OFFICIAL_SITE_FILE_NAME,
-  SITE_ADDRESS_PATTERN,
-  SITE_FILE_NAME,
-} from '../api/_lib/llms-txt';
+import { OFFICIAL_ORIGIN, OFFICIAL_SITE_FILE_NAME, SITE_ADDRESS_PATTERN, SITE_FILE_NAME } from '../api/llms-txt';
 
 import { APP_PATHS, matchesAppPath } from './app-paths';
 import { defaultSite } from './config';
@@ -44,8 +39,22 @@ describe('llms.txt request hosts', () => {
     expect(origins.get('Wiki.Example.ORG')).toBe('https://wiki.example.org');
   });
 
-  it("treats the default site's host as the official one", () => {
-    expect(OFFICIAL_HOSTNAME).toBe(new URL(defaultSite).hostname);
+  // An accepted address must make links a URL parser reads back unchanged:
+  // "wiki.0x1a" would not, because parsers take it for an IPv4 address.
+  it.each(hostCases.served)('builds an origin that URL parsers accept for request host $host', ({ origin }) => {
+    expect(new URL(origin).origin).toBe(origin);
+    expect(new URL(`${origin}/app`).href).toBe(`${origin}/app`);
+  });
+
+  it('treats the default site as the official one, on its default port only', () => {
+    const files = new Map(hostCases.served.map(({ host, file }) => [host, file]));
+
+    expect(OFFICIAL_ORIGIN).toBe(defaultSite);
+    expect(files.get('appflowy.com')).toBe(OFFICIAL_SITE_FILE_NAME);
+    expect(files.get('AppFlowy.COM:443')).toBe(OFFICIAL_SITE_FILE_NAME);
+    // The official file's links are fixed: on another port they would lead elsewhere.
+    expect(files.get('appflowy.com:8443')).toBe(SITE_FILE_NAME);
+    expect(renderLlmsTxt('appflowy.com:8443')).toContain('- [Web app](https://appflowy.com:8443/app)');
   });
 });
 
@@ -78,6 +87,9 @@ describe('llms.txt on each host', () => {
     expect(accepted).toContain(`"~${SITE_ADDRESS_PATTERN.source}" 1;`);
     expect(accepted).toContain('default 0;');
     expect(location).toMatch(/if \(\$llms_txt_site_ok = 0\) \{\s+return 404;\s+\}/);
+    // $host can come from a full URL in the request line, which is refused.
+    expect(nginxMap('$request', '$llms_txt_path_request')).toContain('"~^[A-Z]+ /" 1;');
+    expect(location).toMatch(/if \(\$llms_txt_path_request = 0\) \{\s+return 404;\s+\}/);
     expect(location).toContain("sub_filter '{{origin}}' 'https://$host$llms_txt_port';");
     expect(location).toContain('sub_filter_once off;');
   });
@@ -91,13 +103,14 @@ describe('llms.txt on each host', () => {
   });
 
   it('serves both files from the nginx-only image, the official one for the official host only', () => {
-    const file = nginxMap('$host', '$llms_txt_file');
+    // Keyed on the address with its port: only https://appflowy.com is the official site.
+    const file = nginxMap('$host$llms_txt_port', '$llms_txt_file');
     const [, source, directory] = /COPY --from=builder (.+) (\S+)\n/.exec(
       readRepoFile('docker', 'Dockerfile').split('# llms.txt templates')[1] ?? ''
     ) ?? [];
 
     expect(file).toContain(`default /${SITE_FILE_NAME};`);
-    expect(file).toContain(`${OFFICIAL_HOSTNAME} /${OFFICIAL_SITE_FILE_NAME};`);
+    expect(file).toContain(`${new URL(OFFICIAL_ORIGIN).host} /${OFFICIAL_SITE_FILE_NAME};`);
     expect(source.split(' ').sort()).toEqual([`/app/deploy/${OFFICIAL_SITE_FILE_NAME}`, `/app/deploy/${SITE_FILE_NAME}`]);
     // Outside the web root: served as they are, the files would keep their placeholder.
     expect(directory).toBe('/usr/share/nginx/llms/');
@@ -113,7 +126,7 @@ describe('llms.txt on each host', () => {
     expect(location).toContain('proxy_pass http://bun_ssr;');
     expect(location).toContain('proxy_set_header Host $http_host;');
     expect(location).not.toContain('proxy_set_header Host $host;');
-    expect(readRepoFile('docker', 'Dockerfile.ssr')).toMatch(/^COPY .*api\/_lib\/llms-txt\.ts .*\/app\/api\/_lib\/$/m);
+    expect(readRepoFile('docker', 'Dockerfile.ssr')).toMatch(/^COPY api\/llms-txt\.ts \/app\/api\/$/m);
   });
 
   it('sends /llms.txt to its function on Vercel, with both files', () => {
@@ -132,6 +145,9 @@ describe('llms.txt on each host', () => {
     expect(rule).toBeGreaterThanOrEqual(0);
     expect(rule).toBeLessThan(shell);
     expect(fs.existsSync(path.join(ROOT, 'api', 'llms-txt.ts'))).toBe(true);
+    // Vercel keeps a relative import as written, and Node cannot resolve one
+    // without an extension, so the function must load with no project import.
+    expect(readRepoFile('api', 'llms-txt.ts')).not.toMatch(/from '\.{1,2}\//);
     expect(`deploy/${SITE_FILE_NAME}`).toMatch(included);
     expect(`deploy/${OFFICIAL_SITE_FILE_NAME}`).toMatch(included);
   });
@@ -234,6 +250,12 @@ describe('llms.txt content', () => {
     ['a Markdown link and a bare URL', '- [A](https://a.example/x)\nat https://b.example/y.', ['https://a.example/x', 'https://b.example/y']],
     ['a URL pattern in inline code', 'Pages live at `https://site.example/<namespace>/<page>`.', []],
     ['the same URL twice', 'https://a.example and https://a.example', ['https://a.example']],
+    // A link's target is followed as written, so its last character counts:
+    // trimming it would check "/pricing" while agents are sent to "/pricing.".
+    ['a link whose target ends in a dot', '- [Pricing](https://a.example/pricing.)', ['https://a.example/pricing.']],
+    ['a link whose target ends in a slash', '- [Docs](https://a.example/readme.md/): Start', ['https://a.example/readme.md/']],
+    ['a link followed by a sentence', 'Read [the docs](https://a.example/docs). Then https://b.example.', ['https://a.example/docs', 'https://b.example']],
+    ['a link to a page of the site itself', '- [Home](/app) and [mail](mailto:a@b.example)', []],
   ])('lists the URLs of %s', (_case, content, urls) => {
     expect(listLlmsTxtUrls(content)).toEqual(urls);
   });

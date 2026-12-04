@@ -49,7 +49,7 @@ COPY deploy/ /app/deploy/
 COPY api/_lib/youtube.ts api/_lib/youtube-import.ts /app/api/_lib/
 COPY api/_lib/link-preview-response.ts api/_lib/unfurl.ts api/_lib/public-http.ts /app/api/_lib/
 COPY api/_lib/pdf-proxy.ts api/_lib/pdf-proxy-response.ts /app/api/_lib/
-COPY api/_lib/llms-txt.ts /app/api/_lib/
+COPY api/llms-txt.ts /app/api/
 COPY src/application/integrations/youtube-url.ts /app/src/application/integrations/youtube-url.ts
 COPY docker/nginx-ssr.conf /etc/nginx/nginx.conf 
 COPY docker/supervisord-ssr.conf /etc/supervisor/conf.d/supervisord.conf
