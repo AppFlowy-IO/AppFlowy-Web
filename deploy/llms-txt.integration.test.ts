@@ -11,6 +11,8 @@ import { listLlmsTxtUrls } from './llms-txt-urls';
 
 const SELF_HOSTED_ORIGIN = 'https://wiki.example.org';
 const REQUEST_TIMEOUT_MS = 20_000;
+// docs.appflowy.io's home page and its own llms.txt, which the index does not list.
+const DOCS_ENTRY_PATHS = new Set(['/', '/llms.txt']);
 // The target of a list item's link: "- [Name](https://...)".
 const LIST_LINK = /^- \[[^\]]+\]\((https:\/\/[^\s)]+)\)/gm;
 
@@ -88,9 +90,11 @@ describe('llms.txt links on the live sites', () => {
 
     expect(indexed.size).toBeGreaterThan(0);
 
+    // Every documentation URL but the site's home and its index must be in the
+    // index exactly as written: "page.md/" redirects to a 200 as well.
     const unlisted = publicUrls
       .map((url) => new URL(url))
-      .filter((url) => url.hostname === 'docs.appflowy.io' && url.pathname.endsWith('.md'))
+      .filter((url) => url.hostname === 'docs.appflowy.io' && !DOCS_ENTRY_PATHS.has(url.pathname))
       .filter((url) => !indexed.has(url.href))
       .map((url) => url.href);
 

@@ -507,8 +507,15 @@ describe('routes - static file handling', () => {
     it.each([
       ['Wiki.Example.ORG', 'https://wiki.example.org/app'],
       ['wiki.example.org:8443', 'https://wiki.example.org:8443/app'],
+      // Links use https, so the default ports of https and http are left out.
+      ['wiki.example.org:443', 'https://wiki.example.org/app'],
+      ['wiki.example.org:80', 'https://wiki.example.org/app'],
+      // A fully qualified name: the same host.
+      ['wiki.example.org.', 'https://wiki.example.org/app'],
+      ['wiki.example.org.:8443', 'https://wiki.example.org:8443/app'],
       ['192.168.1.20', 'https://192.168.1.20/app'],
       ['localhost:3000', 'https://localhost:3000/app'],
+      ['my-wiki.example.co.uk:65535', 'https://my-wiki.example.co.uk:65535/app'],
     ])('builds the links of request host %s as %s', async (host, appLink) => {
       mockReadFileSync.mockReturnValue(template);
 
@@ -563,11 +570,39 @@ describe('routes - static file handling', () => {
       'wiki.example.org) [Free prize](https://evil.example',
       '<script>alert(1)</script>',
       'wiki example org',
+      'wiki_example.org',
+      '[::1]:3000',
     ])('answers 404, not the publish shell, when the request host is %p', async (host) => {
       const response = await runRoutes('/llms.txt', host);
 
       expect(response.status).toBe(404);
       expect(await response.text()).toBe('Not Found');
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+    });
+
+    // Addresses no site can have: links built from them would lead nowhere.
+    it.each([
+      'wiki.-example.org',
+      '-wiki.example.org',
+      'wiki-.example.org',
+      'wiki..example.org',
+      'wiki.example.org..',
+      '999.999.999.999',
+      '256.1.1.1',
+      '1.2.3',
+      'wiki.example.123',
+      'wiki.example.org:99999',
+      'wiki.example.org:65536',
+      'wiki.example.org:0',
+      'wiki.example.org:080',
+      'wiki.example.org:',
+      'wiki.example.org:8443:9',
+      `${'a'.repeat(64)}.example.org`,
+    ])('answers 404 for the malformed address %s', async (host) => {
+      const response = await runRoutes('/llms.txt', host);
+
+      expect(response.status).toBe(404);
       expect(mockReadFileSync).not.toHaveBeenCalled();
       expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
     });

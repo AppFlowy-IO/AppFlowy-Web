@@ -1,0 +1,139 @@
+{
+  "//": [
+    "Request hosts and the llms.txt each must get. deploy/llms-txt.test.ts runs them through the",
+    "renderer; .github/scripts/check_llms_txt.mjs sends them to both Docker images, whose nginx",
+    "either renders the file itself (docker/nginx.conf) or passes the host on (docker/nginx-ssr.conf)."
+  ],
+  "served": [
+    {
+      "host": "wiki.example.org",
+      "origin": "https://wiki.example.org",
+      "file": "llms.txt"
+    },
+    {
+      "host": "Wiki.Example.ORG",
+      "origin": "https://wiki.example.org",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.example.org:8443",
+      "origin": "https://wiki.example.org:8443",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.example.org:443",
+      "origin": "https://wiki.example.org",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.example.org:80",
+      "origin": "https://wiki.example.org",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.example.org.",
+      "origin": "https://wiki.example.org",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.example.org.:8443",
+      "origin": "https://wiki.example.org:8443",
+      "file": "llms.txt"
+    },
+    {
+      "host": "my-wiki.example.co.uk:65535",
+      "origin": "https://my-wiki.example.co.uk:65535",
+      "file": "llms.txt"
+    },
+    {
+      "host": "xn--bcher-kva.example:1",
+      "origin": "https://xn--bcher-kva.example:1",
+      "file": "llms.txt"
+    },
+    {
+      "host": "192.168.1.20",
+      "origin": "https://192.168.1.20",
+      "file": "llms.txt"
+    },
+    {
+      "host": "10.0.0.255:8080",
+      "origin": "https://10.0.0.255:8080",
+      "file": "llms.txt"
+    },
+    {
+      "host": "localhost:3000",
+      "origin": "https://localhost:3000",
+      "file": "llms.txt"
+    },
+    {
+      "host": "wiki.example.1a",
+      "origin": "https://wiki.example.1a",
+      "file": "llms.txt"
+    },
+    {
+      "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "origin": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "file": "llms.txt"
+    },
+    {
+      "host": "appflowy.com",
+      "origin": "https://appflowy.com",
+      "file": "llms.official.txt"
+    },
+    {
+      "host": "AppFlowy.COM:443",
+      "origin": "https://appflowy.com",
+      "file": "llms.official.txt"
+    },
+    {
+      "host": "appflowy.com.",
+      "origin": "https://appflowy.com",
+      "file": "llms.official.txt"
+    },
+    {
+      "host": "appflowy.com.example.org",
+      "origin": "https://appflowy.com.example.org",
+      "file": "llms.txt"
+    },
+    {
+      "host": "docs.appflowy.com",
+      "origin": "https://docs.appflowy.com",
+      "file": "llms.txt"
+    },
+    {
+      "host": "notappflowy.com",
+      "origin": "https://notappflowy.com",
+      "file": "llms.txt"
+    }
+  ],
+  "refused": [
+    "wiki_example.org",
+    "user@wiki.example.org",
+    "wiki.example.org/app",
+    "wiki.example.org) [Free prize](https://evil.example",
+    "<script>alert(1)</script>",
+    "wiki example org",
+    "{{origin}}",
+    "[::1]:3000",
+    "wiki.-example.org",
+    "-wiki.example.org",
+    "wiki-.example.org",
+    "wiki..example.org",
+    "wiki.example.org..",
+    ".wiki.example.org",
+    "999.999.999.999",
+    "256.1.1.1",
+    "1.2.3",
+    "01.2.3.4",
+    "wiki.example.123",
+    "wiki.example.org:99999",
+    "wiki.example.org:65536",
+    "wiki.example.org:0",
+    "wiki.example.org:080",
+    "wiki.example.org:",
+    "wiki.example.org:8443abc",
+    "wiki.example.org:8443:9",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}

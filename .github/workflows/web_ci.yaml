@@ -206,28 +206,12 @@ jobs:
           grep -q '^Invalid PDF request$' /tmp/appflowy-pdf-proxy-response
 
       - name: Verify llms.txt describes the site it is served on
-        if: matrix.dockerfile == 'docker/Dockerfile.ssr'
         run: |
           set -euo pipefail
-          # deploy/llms-txt.ts builds the links from the Host header nginx forwards.
-          HEADERS=$(curl -sS --max-time 5 -D - -o /tmp/appflowy-llms-txt -H 'Host: wiki.example.org' http://localhost:8080/llms.txt)
-          echo "$HEADERS" | head -n 1 | grep -q ' 200' || (echo "ERROR: /llms.txt did not answer 200" && exit 1)
-          echo "$HEADERS" | grep -qi '^content-type: text/plain' || (echo "ERROR: /llms.txt is not plain text" && exit 1)
-          head -n 1 /tmp/appflowy-llms-txt | grep -qx '# AppFlowy' || (echo "ERROR: /llms.txt does not start with its title" && exit 1)
-          grep -qF '(https://wiki.example.org/app)' /tmp/appflowy-llms-txt || (echo "ERROR: /llms.txt does not link the site's own app" && exit 1)
-          if grep -qF '{{' /tmp/appflowy-llms-txt; then echo "ERROR: /llms.txt kept a placeholder" && exit 1; fi
-          echo "✓ /llms.txt links the requesting site"
-
-          # appflowy.com's file adds the marketing pages, which no other domain has.
-          curl -fsS --max-time 5 -H 'Host: appflowy.com' http://localhost:8080/llms.txt | grep -qF '(https://appflowy.com/pricing)' || \
-            (echo "ERROR: appflowy.com did not get the official /llms.txt" && exit 1)
-          if grep -qF '/pricing' /tmp/appflowy-llms-txt; then echo "ERROR: a self-hosted /llms.txt lists appflowy.com's marketing pages" && exit 1; fi
-          echo "✓ appflowy.com gets the official /llms.txt"
-
-          # The host is written into the file: anything but a host name is refused.
-          STATUS=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -H 'Host: wiki_example.org' http://localhost:8080/llms.txt)
-          test "$STATUS" = 404 || (echo "ERROR: /llms.txt answered $STATUS for an invalid host" && exit 1)
-          echo "✓ /llms.txt refuses an invalid host"
+          # Both images: the nginx-only image fills in the file in nginx (docker/nginx.conf), the
+          # SSR image in the Bun server behind nginx. The script sends every request host of
+          # deploy/llms-txt-hosts.json, non-default ports included, and compares the answers.
+          node .github/scripts/check_llms_txt.mjs http://localhost:8080
 
       - name: Verify failed SSR startup makes the container unready
         if: matrix.dockerfile == 'docker/Dockerfile.ssr'

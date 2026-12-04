@@ -14,6 +14,7 @@ on:
       - "deploy/llms.txt"
       - "deploy/llms.official.txt"
       - "deploy/llms-txt.ts"
+      - "api/_lib/llms-txt.ts"
       - "deploy/llms-txt-urls.ts"
       - "deploy/llms-txt.integration.test.ts"
       - ".github/workflows/llms_txt_links.yaml"
