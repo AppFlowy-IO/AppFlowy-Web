@@ -391,9 +391,18 @@ export function CodeMenu({
           () => setData({ pin_language: !data.pin_language }, false),
           { checked: !!data.pin_language }
         )}
-        {row(label('wrapCode', 'Wrap code'), <Icons.WrapIcon />, () => setData({ wrap_code: !data.wrap_code }, false), {
-          checked: !!data.wrap_code,
-        })}
+        {row(
+          label('wrapCode', 'Wrap code'),
+          <Icons.WrapIcon />,
+          () =>
+            run(() => {
+              const source = live()?.[0] as CodeNode | undefined;
+
+              if (source)
+                CustomEditor.setBlockData(editor, source.blockId, { wrap_code: source.data.wrap_code !== true });
+            }, false),
+          { checked: data.wrap_code === true }
+        )}
         {row(
           label('formatCode', 'Format code'),
           <Icons.FormatIcon />,

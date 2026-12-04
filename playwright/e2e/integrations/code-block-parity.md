@@ -164,10 +164,20 @@ All 33 results from the user's [closed `code-block` issue query](https://github.
 | [#3555](https://github.com/AppFlowy-IO/AppFlowy/issues/3555) [FR] Executing code blocks | Not implemented | Code execution/runtime integration is not part of this editor implementation. |
 | [#3478](https://github.com/AppFlowy-IO/AppFlowy/issues/3478) [FR] Add a copy button to the top-right corner of the code block. | Verified in Web | Top-right Copy appears on hover and on touch, copies exact source, and works in read-only documents. |
 
+## Wrap code
+
+[Premium PR #1607](https://github.com/AppFlowy-IO/AppFlowy-Premium/pull/1607) stores the per-block preference as `wrap_code`. The Web toolbar's More menu and the six-dot block menu both update that field. Only `true` enables wrapping. Turning it off restores horizontal scrolling, and either setting preserves the source text.
+
+The desktop integration test maps to “Wrap code is reversible and persists independently for each block” in [code-block.spec.ts](code-block.spec.ts). The Web test reloads the Slate/Yjs fixture in place of reopening a native tab. It checks both menu entry points, the adjacent block, the restored layout, and code content. A second test exercises forward and backward keyboard selection in wrapped code.
+
+```sh
+pnpm test:e2e:code-block -g 'Wrap code is reversible|wrap toggles'
+```
+
 ## Remaining scope
 
 - Not implemented: line numbers, Luau, selectable code fonts and code execution.
 - Not verified: service-backed HTML/Markdown export round-trips, native Moto/Android regressions, native Windows behavior and the historical Flutter/macOS crash.
 - Rendering uses Mermaid's diagram engine; node geometry follows the source/engine rather than reproducing a hard-coded illustration. The neutral light/dark palette, display controls and overlay follow Figma.
 - New UI strings are supplied in English through the existing localization workflow; other locales use the configured fallback until translated.
-- No Flutter schema migration is required: existing language, caption, pin and Mermaid mode fields are retained. `wrap_code` is optional Web presentation metadata; older Flutter clients retain their existing wrapping behavior.
+- No Flutter schema migration is required: existing language, caption, pin and Mermaid mode fields are retained. `wrap_code` is optional presentation metadata shared with Flutter.

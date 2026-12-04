@@ -33,12 +33,12 @@ else {
   const seed = new URLSearchParams(location.search).get('seed');
 
   if (seed) {
-    const block = JSON.parse(seed);
+    const blocks = JSON.parse(seed);
 
     slateContentInsertToYData(
       getDocument(doc.getMap(YjsEditorKey.data_section)).get(YjsEditorKey.page_id) as string,
       0,
-      [block],
+      Array.isArray(blocks) ? blocks : [blocks],
       doc
     );
   }
