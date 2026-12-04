@@ -98,7 +98,6 @@ function props(download: jest.Mock, id = 'deck-one'): SlidesWorkflowProps {
     canEdit: true,
     onUpgrade: jest.fn(),
     sourceChanged: false,
-    hasNarrative: false,
     origin: 'Saved',
     exportReady: true,
     onDownload: download,

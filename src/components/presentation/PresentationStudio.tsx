@@ -1089,7 +1089,6 @@ export default function PresentationStudio({
                   onStatusRefresh={refreshStatus}
                   onUpgrade={onUpgrade ?? (() => setNotice('Open workspace billing to compare plans.'))}
                   sourceChanged={!!activeDeck && !!snapshot.serverSource && !sourceMatches}
-                  hasNarrative={!!narrative}
                   origin={activeDeck ? 'Saved presentation' : 'Current page'}
                 />
               </>

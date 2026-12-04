@@ -85,6 +85,10 @@ This is a regression checklist and record of user expectations, not a claim that
 - A duplicate's reciprocal graph belongs to its creation history group, even though ordinary relation edits skip history. Foreign row writes need an owner-specific history origin and lifecycle cleanup so unrelated target edits retain their own undo history.
 - Late completion must join the original history group without consuming newer actions or discarding their redo. Cover deferred hydration, real Yjs replica merging, displacement, and undo/redo.
 
+## Presentation setup (2026-12-04)
+
+- In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. A selected mind map still supplies the narrative for slide generation.
+
 ## CI regression history
 
 - PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.

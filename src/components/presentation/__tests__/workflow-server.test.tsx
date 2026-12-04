@@ -60,7 +60,6 @@ jest.mock('../SlidesWorkflow', () => ({
       <span data-testid='allowance'>{props.remainingSlides}</span>
       <span data-testid='draft'>{props.plan?.title}</span>
       <span data-testid='can-edit'>{String(props.canEdit)}</span>
-      <span data-testid='narrative'>{String(props.hasNarrative)}</span>
     </div>
   ),
 }));
@@ -319,7 +318,6 @@ test.each([
   // Restoring settings uses the initial source; the click revalidates its current revision.
   await act(async () => { open(); });
   await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
-  expect(screen.getByTestId('narrative').textContent).toBe(String(mapRevision === source.revision));
   fireEvent.click(screen.getByText('Generate'));
   await waitFor(() => expect(run).toHaveBeenCalled());
   expect(run.mock.calls[0][0].narrative).toEqual(included ? { id: 'saved-narrative', version: 4 } : undefined);

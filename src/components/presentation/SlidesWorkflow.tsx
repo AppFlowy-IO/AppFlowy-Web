@@ -104,7 +104,6 @@ export interface SlidesWorkflowProps {
   onUpgrade: () => void;
   lab?: boolean;
   sourceChanged: boolean;
-  hasNarrative: boolean;
   origin: string;
   exportReady?: boolean;
   onDownload?: (
