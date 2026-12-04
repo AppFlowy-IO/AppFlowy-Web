@@ -295,3 +295,12 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - Resolve a media URL against the configured API and use the resulting URL for both the route check and the authenticated request. Preserve anonymous published images and signed storage redirects.
 - Scope protected thumbnail blobs and pending downloads to their account. Cover same-account token refresh, account changes during a download, and rendering the same file across logins.
 - Document history can mount a meeting editor without an injected HTTP client. Cover that entry point with a self-hosted API URL when changing template requests.
+
+## llms.txt (2026-12-04)
+
+- Every deployment serves `/llms.txt`, and its links use that deployment's own domain, taken from the request host. The first version served it on appflowy.com only and answered 404 elsewhere; the user corrected that: a self-hosted site describes itself.
+- `deploy/llms.txt` is the file of any deployment (`{{origin}}` becomes `https://<host>`). `deploy/llms.official.txt` is appflowy.com's: it adds the marketing pages (pricing, comparisons, blog), which no other domain has.
+- Keep both files beside the Bun server. Self-hosters run the SSR image (`appflowyinc/appflowy_web` is built from `docker/Dockerfile.ssr`), and `public/` would serve the template with its placeholder unfilled.
+- Only a host name or IPv4 address, with an optional port, is written into the file. Any other Host header gets a 404.
+- Content checks: `deploy/llms-txt.test.ts` (offline, in `pnpm test`) and `pnpm test:llms-txt:links` (live sites; CI on file changes and weekly). A 200 proves nothing on appflowy.com or docs.appflowy.io: both answer 200 for missing pages. Check marketing links against appflowy.com's sitemap and docs links against docs.appflowy.io/llms.txt.
+- Nginx in the SSR image, and Cloud's bundled nginx, forward the host without its port, so a site on a non-standard port gets links without it.
