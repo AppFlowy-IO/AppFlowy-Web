@@ -385,11 +385,6 @@ export default function SlideGenerationSetup({
             onCheckedChange={(checked) => change({ allowWebSearch: checked })}
           />
         </div>
-        {props.hasNarrative && (
-          <Notice>
-            Mind-map branches are included as the proposed narrative, with the original document as evidence.
-          </Notice>
-        )}
         <div className='ps-ppt-section-heading'>
           <h2>Customize your design</h2>
         </div>

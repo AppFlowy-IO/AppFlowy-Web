@@ -9,9 +9,9 @@ import AppShareButton from '@/components/app/share/ShareButton';
 // otherwise consume the first test's UI deadline on CI.
 import '../DocumentPresenter';
 import '../PresentationDialog';
-import '../PresentationStudio';
+import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
-import { serverOptions } from '../server-adapter';
+import { serverOptions, sourceToSnapshot } from '../server-adapter';
 import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
 
 import type { Artifact, SourceEnvelope, StoredSession, Theme } from '../server-contract';
@@ -259,6 +259,26 @@ it('opens the server-saved mind map with canonical source numbers and native sou
   expect(mockToView).toHaveBeenCalledWith('document', 'body-live');
   expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/presentation/workspace/artifacts/saved-map', params: { version: 2 } }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
+});
+
+it('opens slide settings from a mind map without the narrative notice', async () => {
+  savedMap({ schemaVersion: 1, nodes: [
+    { id: 'root', parentId: null, label: 'Saved topic', summary: '', sourceIds: ['canonical:page'] },
+  ], warnings: [] });
+  render(
+    <PresentationStudio
+      workspaceId='workspace'
+      userId='user'
+      snapshot={sourceToSnapshot(mockSource())}
+      initialMode='mindmap'
+      canWrite
+    />
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Create AI Slides from this mind map' }));
+  expect((await screen.findByLabelText('Selected source')).textContent).toContain('Live document');
+  expect(screen.getByRole('group', { name: 'Customize your design' })).toBeTruthy();
+  expect(screen.queryByText(/Mind-map branches are included/)).toBeNull();
 });
 
 it('keeps a saved map from a different source revision out of current-page navigation', async () => {
