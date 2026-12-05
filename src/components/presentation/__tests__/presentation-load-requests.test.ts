@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import { listSavedDecks, loadPresentation, loadSavedDeck, runGeneration } from '../presentation-client';
+import { listSavedDecks, loadPresentation, loadSavedDeck, loadSavedMap, runGeneration } from '../presentation-client';
 import { sourceToSnapshot } from '../server-adapter';
 
 import type { Artifact, JobStatus, PresentationStatus, ServerSlidePlan, SourceEnvelope, StoredSession, Theme } from '../server-contract';
@@ -116,6 +116,29 @@ test('PPT loads independently of a missing saved mind map without clearing its s
   expect(loaded.mapArtifact).toBeUndefined();
   expect(calls().some((call) => call.includes('/artifacts/'))).toBe(false);
   expect(mockRequest).toHaveBeenCalledTimes(4);
+});
+
+test('a saved map is read at the version its pointer names, and only a map counts as one', async () => {
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/artifacts/map`) return ok(artifact('map', map, 4));
+    if (config.url === `${root}/artifacts/deck`) return ok(artifact('deck', plan, 2));
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+
+  expect((await loadSavedMap(scope, { id: 'map', version: 4 }))?.content).toEqual(map);
+  expect(mockRequest.mock.calls[0][0]).toMatchObject({ url: `${root}/artifacts/map`, params: { version: 4 } });
+  // A pointer left at a deck restores no map.
+  expect(await loadSavedMap(scope, { id: 'deck', version: 2 })).toBeUndefined();
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+});
+
+test('a session without a saved map makes no request, and an unreadable map is an error rather than no map', async () => {
+  mockRequest.mockImplementation(() => denied());
+
+  expect(await loadSavedMap(scope, null)).toBeUndefined();
+  expect(await loadSavedMap(scope, undefined)).toBeUndefined();
+  expect(mockRequest).not.toHaveBeenCalled();
+  await expect(loadSavedMap(scope, { id: 'missing-map', version: 4 })).rejects.toMatchObject({ status: 404 });
 });
 
 test('a saved deck of a known version reads its artifact and scene together', async () => {

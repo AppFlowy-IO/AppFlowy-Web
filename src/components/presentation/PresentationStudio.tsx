@@ -20,6 +20,7 @@ import {
   editMap,
   exportDeck,
   loadPresentation,
+  loadSavedMap,
   loadStructuralMap,
   loadSourceSnapshot,
   uiOptions,
@@ -164,6 +165,9 @@ export default function PresentationStudio({
   const [activeDeck, setActiveDeck] = useState<SavedDeck | undefined>(initialDeck);
   const [mapArtifact, setMapArtifact] = useState<Artifact<MindMap>>();
   const [loadedIdentity, setLoadedIdentity] = useState<string>();
+  // The page whose saved map has been read. A studio opened for slides reads it only once the
+  // mind map is shown; until then a missing map artifact does not mean that none is saved.
+  const [savedMapIdentity, setSavedMapIdentity] = useState<string>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [structuralState, setStructuralState] = useState<StructuralMapState>();
@@ -214,9 +218,11 @@ export default function PresentationStudio({
   const sourceHeadings = useMemo(() => documentOutline(splitDocument(snapshot)).headings, [snapshot]);
   const sourceMatches =
     !!activeDeck?.version && !!snapshot.serverSource && activeDeck.sourceRevision === snapshot.revision;
-  // Reopened decks load their saved plan before evidence. Editing the draft does not
-  // need evidence; saving resolves it again and checks the immutable source revision.
-  const canEditStory = canWrite && !busy && !!activeDeck?.version && (!snapshot.serverSource || sourceMatches);
+  // Reopened decks load their saved plan before evidence. Editing the draft does not wait
+  // for evidence; saving resolves it again and checks the immutable source revision.
+  // Saving also needs the loaded status, so a deck shown before it arrives is not editable yet.
+  const canEditStory =
+    !!status && canWrite && !busy && !!activeDeck?.version && (!snapshot.serverSource || sourceMatches);
   // Plans are compared by serializing them, so do it when the draft changes rather than on every render.
   const outlineChanged = useMemo(
     () => !!outlineDraft && hasStoryPlanChanges(outlineDraft.plan, outlineDraft.baseline),
@@ -264,6 +270,7 @@ export default function PresentationStudio({
     setMapGenerationError(undefined);
     defaultMapAttempt.current = undefined;
     setLoadedIdentity(undefined);
+    setSavedMapIdentity(undefined);
     setCompanyStyles([]);
     setStyle(initialDeck?.style ?? APPFLOWY_SLIDE_THEMES[0]);
     setOptions(initialDeck?.options ?? DEFAULT_OPTIONS);
@@ -274,8 +281,11 @@ export default function PresentationStudio({
     sessionQueue.current = Promise.resolve();
     window.clearTimeout(preferenceTimer.current);
     pendingPreferences.current = {};
+    // The saved map belongs to the mind-map view. Slides open without reading it.
+    const restoreMap = initialMode !== 'slides';
+
     // Share already read this deck and its scene. Only normal page entry restores a saved deck.
-    void loadPresentation(scope, controller.signal, initialMode === 'slides' && !initialDeck, initialMode !== 'slides')
+    void loadPresentation(scope, controller.signal, initialMode === 'slides' && !initialDeck, restoreMap)
       .then((loaded) => {
         const selected = initialDeck ?? loaded.deck;
 
@@ -306,6 +316,7 @@ export default function PresentationStudio({
         setStatus(loaded.status);
         setCompanyStyles(loaded.styles);
         setMapArtifact(loaded.mapArtifact);
+        if (restoreMap) setSavedMapIdentity(identity);
 
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
@@ -322,6 +333,57 @@ export default function PresentationStudio({
       generation.current?.abort();
     };
   }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt]);
+
+  const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
+  const savedMapDue =
+    (mapPresentationOpen || mode === 'mindmap') && loadedIdentity === identity && !savedMapKnown && !loadFailed;
+
+  // A studio opened for slides shows the mind map without having read the saved one.
+  useEffect(() => {
+    if (!savedMapDue) return;
+    const controller = new AbortController();
+
+    void loadSavedMap(scope, session.current?.payload.narrative, controller.signal)
+      .then((artifact) => {
+        if (controller.signal.aborted) return;
+        // A map opened or generated while this read ran is newer than the saved pointer.
+        setMapArtifact((current) => current ?? artifact);
+        setSavedMapIdentity(identity);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadFailed(true);
+      });
+    return () => controller.abort();
+  }, [savedMapDue, scope, identity]);
+
+  // A reopened deck shows its saved plan before its evidence is read. Read it while the story
+  // editor is open, so a page that changed since generation is reported before the user edits
+  // rather than when they save. Saving reads the source again and reports a failure itself.
+  // A read that would search the web is left to Save: opening the editor never starts a search.
+  const storyEvidenceDue = stage === 'story' && !snapshot.serverSource && !options.allowWebSearch;
+  const { pageId: sourcePageId, kind: sourceKind } = snapshot;
+
+  // The read ends with the editor. Answered later, it would change the source under the setup
+  // screen, which cancels a generation the user has started there.
+  useEffect(() => {
+    if (!storyEvidenceDue) return;
+    const controller = new AbortController();
+    const { options, style } = preferences.current;
+
+    void loadSourceSnapshot(workspaceId, sourcePageId, options, controller.signal, style)
+      .then((source) => {
+        if (controller.signal.aborted) return;
+        // Evidence that a save or a generation read in the meantime is newer than this one.
+        setSourceState((current) =>
+          current.input !== incoming || current.snapshot.serverSource
+            ? current
+            : { input: incoming, snapshot: { ...source, kind: sourceKind } }
+        );
+      })
+      // A failed read stays quiet: saving reads again and reports the failure.
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [storyEvidenceDue, identity, workspaceId, sourcePageId, sourceKind, incoming]);
 
   // The saved AI map view never shows the page structure, so it does not request one.
   const structuralVisible = (mapPresentationOpen || mode === 'mindmap') && !showAIMap;
@@ -679,13 +741,13 @@ export default function PresentationStudio({
 
   useEffect(() => {
     if (
-      !showAIMap || (!mapPresentationOpen && mode !== 'mindmap') || loadedIdentity !== identity ||
+      !showAIMap || (!mapPresentationOpen && mode !== 'mindmap') || !savedMapKnown ||
       !status || savedMapArtifact || busy || (mapUnavailable && !reuse.job) || reuse.checking || reuse.error ||
       defaultMapAttempt.current === identity
     ) return;
     defaultMapAttempt.current = identity;
     defaultMapAction.current?.();
-  }, [showAIMap, mapPresentationOpen, mode, loadedIdentity, identity, status, savedMapArtifact, busy,
+  }, [showAIMap, mapPresentationOpen, mode, savedMapKnown, identity, status, savedMapArtifact, busy,
     mapUnavailable, reuse.checking, reuse.error, reuse.job]);
 
   async function saveMap(map: MindMap, mapStyle = currentArtifact?.mapStyle) {
@@ -746,7 +808,7 @@ export default function PresentationStudio({
   const defaultMapPending = showAIMap && !savedMapArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
     !reuse.error && (busy || reuse.checking || defaultMapAttempt.current !== identity);
   const mapLoading = showAIMap
-    ? !loadFailed && (loadedIdentity !== identity || defaultMapPending)
+    ? !loadFailed && (!savedMapKnown || defaultMapPending)
     : canWrite && !!snapshot.serverSource && structuralResult?.state !== 'error' && structuralResult?.state !== 'ready';
   // A presented map that cannot load returns to the page and says why there, rather than
   // replacing the whole screen with an error.
@@ -776,7 +838,7 @@ export default function PresentationStudio({
         retry: { label: 'Retry', run: () => setLoadAttempt((value) => value + 1) },
       }
     : showAIMap
-    ? loadedIdentity !== identity
+    ? !savedMapKnown
       ? { message: 'Loading saved mind map…', loading: true }
       : defaultMapPending
       ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }

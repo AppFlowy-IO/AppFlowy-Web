@@ -89,6 +89,16 @@ This is a regression checklist and record of user expectations, not a claim that
 
 - In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. PPT uses the original document without mind-map guidance; preserve explicit user-edited story plans separately.
 
+## Reopened decks and the saved mind map (PR #749 review, 2026-12-05)
+
+Three review findings, fixed at the user's request. Coverage: `workflow-server.test.tsx`, `presentation-load-requests.test.ts` and `saved-story.spec.ts`.
+
+- A deck opened from Share is shown before the studio's status has loaded. Its story stays read-only until the status arrives: saving returns without it, so “Save and regenerate” did nothing and reported nothing.
+- Opening the story editor of a reopened deck reads the page's current source in the background, the same read that Save makes. A page edited since the deck was generated is then reported before the user's edits are lost (“Source changed since generation…”, Save disabled). Typing does not wait for the read, a failed read stays quiet, a newer answer from a save is never replaced by this one, and Save still reads again. Reading only at Save let the user edit a story that could not be saved.
+- Second review (2026-12-05), two repairs to that read. It belongs to the open editor and is cancelled when the editor closes: answered later, it changed the source under the settings screen, which cancels a generation in progress there, so a click on “Regenerate presentation” did nothing and said nothing (`saved-story.spec.ts` holds the read and checks the generate request). It is skipped while “Allow web search” is on: a source read with that setting runs a web search on the server, which only Generate or Save may start. Those decks keep the check at Save.
+- Found in that review and still open: Share lists the whole workspace's decks, and the story editor is offered for a deck made from another page, which can never be saved (the server ties an edited story to the deck's own pages, and a deck tells the client no page). The source revision also covers “Allow web search” and row-page properties, and web research expires after an hour: the story of a deck made with web search cannot be regenerated later, and changing either setting before editing a story reports a changed source.
+- A studio opened for slides skips the saved-map read, so that a missing map cannot fail a slides open. “No map loaded” is then not “no saved map”: before the default map action may generate a paid AI map and repoint the session, the saved map is read (`loadSavedMap`), and a failed read is an error, not “none”. No production path shows the mind map in such a studio today.
+
 ## CI regression history
 
 - PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.
