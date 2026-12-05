@@ -19,14 +19,25 @@ const originalPlan: ServerSlidePlan = {
   })),
 };
 
-/** `held` keeps every source read unanswered until `releaseSources` is called. */
-async function openSavedDeck(page: Page, { changedSource = false, held = false } = {}) {
+/**
+ * `held` keeps every source read unanswered until `releaseSources` is called. `webSearch` and
+ * `createdAt` describe the saved deck. `shared` opens the deck the way the Share panel does, and
+ * `otherPage` makes it a deck of another page: the workspace list names it, this page's list does not.
+ */
+async function openSavedDeck(page: Page, {
+  changedSource = false, held = false, webSearch = false, createdAt = '2026-12-04T00:00:00Z', shared = false, otherPage = false,
+} = {}) {
   let savedPlan = structuredClone(originalPlan);
   let version = 1;
   let releaseSources = () => undefined as void;
   const sourcesReleased = held ? new Promise<void>((resolve) => { releaseSources = resolve; }) : Promise.resolve();
+  const deckOptions = { ...options, allowWebSearch: webSearch };
   const calls = {
     sources: 0, generate: [] as Record<string, unknown>[], errors: [] as string[],
+    /** Whether each source read asked for a web search. */
+    webSearches: [] as boolean[],
+    /** How often this page's own deck list was read. */
+    pageLists: 0,
     releaseSources: () => releaseSources(),
   };
   const reference = () => ({ id: 'saved-deck', version });
@@ -42,17 +53,22 @@ async function openSavedDeck(page: Page, { changedSource = false, held = false }
       aiResponses: { accountingReady: true, remaining: 20 },
     });
     if (path.endsWith('/styles')) return reply({ items: [], nextCursor: null });
-    if (path.endsWith('/decks')) return reply({ items: [{ ...reference(), kind: 'deck', createdAt: '2026-12-04T00:00:00Z' }], nextCursor: null });
+    if (path.endsWith('/decks')) {
+      const ofThisPage = new URL(request.url()).searchParams.has('pageId');
+
+      if (ofThisPage) calls.pageLists++;
+      return reply({ items: ofThisPage && otherPage ? [] : [{ ...reference(), kind: 'deck', createdAt }], nextCursor: null });
+    }
     if (path.endsWith('/session')) return reply({
       workspaceId: 'workspace', actorId: 'actor', revision: version,
       payload: request.method() === 'PUT' ? request.postDataJSON().session : {
-        artifact: reference(), narrative: null, style: null, options,
+        artifact: reference(), narrative: null, style: null, options: deckOptions,
         mapStyle: { structure: 'two-sided', branchLine: 'curved' },
       },
     });
     if (path.endsWith('/artifacts/saved-deck')) return reply({
-      ...reference(), workspaceId: 'workspace', sourceRevision: 'revision', origin: 'ai',
-      createdAt: '2026-12-04T00:00:00Z', content: savedPlan, options,
+      ...reference(), workspaceId: 'workspace', sourceRevision: otherPage ? 'another-page-revision' : 'revision', origin: 'ai',
+      createdAt, content: savedPlan, options: deckOptions,
     });
     if (path.endsWith('/artifacts/saved-deck/scene')) return reply({
       schemaVersion: 1, width: 1280, height: 720, title: savedPlan.title, theme,
@@ -64,10 +80,15 @@ async function openSavedDeck(page: Page, { changedSource = false, held = false }
       })),
     });
     if (path.endsWith('/sources')) {
+      const searched: boolean = request.postDataJSON().options.allowWebSearch;
+
       calls.sources++;
+      calls.webSearches.push(searched);
       await sourcesReleased;
       return reply({
-        schemaVersion: 1, revision: changedSource ? 'changed-revision' : 'revision', title: originalPlan.title,
+        schemaVersion: 1, title: originalPlan.title,
+        // A web search adds its results to the evidence, so the same page reads as another revision.
+        revision: changedSource ? 'changed-revision' : searched === webSearch ? 'revision' : 'other-evidence-revision',
         sources: [{ pageId: 'page', title: originalPlan.title, kind: 'document', revision: 'native', original: null }],
         blocks: [{ id: 'paragraph', pageId: 'page', kind: 'paragraph', text: 'Run a morning pop-up.', sourceIds: ['paragraph'], children: [], semantic: null }],
         assets: [], databaseViews: [], references: {}, dependencyRevisions: [], coverage: [],
@@ -89,7 +110,7 @@ async function openSavedDeck(page: Page, { changedSource = false, held = false }
     calls.errors.push(`Unexpected API request: ${request.method()} ${path}`);
     return route.abort();
   });
-  await page.route('**/saved-story-fixture', (route) => route.fulfill({
+  await page.route('**/saved-story-fixture*', (route) => route.fulfill({
     contentType: 'text/html',
     body: `<html><body id="body"><div id="root"></div><script type="module">
       import RefreshRuntime from '/@react-refresh';
@@ -100,7 +121,7 @@ async function openSavedDeck(page: Page, { changedSource = false, held = false }
       await import('/playwright/support/presentation-studio.fixture.tsx');
     </script></body></html>`,
   }));
-  await page.goto('/saved-story-fixture');
+  await page.goto(shared ? '/saved-story-fixture?shared=saved-deck' : '/saved-story-fixture');
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
   return calls;
@@ -227,5 +248,114 @@ test('a generation started after leaving the story editor is not cancelled by th
   expect(calls.generate[0]).not.toHaveProperty('storyPlan');
   expect(calls.generate[0]).toMatchObject({ sources: [{ pageId: 'page', expectedRevision: 'native' }] });
   await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
+  expect(calls.errors).toEqual([]);
+});
+
+test('a story is saved under the settings of its deck after the settings panel was changed', async ({ page }) => {
+  const calls = await openSavedDeck(page);
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  const webSearch = page.getByRole('switch', { name: 'Allow web search' });
+  await expect(webSearch).not.toBeChecked();
+  await webSearch.click();
+  await expect(webSearch).toBeChecked();
+  await page.getByRole('button', { name: 'Back to presentation' }).click();
+  await page.getByRole('button', { name: 'Edit story plan', exact: true }).click();
+  const title = page.getByRole('textbox', { name: 'Presentation title' });
+  await title.press('End');
+  await title.pressSequentially(' revised');
+  await page.getByRole('button', { name: 'Save and regenerate', exact: true }).click();
+  // The deck was made without a web search. Read with one, its unchanged page would not match it,
+  // and the save would be refused as a changed document.
+  await expect(page.getByRole('heading', { name: `${originalPlan.title} revised`, exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(calls.webSearches).toEqual([false, false]);
+  expect(calls.generate).toHaveLength(1);
+  expect(calls.generate[0]).toMatchObject({
+    artifact: { id: 'saved-deck', version: 1 }, storyPlanSourceRevision: 'revision',
+    options: { allowWebSearch: false }, storyPlan: { title: `${originalPlan.title} revised` },
+  });
+  expect(calls.errors).toEqual([]);
+});
+
+const webResultsExpired =
+  'This presentation used web search, and those results have expired, so its story plan can no longer be changed. Regenerate to make a new presentation.';
+const madeFromAnotherPage = 'This presentation was made from another page. Open it from that page to change its story plan.';
+
+test('a story plan whose web results expired says so when its editor opens, and searches nothing', async ({ page }) => {
+  const calls = await openSavedDeck(page, { webSearch: true, createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
+  const edit = page.getByRole('button', { name: 'Edit story plan', exact: true });
+  // The preview says nothing: the deck can still be presented, exported and regenerated.
+  await expect(page.getByText(webResultsExpired)).toHaveCount(0);
+  await edit.click();
+  await expect(page.getByText(webResultsExpired)).toBeVisible();
+  const title = page.getByRole('textbox', { name: 'Presentation title' });
+  await title.press('End');
+  await title.pressSequentially(' draft');
+  await expect(title).toHaveValue(`${originalPlan.title} draft`);
+  await expect(page.getByRole('button', { name: 'Save and regenerate', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Back without saving' }).click();
+  await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
+  await expect(page.getByText(webResultsExpired)).toHaveCount(0);
+  await expect(edit).toBeEnabled();
+  // Reading the page for this deck would search the web again. Nothing did.
+  expect(calls.sources).toBe(0);
+  expect(calls.generate).toHaveLength(0);
+  expect(calls.errors).toEqual([]);
+});
+
+test('a story plan made with web search is saved while its web results are current', async ({ page }) => {
+  const calls = await openSavedDeck(page, { webSearch: true, createdAt: new Date(Date.now() - 5 * 60_000).toISOString() });
+  await page.getByRole('button', { name: 'Edit story plan', exact: true }).click();
+  await expect(page.getByText(webResultsExpired)).toHaveCount(0);
+  const title = page.getByRole('textbox', { name: 'Presentation title' });
+  await title.press('End');
+  await title.pressSequentially(' revised');
+  // Opening the editor never starts a web search: the page is read once, by the save.
+  expect(calls.sources).toBe(0);
+  await page.getByRole('button', { name: 'Save and regenerate', exact: true }).click();
+  await expect(page.getByRole('heading', { name: `${originalPlan.title} revised`, exact: true })).toBeVisible();
+  expect(calls.webSearches).toEqual([true]);
+  expect(calls.generate).toHaveLength(1);
+  expect(calls.generate[0]).toMatchObject({ options: { allowWebSearch: true }, storyPlan: { title: `${originalPlan.title} revised` } });
+  expect(calls.errors).toEqual([]);
+});
+
+test('a deck that Share opened from another page says so instead of reporting a changed page', async ({ page }) => {
+  const calls = await openSavedDeck(page, { shared: true, otherPage: true });
+  const edit = page.getByRole('button', { name: 'Edit story plan', exact: true });
+  const save = page.getByRole('button', { name: 'Save and regenerate', exact: true });
+  await expect(edit).toBeEnabled();
+  // Showing the deck asks nothing about its page.
+  expect(calls.pageLists).toBe(0);
+  await edit.click();
+  await expect(page.getByText(madeFromAnotherPage)).toBeVisible();
+  const title = page.getByRole('textbox', { name: 'Presentation title' });
+  await title.press('End');
+  await title.pressSequentially(' draft');
+  await expect(save).toBeDisabled();
+  // This page's evidence differs from the deck's, but this page did not change.
+  await expect.poll(() => calls.sources).toBe(1);
+  await expect(page.getByText(changedInStory)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back without saving' }).click();
+  await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
+  await expect(page.getByText(madeFromAnotherPage)).toBeVisible();
+  await expect(page.getByText(changedInPreview)).toHaveCount(0);
+  await expect(edit).toBeDisabled();
+  expect(calls.pageLists).toBe(1);
+  expect(calls.generate).toHaveLength(0);
+  expect(calls.errors).toEqual([]);
+});
+
+test('a deck that Share opened from this page saves its story', async ({ page }) => {
+  const calls = await openSavedDeck(page, { shared: true });
+  await page.getByRole('button', { name: 'Edit story plan', exact: true }).click();
+  const title = page.getByRole('textbox', { name: 'Presentation title' });
+  await title.press('End');
+  await title.pressSequentially(' revised');
+  await page.getByRole('button', { name: 'Save and regenerate', exact: true }).click();
+  await expect(page.getByRole('heading', { name: `${originalPlan.title} revised`, exact: true })).toBeVisible();
+  await expect(page.getByText(madeFromAnotherPage)).toHaveCount(0);
+  expect(calls.pageLists).toBe(1);
+  expect(calls.generate).toHaveLength(1);
   expect(calls.errors).toEqual([]);
 });

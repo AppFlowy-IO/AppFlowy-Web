@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import { listSavedDecks, loadPresentation, loadSavedDeck, loadSavedMap, runGeneration } from '../presentation-client';
+import { deckBelongsToPage, listSavedDecks, loadPresentation, loadSavedDeck, loadSavedMap, runGeneration } from '../presentation-client';
 import { sourceToSnapshot } from '../server-adapter';
 
 import type { Artifact, JobStatus, PresentationStatus, ServerSlidePlan, SourceEnvelope, StoredSession, Theme } from '../server-contract';
@@ -73,6 +73,26 @@ test('one unavailable catalog artifact does not discard healthy decks', async ()
     expect.objectContaining({ id: 'unavailable', error: expect.any(String) }),
     expect.objectContaining({ id: 'healthy', title: 'Deck', slideCount: 1 }),
   ]);
+});
+
+test('a deck belongs to a page when that page’s own list names it, on whichever page of the list', async () => {
+  const summary = (id: string) => ({ id, kind: 'deck', version: 1, createdAt: '', origin: 'ai', sourceRevision: 'revision' });
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url !== `${root}/decks`) throw new Error(`Unexpected request ${config.url}`);
+    return ok(config.params.after ? { items: [summary('second')], nextCursor: null } : { items: [summary('first')], nextCursor: 'first' });
+  });
+  await expect(deckBelongsToPage(scope, 'first')).resolves.toBe(true);
+  // Found on the first page of the list: the rest is not read.
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(mockRequest.mock.calls[0][0].params).toEqual({ after: undefined, limit: 100, pageId: scope.pageId });
+  await expect(deckBelongsToPage(scope, 'second')).resolves.toBe(true);
+  expect(mockRequest.mock.calls[2][0].params).toEqual({ after: 'first', limit: 100, pageId: scope.pageId });
+  mockRequest.mockClear();
+  // The workspace catalog would name this deck. The page's own list does not.
+  await expect(deckBelongsToPage(scope, 'made-from-another-page')).resolves.toBe(false);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(calls()).toEqual([`GET ${root}/decks`, `GET ${root}/decks`]);
 });
 
 test('opening the studio reads no deck catalog and reads the saved narrative as soon as the session arrives', async () => {

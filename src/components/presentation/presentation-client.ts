@@ -145,6 +145,23 @@ async function restorePageDeck(scope: PresentationScope, selected: VersionedId |
   return latest ? loadSavedDeck(scope, latest.id, latest.version, signal) : undefined;
 }
 
+/**
+ * Whether the deck was made from this page. Share lists the decks of the whole workspace, and a
+ * deck carries no page of its own; the page's own list is what names the decks made from it.
+ */
+export async function deckBelongsToPage(scope: PresentationScope, deckId: string, signal?: AbortSignal): Promise<boolean> {
+  let after: string | undefined;
+
+  do {
+    const page = await listDecks(scope, after, 100, signal, scope.pageId);
+
+    if (page.items.some((item) => item.id === deckId)) return true;
+    after = page.nextCursor ?? undefined;
+  } while (after);
+
+  return false;
+}
+
 /** Reads the map a session points at. Any other artifact at that reference is not a saved map. */
 export async function loadSavedMap(scope: PresentationScope, saved: VersionedId | null | undefined, signal?: AbortSignal): Promise<Artifact<MindMap> | undefined> {
   if (!saved) return undefined;

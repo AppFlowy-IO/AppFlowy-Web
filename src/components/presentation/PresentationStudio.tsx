@@ -7,6 +7,14 @@ import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 
 import { aiMapUnavailableReason } from './ai-map-availability';
+import {
+  comparableEvidence,
+  deckEvidenceOptions,
+  evidenceSettings,
+  WEB_RESULTS_EXPIRED_MESSAGE,
+  webResultsExpired,
+  type EvidenceSettings,
+} from './deck-evidence';
 import { documentOutline } from './document-outline';
 import DocumentContentProvider from './DocumentContentProvider';
 import { DocumentOutlineContext } from './DocumentOutline';
@@ -15,6 +23,7 @@ import { resolveMapReferences } from './mindmap-references';
 import MindMapViewer from './MindMapViewer';
 import {
   createGenerationRunner,
+  deckBelongsToPage,
   openReusableGeneration,
   tryOpenReusableGeneration,
   editMap,
@@ -136,12 +145,19 @@ export default function PresentationStudio({
   initialAction = 'preview',
   onSetupChange,
 }: Props) {
-  const [sourceState, setSourceState] = useState({ input: incoming, snapshot: incoming });
+  const [sourceState, setSourceState] = useState<{
+    input: PageSnapshot;
+    snapshot: PageSnapshot;
+    /** The settings this studio read the snapshot's evidence under. */
+    evidence?: EvidenceSettings;
+  }>({ input: incoming, snapshot: incoming });
   // A new source prop must hide the previous source's map in this render, before effect cleanup.
   const snapshot = sourceState.input === incoming ? sourceState.snapshot : incoming;
+  const snapshotEvidence = sourceState.input === incoming ? sourceState.evidence : undefined;
   const identity = `${workspaceId}:${userId}:${snapshot.pageId}`;
   const setSnapshot = useCallback(
-    (next: PageSnapshot) => setSourceState({ input: incoming, snapshot: next }),
+    (next: PageSnapshot, read: EvidenceSettings) =>
+      setSourceState({ input: incoming, snapshot: next, evidence: evidenceSettings(read) }),
     [incoming]
   );
   const scope = useMemo<PresentationScope>(
@@ -184,6 +200,10 @@ export default function PresentationStudio({
   const setShowAIMap = useCallback((ai: boolean) => setMapChoice({ identity, ai }), [identity]);
   const defaultMapAttempt = useRef<string>();
   const [outlineDraft, setOutlineDraft] = useState<{ plan: StoryPlan; baseline: StoryPlan }>();
+  // The page a deck opened from Share was made from, once looked up.
+  const [deckPage, setDeckPage] = useState<{ key: string; other: boolean }>();
+  // When the story editor was opened: web results expire by the clock.
+  const [storyOpenedAt, setStoryOpenedAt] = useState(0);
   const [stage, setStage] = useState<SlidesStage>(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
   const [notice, setNotice] = useState('');
   const [mapGenerationError, setMapGenerationError] = useState<string>();
@@ -218,11 +238,32 @@ export default function PresentationStudio({
   const sourceHeadings = useMemo(() => documentOutline(splitDocument(snapshot)).headings, [snapshot]);
   const sourceMatches =
     !!activeDeck?.version && !!snapshot.serverSource && activeDeck.sourceRevision === snapshot.revision;
+  // Another revision means a changed page only when the page was read under the deck's own
+  // evidence settings. Read under other settings, it says nothing about this deck.
+  const sourceChanged =
+    !!activeDeck && !!snapshot.serverSource && !sourceMatches && comparableEvidence(snapshotEvidence, activeDeck);
+  // Share lists every deck of the workspace, so the deck it opened may come from another page.
+  // Its story is tied to that page: here it could never be saved.
+  const sharedDeck = !!activeDeck && activeDeck.id === initialDeck?.id;
+  const deckId = activeDeck?.id;
+  const deckKey = `${identity}:${deckId}`;
+  const otherPage = sharedDeck && deckPage?.key === deckKey && deckPage.other;
+  // Looked up when it matters: the story editor is open, or the deck's evidence differs from this page's.
+  const pageCheckDue =
+    sharedDeck && canWrite && deckPage?.key !== deckKey && (stage === 'story' || sourceChanged);
   // Reopened decks load their saved plan before evidence. Editing the draft does not wait
   // for evidence; saving resolves it again and checks the immutable source revision.
   // Saving also needs the loaded status, so a deck shown before it arrives is not editable yet.
-  const canEditStory =
-    !!status && canWrite && !busy && !!activeDeck?.version && (!snapshot.serverSource || sourceMatches);
+  const canEditStory = !!status && canWrite && !busy && !!activeDeck?.version && !sourceChanged && !otherPage;
+  // What the workflow says in place of "the page changed". While the deck's page is being looked
+  // up it says nothing yet. Expired web results are reported in the story editor, which they block.
+  const storyBlock: SlidesWorkflowProps['storyBlock'] = otherPage
+    ? 'other-page'
+    : pageCheckDue
+    ? 'pending'
+    : stage === 'story' && webResultsExpired(activeDeck, storyOpenedAt)
+    ? 'web-results-expired'
+    : undefined;
   // Plans are compared by serializing them, so do it when the draft changes rather than on every render.
   const outlineChanged = useMemo(
     () => !!outlineDraft && hasStoryPlanChanges(outlineDraft.plan, outlineDraft.baseline),
@@ -359,8 +400,11 @@ export default function PresentationStudio({
   // A reopened deck shows its saved plan before its evidence is read. Read it while the story
   // editor is open, so a page that changed since generation is reported before the user edits
   // rather than when they save. Saving reads the source again and reports a failure itself.
+  // The page is read under the deck's own evidence settings, whatever the settings panel holds.
   // A read that would search the web is left to Save: opening the editor never starts a search.
-  const storyEvidenceDue = stage === 'story' && !snapshot.serverSource && !options.allowWebSearch;
+  const storyRead = deckEvidenceOptions(options, activeDeck);
+  const storyEvidenceDue = stage === 'story' && !sourceMatches && !sourceChanged && !storyRead.allowWebSearch;
+  const storyReadProperties = storyRead.includeProperties;
   const { pageId: sourcePageId, kind: sourceKind } = snapshot;
 
   // The read ends with the editor. Answered later, it would change the source under the setup
@@ -369,21 +413,43 @@ export default function PresentationStudio({
     if (!storyEvidenceDue) return;
     const controller = new AbortController();
     const { options, style } = preferences.current;
+    // Due only without a web search, so these are the deck's evidence settings.
+    const read = { ...options, allowWebSearch: false, includeProperties: storyReadProperties };
 
-    void loadSourceSnapshot(workspaceId, sourcePageId, options, controller.signal, style)
+    void loadSourceSnapshot(workspaceId, sourcePageId, read, controller.signal, style)
       .then((source) => {
-        if (controller.signal.aborted) return;
-        // Evidence that a save or a generation read in the meantime is newer than this one.
+        // An answer without evidence settles nothing, and taking it would start this read again.
+        if (controller.signal.aborted || !source.serverSource) return;
+        // Evidence that a save or a generation read in the meantime is newer than this one. The
+        // snapshot this read was made for is the one in state, or the prop while state lags behind it.
         setSourceState((current) =>
-          current.input !== incoming || current.snapshot.serverSource
-            ? current
-            : { input: incoming, snapshot: { ...source, kind: sourceKind } }
+          (current.input === incoming ? current.snapshot : incoming) === snapshot
+            ? { input: incoming, snapshot: { ...source, kind: sourceKind }, evidence: evidenceSettings(read) }
+            : current
         );
       })
       // A failed read stays quiet: saving reads again and reports the failure.
       .catch(() => undefined);
     return () => controller.abort();
-  }, [storyEvidenceDue, identity, workspaceId, sourcePageId, sourceKind, incoming]);
+  }, [storyEvidenceDue, storyReadProperties, identity, workspaceId, sourcePageId, sourceKind, incoming, snapshot]);
+
+  useEffect(() => {
+    if (!pageCheckDue || !deckId) return;
+    const controller = new AbortController();
+
+    void deckBelongsToPage(scope, deckId, controller.signal)
+      .then((belongs) => {
+        if (controller.signal.aborted) return;
+        setDeckPage({ key: deckKey, other: !belongs });
+        // A save refused before this answer reported a changed page. The notice now names the reason.
+        if (!belongs) setOutlineError(undefined);
+      })
+      // Unknown counts as this page: the story is then checked like any other deck's.
+      .catch(() => {
+        if (!controller.signal.aborted) setDeckPage({ key: deckKey, other: false });
+      });
+    return () => controller.abort();
+  }, [pageCheckDue, scope, deckId, deckKey]);
 
   // The saved AI map view never shows the page structure, so it does not request one.
   const structuralVisible = (mapPresentationOpen || mode === 'mindmap') && !showAIMap;
@@ -584,7 +650,7 @@ export default function PresentationStudio({
 
     if (signal.aborted) return null;
     if (result?.deck) {
-      setSnapshot(source);
+      setSnapshot(source, options);
       setStatus(result.status);
       openDeck(result.deck, !!options.reviewOutline);
       return null;
@@ -599,7 +665,10 @@ export default function PresentationStudio({
     editedPlan?: StoryPlan,
     prepared?: PreparedSlideGeneration
   ) {
-    const options = prepared?.options ?? preferences.current.options;
+    // Changing the story or a slide of a saved deck builds on that deck's own evidence, so its
+    // page is read under the deck's evidence settings, whatever the settings panel now holds.
+    const baseline = task === 'slides' && (slide || editedPlan) ? activeDeck : undefined;
+    const options = deckEvidenceOptions(prepared?.options ?? preferences.current.options, baseline);
     const style = prepared?.style ?? preferences.current.style;
 
     if (!canWrite || busy || !status) return;
@@ -620,7 +689,7 @@ export default function PresentationStudio({
       return;
     }
 
-    if (task === 'slides' && (slide || editedPlan) && activeDeck && snapshot.serverSource && !sourceMatches) {
+    if (baseline && sourceChanged) {
       report(
         new PresentationAPIError(
           'Select the original, unchanged source before regenerating this saved presentation.',
@@ -628,6 +697,14 @@ export default function PresentationStudio({
           409
         )
       );
+      return;
+    }
+
+    // Reading the page now would search the web again, and new results cannot match the deck's.
+    if (webResultsExpired(baseline, Date.now())) {
+      if (editedPlan)
+        setOutlineError({ message: WEB_RESULTS_EXPIRED_MESSAGE, code: 'SOURCE_REVISION_CONFLICT', upgradeRequired: false });
+      else report(new PresentationAPIError(WEB_RESULTS_EXPIRED_MESSAGE, 'SOURCE_REVISION_CONFLICT', 409));
       return;
     }
 
@@ -651,15 +728,13 @@ export default function PresentationStudio({
       // Source loading may outlive editor access. Read current permissions before
       // starting a paid job instead of the render that initiated the save.
       if (!mapContext.current.canWrite) throw new Error('Editor access is required to generate a presentation.');
-      setSnapshot(sourceSnapshot);
-      if (
-        task === 'slides' &&
-        (slide || editedPlan) &&
-        activeDeck &&
-        activeDeck.sourceRevision !== sourceSnapshot.revision
-      )
+      setSnapshot(sourceSnapshot, options);
+      if (baseline && baseline.sourceRevision !== sourceSnapshot.revision)
         throw new PresentationAPIError(
-          'The source changed. Start a new presentation from the updated page.',
+          // Web results that expired since the deck was saved change its evidence like an edited page does.
+          baseline.options?.allowWebSearch
+            ? 'The page changed or this presentation’s web results expired. Start a new presentation from the page.'
+            : 'The source changed. Start a new presentation from the updated page.',
           'SOURCE_REVISION_CONFLICT',
           409
         );
@@ -1075,9 +1150,11 @@ export default function PresentationStudio({
                   onStage={(next) => {
                     if (next === 'story' && (!plan || !canEditStory)) return;
                     setOutlineError(undefined);
-                    if (next === 'story' && plan)
+                    if (next === 'story' && plan) {
                       setOutlineDraft({ plan: structuredClone(plan), baseline: structuredClone(plan) });
-                    else setOutlineDraft(undefined);
+                      setStoryOpenedAt(Date.now());
+                    } else setOutlineDraft(undefined);
+
                     setStage(next);
                   }}
                   onPrepareGeneration={canUseAI ? prepareSlides : undefined}
@@ -1132,7 +1209,8 @@ export default function PresentationStudio({
                   maxExportSlides={capabilities?.maxExportSlides}
                   onStatusRefresh={refreshStatus}
                   onUpgrade={onUpgrade ?? (() => setNotice('Open workspace billing to compare plans.'))}
-                  sourceChanged={!!activeDeck && !!snapshot.serverSource && !sourceMatches}
+                  sourceChanged={sourceChanged}
+                  storyBlock={storyBlock}
                   origin={activeDeck ? 'Saved presentation' : 'Current page'}
                 />
               </>

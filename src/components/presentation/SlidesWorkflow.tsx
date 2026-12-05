@@ -27,6 +27,7 @@ import { Label } from '@/components/ui/label';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
+import { WEB_RESULTS_EXPIRED_MESSAGE } from './deck-evidence';
 import FullscreenControl from './FullscreenControl';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
@@ -105,6 +106,12 @@ export interface SlidesWorkflowProps {
   onUpgrade: () => void;
   lab?: boolean;
   sourceChanged: boolean;
+  /**
+   * Why this saved deck's story plan cannot be changed here for a reason other than a changed
+   * page: it was made from another page, or the web results it used have expired. `pending`
+   * holds the changed-page notice back while the deck's page is being looked up.
+   */
+  storyBlock?: 'other-page' | 'web-results-expired' | 'pending';
   origin: string;
   exportReady?: boolean;
   onDownload?: (
@@ -117,6 +124,9 @@ export interface SlidesWorkflowProps {
   busy?: boolean;
   reuse?: { available: boolean; checking: boolean; error?: string; onOpen: () => void; onRetry: () => void };
 }
+
+const OTHER_PAGE_NOTICE =
+  'This presentation was made from another page. Open it from that page to change its story plan.';
 
 const LAYOUT_OPTIONS = LAYOUTS.map((layout) => ({
   value: layout,
@@ -276,6 +286,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     onDiscardOutline,
     lab = false,
     sourceChanged,
+    storyBlock,
     origin,
     exportReady = false,
     onDownload,
@@ -450,8 +461,15 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           <div className='ps-page-heading'>
             <h1>Edit story plan</h1>
           </div>
-          {sourceChanged && (
-            <Notice>Source changed since generation. Your saved plan remains unchanged. Regenerate when ready.</Notice>
+          {storyBlock === 'other-page' ? (
+            <Notice>{OTHER_PAGE_NOTICE}</Notice>
+          ) : storyBlock === 'web-results-expired' ? (
+            <Notice>{WEB_RESULTS_EXPIRED_MESSAGE}</Notice>
+          ) : (
+            sourceChanged &&
+            !storyBlock && (
+              <Notice>Source changed since generation. Your saved plan remains unchanged. Regenerate when ready.</Notice>
+            )
           )}
           <div className='ps-story-field ps-story-title-field'>
             <Label htmlFor={`${fieldsId}-title`} className='text-sm font-medium leading-5 text-text-primary'>
@@ -486,7 +504,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               <div className='ps-outline-error' role='alert' id={outlineErrorId}>
                 <div className='flex items-center gap-2 text-sm font-medium text-text-primary'>
                   <ErrorIcon className='h-5 w-5 shrink-0 text-text-error' aria-hidden='true' />
-                  {props.outlineError.code === 'SOURCE_REVISION_CONFLICT'
+                  {/* A deck made with web search also loses its source when those results expire. */}
+                  {props.outlineError.code === 'SOURCE_REVISION_CONFLICT' && !props.activeDeck?.options?.allowWebSearch
                     ? 'Document changed'
                     : 'Couldn’t regenerate slides'}
                 </div>
@@ -535,7 +554,13 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                         ? 'Generate presentation'
                         : 'Save and regenerate'
                     }
-                    disabled={!props.canEdit || props.busy || (stage === 'story' && !props.hasOutlineChanges)}
+                    disabled={
+                      !props.canEdit ||
+                      storyBlock === 'other-page' ||
+                      storyBlock === 'web-results-expired' ||
+                      props.busy ||
+                      (stage === 'story' && !props.hasOutlineChanges)
+                    }
                     aria-describedby={props.outlineError ? outlineErrorId : undefined}
                     onClick={() => void onApplyOutline()}
                   >
@@ -598,10 +623,15 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               </Button>
             </div>
           </header>
-          {sourceChanged && (
-            <Notice>
-              The page has changed since this presentation was saved. Regenerate to use its current content.
-            </Notice>
+          {storyBlock === 'other-page' ? (
+            <Notice>{OTHER_PAGE_NOTICE}</Notice>
+          ) : (
+            sourceChanged &&
+            !storyBlock && (
+              <Notice>
+                The page has changed since this presentation was saved. Regenerate to use its current content.
+              </Notice>
+            )
           )}
           <div className='ps-preview-layout'>
             <nav className='ps-thumbnails' aria-label='Slides'>
