@@ -61,7 +61,7 @@ export function ShareWithMe({ width, onImportClick }: { width: number; onImportC
   if (visibleSharedViews.length === 0) return null;
 
   return (
-    <div className={'relative mb-3 flex w-full flex-col'}>
+    <div data-testid='shared-with-me-section' className={'relative mb-3 flex w-full flex-col'}>
       <div onClick={handleToggleExpand} className={'my-0.5 flex h-fit w-full cursor-pointer flex-col gap-2'}>
         <div
           className={

@@ -79,6 +79,14 @@ This is a regression checklist and record of user expectations, not a claim that
 - An embedded dashboard uses the surrounding document background in both themes, as on Desktop. In dark mode this also matches a linked grid. `linked-dashboard-theme.spec.ts` checks the empty and populated dashboard against the document and checks the full-page dashboard against its own canvas token in each theme.
 - Reopening a document with a saved, empty dashboard shows it in View mode. Choosing Edit still works. A newly created dashboard opens in Edit mode on its first visit, and an empty standalone dashboard also opens in Edit mode.
 
+## Removing your own access from "Shared with me" (reported 2026-12-02)
+
+- Report: a member chose "Remove your own access" on a private space listed under "Shared with me". Web showed "Access removed successfully" and the entry stayed, also after a reload. Web did what it should; the server answered OK and changed nothing when the access came from a workspace group or a space roster. Fixed by AppFlowy-Cloud-Premium#1743. Web's behaviour did not change.
+- An OK answer from `revoke-access` proves nothing. Check the sidebar after the removal and again after a reload, and open the page by its link.
+- Coverage: `shared-with-me-own-removal.feature`, in `space-permissions-bdd`: a page and a private space, each shared with the member's group. With the removal request answered OK and never sent to the server, both scenarios fail at "the sidebar no longer lists".
+- The feature is tagged `@cloud-own-removal` and runs only with `RUN_CLOUD_OWN_REMOVAL=1`. CI's Cloud image (`latest-amd64`) is published on release and was still 0.22.18, without #1743, on 2026-12-05. Remove the tag and its entry in `playwright.bdd.config.ts` once the image includes it.
+- `share-group-invite.feature` is in no CI group. Its steps file also holds the steps of the feature above. `ShareViewItem.test.tsx` mocks the server: it checks that the request is sent and the outline refreshed, not that the entry goes away.
+
 ## Row duplication relation regressions
 
 - Re-read the activated source cell and its membership after related database or row hydration. A newer edit or undo must prevent a delayed reciprocal insertion from restoring a removed link.
