@@ -4,6 +4,7 @@ import PresentationDialog from '../PresentationDialog';
 import { sourceToSnapshot } from '../server-adapter';
 
 import { cellId, databaseSource } from './fixtures/database-source';
+import { editedPageSource, mediaCitation, pdfCitation } from './fixtures/edited-page-source';
 
 import type { PageSnapshot } from '../types';
 
@@ -23,8 +24,13 @@ jest.mock('../presentation-client', () => ({ loadSourceSnapshot: async () => moc
 jest.mock('../PresentationShell', () => ({ __esModule: true, default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 jest.mock('../presentation-preload', () => ({
   loadDocumentPresenter: async () => ({ default: () => null }),
-  loadPresentationStudio: async () => ({ default: ({ onSource }: { onSource: (id: string, source: PageSnapshot) => void }) =>
-    <button onClick={() => onSource(cellId, mockSnapshot)}>Open cited row</button> }),
+  loadPresentationStudio: async () => ({ default: ({ onSource }: { onSource: (id: string, source: PageSnapshot) => void }) => (
+    <>
+      <button onClick={() => onSource(cellId, mockSnapshot)}>Open cited row</button>
+      <button onClick={() => onSource(mediaCitation, mockSnapshot)}>Open cited image</button>
+      <button onClick={() => onSource(pdfCitation, mockSnapshot)}>Open cited file</button>
+    </>
+  ) }),
 }));
 
 beforeEach(() => {
@@ -49,4 +55,26 @@ test('does not guess a navigation target for missing or unrelated database evide
   fireEvent.click(await screen.findByRole('button', { name: 'Open cited row' }));
   expect(mockToView).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['image', 'chart'],
+  ['file', 'report'],
+])('opens a cited %s at the block that holds it', async (kind, block) => {
+  mockSnapshot = sourceToSnapshot(editedPageSource);
+  const close = jest.fn();
+
+  render(<PresentationDialog viewId='page' mode='mindmap' onClose={close} />);
+  fireEvent.click(await screen.findByRole('button', { name: `Open cited ${kind}` }));
+  expect(mockToView).toHaveBeenCalledWith('page', block);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('opens the page for a cited image whose block the read does not name', async () => {
+  mockSnapshot = sourceToSnapshot({
+    ...editedPageSource, assets: editedPageSource.assets.map((asset) => ({ ...asset, blockId: null })),
+  });
+  render(<PresentationDialog viewId='page' mode='mindmap' onClose={jest.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open cited image' }));
+  expect(mockToView).toHaveBeenCalledWith('page', undefined);
 });

@@ -102,7 +102,7 @@ export interface AssessmentResponse {
   assessment: SlideAssessment; sourceRevision: string; promptBundleVersion: string; coverage: CoverageItem[];
 }
 export interface GenerationRequest extends AssessmentInput {
-  requestId: string; task: 'slides' | 'mindmap'; artifact?: VersionedId | null; narrative?: VersionedId | null;
+  requestId: string; task: 'slides' | 'mindmap'; artifact?: VersionedId | null;
   storyPlan?: ServerSlidePlan | null; storyPlanSourceRevision?: string | null; targetSlideIds?: string[] | null;
 }
 export interface JobStatus {
