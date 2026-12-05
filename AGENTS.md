@@ -87,6 +87,13 @@ This is a regression checklist and record of user expectations, not a claim that
 - The feature is tagged `@cloud-own-removal` and runs only with `RUN_CLOUD_OWN_REMOVAL=1`. CI's Cloud image (`latest-amd64`) is published on release and was still 0.22.18, without #1743, on 2026-12-05. Remove the tag and its entry in `playwright.bdd.config.ts` once the image includes it.
 - `share-group-invite.feature` is in no CI group. Its steps file also holds the steps of the feature above. `ShareViewItem.test.tsx` mocks the server: it checks that the request is sent and the outline refreshed, not that the entry goes away.
 
+## Pages missing after Move to (Web #692, checked 2026-12-05)
+
+- On Web 0.22.0, both the page-header and sidebar three-dot menus moved a document to the selected parent. After reload, a fresh browser session read that parent from the server and opened the same page with its original text. The move changes the folder tree. Opening the destination document shows no inline subpage link.
+- A moved child appeared under its expanded destination, then disappeared when another page was created in the same space. The new page's depth-zero navigation response listed the destination with `has_children: true` and an empty child list. `mergeNavigationView` discarded the known child when the destination had been populated by the full outline and was absent from `loadedViewIds`. The sidebar still showed the destination as expanded. Collapsing and expanding it restored the row. Cover the expanded branch through the sibling page creation as well as after reload.
+- The fix preserves known children when navigation omits their list, honors an explicit empty list, and gives rows named elsewhere in the response their returned location. The sidebar scenario in `move-page.spec.ts` exercises the three-dot menu, a sibling creation while the optional subtree read is unavailable, and reopening the original text after reload.
+- The report gives AppFlowy 0.14.11 and leaves the Web build unspecified. The relevant picker, move handler and navigation merge match in Web 0.20.1, tagged on the report date, and 0.22.0.
+
 ## Row duplication relation regressions
 
 - Re-read the activated source cell and its membership after related database or row hydration. A newer edit or undo must prevent a delayed reciprocal insertion from restoring a removed link.
