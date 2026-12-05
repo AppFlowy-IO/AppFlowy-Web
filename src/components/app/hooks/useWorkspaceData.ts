@@ -28,7 +28,7 @@ import {
   reorderChildrenInOutline,
   updateViewInOutline,
 } from '@/components/_shared/outline/mergeOutline';
-import { findParentView, findShareWithMeSpace, findView, findViewByLayout } from '@/components/_shared/outline/utils';
+import { filterOutByCondition, findParentView, findShareWithMeSpace, findView, findViewByLayout } from '@/components/_shared/outline/utils';
 import {
   limitSidebarOutlineExpandedViewIds,
   type SidebarOutlineRevalidationResult,
@@ -242,29 +242,6 @@ function upsertNavigationRoot(outline: View[], navigationRoot: View): View[] {
   return upsertSiblingView(outline, navigationRoot);
 }
 
-function mergeNavigationView(
-  view: View,
-  targetViewId: string,
-  cachedById: Map<string, View>,
-  loadedViewIds: Set<string>
-): View {
-  const cached = cachedById.get(view.view_id);
-  const navigationChildren = view.children ?? [];
-  const preserveCachedChildren =
-    navigationChildren.length === 0 &&
-    cached?.children &&
-    cached.children.length > 0 &&
-    (view.view_id === targetViewId || loadedViewIds.has(view.view_id));
-
-  return {
-    ...cached,
-    ...view,
-    children: preserveCachedChildren
-      ? cached.children
-      : navigationChildren.map((child) => mergeNavigationView(child, targetViewId, cachedById, loadedViewIds)),
-  };
-}
-
 export function mergeNavigationTreeIntoOutline(
   outline: View[],
   navigationRoot: View,
@@ -272,9 +249,26 @@ export function mergeNavigationTreeIntoOutline(
   loadedViewIds: Set<string>
 ): View[] {
   const cachedById = buildViewIndex(outline);
-  const mergedRoot = mergeNavigationView(navigationRoot, targetViewId, cachedById, loadedViewIds);
+  const navigationById = buildViewIndex([navigationRoot]);
+  const returnedInNavigation = (child: View) => ({ remove: navigationById.has(child.view_id) });
 
-  return upsertNavigationRoot(outline, mergedRoot);
+  const merge = (view: View): View => {
+    const cached = cachedById.get(view.view_id);
+    const children = view.children ?? [];
+    // At the navigation depth limit, has_children distinguishes an omitted list
+    // from an empty one. Older servers omit the flag, so use the known load state.
+    const hasChildren = view.has_children ?? (view.view_id === targetViewId || loadedViewIds.has(view.view_id));
+    const keepCached = children.length === 0 && hasChildren && cached?.children?.length;
+
+    return {
+      ...cached,
+      ...view,
+      // A page returned elsewhere in this response already has a known parent.
+      children: keepCached ? filterOutByCondition(cached.children, returnedInNavigation) : children.map(merge),
+    };
+  };
+
+  return upsertNavigationRoot(outline, merge(navigationRoot));
 }
 
 export function preserveLoadedChildren(
