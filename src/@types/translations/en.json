@@ -4220,6 +4220,35 @@
         "top": "Resize image top",
         "bottom": "Resize image bottom"
       }
+    },
+    "audioBlock": {
+      "title": "Audio",
+      "uploadHint": "Drag & drop a file or click to",
+      "uploadAction": "Upload",
+      "empty": "Upload an audio file",
+      "more": "Audio options",
+      "play": "Play",
+      "pause": "Pause",
+      "seek": "Seek audio",
+      "volume": "Volume",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "speed": "Playback speed",
+      "defaultSpeed": "Default",
+      "caption": "Audio caption",
+      "worksWith": "Works with .MP3, .MPGA, .M4A, and .Wav.",
+      "invalidUrl": "This audio link isn't valid.",
+      "replaceChanged": "This audio has changed. Please reopen Replace.",
+      "loadFailed": "Unable to load audio.",
+      "uploadLimit": "Upload limit reached. Please choose another file.",
+      "actionFailed": "Unable to complete this action. Please try again.",
+      "summarize": "Summarize audio",
+      "transcript": "Transcript",
+      "translate": "Translate transcript",
+      "sourceChanged": "This audio has changed. Please reopen Ask AI.",
+      "transcriptionFailed": "Unable to transcribe audio. Please try again.",
+      "summaryPrompt": "Summarize the following audio transcript. Use only information present in the transcript.",
+      "translatePrompt": "Translate the following audio transcript into {{language}}. Preserve its meaning and do not add information."
     }
   },
   "globalComment": {

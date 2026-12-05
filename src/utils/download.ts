@@ -97,10 +97,10 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
   }
 }
 
-async function fetchFile(url: string): Promise<Response> {
+export async function fetchFile(url: string, signal?: AbortSignal): Promise<Response> {
   const route = resolveAuthenticatedFileRoute(url);
 
-  if (!route) return fetch(url);
+  if (!route) return (signal ? fetch(url, { signal }) : fetch(url));
 
   const token = getTokenParsed();
   const requiresMemberAuth = route.kind === 'form-upload';
@@ -111,9 +111,10 @@ async function fetchFile(url: string): Promise<Response> {
 
   // Regular /api/file_storage URLs may be readable anonymously on published
   // and template pages. Preserve that path for logged-out viewers.
-  if (!token) return fetch(route.url);
+  if (!token) return (signal ? fetch(route.url, { signal }) : fetch(route.url));
 
   const authenticated = await fetch(route.url, {
+    signal,
     headers: {
       Authorization: `Bearer ${token.access_token}`,
       'x-platform': 'web-app',
@@ -124,7 +125,7 @@ async function fetchFile(url: string): Promise<Response> {
   // form uploads are intentionally member-only, so never retry those without
   // the bearer token.
   if (route.kind === 'storage' && (authenticated.status === 401 || authenticated.status === 403)) {
-    return fetch(route.url);
+    return (signal ? fetch(route.url, { signal }) : fetch(route.url));
   }
 
   return authenticated;
