@@ -17,6 +17,15 @@ export interface SlideSourceReference extends SourceDetails {
 const excerptLimit = 320;
 const excerpt = (text: string) =>
   text.length > excerptLimit ? `${text.slice(0, excerptLimit).trimEnd()}…` : text;
+const assetKey = (pageId: string, assetId: string) => JSON.stringify([pageId, assetId]);
+
+/** What to call a cited image or file that has no caption and no text of its own. */
+function mediaKind(mediaType: string): string {
+  if (mediaType.startsWith('image/')) return 'Image';
+  if (mediaType.startsWith('video/')) return 'Video';
+  if (mediaType.startsWith('audio/')) return 'Audio';
+  return mediaType === 'application/pdf' ? 'PDF' : 'File';
+}
 
 /** Resolve readable passages once per snapshot, including nested table cells and row properties. */
 export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string, SourceDetails> {
@@ -121,6 +130,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
   };
 
   registerBlocks(source?.blocks ?? []);
+  const assets = new Map(source?.assets?.map((asset) => [assetKey(asset.pageId, asset.assetId), asset]));
 
   for (const [id, reference] of Object.entries(snapshot.serverSource?.references ?? {})) {
     const location = reference.location;
@@ -132,6 +142,28 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
       if (detail) details.set(id, detail);
       else if (location.kind === 'document' && !location.blockId && !location.propertyId && title)
         details.set(id, { documentTitle: title, excerpt: 'Document title' });
+      continue;
+    }
+
+    // An image, video or file is cited by its own ID, and its extracted text by one ID per part.
+    // Say where it is on the page and what was read from it, or at least what kind of thing it is.
+    if (location.kind === 'media' || location.kind === 'attachment') {
+      const asset = assets.get(assetKey(location.pageId, location.assetId));
+
+      if (!asset) continue;
+      const block = asset.blockId ? blockDetails.get(asset.pageId)?.get(asset.blockId) : undefined;
+      const extracted = asset.extractions.find((extraction) => extraction.sourceIds.includes(id))?.text.trim();
+      const kind = mediaKind(asset.mediaType);
+
+      details.set(id, {
+        documentTitle: pageTitles.get(asset.pageId) || documentTitle,
+        section: block?.section,
+        excerpt: excerpt(
+          extracted ||
+            asset.caption.trim() ||
+            (location.kind === 'attachment' && kind === 'PDF' ? `${kind}, page ${location.page}` : kind)
+        ),
+      });
       continue;
     }
 

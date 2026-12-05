@@ -42,10 +42,11 @@ import {
 import { aiMapUpgradeMessage, CUSTOM_SLIDE_MESSAGE, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
-import { describeSlideSources } from './slide-sources';
+import { describeSlideSources, type SourceDetails } from './slide-sources';
 import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
 import SlidesWorkflow, { type PreparedSlideGeneration, type SlidesWorkflowProps } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
+import { citedBy, readableMap, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
 import { hasStoryPlanChanges, prepareStoryPlan } from './story-plan';
 import StyleSettings from './StyleSettings';
@@ -114,6 +115,12 @@ const DEFAULT_OPTIONS: GenerationOptions = {
   instructions: '',
   includeProperties: true,
   allowWebSearch: false,
+};
+
+/** What a cited source says when the page, as it is now, does not have it. */
+const MISSING_SOURCE: SourceDetails = {
+  documentTitle: 'Source unavailable',
+  excerpt: 'Not found in this page as it is now.',
 };
 
 /** Key order is not part of a session payload's identity. */
@@ -214,7 +221,9 @@ export default function PresentationStudio({
   const [jobState, setJobState] = useState<JobStatus['state']>();
   const generation = useRef<AbortController>();
   const [sourceNode, setSourceNode] = useState<string>();
-  const [unlinkedSource, setUnlinkedSource] = useState<string>();
+  // A cited source that cannot be opened: the page, as it is now, does not have it, or the page
+  // has not been read. The reason stays while the dialog closes.
+  const [missingSource, setMissingSource] = useState({ open: false, pageRead: true });
   const structuralKey = JSON.stringify([identity, snapshot.revision, options.includeProperties]);
   const mapView = JSON.stringify([identity, mode, showAIMap, mapPresentationOpen]);
   const mapContext = useRef({ key: structuralKey, canWrite, view: mapView });
@@ -939,13 +948,33 @@ export default function PresentationStudio({
     : structuralResult?.state === 'ready'
     ? { message: 'The source has no content to show as a mind map.' }
     : { message: 'Loading page structure…', loading: true };
-  const mapSourceDetails = useMemo(() => describeSlideSources(snapshot), [snapshot]);
-  const mapSourceIdentities = useMemo(() => sourceIdentities(snapshot), [snapshot]);
-  const mapViewer = currentMap?.nodes.length ? (
+  // A saved map can be older than the page. Its sources are described and numbered by what
+  // the page has for them now; one that the page no longer has says so, never a guess.
+  const pageSources = useMemo(() => describeSlideSources(snapshot), [snapshot]);
+  const mapSourceDetails = useMemo(() => {
+    const details = citedBy(pageSources, mapReferences);
+
+    if (!snapshot.serverSource) return details;
+    for (const id of currentMap?.nodes.flatMap((node) => node.sourceIds) ?? []) {
+      if (!details.has(id)) details.set(id, MISSING_SOURCE);
+    }
+
+    return details;
+  }, [snapshot, pageSources, mapReferences, currentMap]);
+  const mapSourceIdentities = useMemo(
+    () => citedBy(sourceIdentities(snapshot), mapReferences),
+    [snapshot, mapReferences]
+  );
+  // Shown only: saving a map style saves the map as it is stored.
+  const shownMap = useMemo(
+    () => (currentMap ? readableMap(currentMap, snapshot, pageSources) : undefined),
+    [currentMap, snapshot, pageSources]
+  );
+  const mapViewer = currentMap?.nodes.length && shownMap ? (
     <MindMapViewer
       // Another map starts with its own view state; edits keep the artifact ID, so they keep it.
       key={currentArtifact?.id}
-      map={currentMap}
+      map={shownMap}
       sourceDetails={mapSourceDetails}
       sourceIdentities={mapSourceIdentities}
       origin={showAIMap ? (savedMapArtifact?.origin === 'ai' ? 'ai' : 'imported') : undefined}
@@ -982,15 +1011,11 @@ export default function PresentationStudio({
         setMode('slides');
       }}
       onSource={(id) => {
-        if (currentArtifact?.sourceRevision !== snapshot.revision) {
-          setUnlinkedSource(id);
-          return;
-        }
+        // Where the page has the cited source now, also for a map made before the page changed.
+        const current = mapReferences.get(id);
 
-        const blockId = mapReferences.get(id);
-
-        if (blockId) source(blockId);
-        else setUnlinkedSource(id);
+        if (current) source(current);
+        else setMissingSource({ open: true, pageRead: !!snapshot.serverSource });
       }}
       onClosePresentation={mapPresentationOpen ? closeMapPresentation : undefined}
     />
@@ -1162,8 +1187,12 @@ export default function PresentationStudio({
                     void generate('slides', slide, undefined, prepared);
                   }}
                   onSource={(id) => {
-                    if (sourceMatches) source(id);
-                    else setUnlinkedSource(id);
+                    // A deck made before the page changed still cites what the page has now. A deck
+                    // opened in the slides window comes without a page read: nothing to open it in.
+                    const current = resolveCitations([id], snapshot).get(id);
+
+                    if (current) source(current);
+                    else setMissingSource({ open: true, pageRead: !!snapshot.serverSource });
                   }}
                   hasOutlineChanges={outlineChanged}
                   outlineError={outlineError}
@@ -1230,7 +1259,8 @@ export default function PresentationStudio({
               </div>
               {currentArtifact && currentArtifact.sourceRevision !== snapshot.revision && (
                 <Notice>
-                  This saved map uses another source revision. Its references will not navigate to this page.
+                  This map is not based on the page as it is now. Its sources open as long as they are still on
+                  this page.
                 </Notice>
               )}
               {!canGenerateMap && (!showAIMap || !!currentMap) && (
@@ -1315,12 +1345,20 @@ export default function PresentationStudio({
           <Action onClick={() => setSourceNode(undefined)}>Back to preview</Action>
         </div>
       </Dialog>
-      <Dialog open={!!unlinkedSource} onClose={() => setUnlinkedSource(undefined)} maxWidth='sm' fullWidth>
+      <Dialog
+        open={missingSource.open}
+        onClose={() => setMissingSource((current) => ({ ...current, open: false }))}
+        maxWidth='sm'
+        fullWidth
+      >
         <div className='ps-root ps-source-dialog'>
-          <h2>Source reference</h2>
-          <p>{unlinkedSource}</p>
-          <p>Select the original source page and revision to follow this reference.</p>
-          <Action onClick={() => setUnlinkedSource(undefined)}>
+          <h2>{MISSING_SOURCE.documentTitle}</h2>
+          <p>
+            {missingSource.pageRead
+              ? 'This source was not found in this page as it is now, so it cannot be opened from here.'
+              : 'This source cannot be opened from here.'}
+          </p>
+          <Action onClick={() => setMissingSource((current) => ({ ...current, open: false }))}>
             <X size={14} />
             Close
           </Action>

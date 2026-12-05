@@ -17,7 +17,11 @@ import {
   uiOptions,
 } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
+import { sourceToSnapshot } from '../server-adapter';
 import { regenerationReference } from '../workflow-state';
+
+import { cellId } from './fixtures/database-source';
+import { blockCitation, editedPageSource } from './fixtures/edited-page-source';
 
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { PageSnapshot, SavedDeck } from '../types';
@@ -75,6 +79,9 @@ jest.mock('../SlidesWorkflow', () => ({
       <span data-testid='story-block'>{props.storyBlock ?? 'none'}</span>
       <span data-testid='evidence'>{props.sourceSnapshot?.serverSource ? 'loaded' : 'pending'}</span>
       <button onClick={() => void props.onPrepareGeneration?.(new AbortController().signal)}>Prepare</button>
+      {props.plan?.slides.flatMap((slide) => slide.sourceIds).map((id, index) => (
+        <button key={id} onClick={() => props.onSource(id)}>Open source {index + 1}</button>
+      ))}
     </div>
   ),
 }));
@@ -107,7 +114,11 @@ jest.mock('../PresentationPaywall', () => ({
   __esModule: true,
   default: ({ message }: { message: string }) => <div>{message}</div>,
 }));
-jest.mock('@mui/material/Dialog', () => ({ __esModule: true, default: () => null }));
+jest.mock('@mui/material/Dialog', () => ({
+  __esModule: true,
+  default: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+    open ? <div role='dialog'>{children}</div> : null,
+}));
 
 const source = {
   pageId: 'page',
@@ -650,6 +661,48 @@ test('closing the studio stops the evidence read its story editor started', asyn
   expect(signal.aborted).toBe(false);
   view.unmount();
   expect(signal.aborted).toBe(true);
+});
+
+const olderDeck: SavedDeck = {
+  ...deck,
+  source: undefined,
+  sourceRevision: 'envelope-earlier',
+  plan: {
+    ...deck.plan,
+    slides: [{ ...deck.plan.slides[0], sourceIds: [cellId, blockCitation('body', 'earlier'), blockCitation('removed', 'earlier')] }],
+  },
+};
+const sourceNotFound = 'This source was not found in this page as it is now, so it cannot be opened from here.';
+
+test('a deck made before the page was edited opens its sources where the page has them now', async () => {
+  const onSource = jest.fn();
+  const page = sourceToSnapshot(editedPageSource);
+
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={page} canWrite initialDeck={olderDeck} onSource={onSource} />);
+  await preview();
+  fireEvent.click(screen.getByText('Open source 1'));
+  expect(onSource).toHaveBeenLastCalledWith(cellId, page);
+  fireEvent.click(screen.getByText('Open source 2'));
+  expect(onSource).toHaveBeenLastCalledWith(blockCitation('body'), page);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  // The page no longer has the third one: it says so and shows no citation ID.
+  fireEvent.click(screen.getByText('Open source 3'));
+  expect(screen.getByRole('dialog').textContent).toContain(sourceNotFound);
+  expect(screen.getByRole('dialog').textContent).not.toContain('removed');
+  expect(onSource).toHaveBeenCalledTimes(2);
+});
+
+test('a deck shown without a page read cannot open a source and does not blame the page', async () => {
+  const onSource = jest.fn();
+
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite initialDeck={olderDeck} onSource={onSource} />);
+  await preview();
+  fireEvent.click(screen.getByText('Open source 1'));
+  expect(screen.getByRole('dialog').textContent).toContain('This source cannot be opened from here.');
+  expect(screen.getByRole('dialog').textContent).not.toContain('not found');
+  expect(screen.getByRole('dialog').textContent).not.toContain(cellId);
+  expect(onSource).not.toHaveBeenCalled();
+  expect(loadSourceSnapshot).not.toHaveBeenCalled();
 });
 
 const reopenedDeck = { ...deck, source: undefined };

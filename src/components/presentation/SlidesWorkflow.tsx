@@ -35,6 +35,7 @@ import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
+import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
 import {
   GenerationOptions,
@@ -304,11 +305,20 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const previewRef = useRef<HTMLDivElement>(null);
   const fieldsId = useId();
   const outlineErrorId = `${fieldsId}-regeneration-error`;
-  const sourceDetails = useMemo(
-    () => (sourceChanged ? new Map() : describeSlideSources(sourceSnapshot)),
-    [sourceChanged, sourceSnapshot]
+  // A deck made before the page changed still cites the rows, images and blocks the page has
+  // now. They are described and numbered by what the page has for them; the rest stay unavailable.
+  const citations = useMemo(
+    () => resolveCitations(plan?.slides.flatMap(slideSourceIds) ?? [], sourceSnapshot),
+    [plan, sourceSnapshot]
   );
-  const identities = useMemo(() => sourceIdentities(sourceSnapshot), [sourceSnapshot]);
+  const sourceDetails = useMemo(
+    () => citedBy(describeSlideSources(sourceSnapshot), citations),
+    [sourceSnapshot, citations]
+  );
+  const identities = useMemo(
+    () => citedBy(sourceIdentities(sourceSnapshot), citations),
+    [sourceSnapshot, citations]
+  );
   const sourceReferences = useMemo(
     () => numberSlideSources(plan, sourceDetails, identities),
     [plan, sourceDetails, identities]
@@ -680,7 +690,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                 <SourceLinks ids={slideSourceIds(slide)} references={sourceReferences} onSource={onSource} />
                 <p className='ps-notes'>{slide.notes || 'No speaker notes.'}</p>
                 {slide.warnings.map((warning) => (
-                  <Notice key={warning}>{warning}</Notice>
+                  <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, sourceDetails)}</Notice>
                 ))}
               </details>
             </div>

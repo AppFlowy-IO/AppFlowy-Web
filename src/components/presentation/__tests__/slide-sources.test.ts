@@ -1,5 +1,6 @@
 import { describeSlideSources, numberSlideSources, slideSourceIds } from '../slide-sources';
 import { cellId, databaseSource } from './fixtures/database-source';
+import { editedPageSource, mediaCitation, pdfCitation } from './fixtures/edited-page-source';
 import { sourceToSnapshot } from '../server-adapter';
 
 import type { PageSnapshot, Slide, SourceBlock } from '../types';
@@ -28,6 +29,28 @@ it('describes database citations with database, row and field names instead of I
   expect(details.get(cellId)).toEqual({
     documentTitle: 'LLM Experiments', section: 'v4 Hard examples › Passing answers', excerpt: '88',
   });
+});
+
+it('describes a cited image or file by where it is on the page and by what was read from it', () => {
+  const details = describeSlideSources(sourceToSnapshot(editedPageSource));
+
+  // An image without a caption or text of its own is named by its kind, under its heading.
+  expect(details.get(mediaCitation)).toEqual({ documentTitle: 'Lab', section: 'Iteration process', excerpt: 'Image' });
+  // A part of a file's text is that text, not the end of the document it was appended to.
+  expect(details.get(pdfCitation)).toEqual({
+    documentTitle: 'Lab', section: 'Iteration process', excerpt: 'Retention rose to 92%.',
+  });
+});
+
+it('falls back to the caption of a cited file, then to its kind and page', () => {
+  const withoutText = (caption: string): SourceEnvelope => ({
+    ...editedPageSource, assets: editedPageSource.assets.map((asset) => ({ ...asset, caption, extractions: [] })),
+  });
+
+  expect(describeSlideSources(sourceToSnapshot(withoutText('Quarterly report'))).get(pdfCitation)?.excerpt).toBe('Quarterly report');
+  expect(describeSlideSources(sourceToSnapshot(withoutText(''))).get(pdfCitation)?.excerpt).toBe('PDF, page 2');
+  // A citation of a file that the read does not hold is not described.
+  expect(describeSlideSources(sourceToSnapshot({ ...editedPageSource, assets: [] })).has(mediaCitation)).toBe(false);
 });
 
 it('keeps legacy database sources readable when field metadata is unavailable', () => {

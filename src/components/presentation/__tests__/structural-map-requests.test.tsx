@@ -163,3 +163,23 @@ test('another map starts with fresh viewer state while style saves to the same m
   expect(shown().textContent).toBe('Edited map');
   expect(shown().dataset.mount).toBe('3');
 });
+
+test('saving a map style saves the map as it is stored, not as it is shown', async () => {
+  const written = 'Figures are examples (see page:page:block:gone:rev:earlier).';
+  const stored = artifact('saved-map', 'Saved map', 2);
+
+  stored.content.warnings = [written];
+  jest
+    .mocked(loadPresentation)
+    .mockResolvedValue({ status, session: null, styles: [], map: stored.content, mapArtifact: stored } as never);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source()} initialMode='mindmap' canWrite />);
+  await screen.findByTestId('server-map');
+  // The reader is shown no citation ID.
+  expect(mockViewerProps!.map.warnings).toEqual(['Figures are examples (see [source unavailable]).']);
+  jest.mocked(editMap).mockResolvedValue(artifact('saved-map', 'Saved map', 3));
+  await act(async () => {
+    await mockViewerProps!.onStyleChange!({ structure: 'left', branchLine: 'curved' });
+  });
+  // The stored map keeps the text it was saved with.
+  expect(jest.mocked(editMap).mock.calls[0][1].map.warnings).toEqual([written]);
+});
