@@ -42,8 +42,9 @@ function movePicker(page: Page) {
 
 async function confirmMove(page: Page, sourceId: string, parentId: string) {
   const [reply] = await Promise.all([
-    page.waitForResponse((response) =>
-      response.request().method() === 'POST' && response.url().endsWith(`/page-view/${sourceId}/move`)),
+    page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().endsWith(`/page-view/${sourceId}/move`)
+    ),
     movePicker(page).getByRole('button', { name: 'Move', exact: true }).click(),
   ]);
 
@@ -80,6 +81,7 @@ test('an expanded destination keeps the moved page when a sibling is created', a
   // depth-one read must not make that row disappear when a sibling opens.
   const subtreeRequest = (url: URL) =>
     url.pathname.endsWith(`/view/${destinationId}`) && url.searchParams.get('depth') === '1';
+
   await page.route(subtreeRequest, (route) => route.abort('timedout'));
   await destination.getByTestId('outline-toggle-expand').click();
   await expect(nestedSource.getByTestId('page-name')).toBeVisible();
@@ -92,5 +94,56 @@ test('an expanded destination keeps the moved page when a sibling is created', a
 
   await page.reload();
   await expect(page.getByTestId('breadcrumb-navigation')).toContainText('Archive');
+  await expect(page.locator(`#editor-${sourceId}`)).toContainText(sourceText);
+});
+
+test('search finds a page by its own name and Move sends only the newly selected destination', async ({
+  page,
+  request,
+}) => {
+  await signInAndWaitForApp(page, request, generateRandomEmail());
+  await expandSpaceByName(page, spaceName);
+  const sourceId = await createDocument(page, 'Meeting minutes', sourceText);
+  const destinationName = 'Research archive';
+  const destinationId = await createDocument(page, destinationName);
+
+  await page.getByTestId(`page-${sourceId}`).getByTestId('page-name').click();
+  await expect(page.locator(`#editor-${sourceId}`)).toContainText(sourceText);
+  await page.locator('.appflowy-top-bar').getByTestId('page-more-actions').click();
+  await page.getByTestId('more-page-move-to').click();
+
+  const picker = movePicker(page);
+  const move = picker.getByRole('button', { name: 'Move', exact: true });
+  const search = picker.getByPlaceholder('Move page to');
+  const destination = picker.getByText(destinationName, { exact: true });
+
+  await picker.getByText(spaceName, { exact: true }).click();
+  await expect(move).toBeEnabled();
+  await search.pressSequentially('research ARCHIVE');
+  await expect(destination).toBeVisible();
+  await expect(move).toBeDisabled();
+  await destination.click();
+  await expect(move).toBeEnabled();
+  await search.press('End');
+  await search.pressSequentially(' missing');
+  await expect(destination).toHaveCount(0);
+  await expect(move).toBeDisabled();
+
+  await search.fill('');
+  await destination.click();
+  await expect(move).toBeEnabled();
+  await picker.getByRole('button', { name: spaceName, exact: true, expanded: true }).click();
+  await expect(destination).toHaveCount(0);
+  await expect(move).toBeDisabled();
+  await picker.getByRole('button', { name: spaceName, exact: true, expanded: false }).click();
+  await expect(destination).toBeVisible();
+  await expect(move).toBeDisabled();
+
+  await search.fill(destinationName);
+  await expect(move).toBeDisabled();
+  await destination.click();
+  await confirmMove(page, sourceId, destinationId);
+  await page.reload();
+  await expect(page.getByTestId('breadcrumb-navigation')).toContainText(destinationName);
   await expect(page.locator(`#editor-${sourceId}`)).toContainText(sourceText);
 });
