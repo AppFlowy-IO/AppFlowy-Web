@@ -200,6 +200,10 @@ export enum AudioUrlType {
 }
 
 export interface AudioBlockData extends BlockData {
+  caption?: string;
+  thumbnail?: string;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
   url?: string;
   url_type?: AudioUrlType | string;
   name?: string;

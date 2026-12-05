@@ -166,6 +166,33 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  audio:
+    if: ${{ !inputs.interop_only }}
+    name: 'Audio blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test audio playback, editing and appearance
+        run: pnpm test:e2e:audio
+      - name: Upload audio screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-browser-results
+          path: test-results/
+          retention-days: 7
+
   google-drive:
     if: ${{ !inputs.interop_only }}
     name: 'Google Drive embed (light and dark)'

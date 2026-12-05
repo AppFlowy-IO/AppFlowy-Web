@@ -23,7 +23,7 @@ import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-
 import { WriterRequest } from '@/components/chat/request/writer-request';
 import { AIAssistantType, CompletionResult, CompletionRole } from '@/components/chat/types';
 import { MathEquationAILoading } from '@/components/editor/components/blocks/math-equation/MathEquationAILoading';
-import { PDFNode, ImageBlockNode, GoogleDriveBlockNode } from '@/components/editor/editor.type';
+import { PDFNode, ImageBlockNode, GoogleDriveBlockNode, AudioBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -37,9 +37,17 @@ export default function MediaAssistant({
   text,
   mode,
   onClose,
+  prepareText,
+  initialPrompt,
+  actionLabel,
+  verbatim = false,
 }: {
-  node: PDFNode | ImageBlockNode | GoogleDriveBlockNode;
+  node: PDFNode | ImageBlockNode | GoogleDriveBlockNode | AudioBlockNode;
   text: string;
+  prepareText?: (signal: AbortSignal) => Promise<string>;
+  initialPrompt?: string;
+  actionLabel?: string;
+  verbatim?: boolean;
   mode: PDFAIMode;
   onClose: () => void;
 }) {
@@ -74,7 +82,7 @@ export default function MediaAssistant({
   const panel = useRef<HTMLElement>(null);
   const originalUrl = useRef(node.data.url);
   const source = useRef(text);
-  const summaryPrompt = `${t('document.plugins.pdf.summaryPrompt')}\n\n${source.current}`;
+  const summaryPrompt = initialPrompt || `${t('document.plugins.pdf.summaryPrompt')}\n\n${source.current}`;
   const escapeDismissible = !input.trim() && !busy;
   const dismissible = mode === 'ask' && escapeDismissible && !last.current;
 
@@ -107,9 +115,20 @@ export default function MediaAssistant({
       setContent('');
       try {
         let result = '';
+        const evidence = prepareText && !previous.length ? await prepareText(active.signal) : '';
+
+        if (active.signal.aborted) return;
+        if (verbatim && !previous.length) {
+          setContent(evidence);
+          history.current = [{ role: CompletionRole.Human, content: prompt }, { role: CompletionRole.AI, content: evidence }];
+          setComplete(true);
+          return;
+        }
+
+        const inputText = evidence ? `${prompt}\n\n${evidence}` : prompt;
         const { streamPromise } = await request.fetchAIAssistant(
           {
-            inputText: prompt,
+            inputText,
             assistantType: AIAssistantType.AskAIAnything,
             ragIds: [],
             completionHistory: previous,
@@ -128,7 +147,7 @@ export default function MediaAssistant({
         if (active.signal.aborted) return;
         history.current = [
           ...previous,
-          { role: CompletionRole.Human, content: prompt },
+          { role: CompletionRole.Human, content: inputText },
           { role: CompletionRole.AI, content: result },
         ];
         setComplete(true);
@@ -138,7 +157,7 @@ export default function MediaAssistant({
         if (!active.signal.aborted) setBusy(false);
       }
     },
-    [request, t]
+    [request, t, prepareText, verbatim]
   );
 
   // Keep requests scoped to this assistant. Replacing/deleting the block aborts the stream.
@@ -154,6 +173,7 @@ export default function MediaAssistant({
       | PDFNode
       | ImageBlockNode
       | GoogleDriveBlockNode
+      | AudioBlockNode
       | undefined;
 
     if (
@@ -189,20 +209,20 @@ export default function MediaAssistant({
         ref={panel}
         className='mt-1 overflow-hidden rounded-xl border border-border-primary bg-surface-layer-02 text-sm shadow-menu'
         data-testid={
-          node.type === 'google_drive'
+          node.type === 'audio' ? 'audio-assistant' : node.type === 'google_drive'
             ? 'google-drive-assistant'
             : node.type === 'image'
             ? 'image-assistant'
             : 'pdf-assistant'
         }
-        aria-label={t(title === 'summary' ? 'document.plugins.pdf.summarizePDF' : 'document.plugins.pdf.askAI')}
+        aria-label={actionLabel || t(title === 'summary' ? 'document.plugins.pdf.summarizePDF' : 'document.plugins.pdf.askAI')}
         contentEditable={false}
         onClick={(event) => event.stopPropagation()}
       >
         {(content || error || complete || (last.current && !busy)) && (
           <div className='flex flex-col gap-1 border-b border-border-primary bg-surface-container-layer-01 px-3 pb-4 pt-3'>
             <div className='text-xs font-medium leading-[18px] tracking-[0.1px] text-text-secondary'>
-              {t(title === 'summary' ? 'document.plugins.pdf.summarizePDF' : 'document.plugins.pdf.askAI')}
+              {actionLabel || t(title === 'summary' ? 'document.plugins.pdf.summarizePDF' : 'document.plugins.pdf.askAI')}
             </div>
             {content && (
               <div className='pdf-summary max-h-[440px] overflow-y-auto text-sm leading-5' aria-busy={busy}>

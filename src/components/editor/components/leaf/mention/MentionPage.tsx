@@ -11,6 +11,7 @@ import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { getBlocks } from '@/application/slate-yjs/utils/yjs';
 import {
   BlockType,
+  AudioBlockData,
   GoogleDriveBlockData,
   ImageBlockData,
   MentionType,
@@ -22,6 +23,7 @@ import {
 import { ReactComponent as LinkArrowOverlay } from '@/assets/icons/link_arrow.svg';
 import { ReactComponent as ParagraphIcon } from '@/assets/icons/paragraph.svg';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
+import { audioName } from '@/components/editor/components/blocks/audio/audio-data';
 import { driveName } from '@/components/editor/components/blocks/google-drive/drive-data';
 import { imageName } from '@/components/editor/components/blocks/image/image-data';
 import { pdfFileName } from '@/components/editor/components/blocks/pdf/pdf-data';
@@ -33,6 +35,7 @@ import { usePageReferenceMetadata } from './usePageReferenceMetadata';
 import './style.css';
 
 function blockReferenceText(node: Element | Text): string {
+  if (Element.isElement(node) && node.type === BlockType.AudioBlock) return audioName(node.data as AudioBlockData);
   if (Element.isElement(node) && node.type === BlockType.ImageBlock) {
     return imageName(node.data as ImageBlockData);
   }

@@ -10,6 +10,8 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId, getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import {
   AlignType,
+  AudioBlockData,
+  AudioUrlType,
   BlockData,
   BlockType,
   LinkPreviewBlockData,
@@ -24,6 +26,7 @@ import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
 import { ReactComponent as VideoIcon } from '@/assets/icons/video.svg';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import { parseAudioLink } from '@/components/editor/components/blocks/audio/audio-data';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -205,6 +208,13 @@ export function PasteAsPanel() {
       }
 
       Transforms.delete(editor);
+
+      const audio = type === PasteAsMenuType.Embed && parseAudioLink(url);
+
+      if (audio && audio.isAudio) {
+        turnIntoBlock(BlockType.AudioBlock, { url: audio.url, name: audio.name, url_type: AudioUrlType.Network } as AudioBlockData);
+        return;
+      }
 
       if (type === PasteAsMenuType.Embed && isValidVideoUrl(url)) {
         turnIntoBlock(BlockType.VideoBlock, {
