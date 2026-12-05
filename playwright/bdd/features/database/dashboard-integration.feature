@@ -39,14 +39,22 @@ Feature: Dashboard widget integration
   Scenario: The slash menu embeds a new dashboard in a document
     Given I am editing a new document in the fixture workspace
     When I insert a Dashboard through the slash menu
-    Then the dashboard opens in the page modal
+    Then the dashboard opens in Edit mode in the page modal
     When I close the dashboard page modal
     Then the document contains a dashboard block
+    When I return to the database and reopen the document
+    Then the dashboard empty state reads "Add charts, tables, lists"
 
   Scenario: The slash menu links an existing database as a dashboard
     Given I am editing a new document in the fixture workspace
     When I link the "Projects" database as a dashboard through the slash menu
     Then the document contains a dashboard block titled "View of Projects"
+    And the document's dashboard is empty in Edit mode
+    When I click the dashboard Done button
+    And I return to the database and reopen the document
+    Then the dashboard empty state reads "Add charts, tables, lists"
+    When I click the dashboard Edit button
+    Then the document's dashboard is empty in Edit mode
 
   Scenario: A table widget opens a row page
     Given I added a dashboard to "Projects"

@@ -30,6 +30,7 @@ import {
   useRefreshOutline,
 } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import { useUnlistedDatabaseTabReadOnly } from '@/components/app/hooks/useUnlistedDatabaseTabReadOnly';
 import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
@@ -240,6 +241,17 @@ function DatabaseView(props: DatabaseViewProps) {
       tabViewId,
       visibleViewIds: restoredVisibleViewIds,
     });
+  // The route and the Folder's tab list are already mounted. The legacy/restore fallback
+  // can also select a view that exists only inside the database content.
+  const unlistedTab = activeViewId && activeViewId !== databasePageId && !tabViewIds?.includes(activeViewId)
+    ? activeViewId : undefined;
+  const readOnlyTab = useUnlistedDatabaseTabReadOnly({
+    workspaceId: props.workspaceId,
+    databaseId: unlistedTab && databaseViews?.has(unlistedTab) ? database?.get(YjsDatabaseKey.id) : undefined,
+    viewId: props.readOnly || props.canWrite === false ? undefined : unlistedTab,
+    outline,
+    loadViewMeta: props.loadViewMeta,
+  });
 
   useLayoutEffect(() => {
     if (!props.isRouteView || !props.workspaceId || !databasePageId || !activeViewId) return;
@@ -583,6 +595,8 @@ function DatabaseView(props: DatabaseViewProps) {
           databasePageId={databasePageId || ''}
           {...props}
           activeViewId={activeViewId}
+          readOnly={props.readOnly || readOnlyTab}
+          canWrite={readOnlyTab ? false : props.canWrite}
           rowId={rowId}
           showActions={true}
           onChangeView={handleChangeView}

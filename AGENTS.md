@@ -77,6 +77,15 @@ This is a regression checklist and record of user expectations, not a claim that
 - Review follow-up (2026-11-28): the picker stays open while a view is created or copied. Picks are handled one at a time (`linkingRef`); a second pick had started a second copy that no block showed. The dashboard goes into the slash block captured before the copy (`captureBlockCreationTarget`), as other layouts do, not wherever the cursor is when it finishes; if that block is gone, the new dashboard is deleted.
 - Coverage: `linked-database-options.test.ts`, `SlashPanel.creation.test.tsx`, and `dashboard-linked-existing.feature` (both `dashboard-bdd` shards): the copy with listing, View mode, server round trip, reload and a separate arrangement; a picked database still starting empty; a `/dashboard` dashboard from another document; own copies of owned widget views. With the copy turned off (`duplicate: false`) its three copy scenarios fail.
 - An embedded dashboard uses the surrounding document background in both themes, as on Desktop. In dark mode this also matches a linked grid. `linked-dashboard-theme.spec.ts` checks the empty and populated dashboard against the document and checks the full-page dashboard against its own canvas token in each theme.
+- Reopening a document with a saved, empty dashboard shows it in View mode. Choosing Edit still works. A newly created dashboard opens in Edit mode on its first visit, and an empty standalone dashboard also opens in Edit mode.
+
+## Removing your own access from "Shared with me" (reported 2026-12-02)
+
+- Report: a member chose "Remove your own access" on a private space listed under "Shared with me". Web showed "Access removed successfully" and the entry stayed, also after a reload. Web did what it should; the server answered OK and changed nothing when the access came from a workspace group or a space roster. Fixed by AppFlowy-Cloud-Premium#1743. Web's behaviour did not change.
+- An OK answer from `revoke-access` proves nothing. Check the sidebar after the removal and again after a reload, and open the page by its link.
+- Coverage: `shared-with-me-own-removal.feature`, in `space-permissions-bdd`: a page and a private space, each shared with the member's group. With the removal request answered OK and never sent to the server, both scenarios fail at "the sidebar no longer lists".
+- The feature is tagged `@cloud-own-removal` and runs only with `RUN_CLOUD_OWN_REMOVAL=1`. CI's Cloud image (`latest-amd64`) is published on release and was still 0.22.18, without #1743, on 2026-12-05. Remove the tag and its entry in `playwright.bdd.config.ts` once the image includes it.
+- `share-group-invite.feature` is in no CI group. Its steps file also holds the steps of the feature above. `ShareViewItem.test.tsx` mocks the server: it checks that the request is sent and the outline refreshed, not that the entry goes away.
 
 ## Row duplication relation regressions
 
@@ -100,6 +109,12 @@ Three review findings, fixed at the user's request. Coverage: `workflow-server.t
 - A studio opened for slides skips the saved-map read, so that a missing map cannot fail a slides open. “No map loaded” is then not “no saved map”: before the default map action may generate a paid AI map and repoint the session, the saved map is read (`loadSavedMap`), and a failed read is an error, not “none”. No production path shows the mind map in such a studio today.
 
 ## CI regression history
+
+- PR #752 Gallery CI follow-up (2026-12-05). Escape could leave the Feed comment emoji picker open while its trigger tooltip was closing. Apply the shared tooltip entrance animation only in Radix’s `instant-open` and `delayed-open` states so a closed tooltip releases keyboard input. Hover “Add reaction”, open the picker, and check that one Escape returns focus to the trigger with the discussion still open.
+
+- PR #752 CI follow-up (2026-12-05). While the PDF six-dot menu was opening, a press on “Turn into” could release over “Copy link to original” and leave the “Page” submenu closed. Wait for the menu paper’s opacity to reach `1` and its transform to reach `none` before clicking a row through either menu trigger. Keep the delayed transition and pointer release in the child-page test.
+
+- PR #753 CI follow-up (2026-12-05): `connected-features.spec.ts` sets launch options, so Playwright gives it a worker of its own with a cold Vite server, and a retry starts another cold one. Its first click used the 15s action timeout and failed twice on a slow runner while the page was still blank. Wait up to 60s for a fixture's first control before acting on it, as the other integrations specs do.
 
 - PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.
 
@@ -331,3 +346,17 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - Resolve a media URL against the configured API and use the resulting URL for both the route check and the authenticated request. Preserve anonymous published images and signed storage redirects.
 - Scope protected thumbnail blobs and pending downloads to their account. Cover same-account token refresh, account changes during a download, and rendering the same file across logins.
 - Document history can mount a meeting editor without an injected HTTP client. Cover that entry point with a self-hosted API URL when changing template requests.
+
+## llms.txt (2026-12-04)
+
+- Every deployment serves `/llms.txt`, and its links use that deployment's own domain, taken from the request host. The first version served it on appflowy.com only and answered 404 elsewhere; the user corrected that: a self-hosted site describes itself.
+- `deploy/llms.txt` is the file of any deployment (`{{origin}}` becomes `https://<host>`). `deploy/llms.official.txt` is appflowy.com's: it adds the marketing pages (pricing, comparisons, blog), which no other domain has.
+- Three hosts serve it, and all three must answer alike: the SSR image (`deploy/routes.ts`), the nginx-only image (`docker/nginx.conf` fills in the files itself) and Vercel (`api/llms-txt.ts`, rewritten from `/llms.txt` in `vercel.json`). The rules are in `api/llms-txt.ts`. The first version covered the SSR image only; review found the other two still answering with the app shell.
+- `api/llms-txt.ts` imports no other project file. Vercel's builder (`@vercel/node`) emits an ES module and keeps a relative import as written, without an extension, and Node then fails with `ERR_MODULE_NOT_FOUND`. The existing functions (`api/link-preview.ts`, `api/pdf-proxy.ts`) import `./_lib/...` this way and fail to load in the same local build; that is unfixed. Jest runs the TypeScript source and cannot see this: build the function with `@vercel/node` and load the emitted file to check it.
+- Keep both files in `deploy/`, never in `public/`: a static host would serve the template with its placeholder unfilled. Each host takes them from there (`Dockerfile.ssr`, `Dockerfile`, Vercel's `includeFiles`).
+- Only a host name or IPv4 address with valid labels and octets, and an optional port from 1 to 65535, is written into the file. A last label that URL parsers read as a number (`123`, `0x1a`) is refused. Any other Host header gets a 404 (or nginx's own 400). `docker/nginx.conf` holds a copy of `SITE_ADDRESS_PATTERN`; `deploy/llms-txt.test.ts` compares the two.
+- Links keep a non-default port. Ports 80 and 443 are left out, because the links always use https. `docker/nginx-ssr.conf` passes `$http_host` to Bun for this path; `Host $host` would drop the port. Cloud's bundled nginx still forwards `$host`, so behind it a site on another port gets links without the port until Cloud passes the port too.
+- The official file is for `https://appflowy.com` only. Its links are fixed, so `appflowy.com` on another port gets the file of any deployment.
+- The user's requirement (2026-12-04): once a page is unpublished, nothing of it may stay in llms.txt. The files name no published page, and the route never asks which pages are published. If a list of published pages is ever added, build it from the live publish state on each request, and shorten the one-hour `Cache-Control`: a cached copy would keep an unpublished page listed. Listing pages would also make link-only pages discoverable; ask first.
+- `deploy/llms-txt-hosts.json` lists request hosts with the answer each must get. Jest runs it through the renderer, and `.github/scripts/check_llms_txt.mjs` sends it to both Docker images in `web_ci.yaml`. Add a host there when a rule changes. That table found the Bun server answering 500 on every path for a Host header the URL parser rejects (`999.999.999.999`); it now answers 400.
+- Content checks: `deploy/llms-txt.test.ts` (offline, in `pnpm test`) and `pnpm test:llms-txt:links` (live sites; CI on file changes and weekly). A 200 proves nothing on appflowy.com or docs.appflowy.io: both answer 200 for missing pages. Check marketing links against appflowy.com's sitemap and every docs link, as written, against docs.appflowy.io/llms.txt. A Markdown link's target is checked exactly as written, trailing dot or slash included.
