@@ -22,7 +22,16 @@ export function requestRouteLabel(pathname: string): string {
 }
 
 export const createServer = async (req: Request) => {
-  const reqUrl = new URL(req.url);
+  let reqUrl: URL;
+
+  try {
+    reqUrl = new URL(req.url);
+  } catch {
+    // Bun builds the URL from the Host header, and one that names no possible
+    // host, such as 999.999.999.999, cannot be parsed: the client's mistake.
+    return new Response('Bad Request', { status: 400 });
+  }
+
   const hostname = req.headers.get('host');
 
   if (reqUrl.pathname === '/health') {
