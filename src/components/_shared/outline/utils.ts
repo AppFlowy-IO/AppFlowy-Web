@@ -216,29 +216,6 @@ export function setOutlineExpands (viewId: string, isExpanded: boolean, workspac
   localStorage.setItem(expandStorageKey(workspaceId), JSON.stringify(expands));
 }
 
-/**
- * Return the chain of ancestor view ids for `targetId` within `data`, or null when the view
- * is not in the tree. Used to expand the ancestors of a view that is already present in the
- * outline (e.g. after a workspace switch), where no navigation hydration fetch is needed.
- */
-export function findViewAncestorIds (data: View[], targetId: string, trail: string[] = []): string[] | null {
-  for (const item of data) {
-    if (item.view_id === targetId) {
-      return trail;
-    }
-
-    if (item.children) {
-      const result = findViewAncestorIds(item.children, targetId, [...trail, item.view_id]);
-
-      if (result) {
-        return result;
-      }
-    }
-  }
-
-  return null;
-}
-
 export function findShareWithMeSpace (views: View[]): View | null {
   for (const view of views) {
     if (view.extra?.is_space && view.extra?.is_hidden_space) {

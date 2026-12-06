@@ -97,6 +97,13 @@ This is a regression checklist and record of user expectations, not a claim that
 - The before-and-after recording on PR #757 starts Meeting minutes in Inbox. After searching for Research archive, the original picker sends General as the parent. The fixed picker sends Research archive once selected. Both recordings reload the page and check its breadcrumb. The sidebar comparison uses the same unavailable child-list request on both builds.
 - The report gives AppFlowy 0.14.11 and leaves the Web build unspecified. The relevant picker, move handler and navigation merge match in Web 0.20.1, tagged on the report date, and 0.22.0.
 
+## Sidebar expansion after switching workspaces (Web #526, checked 2026-12-06)
+
+- On Web main, switching back opened the remembered document while its parent stayed collapsed. A second workspace could also prune a manually expanded space from the first. Keep expansion preferences per workspace and preserve the legacy preference for workspaces that still need to migrate. A validation started before leaving a workspace must not erase a branch reopened on return.
+- Reveal the selected page’s ancestors when entering a workspace, including when the page is already in its outline. A manual collapse lasts through outline refreshes. Selecting the page again reveals it again. A late navigation response for a previous selection must leave the current branch alone.
+- A space with children, including children reported by the server before loading, has a visible disclosure. Activating it only toggles the children. The space name keeps its home-page or picker behavior. An empty space has no disclosure.
+- `workspace-sidebar-expansion.feature` switches between two workspaces with the real dropdown, opens the remembered nested document, checks the disclosure, and checks a separately expanded branch on return and reload.
+
 ## Row duplication relation regressions
 
 - Re-read the activated source cell and its membership after related database or row hydration. A newer edit or undo must prevent a delayed reciprocal insertion from restoring a removed link.

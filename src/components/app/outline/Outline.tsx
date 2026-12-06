@@ -8,8 +8,8 @@ import { isSpaceView } from '@/application/view-utils';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import {
+  findAncestors,
   findView,
-  findViewAncestorIds,
   getOutlineExpands,
   setOutlineExpands,
 } from '@/components/_shared/outline/utils';
@@ -132,15 +132,7 @@ export function Outline({ width }: { width: number }) {
   }, []);
 
   const loadingViewIdsRef = useRef<Set<string>>(new Set());
-  const navigationHydrationInFlightRef = useRef<Set<string>>(new Set());
-  const autoExpandedSelectedPathRef = useRef<Set<string>>(new Set());
-  // Selected views that navigation hydration could not place in the outline
-  // (not found server-side, or access denied), mapped to a retry-after
-  // timestamp. Throttles re-fetching navigation on every `outline` change for
-  // an unresolvable id, while still retrying later — a freshly duplicated view
-  // can race the folder projection and become resolvable seconds after the
-  // first attempt fails.
-  const navigationHydrationRetryAfterRef = useRef<Map<string, number>>(new Map());
+  const selectedPathRef = useRef<{ revealed: boolean; loading: boolean; retryAfter: number } | null>(null);
   const autoLoadRetryAfterRef = useRef<Map<string, number>>(new Map());
   const validatingRestoreIdsRef = useRef<Set<string>>(new Set());
   const validatedExistingRestoreIdsRef = useRef<Set<string>>(new Set());
@@ -186,56 +178,55 @@ export function Outline({ width }: { width: number }) {
     };
   }, [currentWorkspaceId, eventEmitter, expandHydratedPath]);
 
+  // A manual collapse lasts for this selection. Returning to the same page starts a new reveal.
   useEffect(() => {
-    if (!selectedViewId || !outline || !ensureViewVisibleInOutline) return;
-    if (findView(outline, selectedViewId)) {
-      // The page is already in the outline - e.g. right after a workspace switch, which
-      // navigates to the last-opened page contained in the deep outline - but its ancestors
-      // may be collapsed, which makes the containing space look empty. Expand the chain once
-      // per selected page so a deliberate manual collapse is not fought on later refreshes.
-      const presentAncestorIds = findViewAncestorIds(outline, selectedViewId) ?? [];
-      const autoExpandKey = `${currentWorkspaceId ?? ''}:${selectedViewId}`;
+    selectedPathRef.current = { revealed: false, loading: false, retryAfter: 0 };
+    return () => {
+      selectedPathRef.current = null;
+    };
+  }, [currentWorkspaceId, selectedViewId]);
 
-      if (presentAncestorIds.length > 0 && !autoExpandedSelectedPathRef.current.has(autoExpandKey)) {
-        autoExpandedSelectedPathRef.current.add(autoExpandKey);
-        // Persist as well: the workspace-restore effect below rebuilds expandViewIds from
-        // localStorage after mount, which would otherwise clobber this expansion.
-        presentAncestorIds.forEach((id) => setOutlineExpands(id, true, currentWorkspaceId));
-        expandHydratedPath(presentAncestorIds);
-      }
+  useEffect(() => {
+    const selection = selectedPathRef.current;
 
+    if (!currentWorkspaceId || !selectedViewId || !outline || !selection || selection.revealed) return;
+
+    const reveal = (ancestorIds: string[]) => {
+      selection.revealed = true;
+      if (ancestorIds.length === 0) return;
+      ancestorIds.forEach((id) => setOutlineExpands(id, true, currentWorkspaceId));
+      expandHydratedPath(ancestorIds);
+    };
+
+    const path = findAncestors(outline, selectedViewId);
+
+    if (path) {
+      reveal(path.slice(0, -1).map((view) => view.view_id));
       return;
     }
 
-    if (navigationHydrationInFlightRef.current.has(selectedViewId)) return;
-    if ((navigationHydrationRetryAfterRef.current.get(selectedViewId) ?? 0) > Date.now()) return;
-
-    navigationHydrationInFlightRef.current.add(selectedViewId);
-
+    if (!ensureViewVisibleInOutline || selection.loading || selection.retryAfter > Date.now()) return;
+    selection.loading = true;
     void ensureViewVisibleInOutline(selectedViewId)
       .then((ancestorIds) => {
-        if (ancestorIds.length === 0) {
-          // Either the view resolved at the sidebar root (it's now in the
-          // outline, so findView short-circuits on the next run) or it could
-          // not be resolved. Throttle so we don't re-fetch on every outline
-          // change while it stays selected.
-          navigationHydrationRetryAfterRef.current.set(selectedViewId, Date.now() + NAVIGATION_HYDRATION_RETRY_DELAY_MS);
-          return;
+        if (selectedPathRef.current !== selection || selection.revealed) return;
+        if (ancestorIds.length) {
+          reveal(ancestorIds);
+        } else {
+          // The folder projection can lag behind navigation to a newly created page.
+          selection.retryAfter = Date.now() + NAVIGATION_HYDRATION_RETRY_DELAY_MS;
         }
-
-        navigationHydrationRetryAfterRef.current.delete(selectedViewId);
-        ancestorIds.forEach((id) => setOutlineExpands(id, true, currentWorkspaceId));
-        expandHydratedPath(ancestorIds);
       })
       .catch((error) => {
-        navigationHydrationRetryAfterRef.current.set(selectedViewId, Date.now() + NAVIGATION_HYDRATION_RETRY_DELAY_MS);
+        if (selectedPathRef.current !== selection) return;
+        selection.retryAfter = Date.now() + NAVIGATION_HYDRATION_RETRY_DELAY_MS;
         Log.warn('[Outline] [navigation-context] failed to hydrate selected view', {
           viewId: selectedViewId,
           error,
         });
       })
       .finally(() => {
-        navigationHydrationInFlightRef.current.delete(selectedViewId);
+        selection.loading = false;
       });
   }, [currentWorkspaceId, ensureViewVisibleInOutline, expandHydratedPath, outline, selectedViewId]);
 
@@ -250,12 +241,13 @@ export function Outline({ width }: { width: number }) {
     setExpandViewIds(restoredExpandedIds);
     setPendingAutoLoadIds(restoredExpandedIds);
     loadingViewIdsRef.current = new Set();
-    navigationHydrationInFlightRef.current = new Set();
-    navigationHydrationRetryAfterRef.current = new Map();
     autoLoadRetryAfterRef.current = new Map();
-    validatingRestoreIdsRef.current = new Set();
     validatedExistingRestoreIdsRef.current = new Set();
     setLoadingRevision((r) => r + 1);
+    return () => {
+      // A batch from a previous visit must not prune preferences saved on return.
+      validatingRestoreIdsRef.current = new Set();
+    };
   }, [currentWorkspaceId]);
 
   useEffect(() => {
@@ -396,19 +388,21 @@ export function Outline({ width }: { width: number }) {
   useEffect(() => {
     if (!outline || outline.length === 0 || !loadViewChildrenBatch || pendingAutoLoadIds.length === 0) return;
 
+    const validatingIds = validatingRestoreIdsRef.current;
     const unknownIds = pendingAutoLoadIds.filter((id) => {
       if (findView(outline, id)) return false;
       if (validatedExistingRestoreIdsRef.current.has(id)) return false;
-      if (validatingRestoreIdsRef.current.has(id)) return false;
+      if (validatingIds.has(id)) return false;
       return true;
     });
 
     if (unknownIds.length === 0) return;
 
-    unknownIds.forEach((id) => validatingRestoreIdsRef.current.add(id));
+    unknownIds.forEach((id) => validatingIds.add(id));
 
     void loadViewChildrenBatch(unknownIds)
       .then((views) => {
+        if (validatingIds !== validatingRestoreIdsRef.current) return;
         const existingIds = new Set((views || []).map((view) => view.view_id));
         const staleIds = unknownIds.filter((id) => !existingIds.has(id));
 
@@ -440,7 +434,7 @@ export function Outline({ width }: { width: number }) {
         // Keep restored expand ids on transient failures; do not prune.
       })
       .finally(() => {
-        unknownIds.forEach((id) => validatingRestoreIdsRef.current.delete(id));
+        unknownIds.forEach((id) => validatingIds.delete(id));
       });
   }, [currentWorkspaceId, outline, pendingAutoLoadIds, loadViewChildrenBatch]);
 

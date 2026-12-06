@@ -2,6 +2,7 @@ import { APIRequestContext, expect, Page, Route } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
+import { seedOutlineExpansion } from '../../support/outline-expansion';
 import { generateRandomEmail, setupPageErrorHandling, TestConfig } from '../../support/test-config';
 
 const { Given, When, Then, Before } = createBdd();
@@ -97,7 +98,7 @@ Given('a temporary sidebar space has disk cached children', async ({ page, reque
   state.targetSpaceName = targetSpaceName;
 
   await seedDiskCachedSubtree(page, requireOwnerUserId(state), requireWorkspaceId(state), targetSpaceId, targetSpaceName);
-  await clearSidebarExpansionState(page);
+  await seedOutlineExpansion(page, requireWorkspaceId(state), []);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitForSidebarSpace(page, targetSpaceId);
   await expect(page.getByTestId(`space-${targetSpaceId}`)).toHaveAttribute('data-expanded', 'false', { timeout: 15000 });
@@ -173,12 +174,6 @@ async function waitForSidebarReady(page: Page) {
 async function waitForSidebarSpace(page: Page, targetSpaceId: string) {
   await expect(page.locator('[data-testid="space-item"]').first()).toBeVisible({ timeout: 60000 });
   await expect(page.getByTestId(`space-${targetSpaceId}`)).toBeVisible({ timeout: 60000 });
-}
-
-async function clearSidebarExpansionState(page: Page) {
-  await page.evaluate(() => {
-    window.localStorage.setItem('outline_expanded', JSON.stringify({}));
-  });
 }
 
 async function getAuthToken(page: Page): Promise<string> {

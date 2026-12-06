@@ -1,6 +1,6 @@
 import EventEmitter from 'events';
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React, { useMemo, useState } from 'react';
 
 import { APP_EVENTS } from '@/application/constants';
@@ -15,6 +15,8 @@ declare global {
   var __outlineNavigationTestSelectedViewId: string | undefined;
   // eslint-disable-next-line no-var
   var __outlineNavigationTestEnsureViewVisible: jest.Mock<Promise<string[]>, [viewId: string]> | undefined;
+  // eslint-disable-next-line no-var
+  var __outlineNavigationTestLoadBatch: jest.Mock<Promise<View[]>, [string[]]>;
   // eslint-disable-next-line no-var
   var __outlineNavigationTestToView: jest.Mock<Promise<void>, [viewId: string]> | undefined;
   // eslint-disable-next-line no-var
@@ -38,7 +40,7 @@ jest.mock('@/components/app/app.hooks', () => ({
   useEventEmitter: () => global.__outlineNavigationTestEventEmitter,
   useLoadedViewIds: () => new Set<string>(),
   useLoadViewChildren: () => jest.fn().mockResolvedValue([]),
-  useLoadViewChildrenBatch: () => jest.fn().mockResolvedValue([]),
+  useLoadViewChildrenBatch: () => global.__outlineNavigationTestLoadBatch,
   useMarkViewChildrenStale: () => jest.fn(),
   useRefreshOutline: () => jest.fn().mockResolvedValue(undefined),
   useRevalidateSidebarOutline: () => undefined,
@@ -223,6 +225,7 @@ describe('Outline navigation context hydration', () => {
     localStorage.clear();
     global.__outlineNavigationTestOutline = undefined;
     global.__outlineNavigationTestEnsureViewVisible = undefined;
+    global.__outlineNavigationTestLoadBatch = jest.fn().mockResolvedValue([]);
     global.__outlineNavigationTestSelectedViewId = undefined;
     global.__outlineNavigationTestToView = undefined;
     global.__outlineNavigationTestEventEmitter = new EventEmitter();
@@ -261,7 +264,7 @@ describe('Outline navigation context hydration', () => {
     });
 
     expect(screen.queryByText('Mention target')).toBeNull();
-    expect(JSON.parse(localStorage.getItem('outline_expanded') || '{}')).toEqual({});
+    expect(getOutlineExpands('workspace-id')).toEqual({});
 
     warnSpy.mockRestore();
   });
@@ -286,7 +289,7 @@ describe('Outline navigation context hydration', () => {
     global.__outlineNavigationTestSelectedViewId = databaseViewId;
     global.__outlineNavigationTestEnsureViewVisible = jest.fn().mockResolvedValue([spaceId, containerId]);
     global.__outlineNavigationTestToView = jest.fn().mockResolvedValue(undefined);
-    setOutlineExpands(spaceId, true);
+    setOutlineExpands(spaceId, true, 'workspace-id');
 
     const { unmount } = render(<Outline width={280} />);
 
@@ -296,18 +299,19 @@ describe('Outline navigation context hydration', () => {
     // automatically (AppFlowy-Web#526) without waiting for an expand-path event.
     expect(screen.getByTestId(`page-${databaseViewId}`)).toBeTruthy();
 
+    fireEvent.click(screen.getByTestId(`space-${spaceId}`));
+    expect(screen.queryByTestId(`page-${databaseViewId}`)).toBeNull();
     await act(async () => {
       global.__outlineNavigationTestEventEmitter?.emit(APP_EVENTS.OUTLINE_EXPAND_PATH, {
         workspaceId: 'other-workspace',
         ancestorIds: [spaceId, containerId],
       });
     });
-    // An expand-path event for another workspace is ignored and changes nothing.
-    expect(screen.getByTestId(`page-${databaseViewId}`)).toBeTruthy();
+    expect(screen.queryByTestId(`page-${databaseViewId}`)).toBeNull();
 
     // DatabaseView persists the hydrated path and asks the mounted sidebar to reveal it.
     await act(async () => {
-      [spaceId, containerId].forEach((id) => setOutlineExpands(id, true));
+      [spaceId, containerId].forEach((id) => setOutlineExpands(id, true, 'workspace-id'));
       global.__outlineNavigationTestEventEmitter?.emit(APP_EVENTS.OUTLINE_EXPAND_PATH, {
         workspaceId: 'workspace-id',
         ancestorIds: [spaceId, containerId],
@@ -315,7 +319,7 @@ describe('Outline navigation context hydration', () => {
     });
 
     expect(screen.getByTestId(`page-${databaseViewId}`).getAttribute('data-selected')).toBe('true');
-    expect(getOutlineExpands()).toEqual({ [spaceId]: true, [containerId]: true });
+    expect(getOutlineExpands('workspace-id')).toEqual({ [spaceId]: true, [containerId]: true });
     unmount();
     expect(global.__outlineNavigationTestEventEmitter?.listenerCount(APP_EVENTS.OUTLINE_EXPAND_PATH)).toBe(0);
 
@@ -347,7 +351,7 @@ describe('Outline navigation context hydration', () => {
     global.__outlineNavigationTestSelectedViewId = otherPageId;
     global.__outlineNavigationTestEnsureViewVisible = jest.fn().mockResolvedValue([]);
     global.__outlineNavigationTestToView = jest.fn().mockResolvedValue(undefined);
-    setOutlineExpands(spaceId, true);
+    setOutlineExpands(spaceId, true, 'workspace-id');
 
     render(<Outline width={280} />);
 
@@ -365,6 +369,84 @@ describe('Outline navigation context hydration', () => {
     });
 
     expect(screen.getByTestId(`page-${databaseViewId}`)).toBeTruthy();
+  });
+
+  it('keeps a manual collapse until the page is selected again', async () => {
+    global.__outlineNavigationTestOutline = hydratedOutline;
+    global.__outlineNavigationTestSelectedViewId = targetId;
+    global.__outlineNavigationTestEnsureViewVisible = jest.fn();
+    const { rerender } = render(<Outline width={280} />);
+
+    expect(screen.getByText('Mention target')).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`space-${spaceId}`));
+    global.__outlineNavigationTestOutline = [...hydratedOutline];
+    rerender(<Outline width={280} />);
+    expect(screen.queryByText('Mention target')).toBeNull();
+
+    global.__outlineNavigationTestSelectedViewId = rootSiblingId;
+    rerender(<Outline width={280} />);
+    expect(screen.getByText('Root sibling')).toBeTruthy();
+    expect(screen.queryByText('Mention target')).toBeNull();
+
+    global.__outlineNavigationTestSelectedViewId = targetId;
+    await act(async () => rerender(<Outline width={280} />));
+    expect(screen.getByText('Mention target')).toBeTruthy();
+    expect(global.__outlineNavigationTestEnsureViewVisible).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late navigation path after selecting a different page', async () => {
+    let finishNavigation!: (ids: string[]) => void;
+
+    global.__outlineNavigationTestEnsureViewVisible = jest.fn(() => new Promise<string[]>((resolve) => {
+      finishNavigation = resolve;
+    }));
+    global.__outlineNavigationTestOutline = hydratedOutline;
+    global.__outlineNavigationTestSelectedViewId = 'unloaded-page';
+    const { rerender } = render(<Outline width={280} />);
+
+    expect(global.__outlineNavigationTestEnsureViewVisible).toHaveBeenCalledWith('unloaded-page');
+    global.__outlineNavigationTestSelectedViewId = rootSiblingId;
+    rerender(<Outline width={280} />);
+    expect(screen.getByText('Root sibling')).toBeTruthy();
+    await act(async () => finishNavigation([spaceId, rootId, parentId]));
+
+    expect(screen.queryByText('Mention target')).toBeNull();
+    expect(getOutlineExpands('workspace-id')).toEqual({ [spaceId]: true });
+  });
+
+  it('prunes each workspace copy without losing another workspace’s legacy expansions', () => {
+    localStorage.setItem('outline_expanded', JSON.stringify({ 'space-a': true, 'space-b': true }));
+
+    setOutlineExpands('space-b', false, 'workspace-a');
+    expect(getOutlineExpands('workspace-a')).toEqual({ 'space-a': true });
+    expect(getOutlineExpands('workspace-b')['space-b']).toBe(true);
+
+    setOutlineExpands('space-a', false, 'workspace-b');
+    expect(getOutlineExpands('workspace-b')).toEqual({ 'space-b': true });
+    expect(getOutlineExpands('workspace-a')).toEqual({ 'space-a': true });
+  });
+
+  it('discards a restore validation that returns after leaving the workspace', async () => {
+    let finishValidation!: (views: View[]) => void;
+
+    global.__outlineNavigationTestLoadBatch.mockImplementationOnce(() => new Promise((resolve) => {
+      finishValidation = resolve;
+    }));
+    global.__outlineNavigationTestOutline = shallowOutline;
+    setOutlineExpands(rootId, true, 'workspace-id');
+    const { unmount } = render(<Outline width={280} />);
+
+    expect(global.__outlineNavigationTestLoadBatch).toHaveBeenCalledWith([rootId]);
+    unmount();
+    global.__outlineNavigationTestOutline = hydratedOutline;
+    global.__outlineNavigationTestSelectedViewId = targetId;
+    global.__outlineNavigationTestEnsureViewVisible = jest.fn();
+    await act(async () => {
+      render(<Outline width={280} />);
+    });
+    expect(screen.getByText('Mention target')).toBeTruthy();
+    await act(async () => finishValidation([]));
+    expect(getOutlineExpands('workspace-id')[rootId]).toBe(true);
   });
 
   it('renders only visible spaces from mixed workspace-root views', () => {
