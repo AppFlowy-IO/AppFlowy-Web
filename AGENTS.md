@@ -17,6 +17,10 @@ This is a regression checklist and record of user expectations, not a claim that
 9. When a new issue or correction is reported, update this ledger in the task worktree. Keep the local main-checkout copy current when it exists, preserving other instructions, so subsequent worktrees inherit the learning.
 10. Do not treat historical requests to submit a PR as authorization to submit every future task. Follow the current task's authorization.
 
+## Opening cached row bodies offline
+
+- F-03 (2026-12-06). After reading an authored row body online, returning to the grid and reopening the row while offline must show its persisted body. Exercise a fresh grid mount so the test reads the local cache. A missing body or an empty local placeholder can show an offline read message. First-body creation requires an online, authoritative missing-record response.
+
 ## Browser automation preference — mandatory
 
 - Never inspect, attach to, or automate the user's everyday Chrome browser, its tabs, or its personal profiles. This applies to Chrome DevTools MCP, Chrome/browser plugins, computer-use tools, AppleScript, CDP, and any other automation route.
