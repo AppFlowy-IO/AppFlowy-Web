@@ -41,6 +41,11 @@ This is a regression checklist and record of user expectations, not a claim that
 - These findings establish a missing conversion in the rich-text cell handlers, rather than a proven regression from previously working automatic conversion. Integration of the prepared fixes is pending.
 - PR #719 follow-up (2026-11-15): seed pasted page mentions with the copied URL as their stored fallback title. Rejected, missing, empty, or unconfigured metadata must not persist the default new-page name; preserve page/block IDs and verify save/reopen in both Text properties and row titles. A resolved page name still takes precedence. Browser coverage must exercise metadata failure, fixture reload, further edits, and recovery with real Slate/Yjs and a mocked metadata boundary.
 
+## Collaborator cursor labels (2026-12-06)
+
+- A long collaborator name above a caret on the second paragraph covered the end of the first paragraph during simultaneous typing. Keep the name available on hover or keyboard focus of the cursor marker, and keep editable text available for pointer selection.
+- Check collapsed and expanded selections in the real editor with remote awareness. Typing on the adjacent line and inspecting the name must preserve the text geometry.
+
 ## Collaboration branch identity
 
 - Regression checked 2026-11-09: missing remote collab-version metadata is no evidence of a branch
