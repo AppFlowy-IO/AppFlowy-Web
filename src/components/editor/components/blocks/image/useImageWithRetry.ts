@@ -168,6 +168,9 @@ export function useImageWithRetry(
 
       const startedAt = Date.now();
       let attempt = 0;
+      // Not-found and transient failures each spend their own schedule: a generated image is
+      // missing until it is written, and a 5xx or network error meanwhile must not end polling.
+      const scheduleAttempts = { notFound: 0, transient: 0 };
       // Tracks whether this run has completed (success or terminal failure).
       // The pending-promotion timer checks this so we don't briefly flash the
       // "still uploading…" UI between fetch success and <img> decode.
@@ -259,7 +262,8 @@ export function useImageWithRetry(
         latestResult = result;
 
         const schedule = backoffSchedule(result.errorKind, optionsRef.current);
-        const exhausted = attempt >= schedule.length;
+        const budget = result.errorKind === 'not-found' ? 'notFound' : 'transient';
+        const exhausted = scheduleAttempts[budget] >= schedule.length;
         const elapsed = Date.now() - startedAt;
 
         if (exhausted || elapsed > MAX_BUDGET_MS) {
@@ -276,7 +280,8 @@ export function useImageWithRetry(
           setPhase((p) => (p === 'loading' ? 'pending' : p));
         }
 
-        await sleep(jitter(schedule[attempt]));
+        await sleep(jitter(schedule[scheduleAttempts[budget]]));
+        scheduleAttempts[budget] += 1;
         attempt += 1;
       }
     },

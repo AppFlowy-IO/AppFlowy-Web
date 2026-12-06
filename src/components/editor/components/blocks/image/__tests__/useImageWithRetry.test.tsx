@@ -9,6 +9,7 @@ jest.mock('@/utils/log', () => ({ Log: { warn: jest.fn() } }));
 
 const mockCheck = jest.mocked(checkImage);
 const success = (validatedUrl: string): CheckImageResult => ({ ok: true, status: 200, statusText: 'OK', validatedUrl });
+const GENERATED_IMAGE_SCHEDULE = { notFoundBackoffMs: Array<number>(10).fill(100) };
 const originalRevoke = URL.revokeObjectURL;
 
 beforeEach(() => {
@@ -104,6 +105,26 @@ it('retries a missing generated image on its configured schedule and waits for d
   expect(result.current.phase).toBe('loading');
   act(() => result.current.onImageLoaded());
   expect(result.current.phase).toBe('ready');
+});
+
+it('keeps polling a missing generated image through a transient error', async () => {
+  jest.useFakeTimers();
+  const notFound: CheckImageResult = { ok: false, status: 404, statusText: 'Not Found', errorKind: 'not-found' };
+  const badGateway: CheckImageResult = { ok: false, status: 502, statusText: 'Bad Gateway', errorKind: 'server-error' };
+  // Seven misses outlast the 6-step transient schedule that a shared attempt counter would apply.
+  const replies = [...Array<CheckImageResult>(7).fill(notFound), badGateway, notFound, success('blob:generated')];
+
+  mockCheck.mockImplementation(async () => replies.shift() ?? notFound);
+  const { result } = renderHook(() =>
+    useImageWithRetry('/api/file_storage/generated.png', undefined, GENERATED_IMAGE_SCHEDULE)
+  );
+
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(10_000);
+  });
+  expect(mockCheck).toHaveBeenCalledTimes(10);
+  expect(result.current.src).toBe('blob:generated');
+  expect(result.current.phase).toBe('loading');
 });
 
 it('releases pending retries when the owner unmounts', async () => {
