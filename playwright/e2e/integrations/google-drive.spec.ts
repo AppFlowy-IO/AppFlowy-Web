@@ -906,6 +906,24 @@ for (const [format, mimeType, viewerUrl] of [
   });
 }
 
+test('Drive caption triple-click selects the entire multiline caption', async ({ page }) => {
+  await embed(page);
+  await (await more(page)).getByRole('menuitem', { name: 'Add caption' }).click();
+  const caption = page.getByRole('textbox', { name: 'Google Drive caption' });
+  const text = 'First caption line\nSecond caption line';
+
+  await caption.pressSequentially(text);
+  await caption.click({ clickCount: 3, position: { x: 12, y: 8 } });
+  await expect
+    .poll(() => caption.evaluate((element: HTMLTextAreaElement) => [element.selectionStart, element.selectionEnd]))
+    .toEqual([0, text.length]);
+  await expect(caption).toBeFocused();
+  await page.keyboard.type('Replacement caption');
+  await expect(caption).toHaveValue('Replacement caption');
+  await page.reload();
+  await expect(caption).toHaveValue('Replacement caption');
+});
+
 test('Drive caption preserves each typed character and caret when editing in the middle', async ({ page }) => {
   await embed(page);
   await (await more(page)).getByRole('menuitem', { name: 'Add caption' }).click();

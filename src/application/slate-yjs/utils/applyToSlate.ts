@@ -3,13 +3,12 @@ import { Editor, Element, Path } from 'slate';
 import { YEvent, YMapEvent, YTextEvent } from 'yjs';
 
 import { YjsEditor } from '@/application/slate-yjs';
-import { hasDirectBlockText } from '@/application/slate-yjs/command/const';
 import { BlockJson } from '@/application/slate-yjs/types';
 import { applyTextYEvent } from '@/application/slate-yjs/utils/applyTextToSlate';
-import { blockToSlateNode, deltaInsertToSlateNode } from '@/application/slate-yjs/utils/convert';
+import { blockTextToSlateNode, blockToSlateNode } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getText } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, YBlock, YjsEditorKey } from '@/application/types';
+import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
+import { BlockData, YBlock, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,7 +79,7 @@ function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapE
   const { target } = event;
   const block = target as YBlock;
   const newType = block.get(YjsEditorKey.block_type);
-  const newData = dataStringTOJson(block.get(YjsEditorKey.block_data));
+  const newData = dataStringTOJson(block.get(YjsEditorKey.block_data)) as BlockData;
   const entry = findSlateEntryByBlockId(editor, blockId);
 
   if (!entry) {
@@ -106,6 +105,34 @@ function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapE
   if (!isEqual(oldData, newData)) {
     newProperties.data = newData;
     oldProperties.data = oldData;
+  }
+
+  // Promotion of a legacy delta creates the Y.Text in this transaction. Yjs
+  // does not emit a per-character event for newly created or restored text.
+  if ((oldData.delta || newData?.delta) && !isEqual(oldData.delta, newData?.delta)) {
+    const externalId = block.get(YjsEditorKey.block_external_id);
+    const textMap = getTextMap(editor.sharedRoot);
+
+    // An existing external text sends its own character events. Only project a
+    // complete row when reading the legacy delta or switching text storage.
+    const storageChanged = Array.from(event.transaction.changed).some(
+      ([type, keys]) => Object.is(type, textMap) && keys.has(externalId)
+    );
+
+    if (!textMap.has(externalId) || storageChanged) {
+      const textRow = blockTextToSlateNode({ ...node, type: newType, data: newData }, externalId, editor.sharedRoot);
+      const previous = node.children[0];
+
+      if (textRow && !isEqual(textRow, previous)) {
+        const textPath = [...path, 0];
+
+        if (Element.isElement(previous) && previous.type === YjsEditorKey.text) {
+          editor.apply({ type: 'remove_node', path: textPath, node: previous });
+        }
+
+        editor.apply({ type: 'insert_node', path: textPath, node: textRow });
+      }
+    }
   }
 
   if (Object.keys(newProperties).length === 0) {
@@ -261,43 +288,7 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
   const index = parentChildren.toArray().findIndex((child) => child === key);
 
   const slateNode = blockToSlateNode(block.toJSON() as BlockJson);
-  const textId = block.get(YjsEditorKey.block_external_id);
-  // Match traverseBlock when inserting into an already connected editor.
-  // Legacy containers can have an unused YText; rendering it adds a blank row.
-  const yText = hasDirectBlockText(slateNode.type as BlockType) ? getText(textId, editor.sharedRoot) : undefined;
-  let textNode: Element | undefined;
-
-  Log.debug(`📊 Block creation details:`, {
-    key,
-    parentId,
-    index,
-    textId,
-    yTextFound: !!yText,
-    slateNodeType: slateNode.type,
-  });
-
-  if (yText) {
-    const delta = yText?.toDelta();
-    const slateDelta = delta.flatMap(deltaInsertToSlateNode);
-
-    if (slateDelta.length === 0) {
-      slateDelta.push({
-        text: '',
-      });
-    }
-
-    textNode = {
-      textId,
-      type: YjsEditorKey.text,
-      children: slateDelta,
-    };
-
-    Log.debug(`📝 Text node created:`, {
-      textId,
-      deltaLength: delta.length,
-      slateDeltaLength: slateDelta.length,
-    });
-  }
+  const textNode = blockTextToSlateNode(slateNode, block.get(YjsEditorKey.block_external_id), editor.sharedRoot);
 
   let path = [index];
 

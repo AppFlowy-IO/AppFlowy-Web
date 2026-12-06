@@ -196,6 +196,9 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 
 ### Captions and placeholders
 
+- Add caption and Remove caption need distinct icons. Remove uses Flutter desktop’s `frontend/resources/flowy_icons/20x/remove_caption.svg`, with the circled ×, at its native 20px size and themed color. An empty but present caption still uses Remove. Verify Add → Remove → Add in both six-dot and three-dot menus and both themes (Bookmark correction, 2026-12-06).
+- Under load, a passive caption prop-sync effect overwrote newer rapid keystrokes (a browser check lost the end of `abcdef`). Reconcile changed document values before committing the textarea rather than in a delayed effect; retain synchronous local drafts and external/Undo/Redo updates. Cover rapid typing and middle edits with real browser input under CPU throttling, as well as IME and reload (shared Bookmark/Drive caption, 2026-12-06).
+- Triple-clicking/tapping a caption selects its entire text, including multiline captions; single-click caret placement and double-click word selection remain native. The document editor cancels third mouse-downs, so shared caption fields must isolate that gesture from Slate's block gestures. Preserve ordinary click propagation so clicking a caption still dismisses an empty Ask AI composer. Cover real multi-clicks, replacement typing, read-only selection, caret/IME behavior and reload in Bookmark and Google Drive, which share DriveCaption (2026-12-06).
 - Captions are left aligned and follow the Code block caption's style and behavior.
 - Caption input previously reset freshly typed text and moved the caret during editor updates. Keep the input responsive while persisting edits to the document.
 - Preserve the caret when inserting into the middle, replacing a selection, deleting, and entering multiple lines. Test rapid typing and IME/composed text as well as simple typing.
@@ -295,6 +298,32 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 - When merging shared editor spacing changes, put `data-media-placeholder` on the empty Drive surface itself. Keep the populated preview outside placeholder padding, and verify both surfaces in the browser.
 - Include new Playwright configs in the dedicated test TypeScript project and the existing main ESLint exclusions. Run the full `pnpm lint` command to catch root config files missed by focused source lint.
 - In provider-error tests, wait for the initial authenticated metadata response before installing the failure mock; Picker metadata can render the footer before the preview request finishes. For scroll containment, record the outer scroll position after hovering the target, because Playwright may scroll it into view.
+
+
+### Bookmark (2026-12-06)
+
+- PR #761 React review. Confirming Replace with the same URL preserves the saved Flutter name and page-link flag. Explicit Reload belongs to that source. Replacing it with a previously seen URL reuses its cached metadata. An expired rich preview still supplies the card when its refresh fails.
+- On Linux, Slate could take focus back from a bookmark or Google Drive caption after its first keystroke. Release Slate focus when the textarea receives native focus. Cover actual keyboard input after the menu hands off focus, including rapid edits and immediate conversion Undo/Redo.
+- Close either bookmark menu and release its selection on a remote URL or permission change. Document conversion commands belong in the document editor; a database Text property uses its own link controls. Enter on a conversion button must activate just that command.
+- Turn into Page belongs to the individual bookmark. While creation is pending, another bookmark can be converted and a newer caret or focused field keeps focus. Follow the same placement rules as other subpages. Ask AI uses the metadata visible at first submit and closes if AI becomes unavailable.
+
+- PR #761 final review. An inline conversion keeps the reading order of text before the link, the inserted card, and text after it. Supported video URLs or mentions become playable video blocks on Convert to Embed. Removing an ordinary hyperlink keeps its displayed text, formatting and inline comment IDs through Undo, Redo and reload. Both kinds of inline link expose their actions from the keyboard.
+- Narrow table cells wrap bookmark text and stack the thumbnail above it. Check the real table, row-document and Storybook spacing suites when the card markup changes. Keep the shared media placeholder inset and reserve space for the options button within it.
+- Older paragraphs can store their inline text in `data.delta` without an external Y.Text. Check the visible Slate paragraph and the serialized document immediately after converting a legacy link, after Undo and Redo, and after reopening. Cover both a link alone and a link between formatted runs.
+- Select the replacement URL before the first keystroke. A deferred select erased the initial “h” of a typed URL in a Linux browser run.
+
+- Review follow-up (2026-12-06): preserve Flutter `link_name` and `is_page_link` through inline URL/mention → Bookmark/Embed/URL/mention conversions; named mentions retain the saved label. Exercise persisted data and immediate keyboard history, not only URL presence. Turn into Page keeps parent editor focus so Undo reaches the conversion; verify both menu routes and child content/caption. Native round-trip checks must include empty captions, named links, legacy preview types and actual Flutter edits serialized back to Web.
+- Convert to Embed/Bookmark must restore the document editor's actual DOM focus after either menu closes, so immediate keyboard Undo and Redo work without another click. A portaled button can leave Slate's focused flag stale; clear that state before restoring focus. Keep each conversion separate from adjacent caption edits and other conversions. Test both directions and both menu triggers with two keyboard Undo/Redo cycles, exact type/URL/caption identity, visible representation, and persistence after reload; fixture-only history buttons and URL-only assertions missed this regression (2026-12-06).
+- Menu icons share a 20px slot but must retain their Figma artwork padding. Reload previously stretched a cropped 14×15 glyph to fill the slot; use the full 20×20 menu asset and intrinsic mask sizing. Check both six-dot and three-dot menus in both themes.
+- Following a pasted block mention must visibly highlight the bookmark card, including its thumbnail, with blue fill and no outline. The generic navigation highlight behind the opaque card is invisible; paint it over the card without intercepting clicks, and clear it with the existing navigation timeout.
+
+- Match the latest Figma card: a 104px row with a 160px cover thumbnail. Image aspect ratio must not expand the row; compare a loaded thumbnail, not just metadata without an image.
+- Bookmark and Embed convert to each other, Mention or URL. Remove link keeps the plain URL; Turn into Page is a separate action that preserves the caption and supports Undo. Port URL/mention hover conversions and heading-font cases from Flutter's related tests too.
+- Replacing a link focuses and selects the existing URL. Release Slate's focus state when handing control to the picker; otherwise a mouse-submitted previous picker can cause Slate to clear the input selection after it opens. Cover click submission as well as Enter.
+- Converting a void bookmark to text must create the paragraph and its Y.Text together. An in-place type change can display a mention without persisting its text, or leave the editor blank. Verify real Yjs save/reload and Undo/Redo.
+- Explicit Reload retains useful cached metadata on provider failure; late requests cannot overwrite newer metadata. Document URL/type/caption persist separately from the browser's in-memory metadata cache.
+- Release the menu's block selection when it closes because the source or edit access changed, including unmounts. Preserve any newer selection on other blocks.
+- Use the actual Flutter BlockPB reader, bookmark/embed widgets and serializer for Web fixtures. Native file URLs, disk-cache behavior and live Cloud synchronization need explicit platform/verification boundaries; see `docs/bookmark-block-parity.md` in the Bookmark task branch.
 
 ### AI mind maps
 

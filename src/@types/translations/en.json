@@ -4222,6 +4222,23 @@
         "top": "Resize image top",
         "bottom": "Resize image bottom"
       }
+    },
+    "bookmark": {
+      "title": "Web Bookmark",
+      "placeholder": "Add a web bookmark",
+      "pasteLink": "Paste a link...",
+      "create": "Create bookmark",
+      "hint": "Create a visual bookmark from a link.",
+      "invalidUrl": "Enter a valid http or https link.",
+      "options": "Bookmark options",
+      "convert": "Convert to",
+      "reload": "Reload",
+      "removeLink": "Remove link",
+      "bookmark": "Bookmark",
+      "embed": "Embed",
+      "mention": "Mention",
+      "actionFailed": "Unable to complete this action. Please try again.",
+      "caption": "Bookmark caption"
     }
   },
   "globalComment": {

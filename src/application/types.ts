@@ -132,6 +132,9 @@ export enum LinkPreviewType {
 export interface LinkPreviewBlockData extends BlockData {
   url?: string;
   preview_type?: LinkPreviewType;
+  caption?: string;
+  link_name?: string;
+  is_page_link?: boolean;
 }
 
 export enum FieldURLType {
@@ -359,6 +362,8 @@ export interface Mention {
 
   // external link
   url?: string;
+  link_name?: string;
+  is_page_link?: boolean;
   type: MentionType;
 
   // mention person

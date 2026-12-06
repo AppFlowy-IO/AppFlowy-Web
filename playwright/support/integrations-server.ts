@@ -31,7 +31,13 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/calendar-event-drag.fixture.tsx',
           ],
         },
-        server: { host: '127.0.0.1', port: 0, strictPort: false },
+        server: {
+          host: '127.0.0.1',
+          port: 0,
+          strictPort: false,
+          // The app config enables file watching. Test workers serve a fixed fixture.
+          watch: { ignored: () => true },
+        },
       });
 
       try {
