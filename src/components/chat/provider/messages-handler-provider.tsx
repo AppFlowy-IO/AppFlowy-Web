@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
+import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
@@ -49,6 +50,8 @@ interface MessagesHandlerContextTypes {
   cancelAnswerStream: () => void;
   /** Saves an edited question and streams a fresh answer for it. */
   editQuestion: (questionId: number, content: string) => Promise<void>;
+  /** Whether the server can save an edited question without answering it itself. */
+  questionEditSupported: boolean;
   /** The question currently shown in its edit box, if any. */
   editingQuestionId: number | null;
   setEditingQuestionId: (questionId: number | null) => void;
@@ -86,6 +89,11 @@ function invalidateAnswerStream(stream: AnswerStreamRequest) {
 
 function useMessagesHandler() {
   const { workspaceId, chatId, requestInstance, currentUser } = useChatContext();
+  const serverInfo = useServerInfoState();
+  // Servers that ignore `generate_answer: false` answer an edited question while saving it, and
+  // the stream below would then generate a second answer.
+  const questionEditSupported =
+    serverInfo.status === 'available' && serverInfo.info.supports_ai_chat_question_edit === true;
 
   const { chatSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
     useChatSettingsLoader();
@@ -525,7 +533,7 @@ function useMessagesHandler() {
 
   const editQuestion = useCallback(
     async (questionId: number, content: string) => {
-      if (questionSendingRef.current || answerApplyingRef.current) return;
+      if (!questionEditSupported || questionSendingRef.current || answerApplyingRef.current) return;
 
       const question = getMessage(questionId);
 
@@ -561,7 +569,16 @@ function useMessagesHandler() {
 
       await regenerateAnswer(questionId, format);
     },
-    [chatId, getMessage, regenerateAnswer, requestInstance, resolveAnswerFormat, streamScope, updateMessageContent]
+    [
+      chatId,
+      getMessage,
+      questionEditSupported,
+      regenerateAnswer,
+      requestInstance,
+      resolveAnswerFormat,
+      streamScope,
+      updateMessageContent,
+    ]
   );
 
   // Keep the shared model state in sync. Explicit persistence is handled by
@@ -583,6 +600,7 @@ function useMessagesHandler() {
       fetchAnswerStream,
       cancelAnswerStream,
       editQuestion,
+      questionEditSupported,
       editingQuestionId,
       setEditingQuestionId,
       questionSending,
@@ -602,6 +620,7 @@ function useMessagesHandler() {
       fetchAnswerStream,
       cancelAnswerStream,
       editQuestion,
+      questionEditSupported,
       editingQuestionId,
       questionSending,
       answerApplying,

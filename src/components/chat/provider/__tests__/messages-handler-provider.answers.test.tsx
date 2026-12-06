@@ -2,6 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { ReactNode } from 'react';
 
 import { useChatMessages } from '@/components/chat/components/chat-messages/use-chat-messages';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
+import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
 import { MessagesHandlerProvider, useMessagesHandlerContext } from '../messages-handler-provider';
 import { ChatMessagesProvider, useChatMessagesContext } from '../messages-provider';
@@ -101,9 +103,12 @@ const render = () =>
     { wrapper }
   );
 
+const questionEditServer = { enable_page_history: true, supports_ai_chat_question_edit: true };
+
 beforeEach(() => {
   jest.clearAllMocks();
   jest.useFakeTimers();
+  updateServerInfo(getCloudBaseURL(), { status: 'available', info: questionEditServer });
 });
 
 afterEach(() => {
@@ -183,6 +188,27 @@ it('reconciles an edited answer with its server ID and preserves content, source
     jest.advanceTimersByTime(200);
   });
   expect(reloaded.result.current.messages.getMessage(87)?.question_message_id).toBe(10);
+});
+
+it('saves question edits only on servers that do not answer the saved edit themselves', async () => {
+  updateServerInfo(getCloudBaseURL(), SERVER_INFO_LOADING);
+  const { result } = render();
+
+  expect(result.current.handlers.questionEditSupported).toBe(false);
+  // A released server ignores `generate_answer: false` and would answer the edit twice.
+  act(() => updateServerInfo(getCloudBaseURL(), { status: 'available', info: { enable_page_history: true } }));
+  expect(result.current.handlers.questionEditSupported).toBe(false);
+  act(() => result.current.messages.addMessages([answer, question]));
+  await act(async () => result.current.handlers.editQuestion(10, 'Edited question'));
+  act(() => {
+    jest.advanceTimersByTime(200);
+  });
+  expect(requestInstance.updateQuestion).not.toHaveBeenCalled();
+  expect(result.current.messages.getMessage(10)?.content).toBe('Original question');
+  expect(result.current.messages.getMessage(11)?.content).toBe('Original answer');
+
+  act(() => updateServerInfo(getCloudBaseURL(), { status: 'available', info: questionEditServer }));
+  expect(result.current.handlers.questionEditSupported).toBe(true);
 });
 
 it('restores edited-answer order across history pages while retaining the raw pagination cursor', async () => {

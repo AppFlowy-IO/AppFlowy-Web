@@ -2,7 +2,7 @@ import { act, createEvent, fireEvent, render, screen } from '@testing-library/re
 
 import { ChatInput } from '@/components/chat/components/chat-input';
 import { ResponseFormatProvider } from '@/components/chat/provider/response-format-provider';
-import { OutputContent, OutputLayout } from '@/components/chat/types/request';
+import { AuthorType, OutputContent, OutputLayout } from '@/components/chat/types/request';
 
 const mockSubmitQuestion = jest.fn();
 const mockUploadFile = jest.fn();
@@ -17,8 +17,10 @@ const mockHandlers = {
   registerChatSettingsFlush: jest.fn(() => jest.fn()),
   refreshRagScope: jest.fn(),
   ragScopeState: { status: 'ready' },
+  questionEditSupported: true,
   setEditingQuestionId: jest.fn(),
 };
+const mockMessages = { messageIds: [] as number[], getMessage: jest.fn() };
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -36,7 +38,7 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   useMessagesHandlerContext: () => mockHandlers,
 }));
 jest.mock('@/components/chat/provider/messages-provider', () => ({
-  useChatMessagesContext: () => ({ messageIds: [], getMessage: jest.fn() }),
+  useChatMessagesContext: () => mockMessages,
 }));
 jest.mock('@/components/chat/provider/suggestions-provider', () => ({
   useSuggestionsContext: () => ({ getMessageSuggestions: jest.fn() }),
@@ -81,6 +83,8 @@ async function attach(name: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockHandlers.questionSending = false;
+  mockHandlers.questionEditSupported = true;
+  mockMessages.messageIds = [];
   mockSubmitQuestion.mockReset().mockResolvedValue(undefined);
   mockUploadFile.mockReset().mockImplementation((_ws: string, _chat: string, file: File) =>
     Promise.resolve(`https://cloud/blob/${file.name}`)
@@ -103,6 +107,21 @@ describe('ChatInput submission', () => {
 
     expect(screen.getByTestId('chat-related-views-popover')).toBeTruthy();
     expect(mockHandlers.refreshRagScope).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('opens the last own question with ArrowUp only if edits are supported (%s)', (supported) => {
+    mockHandlers.questionEditSupported = supported;
+    mockMessages.messageIds = [6, 5];
+    mockMessages.getMessage.mockImplementation((id: number) => ({
+      message_id: id,
+      content: '',
+      author: id === 5 ? { author_type: AuthorType.Human, author_uuid: 'me' } : { author_type: AuthorType.AI, author_uuid: 'ai' },
+    }));
+    render(view());
+
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'ArrowUp' });
+
+    expect(mockHandlers.setEditingQuestionId.mock.calls).toEqual(supported ? [[5]] : []);
   });
 
   it.each(['text/plain', 'text/uri-list'])('preserves native %s drops in the textarea', (type) => {

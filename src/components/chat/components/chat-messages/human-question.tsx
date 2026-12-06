@@ -33,8 +33,14 @@ function HumanQuestion({
 }) {
   const { t } = useTranslation();
   const { currentUser } = useChatContext();
-  const { editQuestion, editingQuestionId, setEditingQuestionId, answerApplying, questionSending } =
-    useMessagesHandlerContext();
+  const {
+    editQuestion,
+    questionEditSupported,
+    editingQuestionId,
+    setEditingQuestionId,
+    answerApplying,
+    questionSending,
+  } = useMessagesHandlerContext();
   const [member, setMember] = useState<User | null>(null);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -96,7 +102,7 @@ function HumanQuestion({
   }, [draft, editQuestion, id, parsed.files, parsed.images]);
 
   const name = member?.name || 'Anonymous';
-  const canEdit = isOwn && !answerApplying && !questionSending;
+  const canEdit = isOwn && questionEditSupported && !answerApplying && !questionSending;
 
   return (
     <div className={`group/question flex w-full gap-2`} data-testid='chat-human-question'>

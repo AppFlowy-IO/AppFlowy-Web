@@ -5,6 +5,7 @@ import HumanQuestion from '@/components/chat/components/chat-messages/human-ques
 const mockEditQuestion = jest.fn();
 const mockSetEditingQuestionId = jest.fn();
 let mockEditingQuestionId: number | null = null;
+let mockQuestionEditSupported = true;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/chat/chat/context', () => ({
@@ -13,6 +14,7 @@ jest.mock('@/components/chat/chat/context', () => ({
 jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   useMessagesHandlerContext: () => ({
     editQuestion: mockEditQuestion,
+    questionEditSupported: mockQuestionEditSupported,
     editingQuestionId: mockEditingQuestionId,
     setEditingQuestionId: mockSetEditingQuestionId,
     answerApplying: false,
@@ -30,6 +32,7 @@ beforeEach(() => {
   mockEditQuestion.mockReset();
   mockSetEditingQuestionId.mockReset();
   mockEditingQuestionId = null;
+  mockQuestionEditSupported = true;
 });
 
 describe('HumanQuestion', () => {
@@ -77,6 +80,18 @@ describe('HumanQuestion', () => {
         '[IMAGE:https://cloud/api/file_storage/ws/v1/blob/chat/a.png]\nNew question'
       )
     );
+  });
+
+  it('offers editing only on servers that save an edit without answering it', async () => {
+    const question = () => <HumanQuestion id={5} userId='me' fetchMember={fetchMember} content='Mine' />;
+    const view = render(question());
+
+    expect(screen.getByTestId('chat-question-edit')).toBeTruthy();
+    mockQuestionEditSupported = false;
+    view.rerender(question());
+    expect(screen.queryByTestId('chat-question-edit')).toBeNull();
+    // The author's avatar loads asynchronously.
+    expect(await screen.findByText('N')).toBeTruthy();
   });
 
   it('does not offer editing for other people\'s questions', () => {

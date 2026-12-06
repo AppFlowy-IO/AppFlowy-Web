@@ -57,6 +57,7 @@ export function ChatInput() {
     chatSettings,
     updateChatSettings,
     ragScopeState,
+    questionEditSupported,
     setEditingQuestionId,
   } = useMessagesHandlerContext();
   const { responseFormat, responseMode, setResponseFormat, setResponseMode, buildRequestFormat, resetImageIntent } =
@@ -181,7 +182,7 @@ export function ChatInput() {
       return;
     }
 
-    if (empty && e.key === 'ArrowUp' && !answerApplying && !questionSending) {
+    if (empty && e.key === 'ArrowUp' && questionEditSupported && !answerApplying && !questionSending) {
       const questionId = latestOwnQuestionId();
 
       if (questionId !== null) {
