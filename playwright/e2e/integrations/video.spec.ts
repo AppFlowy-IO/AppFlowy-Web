@@ -387,9 +387,12 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
   const openMenu = async (page: Page) => {
     if (trigger === 'three-dot') return more(page);
     await expect(block(page).getByRole('slider', { name: 'Seek video', exact: true })).toBeEnabled();
+    const controls = page.getByTestId('hover-controls');
+    // The player renders independently of the lazy editor toolbar. A hover sent
+    // before that toolbar mounts cannot reveal its six-dot handle.
+    await expect(controls).toBeAttached();
     // Hover the player, not the caption/seek controls in the block's center.
     await page.getByTestId('video-player').hover({ position: { x: 8, y: 24 } });
-    const controls = page.getByTestId('hover-controls');
     await expect(controls).toHaveCSS('opacity', '1');
     const handle = (await controls.getByTestId('drag-block').boundingBox())!;
     await page.mouse.click(handle.x + handle.width / 2, handle.y + handle.height / 2);
@@ -399,6 +402,20 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
   test(`${trigger}: turn into Page preserves video and caption with immediate keyboard undo and redo`, async ({
     page,
   }) => {
+    if (trigger === 'six-dot') {
+      await expect(page.getByTestId('hover-controls')).toBeAttached();
+      // A seeded video can become playable before the lazy toolbar bundle mounts.
+      // Delay only the seeded navigation, not the initial fixture or final reload.
+      await page.route(
+        '**/src/components/editor/EditorOverlay.tsx',
+        async (route) => {
+          await expect(block(page).getByRole('slider', { name: 'Seek video', exact: true })).toBeEnabled();
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          await route.continue();
+        },
+        { times: 1 }
+      );
+    }
     await seed(page, {
       url: new URL('/fixtures/sample.mp4', page.url()).href,
       url_type: 'network',

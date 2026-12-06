@@ -101,6 +101,8 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## CI regression history
 
+- PR #758 CI follow-up (2026-12-06): the seeded video can become playable before the lazy editor toolbar mounts. Wait for the six-dot controls to attach before hovering; a delayed `EditorOverlay` response reproduces the missing-handle failure. Clipboard checks must explicitly grant browser permissions and assert the copied URL as well as the success toast. Keep `video*.spec.ts` in the dedicated light/dark job only: running the same 76 cases again in Connections exhausted that job's 20-minute budget.
+
 - PR #752 Gallery CI follow-up (2026-12-05). Escape could leave the Feed comment emoji picker open while its trigger tooltip was closing. Apply the shared tooltip entrance animation only in Radix’s `instant-open` and `delayed-open` states so a closed tooltip releases keyboard input. Hover “Add reaction”, open the picker, and check that one Escape returns focus to the trigger with the discussion still open.
 
 - PR #752 CI follow-up (2026-12-05). While the PDF six-dot menu was opening, a press on “Turn into” could release over “Copy link to original” and leave the “Page” submenu closed. Wait for the menu paper’s opacity to reach `1` and its transform to reach `none` before clicking a row through either menu trigger. Keep the delayed transition and pointer release in the child-page test.

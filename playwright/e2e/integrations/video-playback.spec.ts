@@ -265,7 +265,9 @@ test('a mounted hidden host defers initialization until visible and does not rel
 
 test('provider iframe accepts input and scrolling; captured resizing restores input without remounting or losing its title', async ({
   page,
+  context,
 }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await mockVideoProvider(page);
   await page.reload();
   await insert(page);
@@ -306,6 +308,9 @@ test('provider iframe accepts input and scrolling; captured resizing restores in
   await more(page);
   await page.getByRole('button', { name: 'Copy link to block', exact: true }).click();
   await expect(page.getByText('Copied to clipboard', { exact: true })).toBeVisible();
+  const expectedLink = new URL(page.url());
+  expectedLink.searchParams.set('blockId', (await block(page).getAttribute('data-block-id'))!);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedLink.href);
 });
 
 test('a late provider title cannot rename a replacement file', async ({ page }) => {
