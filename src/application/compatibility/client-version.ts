@@ -6,10 +6,9 @@ export const WEB_CLIENT_VERSION =
   typeof __APPFLOWY_WEB_VERSION__ === 'string' ? __APPFLOWY_WEB_VERSION__ : policy.source_build_version;
 
 /**
- * The version a build reports where the server compares it with the minimum client version a
- * workspace enforces: `major.minor.patch`, with a pre-release if it has one. A build version of
- * another shape reports its leading numbers (`0.20.11_test` reports `0.20.11`), and one without
- * any reports `fallback`.
+ * Report the bundled release as `major.minor.patch`, including its pre-release when present.
+ * A nonstandard build label uses its leading version (`0.20.11_test` reports `0.20.11`)
+ * or `fallback` when it has none.
  */
 export function reportedClientVersion(buildVersion: string, fallback: string): string {
   const version = normalizeVersion(buildVersion)?.version;
@@ -20,8 +19,7 @@ export function reportedClientVersion(buildVersion: string, fallback: string): s
 }
 
 /**
- * What this client sends as its version on the realtime socket and with its collab writes.
- * Builds that predate it sent the constant `0.10.0` on the socket and the word `web` with the
- * writes, which is how the server recognises them.
+ * Version sent with linked-view creation, realtime handshakes and collab writes.
+ * Earlier builds sent `0.10.0` on the socket and `web` with collab writes.
  */
 export const WEB_CLIENT_REPORTED_VERSION = reportedClientVersion(WEB_CLIENT_VERSION, policy.source_build_version);
