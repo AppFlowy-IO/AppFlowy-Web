@@ -10,6 +10,7 @@ import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
+import { InlineLinkActions } from '@/components/editor/components/blocks/link-preview/InlineLinkActions';
 import { useLeafContext } from '@/components/editor/components/leaf/leaf.hooks';
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
@@ -36,6 +37,14 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
       setHovered(false);
     }, 200);
   }, []);
+
+  useEffect(
+    () => () => {
+      debounceShow.cancel();
+      debounceHide.cancel();
+    },
+    [debounceShow, debounceHide]
+  );
 
   useEffect(() => {
     setSelected(linkOpen === text);
@@ -79,6 +88,8 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
         {children}
         {hovered && (
           <Popover
+            onMouseEnter={() => debounceHide.cancel()}
+            onMouseLeave={() => debounceHide()}
             onMouseDown={(e) => {
               e.stopPropagation();
             }}
@@ -109,8 +120,9 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
                 aria-label={t('document.inlineLink.copyLink')}
                 onClick={() => {
                   if (!leaf.href) return;
-                  void copyTextToClipboard(leaf.href);
-                  notify.success(t('document.plugins.urlPreview.copiedToPasteBoard'));
+                  void copyTextToClipboard(leaf.href)
+                    .then(() => notify.success(t('chat.success.copied')))
+                    .catch(() => notify.error(t('web.bookmark.actionFailed')));
                 }}
                 size={'small'}
               >
@@ -139,6 +151,7 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
                 <EditIcon />
               </IconButton>
             </div>
+            {leaf.href && <InlineLinkActions text={text} url={leaf.href} onClose={() => setHovered(false)} />}
           </Popover>
         )}
       </span>

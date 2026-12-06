@@ -1,0 +1,159 @@
+.bookmark-block {
+  container-type: inline-size;
+}
+.bookmark-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: currentColor;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+.bookmark-empty {
+  background: var(--fill-content-visible);
+  padding-right: 44px !important;
+}
+.bookmark-empty:hover,
+.bookmark-picker-active {
+  background: var(--block-bg-hover-color-20);
+}
+.bookmark-card {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  background: var(--surface-layer-01);
+  color: var(--text-primary);
+  text-decoration: none !important;
+}
+.bookmark-card:not(.bookmark-card-embed) {
+  height: 104px;
+}
+.bookmark-card:hover {
+  border-color: var(--border-primary-hover);
+}
+.bookmark-thumbnail {
+  width: 160px;
+  flex: 0 0 160px;
+  object-fit: cover;
+  align-self: stretch;
+  height: 100%;
+  min-height: 0;
+}
+.bookmark-details {
+  min-width: 0;
+  flex: 1;
+  padding: 11px 60px 11px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.bookmark-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.bookmark-description,
+.bookmark-url {
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: 0.1px;
+  color: var(--text-secondary);
+}
+.bookmark-description {
+  margin-top: 4px;
+  color: var(--text-primary);
+}
+.bookmark-title,
+.bookmark-description,
+.bookmark-url {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bookmark-block .bookmark-more {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  opacity: 0;
+  color: var(--text-secondary);
+}
+.bookmark-empty + .bookmark-more {
+  width: 24px;
+  height: 24px;
+  top: 8px;
+  right: 8px;
+}
+.bookmark-block:hover .bookmark-more,
+.bookmark-block:focus-within .bookmark-more,
+.bookmark-block[data-selected='true'] .bookmark-more {
+  opacity: 1;
+}
+.bookmark-block[data-selected='true'] > .relative::after,
+.highlight-block > .bookmark-block > .relative::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--fill-theme-select);
+  border-radius: 12px;
+  pointer-events: none;
+}
+// Navigation highlights must paint above the opaque card and its thumbnail.
+// Keep the existing five-second lifecycle, without flashing behind the card.
+[data-block-type='link_preview'].highlight-block {
+  animation: none;
+}
+.bookmark-card-embed {
+  flex-direction: column;
+}
+.bookmark-card-embed .bookmark-thumbnail {
+  width: 100%;
+  flex: auto;
+  height: auto;
+  max-height: 320px;
+}
+.bookmark-block .drive-caption {
+  width: 100%;
+  resize: none;
+  border: 0;
+  background: transparent;
+  padding: 8px 0;
+  outline: none;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+@container (max-width: 360px) {
+  .bookmark-thumbnail {
+    width: 25%;
+    flex-basis: 25%;
+  }
+  .bookmark-details {
+    padding-left: 12px;
+  }
+}
+@media (hover: none) {
+  .bookmark-block .bookmark-more {
+    opacity: 1;
+  }
+}
+
+.bookmark-block[data-selected='true']:has(.bookmark-empty) > .relative::after,
+.highlight-block > .bookmark-block:has(.bookmark-empty) > .relative::after {
+  background: var(--fill-text-select);
+}
+.bookmark-menu-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  // Preserve Figma's intrinsic padding instead of enlarging cropped glyphs.
+  mask-size: auto;
+  mask-position: center;
+  mask-repeat: no-repeat;
+}

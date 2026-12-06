@@ -23,7 +23,7 @@ import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-
 import { WriterRequest } from '@/components/chat/request/writer-request';
 import { AIAssistantType, CompletionResult, CompletionRole } from '@/components/chat/types';
 import { MathEquationAILoading } from '@/components/editor/components/blocks/math-equation/MathEquationAILoading';
-import { PDFNode, ImageBlockNode, GoogleDriveBlockNode } from '@/components/editor/editor.type';
+import { PDFNode, ImageBlockNode, GoogleDriveBlockNode, LinkPreviewNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -38,7 +38,7 @@ export default function MediaAssistant({
   mode,
   onClose,
 }: {
-  node: PDFNode | ImageBlockNode | GoogleDriveBlockNode;
+  node: PDFNode | ImageBlockNode | GoogleDriveBlockNode | LinkPreviewNode;
   text: string;
   mode: PDFAIMode;
   onClose: () => void;
@@ -151,6 +151,7 @@ export default function MediaAssistant({
 
   const insertBelow = () => {
     const live = findSlateEntryByBlockId(editor, node.blockId)?.[0] as
+      | LinkPreviewNode
       | PDFNode
       | ImageBlockNode
       | GoogleDriveBlockNode
@@ -189,7 +190,7 @@ export default function MediaAssistant({
         ref={panel}
         className='mt-1 overflow-hidden rounded-xl border border-border-primary bg-surface-layer-02 text-sm shadow-menu'
         data-testid={
-          node.type === 'google_drive'
+          node.type === 'link_preview' ? 'bookmark-assistant' : node.type === 'google_drive'
             ? 'google-drive-assistant'
             : node.type === 'image'
             ? 'image-assistant'

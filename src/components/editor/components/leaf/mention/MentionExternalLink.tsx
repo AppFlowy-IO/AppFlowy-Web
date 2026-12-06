@@ -1,7 +1,9 @@
 import { debounce } from 'lodash-es';
 import { type MouseEvent, memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Text } from 'slate';
 
 import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
+import { InlineLinkActions } from '@/components/editor/components/blocks/link-preview/InlineLinkActions';
 import { MentionLinkPreviewCard } from '@/components/editor/components/leaf/mention/MentionLinkPreviewCard';
 import { ThemeModeContext } from '@/components/main/useAppThemeMode';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
@@ -17,9 +19,9 @@ interface RemoteLinkPreviewData {
 // / typing change. Re-rendering only when `url` changes mirrors the sibling
 // Href / LinkPreview components.
 const MentionExternalLink = memo(function MentionExternalLink ({
-  url,
+  url, text,
 }: {
-  url: string;
+  url: string; text?: Text;
 }) {
   const isDark = useContext(ThemeModeContext)?.isDark ?? false;
   const fallbackData = useMemo(() => buildFallbackLinkPreviewData(url), [url]);
@@ -139,7 +141,7 @@ const MentionExternalLink = memo(function MentionExternalLink ({
           {data.siteName ? (
             <span className={'leading-[24px] text-text-secondary'}>{data.siteName}</span>
           ) : null}
-          <span className={'leading-[24px]'}>{data.title || url}</span>
+          <span className={'leading-[24px]'}>{text?.mention?.link_name || data.title || url}</span>
         </span>
       </PopoverAnchor>
       {/* Portaled by Radix -> escapes the `td { overflow: hidden }` of simple tables.
@@ -159,6 +161,7 @@ const MentionExternalLink = memo(function MentionExternalLink ({
         onMouseLeave={handleLeave}
       >
         <MentionLinkPreviewCard url={url} data={data} onOpen={handleOpenLink} />
+        {text && <InlineLinkActions text={text} url={url} onClose={() => setOpen(false)} />}
       </PopoverContent>
     </Popover>
   );

@@ -27,6 +27,7 @@ import '@/styles/global.css';
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 const requestInstance = axios.create({ baseURL: location.origin });
 const query = new URLSearchParams(location.search);
+const targetBlockType = query.get('block-type') || BlockType.ImageBlock;
 
 if (query.has('quota'))
   updateServerInfo(getCloudBaseURL(), {
@@ -107,7 +108,7 @@ function Fixture() {
 
   useEffect(() => {
     const update = (event: Event) => {
-      const node = editor?.children.find((node) => 'type' in node && node.type === BlockType.ImageBlock);
+      const node = editor?.children.find((node) => 'type' in node && node.type === targetBlockType);
 
       if (node && 'blockId' in node && node.blockId)
         CustomEditor.setBlockData(editor, node.blockId, (event as CustomEvent).detail);
@@ -185,7 +186,7 @@ function Fixture() {
             </button>
             <button
               onClick={() => {
-                const node = editor.children.find((node) => 'type' in node && node.type === BlockType.ImageBlock);
+                const node = editor.children.find((node) => 'type' in node && node.type === targetBlockType);
 
                 if (node && 'blockId' in node)
                   CustomEditor.setBlockData(editor, node.blockId!, { caption: 'collaborator' });

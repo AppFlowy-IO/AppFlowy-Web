@@ -26,6 +26,7 @@ import { driveName } from '@/components/editor/components/blocks/google-drive/dr
 import { imageName } from '@/components/editor/components/blocks/image/image-data';
 import { pdfFileName } from '@/components/editor/components/blocks/pdf/pdf-data';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { buildFallbackLinkPreviewData } from '@/utils/link-preview';
 
 import { PageReferenceError } from './PageReferenceError';
 import { usePageReferenceMetadata } from './usePageReferenceMetadata';
@@ -42,6 +43,12 @@ function blockReferenceText(node: Element | Text): string {
   }
 
   if (Element.isElement(node) && node.type === BlockType.GoogleDriveBlock) return driveName(node.data as GoogleDriveBlockData);
+
+  if (Element.isElement(node) && node.type === BlockType.LinkPreview) {
+    const data = node.data as { url?: string; link_name?: string };
+
+    return data.link_name || (data.url ? buildFallbackLinkPreviewData(data.url).title : '');
+  }
 
   return CustomEditor.getBlockTextContent(node, 2);
 }

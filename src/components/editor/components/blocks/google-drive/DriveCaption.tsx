@@ -1,5 +1,5 @@
 import TextareaAutosize from '@mui/material/TextareaAutosize';
-import { forwardRef, useEffect, useState } from 'react';
+import { forwardRef, useState } from 'react';
 
 export const DriveCaption = forwardRef<
   HTMLTextAreaElement,
@@ -14,9 +14,14 @@ export const DriveCaption = forwardRef<
   // Slate publishes node changes after the input event. Keep the draft in
   // sync immediately so React doesn't restore the previous text and caret.
   const [draft, setDraft] = useState(value);
+  const [lastValue, setLastValue] = useState(value);
 
-  // Also reflect undo/redo and changes received from other collaborators.
-  useEffect(() => setDraft(value), [value]);
+  // Reconcile document edits before committing the textarea. A passive effect
+  // can run after the next keystroke and overwrite its newer draft/selection.
+  if (value !== lastValue) {
+    setLastValue(value);
+    setDraft(value);
+  }
 
   return (
     <TextareaAutosize
@@ -32,6 +37,14 @@ export const DriveCaption = forwardRef<
 
         setDraft(next);
         onChange(next);
+      }}
+      // Slate cancels third clicks. Keep caption selection local, while ordinary
+      // clicks still reach outside-click listeners (for example, the AI composer).
+      onMouseDown={(event) => {
+        if (event.detail >= 3) event.stopPropagation();
+      }}
+      onClick={(event) => {
+        if (event.detail === 3) event.currentTarget.select();
       }}
       onKeyDown={(event) => event.stopPropagation()}
       onCompositionStart={(event) => event.stopPropagation()}

@@ -30,6 +30,7 @@ import {
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
+import { BookmarkMenu } from '@/components/editor/components/blocks/link-preview/BookmarkMenu';
 import { MathEquationMenu } from '@/components/editor/components/blocks/math-equation/MathEquationMenu';
 import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlockMenu';
 import { deleteBlocksWithSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.convert';
@@ -42,6 +43,7 @@ import {
   OutlineDepthControl,
 } from '@/components/editor/components/toolbar/block-controls/OutlineControls';
 import {
+  LinkPreviewNode,
   ImageBlockNode,
   GoogleDriveBlockNode,
   PDFNode,
@@ -710,6 +712,18 @@ function ControlsMenu({
     return (
       <CodeMenu
         node={node as CodeNode}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        anchorOrigin={popoverProps.anchorOrigin}
+        transformOrigin={popoverProps.transformOrigin}
+      />
+    );
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.LinkPreview && anchorEl && open) {
+    return (
+      <BookmarkMenu
+        node={node as LinkPreviewNode}
         anchorEl={anchorEl}
         onClose={onClose}
         anchorOrigin={popoverProps.anchorOrigin}

@@ -36,7 +36,10 @@ function BlockPopover() {
   const { setSelectedBlockIds } = useEditorLocalState();
   const editor = useSlateStatic() as YjsEditor;
   const mediaPicker =
-    type === BlockType.PDFBlock || type === BlockType.ImageBlock || type === BlockType.GoogleDriveBlock;
+    type === BlockType.PDFBlock ||
+    type === BlockType.ImageBlock ||
+    type === BlockType.GoogleDriveBlock ||
+    type === BlockType.LinkPreview;
   const [origins, setOrigins] = useState<Origins>(defaultOrigins);
 
   const handleClose = useCallback(() => {
@@ -68,7 +71,7 @@ function BlockPopover() {
       case BlockType.VideoBlock:
         return <VideoBlockPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.LinkPreview:
-        return <LinkPreviewPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <LinkPreviewPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.GalleryBlock:
         return <GalleryBlockPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.AudioBlock:
@@ -109,7 +112,7 @@ function BlockPopover() {
     // Keyboard conversion can focus the TeX input while Slate is updating its
     // selection. Slate ignores blur events during that update, so explicitly
     // release its focus state when handing editing over to the popover.
-    if (type === BlockType.EquationBlock) ReactEditor.blur(editor);
+    if (type === BlockType.EquationBlock || type === BlockType.LinkPreview) ReactEditor.blur(editor);
     editor.deselect();
   }, [open, editor, type]);
 

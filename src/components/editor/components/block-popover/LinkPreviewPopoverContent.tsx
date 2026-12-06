@@ -1,48 +1,85 @@
-import { useCallback, useMemo } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { LinkPreviewBlockData, LinkPreviewType } from '@/application/types';
-import EmbedLink from '@/components/_shared/image-upload/EmbedLink';
-import { processUrl } from '@/utils/url';
+import { notify } from '@/components/_shared/notify';
+import { bookmarkUrl, writableBookmark } from '@/components/editor/components/blocks/link-preview/bookmark-actions';
+import { Button } from '@/components/ui/button';
 
-function LinkPreviewPopoverContent({ blockId, onClose }: { blockId: string; onClose: () => void }) {
+export default function LinkPreviewPopoverContent({ blockId, onClose }: { blockId: string; onClose: () => void }) {
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
-  const entry = useMemo(() => {
-    try {
-      return findSlateEntryByBlockId(editor, blockId);
-    } catch {
-      return null;
-    }
-  }, [blockId, editor]);
-  const data = entry?.[0]?.data as LinkPreviewBlockData | undefined;
+  const original = useRef(writableBookmark(editor, blockId)?.data.url);
+  const [draft, setDraft] = useState(original.current || '');
+  const [error, setError] = useState(false);
+  const errorId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleInsertEmbedLink = useCallback(
-    (rawUrl: string) => {
-      const url = processUrl(rawUrl) || rawUrl;
+  useEffect(() => {
+    // The block-menu close restores selection after the picker mounts. Focus
+    // once that handoff finishes, without reselecting subsequent draft edits.
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.select();
+    });
 
-      CustomEditor.setBlockData(editor, blockId, {
-        url,
-        preview_type: data?.preview_type ?? LinkPreviewType.Bookmark,
-      } as LinkPreviewBlockData);
-      onClose();
-    },
-    [blockId, data?.preview_type, editor, onClose]
-  );
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   return (
-    <div className={'flex flex-col gap-2 p-4'}>
-      <EmbedLink
-        onDone={handleInsertEmbedLink}
-        defaultLink={data?.url}
-        placeholder={t('document.plugins.urlPreview.placeholder', { defaultValue: 'Paste a link' })}
+    <form
+      data-testid='bookmark-picker'
+      className='flex flex-col gap-4 p-5 text-sm'
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') onClose();
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const url = bookmarkUrl(draft);
+
+        if (!url) {
+          setError(true);
+          notify.error(t('web.bookmark.invalidUrl'));
+          return;
+        }
+
+        const live = writableBookmark(editor, blockId);
+
+        if (!live || live.data.url !== original.current) {
+          onClose();
+          return;
+        }
+
+        CustomEditor.setBlockData(editor, blockId, { url, link_name: undefined, is_page_link: undefined });
+        onClose();
+      }}
+    >
+      <input
+        autoFocus
+        aria-label={t('web.bookmark.pasteLink')}
+        aria-invalid={error}
+        aria-describedby={error ? errorId : undefined}
+        className='h-[42px] w-full rounded-lg border border-border-primary bg-transparent px-2 py-2.5 text-text-primary outline-none placeholder:text-text-tertiary focus:border-border-theme-thick'
+        placeholder={t('web.bookmark.pasteLink')}
+        value={draft}
+        ref={inputRef}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setError(false);
+        }}
       />
-    </div>
+      {error && (
+        <p id={errorId} role='alert' className='text-text-error'>
+          {t('web.bookmark.invalidUrl')}
+        </p>
+      )}
+      <Button type='submit' className='h-8 w-full' disabled={!draft.trim()}>
+        {t('web.bookmark.create')}
+      </Button>
+      <p className='text-text-secondary'>{t('web.bookmark.hint')}</p>
+    </form>
   );
 }
-
-export default LinkPreviewPopoverContent;
