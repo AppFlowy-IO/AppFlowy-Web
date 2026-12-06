@@ -364,9 +364,11 @@ function useMessagesHandler() {
         void (async () => {
           try {
             const view = await requestInstance.getCurrentView();
+            // A first message with only attachments has no text to name the chat after.
+            const title = deriveChatTitle(message);
 
-            if (isFirstMessage && view) {
-              await requestInstance.updateViewName(view, deriveChatTitle(message));
+            if (isFirstMessage && view && title) {
+              await requestInstance.updateViewName(view, title);
             }
             // eslint-disable-next-line
           } catch (e: any) {

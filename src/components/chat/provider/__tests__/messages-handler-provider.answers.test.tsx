@@ -15,6 +15,7 @@ const requestInstance = {
   getChatMessages: jest.fn(),
   submitQuestion: jest.fn(),
   getCurrentView: jest.fn().mockResolvedValue(undefined),
+  updateViewName: jest.fn().mockResolvedValue(undefined),
   updateQuestion: jest.fn().mockResolvedValue(undefined),
   saveAnswer: jest.fn(),
   fetchAnswerStream: jest.fn(),
@@ -252,6 +253,23 @@ it('links a new placeholder even when the question has no server answer yet', as
   await act(async () => result.current.handlers.submitQuestion('New question'));
 
   expect(result.current.messages.getQuestionId(11)).toBe(10);
+});
+
+const chatView = { view_id: 'chat-id' };
+const imageMarker = '[IMAGE:https://cloud/api/file_storage/ws/v1/blob/chat/a.png]';
+
+it.each([
+  { label: 'attachment only', content: imageMarker, renames: [] },
+  { label: 'attachment and text', content: `${imageMarker}\nWhat is this?`, renames: [[chatView, 'What is this?']] },
+])('names a new chat after its first question only if it has text ($label)', async ({ content, renames }) => {
+  requestInstance.getCurrentView.mockResolvedValueOnce(chatView);
+  requestInstance.submitQuestion.mockResolvedValue({ ...question, content, reply_message_id: undefined });
+  const { result } = render();
+
+  await act(async () => result.current.handlers.submitQuestion(content));
+  await act(async () => undefined);
+
+  expect(requestInstance.updateViewName.mock.calls).toEqual(renames);
 });
 
 it('answers an unanswered question without taking the next question\'s ID', async () => {
