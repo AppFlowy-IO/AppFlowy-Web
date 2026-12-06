@@ -436,6 +436,30 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     expect(mockRequest.saveAnswer).toHaveBeenCalledWith({ question_message_id: 10, content: 'partial answer' });
   });
 
+  it('shows progress under the answer only until answer text arrives after it', async () => {
+    const stream = createStream();
+
+    render(
+      <MessagesHandlerProvider>
+        <Probe />
+        <AssistantMessage id={11} isHovered={false} />
+      </MessagesHandlerProvider>
+    );
+    await act(async () => undefined);
+    await act(async () => {
+      stream.progress('Searching the web');
+      stream.emit('Answer');
+    });
+    expect(screen.getByTestId('answer').textContent).toBe('Answer');
+    expect(screen.queryByTestId('chat-answer-progress')).toBeNull();
+
+    await act(async () => stream.progress('Generating image'));
+    expect(screen.getByTestId('chat-answer-progress').textContent).toContain('Generating image');
+
+    await act(async () => stream.emit('Answer and more'));
+    expect(screen.queryByTestId('chat-answer-progress')).toBeNull();
+  });
+
   it('disposes a completing assistant before a pending save applies to its provider', async () => {
     const stream = createStream();
     const saved = deferred<{ message_id: number }>();

@@ -45,7 +45,9 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
   const [error, setError] = useState<{ message: string; isResponseLimit: boolean } | null>(null);
   const [content, setContent] = useState<string>('');
   const [done, setDone] = useState<boolean>(false);
-  const [progressSteps, setProgressSteps] = useState<{ id: number; text: string }[]>([]);
+  // `answerLength` is how much answer text had arrived when the step was reported.
+  const [progressSteps, setProgressSteps] = useState<{ id: number; text: string; answerLength: number }[]>([]);
+  const answerLengthRef = useRef(0);
   const [reasoning, setReasoning] = useState('');
   // undefined keeps the automatic behavior: open while thinking, collapsed once the answer starts.
   const [reasoningOpen, setReasoningOpen] = useState<boolean | undefined>(undefined);
@@ -56,9 +58,10 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
   const handleProgress = useCallback((step: string) => {
     const id = ++stepIdRef.current;
+    const answerLength = answerLengthRef.current;
 
     setProgressSteps((prev) => {
-      const next = [...prev, { id, text: step }];
+      const next = [...prev, { id, text: step, answerLength }];
 
       return next.length > MAX_PROGRESS_STEPS ? next.slice(-MAX_PROGRESS_STEPS) : next;
     });
@@ -83,6 +86,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
     setDone(false);
     setProgressSteps([]);
     stepIdRef.current = 0;
+    answerLengthRef.current = 0;
     setReasoning('');
     setReasoningOpen(undefined);
     setStreamSources([]);
@@ -95,6 +99,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
         if (controller.signal.aborted) return;
         if (done || text) setLoading(false);
         if (metadata) setStreamSources(metadata);
+        answerLengthRef.current = text.length;
         setDone(!!done);
         setContent(text);
       },
@@ -131,8 +136,10 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
   const thinking = loading && !content;
   const showReasoning = reasoningOpen ?? thinking;
-  // Work that continues after the text, such as image generation, reports progress here.
-  const trailingStep = !loading && !done && progressSteps.length > 0 ? progressSteps[progressSteps.length - 1] : null;
+  // Work that continues after the text, such as image generation, reports progress here until
+  // more text arrives. A step reported before the text (such as a search) is over by then.
+  const lastStep = progressSteps[progressSteps.length - 1];
+  const trailingStep = !loading && !done && lastStep && content.length <= lastStep.answerLength ? lastStep : null;
 
   return (
     <div className={'assistant-message relative flex w-full transform flex-col gap-1 transition-transform'}>
