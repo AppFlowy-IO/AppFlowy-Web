@@ -74,6 +74,8 @@ This is a regression checklist and record of user expectations, not a claim that
 - Ask before a user action creates database views. AppFlowy Desktop versions before 0.16.0 can show views added to an existing database as empty. The server chooses the row format, and the first view of a new database still uses the original format.
 - Database pages, tabs, inline and linked views, copies, dashboard views, and database imports share two displays per signed-in account in the browser. Confirming “I already use AppFlowy Desktop 0.16.0 or later” skips the remaining reminder. Cancel leaves the action unstarted.
 - Count a compound action once, including a dashboard with multiple owned views or a copied page tree. Keep ordinary document creation, row creation, and switching to an existing view outside the reminder.
+- Exercise every layout offered by the sidebar and the shared New view menu. Check the mobile and embedded New view buttons and every inline and linked slash command. Include simple-table conversion, copies, chart drill-down, dashboard widgets, templates and imports. A deferred Add widget on an empty dashboard must retain Edit mode and keep its picker open.
+- Duplicating a row or creating one from a selected or default template can create database views inside its document. Inspect the prepared creation graph before the first write. Editing an archived template or duplicating a live template can also materialize database views. Cancel preserves the source row, template and editor.
 
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 

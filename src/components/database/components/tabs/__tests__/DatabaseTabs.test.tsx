@@ -7,6 +7,7 @@ import { DatabaseContextState } from '@/application/database-yjs/context';
 import { useDuplicateDatabaseView, useUpdateDatabaseView } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, UIVariant, View, ViewLayout, YDatabase, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { DatabaseTabs } from '@/components/database/components/tabs/DatabaseTabs';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
@@ -211,16 +212,25 @@ describe('DatabaseTabs', () => {
         onReorderTabs={onReorderTabs}
         onBeforeViewAddedToDatabase={onBeforeViewAddedToDatabase}
         onAfterViewAddedToDatabase={onAfterViewAddedToDatabase}
-      />
+      />, { wrapper: FreshDesktopReminder }
     );
 
     await waitFor(() => {
       expect(screen.getByTestId('database-view-tabs').textContent).toContain('Gallery');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(duplicateView).not.toHaveBeenCalled();
+    expect(onBeforeViewAddedToDatabase).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+    const confirm = await desktopReminderButton('continue');
+
+    expect(duplicateView).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
 
     await waitFor(() => {
       expect(duplicateView).toHaveBeenCalledWith(databaseView.view_id, 'Gallery (Copy)');
+      expect(duplicateView).toHaveBeenCalledTimes(1);
       expect(onViewAddedToDatabase).toHaveBeenCalledWith(duplicatedViewId);
       expect(onViewIdsChanged).toHaveBeenCalledWith([duplicatedViewId, databaseView.view_id]);
       expect(onReorderTabs).toHaveBeenCalledWith({

@@ -3,6 +3,10 @@ import { expect, test } from '@playwright/test';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { setDesktopReminderHistory } from '../../support/auth-utils';
 import { createDatabaseView, waitForGridReady } from '../../support/database-ui-helpers';
+import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
+import { getVisibleDataRowIds } from '../../support/row-detail-helpers';
+import { closeTemplateEditor, createRowAndGetId, createTemplate, selectTemplate, setDefaultTemplate } from '../../support/row-template-helpers';
+import { createDocumentPageAndNavigate } from '../../support/page-utils';
 import { DatabaseViewSelectors } from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 
@@ -127,4 +131,112 @@ test('two tabs share the last display', async ({ page, request }) => {
   await expect(tabs[1 - winner].getByTestId('add-list-view-button')).toBeVisible();
   await reminders[winner].getByRole('button', { name: 'Continue' }).click();
   await expect(tabs[winner].getByTestId('add-list-view-button')).toBeVisible();
+});
+
+test('keyboard inline creation and the embedded New view button share the reminder', async ({ page, request }) => {
+  await signInAndWaitForApp(page, request, generateRandomEmail(), 0);
+  const docId = await createDocumentPageAndNavigate(page);
+  const editor = page.locator(`#editor-${docId}`);
+  const reminder = page.getByRole('dialog', { name: 'Update AppFlowy Desktop to see all rows' });
+
+  await setDesktopReminderHistory(page, 'fresh');
+  await editor.click();
+  await page.keyboard.type('/grid');
+  await expect(page.getByTestId('slash-menu-grid')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(reminder).toBeVisible();
+  await expect(editor.locator('[data-block-type="grid"]')).toHaveCount(0);
+  await reminder.getByRole('button', { name: 'Continue' }).click();
+  await page.getByTestId('view-modal-close').click();
+  const grid = editor.locator('[data-block-type="grid"]');
+
+  await expect(grid.getByTestId('database-grid')).toBeVisible();
+  await grid.getByTestId('add-view-button').click();
+  await reminder.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('add-list-view-button')).toBeHidden();
+  await grid.getByTestId('add-view-button').click();
+  await expect(page.getByTestId('add-list-view-button')).toBeVisible();
+});
+
+test('Turn into database preserves the simple table on Cancel and imports it once on Continue', async ({ page, request }) => {
+  await signInAndWaitForApp(page, request, generateRandomEmail(), 0);
+  const docId = await createDocumentPageAndNavigate(page);
+  const editor = page.locator(`#editor-${docId}`);
+  const table = editor.locator('.simple-table');
+  const reminder = page.getByRole('dialog', { name: 'Update AppFlowy Desktop to see all rows' });
+  const convert = page.getByRole('button', { name: 'Turn into database', exact: true });
+  const writes: string[] = [];
+
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname.endsWith('/database/import/csv')) writes.push(req.url());
+  });
+  await setDesktopReminderHistory(page, 'fresh');
+  await editor.click();
+  await page.keyboard.type('/table');
+  await page.getByTestId('slash-menu-simpleTable').click();
+  const cell = table.locator('td').first();
+
+  await cell.locator('.text-element').first().click();
+  await page.keyboard.insertText('Projects');
+  await expect(cell).toHaveText('Projects');
+  await cell.hover();
+  await page.getByTestId('hover-controls').getByTestId('drag-block').click();
+  await convert.click();
+  await reminder.getByRole('button', { name: 'Cancel' }).click();
+  await expect(cell).toHaveText('Projects');
+  expect(writes).toHaveLength(0);
+  await convert.click();
+  await expect(reminder).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await reminder.getByRole('button', { name: 'Continue' }).click();
+  await expect(editor.getByTestId('database-grid')).toContainText('Projects');
+  await expect(table).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+});
+
+test('default and selected row templates share the reminder when their document creates database views', async ({ page, request }) => {
+  test.setTimeout(180000);
+  await signInAndWaitForApp(page, request, generateRandomEmail(), 0);
+  await createDatabaseView(page, 'Grid');
+  await waitForGridReady(page);
+  const name = 'Project with a database';
+  const template = await createTemplate(page, name);
+  const editor = template.getByTestId('editor-content').first();
+
+  await expect(editor).toBeVisible();
+  const editorId = await editor.getAttribute('id');
+
+  if (!editorId) throw new Error('Template editor has no document ID');
+  await insertInlineGridViaSlash(page, editorId.replace('editor-', ''));
+  await expect(databaseBlocks(editor).first().getByTestId('database-grid')).toBeVisible();
+  await closeTemplateEditor(page);
+  await setDefaultTemplate(page, name);
+  await setDesktopReminderHistory(page, 'fresh');
+
+  const originalRows = await getVisibleDataRowIds(page);
+  const reminder = page.getByRole('dialog', { name: 'Update AppFlowy Desktop to see all rows' });
+  const newRow = page.getByTestId('database-new-row-button');
+  let claims = 0;
+
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/page-view/compound/claim')) claims++;
+  });
+  await newRow.click();
+  await reminder.getByRole('button', { name: 'Cancel' }).click();
+  expect(claims).toBe(0);
+  expect(await getVisibleDataRowIds(page)).toEqual(originalRows);
+
+  const selected = await createRowAndGetId(page, async () => {
+    await selectTemplate(page, name);
+    await expect(reminder).toBeVisible();
+    expect(claims).toBe(0);
+    await reminder.getByRole('button', { name: 'Continue' }).click();
+  });
+
+  expect(claims).toBe(1);
+  const fromDefault = await createRowAndGetId(page, () => newRow.click());
+
+  expect(fromDefault).not.toEqual(selected);
+  expect(claims).toBe(2);
+  await expect(reminder).toBeHidden();
 });

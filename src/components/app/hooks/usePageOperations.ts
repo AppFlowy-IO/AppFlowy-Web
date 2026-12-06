@@ -1,6 +1,7 @@
 import { MutableRefObject, useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { BillingService, FileService, PageService, PublishService, ViewService } from '@/application/services/domains';
 import { deleteView as clearViewCache } from '@/application/services/js-services/cache';
 import { clearPublishViewInfoCache } from '@/application/services/js-services/cached-api';
@@ -25,7 +26,6 @@ import {
 import { containsDatabaseView, isDatabaseLayout } from '@/application/view-utils';
 import { findParentView, findView, findViewInShareWithMe } from '@/components/_shared/outline/utils';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
-import { DatabaseCopyCancelled } from '@/components/feature-prompts/anchored-view-policy';
 import { assertGenericDeepDuplicateIsSafe } from '@/components/app/view-actions/formDuplicateSafety';
 import {
   recordMentionViewCreated,

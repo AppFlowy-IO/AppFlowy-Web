@@ -6,6 +6,7 @@ import type { WorkspaceDatabaseWithViews } from '@/application/services/services
 import { ViewLayout } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { DatabaseViewCreationAction } from '@/components/app/hooks/useDatabaseViewCreation';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 import { SlashPanel } from '../SlashPanel';
 
@@ -153,6 +154,22 @@ describe('slash database view admission', () => {
     mockSearch = 'heading';
     render(<SlashPanel setEmojiPosition={jest.fn()} />);
     expect(mockCreationOptions).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it.each([
+    'grid', 'linkedGrid', 'board', 'linkedKanban', 'calendar', 'linkedCalendar',
+    'timeline', 'linkedTimeline', 'dashboard', 'linkedDashboard', 'list', 'linkedList',
+    'databaseGallery', 'linkedGallery', 'feed', 'linkedFeed', 'chart', 'linkedChart',
+  ])('preserves the slash text and starts no creation or source picker when %s is cancelled', async (key) => {
+    mockAction = { type: 'create' };
+    render(<SlashPanel setEmojiPosition={jest.fn()} />, { wrapper: FreshDesktopReminder });
+    fireEvent.click(screen.getByTestId(`slash-menu-${key}`));
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(mockRemoveContent).not.toHaveBeenCalled();
+    expect(mockEditor.flushLocalChanges).not.toHaveBeenCalled();
+    expect(mockAddPage).not.toHaveBeenCalled();
+    expect(mockCreateDatabaseView).not.toHaveBeenCalled();
+    expect(mockLoadCatalog).not.toHaveBeenCalled();
   });
 
   it('keeps checking for the rest of the slash session after a limited option was shown', () => {

@@ -2,6 +2,7 @@ import { t } from 'i18next';
 import { Editor, Element } from 'slate';
 import { ReactEditor } from 'slate-react';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
@@ -21,7 +22,6 @@ import {
   insertBlocksAtCaret,
   shouldMergeFirstFragmentNodeInline,
 } from '@/components/editor/utils/insert-blocks-at-caret';
-import { DatabaseCopyCancelled } from '@/components/feature-prompts/anchored-view-policy';
 import { getErrorMessage } from '@/utils/errors';
 
 export function withSubpages<T extends ReactEditor>(editor: T, getContext: () => EditorContextState): T {

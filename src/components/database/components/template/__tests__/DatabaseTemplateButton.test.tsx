@@ -9,6 +9,7 @@ import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type'
 import { getMetaIdMap, getRowKey } from '@/application/database-yjs/row_meta';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template';
 import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
+import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '@/application/database-yjs/template/document';
 import { getCachedProviderDoc } from '@/application/db';
 import { createFirstBodyDraft } from '@/application/row-document/first-body-actions';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
@@ -25,6 +26,7 @@ import {
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -737,6 +739,56 @@ describe('DatabaseTemplateButton', () => {
     expect(store.read().defaultTemplateId).toBe(first.templateId);
   });
 
+  it.each([
+    ['Duplicate', 'live grid'], ['Edit', 'saved grid'], ['Duplicate', 'text'],
+  ] as const)('checks the legacy %s action for a %s template before registering any row', async (action, content) => {
+    const { Wrapper, context, database, createRow } = setup();
+    const store = new DatabaseRowTemplateStore(database);
+    const doc = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(doc, Buffer.from(decodeTemplateDocumentSnapshot(documentSnapshot)!.encodedState, 'base64'));
+    const blocks = doc.getMap('data').get('document').get('blocks') as Y.Map<Y.Map<unknown>>;
+
+    if (content !== 'text') {
+      blocks.get('paragraph')!.set('ty', 'grid');
+      blocks.get('paragraph')!.set('data', JSON.stringify({ view_id: 'source-grid', database_id: 'projects' }));
+    }
+
+    const template = store.upsert({
+      templateId: '85000000-0000-4000-8000-000000000005', name: 'Legacy template',
+      docViewId: '86000000-0000-4000-8000-000000000006', isDocumentEmpty: false,
+      documentData: content === 'saved grid' ? encodeTemplateDocumentSnapshot(doc) : undefined,
+      embeddedDatabases: [], defaultCells: {}, createdAtMs: 1, updatedAtMs: 1,
+    });
+
+    context.loadRowDocument = jest.fn(async () => doc);
+    context.duplicateRowDocument = jest.fn(async () => undefined);
+    const ui = render(<FreshDesktopReminder><DatabaseTemplateButton /></FreshDesktopReminder>, { wrapper: Wrapper });
+    const start = async () => {
+      await openTemplateActions(template.templateId);
+      fireEvent.click(await screen.findByText(action));
+    };
+
+    try {
+      await start();
+      if (content !== 'text') {
+        fireEvent.click(await desktopReminderButton('cancel'));
+        expect(createRow).not.toHaveBeenCalled();
+        expect(context.duplicateRowDocument).not.toHaveBeenCalled();
+        expect(store.read().templates).toEqual([template]);
+        expect(toast.error).not.toHaveBeenCalled();
+        await start();
+        fireEvent.click(await desktopReminderButton('continue'));
+      }
+
+      await waitFor(() => expect(context.duplicateRowDocument).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog', { name: /update appflowy desktop/i })).toBeNull();
+    } finally {
+      ui.unmount();
+      doc.destroy();
+    }
+  });
+
   it('duplicates a native database archive through the atomic graph SDK', async () => {
     const { Wrapper, context, database, rows, createRowDocument } = setup();
     const secondaryFieldId = 'secondary-title';
@@ -782,10 +834,19 @@ describe('DatabaseTemplateButton', () => {
       await prepareSource?.();
     });
 
-    const rendered = render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+    const rendered = render(<FreshDesktopReminder><DatabaseTemplateButton /></FreshDesktopReminder>, { wrapper: Wrapper });
 
     await openTemplateActions(source.templateId);
     fireEvent.click(await screen.findByText('Duplicate'));
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(store.read().templates).toEqual([source]);
+    expect(createCloudRow).not.toHaveBeenCalled();
+    expect(context.createRow).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+
+    await openTemplateActions(source.templateId);
+    fireEvent.click(await screen.findByText('Duplicate'));
+    fireEvent.click(await desktopReminderButton('continue'));
 
     await waitFor(() => expect(store.read().templates).toHaveLength(2));
     const duplicate = store.read().templates[1];
@@ -871,9 +932,18 @@ describe('DatabaseTemplateButton', () => {
     });
     context.duplicateRowDocument = jest.fn();
 
-    render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+    render(<FreshDesktopReminder><DatabaseTemplateButton /></FreshDesktopReminder>, { wrapper: Wrapper });
     await openTemplateActions(template.templateId);
     fireEvent.click(await screen.findByText('Edit'));
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(store.read().templates).toEqual([template]);
+    expect(createCloudRow).not.toHaveBeenCalled();
+    expect(context.createRow).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+
+    await openTemplateActions(template.templateId);
+    fireEvent.click(await screen.findByText('Edit'));
+    fireEvent.click(await desktopReminderButton('continue'));
 
     expect(await screen.findByTestId('database-template-editor')).toBeTruthy();
     const migrated = store.read().templates;

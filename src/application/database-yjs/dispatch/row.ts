@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
@@ -94,6 +95,7 @@ import {
   YSharedRoot,
 } from '@/application/types';
 import { isRecordNotFoundError } from '@/application/utils/error-utils';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
@@ -582,6 +584,7 @@ export function useTrashAwareDeleteRowsDispatch() {
 }
 
 export function useNewRowDispatch() {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const createRow = useCreateRow();
   const guid = useDocGuid();
@@ -840,6 +843,7 @@ export function useNewRowDispatch() {
             assertCurrent,
             registerRow: () => createRow(rowKey),
             template: selectedTemplate,
+            confirmDatabaseViewCreation,
             documentState,
             historyGroup,
           });
@@ -883,6 +887,7 @@ export function useNewRowDispatch() {
       } catch (error) {
         // Relation follow-up is an ordinary edit after creation committed. A
         // failure must not invite a second create with a different row identity.
+        if (error instanceof DatabaseCopyCancelled) return null;
         if (committed) throw new CommittedRowActivationError(rowId, error);
         throw error;
       } finally {
@@ -892,6 +897,7 @@ export function useNewRowDispatch() {
     [
       bindViewSync,
       calendarSetting,
+      confirmDatabaseViewCreation,
       actorUid,
       createRow,
       currentView,
@@ -913,6 +919,7 @@ export function useNewRowDispatch() {
 }
 
 export function useDuplicateRowDispatch() {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const createRow = useCreateRow();
@@ -1055,6 +1062,7 @@ export function useDuplicateRowDispatch() {
           documentState,
           historyGroup,
           preserveCellStorage: true,
+          confirmDatabaseViewCreation,
           template: documentState
             ? {
                 templateId: referenceRowId,
@@ -1115,6 +1123,7 @@ export function useDuplicateRowDispatch() {
         assertCurrent();
         return rowId;
       } catch (error) {
+        if (error instanceof DatabaseCopyCancelled) return null;
         if (committed) throw new CommittedRowActivationError(rowId, error);
         throw error;
       } finally {
@@ -1126,6 +1135,7 @@ export function useDuplicateRowDispatch() {
       actorUid,
       bindViewSync,
       checkIfRowDocumentExists,
+      confirmDatabaseViewCreation,
       createRow,
       database,
       databaseDoc,

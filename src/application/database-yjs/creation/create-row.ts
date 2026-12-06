@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation/owner';
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { getMetaJSON } from '@/application/database-yjs/row_meta';
 import type { DatabaseRowTemplate } from '@/application/database-yjs/template';
@@ -42,6 +43,7 @@ export interface CloudRowCreationIntent extends PreparedRowIntent {
   rowKey: string;
   assertCurrent(): void;
   registerRow(): Promise<YDoc>;
+  confirmDatabaseViewCreation?: () => boolean | Promise<boolean>;
   template?: DatabaseRowTemplate;
   documentState?: Uint8Array;
   /** A template editor source owns a complete graph without visible row membership. */
@@ -199,7 +201,7 @@ export async function createCloudRow(intent: CloudRowCreationIntent): Promise<st
   const restoreId = databaseDoc.databaseRestoreId ?? ORIGINAL_DATABASE_RESTORE_ID;
   let fence: Awaited<ReturnType<typeof captureDatabaseStorageFence>> | undefined;
   const controller = new AbortController();
-  const deadline = Date.now() + 30_000;
+  let deadline = Date.now() + 30_000;
   const owner = captureAtomicCreationOwner(workspaceId, () => {
     assertNotAborted(controller.signal);
     intent.assertCurrent();
@@ -211,7 +213,8 @@ export async function createCloudRow(intent: CloudRowCreationIntent): Promise<st
     )
       throw new Error('Row creation owner changed');
   });
-  const timeout = setTimeout(() => controller.abort(new Error('Row creation timed out')), 30_000);
+  const abortOnTimeout = () => controller.abort(new Error('Row creation timed out'));
+  let timeout = setTimeout(abortOnTimeout, 30_000);
 
   databaseDoc.on('destroy', onDestroy);
   try {
@@ -266,6 +269,22 @@ export async function createCloudRow(intent: CloudRowCreationIntent): Promise<st
             },
           }
         : undefined;
+
+    if (
+      intent.confirmDatabaseViewCreation &&
+      graph?.kind === 'compound' &&
+      graph.manifest.views.some((view) => view.content.kind === 'database_view')
+    ) {
+      // Preparing the manifest only reads sources. Pause the network deadline while the user decides.
+      owner.assertCurrent();
+      const remaining = deadline - Date.now();
+
+      clearTimeout(timeout);
+      if (!(await intent.confirmDatabaseViewCreation())) throw new DatabaseCopyCancelled();
+      owner.assertCurrent();
+      deadline = Date.now() + remaining;
+      timeout = setTimeout(abortOnTimeout, remaining);
+    }
 
     fence = await captureDatabaseStorageFence(databaseId, { required: true });
     const capturedFence = fence;

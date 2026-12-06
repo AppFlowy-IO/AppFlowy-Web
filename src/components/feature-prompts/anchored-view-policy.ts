@@ -11,6 +11,3 @@ export const anchoredViewPromptPolicy: AnchoredViewPromptPolicy = {
   maxShows: 2,
   minimumDesktopVersion: '0.16.0',
 };
-
-/** A declined deep copy unwinds any prepared editor inserts. */
-export class DatabaseCopyCancelled extends Error {}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -460,16 +461,19 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
 
       if (!current.canEnterEdit || startingRef.current || handle.getState().kind === 'creating') return;
       const existingOnly = typeof navigator !== 'undefined' && !navigator.onLine;
+      const decision = existingOnly || confirmViewCreation();
 
-      runAfterFeaturePrompt(existingOnly || confirmViewCreation(), () => {
+      runAfterFeaturePrompt(decision, () => {
         if (!latest.current.canEnterEdit || latest.current.hostDoc !== current.hostDoc) return;
         const rows = current.getRows();
         const widgetId = generateDashboardId('w');
 
         const resolvedPlacement = resolveAddPlacement(rows, placement) ?? { type: 'new_row' as const };
 
-        // The editor started building: Edit mode stays whatever the sync brings (R-MODE).
-        current.pinEditing();
+        // After a dialog, this runs outside the click. Commit Edit mode before
+        // the synchronous Yjs row update can end automatic editing.
+        if (typeof decision === 'boolean') current.pinEditing();
+        else flushSync(current.pinEditing);
         if (existingOnly) {
           handle.dispatch({ type: 'start', placement: resolvedPlacement, widgetId, spec: 'grid', existingOnly: true });
           return;

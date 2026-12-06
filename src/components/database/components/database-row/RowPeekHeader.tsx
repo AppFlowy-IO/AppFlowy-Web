@@ -51,8 +51,9 @@ function RowActionsMenu({ rowId, onClose }: { rowId: string; onClose: () => void
               if (duplicateLoading) return;
               setDuplicateLoading(true);
               try {
-                await duplicateRow?.(rowId);
-                onClose();
+                const copy = await duplicateRow?.(rowId);
+
+                if (copy !== null) onClose();
                 // eslint-disable-next-line
               } catch (e: any) {
                 toast.error(e.message);

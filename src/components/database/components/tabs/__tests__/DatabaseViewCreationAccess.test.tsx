@@ -4,10 +4,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, useLocation } from 'react-router-dom';
 
 import { APP_EVENTS } from '@/application/constants';
-import { Role, SubscriptionInterval, SubscriptionPlan, View, ViewLayout, Workspace } from '@/application/types';
+import { DatabaseViewLayout, Role, SubscriptionInterval, SubscriptionPlan, View, ViewLayout, Workspace } from '@/application/types';
 import { AppEventEmitter, AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import AddPageActions from '@/components/app/view-actions/AddPageActions';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 import { FeaturePromptProvider } from '@/components/feature-prompts/FeaturePromptProvider';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getConfigValue } from '@/utils/runtime-config';
@@ -422,4 +423,49 @@ it('does not spend a desktop reminder on a plain page and cancels database creat
   fireEvent.click(await screen.findByText('web.continue'));
   await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(2));
   expect(mockAddPage).toHaveBeenLastCalledWith(parent.view_id, expect.objectContaining({ layout: ViewLayout.Grid }));
+});
+
+const databaseMenuLayouts = [
+  ['Grid', 'grid.menuName'],
+  ['Board', 'board.menuName'],
+  ['Calendar', 'calendar.menuName'],
+  ['Timeline', 'Timeline'],
+  ['Chart', 'chart.menuName'],
+  ['Form', 'form.menuName'],
+  ['List', 'list.menuName'],
+  ['Gallery', 'gallery.menuName'],
+  ['Feed', 'feed.menuName'],
+  ['Dashboard', 'Dashboard'],
+] as const;
+
+describe.each(['page', 'view'] as const)('desktop reminder on the %s menu', (surface) => {
+  const layouts = databaseMenuLayouts.filter(([layout]) => surface === 'view' || layout !== 'Dashboard');
+
+  it.each(layouts)('waits for confirmation before creating %s', async (layout, label) => {
+    mockWorkspaceId = `reminder-${surface}-${layout}`;
+    mockAddPage.mockReset().mockResolvedValue({ view_id: 'created' });
+    mockAddView.mockReset().mockResolvedValue('created');
+    updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+      status: 'available', info: { enable_page_history: true, self_hosted: true },
+    });
+    render(<FreshDesktopReminder><CreationMenu surface={surface} /></FreshDesktopReminder>);
+
+    const name = layout === 'Form' && surface === 'view' ? 'Form builder' : label;
+
+    if (surface === 'view') fireEvent.keyDown(screen.getByTestId('add-view-button'), { key: 'ArrowDown' });
+    else fireEvent.click(await screen.findByRole('menuitem', { name }));
+    const accept = await desktopReminderButton('continue');
+
+    expect(mockAddPage).not.toHaveBeenCalled();
+    expect(mockAddView).not.toHaveBeenCalled();
+    fireEvent.click(accept);
+    if (surface === 'view') {
+      fireEvent.click(await screen.findByRole('menuitem', { name }));
+      await waitFor(() => expect(mockAddView).toHaveBeenCalledTimes(1));
+      expect(mockAddView).toHaveBeenCalledWith(DatabaseViewLayout[layout], name);
+    } else {
+      await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(1));
+      expect(mockAddPage).toHaveBeenCalledWith(parent.view_id, expect.objectContaining({ layout: ViewLayout[layout] }));
+    }
+  });
 });
