@@ -18,6 +18,7 @@ import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/us
 import { deriveChatTitle } from '@/components/chat/lib/utils';
 import {
   AuthorType,
+  ChatMessage,
   ChatMessageMetadata,
   ChatSettings,
   GetChatMessagesPayload,
@@ -76,6 +77,23 @@ interface AnswerStreamRequest {
   stopRequested: boolean;
   completed: boolean;
   cancel?: () => void;
+}
+
+/**
+ * The ID a question's answer is shown under: its saved answer, else a placeholder. The
+ * placeholder takes the next ID, which the saved answer often receives on a quiet server, unless
+ * a message other than this question's placeholder already has it: message IDs are global, so it
+ * can be the next question. The negative question ID can never be a server ID.
+ */
+function answerIdFor(
+  question: Pick<ChatMessage, 'message_id' | 'reply_message_id'>,
+  getMessage: (id: number) => ChatMessage | undefined
+) {
+  if (question.reply_message_id) return question.reply_message_id;
+  const nextId = question.message_id + 1;
+  const next = getMessage(nextId);
+
+  return !next || next.question_message_id === question.message_id ? nextId : -question.message_id;
 }
 
 function invalidateAnswerStream(stream: AnswerStreamRequest) {
@@ -245,7 +263,7 @@ function useMessagesHandler() {
 
       if (!question) return;
 
-      const answerId = question?.reply_message_id || questionId + 1;
+      const answerId = answerIdFor(question, getMessage);
 
       if (format) {
         setResponseFormatWithId(answerId, format);
@@ -318,7 +336,7 @@ function useMessagesHandler() {
           model_name: selectedModelNameRef.current,
         });
 
-        const answerId = question.reply_message_id || question.message_id + 1;
+        const answerId = answerIdFor(question, getMessage);
 
         // Snapshot the format now: the input may reset a one-shot image request
         // before the assistant message mounts and starts streaming.
@@ -368,6 +386,7 @@ function useMessagesHandler() {
     },
     [
       currentUser?.uuid,
+      getMessage,
       insertMessage,
       registerAnimation,
       currentPromptId,
@@ -427,8 +446,7 @@ function useMessagesHandler() {
         }
       };
 
-      const question = getMessage(questionId);
-      const answerId = question?.reply_message_id || questionId + 1;
+      const answerId = answerIdFor(getMessage(questionId) ?? { message_id: questionId }, getMessage);
 
       if (format) {
         setResponseFormatWithId(answerId, format);
@@ -539,7 +557,7 @@ function useMessagesHandler() {
 
       if (!question) return;
 
-      const answerId = question.reply_message_id || questionId + 1;
+      const answerId = answerIdFor(question, getMessage);
       // Keep the answer's original format (an image question stays an image question).
       const format = resolveAnswerFormat(answerId, getMessage(answerId)?.content);
 

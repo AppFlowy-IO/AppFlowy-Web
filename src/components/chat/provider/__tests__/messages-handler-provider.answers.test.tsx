@@ -254,6 +254,46 @@ it('links a new placeholder even when the question has no server answer yet', as
   expect(result.current.messages.getQuestionId(11)).toBe(10);
 });
 
+it('answers an unanswered question without taking the next question\'s ID', async () => {
+  // Message IDs are global: on a quiet server the next question gets the unanswered one's ID + 1.
+  const nextQuestion: ChatMessage = { ...question, message_id: 11, reply_message_id: 12, content: 'Next question' };
+  const nextAnswer: ChatMessage = { ...answer, message_id: 12, content: 'Next answer' };
+  const stream = deferred<void>();
+  let onMessage!: (content: string, metadata: ChatMessageMetadata[], done?: boolean) => void;
+
+  requestInstance.fetchAnswerStream.mockImplementation((_params, callback) => {
+    onMessage = callback;
+    return { cancel: jest.fn(), streamPromise: stream.promise };
+  });
+  requestInstance.saveAnswer.mockResolvedValue({ ...answer, message_id: 13, content: 'Fresh answer' });
+  const { result } = render();
+
+  act(() => result.current.messages.addMessages([nextAnswer, nextQuestion, { ...question, reply_message_id: undefined }]));
+  await act(async () => result.current.handlers.editQuestion(10, 'Edited question'));
+  act(() => {
+    jest.advanceTimersByTime(200);
+  });
+
+  expect(result.current.messages.messageIds).toEqual([12, 11, -10, 10]);
+  expect(result.current.messages.getMessage(11)?.content).toBe('Next question');
+  expect(result.current.messages.getQuestionId(-10)).toBe(10);
+
+  let fetching!: Promise<void>;
+
+  act(() => {
+    fetching = result.current.handlers.fetchAnswerStream(10);
+  });
+  await act(async () => {
+    onMessage('Fresh answer', [], true);
+    stream.resolve();
+    await fetching;
+  });
+
+  expect(result.current.messages.messageIds).toEqual([12, 11, 13, 10]);
+  expect(result.current.messages.getMessage(10)?.reply_message_id).toBe(13);
+  expect(result.current.messages.getMessage(11)?.content).toBe('Next question');
+});
+
 it('keeps one stream and its Stop callback active through answer persistence', async () => {
   const stream = deferred<void>();
   const save = deferred<ChatMessage>();
