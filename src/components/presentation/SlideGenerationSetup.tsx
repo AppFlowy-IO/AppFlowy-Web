@@ -385,11 +385,6 @@ export default function SlideGenerationSetup({
             onCheckedChange={(checked) => change({ allowWebSearch: checked })}
           />
         </div>
-        {props.hasNarrative && (
-          <Notice>
-            Mind-map branches are included as the proposed narrative, with the original document as evidence.
-          </Notice>
-        )}
         <div className='ps-ppt-section-heading'>
           <h2>Customize your design</h2>
         </div>
@@ -538,7 +533,6 @@ export default function SlideGenerationSetup({
                       <summary>Design guidance</summary>
                       <p>{review.serverStyle.analysis.guidelines}</p>
                     </details>
-                    <p className='ps-muted'>Save this template to use its theme in future presentations.</p>
                   </div>
                 )}
                 {requiresAnalysis && !importing && (
@@ -708,11 +702,6 @@ export default function SlideGenerationSetup({
               }}
             />
           </div>
-          {remainingSlides !== undefined && remainingSlides !== null && (
-            <p className='text-sm text-text-secondary'>
-              {remainingSlides} slides available for this request. Generating and regenerating use this allowance.
-            </p>
-          )}
           {!countPaywall && limitMessage && !props.reuse?.available && <Notice>{limitMessage}</Notice>}
           {requiresUpgrade && (
             <div

@@ -1,4 +1,5 @@
 import { WEB_CLIENT_VERSION } from '@/application/compatibility/client-version';
+import { captureTokenSession } from '@/application/session/token';
 import {
   AuthProvider,
   CUSTOM_PROVIDER_PREFIX,
@@ -11,8 +12,9 @@ import { getErrorDiagnostic } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
-import { verifyAndRefreshGoTrueToken } from './gotrue';
+import { exchangeLoginCode, verifyAndRefreshGoTrueToken } from './gotrue';
 import { parseGoTrueErrorFromUrl } from './gotrue-error';
+import { takeLoginVerifier } from './login-pkce';
 
 export { verifyToken } from './cloud-auth';
 
@@ -41,6 +43,8 @@ export interface ServerInfo {
    */
   enable_relative_date_comparisons?: boolean;
   ai_enabled?: boolean;
+  /** Explicit opt-in for meeting transcription. Older servers omit it. */
+  enable_meeting?: boolean;
   /**
    * Whether this deployment is self-hosted. Only the official AppFlowy cloud
    * runs the billing service, so pricing surfaces require `false`.
@@ -93,40 +97,21 @@ export async function signInWithUrl(url: string) {
   if (gotrueError) {
     Log.error('[Auth] signInWithUrl: GoTrue error in callback URL', {
       code: gotrueError.code,
-      message: gotrueError.message,
     });
     return Promise.reject(gotrueError);
   }
 
-  // No errors found, proceed with normal token extraction
-  const urlObj = new URL(url);
-  const hash = urlObj.hash;
+  const callback = new URL(url);
+  const code = callback.searchParams.get('code');
 
-  if (!hash) {
-    Log.error('[Auth] signInWithUrl: no hash fragment in callback URL');
-    return Promise.reject('No hash found');
-  }
-
-  const params = new URLSearchParams(hash.slice(1));
-  const accessToken = params.get('access_token');
-  const refresh_token = params.get('refresh_token');
-
-  if (!accessToken || !refresh_token) {
-    Log.error('[Auth] signInWithUrl: missing tokens in callback hash', {
-      hasAccessToken: !!accessToken,
-      hasRefreshToken: !!refresh_token,
-    });
-    return Promise.reject({
-      code: -1,
-      message: 'No access token or refresh token found',
-    });
-  }
-
-  Log.info('[Auth] signInWithUrl: tokens extracted from callback URL');
+  if (!code) throw new Error('Start sign-in again in this browser.');
+  const session = captureTokenSession();
+  const token = await exchangeLoginCode(code, takeLoginVerifier(callback));
 
   return verifyAndRefreshGoTrueToken({
-    accessToken,
-    refreshToken: refresh_token,
+    session,
+    accessToken: token.access_token,
+    refreshToken: token.refresh_token,
     logContext: 'signInWithUrl',
     verifyErrorMessage: 'Verify token failed',
     refreshErrorMessage: 'Refresh token failed',
@@ -147,6 +132,7 @@ export async function signInWithUrl(url: string) {
  * for compatibility with servers that only expose one generic LDAP provider.
  */
 export async function signInWithLdap(username: string, password: string, connectionId?: string) {
+  const session = captureTokenSession();
   const url = '/api/auth/ldap/login';
 
   Log.info('[Auth] signInWithLdap: starting');
@@ -160,7 +146,7 @@ export async function signInWithLdap(username: string, password: string, connect
         username,
         password,
         ...(connectionId ? { connection_id: connectionId } : {}),
-      }),
+      }, { skipSessionAuth: true }),
     { suppressResponseDataLogging: true }
   );
 
@@ -174,6 +160,7 @@ export async function signInWithLdap(username: string, password: string, connect
 
   Log.info('[Auth] signInWithLdap: server returned tokens, completing auth flow');
   return verifyAndRefreshGoTrueToken({
+    session,
     accessToken: data.access_token,
     refreshToken: data.refresh_token,
     logContext: 'signInWithLdap',

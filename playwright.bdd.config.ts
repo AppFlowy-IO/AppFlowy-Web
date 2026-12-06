@@ -24,6 +24,9 @@ function optInSuites(): RegExp | undefined {
     // (mention plan MEN-CLOUD-03) when Web and the API are on different origins, as in CI. Without
     // it, Web drops both headers from mention searches. Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_MENTION_STREAM_HEADERS ? [] : ['@cloud-mention-stream-headers']),
+    // Needs AppFlowy-Cloud-Premium#1743 (a member's own removal also ends access that a group or a
+    // space gives them). Remove once CI's Cloud image includes it.
+    ...(process.env.RUN_CLOUD_OWN_REMOVAL ? [] : ['@cloud-own-removal']),
   ];
 
   return skipped.length > 0 ? new RegExp(skipped.join('|')) : undefined;

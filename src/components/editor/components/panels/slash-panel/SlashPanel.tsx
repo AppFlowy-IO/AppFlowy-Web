@@ -10,11 +10,7 @@ import { isDatabaseBlockType } from '@/application/database-block';
 import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
-import {
-  databaseCatalogViewToView,
-  getDatabaseContainerEntries,
-  getWorkspaceDatabaseCatalog,
-} from '@/application/services/domains/view';
+import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
 import { applyYDoc } from '@/application/ydoc/apply';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -95,6 +91,7 @@ import { notify } from '@/components/_shared/notify';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAIEnabled } from '@/components/app/app.hooks';
+import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
@@ -122,17 +119,18 @@ import { getCharacters } from '@/utils/word';
 
 import { getDatabaseBlockTypeForLayout } from './database-layout';
 import {
+  filterLinkedDatabaseTree,
+  findLinkedDatabaseSelection,
+  getLinkedDatabaseOptions,
+  getLinkedDatabaseSelectableIds,
+  LinkedDatabaseOption,
+} from './linked-database-options';
+import {
   filterSlashMenuOptions,
   groupSlashMenuOptions,
   SlashMenuGroupKey,
   SlashMenuOptionBase,
 } from './slash-menu-options';
-
-type DatabaseOption = {
-  databaseId: string;
-  sourceViewId: string;
-  view: View;
-};
 
 interface SlashMenuOption extends SlashMenuOptionBase {
   creationLayout?: ViewLayout;
@@ -150,38 +148,16 @@ const AI_MEETING_BLOCK_TYPES = new Set<BlockType>([
   BlockType.AIMeetingSpeakerBlock,
 ]);
 
-function filterViewsByDatabases(views: View[], allowedIds: Set<string>, keyword: string) {
-  const lowercaseKeyword = keyword.toLowerCase();
-
-  const filter = (items: View[]): View[] => {
-    return items
-      .map((item) => {
-        const children = filter(item.children || []);
-        const matchKeyword = !keyword || item.name?.toLowerCase().includes(lowercaseKeyword);
-        const includeSelf = allowedIds.has(item.view_id) && matchKeyword;
-        const shouldKeep = includeSelf || children.length > 0;
-
-        if (!shouldKeep) return null;
-
-        return {
-          ...item,
-          children,
-        };
-      })
-      .filter(Boolean) as View[];
-  };
-
-  return filter(views);
-}
-
 const DatabaseTreeItem: FC<{
   view: View;
   allowedIds: Set<string>;
   onSelect: (view: View) => void;
   fallbackTitle: string;
   isSearching?: boolean;
-}> = ({ view, allowedIds, onSelect, fallbackTitle, isSearching }) => {
-  const [expanded, setExpanded] = useState(view.extra?.is_space || false);
+  /** Show the children (a database's dashboards) without a click. */
+  defaultExpanded?: boolean;
+}> = ({ view, allowedIds, onSelect, fallbackTitle, isSearching, defaultExpanded = false }) => {
+  const [expanded, setExpanded] = useState(defaultExpanded || view.extra?.is_space || false);
   // Auto-expand all nodes when searching so filtered results are visible
   const effectiveExpanded = isSearching ? true : expanded;
   const isDatabase = allowedIds.has(view.view_id);
@@ -191,6 +167,8 @@ const DatabaseTreeItem: FC<{
   return (
     <div className={'flex flex-col'}>
       <div
+        data-testid={'linked-database-option'}
+        data-view-id={view.view_id}
         onClick={() => {
           if (!hasChildren) {
             if (isDatabase) onSelect(view);
@@ -280,6 +258,7 @@ export function SlashPanel({
     getMoreAIContext,
     createDatabaseView,
     deletePage,
+    updatePage,
   } = useEditorContext();
   const editorContext = useEditorContext();
   const outline = useContext(AppOutlineContext);
@@ -293,7 +272,7 @@ export function SlashPanel({
   } | null>(null);
   const [linkedTransformOrigin, setLinkedTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
   const [databaseSearch, setDatabaseSearch] = useState('');
-  const [databaseOptions, setDatabaseOptions] = useState<DatabaseOption[]>([]);
+  const [databaseOptions, setDatabaseOptions] = useState<LinkedDatabaseOption[]>([]);
   const databaseOutline = useMemo(() => databaseOptions.map((option) => option.view), [databaseOptions]);
   const [databaseLoading, setDatabaseLoading] = useState(false);
   const [databaseError, setDatabaseError] = useState<string | null>(null);
@@ -324,6 +303,8 @@ export function SlashPanel({
 
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
+  // The picker stays open while a linked view is created or copied: one pick at a time.
+  const linkingRef = useRef(false);
 
   const getIsInsideAIMeeting = useCallback(() => {
     const { selection } = editor;
@@ -417,7 +398,7 @@ export function SlashPanel({
   const executeOption = useCallback(
     (option: SlashMenuOption) => {
       // Decide before removing slash text or flushing changes, including keyboard selection.
-      if (!checkCreationRef.current(option.creationLayout, closePanel)) return;
+      if (option.disabledReason || !checkCreationRef.current(option.creationLayout, closePanel)) return;
       handleSelectOption(option.key);
       option.onClick?.();
     },
@@ -594,32 +575,25 @@ export function SlashPanel({
     ]
   );
 
-  const allowedDatabaseIds = useMemo(() => {
-    return new Set(databaseOptions.map((option) => option.view.view_id));
-  }, [databaseOptions]);
+  const allowedDatabaseIds = useMemo(() => getLinkedDatabaseSelectableIds(databaseOptions), [databaseOptions]);
 
   const filteredDatabaseTree = useMemo(() => {
     if (!databaseOutline.length) return [];
-    return filterViewsByDatabases(databaseOutline, allowedDatabaseIds, databaseSearch);
+    return filterLinkedDatabaseTree(databaseOutline, allowedDatabaseIds, databaseSearch);
   }, [databaseOutline, allowedDatabaseIds, databaseSearch]);
 
   const { askAIAnything, continueWriting } = useAIWriter();
   const aiEnabled = useAIEnabled();
+  const meetingEnabled = useMeetingEnabled();
 
-  const loadDatabasesForPicker = useCallback(async () => {
+  const loadDatabasesForPicker = useCallback(async (layout: ViewLayout) => {
     if (!workspaceId) return false;
     setDatabaseLoading(true);
     setDatabaseError(null);
 
     try {
       const databases = await getWorkspaceDatabaseCatalog(workspaceId);
-      const options = getDatabaseContainerEntries(databases, { includeStandalone: true }).map<DatabaseOption>(
-        ({ databaseId, container, primaryView }) => ({
-          databaseId,
-          sourceViewId: primaryView.view_id,
-          view: databaseCatalogViewToView(databaseId, container),
-        })
-      );
+      const options = getLinkedDatabaseOptions(databases, layout);
 
       Log.debug('[SlashPanel] loadDatabasesForPicker:', {
         databaseViews: options.length,
@@ -649,7 +623,7 @@ export function SlashPanel({
 
       setDatabaseSearch('');
       setLinkedPicker({ position: { top: rect.top, left: rect.left }, layout });
-      const hasDatabases = await loadDatabasesForPicker();
+      const hasDatabases = await loadDatabasesForPicker(layout);
 
       if (!hasDatabases) {
         notify.error(
@@ -665,9 +639,22 @@ export function SlashPanel({
 
   const handleSelectDatabase = useCallback(
     async (targetViewId: string) => {
+      if (linkingRef.current) return;
       if (!linkedPicker || !checkCreationRef.current(linkedPicker.layout, () => setLinkedPicker(null))) return;
 
-      if (!documentId || !loadView || !bindViewSync || !scheduleDeferredCleanup || editorContext.readOnly || editorContext.canWrite === false) {
+      const selection = findLinkedDatabaseSelection(databaseOptions, targetViewId);
+      // Copying a picked dashboard also copies the views its widgets own.
+      const copyUnavailable = Boolean(selection?.dashboard) && (!loadViewMeta || !updatePage || !deletePage);
+
+      if (
+        !documentId ||
+        !loadView ||
+        !bindViewSync ||
+        !scheduleDeferredCleanup ||
+        copyUnavailable ||
+        editorContext.readOnly ||
+        editorContext.canWrite === false
+      ) {
         notify.error(
           t('document.slashMenu.linkedDatabase.actionUnavailable', {
             defaultValue: 'Linking databases is not available right now',
@@ -676,14 +663,16 @@ export function SlashPanel({
         return;
       }
 
-      const option = databaseOptions.find((item) => item.view.view_id === targetViewId);
       const blockType = getDatabaseBlockTypeForLayout(linkedPicker.layout);
 
-      if (!option || !blockType) {
+      if (!selection || !blockType) {
         setLinkedPicker(null);
         return;
       }
 
+      const { option, dashboard } = selection;
+
+      linkingRef.current = true;
       try {
         const databaseViewId = option.view.view_id;
         const baseName = option.view.name || t('document.view.placeholder', { defaultValue: 'Untitled' });
@@ -747,23 +736,32 @@ export function SlashPanel({
 
         if (linkedPicker.layout === ViewLayout.Dashboard) {
           if (!createDatabaseView) throw new Error('Dashboard creation is unavailable');
-        // A new linked dashboard starts empty; List, Gallery and Feed start from the picked view.
-        const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(linkedPicker.layout, {
-          requestViewId: documentId,
-          sourceViewId,
-          duplicate: false,
-          payload: {
-            parent_view_id: documentId,
-            database_id: databaseId,
-            name: referencedName,
-            embedded: true,
-          },
-          createDatabaseView,
-          loadView,
-          bindViewSync,
-          deletePage,
-          scheduleDeferredCleanup,
-        });
+          const slashBlockId = getBlockEntry(editor)?.[0].blockId;
+
+          if (!slashBlockId) throw new Error('The linked Dashboard insertion block is unavailable');
+          // The block where `/` was typed, even if the cursor moves while a copy is made.
+          const slashBlock = captureBlockCreationTarget(editor, slashBlockId);
+          // The database starts an empty dashboard. One of its dashboards starts a
+          // copy of its widgets and global filters, with its own copies of the views
+          // those widgets own, as a duplicated block does.
+          const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(linkedPicker.layout, {
+            requestViewId: documentId,
+            sourceViewId: dashboard?.view_id ?? sourceViewId,
+            duplicate: Boolean(dashboard),
+            payload: {
+              parent_view_id: documentId,
+              database_id: databaseId,
+              name: referencedName,
+              embedded: true,
+            },
+            createDatabaseView,
+            loadView,
+            loadViewMeta,
+            updatePage,
+            bindViewSync,
+            deletePage,
+            scheduleDeferredCleanup,
+          });
 
           if (databaseUpdatePending && response.database_update?.length && loadView) {
             const databaseDoc = await loadView(response.view_id, false, false, { databaseId });
@@ -771,7 +769,28 @@ export function SlashPanel({
             applyYDoc(databaseDoc, new Uint8Array(response.database_update));
           }
 
-          turnInto(blockType, createDatabaseNodeData({ parentId: documentId, viewIds: [response.view_id], databaseId }));
+          try {
+            slashBlock.replace((blockId) =>
+              turnInto(
+                blockType,
+                createDatabaseNodeData({ parentId: documentId, viewIds: [response.view_id], databaseId }),
+                blockId
+              )
+            );
+          } catch (error) {
+            // No block shows the new dashboard: remove it rather than leave it behind.
+            try {
+              await deletePage?.(response.view_id);
+            } catch (cleanupError) {
+              Log.warn('[SlashPanel] failed to remove a linked dashboard without a block', {
+                viewId: response.view_id,
+                error: cleanupError,
+              });
+            }
+
+            throw error;
+          }
+
           return;
         }
 
@@ -827,6 +846,7 @@ export function SlashPanel({
 
         notify.error(error.message);
       } finally {
+        linkingRef.current = false;
         setLinkedPicker(null);
       }
     },
@@ -844,6 +864,8 @@ export function SlashPanel({
       t,
       bindViewSync,
       loadView,
+      loadViewMeta,
+      updatePage,
       scheduleDeferredCleanup,
     ]
   );
@@ -872,6 +894,7 @@ export function SlashPanel({
             {
               label: t('document.aiMeeting.import.title'),
               key: 'aiTranscript',
+              disabledReason: meetingEnabled ? undefined : t('document.aiMeeting.transcriptionUnavailable'),
               icon: <TranscriptIcon />,
               group: SlashMenuGroupKey.AppFlowyAI,
               keywords: ['ai', 'transcript', 'transcription', 'meeting', 'audio', 'video'],
@@ -1862,6 +1885,7 @@ export function SlashPanel({
     chars,
     getBeforeContent,
     aiEnabled,
+    meetingEnabled,
     askAIAnything,
     continueWriting,
     turnInto,
@@ -2051,12 +2075,13 @@ export function SlashPanel({
                 <div className={'px-2 py-1 text-xs font-medium text-text-secondary'}>{groupLabels[group]}</div>
                 {groupOptions.map((option) => {
                   const action = getAction(option.creationLayout);
+                  const disabled = Boolean(option.disabledReason) || action.type === 'disabled';
 
                   return (
                     <DatabaseViewCreationHint
                       key={option.key}
-                      enabled={isLimitedDatabaseViewLayout(option.creationLayout)}
-                      reason={action.reason}
+                      enabled={option.key === 'aiTranscript' || isLimitedDatabaseViewLayout(option.creationLayout)}
+                      reason={option.disabledReason ?? action.reason}
                     >
                       <Button
                         size='small'
@@ -2064,11 +2089,11 @@ export function SlashPanel({
                         startIcon={option.icon}
                         data-testid={`slash-menu-${option.key}`}
                         data-option-key={option.key}
-                        aria-disabled={action.type === 'disabled'}
+                        aria-disabled={disabled}
                         onClick={() => executeOption(option)}
                         className={`w-full scroll-m-2 justify-start hover:bg-fill-content-hover ${
                           selectedOption === option.key ? 'bg-fill-content-hover' : ''
-                        } ${action.type === 'disabled' ? 'opacity-50' : ''}`}
+                        } ${disabled ? 'opacity-50' : ''}`}
                       >
                         {option.label}
                         {action.requiresPro && <DatabaseViewProBadge />}
@@ -2129,6 +2154,8 @@ export function SlashPanel({
                   }}
                   fallbackTitle={t('document.view.placeholder', { defaultValue: 'Untitled' })}
                   isSearching={!!databaseSearch}
+                  // A database's existing dashboards are shown, so they can be copied.
+                  defaultExpanded={linkedPicker?.layout === ViewLayout.Dashboard}
                 />
               ))
             ) : (

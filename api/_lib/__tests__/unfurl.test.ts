@@ -1,159 +1,120 @@
+/** @jest-environment node */
+import { lookup } from 'node:dns/promises';
+import { EventEmitter } from 'node:events';
+import { request } from 'node:https';
+import { PassThrough, Readable } from 'node:stream';
+
+import { handleLinkPreview } from '../link-preview-response';
 import { unfurl } from '../unfurl';
-import { isAllowedHttpUrl } from '../url-safety';
 
-const originalFetch = global.fetch;
+jest.mock('node:dns/promises', () => ({ lookup: jest.fn() }));
+jest.mock('node:https', () => ({ request: jest.fn() }));
 
-function mockResponse({
-  body = '',
-  headers = {},
-  ok,
-  status = 200,
-}: {
-  body?: string;
-  headers?: Record<string, string>;
-  ok?: boolean;
-  status?: number;
-}): Response {
-  const lowerCaseHeaders = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
+const mockLookup = lookup as jest.Mock;
+const mockRequest = request as jest.Mock;
 
-  return {
-    body: undefined,
-    headers: {
-      get: (name: string) => lowerCaseHeaders[name.toLowerCase()] ?? null,
-    },
-    ok: ok ?? status < 400,
-    status,
-    text: async () => body,
-  } as Response;
+function upstream(body: string | Readable, statusCode = 200, headers = {}) {
+  const stream = typeof body === 'string' ? Readable.from([Buffer.from(body)]) : body;
+
+  return Object.assign(stream, { statusCode, headers: { 'content-type': 'text/html', ...headers } });
 }
 
-function htmlResponse(html: string, status = 200): Response {
-  return mockResponse({
-    body: html,
-    headers: { 'content-type': 'text/html; charset=utf-8' },
-    status,
-  });
+function respondWith(response: ReturnType<typeof upstream>) {
+  mockRequest.mockImplementationOnce((_url, _options, callback) =>
+    Object.assign(new EventEmitter(), { end: () => callback(response) }));
 }
 
-describe('unfurl', () => {
-  afterEach(() => {
-    global.fetch = originalFetch;
-    jest.clearAllMocks();
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockLookup.mockResolvedValue([{ address: '8.8.8.8', family: 4 }]);
+});
+
+it('reads preview metadata against the checked public address with no second DNS lookup', async () => {
+  respondWith(upstream('<head><meta property="og:title" content="Sign in"><meta property="og:site_name" content="Example"></head>', 404));
+  await expect(unfurl('https://example.com/private')).resolves.toMatchObject({
+    title: 'Sign in', siteName: 'Example', logo: { url: 'https://example.com/favicon.ico' },
   });
+  expect(mockLookup).toHaveBeenCalledTimes(1);
+  expect(mockRequest.mock.calls[0][1]).toMatchObject({ hostname: '8.8.8.8', servername: 'example.com' });
+});
 
-  it('rejects fetch failures so lower-priority providers can run', async () => {
-    global.fetch = jest.fn().mockRejectedValue(new Error('network error')) as unknown as typeof fetch;
-
-    await expect(unfurl('https://example.com/path')).rejects.toThrow('network error');
-  });
-
-  it('parses metadata from non-OK responses instead of rejecting (mirrors the desktop parser)', async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        htmlResponse(
-          '<head><meta property="og:title" content="Sign in"><meta property="og:site_name" content="Example"></head>',
-          404
-        )
-      ) as unknown as typeof fetch;
-
-    await expect(unfurl('https://example.com/private')).resolves.toMatchObject({
-      title: 'Sign in',
-      siteName: 'Example',
-      logo: { url: 'https://www.google.com/s2/favicons?domain=example.com&sz=128' },
-    });
-  });
-
-  it('falls back to the host title for non-OK responses without metadata', async () => {
-    global.fetch = jest.fn().mockResolvedValue(htmlResponse('', 403)) as unknown as typeof fetch;
-
-    await expect(unfurl('https://example.com/blocked')).resolves.toMatchObject({
-      title: 'example.com',
-      description: '',
-      logo: { url: 'https://www.google.com/s2/favicons?domain=example.com&sz=128' },
-    });
-  });
-
-  it('rejects redirects to blocked hosts before fetching the redirect target', async () => {
-    global.fetch = jest.fn().mockResolvedValue(
-      mockResponse({
-        status: 302,
-        headers: { location: 'http://127.0.0.1/admin' },
-      })
-    ) as unknown as typeof fetch;
-
-    await expect(unfurl('https://example.com/redirect')).rejects.toThrow('Blocked redirect target');
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('rejects redirects to IPv4-mapped IPv6 private hosts before fetching the redirect target', async () => {
-    global.fetch = jest.fn().mockResolvedValue(
-      mockResponse({
-        status: 302,
-        headers: { location: 'http://[::ffff:127.0.0.1]/admin' },
-      })
-    ) as unknown as typeof fetch;
-
-    await expect(unfurl('https://example.com/redirect')).rejects.toThrow('Blocked redirect target');
-    expect(global.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('follows allowed redirects and extracts metadata from the final response', async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValueOnce(
-        mockResponse({
-          status: 302,
-          headers: { location: 'https://redirected.example/final' },
-        })
-      )
-      .mockResolvedValueOnce(
-        htmlResponse(
-          '<head><meta property="og:title" content="Redirected page"><meta property="og:image" content="/cover.png"></head>'
-        )
-      ) as unknown as typeof fetch;
-
-    await expect(unfurl('https://example.com/start')).resolves.toMatchObject({
-      title: 'Redirected page',
-      description: '',
-      image: { url: 'https://redirected.example/cover.png' },
-      logo: { url: 'https://www.google.com/s2/favicons?domain=redirected.example&sz=128' },
-    });
-
-    expect(global.fetch).toHaveBeenNthCalledWith(
-      1,
-      'https://example.com/start',
-      expect.objectContaining({ redirect: 'manual' })
-    );
-    expect(global.fetch).toHaveBeenNthCalledWith(
-      2,
-      'https://redirected.example/final',
-      expect.objectContaining({ redirect: 'manual' })
-    );
-  });
-
-  it('adds a dark-mode favicon for GitHub hosts so the icon stays visible on dark UI', async () => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        htmlResponse('<head><meta property="og:title" content="GitHub repo"></head>')
-      ) as unknown as typeof fetch;
-
-    await expect(unfurl('https://github.com/AppFlowy-IO/AppFlowy')).resolves.toMatchObject({
-      title: 'GitHub repo',
-      logoDark: { url: 'https://github.githubassets.com/favicons/favicon-dark.png' },
-    });
+it('uses the host for a non-successful response without metadata', async () => {
+  respondWith(upstream('', 403));
+  await expect(unfurl('https://example.com/blocked')).resolves.toMatchObject({
+    title: 'example.com', description: '',
   });
 });
 
-describe('url safety', () => {
-  it('blocks IPv4-mapped IPv6 private address literals', () => {
-    expect(isAllowedHttpUrl(new URL('http://[::ffff:127.0.0.1]/'))).toBe(false);
-    expect(isAllowedHttpUrl(new URL('http://[::ffff:7f00:1]/'))).toBe(false);
-    expect(isAllowedHttpUrl(new URL('http://[::ffff:c0a8:101]/'))).toBe(false);
-  });
+it('checks the complete address set before contacting each redirect destination', async () => {
+  const redirect = upstream('', 302, { location: 'https://cdn.example.com/book' });
 
-  it('allows public IPv4-mapped IPv6 address literals', () => {
-    expect(isAllowedHttpUrl(new URL('http://[::ffff:0808:0808]/'))).toBe(true);
+  respondWith(redirect);
+  mockLookup.mockResolvedValueOnce([{ address: '8.8.8.8', family: 4 }])
+    .mockResolvedValueOnce([{ address: '8.8.8.8', family: 4 }, { address: '10.0.0.1', family: 4 }]);
+  await expect(unfurl('https://example.com/book')).rejects.toThrow('Blocked public address');
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(redirect.destroyed).toBe(true);
+});
+
+it('resolves image paths relative to the final URL', async () => {
+  respondWith(upstream('', 302, { location: 'https://cdn.example.com/start' }));
+  respondWith(upstream('<head><title>Final</title><meta property="og:image" content="/cover.png"></head>'));
+  await expect(unfurl('https://example.com/start')).resolves.toMatchObject({
+    title: 'Final', image: { url: 'https://cdn.example.com/cover.png' },
   });
+  expect(mockLookup).toHaveBeenCalledTimes(2);
+});
+
+it('retains the dark GitHub favicon', async () => {
+  respondWith(upstream('<head><title>GitHub repo</title></head>'));
+  await expect(unfurl('https://github.com/AppFlowy-IO/AppFlowy')).resolves.toMatchObject({
+    title: 'GitHub repo', logoDark: { url: 'https://github.githubassets.com/favicons/favicon-dark.png' },
+  });
+});
+
+it.each(['deadline', 'disconnect'])('releases an unfinished body on %s after headers arrived', async (reason) => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  const stream = new PassThrough();
+  const controller = new AbortController();
+
+  try {
+    respondWith(upstream(stream));
+    const request = unfurl('https://example.com/article', controller.signal);
+    const done = expect(request).rejects.toThrow();
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(stream.destroyed).toBe(false);
+    if (reason === 'deadline') jest.advanceTimersByTime(8000);
+    else controller.abort();
+    await done;
+    expect(stream.destroyed).toBe(true);
+  } finally {
+    jest.useRealTimers();
+    stream.destroy();
+  }
+});
+
+it('declines a nonstandard port before DNS and returns a failure for unsupported content encoding', async () => {
+  const preview = (target: string) => handleLinkPreview(new Request(
+    'https://app.example/api/link-preview?url=' + encodeURIComponent(target)
+  ));
+
+  expect((await preview('https://files.example.com:8443/book')).status).toBe(400);
+  expect(mockLookup).not.toHaveBeenCalled();
+  expect(mockRequest).not.toHaveBeenCalled();
+
+  const body = upstream('fixture', 200, { 'content-encoding': 'gzip' });
+
+  respondWith(body);
+  expect((await preview('https://files.example.com/book')).status).toBe(502);
+  expect(body.destroyed).toBe(true);
+});
+
+it('rejects invalid preview URLs before transport and keeps responses private', async () => {
+  const result = await handleLinkPreview(new Request('https://app.example/api/link-preview'));
+
+  expect(result.status).toBe(400);
+  expect(result.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(mockRequest).not.toHaveBeenCalled();
 });

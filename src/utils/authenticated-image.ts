@@ -1,14 +1,7 @@
 import { getTokenParsed } from '@/application/session/token';
-import { isAppFlowyAuthenticatedFileUrl, isAppFlowyPublicFormUploadUrl } from '@/utils/file-storage-url';
+import { resolveAuthenticatedFileRoute } from '@/utils/file-storage-url';
 import { transcodeIfUnsupported } from '@/utils/image';
 import { Log } from '@/utils/log';
-import { getConfigValue } from '@/utils/runtime-config';
-
-const resolveImageUrl = (url: string): string => {
-  if (!url) return '';
-
-  return url.startsWith('http') ? url : `${getConfigValue('APPFLOWY_BASE_URL', '')}${url}`;
-};
 
 /**
  * Fetches an image with authentication headers and converts it to a blob URL
@@ -18,7 +11,9 @@ const resolveImageUrl = (url: string): string => {
  * @returns A promise that resolves to a blob URL or null if fetch fails
  */
 export async function fetchAuthenticatedImage(url: string, token = getTokenParsed()): Promise<string | null> {
-  if (!url) return null;
+  const route = resolveAuthenticatedFileRoute(url);
+
+  if (!route) return null;
 
   try {
     const authToken = token ?? getTokenParsed();
@@ -28,10 +23,7 @@ export async function fetchAuthenticatedImage(url: string, token = getTokenParse
       return null;
     }
 
-    // Construct full URL if it's a relative path
-    const fullUrl = resolveImageUrl(url);
-
-    const response = await fetch(fullUrl, {
+    const response = await fetch(route.url, {
       headers: {
         Authorization: `Bearer ${authToken.access_token}`,
         'x-platform': 'web-app',
@@ -69,16 +61,18 @@ export async function getImageUrl(url: string | undefined): Promise<string> {
 
   // Both routes may accept a workspace-member bearer token, but regular
   // file-storage URLs can also be public on published/template pages.
-  if (isAppFlowyAuthenticatedFileUrl(url)) {
+  const route = resolveAuthenticatedFileRoute(url);
+
+  if (route) {
     const token = getTokenParsed();
 
     if (!token) {
       // Accepted form uploads are always owner/member-only. A plain <img>
       // fallback can never succeed and would create a noisy anonymous 401.
-      if (isAppFlowyPublicFormUploadUrl(url)) return '';
+      if (route.kind === 'form-upload') return '';
 
       // Allow browser to load publicly-accessible URLs without authentication
-      return resolveImageUrl(url);
+      return route.url;
     }
 
     const blobUrl = await fetchAuthenticatedImage(url, token);
@@ -88,7 +82,7 @@ export async function getImageUrl(url: string | undefined): Promise<string> {
     // A stale/invalid token must not hide an otherwise anonymous published
     // image. Durable form uploads are member-only and must never fall back to
     // a browser request without Authorization.
-    return isAppFlowyPublicFormUploadUrl(url) ? '' : resolveImageUrl(url);
+    return route.kind === 'form-upload' ? '' : route.url;
   }
 
   // For other URLs (emojis, external images, data URLs), return as-is

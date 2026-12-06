@@ -134,7 +134,7 @@ function view(overrides: Partial<View> = {}): View {
 
 function renderActions(targetView: View) {
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <AddPageActions view={targetView} />
     </MemoryRouter>
   );

@@ -46,8 +46,10 @@ that line after changing them, since a misspelled variable is silently ignored.
 |---|---|---|
 | `APPFLOWY_INDEXABLE_NAMESPACES` | empty (none) | Comma-separated publish namespaces to server-render, e.g. `docs,guide`. Exact, case-sensitive match. |
 | `APPFLOWY_SSR_KILL_SWITCH` | off | `true`, `1`, `yes` or `on` disables SSR everywhere, overriding everything else. |
-| `APPFLOWY_SSR_SNAPSHOT_TIMEOUT_MS` | `1500` | Total time SSR may spend upstream: the page snapshot, then link lookups with whatever is left. A snapshot that misses it serves the shell. Clamped to 100–5000. |
-| `APPFLOWY_SSR_MAX_INLINE_BYTES` | `1048576` | Largest snapshot inlined into the page for the client to reuse. Larger pages are still server-rendered; the client fetches the snapshot itself. |
+| `APPFLOWY_SSR_SNAPSHOT_TIMEOUT_MS` | `1500` | Shared time budget for metadata, the page snapshot and link lookups. A page that exceeds the metadata or snapshot deadline loads in the client. Clamped to 100–5000. |
+| `APPFLOWY_SSR_MAX_INLINE_BYTES` | `1048576` | Largest snapshot inlined into the page for the client to reuse. Larger snapshots within the SSR read limits are still rendered. The client fetches those snapshots itself. |
+
+The server reads at most 4 MiB of decoded JSON per metadata or snapshot response and 64 KiB per linked-view lookup. It also bounds JSON depth and the number of values before processing view trees. A page that exceeds the metadata or snapshot budget loads in the client. A linked-view lookup that exceeds its budget leaves the view name as text for that render.
 
 Changing a variable requires restarting the container; it is not instant.
 

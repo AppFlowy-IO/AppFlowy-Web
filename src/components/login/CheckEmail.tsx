@@ -42,7 +42,7 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
       Log.info('[Auth] CheckEmail: signInOTP completed successfully');
       // eslint-disable-next-line
     } catch (e: any) {
-      Log.error('[Auth] CheckEmail: signInOTP failed', e);
+      Log.error('[Auth] CheckEmail: signInOTP failed', { code: e.code });
       if (e.code === 403) {
         setError(t('invalidOTPCode'));
       } else {

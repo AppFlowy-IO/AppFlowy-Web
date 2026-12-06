@@ -125,7 +125,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?r=requested-row']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -139,7 +138,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?r=']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -161,7 +159,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?r=requested-row']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -182,7 +179,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?r=requested-row']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -206,7 +202,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?r=requested-row']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -225,7 +220,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?r=requested-row']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -239,7 +233,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -294,7 +287,6 @@ describe('RightMenu row-page actions', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/board-view']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -337,7 +329,6 @@ describe('RightMenu database history tab', () => {
     render(
       <MemoryRouter
         initialEntries={[`/app/workspace-1/${routeViewId}${search}`]}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -363,7 +354,6 @@ describe('RightMenu database history tab', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/grid-view']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <Tabs />
         <RightMenu />
@@ -431,7 +421,6 @@ describe('RightMenu database history tab', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/database-container?v=board-view']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <Tabs />
         <RightMenu />
@@ -450,7 +439,6 @@ describe('RightMenu database history tab', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/grid-view?v=board-view']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -467,7 +455,6 @@ describe('RightMenu database history tab', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/document?v=board-view']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>
@@ -490,7 +477,6 @@ describe('RightMenu Present entry', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/workspace-1/document']}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <RightMenu />
       </MemoryRouter>

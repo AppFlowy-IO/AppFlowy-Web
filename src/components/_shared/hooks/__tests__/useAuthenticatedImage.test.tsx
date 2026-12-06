@@ -6,6 +6,10 @@ import { acquireDisplaySizeImage } from '@/utils/display-size-image-cache';
 
 import { useAuthenticatedImage, useAuthenticatedOriginalImage } from '../useAuthenticatedImage';
 
+let mockAccount: string | undefined;
+
+jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockAccount }));
+
 jest.mock('@/utils/authenticated-image', () => ({
   getImageUrl: jest.fn(),
   revokeBlobUrl: jest.fn(),
@@ -97,6 +101,7 @@ describe('useAuthenticatedImage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     handles = [];
+    mockAccount = undefined;
     mockRatioListeners.clear();
     FakeResizeObserver.instances = [];
     Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
@@ -175,6 +180,22 @@ describe('useAuthenticatedImage', () => {
 
     unmount();
     expect(handles[0].release).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the previous image on an identity change with the same source and size', async () => {
+    mockAccount = 'first';
+    const boxRef = { current: sizedElement(28, 28) };
+    const { result, rerender } = renderHook(() => useAuthenticatedImage(FILE_URL, { fit: 'cover', boxRef }));
+
+    await act(async () => handles[0].resolve('blob:first'));
+    expect(result.current).toBe('blob:first');
+    mockAccount = 'second';
+    rerender();
+
+    expect(result.current).toBe('');
+    expect(handles[0].release).toHaveBeenCalledTimes(1);
+    await act(async () => handles[1].resolve('blob:second'));
+    expect(result.current).toBe('blob:second');
   });
 
   it('scales the box by the device pixel ratio and passes the fit through', () => {

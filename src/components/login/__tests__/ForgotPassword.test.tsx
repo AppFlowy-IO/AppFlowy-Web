@@ -35,7 +35,6 @@ function renderForgotPassword() {
   return render(
     <MemoryRouter
       initialEntries={['/login?action=resetPassword&redirectTo=%2Fapp']}
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <ForgotPassword email='alice@example.com' redirectTo='/app' />
       <LocationProbe />

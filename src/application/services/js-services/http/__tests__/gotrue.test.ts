@@ -1,3 +1,7 @@
+import { createHash, webcrypto } from 'node:crypto';
+
+import { beginLoginPKCE, takeLoginVerifier } from '../login-pkce';
+
 const mockGrantClient = {
   defaults: {
     baseURL: '',
@@ -28,6 +32,7 @@ jest.mock('axios', () => ({
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: jest.fn(() => ({ generation: 1, userId: null })),
   getTokenParsed: jest.fn(),
+  isTokenSessionCurrent: jest.fn(() => true),
   invalidToken: jest.fn(),
   saveGoTrueAuth: jest.fn(() => true),
 }));
@@ -45,7 +50,7 @@ jest.mock('@/utils/log', () => ({
   },
 }));
 
-const { signInWithUrl } = require('../auth-api') as typeof import('../auth-api');
+const { signInWithUrl } = jest.requireActual<typeof import('../auth-api')>('../auth-api');
 const {
   initGrantService,
   changePassword,
@@ -56,15 +61,27 @@ const {
   signInGoogle,
   signInOTP,
   signInWithPassword,
-} = require('../gotrue') as typeof import('../gotrue');
-const { verifyToken } = require('../cloud-auth') as { verifyToken: jest.Mock };
-const { getTokenParsed, invalidToken, saveGoTrueAuth } = require('@/application/session/token') as {
+  signInWithMagicLink,
+  signUpWithPassword,
+  signInSaml,
+} = jest.requireActual<typeof import('../gotrue')>('../gotrue');
+const { verifyToken } = jest.requireMock('../cloud-auth') as { verifyToken: jest.Mock };
+const { getTokenParsed, invalidToken, isTokenSessionCurrent, saveGoTrueAuth } = jest.requireMock('@/application/session/token') as {
   getTokenParsed: jest.Mock;
   invalidToken: jest.Mock;
+  isTokenSessionCurrent: jest.Mock;
   saveGoTrueAuth: jest.Mock;
 };
 
 type AuthVariant = 'password' | 'oauth' | 'otp';
+
+beforeAll(() => Object.defineProperty(window, 'crypto', { configurable: true, value: webcrypto }));
+
+function callbackWithCode() {
+  const { callback } = beginLoginPKCE(window.location.origin + '/auth/callback');
+
+  return callback + '&code=return-code';
+}
 
 describe('GoTrue login token completion', () => {
   beforeEach(() => {
@@ -100,7 +117,7 @@ describe('GoTrue login token completion', () => {
     };
 
     mockGrantClient.post.mockResolvedValueOnce({ data: loginToken }).mockResolvedValueOnce({ data: refreshedToken });
-    (verifyToken as jest.Mock).mockResolvedValueOnce({ is_new: false });
+    (verifyToken).mockResolvedValueOnce({ is_new: false });
 
     await signInWithPassword({
       email: 'admin@example.com',
@@ -117,7 +134,7 @@ describe('GoTrue login token completion', () => {
       refresh_token: loginToken.refresh_token,
     });
     expect(saveGoTrueAuth).toHaveBeenCalledTimes(1);
-    expect(saveGoTrueAuth).toHaveBeenCalledWith(JSON.stringify(refreshedToken), { generation: 1, userId: null });
+    expect(saveGoTrueAuth).toHaveBeenCalledWith(JSON.stringify(refreshedToken));
   });
 
   it('rejects the refresh when the new token cannot be persisted', async () => {
@@ -141,19 +158,19 @@ describe('GoTrue login token completion', () => {
       refresh_token: 'oauth-refreshed-refresh-token',
     };
 
-    mockGrantClient.post.mockResolvedValueOnce({ data: refreshedToken });
+    mockGrantClient.post.mockResolvedValueOnce({ data: createToken('oauth') }).mockResolvedValueOnce({ data: refreshedToken });
     verifyToken.mockResolvedValueOnce({ is_new: false });
+    const callback = callbackWithCode();
 
-    await signInWithUrl(
-      'http://localhost/auth/callback#access_token=oauth-access-token&refresh_token=oauth-refresh-token'
-    );
+    await signInWithUrl(callback);
+    await expect(signInWithUrl(callback)).rejects.toThrow('expired');
 
     expect(verifyToken).toHaveBeenCalledWith('oauth-access-token');
     expect(mockGrantClient.post).toHaveBeenCalledWith('/token?grant_type=refresh_token', {
       refresh_token: 'oauth-refresh-token',
     });
     expect(saveGoTrueAuth).toHaveBeenCalledTimes(1);
-    expect(saveGoTrueAuth).toHaveBeenCalledWith(JSON.stringify(refreshedToken), { generation: 1, userId: null });
+    expect(saveGoTrueAuth).toHaveBeenCalledWith(JSON.stringify(refreshedToken));
   });
 
   it('uses the same verify-refresh-save flow for email OTP tokens', async () => {
@@ -186,7 +203,7 @@ describe('GoTrue login token completion', () => {
       refresh_token: otpToken.refresh_token,
     });
     expect(saveGoTrueAuth).toHaveBeenCalledTimes(1);
-    expect(saveGoTrueAuth).toHaveBeenCalledWith(JSON.stringify(refreshedToken), { generation: 1, userId: null });
+    expect(saveGoTrueAuth).toHaveBeenCalledWith(JSON.stringify(refreshedToken));
   });
 
   it.each<AuthVariant>(['password', 'oauth', 'otp'])(
@@ -194,44 +211,94 @@ describe('GoTrue login token completion', () => {
     async (variant) => {
       const initialToken = createToken(`${variant}-initial`);
 
-      queueInitialSignInResponse(variant, initialToken);
+      queueInitialSignInResponse(initialToken);
       verifyToken.mockRejectedValueOnce({
         code: 401,
         message: 'Backend says no [request-id]',
       });
 
-      await expect(runAuthVariant(variant, initialToken)).rejects.toMatchObject({ code: 401, sourceDomain: 'http', diagnosticMessage: 'Backend says no [request-id]', message: 'Sign in to continue.' });
+      await expect(runAuthVariant(variant)).rejects.toMatchObject({ code: 401, sourceDomain: 'http', diagnosticMessage: 'Backend says no [request-id]', message: 'Sign in to continue.' });
       expect(refreshTokenCalls()).toHaveLength(0);
       expect(saveGoTrueAuth).not.toHaveBeenCalled();
     }
   );
 
-  it.each<AuthVariant>(['password', 'oauth', 'otp'])(
-    'clears an existing token before verifying %s sign-in',
-    async (variant) => {
-      const initialToken = createToken(`${variant}-initial`);
-      const refreshedToken = createToken(`${variant}-refreshed`);
-      const removeItemSpy = jest.spyOn(Storage.prototype, 'removeItem');
+  it.each(['masked', 'registered', 'confirmation'])('uses the check-email result for %s signup', async (kind) => {
+    if (kind === 'registered') {
+      mockGrantClient.post.mockRejectedValueOnce({ response: { status: 422, data: { error_code: 'email_exists' } } });
+    } else {
+      const data = kind === 'masked' ? { identities: [] } : { confirmation_sent_at: 'today' };
 
-      localStorage.setItem('token', 'old-token');
-      queueInitialSignInResponse(variant, initialToken);
-      queueRefreshResponse(refreshedToken);
-      verifyToken.mockResolvedValueOnce({ is_new: false });
-
-      try {
-        await runAuthVariant(variant, initialToken);
-
-        const tokenRemoveCallIndex = removeItemSpy.mock.calls.findIndex(([key]) => key === 'token');
-
-        expect(tokenRemoveCallIndex).toBeGreaterThanOrEqual(0);
-        expect(removeItemSpy.mock.invocationCallOrder[tokenRemoveCallIndex]).toBeLessThan(
-          verifyToken.mock.invocationCallOrder[0]
-        );
-      } finally {
-        removeItemSpy.mockRestore();
-      }
+      mockGrantClient.post.mockResolvedValueOnce({ data }).mockResolvedValueOnce({ data: {} });
     }
-  );
+
+    await expect(signUpWithPassword({ email: 'user@example.test', password: 'test-password', redirectTo: '/app' }))
+      .rejects.toMatchObject({ message: 'confirmation_email_sent' });
+    expect(saveGoTrueAuth).not.toHaveBeenCalled();
+  });
+
+  it('binds signup and confirmation resends to the same browser across tabs', async () => {
+    mockGrantClient.post.mockResolvedValueOnce({ data: { confirmation_sent_at: 'today' } }).mockResolvedValueOnce({ data: {} });
+    await expect(signUpWithPassword({ email: 'user@example.test', password: 'test-password', redirectTo: '/app' }))
+      .rejects.toMatchObject({ message: 'confirmation_email_sent' });
+
+    const [[, signup, signupOptions], [, resend, resendOptions]] = mockGrantClient.post.mock.calls;
+
+    expect(resendOptions.params.redirect_to).toBe(signupOptions.params.redirect_to);
+    expect(resend.code_challenge).toBe(signup.code_challenge);
+    expect(resend.code_challenge_method).toBe('s256');
+    sessionStorage.clear();
+    const verifier = takeLoginVerifier(new URL(signupOptions.params.redirect_to));
+
+    expect(createHash('sha256').update(verifier).digest('base64url')).toBe(signup.code_challenge);
+  });
+
+  it.each(['magic', 'saml'])('binds the %s redirect to an S256 verifier', async (provider) => {
+    mockGrantClient.post.mockResolvedValueOnce({ data: { url: 'http://localhost/' } });
+    if (provider === 'magic') {
+      await signInWithMagicLink('user@example.test', window.location.origin + '/auth/callback');
+      sessionStorage.clear(); // The link opened in a second tab.
+    } else {
+      await signInSaml(window.location.origin + '/auth/callback', 'example.test');
+    }
+
+    const [, body, options] = mockGrantClient.post.mock.calls[0];
+    const callback = new URL(body.redirect_to || options.params.redirect_to);
+
+    expect(body.code_challenge_method).toBe('s256');
+    expect(createHash('sha256').update(takeLoginVerifier(callback)).digest('base64url')).toBe(body.code_challenge);
+  });
+
+  it('rejects an unsolicited callback without affecting the signed-in account', async () => {
+    localStorage.setItem('token', 'prior-session');
+    await expect(signInWithUrl('http://localhost/auth/callback#access_token=a&refresh_token=b')).rejects.toThrow();
+    await expect(signInWithUrl('http://localhost/auth/callback?code=unknown')).rejects.toThrow();
+    expect(mockGrantClient.post).not.toHaveBeenCalled();
+    expect(localStorage.getItem('token')).toBe('prior-session');
+  });
+
+  it.each(['password', 'signup', 'otp', 'oauth'] as const)('discards a %s login if the account switches during the grant', async (variant) => {
+    mockGrantClient.post.mockImplementationOnce(async () => {
+      isTokenSessionCurrent.mockReturnValueOnce(false);
+      return { data: createToken('superseded') };
+    });
+    const login = variant === 'signup'
+      ? signUpWithPassword({ email: 'user@example.test', password: 'test', redirectTo: '/app' })
+      : runAuthVariant(variant);
+
+    await expect(login).rejects.toThrow('Login session changed');
+    expect(verifyToken).not.toHaveBeenCalled();
+    expect(saveGoTrueAuth).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing login if the replacement cannot be verified', async () => {
+    localStorage.setItem('token', 'prior-session');
+    mockGrantClient.post.mockResolvedValueOnce({ data: createToken('new') });
+    verifyToken.mockRejectedValueOnce({ code: 401, message: 'invalid' });
+    await expect(signInWithPassword({ email: 'a@example.test', password: 'test', redirectTo: '/app' })).rejects.toBeDefined();
+    expect(localStorage.getItem('token')).toBe('prior-session');
+    expect(saveGoTrueAuth).not.toHaveBeenCalled();
+  });
 });
 
 describe('GoTrue recovery session consistency', () => {
@@ -306,27 +373,20 @@ describe('GoTrue provider redirects', () => {
     initGrantService('http://localhost/gotrue');
   });
 
-  it('navigates Google OAuth in the current tab', () => {
-    signInGoogle('http://localhost/auth/callback');
+  it.each([['google', signInGoogle], ['github', signInGithub], ['discord', signInDiscord]] as const)(
+    'binds the %s provider redirect to a one-use S256 exchange', async (provider, start) => {
+      await start('http://localhost/auth/callback');
+      const destination = new URL(assign.mock.calls[0][0]);
 
-    expect(assign).toHaveBeenCalledWith(
-      'http://localhost/gotrue/authorize?provider=google&redirect_to=http%3A%2F%2Flocalhost%2Fauth%2Fcallback&prompt=consent'
-    );
-  });
+      expect(destination.searchParams.get('provider')).toBe(provider);
+      expect(destination.searchParams.get('code_challenge_method')).toBe('s256');
+      const callback = new URL(destination.searchParams.get('redirect_to')!);
+        const verifier = takeLoginVerifier(callback);
 
-  it('navigates other OAuth providers in the current tab', () => {
-    signInGithub('http://localhost/auth/callback');
-    signInDiscord('http://localhost/auth/callback');
-
-    expect(assign).toHaveBeenNthCalledWith(
-      1,
-      'http://localhost/gotrue/authorize?provider=github&redirect_to=http%3A%2F%2Flocalhost%2Fauth%2Fcallback'
-    );
-    expect(assign).toHaveBeenNthCalledWith(
-      2,
-      'http://localhost/gotrue/authorize?provider=discord&redirect_to=http%3A%2F%2Flocalhost%2Fauth%2Fcallback'
-    );
-  });
+      expect(createHash('sha256').update(verifier).digest('base64url')).toBe(destination.searchParams.get('code_challenge'));
+      expect(() => takeLoginVerifier(callback)).toThrow();
+    }
+  );
 });
 
 function createToken(prefix: string) {
@@ -337,13 +397,7 @@ function createToken(prefix: string) {
   };
 }
 
-function queueInitialSignInResponse(variant: AuthVariant, token: ReturnType<typeof createToken>) {
-  if (variant !== 'oauth') {
-    mockGrantClient.post.mockResolvedValueOnce({ data: token });
-  }
-}
-
-function queueRefreshResponse(token: ReturnType<typeof createToken>) {
+function queueInitialSignInResponse(token: ReturnType<typeof createToken>) {
   mockGrantClient.post.mockResolvedValueOnce({ data: token });
 }
 
@@ -351,7 +405,7 @@ function refreshTokenCalls() {
   return mockGrantClient.post.mock.calls.filter(([url]) => url === '/token?grant_type=refresh_token');
 }
 
-function runAuthVariant(variant: AuthVariant, token: ReturnType<typeof createToken>) {
+async function runAuthVariant(variant: AuthVariant) {
   switch (variant) {
     case 'password':
       return signInWithPassword({
@@ -360,9 +414,7 @@ function runAuthVariant(variant: AuthVariant, token: ReturnType<typeof createTok
         redirectTo: '/app',
       });
     case 'oauth':
-      return signInWithUrl(
-        `http://localhost/auth/callback#access_token=${token.access_token}&refresh_token=${token.refresh_token}`
-      );
+      return signInWithUrl(callbackWithCode());
     case 'otp':
       return signInOTP({
         email: 'admin@example.com',

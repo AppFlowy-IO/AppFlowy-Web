@@ -49,7 +49,7 @@ it.each(['load', 'accept'])('retains public copy and support diagnostics when in
     jest.mocked(AccessService.acceptInvitation).mockRejectedValue(failure);
   }
 
-  render(<MemoryRouter initialEntries={['/?invited_id=invitation-1']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  render(<MemoryRouter initialEntries={['/?invited_id=invitation-1']}>
     <AcceptInvitationPage />
   </MemoryRouter>);
   if (operation === 'accept') fireEvent.click(screen.getByRole('button', { name: 'landingPage.inviteMember.joinWorkspace' }));

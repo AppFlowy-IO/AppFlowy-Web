@@ -67,8 +67,8 @@ const { mockRuntimeConfig: mockConfig } = jest.requireMock<{
   mockRuntimeConfig: Record<string, string>;
 }>('@/utils/runtime-config');
 
-// Without APPFLOWY_BASE_URL in the config, the snapshot belongs to the default Cloud URL.
-const CLOUD = 'https://test.appflowy.cloud';
+// This fixture omits APPFLOWY_BASE_URL, so server-info belongs to the page origin.
+const CLOUD = window.location.origin;
 const MCP_ORIGIN = 'https://mcp.example.com';
 
 function serverInfo(mcpStatus?: string, mcpUrl?: string): ServerInfoState {
@@ -81,7 +81,7 @@ function setServerInfo(state: ServerInfoState) {
 
 function renderSettings({ search = '', onRequestOpen = jest.fn() } = {}) {
   return render(
-    <MemoryRouter initialEntries={[`/${search}`]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[`/${search}`]}>
       <SettingsDialog open onClose={jest.fn()} onRequestOpen={onRequestOpen} />
     </MemoryRouter>
   );

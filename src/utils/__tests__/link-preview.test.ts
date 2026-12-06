@@ -1,27 +1,26 @@
-import axios from 'axios';
-
 import {
   buildFallbackLinkPreviewData,
   clearLinkPreviewDataCache,
   fetchLinkPreviewData,
   getLinkPreviewProviders,
-  parseGitHubPreviewTarget,
   registerLinkPreviewProvider,
 } from '../link-preview';
 
-jest.mock('axios');
-
-const mockedAxios = axios as jest.Mocked<typeof axios>;
+const originalFetch = global.fetch;
+const fetchPreview = jest.fn();
 
 describe('link preview providers', () => {
   const cleanupCallbacks: Array<() => void> = [];
 
+  beforeEach(() => { global.fetch = fetchPreview; });
+
   afterEach(() => {
+    global.fetch = originalFetch;
     cleanupCallbacks.splice(0).forEach((cleanup) => cleanup());
     clearLinkPreviewDataCache();
     jest.restoreAllMocks();
     jest.clearAllMocks();
-    mockedAxios.isCancel.mockReturnValue(false);
+    fetchPreview.mockReset();
   });
 
   it('builds a readable fallback for any URL', () => {
@@ -32,17 +31,12 @@ describe('link preview providers', () => {
   });
 
   it('uses generic metadata when the universal provider succeeds', async () => {
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Example title',
-          description: 'Example description',
-          image: { url: 'https://example.com/image.png' },
-          logo: { url: 'https://example.com/logo.png' },
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Example title',
+      description: 'Example description',
+      image: { url: 'https://example.com/image.png' },
+      logo: { url: 'https://example.com/logo.png' },
+    }) });
 
     await expect(fetchLinkPreviewData('https://example.com/article')).resolves.toEqual({
       title: 'Example title',
@@ -51,15 +45,11 @@ describe('link preview providers', () => {
       logo: { url: 'https://example.com/logo.png' },
     });
 
-    expect(mockedAxios.get).toHaveBeenCalledWith('https://api.microlink.io/', {
-      params: { url: 'https://example.com/article' },
-      signal: undefined,
-      timeout: 10000,
-    });
+    expect(fetchPreview).toHaveBeenCalledWith('/api/link-preview?url=' + encodeURIComponent('https://example.com/article'), { signal: undefined });
   });
 
   it('falls through to the deterministic URL fallback when providers fail', async () => {
-    mockedAxios.get.mockRejectedValueOnce(new Error('metadata provider unavailable'));
+    fetchPreview.mockRejectedValueOnce(new Error('metadata provider unavailable'));
 
     await expect(fetchLinkPreviewData('https://example.com/articles/123')).resolves.toEqual({
       title: 'example.com/articles/123',
@@ -68,15 +58,10 @@ describe('link preview providers', () => {
   });
 
   it('dedupes concurrent requests for the same normalized URL', async () => {
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Cached title',
-          description: 'Cached description',
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Cached title',
+      description: 'Cached description',
+    }) });
 
     const [first, second] = await Promise.all([
       fetchLinkPreviewData('https://example.com/cached'),
@@ -88,19 +73,14 @@ describe('link preview providers', () => {
       description: 'Cached description',
     });
     expect(second).toEqual(first);
-    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
   });
 
   it('returns cached metadata for repeated requests', async () => {
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Stored title',
-          description: 'Stored description',
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Stored title',
+      description: 'Stored description',
+    }) });
 
     await expect(fetchLinkPreviewData('https://example.com/stored')).resolves.toEqual({
       title: 'Stored title',
@@ -110,22 +90,17 @@ describe('link preview providers', () => {
       title: 'Stored title',
       description: 'Stored description',
     });
-    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
   });
 
   it('expires cached metadata after the cache ttl', async () => {
     const nowSpy = jest.spyOn(Date, 'now');
 
     nowSpy.mockReturnValue(1_000);
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Initial title',
-          description: 'Initial description',
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Initial title',
+      description: 'Initial description',
+    }) });
 
     await expect(fetchLinkPreviewData('https://example.com/ttl')).resolves.toEqual({
       title: 'Initial title',
@@ -133,21 +108,16 @@ describe('link preview providers', () => {
     });
 
     nowSpy.mockReturnValue(11 * 60 * 1_000);
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Refetched title',
-          description: 'Refetched description',
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Refetched title',
+      description: 'Refetched description',
+    }) });
 
     await expect(fetchLinkPreviewData('https://example.com/ttl')).resolves.toEqual({
       title: 'Refetched title',
       description: 'Refetched description',
     });
-    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    expect(fetchPreview).toHaveBeenCalledTimes(2);
 
     nowSpy.mockRestore();
   });
@@ -181,21 +151,16 @@ describe('link preview providers', () => {
   });
 
   it('invalidates cached metadata when providers are registered', async () => {
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Generic title',
-          description: 'Generic description',
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Generic title',
+      description: 'Generic description',
+    }) });
 
     await expect(fetchLinkPreviewData('https://example.com/provider-cache')).resolves.toEqual({
       title: 'Generic title',
       description: 'Generic description',
     });
-    mockedAxios.get.mockClear();
+    fetchPreview.mockClear();
 
     const cleanup = registerLinkPreviewProvider({
       id: 'example-provider',
@@ -214,7 +179,7 @@ describe('link preview providers', () => {
       title: 'Provider title',
       description: 'Provider description',
     });
-    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(fetchPreview).not.toHaveBeenCalled();
   });
 
   it('uses provider order deterministically within the same priority group', async () => {
@@ -283,65 +248,23 @@ describe('link preview providers', () => {
       description: 'A design preview from a custom provider',
       image: { url: 'https://figma.example/preview.png' },
     });
-    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(fetchPreview).not.toHaveBeenCalled();
   });
 
   it('prefers universal metadata for GitHub URLs so page preview images are preserved', async () => {
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        statusCode: 200,
-        data: {
-          title: 'Issue title from metadata',
-          description: 'Issue description from metadata',
-          image: { url: 'https://opengraph.githubassets.com/hash/AppFlowy-IO/AppFlowy-Web/issues/53' },
-        },
-      },
-    });
+    fetchPreview.mockResolvedValueOnce({ ok: true, json: async () => ({
+      title: 'Issue title from metadata',
+      description: 'Issue description from metadata',
+      image: { url: 'https://opengraph.githubassets.com/hash/AppFlowy-IO/AppFlowy-Web/issues/53' },
+    }) });
 
     await expect(fetchLinkPreviewData('https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53')).resolves.toEqual({
       title: 'Issue title from metadata',
       description: 'Issue description from metadata',
       image: { url: 'https://opengraph.githubassets.com/hash/AppFlowy-IO/AppFlowy-Web/issues/53' },
     });
-    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
-    expect(mockedAxios.get).toHaveBeenCalledWith('https://api.microlink.io/', {
-      params: { url: 'https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53' },
-      signal: undefined,
-      timeout: 10000,
-    });
-  });
-
-  it('falls back to the GitHub API when universal metadata is unavailable', async () => {
-    mockedAxios.get.mockRejectedValueOnce(new Error('metadata provider unavailable'));
-    mockedAxios.get.mockResolvedValueOnce({
-      data: {
-        body: 'Issue body',
-        html_url: 'https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53',
-        number: 53,
-        title: 'Issue title',
-        user: {
-          avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
-        },
-      },
-    });
-
-    await expect(fetchLinkPreviewData('https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53')).resolves.toEqual({
-      title: 'Issue title - AppFlowy-IO/AppFlowy-Web#53',
-      description: 'Issue body',
-      siteName: 'GitHub',
-      image: { url: 'https://avatars.githubusercontent.com/u/1?v=4' },
-    });
-    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
-    expect(mockedAxios.get).toHaveBeenLastCalledWith(
-      'https://api.github.com/repos/AppFlowy-IO/AppFlowy-Web/issues/53',
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-        },
-        signal: undefined,
-        timeout: 10000,
-      }
-    );
+    expect(fetchPreview).toHaveBeenCalledTimes(1);
+    expect(fetchPreview).toHaveBeenCalledWith('/api/link-preview?url=' + encodeURIComponent('https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53'), { signal: undefined });
   });
 
   it('keeps default providers available after custom providers', () => {
@@ -357,8 +280,7 @@ describe('link preview providers', () => {
 
     expect(getLinkPreviewProviders().map((provider) => provider.id)).toEqual([
       'custom-noop',
-      'microlink',
-      'github',
+      'appflowy-unfurl',
       'url-fallback',
     ]);
   });
@@ -376,30 +298,28 @@ describe('link preview providers', () => {
     cleanupCallbacks.push(cleanup);
 
     expect(getLinkPreviewProviders().map((provider) => provider.id)).toEqual([
-      'microlink',
-      'github',
+      'appflowy-unfurl',
       'late-custom',
       'url-fallback',
     ]);
   });
 
-  it('parses GitHub repository, issue, and pull request URLs for provider-specific fallback', () => {
-    expect(parseGitHubPreviewTarget('https://github.com/AppFlowy-IO/AppFlowy-Web')).toEqual({
-      owner: 'AppFlowy-IO',
-      repo: 'AppFlowy-Web',
-      kind: 'repo',
+  it.each([
+    [400, 'https://files.example.com:8443/book'],
+    [502, 'https://files.example.com/book'],
+  ] as const)('falls back locally when the preview handler returns %i', async (status, target) => {
+    fetchPreview.mockResolvedValueOnce({ ok: false, status });
+    await expect(fetchLinkPreviewData(target)).resolves.toEqual({ title: 'files.example.com/book', description: '' });
+    expect(fetchPreview.mock.calls.map(([url]) => url)).toEqual(['/api/link-preview?url=' + encodeURIComponent(target)]);
+  });
+
+  it('keeps a signed bookmark within the deployment when unfurling fails', async () => {
+    fetchPreview.mockResolvedValueOnce({ ok: false });
+    const target = 'https://files.example.com/shared/doc?signature=fixture';
+
+    await expect(fetchLinkPreviewData(target + '#private')).resolves.toEqual({
+      title: 'files.example.com/shared/doc', description: '',
     });
-    expect(parseGitHubPreviewTarget('https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53')).toEqual({
-      owner: 'AppFlowy-IO',
-      repo: 'AppFlowy-Web',
-      kind: 'issue',
-      number: '53',
-    });
-    expect(parseGitHubPreviewTarget('https://github.com/AppFlowy-IO/AppFlowy-Web/pull/100')).toEqual({
-      owner: 'AppFlowy-IO',
-      repo: 'AppFlowy-Web',
-      kind: 'pull',
-      number: '100',
-    });
+    expect(fetchPreview.mock.calls.map(([url]) => url)).toEqual(['/api/link-preview?url=' + encodeURIComponent(target)]);
   });
 });

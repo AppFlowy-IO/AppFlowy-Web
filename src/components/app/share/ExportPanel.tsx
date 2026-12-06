@@ -6,7 +6,7 @@ import { BillingService } from '@/application/services/domains';
 import {
   DATABASE_PDF_PAGE_SIZES,
   DatabasePdfPageSize,
-  getViewPdfBlob,
+  requestViewPdf,
   withFileStem,
   withUntitledFallback,
 } from '@/application/services/js-services/http/export-api';
@@ -28,6 +28,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { downloadBlob } from '@/utils/download';
+
+import { followPdfExportJob, pdfExportErrorMessage } from './pdf-export-jobs';
 
 /**
  * What the Export tab exports when it differs from the shared view. A full-page
@@ -77,7 +79,7 @@ function ExportPanel({ viewId, exportTarget }: { viewId: string; exportTarget?: 
     showBlockingLoader(`${t('shareAction.exportPdfExporting')}...`);
     try {
       await prepareExport?.();
-      const { blob, filename } = await getViewPdfBlob(
+      const answer = await requestViewPdf(
         workspaceId,
         exportViewId,
         isDatabaseExport
@@ -98,16 +100,20 @@ function ExportPanel({ viewId, exportTarget }: { viewId: string; exportTarget?: 
         isDatabaseExport && exportViewId !== view?.view_id
           ? view?.name?.trim() || t('menuAppHeader.defaultNewPageName')
           : '';
+      const fileName = (serverFileName: string) =>
+        withUntitledFallback(withFileStem(serverFileName, pageName), t('menuAppHeader.defaultNewPageName'));
 
-      downloadBlob(
-        blob,
-        withUntitledFallback(withFileStem(filename, pageName), t('menuAppHeader.defaultNewPageName'))
-      );
+      if (answer.kind === 'job') {
+        // A Worker renders this export. Free the page now; a toast follows the job
+        // and the file downloads when it is ready.
+        void followPdfExportJob({ workspaceId, job: answer.job, fileName, t });
+        return;
+      }
+
+      downloadBlob(answer.blob, fileName(answer.filename));
       toast.success(t('shareAction.exportPdfSuccess'));
     } catch (e) {
-      const message = (e as { message?: string })?.message ?? t('shareAction.exportPdfError');
-
-      toast.error(message);
+      toast.error(pdfExportErrorMessage(e, t));
     } finally {
       exportingRef.current = false;
       setExporting(false);
@@ -143,7 +149,7 @@ function ExportPanel({ viewId, exportTarget }: { viewId: string; exportTarget?: 
             SubscriptionInterval.Month,
           );
 
-          window.open(link, '_blank');
+          window.open(link, '_blank', 'noopener,noreferrer');
           // eslint-disable-next-line
         } catch (e: any) {
           toast.error(e?.message ?? t('shareAction.exportPdfError'));

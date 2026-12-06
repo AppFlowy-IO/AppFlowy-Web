@@ -1,4 +1,5 @@
 import { flattenBlocks, sourceIds } from './source';
+import { resolveCitations } from './source-citations';
 
 import type { MindMap, MindMapImport, PageSnapshot, SourceBlock } from './types';
 
@@ -27,11 +28,9 @@ export function resolveMapReferences(map: MindMap, snapshot: PageSnapshot, impor
   // The complete server envelope can cite page roots, properties and media that
   // are not projected into visible text blocks. Never guess those references.
   if (snapshot.serverSource) {
-    return new Map(
-      map.nodes
-        .flatMap((node) => node.sourceIds)
-        .filter((id) => Object.prototype.hasOwnProperty.call(snapshot.serverSource!.references, id))
-        .map((id) => [id, id])
+    return resolveCitations(
+      map.nodes.flatMap((node) => node.sourceIds),
+      snapshot
     );
   }
 

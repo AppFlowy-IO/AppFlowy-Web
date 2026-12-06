@@ -56,7 +56,7 @@ export function parseGoTrueErrorFromUrl(url: string): GoTrueError | null {
     const errorCode =
       searchParams.get('error_code') ||
       hashParams.get('error_code') ||
-      searchParams.get('code') ||
+      (error || errorDescription || /^\d{3}$/.test(searchParams.get('code') ?? '') ? searchParams.get('code') : null) ||
       hashParams.get('code') ||
       searchParams.get('status') ||
       hashParams.get('status');
@@ -72,8 +72,7 @@ export function parseGoTrueErrorFromUrl(url: string): GoTrueError | null {
       errorDescription,
       errorCode,
     });
-  } catch (e) {
-    console.error('[GoTrue Error Parser] Failed to parse URL:', e);
+  } catch {
     return null;
   }
 }

@@ -69,7 +69,7 @@ jest.mock('@/utils/platform', () => ({
 
 function renderHeader(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[path]}>
       <PublishViewHeader
         drawerWidth={280}
         onOpenDrawer={jest.fn()}

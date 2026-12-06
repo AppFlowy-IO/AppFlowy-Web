@@ -45,7 +45,7 @@ const INITIAL_STATE: WorkspaceBillingSnapshot = {
 
 /** Checkout and portal pages replace the app, and the success URL brings the user back. */
 function openBillingLink(link: string) {
-  window.open(link, '_current');
+  window.open(link, '_self');
 }
 
 /**

@@ -1,18 +1,20 @@
 import axios, { AxiosInstance } from 'axios';
 
 import { readErrorIdentity, userFriendlyErrorMessage } from '@/application/errors/error-message';
-import { captureTokenSession, getTokenParsed, invalidToken, saveGoTrueAuth, type GoTrueAuthUser } from '@/application/session/token';
+import { captureTokenSession, getTokenParsed, invalidToken, isTokenSessionCurrent, saveGoTrueAuth, type GoTrueAuthUser, type TokenSessionWitness } from '@/application/session/token';
 import { CUSTOM_PROVIDER_PREFIX } from '@/application/types';
 import { Log } from '@/utils/log';
 
 import { verifyToken } from './cloud-auth';
-import { GoTrueErrorCode, parseGoTrueError, parseGoTrueFailure } from './gotrue-error';
+import { GoTrueErrorCode, parseGoTrueFailure } from './gotrue-error';
+import { beginLoginPKCE } from './login-pkce';
 
 export * from './gotrue-error';
 
 let axiosInstance: AxiosInstance | null = null;
 
 interface VerifyAndRefreshGoTrueTokenParams {
+  session: TokenSessionWitness;
   accessToken: string;
   refreshToken: string;
   logContext: string;
@@ -85,20 +87,10 @@ export async function refreshToken(refresh_token: string) {
   Log.info('[Auth] refreshToken: requesting new token');
 
   const promise = (async (): Promise<RefreshedToken> => {
-    const response = await axiosInstance?.post<RefreshedToken>('/token?grant_type=refresh_token', {
-      refresh_token,
-    });
+    const newToken = await exchangeRefreshToken(refresh_token);
 
-    const newToken = response?.data;
-
-    if (newToken) {
-      Log.info('[Auth] refreshToken: success, saving token');
-      if (!saveGoTrueAuth(JSON.stringify(newToken), refreshingSession)) {
-        throw new Error('Failed to persist refreshed token');
-      }
-    } else {
-      Log.error('[Auth] refreshToken: no token data in response');
-      return Promise.reject('Failed to refresh token');
+    if (!saveGoTrueAuth(JSON.stringify(newToken), refreshingSession)) {
+      throw new Error('Failed to persist refreshed token');
     }
 
     return newToken;
@@ -115,6 +107,25 @@ export async function refreshToken(refresh_token: string) {
   }
 }
 
+async function exchangeRefreshToken(refresh_token: string): Promise<RefreshedToken> {
+  const response = await axiosInstance?.post<RefreshedToken>('/token?grant_type=refresh_token', { refresh_token });
+
+  if (!response?.data) throw new Error('Failed to refresh token');
+  return response.data;
+}
+
+export async function exchangeLoginCode(auth_code: string, code_verifier: string) {
+  try {
+    const response = await axiosInstance?.post<RefreshedToken>('/token?grant_type=pkce', { auth_code, code_verifier });
+
+    if (!response?.data?.access_token || !response.data.refresh_token) throw new Error('Incomplete login response');
+    return response.data;
+  } catch (error) {
+    // Axios request config contains the verifier.
+    throw parseGoTrueFailure(error);
+  }
+}
+
 function normalizeAuthFlowError(error: unknown, fallbackMessage: string, useErrorMessage: boolean) {
   const identity = readErrorIdentity(error);
 
@@ -126,6 +137,7 @@ function normalizeAuthFlowError(error: unknown, fallbackMessage: string, useErro
 }
 
 export async function verifyAndRefreshGoTrueToken({
+  session,
   accessToken,
   refreshToken: refresh_token,
   logContext,
@@ -133,12 +145,7 @@ export async function verifyAndRefreshGoTrueToken({
   refreshErrorMessage = 'Failed to refresh token',
   useVerifyErrorMessage = true,
 }: VerifyAndRefreshGoTrueTokenParams) {
-  // Clear the previous session before AppFlowy Cloud verification so axios
-  // interceptors cannot refresh or invalidate an old token during the new login.
-  if (localStorage.getItem('token')) {
-    Log.info(`[Auth] ${logContext}: clearing old token before auth flow`);
-    localStorage.removeItem('token');
-  }
+  if (!isTokenSessionCurrent(session)) throw new Error('Login session changed');
 
   Log.info(`[Auth] ${logContext}: verifying token with AppFlowy Cloud`);
   try {
@@ -148,22 +155,29 @@ export async function verifyAndRefreshGoTrueToken({
   } catch (error: unknown) {
     const normalized = normalizeAuthFlowError(error, verifyErrorMessage, useVerifyErrorMessage);
 
-    Log.error(`[Auth] ${logContext}: verifyToken failed`, normalized);
+    Log.error(`[Auth] ${logContext}: verifyToken failed`, { code: normalized.code, status: normalized.httpStatus });
     return Promise.reject(normalized);
   }
 
   Log.info(`[Auth] ${logContext}: refreshing token`);
   try {
-    await refreshToken(refresh_token);
+    if (!isTokenSessionCurrent(session)) throw new Error('Login session changed');
+    const token = await exchangeRefreshToken(refresh_token);
+
+    if (!isTokenSessionCurrent(session) || !saveGoTrueAuth(JSON.stringify(token))) {
+      throw new Error('Login session changed before verification completed');
+    }
   } catch (error: unknown) {
     const normalized = normalizeAuthFlowError(error, refreshErrorMessage, false);
 
-    Log.error(`[Auth] ${logContext}: refreshToken failed`, normalized);
+    Log.error(`[Auth] ${logContext}: refreshToken failed`, { code: normalized.code, status: normalized.httpStatus });
     return Promise.reject(normalized);
   }
 }
 
 export async function signInWithPassword(params: { email: string; password: string; redirectTo: string }) {
+  const session = captureTokenSession();
+
   Log.info('[Auth] signInWithPassword: starting', { email: params.email });
   try {
     const response = await axiosInstance?.post<{
@@ -180,6 +194,7 @@ export async function signInWithPassword(params: { email: string; password: stri
     if (data) {
       Log.info('[Auth] signInWithPassword: GoTrue returned tokens, completing auth flow');
       return verifyAndRefreshGoTrueToken({
+        session,
         accessToken: data.access_token,
         refreshToken: data.refresh_token,
         logContext: 'signInWithPassword',
@@ -206,37 +221,32 @@ export async function signInWithPassword(params: { email: string; password: stri
   }
 }
 
-export async function signUpWithPassword(params: { email: string; password: string; redirectTo: string }) {
-  Log.info('[Auth] signUpWithPassword: starting', { email: params.email });
+export async function signUpWithPassword(
+  params: { email: string; password: string; redirectTo: string },
+  callbackUrl = window.location.origin + '/auth/callback'
+) {
+  const session = captureTokenSession();
+
+  Log.info('[Auth] signUpWithPassword: starting');
   try {
+    const { callback, ...pkce } = beginLoginPKCE(callbackUrl, true);
+    const options = { params: { redirect_to: callback } };
+
     const response = await axiosInstance?.post<{
       access_token?: string;
       expires_at?: number;
       refresh_token?: string;
       confirmation_sent_at?: string;
       identities?: unknown[];
-    }>('/signup', {
-      email: params.email,
-      password: params.password,
-    });
+    }>('/signup', { email: params.email, password: params.password, ...pkce }, options);
 
     const data = response?.data;
 
-    Log.info('[Auth] signUpWithPassword: GoTrue response', {
-      hasAccessToken: !!data?.access_token,
-      hasConfirmation: !!data?.confirmation_sent_at,
-      identitiesCount: data?.identities?.length,
-    });
-
     if (data) {
-      // GoTrue returns 200 with an empty identities array when the email is
-      // already registered and confirmed (to prevent email enumeration).
-      // Treat this as "already registered".
+      // A confirmed account can receive GoTrue's obscured success response.
+      // Use the same check-email screen as a newly registered address.
       if (!data.access_token && Array.isArray(data.identities) && data.identities.length === 0) {
-        Log.warn('[Auth] signUpWithPassword: email already registered', { email: params.email });
-        return Promise.reject(parseGoTrueError({
-          status: 422, error_code: 'email_exists', message: 'Email already registered',
-        }));
+        return Promise.reject({ code: 0, message: 'confirmation_email_sent' });
       }
 
       // If email confirmation is required, the response won't contain an access_token.
@@ -245,16 +255,13 @@ export async function signUpWithPassword(params: { email: string; password: stri
         // For already-existing unconfirmed users, GoTrue won't resend the confirmation
         // email on /signup. Call /resend to ensure the user receives a new OTP.
         try {
-          const resendRes = await axiosInstance?.post('/resend', {
-            type: 'signup',
-            email: params.email,
-          });
+          const resendRes = await axiosInstance?.post('/resend', { type: 'signup', email: params.email, ...pkce }, options);
 
-          Log.info('Resend confirmation email response', resendRes?.status, resendRes?.data);
+          Log.info('Resend confirmation email response', resendRes?.status);
         } catch (resendErr: unknown) {
           // Ignore resend errors (e.g. rate limiting) — the user may still
           // have a valid OTP from the original signup or a previous resend.
-          Log.warn('Resend confirmation email failed', resendErr);
+          Log.warn('Resend confirmation email failed', axios.isAxiosError(resendErr) ? resendErr.response?.status : undefined);
         }
 
         return Promise.reject({
@@ -265,6 +272,7 @@ export async function signUpWithPassword(params: { email: string; password: stri
 
       Log.info('[Auth] signUpWithPassword: GoTrue returned tokens, completing auth flow');
       return verifyAndRefreshGoTrueToken({
+        session,
         accessToken: data.access_token as string,
         refreshToken: data.refresh_token as string,
         logContext: 'signUpWithPassword',
@@ -279,6 +287,10 @@ export async function signUpWithPassword(params: { email: string; password: stri
     // eslint-disable-next-line
   } catch (e: any) {
     const error = parseGoTrueFailure(e);
+
+    if (error.errorCode === 'email_exists' || error.errorCode === 'user_already_exists') {
+      return Promise.reject({ code: 0, message: 'confirmation_email_sent' });
+    }
 
     Log.error('[Auth] signUpWithPassword: failed', {
       status: e.response?.status,
@@ -459,6 +471,8 @@ export async function signInOTP({
   code: string;
   type?: 'magiclink' | 'recovery' | 'signup';
 }) {
+  const session = captureTokenSession();
+
   Log.info('[Auth] signInOTP: starting', { email, type });
   try {
     const response = await axiosInstance?.post<{
@@ -479,6 +493,7 @@ export async function signInOTP({
       if (!data.code) {
         Log.info('[Auth] signInOTP: GoTrue returned tokens, completing auth flow');
         return verifyAndRefreshGoTrueToken({
+          session,
           accessToken: data.access_token,
           refreshToken: data.refresh_token,
           logContext: 'signInOTP',
@@ -514,19 +529,15 @@ export async function signInOTP({
 
 export async function signInWithMagicLink(email: string, authUrl: string) {
   Log.info('[Auth] signInWithMagicLink: requesting magic link', { email });
+  const { callback, ...pkce } = beginLoginPKCE(authUrl, true);
   const res = await axiosInstance?.post(
     '/magiclink',
     {
-      code_challenge: '',
-      code_challenge_method: '',
+      ...pkce,
       data: {},
       email,
     },
-    {
-      headers: {
-        Redirect_to: authUrl,
-      },
-    }
+    { params: { redirect_to: callback } }
   );
 
   Log.info('[Auth] signInWithMagicLink: magic link sent');
@@ -539,72 +550,37 @@ export async function settings() {
   return res?.data;
 }
 
-function redirectToAuthProvider(url: string) {
-  window.location.assign(url);
+function redirectToAuthProvider(provider: string, authUrl: string) {
+  const { callback, ...pkce } = beginLoginPKCE(authUrl);
+  const params = new URLSearchParams({ provider, redirect_to: callback, ...pkce });
+
+  if (provider === 'google') params.set('prompt', 'consent');
+  window.location.assign(`${axiosInstance?.defaults.baseURL}/authorize?${params}`);
 }
 
 export function signInGoogle(authUrl: string) {
-  const provider = 'google';
-  const redirectTo = encodeURIComponent(authUrl);
-  const baseURL = axiosInstance?.defaults.baseURL;
-  const url = `${baseURL}/authorize?provider=${provider}&redirect_to=${redirectTo}&prompt=consent`;
-
-  Log.info('[Auth] signInGoogle: redirecting to Google OAuth');
-  redirectToAuthProvider(url);
+  return redirectToAuthProvider('google', authUrl);
 }
 
 export function signInApple(authUrl: string) {
-  const provider = 'apple';
-  const redirectTo = encodeURIComponent(authUrl);
-  const baseURL = axiosInstance?.defaults.baseURL;
-  const url = `${baseURL}/authorize?provider=${provider}&redirect_to=${redirectTo}`;
-
-  Log.info('[Auth] signInApple: redirecting to Apple OAuth');
-  redirectToAuthProvider(url);
+  return redirectToAuthProvider('apple', authUrl);
 }
 
-/**
- * Start a login through an admin-registered OIDC/OAuth2 provider.
- *
- * Same shape as the built-in providers above; only the identifier is dynamic.
- * It carries the mandatory `custom:` prefix, added here when the caller passes
- * the bare identifier, and is percent-encoded because the colon is reserved.
- */
 export function signInCustomProvider(identifier: string, authUrl: string) {
   const trimmed = identifier.trim();
 
-  if (!trimmed || trimmed === CUSTOM_PROVIDER_PREFIX) {
-    Log.error('[Auth] signInCustomProvider: empty provider identifier');
-    return;
-  }
-
+  if (!trimmed || trimmed === CUSTOM_PROVIDER_PREFIX) return;
   const provider = trimmed.startsWith(CUSTOM_PROVIDER_PREFIX) ? trimmed : `${CUSTOM_PROVIDER_PREFIX}${trimmed}`;
-  const redirectTo = encodeURIComponent(authUrl);
-  const baseURL = axiosInstance?.defaults.baseURL;
-  const url = `${baseURL}/authorize?provider=${encodeURIComponent(provider)}&redirect_to=${redirectTo}`;
 
-  Log.info('[Auth] signInCustomProvider: redirecting to provider', { provider });
-  redirectToAuthProvider(url);
+  return redirectToAuthProvider(provider, authUrl);
 }
 
 export function signInGithub(authUrl: string) {
-  const provider = 'github';
-  const redirectTo = encodeURIComponent(authUrl);
-  const baseURL = axiosInstance?.defaults.baseURL;
-  const url = `${baseURL}/authorize?provider=${provider}&redirect_to=${redirectTo}`;
-
-  Log.info('[Auth] signInGithub: redirecting to GitHub OAuth');
-  redirectToAuthProvider(url);
+  return redirectToAuthProvider('github', authUrl);
 }
 
 export function signInDiscord(authUrl: string) {
-  const provider = 'discord';
-  const redirectTo = encodeURIComponent(authUrl);
-  const baseURL = axiosInstance?.defaults.baseURL;
-  const url = `${baseURL}/authorize?provider=${provider}&redirect_to=${redirectTo}`;
-
-  Log.info('[Auth] signInDiscord: redirecting to Discord OAuth');
-  redirectToAuthProvider(url);
+  return redirectToAuthProvider('discord', authUrl);
 }
 
 /**
@@ -616,9 +592,11 @@ export async function signInSaml(authUrl: string, domain: string): Promise<void>
   try {
     // POST to /sso endpoint with skip_http_redirect to get IdP URL in JSON
     // This avoids CORS issues from automatic redirect following
+    const { callback, ...pkce } = beginLoginPKCE(authUrl);
     const response = await axiosInstance?.post<{ url: string }>('/sso', {
+      ...pkce,
       domain,
-      redirect_to: authUrl,
+      redirect_to: callback,
       skip_http_redirect: true,
     });
 

@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 for (const width of [1200, 600]) {
   test(`document spacing at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
-    await page.route('https://api.microlink.io/**', (route) =>
-      route.fulfill({ json: { data: { title: 'Bookmark', description: 'Deterministic bookmark preview' } } })
+    await page.route('**/api/link-preview?*', (route) =>
+      route.fulfill({ json: { title: 'Bookmark', description: 'Deterministic bookmark preview' } })
     );
     await page.goto(`/iframe.html?id=editor-block-spacing--default&viewMode=story&theme=${testInfo.project.name}`);
     const block = (id: string) => page.locator(`[data-block-id="${id}"]`);

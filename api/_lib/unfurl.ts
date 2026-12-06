@@ -10,13 +10,14 @@
 // Dependency-free on purpose: only the <head> meta/link tags are needed, so we
 // parse them directly rather than pulling an HTML parser into the function.
 
-import { isAllowedHttpUrl } from './url-safety';
+import { fetchPublicUrl } from './public-http';
+
+import type { IncomingMessage } from 'node:http';
 
 const MAX_HTML_BYTES = 50 * 1024; // the <head> carries all the metadata we read
 const REQUEST_TIMEOUT_MS = 8000;
 const DESCRIPTION_MAX_LENGTH = 240;
 const USER_AGENT = 'Mozilla/5.0 (compatible; AppFlowyBot/1.0; +https://appflowy.io)';
-const MAX_REDIRECTS = 5;
 
 export interface UnfurlImage {
   url: string;
@@ -41,82 +42,42 @@ function isGithubHost(host: string): boolean {
   return host === 'github.com' || host.endsWith('.github.com');
 }
 
-interface FetchedHtml {
-  response: Response;
-  url: URL;
-}
-
-export async function unfurl(rawUrl: string): Promise<UnfurlResult> {
-  const initialUrl = new URL(rawUrl);
-  const { response, url } = await fetchHtml(initialUrl);
-  const host = url.hostname.replace(/^www\./, '');
-
-  // Parse the response body regardless of HTTP status. Many sites return useful
-  // Open Graph metadata on non-2xx responses (login walls, soft 404s, etc.), and
-  // this mirrors the desktop DefaultParser, which never inspects the status code.
-  // When the body carries no metadata, extractMetadata still falls back to the
-  // host title + favicon.
-  const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-
-  if (!isHtml(contentType)) {
-    void response.body?.cancel().catch(() => undefined);
-    return nonHtmlResult(url, host, contentType);
-  }
-
-  const head = await readHead(response);
-
-  return extractMetadata(head, url, host);
-}
-
-async function fetchHtml(url: URL): Promise<FetchedHtml> {
+export async function unfurl(rawUrl: string, signal?: AbortSignal): Promise<UnfurlResult> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: IncomingMessage | undefined;
+  const abort = () => {
+    controller.abort();
+    response?.destroy();
+  };
 
+  const timer = setTimeout(abort, REQUEST_TIMEOUT_MS);
+
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) abort();
   try {
-    return await fetchHtmlFollowingAllowedRedirects(url, controller.signal);
+    const fetched = await fetchPublicUrl(rawUrl, {
+      'User-Agent': USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    }, controller.signal);
+
+    response = fetched.response;
+    controller.signal.throwIfAborted();
+    const url = fetched.url;
+    const host = url.hostname.replace(/^www\./, '');
+    const contentType = response.headers['content-type']?.toLowerCase() ?? '';
+
+    if (!isHtml(contentType)) return nonHtmlResult(url, host, contentType);
+    if (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') {
+      throw new Error('Unsupported link preview encoding');
+    }
+
+    // A sign-in wall or soft 404 can still have useful HTML metadata.
+    return extractMetadata(await readHead(response), url, host);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
+    response?.destroy();
   }
-}
-
-async function fetchHtmlFollowingAllowedRedirects(initialUrl: URL, signal: AbortSignal): Promise<FetchedHtml> {
-  let currentUrl = initialUrl;
-
-  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
-    if (!isAllowedHttpUrl(currentUrl)) {
-      throw new Error('Blocked redirect target');
-    }
-
-    const response = await fetch(currentUrl.toString(), {
-      redirect: 'manual',
-      signal,
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-    });
-
-    if (!isRedirectResponse(response.status)) return { response, url: currentUrl };
-
-    const location = response.headers.get('location');
-
-    void response.body?.cancel().catch(() => undefined);
-    if (!location) throw new Error('Redirect response missing Location header');
-
-    const nextUrl = new URL(location, currentUrl);
-
-    if (!isAllowedHttpUrl(nextUrl)) {
-      throw new Error('Blocked redirect target');
-    }
-
-    currentUrl = nextUrl;
-  }
-
-  throw new Error('Too many redirects');
-}
-
-function isRedirectResponse(status: number): boolean {
-  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
 function isHtml(contentType: string): boolean {
@@ -124,32 +85,23 @@ function isHtml(contentType: string): boolean {
 }
 
 // Read only up to </head> (or 50KB) to keep the function fast and cheap.
-async function readHead(response: Response): Promise<string> {
-  const reader = response.body?.getReader();
-
-  if (!reader) return response.text();
-
-  const decoder = new TextDecoder('utf-8');
+async function readHead(response: IncomingMessage): Promise<string> {
+  const decoder = new TextDecoder();
   let html = '';
-  let received = 0;
+  let remaining = MAX_HTML_BYTES;
 
-  while (received < MAX_HTML_BYTES) {
-    const { done, value } = await reader.read();
+  for await (const chunk of response) {
+    const bytes = Buffer.from(chunk).subarray(0, remaining);
 
-    if (done) break;
-    received += value.byteLength;
-    html += decoder.decode(value, { stream: true });
-
+    remaining -= bytes.length;
+    html += decoder.decode(bytes, { stream: true });
     const headEnd = html.toLowerCase().indexOf('</head>');
 
-    if (headEnd !== -1) {
-      html = html.slice(0, headEnd + '</head>'.length);
-      break;
-    }
+    if (headEnd !== -1) return html.slice(0, headEnd + '</head>'.length);
+    if (!remaining) break;
   }
 
-  void reader.cancel().catch(() => undefined);
-  return html;
+  return html + decoder.decode();
 }
 
 function extractMetadata(head: string, url: URL, host: string): UnfurlResult {
@@ -163,7 +115,7 @@ function extractMetadata(head: string, url: URL, host: string): UnfurlResult {
   const description = clean(og('og:description')) || clean(named('description'));
   const siteName = clean(og('og:site_name'));
   const image = resolveOptional(url, og('og:image'));
-  const favicon = extractFavicon(links, url) ?? defaultFavicon(host);
+  const favicon = extractFavicon(links, url) ?? new URL('/favicon.ico', url).href;
 
   return {
     title,
@@ -219,12 +171,8 @@ function nonHtmlResult(url: URL, host: string, contentType: string): UnfurlResul
   return {
     title: decodeURIComponentSafe(filename),
     description: contentType ? `Type: ${contentType}` : '',
-    logo: { url: defaultFavicon(host) },
+    logo: { url: new URL('/favicon.ico', url).href },
   };
-}
-
-function defaultFavicon(host: string): string {
-  return `https://www.google.com/s2/favicons?domain=${host}&sz=128`;
 }
 
 function resolveOptional(base: URL, href?: string): string | undefined {
