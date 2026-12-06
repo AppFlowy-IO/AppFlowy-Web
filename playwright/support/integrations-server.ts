@@ -23,6 +23,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/remote-selection.fixture.tsx',
             'playwright/support/pdf.fixture.tsx',
             'playwright/support/image.fixture.tsx',
+            'playwright/support/video.fixture.tsx',
             'playwright/support/google-drive.fixture.tsx',
             'playwright/support/dashboard-owned-clone.fixture.tsx',
             'playwright/support/dashboard-view-startup.fixture.tsx',
@@ -54,6 +55,7 @@ export function fixtureHTML(
     | 'remote-selection'
     | 'pdf'
     | 'image'
+    | 'video'
     | 'google-drive'
     | 'dashboard-owned-clone'
     | 'dashboard-view-startup'
