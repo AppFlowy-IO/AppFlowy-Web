@@ -28,11 +28,16 @@ initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: ''
 const requestInstance = axios.create({ baseURL: location.origin });
 const query = new URLSearchParams(location.search);
 
-if (query.has('quota'))
-  updateServerInfo(getCloudBaseURL(), {
-    status: 'available',
-    info: { self_hosted: query.get('quota') === 'self-hosted' } as never,
-  });
+// Audio AI requires transcription, which servers offer with meetings enabled.
+// `meeting-disabled` turns it off; `hosting=self-hosted` (or a self-hosted
+// quota) selects a server without the hosted usage endpoint.
+updateServerInfo(getCloudBaseURL(), {
+  status: 'available',
+  info: {
+    self_hosted: query.get('quota') === 'self-hosted' || query.get('hosting') === 'self-hosted',
+    enable_meeting: !query.has('meeting-disabled'),
+  } as never,
+});
 const doc = new Y.Doc() as YDoc;
 const backgroundDoc = new Y.Doc() as YDoc;
 

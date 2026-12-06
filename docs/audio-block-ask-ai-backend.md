@@ -1,6 +1,6 @@
 # Audio block Ask AI: backend handoff
 
-Date: 2026-12-04. Frontend branch: `feat/audio-block-revamp`.
+Date: 2026-12-04. Frontend branch: `feat/audio-block-revamp`. Updated 2026-12-06 after the PR #755 review: Web changes below, and server behavior checked against Cloud Premium `main` at `315d46a32`.
 
 The revamped Audio block needs source-backed transcription, summarization, translation, and conversational Ask AI. Web already connects these actions to the existing meeting transcription and AI writer APIs. This handoff specifies the behavior those services must support and the remaining integration gaps; it does not propose rebuilding services that already provide it.
 
@@ -25,7 +25,7 @@ AppFlowy API calls use the authenticated workspace. Ordinary API responses use t
 
 | Step | Existing endpoint / contract |
 | --- | --- |
-| Check allowance | `GET /api/workspace/{workspaceId}/usage-and-limit`. Consumed fields: `ai_transcription_seconds`, `ai_transcription_seconds_limit`, `single_upload_limit`, `single_upload_unlimited`. |
+| Check allowance | `GET /api/workspace/{workspaceId}/usage-and-limit`, served only by the hosted billing gateway. Consumed fields: `ai_transcription_seconds`, `ai_transcription_seconds_limit`, `single_upload_limit`, `single_upload_unlimited`. Self-hosted servers have no such route (404): Web skips this check there and leaves limits to submission. |
 | Stage audio bytes when needed | `POST /api/file_storage/{workspaceId}/create_presigned_url` with `content_length`, `content_type`, and `file_key_prefix: "audio_file_transcription"`. Returns `upload_url` and `download_url`. Browser PUTs bytes to `upload_url` with Content-Type and **without** the AppFlowy bearer token. |
 | Submit transcription | `POST /api/meeting/{workspaceId}/v2/transcribe-audio`. Body contains `audio_url`, `speaker_labels: true`, `speech_models`, and either `language_detection: true` or `language_code`. Header: `x-transcription-duration`. |
 | Poll transcription | `GET /api/meeting/{workspaceId}/v2/get-transcript/{transcriptId}`. States: `queued`, `processing`, `completed`, `error`. |
@@ -44,26 +44,26 @@ Current writer payload, simplified to the fields relevant here:
 {
   "text": "<instruction or question>\n\n<transcript on first turn>",
   "completion_type": 7,
-  "format": { "output_content": 0, "output_layout": 0 },
+  "format": { "output_content": 0, "output_layout": 4 },
   "metadata": {
     "object_id": "<document view ID>",
     "workspace_id": "<workspace ID>",
     "rag_ids": ["<document view ID>"],
     "completion_history": [],
-    "web_search_enabled": true
+    "web_search_enabled": false
   }
 }
 ```
 
-`7` is `AskAIAnything`; `0/0` means text/paragraph output. Follow-ups carry `{ role: "human" | "ai", content: string }` history, including the first turn's transcript.
+`7` is Web's `AskAIAnything`, the server's `CompletionType::AskAI`. `0/4` asks for text in the Flex layout, which the server's prompt turns into "Prefer using Markdown". Audio sent `0/0` until 2026-12-06, and the paragraph layout tells the model to "Respond naturally in one paragraph", which flattened summaries and translations. Summary, translation and transcript follow-ups start with web search off; Ask AI starts with it on; the composer's toggle applies either way. Follow-ups carry `{ role: "human" | "ai", content: string }` history, including the first turn's transcript.
 
-The writer accepts a single JSON object with `application/json`, or a stream of concatenated JSON objects under the existing streaming content type. Text chunks use `{"1":"..."}`; comments use `{"4":"..."}`. The shared reader also recognizes image key `"2"`, but these audio text actions do not require images. Preserve stream compatibility: do not switch to SSE `data:` frames or return concatenated objects as a single `application/json` response without a coordinated client change. Nonzero `code` with `message`, or a string `error`, must remain detectable even after partial output and HTTP 200. An interrupted or empty result must not be presented as completed.
+A successful writer response is always `application/x-ndjson`, one JSON object per line; the server never answers success with a single `application/json` object, although the shared reader accepts one. Text chunks use `{"1":"..."}`. Comment frames `{"4":"..."}` come only from completion types 1 and 2 (improve writing, spelling and grammar), never from audio's type 7. The shared reader also recognizes image key `"2"`, but these audio text actions do not require images. Preserve stream compatibility: do not switch to SSE `data:` frames or return concatenated objects as a single `application/json` response without a coordinated client change. Nonzero `code` with `message`, or a string `error`, must remain detectable even after partial output and HTTP 200. An interrupted or empty result must not be presented as completed.
 
 ## Gaps and required support
 
 ### 1. Explicit audio task and evidence scope — frontend + backend
 
-**Current gap:** all generative actions use `AskAIAnything`. The task and translation language exist only in natural-language instructions. The audio caller passes `ragIds: []`, but `WriterRequest` replaces an empty array with the document ID. `MediaAssistant` also initializes web search to `true`, including automatic summary/translation runs. A transcript-only prompt does not establish a transcript-only retrieval contract.
+**Current gap:** all generative actions use `AskAIAnything`. The task and translation language exist only in natural-language instructions. The audio caller passes `ragIds: []`, but `WriterRequest` replaces an empty array with the document ID, and the server registers workspace content search whatever `rag_ids` contains. Automatic summary and translation runs now start with web search off. A transcript-only prompt still does not establish a transcript-only retrieval contract.
 
 Agree on a backward-compatible contract carrying an explicit task, audio/transcript reference, and evidence policy. Proposed semantics, with wire names to be agreed:
 
@@ -80,14 +80,14 @@ The Audio block accepts **MP3, WAV, OGG, FLAC, AAC, WMA, ALAC, AIFF, M4A**, plus
 
 - Confirm supported containers/codecs and normalize/transcode where needed to cover the block's advertised formats. Publish any remaining limitations so the client can show accurate action availability and errors. File-extension acceptance alone does not prove codec support.
 - Coordinate the frontend allowlist and duration-reading path. Some valid files cannot be decoded by browser metadata readers; adding backend codec support alone will not bypass that client failure.
-- Support both uploaded AppFlowy files and direct HTTP(S) media URLs. Protected uploads currently download through authenticated Web access and are reuploaded to transcription storage. An authorized server-side file reference would avoid that extra transfer; it is a proposed optimization, not the current request format.
-- Validate external URLs and redirects server-side, bound fetch size/time, and reject private/internal network destinations. Distinguish inaccessible/expired sources from unsupported audio. Never require provider credentials or signed URLs to be stored in document content.
+- Support both uploaded AppFlowy files and direct HTTP(S) media URLs. Protected uploads download through authenticated Web access and are reuploaded to transcription storage. Web downloads a protected file once per account and source, on the first Play, AI action or Download, and shares the bytes between them. An authorized server-side file reference would avoid the reupload; it is a proposed optimization, not the current request format.
+- AssemblyAI fetches `audio_url` itself: Cloud forwards the URL and never downloads it. Cloud can reject schemes and private or internal destinations by name, but cannot bound the provider's download size or time; rely on the provider's limits, or stage the media in AppFlowy storage first. Distinguish inaccessible/expired sources from unsupported audio. Never require provider credentials or signed URLs to be stored in document content.
 
 ### 3. Durable jobs, reuse, and cancellation — frontend + backend
 
-**Current gap:** the library supports retry/resume, but `AudioAssistant` stores transcript/job context only for the mounted panel and ignores its `onJob` callback. Closing the panel, changing action, or reloading loses that context. Unmount suspends polling; it does not cancel the remote job. A later action may upload/transcribe the same recording again.
+**Current gap:** the block keeps one transcription session and transcript per account and source across actions and reopened composers, so Transcript, Summarize, Translate and Ask transcribe once, and a composer closed during transcription resumes the same job. A reload, or another editor of the same document, transcribes again: Web still ignores `onJob` and saves no job ID. Unmount suspends polling; it does not cancel the remote job.
 
-- Return a stable, authorized job/transcript ID that can be resumed after a disconnect or reopened panel. Scope lookup and reuse to the current workspace, authorized user, source revision, and relevant recognition settings; revalidate access on reuse.
+- Already provided: Cloud records each transcript ID with the workspace that submitted it, serves it again to that workspace, and refuses other workspaces (Cloud PR #1718). Remaining: scope reuse to the source revision and relevant recognition settings, and revalidate access on reuse.
 - Support idempotent submission so a timeout after server acceptance does not create a second billable job on retry. Same-source Transcript → Summarize → Translate should reuse the transcript when still valid. Different recognition settings must not be accidentally deduplicated together.
 - Specify transcript retention/expiry, expired-job recovery, and whether completed transcripts can be reused after reopening. The frontend must retain the reference and wire resume; that is not implemented by the current block.
 - Distinguish stopping observation from cancelling provider work and deleting retained results. Confirm the existing DELETE endpoint's semantics and cancellation/billing behavior. Do not treat an aborted HTTP request as proof that remote work stopped.
@@ -100,7 +100,7 @@ The Audio block accepts **MP3, WAV, OGG, FLAC, AAC, WMA, ALAC, AIFF, M4A**, plus
 - Measure actual audio duration server-side. For direct URLs, the current client sends `x-transcription-duration: 0`; this cannot mean free or unlimited transcription. For files, the browser reports rounded-down metadata duration, which is only an estimate.
 - Define one consistent charge/reservation/refund policy for retries, resume, failed/cancelled work, and the automatic language-specific second pass. Transcript reuse must not charge transcription again; separate writer requests still follow the AI response policy.
 - Prerecorded audio does not call `update-used-transcribe-duration`; server transcription accounting must be authoritative. Do not require the client to report the same prerecorded duration again through the live-meeting accounting path.
-- Confirm audio transcription availability in hosted and self-hosted configurations. The Audio UI currently uses the general AI-enabled gate, not a separate transcription-capability check. If transcription is independently unavailable, expose that distinction for the frontend instead of allowing a late generic failure.
+- Transcription availability: Web shows audio AI only when the server reports `enable_meeting` (transcription configured) as well as AI. An empty block keeps general Ask AI. Self-hosted servers answer `usage-and-limit` with 404, so Web skips that preflight there.
 
 ### 5. Grounded output and long recordings — backend
 
@@ -128,7 +128,7 @@ Use deterministic provider adapters for failure/billing tests, then verify repre
 6. Queued/processing/completed/error, paragraph fallback, job expiry, polling timeout, and generation failure after transcription preserve recoverability. Cancellation/deletion semantics match the agreed contract.
 7. Split stream frames, malformed/truncated output, no content, HTTP errors, and an error after partial HTTP-200 output never produce a false completed result. Verify client abort and expired authentication.
 
-Current Web coverage already exercises mocked Transcript/Summarize/Translate results and insertion, quota rejection before submission, source/account invalidation, and composer dismissal. It does **not** certify live recognition quality, provider codec coverage, server authorization, job retention/reuse, or billing. No runtime tests were rerun for this documentation-only handoff.
+Current Web coverage already exercises mocked Transcript/Summarize/Translate results and insertion, quota rejection before submission, source/account invalidation, composer dismissal, one transcription serving several actions, protected bytes shared by playback, transcription and Download, the `enable_meeting` gate, the self-hosted usage skip, and the writer's format and web-search defaults. It does **not** certify live recognition quality, provider codec coverage, server authorization, job retention/reuse, or billing. No runtime tests were rerun for this documentation-only handoff.
 
 ## Code references and handoff decisions
 

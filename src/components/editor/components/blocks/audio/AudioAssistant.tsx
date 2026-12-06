@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
-import { AudioFileTranscription } from '@/application/integrations/audio-file-transcription';
+import { AudioFileTranscription, AudioTranscriptionSource } from '@/application/integrations/audio-file-transcription';
 import { AudioTranscriptionError } from '@/application/integrations/transcription-media';
 import { YjsEditor } from '@/application/slate-yjs';
+import { OutputContent, OutputLayout, ResponseFormat } from '@/components/chat/types';
 import { AudioBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { fetchFile } from '@/utils/download';
 import { getErrorMessage } from '@/utils/errors';
 import { isAppFlowyAuthenticatedFileUrl, resolveFileUrl } from '@/utils/file-storage-url';
 
@@ -15,64 +15,64 @@ import MediaAssistant from '../media/MediaAssistant';
 
 import { AudioAction } from './audio-actions';
 import { audioName } from './audio-data';
+import { AudioFileLease, retainAudioFile } from './audio-file-cache';
 import { writableAudio } from './audio-upload';
+import { AudioTranscription } from './useAudioAI';
+
+const ignoreProgress = { onStage: () => undefined, onUsage: () => undefined, onJob: () => undefined };
+// The writer's default paragraph layout asks for a one-paragraph answer, which
+// flattens a translated transcript or a structured summary.
+const audioFormat: ResponseFormat = { output_content: OutputContent.TEXT, output_layout: OutputLayout.Flex };
+const cancelled = () => new DOMException('Cancelled', 'AbortError');
 
 export default function AudioAssistant({
   node,
   mode,
+  transcription,
   onClose,
 }: {
   node: AudioBlockNode;
   mode: Exclude<AudioAction, 'caption'>;
+  transcription: AudioTranscription;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
-  const { workspaceId, viewId } = useEditorContext();
-  const session = useMemo(
-    () =>
-      new AudioFileTranscription(workspaceId, {
-        onStage: () => undefined,
-        onUsage: () => undefined,
-        onJob: () => undefined,
-      }),
-    [workspaceId]
-  );
-  const transcript = useRef<string>();
-  const file = useRef<File>();
-
-  useEffect(() => () => session.suspend(), [session]);
+  const { viewId } = useEditorContext();
   const prepareText = useCallback(
     async (signal: AbortSignal) => {
       const current = writableAudio(editor, node.blockId);
 
       if (!current || current.data.url !== node.data.url) throw new Error(t('web.audioBlock.sourceChanged'));
       if (!node.data.url) return '';
-      if (transcript.current) return transcript.current;
+      if (transcription.transcript) return transcription.transcript;
+      const session = (transcription.session ??= new AudioFileTranscription(transcription.workspaceId, ignoreProgress));
       const cancel = () => session.suspend();
+      let file: AudioFileLease | undefined;
 
       signal.addEventListener('abort', cancel, { once: true });
       try {
-        const url = resolveFileUrl(node.data.url, workspaceId, viewId);
+        const url = resolveFileUrl(node.data.url, transcription.workspaceId, viewId);
+        let source: AudioTranscriptionSource = { url };
 
-        if (isAppFlowyAuthenticatedFileUrl(url) && !file.current && !session.canRetry) {
-          const response = await fetchFile(url, signal);
+        // The transcription service cannot read protected files. Upload their
+        // bytes, shared with the player; a retry reuses the uploaded copy.
+        if (isAppFlowyAuthenticatedFileUrl(url) && !session.canRetry) {
+          file = retainAudioFile(url, transcription.owner);
+          const blob = await file.load(signal);
 
-          if (!response.ok) throw new Error(t('web.audioBlock.loadFailed'));
-          file.current = new File([await response.blob()], audioName(node.data), {
-            type: response.headers.get('Content-Type') || 'audio/mpeg',
-          });
+          source = new File([blob], audioName(node.data), { type: blob.type || 'audio/mpeg' });
         }
 
-        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        if (signal.aborted) throw cancelled();
         const live = writableAudio(editor, node.blockId);
 
         if (!live || live.data.url !== node.data.url) throw new Error(t('web.audioBlock.sourceChanged'));
-        const result = session.canRetry ? await session.retry() : await session.start(file.current || { url });
+        const result = session.canRetry ? await session.retry() : await session.start(source);
 
-        if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        transcript.current = result.text || result.segments.map((segment) => segment.text).join('\n');
-        return transcript.current;
+        if (signal.aborted) throw cancelled();
+        transcription.transcript = result.text || result.segments.map((segment) => segment.text).join('\n');
+        return transcription.transcript;
       } catch (error) {
         if (signal.aborted) throw error;
         throw new Error(
@@ -84,9 +84,10 @@ export default function AudioAssistant({
         );
       } finally {
         signal.removeEventListener('abort', cancel);
+        file?.release();
       }
     },
-    [editor, node.blockId, node.data, session, t, viewId, workspaceId]
+    [editor, node.blockId, node.data, transcription, t, viewId]
   );
   const translating = mode.startsWith('translate:');
   const label = t(
@@ -108,6 +109,10 @@ export default function AudioAssistant({
       actionLabel={label}
       prepareText={prepareText}
       verbatim={mode === 'transcript'}
+      format={audioFormat}
+      // Summaries, transcripts and translations rest on the recording alone.
+      // A free question may use the web; the toggle stays available either way.
+      defaultWebSearch={mode === 'ask'}
       initialPrompt={
         translating
           ? t('web.audioBlock.translatePrompt', { language: mode.slice(10) })
