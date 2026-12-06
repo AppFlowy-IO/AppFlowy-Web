@@ -2421,7 +2421,8 @@
   },
   "document": {
     "rowDocument": {
-      "noAccess": "You don't have permission to view this row document"
+      "noAccess": "You don't have permission to view this row document",
+      "unavailableOffline": "This row page isn’t available offline. Connect to the internet to open it."
     },
     "inlineDatabase": {
       "viewInTrash": "This referenced database is in Trash",

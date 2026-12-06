@@ -1631,6 +1631,8 @@ export type LoadView = (
 ) => Promise<YDoc>;
 
 export interface LoadRowDocumentOptions {
+  /** Read only a hydrated local row body. A cache miss returns null without making a request. */
+  localOnly?: boolean;
   maxAttempts?: number;
   /** Require a successful server fetch instead of falling back to local cached content. */
   requireServerFetch?: boolean;
