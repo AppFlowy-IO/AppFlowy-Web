@@ -21,6 +21,7 @@ import {
   insertBlocksAtCaret,
   shouldMergeFirstFragmentNodeInline,
 } from '@/components/editor/utils/insert-blocks-at-caret';
+import { DatabaseCopyCancelled } from '@/components/feature-prompts/anchored-view-policy';
 import { getErrorMessage } from '@/utils/errors';
 
 export function withSubpages<T extends ReactEditor>(editor: T, getContext: () => EditorContextState): T {
@@ -88,7 +89,9 @@ export function withSubpages<T extends ReactEditor>(editor: T, getContext: () =>
         else await prepared.rollback();
       }
     })()
-      .catch((error) => notify.error(getErrorMessage(error)))
+      .catch((error) => {
+        if (!(error instanceof DatabaseCopyCancelled)) notify.error(getErrorMessage(error));
+      })
       .finally(() => target.unref());
   };
 

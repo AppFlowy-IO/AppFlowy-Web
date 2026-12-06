@@ -2,6 +2,23 @@ import { Page, APIRequestContext } from '@playwright/test';
 import { TestConfig } from './test-config';
 import { assertSuccessfulAppFlowyResponse } from './appflowy-response';
 
+import { anchoredViewPromptPolicy } from '../../src/components/feature-prompts/anchored-view-policy';
+import { promptHistoryKey } from '../../src/components/feature-prompts/prompt-history';
+
+/** Most creation tests exercise a returning user. Reminder tests start with fresh history. */
+export async function setDesktopReminderHistory(page: Page, state: 'fresh' | 'upgraded') {
+  const userId = await page.evaluate(() => JSON.parse(localStorage.getItem('token') ?? '{}').user?.id as string | undefined);
+
+  if (!userId) throw new Error('A signed-in user is required to set the desktop reminder history');
+  const { id, minimumDesktopVersion } = anchoredViewPromptPolicy;
+  const key = promptHistoryKey(userId, id, minimumDesktopVersion);
+
+  await page.evaluate(({ key, state }) => {
+    if (state === 'fresh') localStorage.removeItem(key);
+    else if (localStorage.getItem(key) === null) localStorage.setItem(key, 'dismissed');
+  }, { key, state });
+}
+
 /**
  * E2E test utility for authentication with GoTrue admin
  * Migrated from: cypress/support/auth-utils.ts
@@ -260,6 +277,8 @@ export class AuthTestUtils {
       },
       { tokenData, refreshToken: sessionRefreshToken }
     );
+
+    await setDesktopReminderHistory(page, 'upgraded');
 
     // Navigate to the app
     await page.goto('/app');

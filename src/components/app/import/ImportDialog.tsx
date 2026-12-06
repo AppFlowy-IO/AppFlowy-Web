@@ -13,6 +13,7 @@ import { ReactComponent as NotionIcon } from '@/assets/icons/notion.svg';
 import { ReactComponent as PdfIcon } from '@/assets/icons/pdf.svg';
 import { ReactComponent as TextIcon } from '@/assets/icons/text.svg';
 import { useAppOperations, useCurrentWorkspaceId, useOpenPageModal, useToView } from '@/components/app/app.hooks';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import {
   ImportAbortError,
   ImportFileBatchItem,
@@ -86,6 +87,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
   const { t } = useTranslation();
   const workspaceId = useCurrentWorkspaceId();
   const { addPage } = useAppOperations();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const openPageModal = useOpenPageModal();
   const toView = useToView();
   const [active, setActive] = useState<ImportFormat | null>(null);
@@ -264,6 +266,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
       ) => Promise<{ items: ImportFileBatchItem[]; aborted: boolean }>
     ) => {
       if (!workspaceId || files.length === 0) return;
+      if (format === 'csv' && !(await confirmViewCreation())) return;
       const controller = new AbortController();
 
       abortRef.current?.abort();
@@ -290,7 +293,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
         setBatchProgress(null);
       }
     },
-    [workspaceId, reportBatch, close, toView, t]
+    [workspaceId, confirmViewCreation, reportBatch, close, toView, t]
   );
 
   const handleCsv = useCallback(
@@ -330,6 +333,8 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
   const handleZip = useCallback(
     async (file: File, source: ZipImportFormat) => {
       if (!workspaceId) return;
+      // A Notion export can include databases alongside its documents.
+      if (source === 'notion' && !(await confirmViewCreation())) return;
       const controller = new AbortController();
 
       abortRef.current?.abort();
@@ -358,7 +363,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
         setActive(null);
       }
     },
-    [workspaceId, parentViewId, close, t]
+    [confirmViewCreation, workspaceId, parentViewId, close, t]
   );
 
   const onMarkdownPicked = useCallback(

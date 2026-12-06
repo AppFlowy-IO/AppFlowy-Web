@@ -8,6 +8,7 @@ import { Role, SubscriptionInterval, SubscriptionPlan, View, ViewLayout, Workspa
 import { AppEventEmitter, AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import AddPageActions from '@/components/app/view-actions/AddPageActions';
+import { FeaturePromptProvider } from '@/components/feature-prompts/FeaturePromptProvider';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
@@ -393,4 +394,32 @@ describe.each(['page', 'view'] as const)('Database %s creation menu', (surface) 
     expect(mockGetSubscriptions).not.toHaveBeenCalled();
     expect(mockCheckout).not.toHaveBeenCalled();
   });
+});
+
+
+it('does not spend a desktop reminder on a plain page and cancels database creation before its request', async () => {
+  mockWorkspaceId = 'desktop-reminder-page';
+  mockAddPage.mockReset().mockResolvedValue({ view_id: 'created-page' });
+  const show = () => render(
+    <FeaturePromptProvider userId='desktop-reminder-page'><CreationMenu surface='page' /></FeaturePromptProvider>
+  );
+  const plain = show();
+
+  fireEvent.click(await screen.findByTestId('add-document-button'));
+  await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  plain.unmount();
+
+  const database = show();
+
+  fireEvent.click(await screen.findByTestId('add-grid-button'));
+  fireEvent.click(await screen.findByText('button.cancel'));
+  expect(mockAddPage).toHaveBeenCalledTimes(1);
+  database.unmount();
+
+  show();
+  fireEvent.click(await screen.findByTestId('add-grid-button'));
+  fireEvent.click(await screen.findByText('web.continue'));
+  await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(2));
+  expect(mockAddPage).toHaveBeenLastCalledWith(parent.view_id, expect.objectContaining({ layout: ViewLayout.Grid }));
 });

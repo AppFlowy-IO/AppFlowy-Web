@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { ViewLayout } from '@/application/types';
-import { canBeMoved } from '@/application/view-utils';
+import { canBeMoved, containsDatabaseView } from '@/application/view-utils';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
@@ -28,6 +28,7 @@ import {
 } from '@/components/app/view-actions/formDuplicateSafety';
 import MovePagePopover from '@/components/app/view-actions/MovePagePopover';
 import { DocumentWidthMenu } from '@/components/app/view-actions/DocumentWidthMenu';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
@@ -59,6 +60,7 @@ function MoreActionsContent({
   const { t } = useTranslation();
   const { openDeleteModal, showBlockingLoader, hideBlockingLoader } = useAppOverlayContext();
   const workspaceId = useCurrentWorkspaceId();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const view = useAppView(viewId);
   const layout = view?.layout;
   const outline = useAppOutline();
@@ -78,15 +80,18 @@ function MoreActionsContent({
   const handleDuplicateClick = useCallback(async () => {
     if (!workspaceId) return;
     itemClicked?.();
-    // Show blocking loader to prevent user from interacting with the UI
-    // (e.g., clicking on the duplicated page before it's fully created)
-    showBlockingLoader(`${t('moreAction.duplicateView')}...`);
+    let showingLoader = false;
+
     try {
-      await assertGenericDeepDuplicateIsSafe({
+      const source = await assertGenericDeepDuplicateIsSafe({
         workspaceId,
         viewId,
         knownView: view,
       });
+
+      if (containsDatabaseView(source) && !(await confirmViewCreation())) return;
+      showBlockingLoader(`${t('moreAction.duplicateView')}...`);
+      showingLoader = true;
       // Sync all collab documents to the server via HTTP API before duplicating
       // This is similar to desktop's collab_full_sync_batch - ensures the server
       // has the latest data before the duplicate operation
@@ -115,11 +120,12 @@ function MoreActionsContent({
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      hideBlockingLoader();
+      if (showingLoader) hideBlockingLoader();
     }
   }, [
     workspaceId,
     viewId,
+    confirmViewCreation,
     refreshOutline,
     loadViewChildren,
     parentViewId,

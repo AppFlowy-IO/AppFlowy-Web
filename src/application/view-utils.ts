@@ -45,6 +45,13 @@ export function isDatabaseLayout(layout: ViewLayout): boolean {
   );
 }
 
+type ViewTree = { layout: ViewLayout; children?: ViewTree[]; child_views?: ViewTree[] | null };
+
+/** Both a workspace subtree and a published template can contain nested databases. */
+export function containsDatabaseView(view: ViewTree | null | undefined): boolean {
+  return Boolean(view && (isDatabaseLayout(view.layout) || (view.children ?? view.child_views)?.some(containsDatabaseView)));
+}
+
 /**
  * Check if a view is marked as embedded in its extra.
  *

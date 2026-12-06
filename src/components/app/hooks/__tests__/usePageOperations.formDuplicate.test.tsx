@@ -1,12 +1,19 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen } from '@testing-library/react';
 import { type ReactNode } from 'react';
 
 import { PageService } from '@/application/services/domains';
-import { Role, View, ViewLayout } from '@/application/types';
+import { getView } from '@/application/services/js-services/http/view-api';
+import { DatabaseCopyConfirmation, Role, View, ViewLayout } from '@/application/types';
 import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 import { FORM_DEEP_DUPLICATE_UNAVAILABLE_MESSAGE } from '@/components/app/view-actions/formDuplicateSafety';
 
+import { DatabaseCopyCancelled } from '@/components/feature-prompts/anchored-view-policy';
+import { FeaturePromptProvider } from '@/components/feature-prompts/FeaturePromptProvider';
+
 import { usePageOperations } from '../usePageOperations';
+
+jest.mock('@/application/services/js-services/http/view-api', () => ({ getView: jest.fn() }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 jest.mock('@/application/services/domains', () => ({
   BillingService: {},
@@ -95,4 +102,32 @@ describe('usePageOperations Form duplication guard', () => {
     expect(syncAllToServer).not.toHaveBeenCalled();
     expect(PageService.duplicate).not.toHaveBeenCalled();
   });
+});
+
+
+it('checks nested databases before a page copy and shares consent across all copies in one gesture', async () => {
+  const source = { ...createView('doc', ViewLayout.Document), children: [createView('grid', ViewLayout.Grid)] };
+  const syncAllToServer = jest.fn().mockResolvedValue(undefined);
+
+  jest.mocked(getView).mockResolvedValue(source);
+  const { result } = renderHook(() => usePageOperations({ outlineRef: { current: [] }, syncAllToServer }), {
+    wrapper: ({ children }) => <Wrapper><FeaturePromptProvider userId='copy-user'>{children}</FeaturePromptProvider></Wrapper>,
+  });
+  const cancel = result.current.duplicatePage(source.view_id);
+
+  fireEvent.click(await screen.findByText('button.cancel'));
+  await expect(cancel).rejects.toBeInstanceOf(DatabaseCopyCancelled);
+  expect(syncAllToServer).not.toHaveBeenCalled();
+  expect(PageService.duplicate).not.toHaveBeenCalled();
+
+  const databaseCopyConfirmation: DatabaseCopyConfirmation = {};
+  const copy = result.current.duplicatePage(source.view_id, { databaseCopyConfirmation });
+
+  fireEvent.click(await screen.findByText('web.continue'));
+  await copy;
+  await result.current.duplicatePage(source.view_id, { databaseCopyConfirmation });
+  expect(PageService.duplicate).toHaveBeenCalledTimes(2);
+  // The confirmation is local UI state and must never enter a request payload.
+  expect(PageService.duplicate).toHaveBeenLastCalledWith('workspace-id', source.view_id, {});
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

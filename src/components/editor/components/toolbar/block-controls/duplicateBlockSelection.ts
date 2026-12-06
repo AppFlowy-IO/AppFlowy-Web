@@ -6,7 +6,7 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { getBlock, getBlockIndex } from '@/application/slate-yjs/utils/yjs';
-import { BlockData, CollabOrigin, YjsEditorKey } from '@/application/types';
+import { BlockData, CollabOrigin, DatabaseCopyConfirmation, YjsEditorKey } from '@/application/types';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { EditorContextState } from '@/components/editor/EditorContext';
@@ -34,7 +34,8 @@ export async function duplicateBlockSelection(
   editor: YjsEditor,
   blockIds: string[],
   context: EditorContextState,
-  getData?: (source: Element) => BlockData | undefined
+  getData?: (source: Element) => BlockData | undefined,
+  databaseCopyConfirmation?: DatabaseCopyConfirmation
 ): Promise<{ source: Element; blockId: string }[]> {
   if (editor.readOnly || context.readOnly || !YjsEditor.connected(editor)) return [];
   editor.flushLocalChanges();
@@ -47,7 +48,9 @@ export async function duplicateBlockSelection(
   if (selected.length === 0 || selected.some(({ source }) => hasUnfinishedImageUpload(editor, source))) return [];
   const prepared = await prepareSubpageFragment(
     selected.map(({ source }) => source),
-    context
+    context,
+    false,
+    databaseCopyConfirmation
   );
   let inserted = false;
 

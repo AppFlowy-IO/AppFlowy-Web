@@ -25,6 +25,8 @@
     "../playwright.google-drive.config.ts",
     "support/google-drive.fixture.tsx",
     "e2e/calendar/calendar-popup.spec.ts",
+    "e2e/database/desktop-upgrade-reminder.spec.ts",
+    "e2e/embeded/database/linked-database-slash-menu.spec.ts",
     "support/calendar-popup.fixture.tsx",
     "support/row-text-page-link.fixture.tsx",
     "fixtures/form/**/*.tsx",

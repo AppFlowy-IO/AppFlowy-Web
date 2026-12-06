@@ -2622,7 +2622,13 @@ export interface DuplicatePageOptions {
   source?: number;
 }
 
+/** Reuse one compatibility decision across all page copies in an editor gesture. */
+export interface DatabaseCopyConfirmation {
+  decision?: boolean | Promise<boolean>;
+}
+
 export interface DuplicatePageOperationOptions extends DuplicatePageOptions {
+  databaseCopyConfirmation?: DatabaseCopyConfirmation;
   /** Registers the created view for cleanup; duplication may still fail after this callback. */
   onDuplicated?: (viewId: string) => void;
   /**

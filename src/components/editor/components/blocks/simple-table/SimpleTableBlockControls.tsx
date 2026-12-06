@@ -13,6 +13,7 @@ import { notify } from '@/components/_shared/notify';
 import { createDatabaseNodeData } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
 import { SimpleTableNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { getErrorMessage } from '@/utils/errors';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
@@ -25,6 +26,7 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
   const editor = useSlateStatic() as YjsEditor;
   const { workspaceId, viewId, loadViewMeta, deletePage } = useEditorContext();
   const { t } = useTranslation();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const [converting, setConverting] = useState(false);
   const conversion = useRef<AbortController | null>(null);
 
@@ -51,9 +53,10 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
 
   const convertToDatabase = async () => {
     if (!loadViewMeta || conversion.current) return;
+    if (!(await confirmViewCreation())) return;
     const table = currentTable();
 
-    if (!table) return;
+    if (!table || conversion.current) return;
     const controller = new AbortController();
     const csv = simpleTableCsv(table);
     let createdViewId: string | undefined;

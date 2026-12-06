@@ -24,6 +24,7 @@ import { seedNumberWidgetChart } from '@/application/database-yjs/dashboard-widg
 import { DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { getDatabaseFromDoc } from '@/application/database-yjs/database-view-doc-ops';
 import { DatabaseViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { assertDashboardViewCreationOnline } from '@/application/view-online-policy';
 import { isInvalidSubscriptionPlanError } from '@/utils/billing-error';
 import { getErrorMessage } from '@/utils/errors';
@@ -167,6 +168,7 @@ export function useOwnedWidgetViews({
   ownerOfNow,
   getSourceDoc,
 }: UseOwnedWidgetViewsOptions): OwnedWidgetViews {
+  const confirmViewCreation = useAnchoredViewPrompt();
   const { t } = useTranslation();
   const context = useDatabaseContext();
   const latest = useRef({ context, t, mobileContext, updateRows, getRows, ownerOfNow, getSourceDoc });
@@ -340,6 +342,10 @@ export function useOwnedWidgetViews({
 
       try {
         assertDashboardViewCreationOnline();
+        const decision = confirmViewCreation();
+
+        if (typeof decision === 'boolean' ? !decision : !(await decision)) return;
+        if (!findDashboardWidget(latest.current.getRows(), widgetId)) return;
         duplicatingWidget.set(widgetId);
         const meta = await deps.loadViewMeta?.(viewId).catch(() => null);
         const doc = databaseId === hostDatabaseId ? deps.databaseDoc : latest.current.getSourceDoc(databaseId);
@@ -372,7 +378,7 @@ export function useOwnedWidgetViews({
         duplicatingWidget.set(null);
       }
     },
-    [dashboardViewId, deleteOwnedViewNow, duplicatingWidget, getDeps, hostDatabaseId]
+    [confirmViewCreation, dashboardViewId, deleteOwnedViewNow, duplicatingWidget, getDeps, hostDatabaseId]
   );
 
   const renameWidgetView = useCallback(

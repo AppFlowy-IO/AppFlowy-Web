@@ -16,6 +16,7 @@ import { executeDatabaseOperations as executeOperations } from '@/application/da
 import { removeCreatedDatabaseView } from '@/application/database-yjs/list-layout';
 import { getOverlayTarget } from '@/application/database-yjs/view-conditions-overlay';
 import { DatabaseViewLayout, YDatabaseView, YjsDatabaseKey } from '@/application/types';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { Log } from '@/utils/log';
 
 function plainList(view: YDatabaseView, key: YjsDatabaseKey.filters | YjsDatabaseKey.sorts): SavedFilterNode[] {
@@ -61,12 +62,13 @@ export function useSaveDrillAsView({
   const { t } = useTranslation();
   const context = useDatabaseContext();
   const sharedRoot = useSharedRoot();
+  const confirmViewCreation = useAnchoredViewPrompt();
 
   return useCallback(
     async (name: string): Promise<string | null> => {
       const { databaseDoc, deletePage, navigateToView } = context;
 
-      if (!drillView) return null;
+      if (!drillView || context.readOnly || context.canWrite === false || !(await confirmViewCreation())) return null;
       const chartView = getOverlayTarget(drillView);
       const parentViewId = containerViewId ?? context.databasePageId;
       let viewId: string | null = null;
@@ -140,6 +142,6 @@ export function useSaveDrillAsView({
       void navigateToView?.(viewId);
       return viewId;
     },
-    [categoryNodes, containerViewId, context, drillView, globals, onClose, sharedRoot, t]
+    [categoryNodes, confirmViewCreation, containerViewId, context, drillView, globals, onClose, sharedRoot, t]
   );
 }

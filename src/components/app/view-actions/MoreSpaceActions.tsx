@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { PageService } from '@/application/services/domains';
 import { View } from '@/application/types';
+import { containsDatabaseView } from '@/application/view-utils';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as SettingsIcon } from '@/assets/icons/settings.svg';
@@ -14,6 +15,7 @@ import {
   FORM_DEEP_DUPLICATE_UNAVAILABLE_MESSAGE,
   isUnsafeFormDeepDuplicate,
 } from '@/components/app/view-actions/formDuplicateSafety';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 
@@ -33,6 +35,7 @@ function MoreSpaceActions({
   const { t } = useTranslation();
   const { openDeleteSpaceModal, openManageSpaceModal } = useAppOverlayContext();
   const workspaceId = useCurrentWorkspaceId();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const [duplicateLoading, setDuplicateLoading] = useState(false);
   const refreshOutline = useRefreshOutline();
   const formDuplicateUnavailable = isUnsafeFormDeepDuplicate(view);
@@ -41,11 +44,13 @@ function MoreSpaceActions({
     if (!workspaceId) return;
     setDuplicateLoading(true);
     try {
-      await assertGenericDeepDuplicateIsSafe({
+      const source = await assertGenericDeepDuplicateIsSafe({
         workspaceId,
         viewId: view.view_id,
         knownView: view,
       });
+
+      if (containsDatabaseView(source) && !(await confirmViewCreation())) return;
       await PageService.duplicate(workspaceId, view.view_id);
 
       void refreshOutline?.();
@@ -56,7 +61,7 @@ function MoreSpaceActions({
     } finally {
       setDuplicateLoading(false);
     }
-  }, [onClose, refreshOutline, view, workspaceId]);
+  }, [confirmViewCreation, onClose, refreshOutline, view, workspaceId]);
 
   const handleManageClick = useCallback(() => {
     onClose();

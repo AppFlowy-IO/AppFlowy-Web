@@ -69,6 +69,12 @@ This is a regression checklist and record of user expectations, not a claim that
 - Create Summary and Transcript sections without child blocks, like Flutter's `aiMeetingNode()`; only Notes starts with an empty paragraph. A placeholder paragraph makes desktop show an empty Summary tab and shifts every stored index. Viewing a desktop meeting on Web must not add child blocks.
 - Web-created Google Calendar meeting pages match Flutter's MeetingPageCreator: `show_notes_directly: true` and childless Summary/Transcript. With `false`, desktop hid their attendee notes behind its welcome screen.
 
+## Desktop upgrade reminder for database views (2026-12-06)
+
+- Ask before a user action creates database views. AppFlowy Desktop versions before 0.16.0 can show views added to an existing database as empty. The server chooses the row format, and the first view of a new database still uses the original format.
+- Database pages, tabs, inline and linked views, copies, dashboard views, and database imports share two displays per signed-in account in the browser. Confirming “I already use AppFlowy Desktop 0.16.0 or later” skips the remaining reminder. Cancel leaves the action unstarted.
+- Count a compound action once, including a dashboard with multiple owned views or a copied page tree. Keep ordinary document creation, row creation, and switching to an existing view outside the reminder.
+
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 
 - `/Linked Dashboard` listed only databases and always created an empty dashboard view. Picking the database of an existing dashboard inserted a blank "View of <database>" in Edit mode instead of its widgets. Desktop behaves the same (`resolve_linked_view_layout_deps` seeds an empty dashboard); its port is pending.
