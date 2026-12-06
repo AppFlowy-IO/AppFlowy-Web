@@ -3,8 +3,7 @@ import download from 'downloadjs';
 import { getTokenParsed } from '@/application/session/token';
 import {
   isAppFlowyAuthenticatedFileUrl,
-  isAppFlowyFileStorageUrl,
-  isAppFlowyPublicFormUploadUrl,
+  resolveAuthenticatedFileRoute,
 } from '@/utils/file-storage-url';
 import { openUrl } from '@/utils/url';
 
@@ -99,10 +98,12 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
 }
 
 async function fetchFile(url: string): Promise<Response> {
-  if (!isAppFlowyAuthenticatedFileUrl(url)) return fetch(url);
+  const route = resolveAuthenticatedFileRoute(url);
+
+  if (!route) return fetch(url);
 
   const token = getTokenParsed();
-  const requiresMemberAuth = isAppFlowyPublicFormUploadUrl(url);
+  const requiresMemberAuth = route.kind === 'form-upload';
 
   if (requiresMemberAuth && !token) {
     throw new Error('Authentication required for AppFlowy file download');
@@ -110,9 +111,9 @@ async function fetchFile(url: string): Promise<Response> {
 
   // Regular /api/file_storage URLs may be readable anonymously on published
   // and template pages. Preserve that path for logged-out viewers.
-  if (!token) return fetch(url);
+  if (!token) return fetch(route.url);
 
-  const authenticated = await fetch(url, {
+  const authenticated = await fetch(route.url, {
     headers: {
       Authorization: `Bearer ${token.access_token}`,
       'x-platform': 'web-app',
@@ -122,8 +123,8 @@ async function fetchFile(url: string): Promise<Response> {
   // A stale session must not break an otherwise public legacy file. Durable
   // form uploads are intentionally member-only, so never retry those without
   // the bearer token.
-  if (isAppFlowyFileStorageUrl(url) && (authenticated.status === 401 || authenticated.status === 403)) {
-    return fetch(url);
+  if (route.kind === 'storage' && (authenticated.status === 401 || authenticated.status === 403)) {
+    return fetch(route.url);
   }
 
   return authenticated;

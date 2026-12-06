@@ -20,7 +20,7 @@ import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
 import { Toaster } from '@/components/ui/sonner';
 import { i18nInstance } from '@/i18n/config';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
 import '@/styles/global.css';
 
@@ -29,7 +29,7 @@ const requestInstance = axios.create({ baseURL: location.origin });
 const query = new URLSearchParams(location.search);
 
 if (query.has('quota'))
-  updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+  updateServerInfo(getCloudBaseURL(), {
     status: 'available',
     info: { self_hosted: query.get('quota') === 'self-hosted' } as never,
   });

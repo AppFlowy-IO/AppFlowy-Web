@@ -32,7 +32,7 @@ function Location() {
 function setup(error: ReferenceError, loadTrashViews = jest.fn().mockResolvedValue([])) {
   const retry = jest.fn();
   const result = render(
-    <MemoryRouter initialEntries={['/app/workspace/shared-page']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/app/workspace/shared-page']}>
       <Location />
       <PageReferenceError pageId='target' error={error} loading={false} retry={retry} loadTrashViews={loadTrashViews} />
     </MemoryRouter>

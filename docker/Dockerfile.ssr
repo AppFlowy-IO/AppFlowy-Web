@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build stage - Build the React application
-FROM node:20.12.0-alpine AS builder
+# Only browser assets cross the stage boundary, so compile them natively.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 
 ARG VERSION
 ENV NODE_ENV=production
@@ -26,14 +27,14 @@ ARG APPFLOWY_GOOGLE_DRIVE_PICKER_API_KEY
 RUN NODE_OPTIONS="--max-old-space-size=8192" APPFLOWY_WEB_VERSION="${VERSION}" pnpm run build
 
 # Runtime stage - SSR with Bun + nginx
-FROM oven/bun:latest
+FROM oven/bun:1.4.5-alpine AS runtime
 
 WORKDIR /app
 
 # Install nginx and supervisor for process management
-RUN apt-get update && \
-    apt-get install -y nginx supervisor && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
+RUN apk --no-cache upgrade && \
+    apk add --no-cache nginx supervisor && \
+    mkdir -p /var/log/supervisor
 
 # Install Node dependencies for SSR server
 RUN bun install cheerio pino pino-pretty ipaddr.js@2.5.0
@@ -46,7 +47,9 @@ COPY --from=builder /app/dist /app/dist
 # Copy all SSR server files (server.ts imports config.ts, logger.ts, routes.ts, etc.)
 COPY deploy/ /app/deploy/
 COPY api/_lib/youtube.ts api/_lib/youtube-import.ts /app/api/_lib/
+COPY api/_lib/link-preview-response.ts api/_lib/unfurl.ts api/_lib/public-http.ts /app/api/_lib/
 COPY api/_lib/pdf-proxy.ts api/_lib/pdf-proxy-response.ts /app/api/_lib/
+COPY api/llms-txt.ts /app/api/
 COPY src/application/integrations/youtube-url.ts /app/src/application/integrations/youtube-url.ts
 COPY docker/nginx-ssr.conf /etc/nginx/nginx.conf 
 COPY docker/supervisord-ssr.conf /etc/supervisor/conf.d/supervisord.conf

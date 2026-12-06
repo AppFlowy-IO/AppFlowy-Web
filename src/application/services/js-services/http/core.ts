@@ -22,6 +22,8 @@ declare module 'axios' {
     authRefreshAttempted?: boolean;
     /** Best-effort telemetry must not refresh credentials or invalidate its caller's login. */
     skipAuthRefresh?: boolean;
+    /** A new login's verification uses its own credential, independently of the current account. */
+    skipSessionAuth?: boolean;
     skipResponseCache?: boolean;
     /** Streaming reads can incur work even when their response is interrupted. Never replay them. */
     skipTransportRetry?: boolean;
@@ -36,7 +38,7 @@ let activeEtagStore: Map<string, string> | null = null;
 let activeResponseStore: Map<string, unknown> | null = null;
 
 function requestUrlForLog(url: string | undefined): string | undefined {
-  return url?.replace(/\/public-form\/[^/?#]+/g, '/public-form/[redacted]');
+  return url?.replace(/\/api\/user\/verify\/[^/?#]+/g, '/api/user/verify/[redacted]').replace(/\/public-form\/[^/?#]+/g, '/public-form/[redacted]');
 }
 
 /**
@@ -291,9 +293,8 @@ export async function executeAPIRequest<TResponseData = unknown>(
     Log.debug('[executeAPIRequest]', {
       method,
       url: requestUrl,
-      ...(options.suppressResponseDataLogging ? {} : { response_data: response.data?.data }),
+      ...(options.suppressResponseDataLogging ? {} : { response_data: response.data?.data, response_message: response.data?.message }),
       response_code: response.data?.code,
-      response_message: response.data?.message,
     });
 
     if (!response.data) {
@@ -502,6 +503,7 @@ export function initAPIService(config: AFCloudConfig) {
 
   axiosInstance.interceptors.request.use(
     async (config) => {
+      if (config.skipSessionAuth) return config;
       config.atomicCreationOwner?.assertCurrent();
       if (config.authSessionWitness && !isTokenSessionCurrent(config.authSessionWitness)) {
         throw new Error('Request session changed');

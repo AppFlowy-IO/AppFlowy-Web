@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import MindMapNodePopover from '../MindMapNodePopover';
 import { sourceToSnapshot } from '../server-adapter';
@@ -17,13 +17,13 @@ const node: MapNode = {
   sourceIds: ['canonical-source'],
 };
 
-function Editor({ value = node, onSave }: { value?: MapNode; onSave: (next: MapNode) => Promise<void> }) {
+function Details({ value = node }: { value?: MapNode }) {
   return (
     <MindMapNodePopover
       container={null}
       node={value}
       sourceNumbers={new Map([['canonical-source', 1]])}
-      canDrill={false}
+      drillDisabledReason='This node has no child nodes'
       canParent={false}
       modifierLabel='Ctrl'
       modifierKey='Control'
@@ -31,52 +31,27 @@ function Editor({ value = node, onSave }: { value?: MapNode; onSave: (next: MapN
       onDrill={() => undefined}
       onParent={() => undefined}
       onSource={() => undefined}
-      onSave={onSave}
     />
   );
 }
 
-test('keeps IDs and evidence while awaiting an accepted node edit', async () => {
-  let complete!: () => void;
-  const save = jest.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        complete = resolve;
-      })
-  );
+test('shows node details and sources without editing controls', () => {
+  const view = render(<Details />);
 
-  render(<Editor onSave={save} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit node' }));
-  fireEvent.change(screen.getByLabelText('Node label'), { target: { value: '  Edited label  ' } });
-  fireEvent.change(screen.getByLabelText('Node summary'), { target: { value: 'Edited summary' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save node' }));
-  expect(save).toHaveBeenCalledWith({ ...node, label: 'Edited label', summary: 'Edited summary' });
-  expect((screen.getByRole('button', { name: 'Saving…' })).disabled).toBe(true);
-  complete();
-  await waitFor(() => expect(screen.queryByLabelText('Node label')).toBeNull());
+  expect(screen.getByText('Accepted summary')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit node' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  view.rerender(<Details value={{ ...node, summary: 'Updated source summary' }} />);
+  expect(screen.getByText('Updated source summary')).toBeTruthy();
 });
 
-test('retains the editable draft and reports a rejected server version', async () => {
-  const save = jest.fn().mockRejectedValue(new Error('The map changed. Reopen it to continue.'));
+test('explains why a leaf cannot be drilled into on hover', async () => {
+  render(<Details />);
+  const drill = screen.getByRole<HTMLButtonElement>('button', { name: 'Drill down' });
 
-  render(<Editor onSave={save} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit node' }));
-  fireEvent.change(screen.getByLabelText('Node label'), { target: { value: 'Draft' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save node' }));
-  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'The map changed. Reopen it to continue.');
-  expect((screen.getByLabelText('Node label')).value).toBe('Draft');
-  expect(node.label).toBe('Accepted label');
-});
-
-test('keeps the root title immutable while allowing a summary edit', async () => {
-  const save = jest.fn().mockResolvedValue(undefined);
-
-  render(<Editor value={{ ...node, parentId: null }} onSave={save} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Edit node' }));
-  expect((screen.getByLabelText('Node label')).disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('Node summary'), { target: { value: 'Root summary' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save node' }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith({ ...node, parentId: null, summary: 'Root summary' }));
+  expect(drill.disabled).toBe(true);
+  fireEvent.mouseOver(drill.parentElement!);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('This node has no child nodes');
 });
 
 test('shows readable database evidence on hover and passes the canonical citation on click', async () => {
@@ -85,7 +60,7 @@ test('shows readable database evidence on hover and passes the canonical citatio
   render(<MindMapNodePopover
     container={null} node={{ ...node, sourceIds: [cellId] }} sourceNumbers={new Map([[cellId, 28]])}
     sourceDetails={describeSlideSources(sourceToSnapshot(databaseSource))}
-    canDrill={false} canParent={false} modifierLabel='Ctrl' modifierKey='Control'
+    drillDisabledReason='This node has no child nodes' canParent={false} modifierLabel='Ctrl' modifierKey='Control'
     onClose={jest.fn()} onDrill={jest.fn()} onParent={jest.fn()} onSource={onSource}
   />);
   const button = screen.getByRole('button', { name: 'Open source 28: LLM Experiments · v4 Hard examples › Passing answers' });

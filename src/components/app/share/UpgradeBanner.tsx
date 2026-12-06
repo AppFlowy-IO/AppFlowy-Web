@@ -38,7 +38,7 @@ export function UpgradeBanner({ activeSubscriptionPlan }: { activeSubscriptionPl
     try {
       const link = await BillingService.getSubscriptionLink(currentWorkspaceId, plan, SubscriptionInterval.Month);
 
-      window.open(link, '_blank');
+      window.open(link, '_blank', 'noopener,noreferrer');
 
       // eslint-disable-next-line
     } catch (e: any) {

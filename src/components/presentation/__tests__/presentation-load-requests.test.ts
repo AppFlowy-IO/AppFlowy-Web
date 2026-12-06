@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import { listSavedDecks, loadPresentation, loadSavedDeck, runGeneration } from '../presentation-client';
+import { deckBelongsToPage, listSavedDecks, loadPresentation, loadSavedDeck, loadSavedMap, runGeneration } from '../presentation-client';
 import { sourceToSnapshot } from '../server-adapter';
 
 import type { Artifact, JobStatus, PresentationStatus, ServerSlidePlan, SourceEnvelope, StoredSession, Theme } from '../server-contract';
@@ -75,6 +75,26 @@ test('one unavailable catalog artifact does not discard healthy decks', async ()
   ]);
 });
 
+test('a deck belongs to a page when that page’s own list names it, on whichever page of the list', async () => {
+  const summary = (id: string) => ({ id, kind: 'deck', version: 1, createdAt: '', origin: 'ai', sourceRevision: 'revision' });
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url !== `${root}/decks`) throw new Error(`Unexpected request ${config.url}`);
+    return ok(config.params.after ? { items: [summary('second')], nextCursor: null } : { items: [summary('first')], nextCursor: 'first' });
+  });
+  await expect(deckBelongsToPage(scope, 'first')).resolves.toBe(true);
+  // Found on the first page of the list: the rest is not read.
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(mockRequest.mock.calls[0][0].params).toEqual({ after: undefined, limit: 100, pageId: scope.pageId });
+  await expect(deckBelongsToPage(scope, 'second')).resolves.toBe(true);
+  expect(mockRequest.mock.calls[2][0].params).toEqual({ after: 'first', limit: 100, pageId: scope.pageId });
+  mockRequest.mockClear();
+  // The workspace catalog would name this deck. The page's own list does not.
+  await expect(deckBelongsToPage(scope, 'made-from-another-page')).resolves.toBe(false);
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+  expect(calls()).toEqual([`GET ${root}/decks`, `GET ${root}/decks`]);
+});
+
 test('opening the studio reads no deck catalog and reads the saved narrative as soon as the session arrives', async () => {
   const statusRead = deferred();
   const session = { workspaceId: scope.workspaceId, actorId: 'user', revision: 2, updatedAt: '', payload: { artifact: null, narrative: { id: 'map', version: 4 }, style: null, options: {}, mapStyle: {} } } as unknown as StoredSession;
@@ -99,6 +119,46 @@ test('opening the studio reads no deck catalog and reads the saved narrative as 
   expect(loaded).not.toHaveProperty('decks');
   expect(calls().some((call) => call.endsWith('/decks'))).toBe(false);
   expect(mockRequest).toHaveBeenCalledTimes(4);
+});
+
+test('PPT loads independently of a missing saved mind map without clearing its session pointer', async () => {
+  const session = { payload: { narrative: { id: 'missing-map', version: 4 } } };
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/status`) return ok(status);
+    if (config.url === `${root}/session`) return ok(session);
+    if (config.url === `${root}/styles` || config.url === `${root}/decks`) return ok({ items: [], nextCursor: null });
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+  const loaded = await loadPresentation(scope, undefined, true, false);
+
+  expect(loaded.session).toEqual(session);
+  expect(loaded.mapArtifact).toBeUndefined();
+  expect(calls().some((call) => call.includes('/artifacts/'))).toBe(false);
+  expect(mockRequest).toHaveBeenCalledTimes(4);
+});
+
+test('a saved map is read at the version its pointer names, and only a map counts as one', async () => {
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/artifacts/map`) return ok(artifact('map', map, 4));
+    if (config.url === `${root}/artifacts/deck`) return ok(artifact('deck', plan, 2));
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+
+  expect((await loadSavedMap(scope, { id: 'map', version: 4 }))?.content).toEqual(map);
+  expect(mockRequest.mock.calls[0][0]).toMatchObject({ url: `${root}/artifacts/map`, params: { version: 4 } });
+  // A pointer left at a deck restores no map.
+  expect(await loadSavedMap(scope, { id: 'deck', version: 2 })).toBeUndefined();
+  expect(mockRequest).toHaveBeenCalledTimes(2);
+});
+
+test('a session without a saved map makes no request, and an unreadable map is an error rather than no map', async () => {
+  mockRequest.mockImplementation(() => denied());
+
+  expect(await loadSavedMap(scope, null)).toBeUndefined();
+  expect(await loadSavedMap(scope, undefined)).toBeUndefined();
+  expect(mockRequest).not.toHaveBeenCalled();
+  await expect(loadSavedMap(scope, { id: 'missing-map', version: 4 })).rejects.toMatchObject({ status: 404 });
 });
 
 test('a saved deck of a known version reads its artifact and scene together', async () => {

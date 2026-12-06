@@ -4,14 +4,18 @@ function OutlineIcon({
   isExpanded,
   setIsExpanded,
   level,
+  label,
 }: {
   isExpanded: boolean;
   setIsExpanded: (isExpanded: boolean) => void;
   level: number;
+  label?: string;
 }) {
   if (isExpanded) {
     return (
       <button
+        aria-label={label}
+        aria-expanded={isExpanded}
         data-testid="outline-toggle-collapse"
         style={{
           paddingLeft: 1.125 * level + 'em',
@@ -29,6 +33,8 @@ function OutlineIcon({
 
   return (
     <button
+      aria-label={label}
+      aria-expanded={isExpanded}
       data-testid="outline-toggle-expand"
       style={{
         paddingLeft: 1.125 * level + 'em',

@@ -13,6 +13,10 @@ jest.mock('@/application/session/token', () => ({
   invalidToken: (...args: unknown[]) => mockInvalidToken(...args),
 }));
 
+function jwt(token: string, session: string) {
+  return 'header.' + btoa(JSON.stringify({ session_id: session, jti: token })) + '.signature';
+}
+
 function successfulResponse(): Response {
   return {
     headers: new Headers(),
@@ -235,7 +239,7 @@ describe('public form HTTP client', () => {
     window.localStorage.setItem(
       TOKEN_STORAGE_KEY,
       JSON.stringify({
-        access_token: 'access-a',
+        access_token: jwt('a', 'same-session'),
         expires_at: Math.floor(Date.now() / 1000) + 3600,
         refresh_token: 'refresh-a',
       })
@@ -247,7 +251,7 @@ describe('public form HTTP client', () => {
     window.localStorage.setItem(
       TOKEN_STORAGE_KEY,
       JSON.stringify({
-        access_token: 'access-b',
+        access_token: jwt('b', 'same-session'),
         expires_at: Math.floor(Date.now() / 1000) + 3600,
         refresh_token: 'refresh-b',
       })
@@ -257,16 +261,16 @@ describe('public form HTTP client', () => {
     await expect(request).resolves.toEqual({ data: {} });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers).get('Authorization')).toBe(
-      'Bearer access-b'
+      `Bearer ${jwt('b', 'same-session')}`
     );
     expect(mockRefreshToken).not.toHaveBeenCalled();
     expect(mockInvalidToken).not.toHaveBeenCalled();
-    expect(JSON.parse(window.localStorage.getItem(TOKEN_STORAGE_KEY) ?? '{}').access_token).toBe('access-b');
+    expect(JSON.parse(window.localStorage.getItem(TOKEN_STORAGE_KEY) ?? '{}').access_token).toBe(jwt('b', 'same-session'));
   });
 
   it('does not invalidate a new token when an expired-token refresh loses a rotation race', async () => {
     const nextToken = {
-      access_token: 'access-b',
+      access_token: jwt('b', 'same-session'),
       expires_at: Math.floor(Date.now() / 1000) + 3600,
       refresh_token: 'refresh-b',
     };
@@ -275,7 +279,7 @@ describe('public form HTTP client', () => {
     window.localStorage.setItem(
       TOKEN_STORAGE_KEY,
       JSON.stringify({
-        access_token: 'access-a',
+        access_token: jwt('a', 'same-session'),
         expires_at: Math.floor(Date.now() / 1000) - 1,
         refresh_token: 'refresh-a',
       })
@@ -289,10 +293,27 @@ describe('public form HTTP client', () => {
     await expect(client.get('/api/workspace/public-form/test')).resolves.toEqual({ data: {} });
 
     expect(new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers).get('Authorization')).toBe(
-      'Bearer access-b'
+      `Bearer ${jwt('b', 'same-session')}`
     );
     expect(mockInvalidToken).not.toHaveBeenCalled();
     expect(JSON.parse(window.localStorage.getItem(TOKEN_STORAGE_KEY) ?? '{}')).toEqual(nextToken);
+  });
+
+  it.each([true, false])('keeps a submit bound to its initial identity (started signed in: %p)', async (signedIn) => {
+    const setSession = (id: string) => localStorage.setItem('token', JSON.stringify({
+      access_token: jwt(id, id), refresh_token: id, expires_at: Date.now() / 1000 + 3600,
+    }));
+
+    if (signedIn) setSession('first');
+    const fetchMock = jest.fn().mockImplementationOnce(async () => {
+      setSession('second');
+      return errorResponse(401, { error: 'auth_required' });
+    });
+
+    global.fetch = fetchMock;
+    await expect(client.post('/api/workspace/public-form/test/submit', {})).rejects.toMatchObject({ response: { status: 401 } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mockRefreshToken).not.toHaveBeenCalled();
   });
 
   it.each(['network', 429, 503])('retains credentials and surfaces temporary refresh failure: %s', async (status) => {

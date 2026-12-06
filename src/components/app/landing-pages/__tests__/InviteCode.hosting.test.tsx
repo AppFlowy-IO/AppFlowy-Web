@@ -70,7 +70,6 @@ describe('InviteCode hosting', () => {
     render(
       <MemoryRouter
         initialEntries={['/app/invited/code-1']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route path='/app/invited/:code' element={<InviteCode />} />

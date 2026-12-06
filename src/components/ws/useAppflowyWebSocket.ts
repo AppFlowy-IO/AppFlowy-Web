@@ -5,13 +5,12 @@ import useWebSocket from 'react-use-websocket';
 import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
 import { CollabSendWindow } from '@/application/realtime/send-window';
 import { isAuthRefreshFailure } from '@/application/services/js-services/http/auth-refresh-error';
+import { defaultConfig } from '@/application/services/js-services/http/cloud-config';
 import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { captureTokenSession, getTokenParsed, invalidToken, isTokenSessionCurrent } from '@/application/session/token';
 import { messages } from '@/proto/messages';
 import { Log } from '@/utils/log';
-import { getConfigValue } from '@/utils/runtime-config';
 
-const wsURL = getConfigValue('APPFLOWY_WS_BASE_URL', 'ws://localhost:8000/ws/v2');
 
 // WebSocket close code enum
 enum CloseCode {
@@ -114,7 +113,7 @@ export interface Options {
 }
 
 export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType => {
-  const wsUrl = options.url || wsURL;
+  const wsUrl = options.url || defaultConfig.wsURL;
   const shouldConnect = options.connect ?? true;
   const shouldConnectRef = useRef(shouldConnect);
   // Stable across re-renders: generate once via lazy initializer, not on every render.
@@ -288,7 +287,7 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       },
       // Reconnect configuration
       shouldReconnect: (closeEvent) => {
-        Log.info('Connection closed, code:', closeEvent.code, 'reason:', closeEvent.reason);
+        Log.info('Connection closed, code:', closeEvent.code);
 
         // Normal close — intentional disconnect, don't reconnect
         if (closeEvent.code === CloseCode.NormalClose) {
@@ -368,7 +367,7 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       onClose: (event) => {
         sendWindow.disconnect();
         lastCloseCodeRef.current = event.code;
-        Log.info('❌ WebSocket connection closed', event);
+        Log.info('❌ WebSocket connection closed', { code: event.code, wasClean: event.wasClean });
       },
 
       // React can coalesce lastMessage renders. Retire every transport ACK in the socket
@@ -385,8 +384,8 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
         }
       },
 
-      onError: (event) => {
-        Log.error('❌ WebSocket error', { event, deviceId });
+      onError: () => {
+        Log.error('❌ WebSocket error', { deviceId });
       },
 
       onReconnectStop: (numAttempts) => {

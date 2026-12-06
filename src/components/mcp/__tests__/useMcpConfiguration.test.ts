@@ -23,8 +23,8 @@ const mockConfig = jest.requireMock<{ mockRuntimeConfig: Record<string, string> 
   '@/utils/runtime-config'
 ).mockRuntimeConfig;
 
-// The config has no APPFLOWY_BASE_URL, so server-info is kept for the default Cloud URL.
-const CLOUD = 'https://test.appflowy.cloud';
+// With no configured backend, server-info belongs to the page origin.
+const CLOUD = window.location.origin;
 const getServerInfo = jest.mocked(AuthService.getServerInfo);
 
 beforeEach(() => {

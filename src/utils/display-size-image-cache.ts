@@ -1,3 +1,4 @@
+import { getTokenParsed } from '@/application/session/token';
 import { DecodeBox, DisplayFit, decodeBoxKey } from '@/utils/display-size-image';
 import { fetchImageBlob } from '@/utils/image';
 import { Log } from '@/utils/log';
@@ -57,7 +58,7 @@ function loadResizeModule(): Promise<ResizeModule | null> {
   return resizeModule;
 }
 
-async function loadDisplaySizeImage(src: string, box: DecodeBox, fit: DisplayFit): Promise<Blob | null> {
+async function loadDisplaySizeImage(src: string, box: DecodeBox, fit: DisplayFit, userId?: string): Promise<Blob | null> {
   // A thumbnail already on disk needs neither a download nor a decode. The
   // resize pipeline loads alongside the lookup instead of after it.
   const disk = mediaCacheKeys(src, box, fit);
@@ -72,6 +73,10 @@ async function loadDisplaySizeImage(src: string, box: DecodeBox, fit: DisplayFit
   // `fetchImageBlob` sends the bearer token, falls back to an anonymous
   // request for published files and transcodes HEIC/TIFF to PNG.
   const cachedOriginal = disk ? await readCachedMedia(disk.original) : null;
+
+  // The identity may have changed while IndexedDB was resolving. Keep the
+  // credential used by the download aligned with the owner of the disk key.
+  if (getTokenParsed()?.user.id !== userId) return null;
   const original = cachedOriginal ?? (await fetchImageBlob(src));
 
   if (!original) return null;
@@ -131,13 +136,13 @@ function release(entry: Entry): void {
   retain(entry);
 }
 
-function createEntry(key: string, src: string, box: DecodeBox, fit: DisplayFit): Entry {
+function createEntry(key: string, src: string, box: DecodeBox, fit: DisplayFit, userId?: string): Entry {
   const entry: Entry = { key, url: Promise.resolve(null), resolvedUrl: null, bytes: 0, refs: 1 };
 
-  entry.url = loadDisplaySizeImage(src, box, fit).then((blob) => {
+  entry.url = loadDisplaySizeImage(src, box, fit, userId).then((blob) => {
     if (entries.get(key) !== entry) return null;
 
-    if (!blob) {
+    if (!blob || getTokenParsed()?.user.id !== userId) {
       forget(entry);
       return null;
     }
@@ -159,14 +164,15 @@ function createEntry(key: string, src: string, box: DecodeBox, fit: DisplayFit):
  * longer shown; releasing twice is a no-op.
  */
 export function acquireDisplaySizeImage(src: string, box: DecodeBox, fit: DisplayFit): DisplaySizeImageHandle {
-  const key = `${src}|${decodeBoxKey(box, fit)}`;
+  const userId = getTokenParsed()?.user.id;
+  const key = JSON.stringify([userId, src, decodeBoxKey(box, fit)]);
   let entry = entries.get(key);
 
   if (entry) {
     unretain(entry);
     entry.refs += 1;
   } else {
-    entry = createEntry(key, src, box, fit);
+    entry = createEntry(key, src, box, fit, userId);
     entries.set(key, entry);
   }
 
@@ -183,7 +189,7 @@ export function acquireDisplaySizeImage(src: string, box: DecodeBox, fit: Displa
   };
 }
 
-/** Test support: drops every entry and revokes its URL. */
+/** Drop retained blobs and pending loads on account changes. */
 export function clearDisplaySizeImageCache(): void {
   for (const entry of entries.values()) forget(entry);
   entries.clear();

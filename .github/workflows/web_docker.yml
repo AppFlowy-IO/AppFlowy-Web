@@ -35,6 +35,8 @@ on:
 
 env:
   LATEST_TAG: latest
+  GIT_TAG: ${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.tag_name, inputs.test && '_test' || '') || github.ref_name }}
+  SOURCE_REF: ${{ inputs.appflowy_web_branch || github.ref_name }}
 
 jobs:
   appflowy_web_image:
@@ -47,6 +49,15 @@ jobs:
       IMAGE_NAME: ${{ secrets.DOCKER_HUB_USERNAME }}/appflowy_web
 
     steps:
+      - name: Validate Docker tag
+        env:
+          ARCH: ${{ matrix.job.arch }}
+        run: |
+          if [[ ! "${GIT_TAG}-${ARCH}" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid Docker image tag" >&2
+            exit 1
+          fi
+
       - name: Check out the repository
         uses: actions/checkout@v4
         with:
@@ -65,21 +76,6 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
-      - name: Get git tag
-        id: vars
-        run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            T="${{ github.event.inputs.tag_name }}"
-            if [ "${{ github.event.inputs.test }}" == "true" ]; then
-              T="${T}_test"
-            fi
-          else
-            # Extract tag from ref (e.g., refs/tags/v1.2.3 -> v1.2.3)
-            T="${GITHUB_REF#refs/tags/}"
-          fi
-          echo "GIT_TAG=$T" >> $GITHUB_ENV
-          echo "Tag: $T"
-
       - name: Print Docker image tag
         run: |
           SHOULD_TAG_LATEST="${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.tag_latest == 'true' && github.event.inputs.test != 'true') || github.event_name == 'push') && 'true' || 'false' }}"
@@ -90,7 +86,7 @@ jobs:
             echo "### Docker image tag"
             echo ""
             echo "- Image: \`${IMAGE_TAG}\`"
-            echo "- Source ref: \`${{ github.event_name == 'workflow_dispatch' && github.event.inputs.appflowy_web_branch || github.ref_name }}\`"
+            echo "- Source ref: \`${SOURCE_REF}\`"
             echo "- Platform: \`${{ matrix.job.platform }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -112,6 +108,9 @@ jobs:
           context: .
           platforms: ${{ matrix.job.platform }}
           file: ./docker/Dockerfile.ssr
+          pull: true
+          # Fetch current Alpine security updates for each release.
+          no-cache-filters: runtime
           push: true
           cache-from: type=gha,scope=appflowy_web-${{ matrix.job.arch }}
           cache-to: type=gha,mode=max,scope=appflowy_web-${{ matrix.job.arch }}
@@ -141,24 +140,10 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
-      - name: Get git tag
+      - name: Print final Docker image names
         id: vars
         run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            T="${{ github.event.inputs.tag_name }}"
-            if [ "${{ github.event.inputs.test }}" == "true" ]; then
-              T="${T}_test"
-            fi
-          else
-            # Extract tag from ref (e.g., refs/tags/v1.2.3 -> v1.2.3)
-            T="${GITHUB_REF#refs/tags/}"
-          fi
-          echo "GIT_TAG=$T" >> $GITHUB_ENV
-          echo "Tag: $T"
-          printf 'tag=%s\n' "$T" >> "$GITHUB_OUTPUT"
-
-      - name: Print final Docker image names
-        run: |
+          printf 'tag=%s\n' "$GIT_TAG" >> "$GITHUB_OUTPUT"
           SHOULD_TAG_LATEST="${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.tag_latest == 'true' && github.event.inputs.test != 'true') || github.event_name == 'push') && 'true' || 'false' }}"
           SHOULD_BUILD_ARM64="${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.build_arm64 == 'true') || github.event_name == 'push') && 'true' || 'false' }}"
           VERSION_IMAGE="${IMAGE_NAME}:${GIT_TAG}"
@@ -167,7 +152,7 @@ jobs:
           {
             echo "### Final Docker image names"
             echo ""
-            echo "- Source ref: \`${{ github.event_name == 'workflow_dispatch' && github.event.inputs.appflowy_web_branch || github.ref_name }}\`"
+            echo "- Source ref: \`${SOURCE_REF}\`"
             echo "- \`${VERSION_IMAGE}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 

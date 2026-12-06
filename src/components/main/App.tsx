@@ -12,12 +12,7 @@ const MainAppRoutes = lazy(() => import('@/components/main/MainAppRoutes'));
 
 function App() {
   return (
-    <BrowserRouter
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true,
-      }}
-    >
+    <BrowserRouter>
       <ErrorBoundary FallbackComponent={RouteError}>
         <Suspense fallback={<ServerRenderedFallback label='Loading page' />}>
           <Routes>

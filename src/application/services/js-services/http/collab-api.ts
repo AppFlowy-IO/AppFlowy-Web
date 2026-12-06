@@ -72,13 +72,15 @@ export async function readCollabStates(
     const timeout = deadline - Date.now();
 
     if (timeout <= 0) throw new Error('Current collab read expired');
+    // axios >= 1.19 infers a params type from this literal that the spread config cannot satisfy.
+    const params: Record<string, unknown> = { collab_type: collabType };
     const state = await awaitAtomicRequest(executeAPIRequest<{
       object_id: string; doc_state: number[]; state_vector: number[]; version: number; collab_version?: string | null;
     }>(() => getAxios()?.get(`/api/workspace/v1/${workspaceId}/collab/${objectId}`, {
       ...(owner ? ownedRequestConfig(owner, signal) : { signal }),
       skipResponseCache: true,
       timeout,
-      params: { collab_type: collabType },
+      params,
       headers: { 'Cache-Control': 'no-cache' },
     }), { suppressResponseDataLogging: true }), signal);
 

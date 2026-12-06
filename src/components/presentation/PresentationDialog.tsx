@@ -236,7 +236,10 @@ export default function PresentationDialog({
       location && (location.kind === 'document' || location.kind === 'code')
         ? location.blockId ?? undefined
         : location
-        ? undefined
+        ? // An image or a file is on the page in the block that holds it.
+          resolved?.serverSource?.assets?.find(
+            (asset) => asset.assetId === location.assetId && asset.pageId === location.pageId
+          )?.blockId ?? undefined
         : referenceId === viewId || referenceId.startsWith('property:')
         ? undefined
         : referenceId;

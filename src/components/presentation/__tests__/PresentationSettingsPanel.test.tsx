@@ -48,7 +48,7 @@ const status: PresentationStatus = {
   aiResponses: { metered: false },
 };
 const wrapper = ({ children }: { children: ReactNode }) => (
-  <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{children}</MemoryRouter>
+  <MemoryRouter>{children}</MemoryRouter>
 );
 
 beforeEach(() => {

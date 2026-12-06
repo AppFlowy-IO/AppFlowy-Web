@@ -4,6 +4,8 @@ import { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
+import { uniqueNumberedSources } from './source-numbering';
+
 import type { SlideSourceReference } from './slide-sources';
 
 export function Action({
@@ -39,9 +41,11 @@ export function SourceLinks({
   references: ReadonlyMap<string, SlideSourceReference>;
   onSource: (id: string) => void;
 }) {
+  const numbers = new Map([...references].map(([id, reference]) => [id, reference.number]));
+
   return (
     <div className='ps-source-links' role='group' aria-label='Sources'>
-      {[...new Set(ids)].map((id) => {
+      {uniqueNumberedSources(ids, numbers).map((id) => {
         const reference = references.get(id);
 
         if (!reference) return null;

@@ -141,7 +141,10 @@ jest.mock('@/components/app/app.hooks', () => ({
   useAppOperations: () => mockOperations,
   useUserWorkspaceInfoOptional: () => undefined,
 }));
-jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ uid: 'user' }) }));
+jest.mock('@/components/main/app.hooks', () => ({
+  useAuthenticatedUserIdOptional: () => 'user',
+  useCurrentUserOptional: () => ({ uid: 'user' }),
+}));
 const allowed = { canRead: true, canWrite: true, hasLoadedViewActionPermissions: true };
 let mockPermissions = allowed;
 

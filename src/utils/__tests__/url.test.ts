@@ -1,4 +1,4 @@
-import { parseAppFlowyPageLink, workspaceIdFromAppPathname } from '@/utils/url';
+import { openUrl, parseAppFlowyPageLink, workspaceIdFromAppPathname } from '@/utils/url';
 
 const workspaceId = '3df0c6bb-417f-4f81-939a-c6114f160f9a';
 const viewId = '5d62b705-fee1-43c5-bd20-75a40aef254d';
@@ -66,4 +66,26 @@ describe('workspaceIdFromAppPathname', () => {
     expect(workspaceIdFromAppPathname('/app/trash')).toBeUndefined();
     expect(workspaceIdFromAppPathname('/')).toBeUndefined();
   });
+});
+
+it('severs the opener when a document link opens an external tab', async () => {
+  const open = jest.spyOn(window, 'open').mockReturnValue(null);
+
+  try {
+    await openUrl('https://example.com/page', '_blank');
+    expect(open).toHaveBeenCalledWith('https://example.com/page', '_blank', 'noopener,noreferrer');
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it('navigates the current tab when the caller omits a target', async () => {
+  const open = jest.spyOn(window, 'open').mockReturnValue(null);
+
+  try {
+    await openUrl('example.com/page');
+    expect(open).toHaveBeenCalledWith('https://example.com/page', '_self', undefined);
+  } finally {
+    open.mockRestore();
+  }
 });

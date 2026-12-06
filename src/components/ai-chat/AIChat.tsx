@@ -144,7 +144,7 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
               variant={'contained'}
               className={'flex-1'}
               onClick={() => {
-                window.open(downloadPage);
+                window.open(downloadPage, '_blank', 'noopener,noreferrer');
               }}
             >
               {'Get the App'}

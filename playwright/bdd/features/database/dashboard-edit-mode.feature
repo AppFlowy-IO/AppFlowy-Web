@@ -1,9 +1,9 @@
 @dashboard @cloud
 Feature: Dashboard Edit mode follows the editor, not the connection
-  Edit mode is a local choice that is never saved. A new or empty dashboard
-  opens in Edit mode for editors, and a dashboard with widgets opens in View
-  mode. Losing write access for a moment hides the editing controls; they
-  come back with the access unless the editor pressed Done.
+  Edit mode is a local choice. A new dashboard or an empty standalone
+  dashboard opens in Edit mode for editors. Reopening a document shows
+  its dashboard in View mode. Editing controls return after a brief loss
+  of write access unless the editor pressed Done.
 
   Scenario: A new dashboard opens in Edit mode
     Given the "Projects" database is open

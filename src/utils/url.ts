@@ -148,10 +148,10 @@ export function processUrl(input: string) {
   return;
 }
 
-export async function openUrl(url: string, target: string = '_current', features?: string) {
+export async function openUrl(url: string, target: string = '_self', features?: string) {
   const newUrl = processUrl(url);
 
   if (!newUrl) return;
 
-  window.open(newUrl, target, features);
+  window.open(newUrl, target, features ?? (target === '_blank' ? 'noopener,noreferrer' : undefined));
 }

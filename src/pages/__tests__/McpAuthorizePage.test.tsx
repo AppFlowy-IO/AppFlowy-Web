@@ -175,7 +175,7 @@ function LocationProbe() {
 
 function renderPage(path = authorizePath()) {
   return render(
-    <MemoryRouter initialEntries={[path]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path='/oauth/mcp/authorize' element={<McpAuthorizePage />} />
         <Route path='/login' element={<LocationProbe />} />

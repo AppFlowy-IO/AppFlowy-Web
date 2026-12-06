@@ -1,5 +1,11 @@
 {
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/" }],
+  "rewrites": [
+    { "source": "/llms.txt", "destination": "/api/llms-txt" },
+    { "source": "/((?!api/).*)", "destination": "/" }
+  ],
+  "functions": {
+    "api/llms-txt.ts": { "includeFiles": "deploy/llms*.txt" }
+  },
   "headers": [
     {
       "source": "/oauth/(.*)",
