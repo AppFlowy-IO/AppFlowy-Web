@@ -3,21 +3,26 @@ import { Editor, Element, Text, Transforms } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
-import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
-import { BlockType, LinkPreviewBlockData, LinkPreviewType, MentionType } from '@/application/types';
+import { MentionType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { copyTextToClipboard } from '@/utils/copy';
 
 import { PDFMenuRow, pdfIcons } from '../pdf/PDFMenuItems';
 
+import { inlineLinkBlock, replaceInlineLinkWithBlock } from './inline-link-block';
+
 /** The URL/mention hover actions corresponding to Flutter's link-preview conversions. */
 export function InlineLinkActions({ text, url, onClose }: { text: Text; url: string; onClose: () => void }) {
-  const editor = useSlateStatic() as YjsEditor;
+  const editor = useSlateStatic();
   const readOnly = useReadOnly() || editor.isElementReadOnly(text as unknown as Element);
   const { t } = useTranslation();
   const isMention = !!text.mention;
+
+  // Text cells share this leaf renderer but have no document blocks to convert.
+  if (!YjsEditor.isYjsEditor(editor)) return null;
+
   const convert = (target: 'bookmark' | 'embed' | 'mention' | 'url' | 'text') => {
     if (editor.readOnly || editor.isElementReadOnly(text as unknown as Element)) return;
     // A collaborator may replace this leaf while its hover card is open.
@@ -48,10 +53,16 @@ export function InlineLinkActions({ text, url, onClose }: { text: Text; url: str
     ReactEditor.blur(editor);
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
-    Editor.withoutNormalizing(editor, () => {
+    if (target === 'bookmark' || target === 'embed') {
+      replaceInlineLinkWithBlock(editor, block.blockId, range, inlineLinkBlock(url, target, linkIdentity));
+    } else if (target === 'text' && !isMention) {
       Transforms.select(editor, range);
-      Transforms.delete(editor);
-      if (target === 'mention' || target === 'url' || target === 'text') {
+      Transforms.unsetNodes(editor, ['href', 'link_name', 'is_page_link'], { at: path });
+      Transforms.collapse(editor, { edge: 'end' });
+    } else {
+      Editor.withoutNormalizing(editor, () => {
+        Transforms.select(editor, range);
+        Transforms.delete(editor);
         Transforms.insertNodes(
           editor,
           target === 'mention'
@@ -61,16 +72,7 @@ export function InlineLinkActions({ text, url, onClose }: { text: Text; url: str
             : { text: url },
           { select: true }
         );
-      }
-    });
-    editor.flushLocalChanges();
-    if (target === 'bookmark' || target === 'embed') {
-      const data: LinkPreviewBlockData = { url, preview_type: target as LinkPreviewType, ...linkIdentity };
-      const remaining = editor.selection && getBlockEntry(editor, editor.selection.anchor)?.[0];
-
-      if (remaining && !CustomEditor.getBlockTextContent(remaining, 2))
-        CustomEditor.turnToBlock(editor, block.blockId, BlockType.LinkPreview, data);
-      else CustomEditor.addBelowBlock(editor, block.blockId, BlockType.LinkPreview, data);
+      });
     }
 
     editor.flushLocalChanges();

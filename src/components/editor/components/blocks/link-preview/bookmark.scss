@@ -12,7 +12,10 @@
 }
 .bookmark-empty {
   background: var(--fill-content-visible);
-  padding-right: 44px !important;
+}
+.bookmark-empty > button:enabled {
+  // Reserve room for the options button inside the shared placeholder inset.
+  padding-right: 32px;
 }
 .bookmark-empty:hover,
 .bookmark-picker-active {

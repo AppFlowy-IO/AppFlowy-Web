@@ -35,6 +35,56 @@ test('replace selects the URL and keeps the new source after reload', async ({ p
   await expect(block(page).locator('.bookmark-url')).toHaveText('https://example.com/replaced');
 });
 
+test('confirming an unchanged replacement preserves the saved bookmark name and page-link flag', async ({ page }) => {
+  await insert(page);
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('test-image-update', {
+    detail: { link_name: 'Quarterly plan', is_page_link: true },
+  })));
+  const title = block(page).locator('.bookmark-title');
+
+  await expect(title).toHaveText('Quarterly plan');
+  await (await more(page)).getByRole('button', { name: 'Replace', exact: true }).click();
+  await page.getByTestId('bookmark-picker').getByRole('textbox').press('Enter');
+  await expect(page.getByTestId('bookmark-picker')).toHaveCount(0);
+  await page.reload();
+  await expect(block(page).getByRole('link', { name: 'Quarterly plan' })).toBeVisible();
+  await expect(snapshot(page)).toContainText('"is_page_link":true');
+
+  await (await more(page)).getByRole('button', { name: 'Replace', exact: true }).click();
+  const input = page.getByTestId('bookmark-picker').getByRole('textbox');
+
+  await input.pressSequentially('https://example.com/another');
+  await input.press('Enter');
+  await expect(title).toHaveText('Example article');
+  await expect(snapshot(page)).not.toContainText('is_page_link');
+});
+
+test('an explicit reload does not bypass cached metadata on a later replacement', async ({ page }) => {
+  await insert(page);
+  const next = 'https://example.com/next';
+  let requests = 0;
+
+  await page.route('**/api/link-preview?**', (route) =>
+    route.fulfill({ json: { title: `Fetch ${++requests}`, description: '' } })
+  );
+  const replace = async (value: string) => {
+    await (await more(page)).getByRole('button', { name: 'Replace', exact: true }).click();
+    const input = page.getByTestId('bookmark-picker').getByRole('textbox');
+
+    await input.fill(value);
+    await input.press('Enter');
+  };
+  const title = block(page).locator('.bookmark-title');
+
+  await replace(next);
+  await expect(title).toHaveText('Fetch 1');
+  await (await more(page)).getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(title).toHaveText('Fetch 2');
+  await replace(url);
+  await expect(title).toHaveText('Example article');
+  expect(requests).toBe(2);
+});
+
 test('caption typing, middle insertion, external edits, undo and persistence', async ({ page }) => {
   await insert(page);
   await (await more(page)).getByRole('button', { name: 'Add caption' }).click();

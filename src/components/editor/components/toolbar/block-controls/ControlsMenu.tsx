@@ -1,6 +1,6 @@
 import { Button, Divider } from '@mui/material';
 import { PopoverProps } from '@mui/material/Popover';
-import { useCallback, useContext, useMemo, useRef } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Path, Transforms } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
@@ -297,6 +297,24 @@ function ControlsMenu({
   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
   const selectedBlockId = selectedBlockIds?.[0];
   const node = useBlockMenuNode(selectedBlockId);
+  // A collaborator can replace or remove a bookmark while its six-dot menu is open.
+  const [bookmark] = useState(() =>
+    onlySingleBlockSelected && node?.type === BlockType.LinkPreview
+      ? { id: node.blockId, url: (node as LinkPreviewNode).data.url }
+      : undefined
+  );
+  const bookmarkChanged = bookmark && (
+    !onlySingleBlockSelected ||
+    node?.blockId !== bookmark.id ||
+    node.type !== BlockType.LinkPreview ||
+    (node as LinkPreviewNode).data.url !== bookmark.url ||
+    editor.isElementReadOnly(node)
+  );
+
+  useEffect(() => {
+    if (bookmarkChanged) onClose();
+  }, [bookmarkChanged, onClose]);
+
   const duplicateBlocked = useSlateSelector(
     useCallback(
       (current) =>
@@ -707,6 +725,8 @@ function ControlsMenu({
       onClick: () => void | Promise<void>;
     }[];
   }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable]);
+
+  if (bookmarkChanged) return null;
 
   if (open && onlySingleBlockSelected && node?.type === BlockType.CodeBlock && anchorEl) {
     return (

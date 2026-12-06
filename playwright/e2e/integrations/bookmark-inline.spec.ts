@@ -1,4 +1,5 @@
 import { test, expect, block, snapshot, url, fixturePath } from '../../support/bookmark';
+import { fixtureHTML } from '../../support/integrations-server';
 
 for (const initial of ['url', 'mention'] as const) {
   for (const target of ['Bookmark', 'Embed', initial === 'url' ? 'Mention' : 'URL', 'Remove link']) {
@@ -84,14 +85,16 @@ for (const initial of ['url', 'mention'] as const) {
     await actions.locator('summary').click();
     await actions.getByRole('button', { name: 'Bookmark', exact: true }).click();
     await expect(block(page)).toBeVisible();
-    await expect(page.locator('[data-block-type="paragraph"]').first()).toHaveText('Before  after');
+    await expect(block(page).locator('xpath=preceding-sibling::*[1]')).toHaveText('Before ');
+    await expect(block(page).locator('xpath=following-sibling::*[1]')).toHaveText(' after');
     await page.keyboard.press('ControlOrMeta+z');
     await expect(leaf).toBeVisible();
     await expect(block(page)).toHaveCount(0);
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await page.reload();
     await expect(block(page)).toBeVisible();
-    await expect(page.locator('[data-block-type="paragraph"]').first()).toHaveText('Before  after');
+    await expect(block(page).locator('xpath=preceding-sibling::*[1]')).toHaveText('Before ');
+    await expect(block(page).locator('xpath=following-sibling::*[1]')).toHaveText(' after');
     await expect(snapshot(page)).toContainText(url);
   });
 }
@@ -119,7 +122,10 @@ for (const initial of ['url', 'mention'] as const) {
       const actions = page.getByTestId('inline-link-actions');
 
       await actions.locator('summary').click();
-      await actions.getByRole('button', { name: target, exact: true }).click();
+      const choice = actions.getByRole('button', { name: target, exact: true });
+
+      if (initial === 'url' && target === 'Bookmark') await choice.press('Enter');
+      else await choice.click();
       await expect(snapshot(page)).toContainText('"link_name":"Quarterly plan"');
       await expect(snapshot(page)).toContainText('"is_page_link":true');
       const result = page.locator(target === 'Mention' ? '[data-mention-link]' : target === 'URL' ? '.href-link' : '.bookmark-title');
@@ -137,3 +143,31 @@ for (const initial of ['url', 'mention'] as const) {
     });
   }
 }
+
+test('a Text property offers its own link controls and saves the pasted URL', async ({ page, integrationsURL }) => {
+  const route = '/app/2f8365f8-ce19-4376-8ba0-2b4948ed0f4a/d996a5f3-0bca-40ed-96b7-5938de6cdd5d';
+
+  await page.route(`**${route}`, (request) => request.fulfill({
+    contentType: 'text/html', body: fixtureHTML('row-text-page-link'),
+  }));
+  await page.goto(new URL(route, integrationsURL).href);
+  const editor = page.getByTestId('rich-text-cell-editor');
+
+  await expect(editor).toBeVisible({ timeout: 60_000 });
+  await editor.click();
+  await editor.evaluate((element, link) => {
+    const data = new DataTransfer();
+
+    data.setData('text/plain', link);
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, url);
+  await editor.locator('.href-link').hover();
+  await expect(page.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible();
+  await expect(page.getByText('Convert to', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Remove link', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await expect(page.getByTestId('saved-cell')).toContainText(url);
+  await page.reload();
+  await expect(page.getByTestId('saved-cell')).toContainText(url);
+});

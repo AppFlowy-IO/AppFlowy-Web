@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useLayoutEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
@@ -11,21 +11,17 @@ import { Button } from '@/components/ui/button';
 export default function LinkPreviewPopoverContent({ blockId, onClose }: { blockId: string; onClose: () => void }) {
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
-  const original = useRef(writableBookmark(editor, blockId)?.data.url);
-  const [draft, setDraft] = useState(original.current || '');
+  const [originalUrl] = useState(() => writableBookmark(editor, blockId)?.data.url);
+  const [draft, setDraft] = useState(originalUrl || '');
   const [error, setError] = useState(false);
   const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    // The block-menu close restores selection after the picker mounts. Focus
-    // once that handoff finishes, without reselecting subsequent draft edits.
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus({ preventScroll: true });
-      inputRef.current?.select();
-    });
-
-    return () => cancelAnimationFrame(frame);
+  useLayoutEffect(() => {
+    // Select the replacement before typing can begin. Selecting on a later
+    // animation frame can overwrite the first characters the user has typed.
+    inputRef.current?.focus({ preventScroll: true });
+    inputRef.current?.select();
   }, []);
 
   return (
@@ -48,17 +44,14 @@ export default function LinkPreviewPopoverContent({ blockId, onClose }: { blockI
 
         const live = writableBookmark(editor, blockId);
 
-        if (!live || live.data.url !== original.current) {
-          onClose();
-          return;
+        if (live && live.data.url === originalUrl && url !== bookmarkUrl(originalUrl || '')) {
+          CustomEditor.setBlockData(editor, blockId, { url, link_name: undefined, is_page_link: undefined });
         }
 
-        CustomEditor.setBlockData(editor, blockId, { url, link_name: undefined, is_page_link: undefined });
         onClose();
       }}
     >
       <input
-        autoFocus
         aria-label={t('web.bookmark.pasteLink')}
         aria-invalid={error}
         aria-describedby={error ? errorId : undefined}

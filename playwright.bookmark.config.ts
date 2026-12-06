@@ -1,26 +1,8 @@
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import path from 'node:path';
+import { chromium, defineConfig, devices } from '@playwright/test';
 
-import { defineConfig, devices } from '@playwright/test';
-
-const executable = path.join(
-  homedir(),
-  'Library/Caches/ms-playwright/chromium-1208/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
-);
-
-// Playwright owns a fresh temporary profile. Never connect to an existing browser.
-if (!process.env.CI && !existsSync(executable))
-  throw new Error('An isolated Chrome for Testing installation is required.');
 export default defineConfig({
   testDir: './playwright/e2e/integrations',
-  testMatch: [
-    'bookmark.spec.ts',
-    'bookmark-flutter.spec.ts',
-    'bookmark-regressions.spec.ts',
-    'bookmark-inline.spec.ts',
-    'bookmark-history.spec.ts',
-  ],
+  testMatch: '**/bookmark*.spec.ts',
   // Each theme owns its browser context and Vite worker. Run the two projects
   // together so browser installation does not consume the CI test budget.
   workers: process.env.CI ? 2 : 1,
@@ -31,7 +13,8 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     userAgent: undefined,
-    launchOptions: { executablePath: process.env.CI ? undefined : executable },
+    // Playwright launches its managed testing browser with a temporary profile.
+    launchOptions: { executablePath: chromium.executablePath() },
     actionTimeout: 15_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

@@ -5,13 +5,18 @@ import { ReactEditor } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { BlockType, SubpageNodeData, ViewLayout } from '@/application/types';
+import { findSlateEntryByBlockId, isInsideSimpleTableCell } from '@/application/slate-yjs/utils/editor';
+import { getBlock } from '@/application/slate-yjs/utils/yjs';
+import { BlockType, SubpageNodeData, ViewLayout, YBlock } from '@/application/types';
 import { LinkPreviewNode } from '@/components/editor/editor.type';
 import { EditorContextState } from '@/components/editor/EditorContext';
 import { buildFallbackLinkPreviewData } from '@/utils/link-preview';
 
-const creating = new WeakSet<YjsEditor>();
+const creating = new WeakSet<YBlock>();
+
+export function canContainBookmarkPage(editor: YjsEditor, blockId: string) {
+  return !editor.firstBody && !isInsideSimpleTableCell(editor, blockId);
+}
 
 /** Create the child with its content before replacing the source with a page link. */
 export async function turnBookmarkIntoPage(editor: YjsEditor, context: EditorContextState, blockId: string) {
@@ -19,20 +24,24 @@ export async function turnBookmarkIntoPage(editor: YjsEditor, context: EditorCon
 
   if (
     !context.addPage ||
-    creating.has(editor) ||
     editor.readOnly ||
     !YjsEditor.connected(editor) ||
     !entry ||
     entry[0].type !== BlockType.LinkPreview ||
-    editor.isElementReadOnly(entry[0])
+    editor.isElementReadOnly(entry[0]) ||
+    !canContainBookmarkPage(editor, blockId)
   )
     return;
 
-  creating.add(editor);
+  const block = getBlock(blockId, editor.sharedRoot);
+
+  if (!block || creating.has(block)) return;
+  creating.add(block);
   try {
     editor.flushLocalChanges();
     const source = cloneDeep(entry[0]) as LinkPreviewNode;
-
+    const selection = editor.selection;
+    const focused = document.activeElement;
     const { view_id } = await context.addPage(context.viewId, {
       layout: ViewLayout.Document,
       name: (source.data.link_name || buildFallbackLinkPreviewData(source.data.url || '').title || 'Web Bookmark').slice(
@@ -62,13 +71,20 @@ export async function turnBookmarkIntoPage(editor: YjsEditor, context: EditorCon
       !YjsEditor.connected(editor) ||
       !current ||
       editor.isElementReadOnly(current[0]) ||
+      !canContainBookmarkPage(editor, blockId) ||
       !isEqual(current[0], source)
     ) {
       await context.deletePage?.(view_id);
       return;
     }
 
-    ReactEditor.blur(editor);
+    // The menu unmounts while the server creates the child. Leave any newer
+    // caret or focused input in place when the request finishes.
+    const restoreFocus =
+      isEqual(editor.selection, selection) &&
+      (document.activeElement === focused || document.activeElement === document.body);
+
+    if (restoreFocus) ReactEditor.blur(editor);
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     const data: SubpageNodeData = { view_id };
@@ -81,12 +97,13 @@ export async function turnBookmarkIntoPage(editor: YjsEditor, context: EditorCon
 
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+    if (!restoreFocus) return;
     const insertedEntry = findSlateEntryByBlockId(editor, inserted);
 
     if (insertedEntry) editor.select(editor.start(insertedEntry[1]));
     // Keep keyboard Undo on the parent document that owns the conversion.
     ReactEditor.focus(editor);
   } finally {
-    creating.delete(editor);
+    creating.delete(block);
   }
 }

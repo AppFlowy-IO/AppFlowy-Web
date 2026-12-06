@@ -4,13 +4,12 @@ import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType, LinkPreviewType } from '@/application/types';
 import bookmarkIcon from '@/assets/icons/bookmark/bookmark.svg';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { EditorElementProps, LinkPreviewNode } from '@/components/editor/editor.type';
-import { useBlockSelected, useEditorLocalState } from '@/components/editor/EditorContext';
+import { useBlockSelected } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
 
@@ -28,7 +27,6 @@ export const LinkPreview = memo(
     const editor = useSlateStatic() as YjsEditor;
     const readOnly = useReadOnly() || editor.isElementReadOnly(node);
     const selected = useBlockSelected(node.blockId);
-    const { setSelectedBlockIds } = useEditorLocalState();
     const { openPopover, open, blockId: popoverId } = usePopoverContext();
     const ai = useAIEnabled();
     const { t } = useTranslation();
@@ -37,57 +35,55 @@ export const LinkPreview = memo(
     const [menu, setMenu] = useState<HTMLElement | null>(null);
     const [assistant, setAssistant] = useState(false);
     const [focusCaption, setFocusCaption] = useState(false);
-    const [reload, setReload] = useState(0);
+    const metadataRequest = useRef<AbortController>();
     const [preview, setPreview] = useState<{ url: string; data: LinkPreviewData }>();
     const [failedImage, setFailedImage] = useState('');
     const url = node.data.url || '';
     const source = bookmarkUrl(url);
     const fallback = useMemo(() => buildFallbackLinkPreviewData(url), [url]);
     const data = preview?.url === url ? preview.data : fallback;
+    const title = node.data.link_name || data.title || url;
     const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
     const image = data.image?.url || data.logo?.url;
     const safeImage = image && bookmarkUrl(image);
     const closeAssistant = useCallback(() => setAssistant(false), []);
-    const closeMenu = () => {
-      setMenu(null);
-      setSelectedBlockIds?.([]);
-    };
+    const closeMenu = () => setMenu(null);
 
-    useEffect(() => {
+    const loadPreview = useCallback((refresh = false) => {
+      metadataRequest.current?.abort();
       if (!source) return;
       const controller = new AbortController();
 
-      void fetchLinkPreviewData(source, controller.signal, reload > 0)
+      metadataRequest.current = controller;
+      void fetchLinkPreviewData(source, controller.signal, refresh)
         .then((data) => {
           if (!controller.signal.aborted) setPreview({ url, data });
         })
         .catch(() => {
           /* The URL fallback remains usable when metadata is unavailable. */
         });
-      return () => controller.abort();
-    }, [source, url, reload]);
+    }, [source, url]);
+
+    useEffect(() => {
+      loadPreview();
+      return () => metadataRequest.current?.abort();
+    }, [loadPreview]);
 
     useEffect(() => {
       setAssistant(false);
       setMenu(null);
     }, [url, readOnly]);
     useEffect(() => {
-      if (!menu) return;
-      // Source/access changes and unmounts also close this menu. Release only
-      // its own selection, leaving any newly selected sibling blocks intact.
-      return () => {
-        setSelectedBlockIds?.((ids) => (ids.includes(node.blockId) ? ids.filter((id) => id !== node.blockId) : ids));
-      };
-    }, [menu, node.blockId, setSelectedBlockIds]);
+      if (!ai) setAssistant(false);
+    }, [ai]);
     useEffect(() => {
-      const live = findSlateEntryByBlockId(editor, node.blockId)?.[0];
-      const element = live && ReactEditor.toDOMNode(editor, live);
+      const element = root.current?.closest('[data-block-id]');
       const listen = (event: Event) => {
         const action = (event as CustomEvent<BookmarkAction>).detail;
 
         if (action === 'reload') {
           setFailedImage('');
-          setReload((value) => value + 1);
+          loadPreview(true);
         } else if (!readOnly && writableBookmark(editor, node.blockId)) {
           if (action === 'caption') {
             CustomEditor.setBlockData(editor, node.blockId, { caption: '' });
@@ -101,7 +97,7 @@ export const LinkPreview = memo(
 
       element?.addEventListener(BOOKMARK_ACTION_EVENT, listen);
       return () => element?.removeEventListener(BOOKMARK_ACTION_EVENT, listen);
-    }, [editor, node.blockId, readOnly, ai]);
+    }, [editor, node.blockId, readOnly, ai, loadPreview]);
     useEffect(() => {
       if (focusCaption && typeof node.data.caption === 'string') {
         if (!readOnly) caption.current?.focus();
@@ -138,7 +134,7 @@ export const LinkPreview = memo(
               target='_blank'
               rel='noopener noreferrer'
               className={`bookmark-card ${isEmbed ? 'bookmark-card-embed' : ''}`}
-              aria-label={data.title || url}
+              aria-label={title}
               onClick={(event) => {
                 event.stopPropagation();
                 if (!source) event.preventDefault();
@@ -149,7 +145,7 @@ export const LinkPreview = memo(
               )}
               <div className='bookmark-details'>
                 <div>
-                  <div className='bookmark-title'>{node.data.link_name || data.title}</div>
+                  <div className='bookmark-title'>{title}</div>
                   {data.description && <div className='bookmark-description'>{data.description}</div>}
                 </div>
                 <div className='bookmark-url'>{url}</div>
@@ -165,7 +161,6 @@ export const LinkPreview = memo(
               onClick={(event) => {
                 event.stopPropagation();
                 setMenu(event.currentTarget);
-                setSelectedBlockIds?.([node.blockId]);
               }}
             >
               <ImageIcon name='more' />
@@ -188,13 +183,13 @@ export const LinkPreview = memo(
           </div>
         )}
         {menu && !readOnly && <BookmarkMenu node={node} anchorEl={menu} onClose={closeMenu} />}
-        {assistant && !readOnly && (
+        {assistant && ai && !readOnly && (
           <Suspense fallback={null}>
             <MediaAssistant
               key={url}
               node={node}
               mode='ask'
-              text={`${data.title}\n${data.description}\n${url}`}
+              text={`${title}\n${data.description}\n${url}`}
               onClose={closeAssistant}
             />
           </Suspense>

@@ -1,5 +1,6 @@
 import TextareaAutosize from '@mui/material/TextareaAutosize';
 import { forwardRef, useState } from 'react';
+import { ReactEditor, useSlateStatic } from 'slate-react';
 
 export const DriveCaption = forwardRef<
   HTMLTextAreaElement,
@@ -11,6 +12,8 @@ export const DriveCaption = forwardRef<
     onChange: (value: string) => void;
   }
 >(({ value, readOnly, label, placeholder, onChange }, ref) => {
+  const editor = useSlateStatic();
+
   // Slate publishes node changes after the input event. Keep the draft in
   // sync immediately so React doesn't restore the previous text and caret.
   const [draft, setDraft] = useState(value);
@@ -32,6 +35,9 @@ export const DriveCaption = forwardRef<
       aria-label={label}
       placeholder={placeholder}
       value={draft}
+      // Slate can still consider itself focused after a menu hands focus to
+      // the textarea. Its next selection sync would move typing to the document.
+      onFocus={() => ReactEditor.blur(editor)}
       onChange={(event) => {
         const next = event.target.value;
 

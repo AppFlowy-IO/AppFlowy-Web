@@ -68,7 +68,8 @@ test('caption keeps rapid typing while document updates are rendered', async ({ 
   const text = 'First caption line, with rapidly typed words.';
 
   await expect(caption).toBeFocused();
-  await caption.pressSequentially(text);
+  await page.keyboard.type(text);
+  await expect(caption).toBeFocused();
   await expect(caption).toHaveValue(text);
   await expect(snapshot(page)).toContainText(text);
   await caption.press('ArrowLeft');
@@ -372,4 +373,62 @@ test('copied bookmark mention visibly highlights the destination and then clears
   await expect(block(page)).not.toHaveClass(/highlight-block/);
   await expect.poll(() => surface.evaluate((element) => getComputedStyle(element, '::after').content)).toBe('none');
   await expect(block(page).locator('.bookmark-block')).toHaveAttribute('data-selected', 'false');
+});
+
+test('Ask AI submits the current bookmark title and description after a reload while drafting', async ({ page }) => {
+  await insert(page);
+  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+  const assistant = page.getByTestId('bookmark-assistant');
+  const input = assistant.getByRole('textbox', { name: 'Ask AI', exact: true });
+
+  await input.pressSequentially('Explain this article');
+  await page.route('**/api/link-preview?**', (route) =>
+    route.fulfill({ json: { title: 'Updated article', description: 'Newly published details' } })
+  );
+  await (await more(page)).getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(block(page).locator('.bookmark-description')).toHaveText('Newly published details');
+  await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('test-image-update', { detail: { link_name: 'Team reading' } }));
+  });
+  await expect(block(page).locator('.bookmark-title')).toHaveText('Team reading');
+  await expect(input).toHaveValue('Explain this article');
+  const endpoint = '**/api/ai/*/v2/complete/stream';
+
+  await page.route(endpoint, (route) => route.fulfill({ json: { '1': 'Article summary' } }));
+  const request = page.waitForRequest(endpoint);
+
+  await input.press('Enter');
+  const prompt = (await request).postDataJSON().text;
+
+  expect(prompt).toContain('Explain this article');
+  expect(prompt).toContain('Team reading');
+  expect(prompt).toContain('Newly published details');
+  expect(prompt).toContain(url);
+  await expect(assistant).toContainText('Article summary');
+});
+
+test('disabling server AI closes a drafted bookmark assistant until explicitly opened again', async ({ page }) => {
+  const target = new URL(page.url());
+
+  target.searchParams.set('ai-setting', '1');
+  await page.goto(target.href);
+  await expect(snapshot(page)).toHaveAttribute('data-ready', 'true');
+  await insert(page);
+  const assistant = page.getByTestId('bookmark-assistant');
+
+  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await assistant.getByRole('textbox').pressSequentially('Explain this bookmark');
+  await page.getByRole('checkbox', { name: 'AI enabled' }).uncheck();
+  await expect(assistant).toHaveCount(0);
+  const menu = await more(page);
+
+  await expect(menu.getByRole('button', { name: 'Ask AI', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('checkbox', { name: 'AI enabled' }).check();
+  await expect(assistant).toHaveCount(0);
+  const models = page.waitForResponse('**/api/ai/*/model/list');
+
+  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await expect(assistant.getByRole('textbox')).toBeFocused();
+  expect((await models).ok()).toBe(true);
 });

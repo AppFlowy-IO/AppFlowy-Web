@@ -1,5 +1,5 @@
 import { PopoverOrigin, Popper } from '@mui/material';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReadOnly, useSlateStatic } from 'slate-react';
 
@@ -15,14 +15,14 @@ import { Popover } from '@/components/_shared/popover';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { LinkPreviewNode } from '@/components/editor/editor.type';
-import { useEditorContext } from '@/components/editor/EditorContext';
+import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
 import { pdfIcons, PDFMenuAIIcon, PDFMenuRow, pdfMenuPaper } from '../pdf/PDFMenuItems';
 
 import { bookmarkAction, BookmarkAction, bookmarkUrl, convertBookmark, writableBookmark } from './bookmark-actions';
-import { turnBookmarkIntoPage } from './turn-bookmark-into-page';
+import { canContainBookmarkPage, turnBookmarkIntoPage } from './turn-bookmark-into-page';
 
 export function BookmarkMenu({
   node,
@@ -41,6 +41,15 @@ export function BookmarkMenu({
   const editor = useSlateStatic() as YjsEditor;
   const context = useEditorContext();
   const readOnly = useReadOnly() || editor.isElementReadOnly(node);
+  const { setSelectedBlockIds } = useEditorLocalState();
+
+  useLayoutEffect(() => {
+    const selection = [node.blockId];
+
+    setSelectedBlockIds(selection);
+    return () => setSelectedBlockIds((ids) => (ids === selection ? [] : ids));
+  }, [node.blockId, setSelectedBlockIds]);
+
   const ai = useAIEnabled();
   const { openPopover } = usePopoverContext();
   const menu = useRef<HTMLDivElement>(null);
@@ -182,7 +191,7 @@ export function BookmarkMenu({
             {t('document.plugins.pdf.copyLinkToOriginal')}
           </PDFMenuRow>
         )}
-        {!readOnly && context.addPage && (
+        {!readOnly && context.addPage && canContainBookmarkPage(editor, node.blockId) && (
           <PDFMenuRow icon={pdfIcons.turn} {...submenu('turn')}>
             {t('document.plugins.optionAction.turnInto')}
           </PDFMenuRow>

@@ -25,6 +25,25 @@ test('failed reload retains rich metadata for duplicates and remounted consumers
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
+test('an expired card revalidates and survives an offline refresh', async () => {
+  jest.useFakeTimers();
+  fetchMock.mockResolvedValueOnce(response(rich)).mockRejectedValueOnce(new Error('offline'));
+  await fetchLinkPreviewData(url);
+  jest.setSystemTime(Date.now() + 11 * 60_000);
+  expect(await fetchLinkPreviewData(url, undefined, true)).toEqual(rich);
+  expect(await fetchLinkPreviewData(url)).toEqual(rich);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test('a provider title identical to the URL fallback can replace old metadata', async () => {
+  const updated = { title: buildFallbackLinkPreviewData(url).title, description: '' };
+
+  fetchMock.mockResolvedValueOnce(response(rich)).mockResolvedValueOnce(response(updated));
+  await fetchLinkPreviewData(url);
+  expect(await fetchLinkPreviewData(url, undefined, true)).toEqual(updated);
+  expect(await fetchLinkPreviewData(url)).toEqual(updated);
+});
+
 test('successful reload replaces removed fields instead of merging stale images', async () => {
   fetchMock.mockResolvedValueOnce(response(rich)).mockResolvedValueOnce(response({ title: 'Updated', description: '' }));
   await fetchLinkPreviewData(url);

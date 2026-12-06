@@ -73,8 +73,7 @@ export default function MediaAssistant({
   const last = useRef<{ prompt: string; history: CompletionResult[] }>();
   const panel = useRef<HTMLElement>(null);
   const originalUrl = useRef(node.data.url);
-  const source = useRef(text);
-  const summaryPrompt = `${t('document.plugins.pdf.summaryPrompt')}\n\n${source.current}`;
+  const summaryPrompt = `${t('document.plugins.pdf.summaryPrompt')}\n\n${text}`;
   const escapeDismissible = !input.trim() && !busy;
   const dismissible = mode === 'ask' && escapeDismissible && !last.current;
 
@@ -258,7 +257,7 @@ export default function MediaAssistant({
             onSubmit={(event) => {
               event.preventDefault();
               if (!input.trim()) return;
-              const prompt = history.current.length ? input.trim() : `${input.trim()}\n\n${source.current}`;
+              const prompt = history.current.length ? input.trim() : `${input.trim()}\n\n${text}`;
 
               setTitle('ask');
               setInput('');

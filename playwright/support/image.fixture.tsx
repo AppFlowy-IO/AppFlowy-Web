@@ -15,6 +15,7 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getDocument, initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, UIVariant, View, ViewIconType, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
+import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { Editor } from '@/components/editor';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
@@ -256,12 +257,26 @@ function Fixture() {
   );
 }
 
+function AIAvailabilityFixture() {
+  const [aiEnabled, setAIEnabled] = useState(true);
+
+  return (
+    <AuthInternalContext.Provider value={{ isAuthenticated: false, aiEnabled, onChangeWorkspace: async () => undefined }}>
+      <label>
+        <input type='checkbox' checked={aiEnabled} onChange={(event) => setAIEnabled(event.target.checked)} />
+        AI enabled
+      </label>
+      <Fixture />
+    </AuthInternalContext.Provider>
+  );
+}
+
 i18nInstance.addResourceBundle('en', 'translation', en, true, true);
 void i18nInstance.changeLanguage('en').then(() =>
   createRoot(document.getElementById('root')!).render(
     <AppTheme>
       <div className='min-h-screen bg-surface-primary text-text-primary' style={{ minHeight: '100vh' }}>
-        <Fixture />
+        {query.has('ai-setting') ? <AIAvailabilityFixture /> : <Fixture />}
         <Toaster />
       </div>
     </AppTheme>

@@ -33,6 +33,7 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
   const { setSelectedBlockIds } = useEditorLocalState();
   const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
   const openMenu = Boolean(menuAnchorEl);
+  const menuSelection = useRef<string[]>([]);
   const dragHandleRef = useRef<HTMLButtonElement | null>(null);
 
   const editor = useSlateStatic() as YjsEditor;
@@ -68,24 +69,12 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
 
     const [, nodePath] = entry;
 
-    if (!selection) {
-      setSelectedBlockIds?.([blockId]);
-    } else {
-      const selectedPaths = getSelectedPaths(editor);
+    const selectedPaths = selection && getSelectedPaths(editor);
+    const selectedIds = selectedPaths ? filterValidNodes(editor, selectedPaths).map(([node]) => node.blockId as string) : [];
+    const ids = selectedIds.includes(blockId) ? selectedIds : [blockId];
 
-      if (!selectedPaths || selectedPaths.length === 0) {
-        setSelectedBlockIds?.([blockId]);
-      } else {
-        const nodes = filterValidNodes(editor, selectedPaths);
-        const blockIds = nodes.map(([node]) => node.blockId as string);
-
-        if (blockIds.includes(blockId)) {
-          setSelectedBlockIds?.(blockIds);
-        } else {
-          setSelectedBlockIds?.([blockId]);
-        }
-      }
-    }
+    menuSelection.current = ids;
+    setSelectedBlockIds?.(ids);
 
     if (entry[0].type === BlockType.SimpleTableBlock) {
       // The table's leading structural text node is not rendered in the DOM.
@@ -183,7 +172,9 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
         open={openMenu}
         anchorEl={menuAnchorEl}
         onClose={() => {
-          setSelectedBlockIds?.([]);
+          const owned = menuSelection.current;
+
+          setSelectedBlockIds?.((ids) => ids === owned ? [] : ids);
           setMenuAnchorEl(null);
           setOpenMenu?.(false);
         }}

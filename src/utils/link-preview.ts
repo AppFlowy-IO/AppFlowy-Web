@@ -133,23 +133,24 @@ export function buildFallbackLinkPreviewData(url: string): LinkPreviewData {
 export async function fetchLinkPreviewData(url: string, signal?: AbortSignal, refresh = false): Promise<LinkPreviewData> {
   const normalizedUrl = processUrl(url) || url;
   const cacheKey = getLinkPreviewCacheKey(normalizedUrl);
-  const cachedData = getCachedLinkPreviewData(cacheKey);
+  const cached = linkPreviewDataCache.get(cacheKey);
 
-  if (cachedData && !refresh) return cachedData;
+  if (cached && !refresh && cached.expiresAt > Date.now()) {
+    linkPreviewDataCache.delete(cacheKey);
+    linkPreviewDataCache.set(cacheKey, cached);
+    return cached.data;
+  }
 
   let request = refresh ? undefined : inFlightLinkPreviewRequests.get(cacheKey);
 
   if (!request) {
     const registryVersion = providerRegistryVersion;
+    const fallback = buildFallbackLinkPreviewData(normalizedUrl);
 
-    request = fetchLinkPreviewDataWithDeadline(normalizedUrl)
+    request = fetchLinkPreviewDataWithDeadline(normalizedUrl, fallback)
       .then((data) => {
         // A temporary provider failure must not replace a previously useful card.
-        const fallback = buildFallbackLinkPreviewData(normalizedUrl);
-        const result =
-          cachedData && data.title === fallback.title && !data.description && !data.image && !data.logo
-            ? cachedData
-            : data;
+        const result = cached && data === fallback ? cached.data : data;
 
         if (registryVersion === providerRegistryVersion && inFlightLinkPreviewRequests.get(cacheKey) === request) {
           setCachedLinkPreviewData(cacheKey, result);
@@ -166,17 +167,17 @@ export async function fetchLinkPreviewData(url: string, signal?: AbortSignal, re
   return signal ? raceWithAbortSignal(request, signal) : request;
 }
 
-async function fetchLinkPreviewDataWithDeadline(url: string): Promise<LinkPreviewData> {
+async function fetchLinkPreviewDataWithDeadline(url: string, fallback: LinkPreviewData): Promise<LinkPreviewData> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
     return await Promise.race([
-      fetchLinkPreviewDataFromProviders(url, controller.signal),
+      fetchLinkPreviewDataFromProviders(url, fallback, controller.signal),
       new Promise<LinkPreviewData>((resolve) => {
         timer = setTimeout(() => {
           controller.abort();
-          resolve(buildFallbackLinkPreviewData(url));
+          resolve(fallback);
         }, 10_000);
       }),
     ]);
@@ -185,11 +186,15 @@ async function fetchLinkPreviewDataWithDeadline(url: string): Promise<LinkPrevie
   }
 }
 
-async function fetchLinkPreviewDataFromProviders(normalizedUrl: string, signal?: AbortSignal): Promise<LinkPreviewData> {
+async function fetchLinkPreviewDataFromProviders(
+  normalizedUrl: string,
+  fallbackData: LinkPreviewData,
+  signal: AbortSignal
+): Promise<LinkPreviewData> {
   const context: LinkPreviewProviderContext = {
     normalizedUrl,
     signal,
-    fallbackData: buildFallbackLinkPreviewData(normalizedUrl),
+    fallbackData,
     parsedUrl: parseUrl(normalizedUrl),
   };
 
@@ -224,21 +229,6 @@ function getProviderGroups(context: LinkPreviewProviderContext): LinkPreviewProv
 
 function getLinkPreviewCacheKey(normalizedUrl: string): string {
   return `${providerRegistryVersion}:${normalizedUrl}`;
-}
-
-function getCachedLinkPreviewData(cacheKey: string): LinkPreviewData | undefined {
-  const entry = linkPreviewDataCache.get(cacheKey);
-
-  if (!entry) return undefined;
-
-  if (entry.expiresAt <= Date.now()) {
-    linkPreviewDataCache.delete(cacheKey);
-    return undefined;
-  }
-
-  linkPreviewDataCache.delete(cacheKey);
-  linkPreviewDataCache.set(cacheKey, entry);
-  return entry.data;
 }
 
 function setCachedLinkPreviewData(cacheKey: string, data: LinkPreviewData) {
