@@ -4,7 +4,7 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axios from 'axios';
 
-import { saveGoTrueAuth } from '@/application/session/token';
+import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
 import { ChatContext } from '@/components/chat/chat/context';
 import { ChatRequest } from '@/components/chat/request/chat-request';
 
@@ -35,7 +35,7 @@ function signIn(user: string) {
   });
 }
 
-function chat(user: string, chatId = 'shared-chat') {
+function chat(user: string, chatId = 'shared-chat', options: { openingViewId?: string; sources?: string[] } = {}) {
   return (
     <ChatContext.Provider
       value={{
@@ -44,13 +44,14 @@ function chat(user: string, chatId = 'shared-chat') {
         requestInstance: request,
         currentUser: { name: user, email: '', uuid: user, avatar: '' },
         onOpenView: navigate,
+        openingViewId: options.openingViewId,
       }}
     >
       <PrivateQuestion
         chatSettings={{
           name: 'Chat',
           full_workspace: false,
-          rag_ids: ['selected-page'],
+          rag_ids: options.sources ?? ['selected-page'],
           metadata: {},
           web_search_enabled: false,
         }}
@@ -202,4 +203,155 @@ it('withholds text when the final block citation metadata is missing', async () 
   ask('What did we agree?');
   await screen.findByRole('alert');
   expect(screen.queryByText('Meeting decision [M1]')).toBeNull();
+});
+
+it.each([{ sources: [] }, { sources: Array.from({ length: 21 }, (_, i) => `source-${i}`) }])(
+  'keeps an empty or oversized explicit source selection from broadening into a workspace request',
+  async ({ sources }) => {
+    signIn('reader');
+    render(chat('reader', 'shared-chat', { sources }));
+    ask('Which meeting?');
+    expect(screen.getByRole('button', { name: 'ask' }).hasAttribute('disabled')).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('sources'), { target: { value: 'workspace' } });
+    fetchMock.mockResolvedValue(payload('No current evidence.'));
+    fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+    await screen.findByText('No current evidence.');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).private_evidence.source_ids).toEqual([]);
+  }
+);
+
+it('uses the opening page, enforces the UTF-8 question limit and discards the private turn when leaving', async () => {
+  signIn('reader');
+  render(chat('reader', 'shared-chat', { openingViewId: 'opened-meeting' }));
+  ask('港'.repeat(1366));
+  expect(screen.getByRole('button', { name: 'ask' }).hasAttribute('disabled')).toBe(true);
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('question'), { target: { value: '港'.repeat(1365) } });
+  fetchMock.mockResolvedValue(payload('Archived decision.'));
+  fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+  await screen.findByText('Archived decision.');
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).private_evidence.source_ids).toEqual(['opened-meeting']);
+  act(() => {
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  expect(screen.queryByText('Archived decision.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'title' }));
+  expect(screen.getByLabelText('question').value).toBe('');
+});
+
+it('decodes a split UTF-8 character and accepts only AppFlowy citations with valid locators', async () => {
+  signIn('reader');
+  const source = {
+    source: 'appflowy',
+    source_kind: 'meeting_note',
+    view_id: 'meeting',
+    block_id: 'p7',
+    citation_id: 'M1',
+  };
+  const lines = [
+    JSON.stringify({ '1': '港 [M1]' }),
+    JSON.stringify({
+      '0': [
+        source,
+        { ...source, source: 'external' },
+        { ...source, block_id: 1 },
+        { ...source, database_row_id: [] },
+        null,
+      ],
+    }),
+  ].join('\n');
+  const bytes = new TextEncoder().encode(lines);
+  const split = bytes.indexOf(0xe6) + 1;
+
+  fetchMock.mockResolvedValue({
+    ok: true,
+    headers: { get: () => 'application/x-ndjson' },
+    body: new NodeReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, split));
+        controller.enqueue(bytes.slice(split));
+        controller.close();
+      },
+    }),
+  });
+  await expect(
+    request.fetchPrivateEvidence('meeting', [], captureTokenSession(), new AbortController().signal)
+  ).resolves.toEqual({ text: '港 [M1]', sources: [source] });
+});
+
+it('cancels an oversized response before exposing its text', async () => {
+  signIn('reader');
+  const cancel = jest.fn();
+  const body = new NodeReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(256 * 1024 + 1));
+    },
+    cancel,
+  });
+
+  fetchMock.mockResolvedValue({ ok: true, headers: { get: () => 'application/x-ndjson' }, body });
+  await expect(
+    request.fetchPrivateEvidence('meeting', [], captureTokenSession(), new AbortController().signal)
+  ).rejects.toThrow();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(body.locked).toBe(false);
+});
+
+it.each([
+  { ok: false, headers: { get: () => 'application/x-ndjson' }, body: null },
+  { ok: true, headers: { get: () => 'text/html' }, body: {} },
+  { ok: true, headers: { get: () => 'application/x-ndjson' }, body: null },
+  payload(''),
+])('rejects an unusable private response without falling back to saved chat', async (response) => {
+  signIn('reader');
+  fetchMock.mockResolvedValue(response);
+  await expect(
+    request.fetchPrivateEvidence('meeting', [], captureTokenSession(), new AbortController().signal)
+  ).rejects.toThrow();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('revalidates the account before making the request and again after the response closes', async () => {
+  signIn('reader');
+  const previous = captureTokenSession();
+
+  signIn('different-reader');
+  await expect(request.fetchPrivateEvidence('meeting', [], previous, new AbortController().signal)).rejects.toThrow(
+    'session changed'
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+  const current = captureTokenSession();
+  let finish!: () => void;
+  const body = new NodeReadableStream({
+    start(controller) {
+      finish = () => controller.close();
+    },
+  });
+
+  fetchMock.mockResolvedValue({ ok: true, headers: { get: () => 'application/x-ndjson' }, body });
+  const controller = new AbortController();
+  const result = request.fetchPrivateEvidence('meeting', [], current, controller.signal);
+
+  await waitFor(() => expect(body.locked).toBe(true));
+  controller.abort();
+  finish();
+  await expect(result).rejects.toThrow('session changed');
+  expect(body.locked).toBe(false);
+});
+
+it('rejects malformed NDJSON even when the first line contains an answer', async () => {
+  signIn('reader');
+  const body = new NodeReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"1":"Incomplete answer"}\n{"0":'));
+      controller.close();
+    },
+  });
+
+  fetchMock.mockResolvedValue({ ok: true, headers: { get: () => 'application/x-ndjson' }, body });
+  await expect(
+    request.fetchPrivateEvidence('meeting', [], captureTokenSession(), new AbortController().signal)
+  ).rejects.toThrow();
+  expect(body.locked).toBe(false);
 });
