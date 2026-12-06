@@ -44,6 +44,7 @@ This is a regression checklist and record of user expectations, not a claim that
 ## Collaborator cursor labels (2026-12-06)
 
 - A long collaborator name above a caret on the second paragraph covered the end of the first paragraph during simultaneous typing. Keep the name available on hover or keyboard focus of the cursor marker, and keep editable text available for pointer selection.
+- On hover or keyboard focus, show the original compact name popup above the caret. Match its background to the collaborator’s cursor color and its text to the theme. Allow long names to wrap at the viewport edge.
 - Check collapsed and expanded selections in the real editor with remote awareness. Typing on the adjacent line and inspecting the name must preserve the text geometry.
 
 ## Collaboration branch identity

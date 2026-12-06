@@ -269,10 +269,20 @@ const RemoteSelectionRenderer: React.FC<RemoteSelectionPosition> = ({
             />
           </TooltipTrigger>
           <TooltipContent
-            side='right'
-            sideOffset={4}
+            side='top'
+            align='start'
+            alignOffset={4}
             collisionPadding={8}
-            className='pointer-events-none max-w-[min(16rem,calc(100vw-1rem))]'
+            className='pointer-events-none max-w-[calc(100vw-1rem)] text-text-primary'
+            style={{
+              backgroundColor: renderColor(cursorColor),
+              borderRadius: 4,
+              boxShadow: 'none',
+              fontSize: 12,
+              fontWeight: 500,
+              lineHeight: '18px',
+              padding: '3px 8px',
+            }}
           >
             {name}
           </TooltipContent>

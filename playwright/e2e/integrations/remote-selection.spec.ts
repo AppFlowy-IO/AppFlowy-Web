@@ -46,7 +46,30 @@ for (const range of [false, true]) {
 
     await expect(tooltip).toHaveText(peer);
     const card = page.locator('[data-slot="tooltip-content"]');
+    const cursorColor = await marker.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const primaryText = await card.evaluate((element) => {
+      const probe = document.createElement('span');
 
+      probe.style.color = 'var(--text-primary)';
+      element.append(probe);
+      const color = getComputedStyle(probe).color;
+
+      probe.remove();
+      return color;
+    });
+
+    await expect(card).toHaveCSS('background-color', cursorColor);
+    await expect(card).toHaveCSS('color', primaryText);
+    await expect(card).toHaveCSS('font-size', '12px');
+    await expect(card).toHaveCSS('font-weight', '500');
+    await expect(card).toHaveCSS('border-radius', '4px');
+    await expect(card).toHaveCSS('padding', '3px 8px');
+    await expect(card).toHaveCSS('box-shadow', 'none');
+    if (!range) {
+      await expect
+        .poll(() => card.evaluate((element) => element.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(cap.y + 1);
+    }
     await expect(card).toBeInViewport({ ratio: 1 });
     expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await expect(editor).toBeFocused();
