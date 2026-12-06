@@ -26,6 +26,8 @@ import {
 } from '@/application/types';
 import { Log } from '@/utils/log';
 
+import { serializeBlockData } from './serialize-block-data';
+
 const RUST_NANOID_SAFE_ALPHABET = '_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const DEFAULT_ID_LEN = 10;
 // UUID namespace OID (same as Rust's Uuid::NAMESPACE_OID)
@@ -149,7 +151,7 @@ export function ensureBlockInYjs(
   block.set(YjsEditorKey.block_id, blockId);
   block.set(YjsEditorKey.block_type, blockType);
   block.set(YjsEditorKey.block_children, blockId);
-  block.set(YjsEditorKey.block_data, JSON.stringify(blockData));
+  block.set(YjsEditorKey.block_data, serializeBlockData(blockType, blockData));
 
   if (parentId) {
     block.set(YjsEditorKey.block_parent, parentId);
@@ -219,7 +221,7 @@ export function createBlock(
   block.set(YjsEditorKey.block_id, id);
   block.set(YjsEditorKey.block_type, ty);
   block.set(YjsEditorKey.block_children, id);
-  block.set(YjsEditorKey.block_data, JSON.stringify(data));
+  block.set(YjsEditorKey.block_data, serializeBlockData(ty, data));
 
   const document = getDocument(sharedRoot);
   const blocks = document.get(YjsEditorKey.blocks) as YBlocks;
@@ -744,7 +746,7 @@ export function turnToBlock<T extends BlockData>(
   if (canTurnToBlockInPlace(type, sourceChildren)) {
     ensureTextForBlock(sharedRoot, sourceBlock);
     sourceBlock.set(YjsEditorKey.block_type, type);
-    sourceBlock.set(YjsEditorKey.block_data, JSON.stringify(data));
+    sourceBlock.set(YjsEditorKey.block_data, serializeBlockData(type, data));
     extendNextSiblingsToToggleHeading(sharedRoot, sourceBlock);
     return sourceBlock.get(YjsEditorKey.block_id);
   }

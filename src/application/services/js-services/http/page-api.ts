@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { AtomicCreationPendingError } from '@/application/atomic-creation';
 import { ERROR_CODE } from '@/application/constants';
+import { serializeVideoDocumentRequest } from '@/application/slate-yjs/utils/serialize-block-data';
 import {
   AccessLevel,
   CreateDatabaseViewPayload,
@@ -158,18 +159,25 @@ export async function addAppPage(
 
   Log.debug('[addAppPage] request', { url, workspaceId, parentViewId, layout, name, prev_view_id });
 
+  const request = {
+    parent_view_id: parentViewId,
+    layout,
+    name,
+    page_data,
+    // The backend otherwise generates a different document-collab ID from
+    // an explicitly supplied folder-view ID. Keep both identities aligned
+    // so opening the returned view loads the document that was just created.
+    ...(view_id ? { view_id, collab_id: view_id } : {}),
+    prev_view_id,
+  };
+  const videoRequest = serializeVideoDocumentRequest(request);
   const response = await executeAPIRequest<CreatePageResponse>(() =>
-    getAxios()?.post<APIResponse<CreatePageResponse>>(url, {
-      parent_view_id: parentViewId,
-      layout,
-      name,
-      page_data,
-      // The backend otherwise generates a different document-collab ID from
-      // an explicitly supplied folder-view ID. Keep both identities aligned
-      // so opening the returned view loads the document that was just created.
-      ...(view_id ? { view_id, collab_id: view_id } : {}),
-      prev_view_id,
-    })
+    videoRequest === undefined
+      ? getAxios()?.post<APIResponse<CreatePageResponse>>(url, request)
+      : getAxios()?.post<APIResponse<CreatePageResponse>>(url, videoRequest, {
+          headers: { 'Content-Type': 'application/json' },
+          transformRequest: [(body: string) => body],
+        })
   );
 
   if (view_id) assertClientGeneratedId('page', view_id, response.view_id);

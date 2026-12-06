@@ -35,6 +35,19 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+it('preserves Flutter video doubles when publishing the first row-document body', async () => {
+  mockPost.mockResolvedValue({ data: { code: 0, data: { outcome: 'applied' } } });
+  const command = {
+    contribution: { actions: [{ action: 'Insert', payload: {
+      block: { ty: 'video', data: { width: 480, height: 270, size_factor: 1, file_size: 1024 } },
+    } }] },
+  };
+  await postRowCreation(owner, 'document/first-body', command, new AbortController().signal, Date.now() + 30_000);
+  const body = mockPost.mock.calls[0][1];
+  expect(body).toContain('"data":{"width":480.0,"height":270.0,"size_factor":1.0,"file_size":1024}');
+  expect(JSON.parse(body)).toEqual(command);
+});
+
 it('retries a lost reply with byte-identical command and returns one acknowledged result', async () => {
   mockPost
     .mockRejectedValueOnce(new axios.AxiosError('lost reply', 'ERR_NETWORK'))

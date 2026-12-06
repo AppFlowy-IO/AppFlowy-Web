@@ -268,8 +268,11 @@ describe('video-url integration tests', () => {
       expect(resolveVideoType({ url_type: 'local' })).toBe(VideoType.Local);
     });
 
-    it('should prefer web video_type over desktop url_type', () => {
-      expect(resolveVideoType({ video_type: VideoType.External, url_type: 'local' })).toBe(VideoType.External);
+    it('honors Flutter replacements even when the legacy Web type remains', () => {
+      expect(resolveVideoType({ video_type: VideoType.Internal, url_type: 'network' })).toBe(VideoType.External);
+      expect(resolveVideoType({ video_type: VideoType.External, url_type: 'cloud' })).toBe(VideoType.Internal);
+      expect(resolveVideoType({ video_type: VideoType.External, url_type: 'local' })).toBe(VideoType.Local);
+      expect(resolveVideoType({ video_type: VideoType.External })).toBe(VideoType.External);
     });
 
     it('should return undefined when neither key is set', () => {

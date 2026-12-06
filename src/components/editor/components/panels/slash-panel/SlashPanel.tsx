@@ -84,7 +84,7 @@ import { ReactComponent as ToggleHeading1Icon } from '@/assets/icons/toggle_h1.s
 import { ReactComponent as ToggleHeading2Icon } from '@/assets/icons/toggle_h2.svg';
 import { ReactComponent as ToggleHeading3Icon } from '@/assets/icons/toggle_h3.svg';
 import { ReactComponent as ChevronRight, ReactComponent as ToggleListIcon } from '@/assets/icons/toggle_list.svg';
-import { ReactComponent as VideoIcon } from '@/assets/icons/video.svg';
+import { ReactComponent as VideoIcon } from '@/assets/icons/video-block/video.svg';
 import { ReactComponent as GoogleIcon } from '@/assets/login/google.svg';
 import { DatabaseViewCreationHint, DatabaseViewProBadge } from '@/components/_shared/DatabaseViewCreationItem';
 import { notify } from '@/components/_shared/notify';
@@ -1008,7 +1008,7 @@ export function SlashPanel({
         },
       },
       {
-        label: t('embedVideo'),
+        label: t('web.videoBlock.title'),
         key: 'video',
         icon: <VideoIcon />,
         group: SlashMenuGroupKey.Media,
