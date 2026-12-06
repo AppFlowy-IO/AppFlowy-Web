@@ -1,6 +1,6 @@
 /* eslint-disable import/default, import/no-named-as-default-member -- protobufjs exposes its Node API via its default export. */
-import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 
 import { expect, type APIRequestContext, type Page, type WebSocketRoute } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
@@ -8,14 +8,15 @@ import protobuf from 'protobufjs';
 import * as Y from 'yjs';
 
 import { type YDatabase, YjsDatabaseKey as Key, ViewLayout, DatabaseViewLayout } from '../../../src/application/types';
-import type { messages, collab } from '../../../src/proto/messages';
 import { createConfirmedPasswordUser } from '../../support/auth-utils';
 import { createFixtureFields } from '../../support/dashboard-fixture-api';
 import { apiGet, apiHeaders, apiPost, readServerDatabaseDoc, readServerRowDoc } from '../../support/dashboard-shared-helpers';
-import type { AuthSession } from '../../support/dashboard-test-helpers';
 import { renameField } from '../../support/formula-test-helpers';
 import { DatabaseViewSelectors, FieldType } from '../../support/selectors';
 import { generateRandomEmail, installRuntimeTestConfig, TestConfig } from '../../support/test-config';
+
+import type { messages, collab } from '../../../src/proto/messages';
+import type { AuthSession } from '../../support/dashboard-test-helpers';
 
 const { Given, When, Then, After } = createBdd();
 const envelope = protobuf.loadSync(resolve('src/proto/messages.proto')).lookupType('messages.Message');
@@ -106,16 +107,16 @@ async function openSelectDatabase(page: Page, request: APIRequestContext) {
       if (msg?.objectId === databaseId) {
         socket = client;
         if (msg.update?.payload?.length) Y.applyUpdate(replica, msg.update.payload);
-        if (transport.holding && msg.syncRequest) {
-          transport.requests++;
-          return;
-        }
+        if (transport.holding && msg.syncRequest) transport.requests++;
       }
 
       server.send(frame);
     });
     server.onMessage((frame) => {
-      if (transport.holding && decode(frame)?.objectId === databaseId) return;
+      const msg = decode(frame);
+
+      // Delay catch-up data while allowing Cloud to acknowledge the independent property rename.
+      if (transport.holding && msg?.objectId === databaseId && (msg.update || msg.syncRequest)) return;
       client.send(frame);
     });
   });

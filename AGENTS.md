@@ -132,6 +132,8 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 
 ## CI regression history
 
+- PR #760 (2026-12-06). The out-of-order select-option test dropped Cloud's acknowledgement of the property rename along with the delayed database data. On Cloud 0.22.20 the tab then waited to upload the recovered options. Delay only incoming database updates and manifests, keep acknowledgements flowing, and verify both option lists on Cloud before reopening the Grid.
+
 - PR #752 Gallery CI follow-up (2026-12-05). Escape could leave the Feed comment emoji picker open while its trigger tooltip was closing. Apply the shared tooltip entrance animation only in Radix’s `instant-open` and `delayed-open` states so a closed tooltip releases keyboard input. Hover “Add reaction”, open the picker, and check that one Escape returns focus to the trigger with the discussion still open.
 
 - PR #752 CI follow-up (2026-12-05). While the PDF six-dot menu was opening, a press on “Turn into” could release over “Copy link to original” and leave the “Page” submenu closed. Wait for the menu paper’s opacity to reach `1` and its transform to reach `none` before clicking a row through either menu trigger. Keep the delayed transition and pointer release in the child-page test.
