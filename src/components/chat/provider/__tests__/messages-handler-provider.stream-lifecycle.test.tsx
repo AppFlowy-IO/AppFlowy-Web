@@ -303,6 +303,7 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     const error = { code: ERROR_CODE_NO_LIMIT, message: 'Response limit reached' };
 
     const stream = createStream();
+
     renderHandler();
     await act(async () => {
       const pending = messagesContext.fetchAnswerStream(10);
