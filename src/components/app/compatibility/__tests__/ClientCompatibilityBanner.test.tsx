@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next';
 import inc from 'semver/functions/inc';
 
 import en from '@/@types/translations/en.json';
+import { WEB_CLIENT_VERSION } from '@/application/compatibility/client-version';
 import policy from '@/application/compatibility/web-server-compatibility.json';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 
@@ -12,10 +13,11 @@ import { ClientCompatibilityBanner } from '../ClientCompatibilityBanner';
 
 const i18n = createInstance();
 
-// Jest injects no build version, so the banner reports the policy's reviewed version. Derive the
-// fixtures from the policy so advancing it for a release does not break these tests.
-const CLIENT = policy.reviewed_through_client_version;
-const NEWER_CLIENT = inc(CLIENT, 'patch')!;
+// Exercise upgrade warnings with a client below the highest enforceable floor.
+jest.mock('@/application/compatibility/client-version', () => ({
+  WEB_CLIENT_VERSION: '0.18.2',
+}));
+const NEWER_CLIENT = inc(WEB_CLIENT_VERSION, 'patch')!;
 const NEWEST_CLIENT = inc(NEWER_CLIENT, 'patch')!;
 const REQUIRED_SERVER = policy.rows[policy.rows.length - 1].min_server;
 

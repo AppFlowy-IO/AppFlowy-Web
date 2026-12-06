@@ -6,7 +6,7 @@ The warning leaves navigation and editing available.
 
 Web has its own release line. `package.json` currently uses a placeholder version;
 the compatibility version is embedded by Vite from `APPFLOWY_WEB_VERSION`, falling
-back to the reviewed version in
+back to `source_build_version` in
 `src/application/compatibility/web-server-compatibility.json` for source builds.
 Both Docker builds pass their `VERSION` build argument to Vite. Runtime endpoint
 configuration cannot change the version of a bundle already loaded by a browser.
@@ -21,9 +21,10 @@ needs a newer AppFlowy-Cloud, add a row with the release's `client_from` and the
 new `min_server`. A build whose version is newer than
 `reviewed_through_client_version` uses the last row, so leaving the file
 untouched means the current requirements still apply. Advance
-`reviewed_through_client_version` when you review the table for a release; it is
-also the version source builds report. The initial policy requires server 0.18.1
-for web 0.17.1. Web 0.18.2 or later requires server 0.18.10. The old-server banner
+`reviewed_through_client_version` when you review the table for a release.
+Update `source_build_version` when advancing the default Web version.
+The initial policy requires server 0.18.1 for web 0.17.1. Web 0.18.2 or later
+requires server 0.18.10. The old-server banner
 shows the required version and warns that some features may be unavailable.
 Web versions that cannot be parsed do not produce old-server warnings. There is
 no appcast or native update gate on web.

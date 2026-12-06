@@ -1,4 +1,4 @@
-import { reportedClientVersion, WEB_CLIENT_REPORTED_VERSION } from '../client-version';
+import { reportedClientVersion, WEB_CLIENT_REPORTED_VERSION, WEB_CLIENT_VERSION } from '../client-version';
 import { evaluateCompatibility, normalizeVersion, updateBannerSession, type BannerSession } from '../evaluate';
 import policy from '../web-server-compatibility.json';
 
@@ -136,17 +136,18 @@ describe('the version reported to the server', () => {
     ['0.21.0+build.7', '0.21.0'],
     // Test images are tagged with the release they were built from.
     ['0.20.11_test', '0.20.11'],
-    // A build without numbers reports the reviewed version.
-    ['local-4f2a9c1', '0.18.6'],
-    ['', '0.18.6'],
-    ['01.2.3', '0.18.6'],
+    // Unversioned builds use the source build's version for protocol negotiation.
+    ['local-4f2a9c1', policy.source_build_version],
+    ['', policy.source_build_version],
+    ['01.2.3', policy.source_build_version],
   ])('reports %s as %s', (buildVersion, expected) => {
-    expect(reportedClientVersion(buildVersion, '0.18.6')).toBe(expected);
+    expect(reportedClientVersion(buildVersion, policy.source_build_version)).toBe(expected);
   });
 
   it('is a version the server can compare, never the constant older builds sent', () => {
     expect(WEB_CLIENT_REPORTED_VERSION).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
-    expect(WEB_CLIENT_REPORTED_VERSION).toBe(policy.reviewed_through_client_version);
+    expect(WEB_CLIENT_VERSION).toBe(policy.source_build_version);
+    expect(WEB_CLIENT_REPORTED_VERSION).toBe(WEB_CLIENT_VERSION);
     expect(WEB_CLIENT_REPORTED_VERSION).not.toBe('0.10.0');
   });
 });

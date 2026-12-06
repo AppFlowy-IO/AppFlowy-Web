@@ -3,7 +3,7 @@ import policy from './web-server-compatibility.json';
 
 // Embedded in the bundle: a stale browser tab must keep reporting the version it loaded.
 export const WEB_CLIENT_VERSION =
-  typeof __APPFLOWY_WEB_VERSION__ === 'string' ? __APPFLOWY_WEB_VERSION__ : policy.reviewed_through_client_version;
+  typeof __APPFLOWY_WEB_VERSION__ === 'string' ? __APPFLOWY_WEB_VERSION__ : policy.source_build_version;
 
 /**
  * The version a build reports where the server compares it with the minimum client version a
@@ -24,7 +24,4 @@ export function reportedClientVersion(buildVersion: string, fallback: string): s
  * Builds that predate it sent the constant `0.10.0` on the socket and the word `web` with the
  * writes, which is how the server recognises them.
  */
-export const WEB_CLIENT_REPORTED_VERSION = reportedClientVersion(
-  WEB_CLIENT_VERSION,
-  policy.reviewed_through_client_version
-);
+export const WEB_CLIENT_REPORTED_VERSION = reportedClientVersion(WEB_CLIENT_VERSION, policy.source_build_version);
