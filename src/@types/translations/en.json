@@ -366,6 +366,20 @@
   "newCalendarText": "New calendar",
   "newBoardText": "New board",
   "chat": {
+    "privateQuestion": {
+      "title": "Ask privately",
+      "description": "Only you can see this question and answer. Closing this window clears them.",
+      "sources": "Search in",
+      "workspace": "Pages I can access in this workspace",
+      "page": "Open page",
+      "chatSources": "Selected chat sources",
+      "scopeLimit": "Choose a scope with 1–20 sources or search the workspace.",
+      "tooLong": "Shorten your question to 4,096 UTF-8 bytes.",
+      "question": "Question",
+      "reading": "Reading sources…",
+      "ask": "Ask",
+      "error": "Couldn’t retrieve an answer. Try again."
+    },
     "newChat": "AI Chat",
     "inputMessageHint": "Ask @:appName AI",
     "inputLocalAIMessageHint": "Ask @:appName Local AI",

@@ -163,6 +163,20 @@
   "newCalendarText": "新增日曆",
   "newBoardText": "新增看板",
   "chat": {
+    "privateQuestion": {
+      "title": "私下提問",
+      "description": "只有你能看到這個問題和回答。關閉視窗後，內容會清除。",
+      "sources": "搜尋範圍",
+      "workspace": "我在此工作區有權存取的頁面",
+      "page": "目前開啟的頁面",
+      "chatSources": "此對話選定的來源",
+      "scopeLimit": "請選擇包含 1 到 20 個來源的範圍，或搜尋整個工作區。",
+      "tooLong": "請將問題縮短至 4,096 個 UTF-8 位元組以內。",
+      "question": "問題",
+      "reading": "正在讀取來源…",
+      "ask": "提問",
+      "error": "無法取得回答，請再試一次。"
+    },
     "newChat": "AI 聊天",
     "inputMessageHint": "詢問 @:appName AI",
     "inputLocalAIMessageHint": "詢問 @:appName 本機 AI",

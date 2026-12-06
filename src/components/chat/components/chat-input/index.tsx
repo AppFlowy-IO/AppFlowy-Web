@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { ModelSelector } from './model-selector';
+import { PrivateQuestion } from './private-question';
 import { PromptModal } from './prompt-modal';
 import { RelatedViews } from './related-views';
 
@@ -207,6 +208,7 @@ export function ChatInput() {
 
         <div className={'flex items-center justify-between gap-4'}>
           <div className={'flex items-center gap-1'}>
+            <PrivateQuestion chatSettings={chatSettings} />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

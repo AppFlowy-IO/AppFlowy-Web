@@ -228,6 +228,20 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "privateQuestion": {
+      "title": "私下提问",
+      "description": "只有你能看到这个问题和回答。关闭窗口后，内容会清除。",
+      "sources": "搜索范围",
+      "workspace": "我在此工作区有权访问的页面",
+      "page": "当前打开的页面",
+      "chatSources": "此对话选定的来源",
+      "scopeLimit": "请选择含 1 至 20 个来源的范围，或搜索整个工作区。",
+      "tooLong": "请将问题缩短至 4,096 个 UTF-8 字节以内。",
+      "question": "问题",
+      "reading": "正在读取来源…",
+      "ask": "提问",
+      "error": "未能获取回答，请重试。"
+    },
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",
     "inputLocalAIMessageHint": "问 @:appName 本地 AI",

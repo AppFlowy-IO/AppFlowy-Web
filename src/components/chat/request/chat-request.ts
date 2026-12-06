@@ -1,6 +1,7 @@
 import { EditorData } from '@appflowyinc/editor';
 import { AxiosInstance } from 'axios';
 
+import type { TokenSessionWitness } from '@/application/session/token';
 import {
   createInitialInstance,
   getAccessToken,
@@ -25,6 +26,7 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
+import { fetchPrivateEvidence } from './private-evidence';
 import { extractNextJsonObject } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -335,6 +337,13 @@ export class ChatRequest {
     }
 
     return Promise.reject(res?.data);
+  }
+
+  /** A private question has no persisted message ID and never uses the saved answer workflow. */
+  fetchPrivateEvidence(query: string, sourceIds: string[], session: TokenSessionWitness, signal: AbortSignal) {
+    const url = `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/answer/stream`;
+
+    return fetchPrivateEvidence(url, query, sourceIds, session, signal);
   }
 
   async fetchAnswerStream(
