@@ -10,6 +10,7 @@ import {
   closeCollabDB,
   db,
   deleteCollabDB,
+  openCollabDBWithProvider,
   openRowCollabDBWithProvider,
   publishWithDatabaseStorageFence,
   rotateDatabaseStorageFence,
@@ -25,6 +26,44 @@ beforeAll(() =>
   })
 );
 afterAll(() => db.close());
+
+it.each([['database', openCollabDBWithProvider], ['row', openRowCollabDBWithProvider]] as const)(
+  'reopens a partial %s with the pending replacement as well as the deletion', async (_type, open) => {
+    const id = uuidv4();
+    const author = new Y.Doc();
+    const updates: Uint8Array[] = [];
+    const options = author.getMap('options');
+
+    options.set('content', 'High');
+    const initial = Y.encodeStateAsUpdate(author);
+
+    author.on('update', (update: Uint8Array) => updates.push(update));
+    author.getMap('fields').set('name', 'Priority');
+    options.set('content', 'Urgent');
+    options.set('content', 'Escalated');
+    const first = await open(id, { skipCache: true });
+
+    Y.applyUpdate(first.doc, initial, 'remote');
+    Y.applyUpdate(first.doc, updates[1], 'remote');
+    Y.applyUpdate(first.doc, updates[2], 'remote');
+    expect(first.doc.store.pendingStructs).toBeTruthy();
+    await first.provider.destroy();
+    first.doc.destroy();
+    const reopened = await open(id, { skipCache: true });
+
+    try {
+      expect(reopened.doc.store.pendingStructs).toBeTruthy();
+      Y.applyUpdate(reopened.doc, updates[0], 'remote');
+      expect(reopened.doc.getMap('options').get('content')).toBe('Escalated');
+      expect(reopened.doc.store.pendingStructs).toBeFalsy();
+    } finally {
+      await reopened.provider.destroy();
+      reopened.doc.destroy();
+      author.destroy();
+      await deleteCollabDB(id);
+    }
+  }
+);
 
 it.each([1, 201])('persists %i fenced row updates without inheriting the publisher transaction', async (updates) => {
   const rowId = uuidv4();

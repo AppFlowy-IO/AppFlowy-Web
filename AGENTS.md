@@ -47,6 +47,14 @@ This is a regression checklist and record of user expectations, not a claim that
 - On hover or keyboard focus, show the original compact name popup above the caret. Match its background to the collaborator’s cursor color and its text to the theme. Allow long names to wrap at the viewport edge.
 - Check collapsed and expanded selections in the real editor with remote awareness. Typing on the adjacent line and inspecting the name must preserve the text geometry.
 
+## Grid select options and the error page (AppFlowy #9083, checked 2026-12-06)
+
+- On the reported Web 0.19.11 and Cloud 0.19.6 images, leaving Board open preserved both select option lists during the observed idle period. Removing only the SingleSelect and MultiSelect `content` keys through a separate synced client left the unfiltered Grid usable. The two cells were blank, the unaffected Status chip still appeared, and Cloud retained the row’s option IDs. Check both a warm tab and a fresh browser profile.
+- A Grid filtered to an option whose definition was removed showed its headers and no matching rows. The row returned when the option was restored. With a filter on the unaffected Status instead, an offline tab could rename the affected field while a second client restored its options. After reconnecting, the server held both the new field name and the restored options. Both Web 0.19.11 and current main passed these checks.
+- Web 0.19.11 could mask a Grid rendering exception. Its inline fallback called a React hook as a plain function, causing error #321 and replacing the page. Web PR #673 fixed that in 0.19.27. The issue branch replaces the outer fallback’s literal component name, shows a recognized React error number, and lets users copy the underlying diagnostic from either boundary.
+- Reproduced on the reported Web 0.19.11 image and on main with ordinary select edits delivered before an earlier edit by the same collaborator. Yjs integrates the two old values’ deletions while their replacement strings are pending. A manifest reply or an HTTP full sync from that tab erased both values on a healthy replica. IndexedDB’s ordinary update event saved only the deletions, so reloading could lose the pending replacements as well. The original incident’s update and restoration method are unavailable.
+- Preserve pending bytes across reopen. Request the missing updates before uploading a database snapshot, retain independent local edits, and let an intentional deletion sync once complete. The Board-to-Grid scenario in `board-always-renders.feature` checks blank chips and the unaffected Status, a reload during the gap, an ordinary field rename, both option lists on the receiving replica and Cloud, the stored row IDs, and recovery after a second reload.
+
 ## Collaboration branch identity
 
 - Regression checked 2026-11-09: missing remote collab-version metadata is no evidence of a branch
@@ -129,6 +137,8 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 - A studio opened for slides skips the saved-map read, so that a missing map cannot fail a slides open. “No map loaded” is then not “no saved map”: before the default map action may generate a paid AI map and repoint the session, the saved map is read (`loadSavedMap`), and a failed read is an error, not “none”. No production path shows the mind map in such a studio today.
 
 ## CI regression history
+
+- PR #760 (2026-12-06). The out-of-order select-option test dropped Cloud's acknowledgement of the property rename along with the delayed database data. On Cloud 0.22.20 the tab then waited to upload the recovered options. Delay only incoming database updates and manifests, keep acknowledgements flowing, and verify both option lists on Cloud before reopening the Grid.
 
 - PR #752 Gallery CI follow-up (2026-12-05). Escape could leave the Feed comment emoji picker open while its trigger tooltip was closing. Apply the shared tooltip entrance animation only in Radix’s `instant-open` and `delayed-open` states so a closed tooltip releases keyboard input. Hover “Add reaction”, open the picker, and check that one Escape returns focus to the trigger with the discussion still open.
 

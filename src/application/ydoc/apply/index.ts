@@ -2,6 +2,8 @@ import * as Y from 'yjs';
 
 import { CollabOrigin } from '@/application/types';
 
+export const hasPendingUpdate = (doc: Y.Doc): boolean => Boolean(doc.store.pendingStructs || doc.store.pendingDs);
+
 /**
  * Apply doc state from server to client
  * Note: origin is always remote
