@@ -18,7 +18,7 @@ import { handleAPIError, withRetry } from '@/application/services/js-services/ht
 import { collabFullSyncBatch, createOrphanedView, checkIfCollabExists } from '@/application/services/js-services/http/http_api';
 import { waitForDrain } from '@/application/sync-outbox';
 import { Types, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
-import { applyYDoc } from '@/application/ydoc/apply';
+import { applyYDoc, hasPendingUpdate } from '@/application/ydoc/apply';
 import { Log } from '@/utils/log';
 
 import { SyncRefs } from './syncRefs';
@@ -43,6 +43,11 @@ const BACKGROUND_HTTP_SYNC_TYPES = new Set<Types>([
   Types.DatabaseRow,
 ]);
 const EMPTY_YJS_UPDATE_MAX_BYTES = 2;
+
+type BatchSyncItem = Parameters<typeof collabFullSyncBatch>[1][number];
+
+// Empty docState is the HTTP protocol's read-only request for missing updates.
+const httpSyncState = (doc: Y.Doc) => hasPendingUpdate(doc) ? new Uint8Array() : Y.encodeStateAsUpdate(doc);
 
 interface BackgroundDirtyEdit {
   seq: number;
@@ -256,7 +261,7 @@ export function useBatchSync(
         objectId: doc.guid,
         collabType,
         stateVector: Y.encodeStateVector(doc),
-        docState: Y.encodeStateAsUpdate(doc),
+        docState: httpSyncState(doc),
         databaseRestoreId: doc.databaseRestoreId,
       });
     });
@@ -318,7 +323,7 @@ export function useBatchSync(
       try {
         applyYDoc(context.doc, missingUpdate);
 
-        if (context.doc.store.pendingStructs || context.doc.store.pendingDs) {
+        if (hasPendingUpdate(context.doc)) {
           Log.debug('[sync] HTTP full-sync missing update has pending dependencies; sending sync request', {
             objectId: result.objectId,
             collabType: context.collabType,
@@ -343,6 +348,50 @@ export function useBatchSync(
       }
     }));
   }, [refs]);
+
+  const syncBatch = useCallback(async (workspaceId: string, items: BatchSyncItem[], signal: AbortSignal) => {
+    const probes = new Map(items.filter((item) => !item.docState.length).map((item) => [
+      item.objectId, { item, doc: refs.registeredContexts.current.get(item.objectId)?.doc },
+    ]));
+    const send = async (batch: BatchSyncItem[]) => {
+      const results = await withRetry(() => guardedBatchSync(workspaceId, batch, signal), {
+        delays: BATCH_SYNC_DELAYS, signal,
+      });
+      const current = results.filter(({ objectId }) => !probes.has(objectId) ||
+        probes.get(objectId)?.doc === refs.registeredContexts.current.get(objectId)?.doc);
+
+      await applyFullSyncResults(current, batch);
+      return current;
+    };
+
+    const results = await send(items);
+
+    if (!probes.size) return results;
+
+    const recovered: BatchSyncItem[] = [];
+    const uploads = [];
+
+    for (const result of results) {
+      const probe = probes.get(result.objectId);
+
+      if (!probe || result.error) {
+        uploads.push(result);
+        continue;
+      }
+
+      const { item, doc } = probe;
+
+      // A read cannot acknowledge a local edit. Leave its sequence dirty until
+      // this same document has integrated the missing data and uploaded it.
+      if (doc && refs.registeredContexts.current.get(item.objectId)?.doc === doc &&
+        doc.databaseRestoreId === item.databaseRestoreId && !hasPendingUpdate(doc)) {
+        recovered.push({ ...item, docState: Y.encodeStateAsUpdate(doc), stateVector: Y.encodeStateVector(doc) });
+      }
+    }
+
+    if (recovered.length) uploads.push(...await send(recovered));
+    return uploads;
+  }, [applyFullSyncResults, guardedBatchSync, refs]);
 
   const runBackgroundHttpSync = useCallback(async () => {
     if (backgroundHttpSyncInFlightRef.current) return;
@@ -395,14 +444,9 @@ export function useBatchSync(
         workspaceId,
         items: items.length,
       });
-      const results = await withRetry(() => guardedBatchSync(workspaceId, items, controller.signal), {
-        delays: BATCH_SYNC_DELAYS,
-        signal: controller.signal,
-      });
+      const results = await syncBatch(workspaceId, items, controller.signal);
 
       backgroundHttpSyncPausedUntilRef.current = 0;
-      await applyFullSyncResults(results, items);
-
       recordHttpSyncResults(results, new Map(dirtySnapshot.map(([id, dirty]) => [id, dirty.seq])));
 
       Log.debug('[sync] background HTTP full-sync completed', {
@@ -451,7 +495,7 @@ export function useBatchSync(
         scheduleBackgroundHttpSyncTimer();
       }
     }
-  }, [applyFullSyncResults, buildBackgroundHttpSyncItems, scheduleBackgroundHttpSyncTimer, guardedBatchSync, recordHttpSyncResults]);
+  }, [syncBatch, buildBackgroundHttpSyncItems, scheduleBackgroundHttpSyncTimer, recordHttpSyncResults]);
 
   useEffect(() => {
     runBackgroundHttpSyncRef.current = runBackgroundHttpSync;
@@ -530,7 +574,7 @@ export function useBatchSync(
         registeredObjectIds.add(doc.guid);
 
         // Encode the document state and state vector
-        const docState = Y.encodeStateAsUpdate(doc);
+        const docState = httpSyncState(doc);
         const stateVector = Y.encodeStateVector(doc);
 
         // More edits can arrive while the remaining row docs load from IndexedDB.
@@ -618,7 +662,7 @@ export function useBatchSync(
                   unregisteredRowDocumentIds.add(rowDocumentId);
                 }
 
-                const docState = Y.encodeStateAsUpdate(rowDoc);
+                const docState = httpSyncState(rowDoc);
                 const stateVector = Y.encodeStateVector(rowDoc);
 
                 items.push({
@@ -676,7 +720,7 @@ export function useBatchSync(
             continue;
           }
 
-          const docState = Y.encodeStateAsUpdate(rowDocument);
+          const docState = httpSyncState(rowDocument);
           const stateVector = Y.encodeStateVector(rowDocument);
 
           items.push({
@@ -752,12 +796,8 @@ export function useBatchSync(
       batchSyncAbortRef.current = controller;
 
       try {
-        const results = await withRetry(() => guardedBatchSync(workspaceId, items, controller.signal), {
-          delays: BATCH_SYNC_DELAYS,
-          signal: controller.signal,
-        });
+        const results = await syncBatch(workspaceId, items, controller.signal);
 
-        await applyFullSyncResults(results, items);
         recordHttpSyncResults(results, dirtySeqBeforeSync);
 
         Log.debug('Batch sync completed successfully');
@@ -766,7 +806,7 @@ export function useBatchSync(
         // Don't throw - we still want to attempt the duplicate
       }
     },
-    [refs, flushAllSync, applyFullSyncResults, guardedBatchSync, recordHttpSyncResults]
+    [refs, flushAllSync, syncBatch, recordHttpSyncResults]
   );
 
   // Duplicate/publish callers can overlap. Join the same captured upload rather
