@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
+import { v4 as uuidv4 } from 'uuid';
 
 import { EventType, on } from '@/application/session/event';
 import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
-import { PrivateEvidenceAnswer } from '@/components/chat/request/private-evidence';
+import { PrivateEvidenceAnswer, PrivateTurnPage } from '@/components/chat/request/private-evidence';
 import { ChatSettings } from '@/components/chat/types/request';
 import { Button } from '@/components/ui/button';
 import {
@@ -102,6 +103,8 @@ function PrivateTurn({
     openingViewId ? 'page' : chatSettings?.full_workspace === false ? 'chat' : 'workspace'
   );
   const [answer, setAnswer] = useState<PrivateEvidenceAnswer>();
+  const [save, setSave] = useState(false);
+  const [history, setHistory] = useState<PrivateTurnPage>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -111,9 +114,8 @@ function PrivateTurn({
   const tooLong = new Blob([query.trim()]).size > 4096;
   const validScope = scope === 'workspace' || (sourceIds.length > 0 && sourceIds.length <= 20);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (active.current || !query.trim() || tooLong || !validScope || !isTokenSessionCurrent(session)) return;
+  async function run(action: (signal: AbortSignal) => Promise<void>) {
+    if (active.current || !isTokenSessionCurrent(session)) return;
     const controller = new AbortController();
 
     active.current = controller;
@@ -121,19 +123,87 @@ function PrivateTurn({
     setAnswer(undefined);
     setError(false);
     try {
-      const next = await requestInstance.fetchPrivateEvidence(query.trim(), sourceIds, session, controller.signal);
-
-      if (!controller.signal.aborted && isTokenSessionCurrent(session)) setAnswer(next);
+      await action(controller.signal);
     } catch {
       if (!controller.signal.aborted && isTokenSessionCurrent(session)) setError(true);
     } finally {
       if (!controller.signal.aborted) setPending(false);
       active.current = null;
     }
-  };
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!query.trim() || tooLong || !validScope) return;
+    void run(async (signal) => {
+      const next = await requestInstance.fetchPrivateEvidence(
+        query.trim(),
+        sourceIds,
+        session,
+        signal,
+        save ? uuidv4() : undefined
+      );
+
+      if (signal.aborted || !isTokenSessionCurrent(session)) return;
+      setAnswer(next);
+      if (save) setHistory(undefined);
+    });
+  }
+
+  function list(before?: string) {
+    setQuery('');
+    void run(async (signal) => {
+      const page = await requestInstance.listPrivateTurns(session, signal, before);
+
+      if (signal.aborted || !isTokenSessionCurrent(session)) return;
+      setHistory((previous) => ({ items: [...(before ? previous?.items ?? [] : []), ...page.items], next: page.next }));
+    });
+  }
+
+  function read(id: string) {
+    setQuery('');
+    void run(async (signal) => {
+      const turn = await requestInstance.readPrivateTurn(id, session, signal);
+
+      if (signal.aborted || !isTokenSessionCurrent(session)) return;
+      setQuery(turn.question);
+      setAnswer(turn.answer);
+    });
+  }
+
+  function remove(id: string) {
+    setQuery('');
+    void run(async (signal) => {
+      await requestInstance.deletePrivateTurn(id, session, signal);
+      if (!signal.aborted && isTokenSessionCurrent(session)) setHistory(undefined);
+    });
+  }
 
   return (
     <form autoComplete='off' className='flex min-h-0 flex-col gap-3 overflow-auto' onSubmit={submit}>
+      <Button type='button' variant='ghost' disabled={pending} onClick={() => list()}>
+        {t('chat.privateQuestion.history')}
+      </Button>
+      {history && (
+        <section aria-label={t('chat.privateQuestion.history')}>
+          {!history.items.length && <p>{t('chat.privateQuestion.empty')}</p>}
+          {history.items.map((turn) => (
+            <div className='flex items-center justify-between' key={turn.turn_id}>
+              <Button type='button' variant='ghost' disabled={pending} onClick={() => read(turn.turn_id)}>
+                {new Date(turn.created_at).toLocaleString()}
+              </Button>
+              <Button type='button' variant='ghost' disabled={pending} onClick={() => remove(turn.turn_id)}>
+                {t('chat.privateQuestion.remove')}
+              </Button>
+            </div>
+          ))}
+          {history.next && (
+            <Button type='button' variant='ghost' disabled={pending} onClick={() => list(history.next ?? undefined)}>
+              {t('chat.privateQuestion.more')}
+            </Button>
+          )}
+        </section>
+      )}
       <label className='flex flex-col gap-1 text-sm'>
         {t('chat.privateQuestion.sources')}
         <select
@@ -161,6 +231,10 @@ function PrivateTurn({
         />
       </label>
       {tooLong && <p className='text-sm'>{t('chat.privateQuestion.tooLong')}</p>}
+      <label className='flex items-center gap-2 text-sm'>
+        <input type='checkbox' checked={save} disabled={pending} onChange={(e) => setSave(e.target.checked)} />
+        {t('chat.privateQuestion.save')}
+      </label>
       <Button type='submit' className='self-end' disabled={pending || tooLong || !validScope || !query.trim()}>
         {t(pending ? 'chat.privateQuestion.reading' : 'chat.privateQuestion.ask')}
       </Button>

@@ -165,7 +165,12 @@
   "chat": {
     "privateQuestion": {
       "title": "私下提問",
-      "description": "只有你能看到這個問題和回答。關閉視窗後，內容會清除。",
+      "description": "只有你可以查看這次問答。提問前可選擇是否儲存。",
+      "save": "私密儲存這次問答",
+      "history": "已儲存的私密問答",
+      "empty": "暫無已儲存的問答。",
+      "remove": "刪除",
+      "more": "顯示更多",
       "sources": "搜尋範圍",
       "workspace": "我在此工作區有權存取的頁面",
       "page": "目前開啟的頁面",

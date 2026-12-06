@@ -355,3 +355,84 @@ it('rejects malformed NDJSON even when the first line contains an answer', async
   ).rejects.toThrow();
   expect(body.locked).toBe(false);
 });
+
+function privateJson(data: unknown, code = 0) {
+  const bytes = new TextEncoder().encode(JSON.stringify({ code, data }));
+
+  return {
+    ok: true,
+    headers: { get: () => 'application/json' },
+    body: new NodeReadableStream({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    }),
+  };
+}
+
+it('saves only on opt-in, lists opaque references, and clears a previous answer when an uncited source is revoked', async () => {
+  signIn('reader-one');
+  render(chat('reader-one'));
+  fireEvent.click(screen.getByRole('button', { name: 'title' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'save' }));
+  fireEvent.change(screen.getByLabelText('question'), { target: { value: 'my saved question' } });
+  fetchMock.mockResolvedValueOnce(payload('my saved answer'));
+  fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+  await screen.findByText('my saved answer');
+  const id = JSON.parse(fetchMock.mock.calls[0][1].body).save_private_turn;
+
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  const when = '2026-12-06T02:33:44Z';
+  const page = { items: [{ turn_id: id, created_at: when }], next: null };
+
+  fetchMock.mockResolvedValueOnce(privateJson(page));
+  fireEvent.click(screen.getByRole('button', { name: 'history' }));
+  const reference = await screen.findByRole('button', { name: new Date(when).toLocaleString() });
+
+  expect(fetchMock.mock.calls[1][0]).toBe('https://cloud.example/api/chat/workspace/shared-chat/private-turns');
+  expect(screen.queryByText('my saved answer')).toBeNull();
+  fetchMock.mockResolvedValueOnce(
+    privateJson({ question: 'my saved question', answer: { text: 'verified saved answer', sources: [] } })
+  );
+  fireEvent.click(reference);
+  await screen.findByText('verified saved answer');
+  expect(fetchMock.mock.calls[2][0]).toMatch(new RegExp('/private-turns/' + id + '$'));
+  expect(fetchMock.mock.calls[2][1].cache).toBe('no-store');
+  fetchMock.mockResolvedValueOnce(privateJson(null, -1));
+  fireEvent.click(reference);
+  await screen.findByRole('alert');
+  expect(screen.queryByText('verified saved answer')).toBeNull();
+  expect(screen.getByLabelText('question').value).toBe('');
+  fetchMock.mockResolvedValueOnce(privateJson(null));
+  fireEvent.click(screen.getByRole('button', { name: 'remove' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'remove' })).toBeNull());
+  expect(fetchMock.mock.calls[4][1].method).toBe('DELETE');
+});
+
+it('never reuses private saved history across accounts and pages by opaque cursor', async () => {
+  signIn('reader-one');
+  const mounted = render(chat('reader-one'));
+
+  fireEvent.click(screen.getByRole('button', { name: 'title' }));
+  const cursor = 'abc';
+
+  fetchMock.mockResolvedValueOnce(
+    privateJson({ items: [{ turn_id: cursor, created_at: '2026-11-01Z' }], next: cursor })
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'history' }));
+  await screen.findByRole('button', { name: 'more' });
+  fetchMock.mockResolvedValueOnce(privateJson({ items: [{ turn_id: 'def', created_at: '2026-10-01Z' }], next: null }));
+  fireEvent.click(screen.getByRole('button', { name: 'more' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'more' })).toBeNull());
+  expect(fetchMock.mock.calls[1][0]).toMatch(/\?before=abc$/);
+  expect(screen.getAllByRole('button', { name: 'remove' })).toHaveLength(2);
+  signIn('reader-two');
+  mounted.rerender(chat('reader-two'));
+  fireEvent.click(screen.getByRole('button', { name: 'title' }));
+  fetchMock.mockResolvedValueOnce(privateJson({ items: [], next: null }));
+  fireEvent.click(screen.getByRole('button', { name: 'history' }));
+  await screen.findByText('empty');
+  expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer token-reader-two');
+  expect(screen.queryByRole('button', { name: 'remove' })).toBeNull();
+});

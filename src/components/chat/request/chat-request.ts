@@ -26,7 +26,7 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
-import { fetchPrivateEvidence } from './private-evidence';
+import { fetchPrivateEvidence, privateHistoryRequest, PrivateTurnPage, SavedPrivateTurn } from './private-evidence';
 import { extractNextJsonObject } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -339,11 +339,39 @@ export class ChatRequest {
     return Promise.reject(res?.data);
   }
 
-  /** A private question has no persisted message ID and never uses the saved answer workflow. */
-  fetchPrivateEvidence(query: string, sourceIds: string[], session: TokenSessionWitness, signal: AbortSignal) {
+  /** An optional turn ID saves the exchange in its reader-only history. */
+  fetchPrivateEvidence(
+    query: string,
+    sourceIds: string[],
+    session: TokenSessionWitness,
+    signal: AbortSignal,
+    saveTurnId?: string
+  ) {
     const url = `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/answer/stream`;
 
-    return fetchPrivateEvidence(url, query, sourceIds, session, signal);
+    return fetchPrivateEvidence(url, query, sourceIds, session, signal, saveTurnId);
+  }
+
+  private get privateHistoryUrl() {
+    return `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/private-turns`;
+  }
+
+  listPrivateTurns(session: TokenSessionWitness, signal: AbortSignal, before?: string) {
+    const url = this.privateHistoryUrl + (before ? `?before=${encodeURIComponent(before)}` : '');
+
+    return privateHistoryRequest<PrivateTurnPage>(url, session, signal);
+  }
+
+  readPrivateTurn(id: string, session: TokenSessionWitness, signal: AbortSignal) {
+    return privateHistoryRequest<SavedPrivateTurn>(
+      `${this.privateHistoryUrl}/${encodeURIComponent(id)}`,
+      session,
+      signal
+    );
+  }
+
+  deletePrivateTurn(id: string, session: TokenSessionWitness, signal: AbortSignal) {
+    return privateHistoryRequest<void>(`${this.privateHistoryUrl}/${encodeURIComponent(id)}`, session, signal, 'DELETE');
   }
 
   async fetchAnswerStream(

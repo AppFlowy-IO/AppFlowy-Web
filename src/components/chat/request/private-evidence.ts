@@ -35,30 +35,62 @@ export async function fetchPrivateEvidence(
   query: string,
   sourceIds: string[],
   session: TokenSessionWitness,
-  signal: AbortSignal
+  signal: AbortSignal,
+  saveTurnId?: string
 ): Promise<PrivateEvidenceAnswer> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: privateAuthorization(session),
+      'Content-Type': 'application/json',
+      'x-platform': 'web-app',
+    },
+    body: JSON.stringify({ private_evidence: { query, source_ids: sourceIds }, save_private_turn: saveTurnId }),
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
+    throw new Error('Private evidence is unavailable');
+  }
+
+  const data = await readPrivateResponse(response, session, signal);
+  const answer: PrivateEvidenceAnswer = { text: '', sources: [] };
+
+  for (const line of data.split('\n')) {
+    if (!line.trim()) continue;
+    const event: Record<string, unknown> = JSON.parse(line);
+    const text = event[StreamType.TEXT];
+    const sources = event[StreamType.META_DATA];
+
+    if (event.code !== undefined || event.error !== undefined) throw new Error('Private evidence is unavailable');
+    if (typeof text === 'string') answer.text += text;
+    if (Array.isArray(sources)) answer.sources.push(...sources.filter(isSource));
+  }
+
+  const aliases = new Set(answer.sources.map((source) => source.citation_id));
+
+  for (const match of answer.text.matchAll(/\[([A-Z]+\d+)\]/g)) {
+    // A server may end the stream between the answer and its metadata.
+    if (!aliases.has(match[1])) throw new Error('Private evidence citation is incomplete');
+  }
+
+  if (!answer.text) throw new Error('Private evidence is unavailable');
+  return answer;
+}
+
+function privateAuthorization(session: TokenSessionWitness) {
   const token = getTokenParsed();
 
   if (!token || token.user.id !== session.userId || !isTokenSessionCurrent(session)) {
     throw new Error('The private question session changed');
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token.access_token}`,
-      'Content-Type': 'application/json',
-      'x-platform': 'web-app',
-    },
-    body: JSON.stringify({ private_evidence: { query, source_ids: sourceIds } }),
-    signal,
-    cache: 'no-store',
-  });
+  return `Bearer ${token.access_token}`;
+}
 
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson') || !response.body) {
-    throw new Error('Private evidence is unavailable');
-  }
-
+async function readPrivateResponse(response: Response, session: TokenSessionWitness, signal: AbortSignal) {
+  if (!response.body) throw new Error('Private evidence is unavailable');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let bytes = 0;
@@ -84,26 +116,38 @@ export async function fetchPrivateEvidence(
   }
 
   if (signal.aborted || !isTokenSessionCurrent(session)) throw new Error('The private question session changed');
-  const answer: PrivateEvidenceAnswer = { text: '', sources: [] };
+  return data;
+}
 
-  for (const line of data.split('\n')) {
-    if (!line.trim()) continue;
-    const event: Record<string, unknown> = JSON.parse(line);
-    const text = event[StreamType.TEXT];
-    const sources = event[StreamType.META_DATA];
+export interface PrivateTurnPage {
+  items: { turn_id: string; created_at: string }[];
+  next?: string | null;
+}
 
-    if (event.code !== undefined || event.error !== undefined) throw new Error('Private evidence is unavailable');
-    if (typeof text === 'string') answer.text += text;
-    if (Array.isArray(sources)) answer.sources.push(...sources.filter(isSource));
+export interface SavedPrivateTurn {
+  question: string;
+  answer: PrivateEvidenceAnswer;
+}
+
+export async function privateHistoryRequest<T>(
+  url: string,
+  session: TokenSessionWitness,
+  signal: AbortSignal,
+  method = 'GET'
+): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: { Authorization: privateAuthorization(session), 'x-platform': 'web-app' },
+    signal,
+    cache: 'no-store',
+  });
+
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Private turn is unavailable');
   }
 
-  const aliases = new Set(answer.sources.map((source) => source.citation_id));
+  const envelope = JSON.parse(await readPrivateResponse(response, session, signal));
 
-  for (const match of answer.text.matchAll(/\[([A-Z]+\d+)\]/g)) {
-    // A server may end the stream between the answer and its metadata.
-    if (!aliases.has(match[1])) throw new Error('Private evidence citation is incomplete');
-  }
-
-  if (!answer.text) throw new Error('Private evidence is unavailable');
-  return answer;
+  if (envelope.code !== 0) throw new Error('Private turn is unavailable');
+  return envelope.data;
 }
