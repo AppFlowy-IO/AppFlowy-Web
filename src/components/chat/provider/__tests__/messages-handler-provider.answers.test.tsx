@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { ReactNode } from 'react';
 
 import { useChatMessages } from '@/components/chat/components/chat-messages/use-chat-messages';
+import { AuthorType, ChatMessage, ChatMessageMetadata, OutputContent, OutputLayout } from '@/components/chat/types';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { SERVER_INFO_LOADING, updateServerInfo } from '@/utils/server-info';
 
@@ -9,7 +10,6 @@ import { MessagesHandlerProvider, useMessagesHandlerContext } from '../messages-
 import { ChatMessagesProvider, useChatMessagesContext } from '../messages-provider';
 import { ResponseFormatProvider, useMessageResponseFormatContext } from '../response-format-provider';
 
-import { AuthorType, ChatMessage, ChatMessageMetadata, OutputContent, OutputLayout } from '@/components/chat/types';
 
 const requestInstance = {
   getChatMessages: jest.fn(),
