@@ -7,7 +7,7 @@ import { INLINED_PUBLISH_SNAPSHOT_ID, releaseInlinedPublishSnapshot } from '@/ap
 import type { PublishedPageSnapshot } from '@/application/publish-snapshot/types';
 import * as serverRenderedFallback from '@/components/_shared/ServerRenderedFallback';
 
-import PublishView from '../PublishView';
+import { PublishView } from '../PublishView';
 
 let mockIsMobile = false;
 
@@ -101,6 +101,20 @@ describe('PublishView snapshot handoff', () => {
     // Give any stray effect a chance to run before asserting it did not fetch.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mockGetPage).not.toHaveBeenCalled();
+  });
+
+  it('shows the form fallback without mounting the publish layout while checking an unused token', async () => {
+    mockGetPage.mockRejectedValueOnce(new Error('Record not found'));
+
+    render(
+      <MemoryRouter>
+        <PublishView namespace='form' publishName={PUBLISH_NAME} notFoundFallback={<div>Form not found</div>} />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByTestId('layout')).toBeNull();
+    expect(await screen.findByText('Form not found')).toBeTruthy();
+    expect(mockGetPage).toHaveBeenCalledWith('form', PUBLISH_NAME);
   });
 
   it('releases the inlined snapshot and the server-rendered markup once mounted', () => {
