@@ -25,7 +25,14 @@ export interface PendingAttachment {
   previewUrl?: string;
 }
 
-export const ACCEPTED_ATTACHMENT_TYPES = 'image/*,.pdf,.txt,.md,.markdown,.csv,.json';
+const ACCEPTED_FILE_EXTENSIONS = ['.pdf', '.txt', '.md', '.markdown', '.csv', '.json'];
+
+export const ACCEPTED_ATTACHMENT_TYPES = ['image/*', ...ACCEPTED_FILE_EXTENSIONS].join(',');
+
+// The AI service refuses images over MULTIMODAL_MAX_IMAGE_SIZE_MB (default 5), failing every
+// answer to the question. Other files keep the workspace's upload limit (7 MiB by default,
+// higher on paid plans), which the upload itself enforces.
+const MAX_IMAGE_ATTACHMENT_MB = 5;
 
 /**
  * Uploads chat attachments to the chat's file storage as soon as they are
@@ -66,6 +73,18 @@ export function useChatAttachments({ workspaceId, chatId }: { workspaceId: strin
 
       for (const file of files) {
         const kind = attachmentKindForFile(file);
+        const name = file.name.toLowerCase();
+
+        // Dropped and pasted files skip the picker's `accept` filter.
+        if (kind !== 'image' && !ACCEPTED_FILE_EXTENSIONS.some((extension) => name.endsWith(extension))) {
+          toast.error(t('chat.attachments.unsupportedType', { name: file.name }));
+          continue;
+        }
+
+        if (kind === 'image' && file.size > MAX_IMAGE_ATTACHMENT_MB * 1024 * 1024) {
+          toast.error(t('chat.attachments.imageTooLarge', { name: file.name, size: MAX_IMAGE_ATTACHMENT_MB }));
+          continue;
+        }
 
         if (kind === 'image' ? images >= MAX_IMAGE_ATTACHMENTS : others >= MAX_FILE_ATTACHMENTS) {
           toast.error(t('chat.attachments.tooMany', { images: MAX_IMAGE_ATTACHMENTS, files: MAX_FILE_ATTACHMENTS }));

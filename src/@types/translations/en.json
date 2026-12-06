@@ -507,6 +507,8 @@
       "remove": "Remove attachment",
       "failed": "Upload failed",
       "uploadFailed": "Could not upload {{name}}",
+      "unsupportedType": "Could not attach {{name}}: only images, PDF, text, Markdown, CSV and JSON files are supported",
+      "imageTooLarge": "Could not attach {{name}}: images must be {{size}} MB or smaller",
       "tooMany": "You can attach up to {{images}} images and {{files}} files per message",
       "waitForUpload": "Please wait for the attachments to finish uploading"
     },

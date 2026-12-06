@@ -103,6 +103,30 @@ describe('useChatAttachments', () => {
     consoleError.mockRestore();
   });
 
+  it('skips dropped files the picker would not offer and images the AI service refuses', async () => {
+    const sized = (file: File, size: number) => Object.defineProperty(file, 'size', { value: size });
+    const docx = new File(['x'], 'report.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+    const { result } = render();
+
+    await act(async () => {
+      result.current.addFiles([
+        docx,
+        sized(image('large.png'), 5 * 1024 * 1024 + 1),
+        sized(image('limit.png'), 5 * 1024 * 1024),
+        new File(['x'], 'NOTES.MD', { type: '' }),
+      ]);
+    });
+
+    expect(result.current.attachments.map((item) => item.name)).toEqual(['limit.png', 'NOTES.MD']);
+    expect(mockUploadFile.mock.calls.map(([, , file]) => (file as File).name)).toEqual(['limit.png', 'NOTES.MD']);
+    expect(mockToastError.mock.calls).toEqual([
+      ['chat.attachments.unsupportedType'],
+      ['chat.attachments.imageTooLarge'],
+    ]);
+  });
+
   it('stops at the image limit with a single message', async () => {
     const { result } = render();
     const files = Array.from({ length: MAX_IMAGE_ATTACHMENTS + 1 }, (_, index) => image(`${index}.png`));
