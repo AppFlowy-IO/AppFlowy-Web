@@ -20,6 +20,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/integrations.fixture.tsx',
             'playwright/support/math-equation.fixture.tsx',
             'playwright/support/code-block.fixture.tsx',
+            'playwright/support/remote-selection.fixture.tsx',
             'playwright/support/pdf.fixture.tsx',
             'playwright/support/image.fixture.tsx',
             'playwright/support/google-drive.fixture.tsx',
@@ -50,6 +51,7 @@ export function fixtureHTML(
     | 'integrations'
     | 'math-equation'
     | 'code-block'
+    | 'remote-selection'
     | 'pdf'
     | 'image'
     | 'google-drive'

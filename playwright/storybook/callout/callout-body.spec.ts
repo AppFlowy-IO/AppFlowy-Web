@@ -1,17 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+
+import { test } from './callout-test';
+
+test.use({ calloutStory: 'body-blocks' });
 
 for (const level of [0, 1, 2, 3]) {
   test(`normal-title callout keeps body toggle ${level} aligned and editable`, async ({ page }, info) => {
-    await page.goto(`/iframe.html?id=editor-blocks-callout--body-blocks&viewMode=story&theme=${info.project.name}`);
     const callout = page.getByTestId('callout').nth(level);
     const toggle = callout.locator('.toggle-list').first();
     const title = toggle.locator(':scope > .text-element > .text-content');
     const arrow = toggle.getByTestId('toggle-icon').first();
     const hint = toggle.getByTestId('toggle-list-empty');
 
-    // A fresh CI server compiles the full editor on its first story request.
-    await expect(callout).toBeVisible({ timeout: 30000 });
-    await page.evaluate(() => document.fonts.ready);
+    await expect(callout).toBeVisible();
     await expect(title).toBeVisible();
     await expect(arrow).toHaveCSS('width', '24px');
     await expect(arrow).toHaveCSS('height', '24px');
