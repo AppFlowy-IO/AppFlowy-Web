@@ -107,6 +107,8 @@ export default function MindMapViewer({
   canGenerate,
   onGenerate,
   generateLabel,
+  refreshMessage,
+  onRetryRefresh,
   onSlides,
   onSource,
   sourceDetails,
@@ -123,6 +125,8 @@ export default function MindMapViewer({
   canGenerate: boolean;
   onGenerate: () => void;
   generateLabel?: string;
+  refreshMessage?: string;
+  onRetryRefresh?: () => void;
   onSlides: () => void;
   onSource: (id: string) => void;
   sourceDetails?: ReadonlyMap<string, SourceDetails>;
@@ -579,7 +583,11 @@ export default function MindMapViewer({
           <PresentationPaywall message={generationPaywall} onUpgrade={onUpgrade} />
         </div>
       )}
-      {!selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
+      {refreshMessage ? (
+        <div className='ps-map-hint ps-map-refresh' role='status'>
+          {refreshMessage} {onRetryRefresh && <Action onClick={onRetryRefresh}>Retry update</Action>}
+        </div>
+      ) : !selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
       <Menu
         open={!!menu}
         onClose={() => setMenu(undefined)}

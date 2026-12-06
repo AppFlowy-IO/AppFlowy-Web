@@ -114,6 +114,8 @@ export interface MindMapStyle { structure: 'right-facing' | 'left-facing' | 'two
 export interface Artifact<T = ServerSlidePlan | MindMap | ReviewedStyle> {
   company?: boolean;
   id: string; workspaceId: string; version: number; content: T; resultHash: string; sourceRevision: string | null;
+  /** Native source versions captured by the AI, also present on its later style edits. */
+  mapContentRevisions?: SourceEnvelope['dependencyRevisions'];
   options?: ServerGenerationOptions | null;
   assessment?: SlideAssessment | null;
   generationJobId: string | null; origin: string | null; createdAt: string; mapStyle: MindMapStyle;

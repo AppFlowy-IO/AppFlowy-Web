@@ -69,11 +69,15 @@ result before opening or analyzing the selected source.
 Session writes are scheduled by preference edits and merge only those fields into the latest saved
 payload. Opening a studio does not clear deck/narrative references or another mode's map style.
 
-Mind maps open in AI mode by default. An authorized saved AI/imported map is reused; otherwise,
-edit access and known AI availability allow one automatic generation for that opening. A saved
-page-structure map does not satisfy the AI request. Failed generation waits for an explicit retry,
-and quota or accounting failures never silently replace AI with a structural map. **From page
-structure** remains an explicit free choice. Source preparation, durable idempotency and Gateway
+**Present AI mind map** checks the current page’s map catalog. It restores the selected version
+if it belongs to this page, then falls back to the latest map from the page. On its first open
+or after a synced source edit, Web looks for a matching AI result. An editor with AI allowance
+can generate once for that opening. The saved map stays visible while it updates and on failure.
+Retry starts another attempt. Imported maps keep their contents. Cloud’s `mapContentRevisions`
+lets Web check research-backed and manually styled AI maps without treating changed settings or
+expired research as an edit. On earlier Cloud versions Web checks the full source revision for AI
+maps generated without web search. **From page structure** remains an explicit free choice.
+Source preparation, durable idempotency and Gateway
 settlement use the existing AI generation workflow. Late AI results remain available without
 overriding a later view choice or its session selection. Readers can explicitly open an authorized
 saved structural map without creating a new artifact.

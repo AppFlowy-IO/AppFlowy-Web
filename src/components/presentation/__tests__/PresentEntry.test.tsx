@@ -65,6 +65,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
     aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 } };
   else if (config.url.endsWith('/session')) data = config.method === 'PUT'
     ? { workspaceId: 'workspace', actorId: mockUserId, revision: (mockSession?.revision ?? 0) + 1, payload: config.data?.session, updatedAt: '2026-10-28T00:00:00Z' } : mockSession;
+  else if (config.url.endsWith('/map')) data = { items: mockSavedMap ? [mockSavedMap] : [], nextCursor: null };
   else if (config.url.endsWith('/decks') || config.url.endsWith('/styles')) data = { items: [], nextCursor: null };
   else if (config.url.endsWith('/artifacts/saved-map')) data = mockSavedMap;
   else if (config.url.endsWith('/map/structure')) data = { id: 'structural-map', workspaceId: 'workspace', version: 1, sourceRevision: 'server-envelope-document', origin: 'structural',
@@ -265,6 +266,81 @@ it('opens the server-saved mind map with canonical source numbers and native sou
   expect(mockToView).toHaveBeenCalledWith('document', 'body-live');
   expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/presentation/workspace/artifacts/saved-map', params: { version: 2 } }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
+});
+
+it('restores each page’s map and generates once when its synced content changes', async () => {
+  let roadmap = mockSource('roadmap');
+  const interviews = mockSource('interviews');
+  const maps = new Map<string, { pageId: string; artifact: Artifact<MindMap> }>();
+  const generated: string[] = [];
+
+  function recordMap(page: SourceEnvelope, id: string, label: string) {
+    const content: MindMap = { schemaVersion: 1, warnings: [], nodes: [
+      { id: 'root', parentId: null, label, summary: '', sourceIds: ['canonical:page'] },
+    ] };
+    const record = { ...mockSavedMap!, id, version: 1, origin: 'ai', options: serverOptions(),
+      createdAt: new Date(1_800_000_000_000 + maps.size * 1_000).toISOString(), content, sourceRevision: page.revision };
+
+    maps.set(id, { pageId: page.sources[0].pageId, artifact: record });
+    return record;
+  }
+
+  savedMap({ schemaVersion: 1, nodes: [], warnings: [] });
+  const first = recordMap(roadmap, 'map-roadmap', 'June launch');
+
+  mockSession!.payload.narrative = { id: first.id, version: first.version };
+  mockRequest.mockImplementation((config) => {
+    const path = config.url as string;
+    const reply = (data: unknown) => Promise.resolve({ status: 200, data: { code: 0, data }, headers: {} });
+    const page = config.data?.sources?.[0].pageId === 'interviews' ? interviews : roadmap;
+
+    if (path.endsWith('/sources')) return reply(page);
+    if (path.endsWith('/map')) {
+      const items = Array.from(maps.values()).filter(({ pageId }) => pageId === config.params?.pageId)
+        .map(({ artifact }) => ({ id: artifact.id, version: artifact.version, origin: artifact.origin, createdAt: artifact.createdAt, kind: 'map' }));
+
+      return reply({ items, nextCursor: null });
+    }
+
+    if (path.includes('/artifacts/')) return reply(maps.get(path.split('/').pop()!)!.artifact);
+    if (path.endsWith('/generate')) {
+      expect(config.data.task).toBe('mindmap');
+      expect(config.data.sources).toEqual([{ pageId: page.sources[0].pageId, expectedRevision: page.sources[0].revision }]);
+      generated.push(page.sources[0].pageId);
+      const record = recordMap(page, 'generated-' + generated.length, page.blocks[1].text);
+
+      return reply({ id: 'job-' + generated.length, state: 'succeeded', kind: 'mindmap', artifactId: record.id, resultVersion: 1 });
+    }
+
+    if (path.endsWith('/session') && config.method === 'PUT') {
+      mockSession = { ...mockSession!, payload: config.data.session, revision: mockSession!.revision + 1 };
+      return reply(mockSession);
+    }
+
+    return mockWire(config);
+  });
+
+  const open = async (pageId: string, label: string) => {
+    const entry = render(<PresentEntry viewId={pageId} />);
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Present' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
+    await screen.findByRole('button', { name: label }, { timeout: 3_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Close enlarged mind map' }));
+    entry.unmount();
+  };
+
+  interviews.blocks[1].text = 'Customer interviews';
+  await open('roadmap', 'June launch');
+  await open('interviews', 'Customer interviews');
+  expect(generated).toEqual(['interviews']);
+  await open('roadmap', 'June launch');
+  roadmap = { ...roadmap, revision: 'edited-roadmap', sources: [{ ...roadmap.sources[0], revision: 'native-roadmap-2' }],
+    blocks: [roadmap.blocks[0], { ...roadmap.blocks[1], text: 'September launch' }] };
+  await open('roadmap', 'September launch');
+  await open('interviews', 'Customer interviews');
+  await open('roadmap', 'September launch');
+  expect(generated).toEqual(['interviews', 'roadmap']);
 });
 
 it('opens slide settings from a mind map without the narrative notice', async () => {

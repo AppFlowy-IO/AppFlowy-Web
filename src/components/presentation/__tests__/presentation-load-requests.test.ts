@@ -103,6 +103,7 @@ test('opening the studio reads no deck catalog and reads the saved narrative as 
     if (config.url === `${root}/status`) return statusRead.promise;
     if (config.url === `${root}/session`) return ok(session);
     if (config.url === `${root}/styles`) return ok({ items: [], nextCursor: null });
+    if (config.url === `${root}/map`) return ok({ items: [artifact('map', map, 4)], nextCursor: null });
     if (config.url === `${root}/artifacts/map`) return ok(artifact('map', map, 4));
     throw new Error(`Unexpected request ${config.url}`);
   });
@@ -118,7 +119,7 @@ test('opening the studio reads no deck catalog and reads the saved narrative as 
   expect(loaded.map).toEqual(map);
   expect(loaded).not.toHaveProperty('decks');
   expect(calls().some((call) => call.endsWith('/decks'))).toBe(false);
-  expect(mockRequest).toHaveBeenCalledTimes(4);
+  expect(mockRequest).toHaveBeenCalledTimes(5);
 });
 
 test('PPT loads independently of a missing saved mind map without clearing its session pointer', async () => {
@@ -138,27 +139,56 @@ test('PPT loads independently of a missing saved mind map without clearing its s
   expect(mockRequest).toHaveBeenCalledTimes(4);
 });
 
-test('a saved map is read at the version its pointer names, and only a map counts as one', async () => {
+test('restores the selected version only from this page, otherwise its latest AI map across catalog pages', async () => {
+  const item = (id: string, day: number, origin = 'ai') => ({
+    id, version: 7, origin, createdAt: '2026-11-' + day + 'T00:00:00Z',
+  });
   mockRequest.mockImplementation((config: AxiosRequestConfig) => {
-    if (config.url === `${root}/artifacts/map`) return ok(artifact('map', map, 4));
-    if (config.url === `${root}/artifacts/deck`) return ok(artifact('deck', plan, 2));
+    if (config.url === `${root}/map`) {
+      expect(config.params.pageId).toBe(scope.pageId);
+      return ok(config.params.after
+        ? { items: [item('selected', 10), item('newest', 20, 'imported')], nextCursor: null }
+        : { items: [item('old', 11), item('structure', 28, 'structural')], nextCursor: 'more' });
+    }
+    const id = config.url?.split('/').pop();
+    if (id === 'selected' || id === 'newest') return ok(artifact(id, map, config.params.version));
     throw new Error(`Unexpected request ${config.url}`);
   });
-
-  expect((await loadSavedMap(scope, { id: 'map', version: 4 }))?.content).toEqual(map);
-  expect(mockRequest.mock.calls[0][0]).toMatchObject({ url: `${root}/artifacts/map`, params: { version: 4 } });
-  // A pointer left at a deck restores no map.
-  expect(await loadSavedMap(scope, { id: 'deck', version: 2 })).toBeUndefined();
-  expect(mockRequest).toHaveBeenCalledTimes(2);
+  await expect(loadSavedMap(scope, { id: 'selected', version: 4 })).resolves.toMatchObject({ id: 'selected', version: 4 });
+  await expect(loadSavedMap(scope, { id: 'other-pages-map', version: 2 })).resolves.toMatchObject({ id: 'newest', version: 7 });
+  await expect(loadSavedMap(scope, null)).resolves.toMatchObject({ id: 'newest', version: 7 });
 });
 
-test('a session without a saved map makes no request, and an unreadable map is an error rather than no map', async () => {
+test('a failed map catalog or artifact read is an error, and an empty authorized catalog has no map', async () => {
   mockRequest.mockImplementation(() => denied());
+  await expect(loadSavedMap(scope, null)).rejects.toMatchObject({ status: 404 });
+  mockRequest.mockImplementationOnce(() => ok({ items: [], nextCursor: null }));
+  await expect(loadSavedMap(scope, { id: 'other-page', version: 1 })).resolves.toBeUndefined();
+  mockRequest.mockImplementationOnce(() => ok({ items: [artifact('missing', map)], nextCursor: null }));
+  await expect(loadSavedMap(scope, null)).rejects.toMatchObject({ status: 404 });
+  mockRequest.mockImplementationOnce(() => ok({ items: [artifact('wrong-kind', map)], nextCursor: null }))
+    .mockImplementationOnce(() => ok(artifact('wrong-kind', plan)));
+  await expect(loadSavedMap(scope, null)).rejects.toMatchObject({ code: 'ARTIFACT_KIND_MISMATCH' });
+});
 
-  expect(await loadSavedMap(scope, null)).toBeUndefined();
-  expect(await loadSavedMap(scope, undefined)).toBeUndefined();
-  expect(mockRequest).not.toHaveBeenCalled();
-  await expect(loadSavedMap(scope, { id: 'missing-map', version: 4 })).rejects.toMatchObject({ status: 404 });
+test('a styled page structure stays a structure and does not hide this page’s saved AI map', async () => {
+  let includeAI = false;
+  const structure = { ...artifact('structure', map, 3), kind: 'map', origin: 'manual' };
+  const ai = { ...artifact('ai', map), kind: 'map', createdAt: '2026-10-26T00:00:00Z' };
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/map`)
+      return ok(config.params.after
+        ? { items: includeAI ? [structure, ai] : [structure], nextCursor: null }
+        : { items: [], nextCursor: 'next-authorized-page' });
+    if (config.url === `${root}/artifacts/structure`)
+      return ok(config.params.version === 1 ? { ...structure, origin: 'structural', version: 1 } : structure);
+    if (config.url === `${root}/artifacts/ai`) return ok(ai);
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+  const selected = { id: 'structure', version: 3 };
+  await expect(loadSavedMap(scope, selected)).resolves.toMatchObject({ id: 'structure', version: 3, origin: 'structural' });
+  includeAI = true;
+  await expect(loadSavedMap(scope, selected)).resolves.toMatchObject({ id: 'ai', origin: 'ai' });
 });
 
 test('a saved deck of a known version reads its artifact and scene together', async () => {
