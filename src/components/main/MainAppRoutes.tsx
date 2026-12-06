@@ -1,11 +1,13 @@
 import { lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import '@/i18n/config';
 import { MCP_CONSENT_PATH } from '@/application/mcp/consentUrl';
 import { MCP_SETUP_PAGE_PATH } from '@/application/mcp/setup';
 import { AUTH_CALLBACK_PATH } from '@/application/session/sign_in';
 import NotFound from '@/components/error/NotFound';
+import { FeaturePromptProvider } from '@/components/feature-prompts/FeaturePromptProvider';
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import withAppWrapper from '@/components/main/withAppWrapper';
 import { Toaster } from '@/components/ui/sonner';
 
@@ -21,24 +23,29 @@ const McpAuthorizePage = lazy(() => import('@/pages/McpAuthorizePage'));
 const McpSetupPage = lazy(() => import('@/pages/McpSetupPage'));
 
 const WrappedRoutes = withAppWrapper(() => {
+  const userId = useAuthenticatedUserIdOptional();
+  const location = useLocation();
+
   return (
-    <Routes>
-      <Route path='/:namespace/:publishName' element={<PublishPage />} />
-      <Route path='/login' element={<LoginPage />} />
-      <Route path={AUTH_CALLBACK_PATH} element={<LoginAuth />} />
-      <Route path='/404' element={<NotFound />} />
-      <Route path='/after-payment' element={<AfterPaymentPage />} />
-      <Route path='/as-template' element={<AsTemplatePage />} />
-      <Route path='/accept-invitation' element={<AcceptInvitationPage />} />
-      <Route path='/import' element={<ImportPage />} />
-      {/* MCP consent and setup live outside /app's AuthLayout; the consent page sends signed-out users to /login. */}
-      {/* caseSensitive: hosts send anti-framing headers for the lowercase /oauth/ paths only (deploy/app-paths.ts). */}
-      <Route path={MCP_CONSENT_PATH} element={<McpAuthorizePage />} caseSensitive />
-      <Route path={MCP_SETUP_PAGE_PATH} element={<McpSetupPage />} caseSensitive />
-      <Route path='/' element={<Navigate to='/app' replace />} />
-      <Route path='/app/*' element={<AppRouter />} />
-      <Route path='*' element={<NotFound />} />
-    </Routes>
+    <FeaturePromptProvider userId={userId} scope={location.pathname + location.search}>
+      <Routes>
+        <Route path='/:namespace/:publishName' element={<PublishPage />} />
+        <Route path='/login' element={<LoginPage />} />
+        <Route path={AUTH_CALLBACK_PATH} element={<LoginAuth />} />
+        <Route path='/404' element={<NotFound />} />
+        <Route path='/after-payment' element={<AfterPaymentPage />} />
+        <Route path='/as-template' element={<AsTemplatePage />} />
+        <Route path='/accept-invitation' element={<AcceptInvitationPage />} />
+        <Route path='/import' element={<ImportPage />} />
+        {/* MCP consent and setup live outside /app's AuthLayout; the consent page sends signed-out users to /login. */}
+        {/* caseSensitive: hosts send anti-framing headers for the lowercase /oauth/ paths only (deploy/app-paths.ts). */}
+        <Route path={MCP_CONSENT_PATH} element={<McpAuthorizePage />} caseSensitive />
+        <Route path={MCP_SETUP_PAGE_PATH} element={<McpSetupPage />} caseSensitive />
+        <Route path='/' element={<Navigate to='/app' replace />} />
+        <Route path='/app/*' element={<AppRouter />} />
+        <Route path='*' element={<NotFound />} />
+      </Routes>
+    </FeaturePromptProvider>
   );
 });
 

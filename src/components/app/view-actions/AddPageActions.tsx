@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { View, ViewLayout } from '@/application/types';
+import { isDatabaseLayout } from '@/application/view-utils';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
 import { ViewIcon } from '@/components/_shared/view-icon';
@@ -16,6 +17,7 @@ import {
   useToView,
 } from '@/components/app/app.hooks';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -34,6 +36,7 @@ function AddPageActions({
   const toView = useToView();
   const aiEnabled = useAIEnabled();
   const currentWorkspaceId = useCurrentWorkspaceId();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const { getAction, checkCreation } = useDatabaseViewCreation({
     getSubscriptions,
     workspaceId: currentWorkspaceId,
@@ -44,6 +47,7 @@ function AddPageActions({
       if (!addPage) return;
       if (layout === ViewLayout.AIChat && !aiEnabled) return;
       if (!checkCreation(layout, onClose)) return;
+      if (isDatabaseLayout(layout) && !(await confirmViewCreation())) return;
       const loadingToastId = toast.loading(t('document.creating'));
 
       try {
@@ -91,7 +95,7 @@ function AddPageActions({
         toast.error(getErrorMessage(e, 'Failed to create page'));
       }
     },
-    [addPage, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreation, onClose, toView, view]
+    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreation, onClose, toView, view]
   );
 
   const actions: {

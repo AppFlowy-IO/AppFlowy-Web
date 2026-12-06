@@ -14,7 +14,6 @@ const resourcesPath = path.resolve(__dirname, '../resources');
 const isDev = process.env.NODE_ENV ? process.env.NODE_ENV === 'development' : true;
 const isProd = process.env.NODE_ENV === 'production';
 const isTest = process.env.NODE_ENV === 'test' || process.env.COVERAGE === 'true';
-const webClientVersion = process.env.APPFLOWY_WEB_VERSION || compatibilityPolicy.reviewed_through_client_version;
 
 // Namespace redirect plugin for dev mode - mirrors deploy/server.ts behavior
 function namespaceRedirectPlugin() {
@@ -204,6 +203,7 @@ async function localDevProxyConfig() {
 export default defineConfig(async ({ command, mode }) => {
   // Vite evaluates this config before loading .env files into the app environment.
   const env = loadEnv(mode, process.cwd(), '');
+  const webClientVersion = env.APPFLOWY_WEB_VERSION || compatibilityPolicy.source_build_version;
   // Dev server only; `vite build` (production) and config loads in test mode skip the proxies.
   const localDevProxy = command === 'serve' && mode !== 'test' ? await localDevProxyConfig() : {};
 

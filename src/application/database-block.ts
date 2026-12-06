@@ -44,3 +44,6 @@ export function getDatabaseLayoutFromBlockType(type: unknown): ViewLayout | unde
       return undefined;
   }
 }
+
+/** A cancelled copy must unwind prepared state without showing a creation error. */
+export class DatabaseCopyCancelled extends Error {}

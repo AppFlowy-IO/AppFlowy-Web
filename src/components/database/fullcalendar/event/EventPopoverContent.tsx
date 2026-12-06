@@ -80,6 +80,7 @@ function EventPopoverContent({
     try {
       const newRowId = await duplicateRowDispatch(rowId);
 
+      if (!newRowId) return;
       Log.debug('[EventPopoverContent] Row duplicated successfully. New row ID:', newRowId);
 
       // Mark the new event as new to trigger auto-open popover

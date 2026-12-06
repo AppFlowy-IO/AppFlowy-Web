@@ -1,4 +1,12 @@
 {
+  "featurePrompts": {
+    "anchoredViews": {
+      "title": "Update AppFlowy Desktop to see all rows",
+      "latest": "Older versions of AppFlowy Desktop may show views added to an existing database as empty. Update your desktop app to see their rows. You can also open these views on the web.",
+      "version": "Older versions of AppFlowy Desktop may show views added to an existing database as empty. Update to version {{version}} or later to see their rows. You can also open these views on the web.",
+      "alreadyUpdated": "I already use AppFlowy Desktop {{version}} or later"
+    }
+  },
   "databaseViewCreation": {
     "duplicateLimitExceeded": "This database has more than the limit of {{limit}} views and cannot be duplicated. Remove views before duplicating it.",
     "onlineRequired": "Connect to the internet to create Form or Chart views.",

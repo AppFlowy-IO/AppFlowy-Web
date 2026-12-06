@@ -6,6 +6,7 @@ import { Path, Transforms } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
 import { prefetchDatabaseBlobDiff } from '@/application/database-blob';
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { ViewService } from '@/application/services/domains';
@@ -72,6 +73,7 @@ import {
   loadDatabaseDuplicateSourceViews,
 } from './databaseDuplicateUtils';
 import { duplicateBlockSelection, finalizeDuplicatedBlockData } from './duplicateBlockSelection';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useBlockMenuNode } from './useBlockMenuNode';
 
 function getViewNoCache(workspaceId: string, viewId: string, depth: number = 1): Promise<View> {
@@ -276,6 +278,7 @@ function ControlsMenu({
 }) {
   const { selectedBlockIds } = useEditorLocalState();
   const editorContext = useEditorContext();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const outline = useContext(AppOutlineContext);
   const creationRef = useRef({ context: editorContext, outline });
 
@@ -508,6 +511,7 @@ function ControlsMenu({
         const beforeContainerChildIds = new Set((sourceContainerView.children ?? []).map((c) => c.view_id));
 
         await duplicatePage(sourceViewIds[0], {
+          databaseCopyConfirmation: { decision: true },
           includeChildren: true,
           suffix: duplicateCopySuffix,
           source: 0,
@@ -538,6 +542,7 @@ function ControlsMenu({
       // Normal-document case (unchanged): duplicate the container under the document
       // and find the freshly created container by diffing the document's children.
       await duplicatePage(sourceContainerId, {
+        databaseCopyConfirmation: { decision: true },
         parentViewId: parentId,
         includeChildren: true,
         suffix: duplicateCopySuffix,
@@ -610,10 +615,21 @@ function ControlsMenu({
   );
 
   const duplicateSelectedBlocks = useCallback(async () => {
-    const duplicated = await duplicateBlockSelection(editor, selectedBlockIds ?? [], editorContext, (source) =>
-      isDatabaseBlockType(source.type as BlockType)
+    const includesDatabase = selectedBlockIds?.some((id) => {
+      const source = findSlateEntryByBlockId(editor, id)?.[0];
+
+      return source && isDatabaseBlockType(source.type as BlockType);
+    });
+
+    if (includesDatabase && !(await confirmViewCreation())) return;
+    const duplicated = await duplicateBlockSelection(
+      editor,
+      selectedBlockIds ?? [],
+      editorContext,
+      (source) => isDatabaseBlockType(source.type as BlockType)
         ? createDatabaseDuplicatePlaceholderData((source as DatabaseNode).data.parent_id)
-        : undefined
+        : undefined,
+      includesDatabase ? { decision: true } : undefined
     );
     const newBlockIds = duplicated.map(({ blockId }) => blockId);
     let hasDatabaseBlock = false;
@@ -657,7 +673,7 @@ function ControlsMenu({
     if (entry) {
       selectPathStartSafely(editor, entry[1]);
     }
-  }, [editor, editorContext, resolveDuplicatedDatabaseBlockData, selectedBlockIds, setDatabaseBlockData, t]);
+  }, [confirmViewCreation, editor, editorContext, resolveDuplicatedDatabaseBlockData, selectedBlockIds, setDatabaseBlockData, t]);
 
   const options = useMemo(() => {
     return [
@@ -820,6 +836,7 @@ function ControlsMenu({
                 e.preventDefault();
                 onClose();
                 Promise.resolve(option.onClick()).catch((error) => {
+                  if (error instanceof DatabaseCopyCancelled) return;
                   notify.error(getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage')));
                 });
               }}

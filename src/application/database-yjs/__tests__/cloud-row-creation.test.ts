@@ -2,6 +2,7 @@ import { toBase64 } from 'lib0/buffer';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { matchesDatabaseStorageFence } from '@/application/db';
 import { createRow as openCachedRow } from '@/application/services/js-services/cache';
 import { atomicRead } from '@/application/services/js-services/http/atomic-creation-api';
@@ -18,12 +19,14 @@ import { cloneDatabaseCell } from '../cell.clone';
 import { CloudRowCreationIntent, createCloudRow, prepareDefaultRowRequest } from '../creation/create-row';
 import { decodeCreatedRowCollab, encodeCreationCollab } from '../creation/encoded-collab';
 import { CreatedRowReceipt, DefaultRowRequest } from '../creation/row-creation-types';
+import * as templateGraph from '../creation/row-template-graph';
+import * as templateSubmission from '../creation/submit-template-row';
 import { readPersistedDatabaseSource } from '../creation/source-readiness';
 import { FieldType, RowMetaKey } from '../database.type';
 import { initialDatabaseRow } from '../row';
 import { getMetaIdMap } from '../row_meta';
 
-import type { CreateDatabaseRowRequest } from '../creation/row-template-graph-types';
+import type { CompoundFolderView, CreateDatabaseRowRequest } from '../creation/row-template-graph-types';
 
 const mockAvailable = jest.fn();
 const mockOwner = jest.fn();
@@ -255,11 +258,76 @@ it.each([
   }
 );
 
+it.each(['database', 'documents only'] as const)('checks the prepared row copy before submitting a %s graph', async (content) => {
+  const f = fixture();
+  const clock = jest.spyOn(Date, 'now');
+  let decide!: (allowed: boolean) => void;
+  const confirm = jest.fn(() => new Promise<boolean>((resolve) => { decide = resolve; }));
+
+  f.intent.confirmDatabaseViewCreation = confirm;
+  f.intent.template = {
+    templateId: uuidv4(), docViewId: uuidv4(), name: '', embeddedDatabases: [],
+    isDocumentEmpty: false, defaultCells: {}, createdAtMs: 0, updatedAtMs: 0,
+  };
+  f.intent.documentState = Y.encodeStateAsUpdate(f.rowDoc);
+  const view: CompoundFolderView = {
+    view_id: uuidv4(), parent_view_id: f.intent.rowId, name: 'Nested view',
+    content: content === 'database'
+      ? { kind: 'database_view', database_id: uuidv4(), layout: 1, is_embedded: true }
+      : { kind: 'document' },
+  };
+  const prepare = jest.spyOn(templateGraph, 'prepareTemplateRowGraph').mockImplementation(async (input) => ({
+    kind: 'compound', seeds: new Map(), manifest: {
+      request_id: input.requestId, objects: [], views: [view], database_extensions: [],
+      target: { kind: 'row', database_id: input.databaseId, database_restore_id: input.restoreId,
+        source_view_id: input.sourceViewId, row_id: input.rowId, position: input.position, position_view_ids: input.positionViewIds },
+    },
+  }));
+  const submit = jest.spyOn(templateSubmission, 'submitTemplateRow').mockImplementation(async (_owner, _database, graph) => {
+    if (graph.kind !== 'compound') throw new Error('Expected a compound row');
+    return f.commit({ request_id: graph.manifest.request_id, database_restore_id: graph.manifest.target.database_restore_id });
+  });
+
+  try {
+    let creation = createCloudRow(f.intent);
+
+    if (content === 'database') {
+      await Promise.resolve();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(submit).not.toHaveBeenCalled();
+      expect(f.orders()).toEqual([]);
+      decide(false);
+      await expect(creation).rejects.toBeInstanceOf(DatabaseCopyCancelled);
+      expect(f.registerRow).not.toHaveBeenCalled();
+      creation = createCloudRow(f.intent);
+      await Promise.resolve();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(submit).not.toHaveBeenCalled();
+      clock.mockReturnValue(Date.now() + 60000);
+      decide(true);
+    }
+    await expect(creation).resolves.toBe(f.intent.rowId);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit.mock.calls[0][5]).toBeGreaterThan(Date.now());
+    expect(f.registerRow).toHaveBeenCalledTimes(1);
+    if (content === 'documents only') expect(confirm).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+    prepare.mockRestore();
+    submit.mockRestore();
+    f.cleanup();
+  }
+});
+
 it('creates and registers a row without restore-state checks', async () => {
   const f = fixture();
 
   try {
+    const confirm = jest.fn();
+
+    f.intent.confirmDatabaseViewCreation = confirm;
     await expect(createCloudRow(f.intent)).resolves.toBe(f.intent.rowId);
+    expect(confirm).not.toHaveBeenCalled();
     expect(f.orders()).toEqual([{ id: f.intent.rowId }]);
     expect(f.registerRow).toHaveBeenCalledTimes(1);
     expect(atomicRead).not.toHaveBeenCalled();

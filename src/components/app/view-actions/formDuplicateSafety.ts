@@ -61,7 +61,7 @@ export async function assertGenericDeepDuplicateIsSafe({
   viewId: string;
   knownView?: View | null;
   loadFreshView?: LoadDuplicateSubtree;
-}): Promise<void> {
+}): Promise<View> {
   assertOwnedDescendantsOnline(knownView);
   if (isUnsafeFormDeepDuplicate(knownView)) {
     throw new ClientValidationError('FORM_DEEP_DUPLICATE_UNAVAILABLE');
@@ -89,4 +89,6 @@ export async function assertGenericDeepDuplicateIsSafe({
   if (isDatabaseContainer(freshView) && freshView.children.length === 0) {
     throw new ClientValidationError('FORM_DEEP_DUPLICATE_CHECK_FAILED');
   }
+
+  return freshView;
 }

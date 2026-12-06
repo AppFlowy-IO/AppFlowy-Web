@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 import { AuthSelectors, SpaceSelectors, SidebarSelectors } from './selectors';
-import { createConfirmedPasswordUser, signInTestUser } from './auth-utils';
+import { createConfirmedPasswordUser, setDesktopReminderHistory, signInTestUser } from './auth-utils';
 import { runtimeConfigFromEnv } from './test-config';
 
 /**
@@ -138,6 +138,7 @@ export async function signInWithPasswordViaUi(
   await AuthSelectors.passwordSubmitButton(page).click();
 
   await waitForAppReady(page, waitMs);
+  await setDesktopReminderHistory(page, 'upgraded');
 }
 
 /**

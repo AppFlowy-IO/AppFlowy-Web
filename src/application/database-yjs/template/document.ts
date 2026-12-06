@@ -2,6 +2,7 @@ import { toBase64 } from 'lib0/buffer';
 import { Root } from 'protobufjs/light';
 import * as Y from 'yjs';
 
+import { isDatabaseBlockType } from '@/application/database-block';
 import { hasYjsBlockContent } from '@/application/row-document/content';
 import { YjsEditorKey } from '@/application/types';
 
@@ -61,6 +62,17 @@ interface DocumentSnapshot {
 
 export function encodeTemplateDocument(doc: Y.Doc): string {
   return toBase64(Y.encodeStateAsUpdate(doc));
+}
+
+/** The legacy row-document copy endpoint duplicates inline and linked database blocks. */
+export function templateDocumentHasDatabaseViews(doc: Y.Doc): boolean | undefined {
+  const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document);
+  const blocks = body instanceof Y.Map ? body.get(YjsEditorKey.blocks) : undefined;
+
+  if (!(blocks instanceof Y.Map)) return undefined;
+  return Array.from(blocks.values()).some(
+    (block) => block instanceof Y.Map && isDatabaseBlockType(block.get(YjsEditorKey.block_type))
+  );
 }
 
 /** A materialized empty template has a server body but no authored content. */
@@ -135,6 +147,7 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
   | {
       encodedState: string;
       isDocumentEmpty: boolean;
+      hasDatabaseViews: boolean;
     }
   | undefined {
   if (!bytes?.length) return undefined;
@@ -190,7 +203,11 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
         if (block.external_type) value.set(YjsEditorKey.block_external_type, block.external_type);
       });
     });
-    return { encodedState: encodeTemplateDocument(doc), isDocumentEmpty: readTemplateDocumentEmptiness(doc)! };
+    return {
+      encodedState: encodeTemplateDocument(doc),
+      isDocumentEmpty: readTemplateDocumentEmptiness(doc)!,
+      hasDatabaseViews: templateDocumentHasDatabaseViews(doc)!,
+    };
   } catch {
     throw new Error('Invalid template document snapshot');
   } finally {

@@ -17,6 +17,7 @@ import { findView } from '@/components/_shared/outline/utils';
 import { type ReorderResult } from '@/components/_shared/reorder/useReorderMonitor';
 import RenameModal from '@/components/app/view-actions/RenameModal';
 import { DatabaseActions } from '@/components/database/components/conditions';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DatabaseViewTabs } from '@/components/database/components/tabs/DatabaseViewTabs';
 import DeleteViewConfirm from '@/components/database/components/tabs/DeleteViewConfirm';
 import { MobileDatabaseViewPill } from '@/components/database/components/tabs/MobileDatabaseViewPill';
@@ -91,6 +92,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
     } = context;
     const updateDatabaseView = useUpdateDatabaseView();
     const duplicateView = useDuplicateDatabaseView();
+    const confirmViewCreation = useAnchoredViewPrompt();
     // Below 768px (or on a mobile browser) a view pill replaces the tab strip (WP14 W-11).
     const mobileContext = useMobileContext();
     const [meta, setMeta] = useState<View | null>(null);
@@ -103,13 +105,13 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
     const mountedRef = useRef(true);
     const duplicateScopeRevisionRef = useRef(0);
 
-    useEffect(
-      () => () => {
+    useEffect(() => {
+      mountedRef.current = true;
+      return () => {
         mountedRef.current = false;
         duplicateScopeRevisionRef.current += 1;
-      },
-      []
-    );
+      };
+    }, []);
 
     // A duplicate belongs to the page it started on: only another page (or
     // unmounting) invalidates it. The duplicate callback itself is rebuilt as
@@ -464,6 +466,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
         const sourceView = views.get(viewId);
 
         setMenuViewId(null);
+        if (!(await confirmViewCreation()) || !isCurrentDuplicateScope() || !views.has(viewId)) return;
 
         const sourceName = viewNameById?.[viewId] ?? sourceView?.get(YjsDatabaseKey.name);
         const copySuffix = t('menuAppHeader.pageNameSuffix');
@@ -494,6 +497,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
         readOnly,
         context.canWrite,
         context.workspaceId,
+        confirmViewCreation,
         duplicateView,
         duplicatingViewId,
         handleViewAdded,

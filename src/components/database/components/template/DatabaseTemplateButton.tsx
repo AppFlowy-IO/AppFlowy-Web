@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation';
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import {
   DatabaseContext,
   useCreateRow,
@@ -31,6 +32,7 @@ import {
   decodeTemplateDocumentSnapshot,
   encodeTemplateDocument,
   readTemplateDocumentEmptiness,
+  templateDocumentHasDatabaseViews,
 } from '@/application/database-yjs/template/document';
 import { useDatabaseRowTemplates } from '@/application/database-yjs/template/hooks';
 import { materializeTemplateSource } from '@/application/database-yjs/template/materialize';
@@ -54,6 +56,7 @@ import { DatabaseRowProperties, RowSubDocument } from '@/components/database/com
 import DragItem from '@/components/database/components/drag-and-drop/DragItem';
 import { DragContext, useDragContextValue } from '@/components/database/components/drag-and-drop/useDragContext';
 import DatabaseRowHeader from '@/components/database/components/header/DatabaseRowHeader';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -240,6 +243,7 @@ export function DatabaseTemplateButton({
   /** Alias of `variant='compact'`. */
   compact?: boolean;
 }) {
+  const confirmViewCreation = useAnchoredViewPrompt();
   const variant: DatabaseTemplateButtonVariant = variantProp ?? (compact ? 'compact' : 'default');
   const small = variant !== 'default';
   const iconVariant = variant === 'icon';
@@ -327,6 +331,7 @@ export function DatabaseTemplateButton({
     try {
       await action();
     } catch (error) {
+      if (error instanceof DatabaseCopyCancelled) return;
       Log.error('[DatabaseTemplateButton] action failed', { fallbackMessage, error });
       toast.error(getErrorMessage(error));
     } finally {
@@ -375,6 +380,22 @@ export function DatabaseTemplateButton({
       );
     },
     [loadRowDocument]
+  );
+
+  const prepareTemplateDocumentCopy = useCallback(
+    async (template: DatabaseRowTemplate, snapshot: ReturnType<typeof decodeTemplateDocumentSnapshot>) => {
+      if (template.isDocumentEmpty) return;
+      const doc = snapshot ? null : await loadTemplateDocument(template);
+      // Without local content, the legacy endpoint copies the server's document.
+      const hasDatabaseViews = snapshot?.hasDatabaseViews ?? (doc ? templateDocumentHasDatabaseViews(doc) : undefined);
+
+      if ((template.embeddedDatabases.length > 0 || hasDatabaseViews !== false) && !(await confirmViewCreation())) {
+        throw new DatabaseCopyCancelled();
+      }
+
+      return snapshot?.encodedState ?? (doc ? encodeTemplateDocument(doc) : undefined);
+    },
+    [confirmViewCreation, loadTemplateDocument]
   );
 
   const templateSourceRowId = useCallback(
@@ -435,9 +456,9 @@ export function DatabaseTemplateButton({
         return publish(await ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId));
       }
 
-      const sourceDocument = snapshot ? null : await loadTemplateDocument(sourceTemplate);
-      const encodedState =
-        snapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined);
+      const encodedState = await prepareTemplateDocumentCopy(sourceTemplate, snapshot);
+
+      assertCurrent();
 
       if (!encodedState) {
         throw new Error('Template document is unavailable for live editing');
@@ -480,7 +501,7 @@ export function DatabaseTemplateButton({
 
       return publish(targetRowDoc);
     },
-    [activeViewId, assertWritable, database, databaseDoc, databaseId, duplicateRowDocument, ensureTemplateRow, guid, loadTemplateDocument, registerSource, store, templateSourceRowId, workspaceId]
+    [activeViewId, assertWritable, database, databaseDoc, databaseId, duplicateRowDocument, ensureTemplateRow, guid, prepareTemplateDocumentCopy, registerSource, store, templateSourceRowId, workspaceId]
   );
 
   const editTemplate = useCallback(
@@ -621,6 +642,9 @@ export function DatabaseTemplateButton({
         updatedAtMs: now,
       };
 
+      const encodedState = await prepareTemplateDocumentCopy(sourceTemplate, snapshot);
+
+      assertWritable();
       if (!sourceTemplate.isDocumentEmpty && sourceTemplate.embeddedDatabases.length) {
         if (!snapshot) throw new Error('Template document snapshot is unavailable');
         await materializeTemplateSource({
@@ -630,13 +654,10 @@ export function DatabaseTemplateButton({
           registerRow: () => ensureTemplateRow(duplicate),
         });
       } else {
-        const sourceDocumentPromise =
-          snapshot || sourceTemplate.isDocumentEmpty ? Promise.resolve(null) : loadTemplateDocument(sourceTemplate);
         const sourceRowId = await templateSourceRowId(sourceTemplate);
-        const [sourceRowDoc, targetRowDoc, sourceDocument] = await Promise.all([
+        const [sourceRowDoc, targetRowDoc] = await Promise.all([
           ensureTemplateRow(sourceTemplate, assertWritable, sourceRowId),
           ensureTemplateRow(duplicate),
-          sourceDocumentPromise,
         ]);
 
         initializeTemplateSourceRow(sourceRowDoc, database, { ...sourceTemplate, templateId: sourceRowId });
@@ -647,7 +668,7 @@ export function DatabaseTemplateButton({
             databaseId,
             sourceRowId,
             duplicate.templateId,
-            snapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined),
+            encodedState,
             () => registerSource(sourceRowId)
           );
         } else {
@@ -675,7 +696,7 @@ export function DatabaseTemplateButton({
       databaseId,
       duplicateRowDocument,
       ensureTemplateRow,
-      loadTemplateDocument,
+      prepareTemplateDocumentCopy,
       registerSource,
       store,
       syncTemplateViewMetadata,

@@ -13,6 +13,7 @@ import {
   SlashCommandSelectors,
 } from '../../../support/selectors';
 import { generateRandomEmail } from '../../../support/test-config';
+import { setDesktopReminderHistory } from '../../../support/auth-utils';
 import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
 import { getSlashMenuItemName } from '../../../support/i18n-constants';
 
@@ -66,6 +67,8 @@ test.describe('Embedded Database - Slash Menu Creation', () => {
     // Wait for editor to be available
     await expect(EditorSelectors.firstEditor(page)).toBeVisible({ timeout: 15000 });
 
+    await setDesktopReminderHistory(page, 'fresh');
+
     // Open slash menu
     await EditorSelectors.firstEditor(page).click({ force: true });
     await page.keyboard.type('/');
@@ -75,6 +78,12 @@ test.describe('Embedded Database - Slash Menu Creation', () => {
     await expect(SlashCommandSelectors.slashPanel(page)).toBeVisible();
     await SlashCommandSelectors.slashMenuItem(page, getSlashMenuItemName('linkedGrid')).first().click({ force: true });
     await page.waitForTimeout(1000);
+
+    const reminder = page.getByRole('dialog', { name: 'Update AppFlowy Desktop to see all rows' });
+
+    await expect(reminder).toBeVisible();
+    await expect(page.getByText('Link to an existing database', { exact: true })).toBeHidden();
+    await reminder.getByRole('button', { name: 'Continue' }).click();
 
     // Choose the existing database
     await expect(page.getByText('Link to an existing database')).toBeVisible({ timeout: 10000 });

@@ -2,6 +2,7 @@ import axios, { AxiosRequestConfig } from 'axios';
 
 import { assertAtomicCreationAvailable, type AtomicCreationOwner } from '@/application/atomic-creation/owner';
 import type { AtomicCreationKind, AtomicCreationReceipt } from '@/application/atomic-creation/types';
+import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
 
@@ -115,8 +116,14 @@ export async function postAtomicCreation<K extends AtomicCreationKind>(
               const response = await getAxios()?.post<APIResponse<AtomicCreationReceipt<K>>>(
                 `/api/workspace/${owner.workspaceId}/v2/page-view/${paths[kind]}`,
                 requestJson,
-                { ...ownedRequestConfig(submissionOwner, controller.signal), timeout: Math.max(1, deadline - Date.now()),
-                  transformRequest: [(data: string) => data] }
+                {
+                  ...ownedRequestConfig(submissionOwner, controller.signal),
+                  headers: kind === 'database-view'
+                    ? { 'x-platform': 'web', 'client-version': WEB_CLIENT_REPORTED_VERSION }
+                    : undefined,
+                  timeout: Math.max(1, deadline - Date.now()),
+                  transformRequest: [(data: string) => data],
+                }
               );
 
               // Error presentation accepts numeric strings. Retry admission must

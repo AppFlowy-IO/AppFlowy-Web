@@ -4,9 +4,11 @@ import { Trans, useTranslation } from 'react-i18next';
 import { PublishContext } from '@/application/publish';
 import { PublishService } from '@/application/services/domains';
 import { Types, ViewLayout } from '@/application/types';
-import { isDatabaseLayout } from '@/application/view-utils';
+import { containsDatabaseView, isDatabaseLayout } from '@/application/view-utils';
 import { NormalModal } from '@/components/_shared/modal';
 import { notify } from '@/components/_shared/notify';
+import { findView } from '@/components/_shared/outline/utils';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import SelectWorkspace from '@/components/publish/header/duplicate/SelectWorkspace';
 import SpaceList from '@/components/publish/header/duplicate/SpaceList';
 import { useLoadWorkspaces } from '@/components/publish/header/duplicate/useDuplicate';
@@ -21,9 +23,10 @@ export function getCollabTypeFromViewLayout(layout: ViewLayout) {
 
 function DuplicateModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
-  const viewMeta = useContext(PublishContext)?.viewMeta;
+  const { viewMeta, outline } = useContext(PublishContext) ?? {};
   const viewId = viewMeta?.view_id;
   const layout = viewMeta?.layout as ViewLayout;
+  const confirmViewCreation = useAnchoredViewPrompt();
   const [loading, setLoading] = React.useState<boolean>(false);
   const [successModalOpen, setSuccessModalOpen] = React.useState<boolean>(false);
   const [newViewId, setNewViewId] = React.useState<string | undefined>(undefined);
@@ -59,6 +62,10 @@ function DuplicateModal({ open, onClose }: { open: boolean; onClose: () => void 
     const collabType = getCollabTypeFromViewLayout(layout);
 
     if (collabType === null) return;
+    // A published document's metadata can stop at its immediate children.
+    const copiesDatabase = containsDatabaseView(viewMeta) || (outline && containsDatabaseView(findView(outline, viewId)));
+
+    if (copiesDatabase && !(await confirmViewCreation())) return;
 
     setLoading(true);
     try {
@@ -80,7 +87,7 @@ function DuplicateModal({ open, onClose }: { open: boolean; onClose: () => void 
     } finally {
       setLoading(false);
     }
-  }, [viewId, layout, selectedWorkspaceId, selectedSpaceId, onClose, t]);
+  }, [viewId, viewMeta, outline, layout, confirmViewCreation, selectedWorkspaceId, selectedSpaceId, onClose, t]);
 
   return (
     <>

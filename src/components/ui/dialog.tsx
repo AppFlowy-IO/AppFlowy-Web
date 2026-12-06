@@ -23,7 +23,7 @@ function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.C
   return <DialogPrimitive.Close data-slot='dialog-close' {...props} />;
 }
 
-const DialogOverlay = forwardRef<HTMLDivElement>(
+const DialogOverlay = forwardRef<HTMLDivElement, React.ComponentProps<typeof DialogPrimitive.Overlay>>(
   ({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Overlay>, ref) => {
     return (
       <DialogPrimitive.Overlay
@@ -100,6 +100,7 @@ function DialogContent({
   showCloseButton = true,
   closeLabel = 'Close',
   closeButtonClassName,
+  overlayClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   container?: React.ComponentProps<typeof DialogPrimitive.Portal>['container'];
@@ -107,10 +108,11 @@ function DialogContent({
   showCloseButton?: boolean;
   closeLabel?: string;
   closeButtonClassName?: string;
+  overlayClassName?: string;
 }) {
   return (
     <DialogPortal data-slot='dialog-portal' container={container}>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content data-slot='dialog-content' className={cn(dialogVariants({ size, className }))} {...props}>
         {children}
         <DialogPrimitive.Close

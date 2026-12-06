@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 
 import { test, expect, devices, type Page } from '@playwright/test';
+import gt from 'semver/functions/gt.js';
 import inc from 'semver/functions/inc.js';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
@@ -19,8 +20,8 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   test.setTimeout(180_000);
   const policy = JSON.parse(
     readFileSync(new URL('../../../src/application/compatibility/web-server-compatibility.json', import.meta.url), 'utf8')
-  ) as { reviewed_through_client_version: string };
-  const clientVersion = process.env.APPFLOWY_WEB_VERSION || policy.reviewed_through_client_version;
+  ) as { source_build_version: string; max_enforceable_client_floor: string };
+  const clientVersion = process.env.APPFLOWY_WEB_VERSION || policy.source_build_version;
   const firstClientFloor = inc(clientVersion, 'patch')!;
   const secondClientFloor = inc(firstClientFloor, 'patch')!;
 
@@ -99,12 +100,20 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
 
   server.setServerInfo({ min_web_client_version: firstClientFloor });
   await refreshServerInfo(page);
+  if (gt(firstClientFloor, policy.max_enforceable_client_floor)) {
+    // A newer build ignores client requirements above the bundled cap.
+    await expect(banner).toHaveCount(0);
+    return;
+  }
+
   await expect(banner).toContainText(`requires AppFlowy Web ${firstClientFloor}`);
   await expect(reload).toBeVisible();
   await dismiss.click();
-  server.setServerInfo({ min_web_client_version: secondClientFloor });
-  await refreshServerInfo(page);
-  await expect(banner).toContainText(`requires AppFlowy Web ${secondClientFloor}`);
+  if (!gt(secondClientFloor, policy.max_enforceable_client_floor)) {
+    server.setServerInfo({ min_web_client_version: secondClientFloor });
+    await refreshServerInfo(page);
+    await expect(banner).toContainText(`requires AppFlowy Web ${secondClientFloor}`);
+  }
 
   server.setServerInfo({ version: '0.17.0' });
   await refreshServerInfo(page);

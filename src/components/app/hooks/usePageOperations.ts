@@ -1,6 +1,7 @@
 import { MutableRefObject, useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { BillingService, FileService, PageService, PublishService, ViewService } from '@/application/services/domains';
 import { deleteView as clearViewCache } from '@/application/services/js-services/cache';
 import { clearPublishViewInfoCache } from '@/application/services/js-services/cached-api';
@@ -22,8 +23,9 @@ import {
   View,
   ViewIconType,
 } from '@/application/types';
-import { isDatabaseLayout } from '@/application/view-utils';
+import { containsDatabaseView, isDatabaseLayout } from '@/application/view-utils';
 import { findParentView, findView, findViewInShareWithMe } from '@/components/_shared/outline/utils';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { assertGenericDeepDuplicateIsSafe } from '@/components/app/view-actions/formDuplicateSafety';
 import {
   recordMentionViewCreated,
@@ -110,6 +112,7 @@ export function usePageOperations({
 }) {
   const { currentWorkspaceId, userWorkspaceInfo } = useAuthInternal();
   const role = userWorkspaceInfo?.selectedWorkspace.role;
+  const confirmViewCreation = useAnchoredViewPrompt();
   const pendingPublishesRef = useRef(new Map<string, Promise<void>>());
   const creationOwnerRef = useRef({ workspaceId: currentWorkspaceId, userId: userWorkspaceInfo?.userId, epoch: 0 });
 
@@ -311,14 +314,20 @@ export function usePageOperations({
         throw new Error('No workspace or service found');
       }
 
-      const { afterPreSync, onDuplicated, ...duplicateOptions } = options;
+      const { afterPreSync, onDuplicated, databaseCopyConfirmation = {}, ...duplicateOptions } = options;
 
       try {
-        await assertGenericDeepDuplicateIsSafe({
+        const source = await assertGenericDeepDuplicateIsSafe({
           workspaceId: currentWorkspaceId,
           viewId,
           knownView: findView(outlineRef.current || [], viewId),
         });
+
+        if (containsDatabaseView(source)) {
+          databaseCopyConfirmation.decision ??= confirmViewCreation();
+          if (!(await databaseCopyConfirmation.decision)) throw new DatabaseCopyCancelled();
+        }
+
         // Sync all collab documents to the server via HTTP API before duplicating.
         // This ensures the server has the latest data (including unregistered row
         // documents) before the duplicate operation, matching MoreActionsContent behavior.
@@ -348,7 +357,7 @@ export function usePageOperations({
         return Promise.reject(e);
       }
     },
-    [currentWorkspaceId, syncAllToServer, flushAllSync, loadOutline, loadViewChildren, outlineRef]
+    [currentWorkspaceId, confirmViewCreation, syncAllToServer, flushAllSync, loadOutline, loadViewChildren, outlineRef]
   );
 
   // Move page
