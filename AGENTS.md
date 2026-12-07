@@ -95,6 +95,7 @@ This is a regression checklist and record of user expectations, not a claim that
 - Exercise both the production app with meetings enabled on the server and the isolated component fixture. The production app must make zero calendar-event and live recording requests. The component fixture exercises the paused workflow with simulated providers; the Cloud-backed editor test checks the real private-space payload.
 - A summary citation carries the saved transcript paragraph ID in `reference.blockIds`. Exercise the numbered badge and the highlighted source. For summary retries, return the error and success from `/api/ai/{workspace}/v2/complete/stream`, keep the previous summary on error and check the replacement after reload.
 - Verify the audio in outgoing PCM frames. Microphone-only carries the microphone signal. Sharing a meeting tab adds its audio, and muting the tab leaves the microphone audible. In a native macOS test, Chrome for Testing 145.0.7632.6 crashed on stopping a tab share, also with two plain localhost pages. Chrome for Testing 153.0.8010.12 released the share cleanly.
+- In a recording demo, show the recognized words in the actual meeting document’s Transcript tab. Verify Cloud stored the spoken text, reopen the document, and keep the saved paragraphs visible long enough to read.
 
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 
