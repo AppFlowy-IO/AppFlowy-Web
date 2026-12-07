@@ -18,7 +18,7 @@ export function useChatMessages() {
   const loadingRef = useRef(false);
 
   const {
-    messageIds,
+    messageIds, getMessage,
   } = useChatMessagesContext();
   const {
     fetchMessages,
@@ -65,7 +65,7 @@ export function useChatMessages() {
   }, [fetchMessagesWithParams]);
 
   return {
-    messageIds,
+    messageIds, getMessage,
     hasMore,
     isLoading,
     fetchInitialMessages,

@@ -4,12 +4,10 @@ import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token
 import { ChatContext } from '@/components/chat/chat/context';
 import { EmptyMessages } from '@/components/chat/components/chat-messages/empty-messages';
 import type { ChatRequest } from '@/components/chat/request/chat-request';
-import type { PrivateEvidenceAnswer } from '@/components/chat/request/private-evidence';
 
 const mockSubmitQuestion = jest.fn().mockResolvedValue(undefined);
 const mockUpdateChatSettings = jest.fn().mockResolvedValue(undefined);
 const getStarterQuestions = jest.fn<Promise<string[]>, [string, AbortSignal]>();
-const fetchPrivateEvidence = jest.fn<ReturnType<ChatRequest['fetchPrivateEvidence']>, Parameters<ChatRequest['fetchPrivateEvidence']>>();
 const onOpenView = jest.fn();
 let mockScopeStatus: 'loading' | 'ready' | 'error';
 let mockParent: string | null;
@@ -29,7 +27,7 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   }),
 }));
 
-const request = { getStarterQuestions, fetchPrivateEvidence } as unknown as ChatRequest;
+const request = { getStarterQuestions } as unknown as ChatRequest;
 
 function signIn(uuid: string) {
   act(() => {
@@ -53,7 +51,7 @@ describe('EmptyMessages', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getStarterQuestions.mockReset().mockResolvedValue([]);
-    fetchPrivateEvidence.mockReset();
+    mockSubmitQuestion.mockReset().mockResolvedValue(undefined);
     mockScopeStatus = 'ready';
     mockParent = 'meeting-page';
     mockMetadata = {};
@@ -77,92 +75,72 @@ describe('EmptyMessages', () => {
     expect(getStarterQuestions).not.toHaveBeenCalled();
   });
 
-  it('asks the chosen starter privately in the resolved parent and opens its cited row', async () => {
+  it('submits the displayed choice as a user message with its resolved parent page', async () => {
     mockScopeStatus = 'loading';
-    getStarterQuestions.mockResolvedValue(['Which launch tasks are overdue?', 'What did the review decide?']);
+    const selected = 'What did the review decide?';
+
+    getStarterQuestions.mockResolvedValue(['Which launch tasks are overdue?', selected]);
     const { rerender } = render(chat());
 
     expect(getStarterQuestions).not.toHaveBeenCalled();
     mockScopeStatus = 'ready';
     rerender(chat());
 
-    const choice = await screen.findByRole('button', { name: 'What did the review decide?' });
+    const choice = await screen.findByRole('button', { name: selected });
 
     expect(getStarterQuestions).toHaveBeenCalledWith('meeting-page', expect.any(AbortSignal));
     expect(screen.getAllByRole('button')).toHaveLength(2);
-    expect(screen.queryByText('chat.placeholder')).toBeNull();
-    expect(screen.queryByText('chat.privateQuestion.title')).toBeNull();
-    expect(screen.queryByText('chat.privateQuestion.description')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
-    fetchPrivateEvidence.mockResolvedValue({
-      text: 'Launch once Harbor passes review [R1].',
-      sources: [{ citation_id: 'R1', source_kind: 'database_row', view_id: 'issue-tab', database_row_id: 'issue-row' }],
+    expect(mockSubmitQuestion).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(choice); });
+
+    expect(mockSubmitQuestion).toHaveBeenCalledTimes(1);
+    expect(mockSubmitQuestion).toHaveBeenCalledWith(selected, {
+      pageContextId: 'meeting-page', session: captureTokenSession(),
     });
-    fireEvent.click(choice);
-    expect(fetchPrivateEvidence.mock.calls[0].slice(0, 4)).toEqual([
-      'What did the review decide?', { page_context_id: 'meeting-page', context_chat_id: 'new-chat' },
-      captureTokenSession(), expect.any(AbortSignal),
-    ]);
-    expect(fetchPrivateEvidence.mock.calls[0][4]).toBeUndefined();
-    await screen.findByText('Launch once Harbor passes review [R1].');
-    fireEvent.click(screen.getByRole('button', { name: '[R1] database row' }));
-    expect(onOpenView).toHaveBeenCalledWith('issue-tab', 'issue-row');
-    expect(mockSubmitQuestion).not.toHaveBeenCalled();
+    expect(screen.queryByText(selected, { selector: 'p' })).toBeNull();
   });
 
-  it('aborts a pending answer on parent or reader changes and ignores repeated clicks', async () => {
-    let finish!: (value: PrivateEvidenceAnswer) => void;
+  it('submits only the first click while the selected question is being sent', async () => {
+    let finish!: () => void;
 
-    getStarterQuestions.mockResolvedValue(['When will the ferry launch?']);
-    fetchPrivateEvidence.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-    const { rerender } = render(chat());
-    const question = await screen.findByRole('button', { name: 'When will the ferry launch?' });
-
-    fireEvent.click(question);
-    fireEvent.click(question);
-    expect(fetchPrivateEvidence).toHaveBeenCalledTimes(1);
-    mockParent = 'new-parent';
-    rerender(chat());
-    const next = await screen.findByRole('button', { name: 'When will the ferry launch?' });
-
-    expect(fetchPrivateEvidence.mock.calls[0][3].aborted).toBe(true);
-    await act(async () => finish({ text: 'Old answer', sources: [] }));
-    expect(screen.queryByText('Old answer')).toBeNull();
-    fireEvent.click(next);
-    signIn('ben');
-    expect(fetchPrivateEvidence.mock.calls[1][3].aborted).toBe(true);
-    await act(async () => finish({ text: 'Other reader answer', sources: [] }));
-    expect(screen.queryByText('Other reader answer')).toBeNull();
-    expect(mockSubmitQuestion).not.toHaveBeenCalled();
-  });
-
-  it('allows retrying a failed starter without saving either attempt', async () => {
-    getStarterQuestions.mockResolvedValue(['What did the review decide?']);
-    fetchPrivateEvidence.mockRejectedValueOnce(new Error('Parent unavailable'))
-      .mockResolvedValueOnce({ text: 'Repaired', sources: [] });
+    mockSubmitQuestion.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    getStarterQuestions.mockResolvedValue(['When will the ferry launch?', 'Which pier?']);
     render(chat());
-    const question = await screen.findByRole('button', { name: 'What did the review decide?' });
+    const first = await screen.findByRole('button', { name: 'When will the ferry launch?' });
+    const second = screen.getByRole('button', { name: 'Which pier?' });
 
-    fireEvent.click(question);
-    await screen.findByRole('alert');
-    fireEvent.click(question);
-    await screen.findByText('Repaired');
-    expect(fetchPrivateEvidence.mock.calls.map((call) => call[4])).toEqual([undefined, undefined]);
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(mockSubmitQuestion).not.toHaveBeenCalled();
+    fireEvent.click(first);
+    fireEvent.click(second);
+    expect(mockSubmitQuestion).toHaveBeenCalledTimes(1);
+    expect(mockSubmitQuestion.mock.calls[0][0]).toBe('When will the ferry launch?');
+    await act(async () => finish());
   });
 
-  it('clears a private answer on browser history navigation and reloads current choices on restore', async () => {
+  it('allows the selected question to be sent again after a rejected submission', async () => {
+    const selected = 'What did the review decide?';
+
+    getStarterQuestions.mockResolvedValue([selected]);
+    mockSubmitQuestion.mockRejectedValueOnce(new Error('Parent unavailable'));
+    render(chat());
+    const question = await screen.findByRole('button', { name: selected });
+
+    await act(async () => { fireEvent.click(question); });
+    await act(async () => { fireEvent.click(question); });
+    expect(mockSubmitQuestion).toHaveBeenCalledTimes(2);
+    expect(mockSubmitQuestion.mock.calls[0]).toEqual(mockSubmitQuestion.mock.calls[1]);
+  });
+
+  it('clears the page starters on browser history navigation and refreshes them on restore', async () => {
     getStarterQuestions.mockResolvedValueOnce(['First?']).mockResolvedValueOnce(['Next?']);
-    fetchPrivateEvidence.mockResolvedValueOnce({ text: 'Private answer', sources: [] });
     render(chat());
-    fireEvent.click(await screen.findByRole('button', { name: 'First?' }));
-    await screen.findByText('Private answer');
+    await screen.findByRole('button', { name: 'First?' });
     act(() => { window.dispatchEvent(new Event('pagehide')); });
-    expect(screen.queryByText('Private answer')).toBeNull();
     expect(screen.queryByText('First?')).toBeNull();
     act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
     await screen.findByRole('button', { name: 'Next?' });
+    expect(mockSubmitQuestion).not.toHaveBeenCalled();
   });
 
   it('immediately removes old questions on navigation and ignores late results for a previous parent', async () => {

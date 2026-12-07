@@ -7,10 +7,12 @@ import {
   MessagesHandlerProvider,
   useMessagesHandlerContext,
 } from '@/components/chat/provider/messages-handler-provider';
+import { OutputContent, OutputLayout, type ResponseFormat } from '@/components/chat/types';
 import type { ChatMessageMetadata } from '@/components/chat/types/request';
 
 const mockToastError = jest.fn();
 const mockSaveMessageContent = jest.fn();
+const mockSetResponseFormat = jest.fn();
 const mockStartFetchSuggestions = jest.fn();
 const mockRemoveMessages = jest.fn(() => []);
 const mockInsertMessage = jest.fn();
@@ -55,7 +57,7 @@ jest.mock('@/components/chat/provider/message-animation-provider', () => ({
 jest.mock('@/components/chat/provider/messages-provider', () => ({
   useChatMessagesContext: () => ({
     messageIds: [11],
-    getMessage: () => ({ reply_message_id: 11 }),
+    getMessage: (id: number) => ({ reply_message_id: id === 10 ? 11 : 10 }),
     addMessages: jest.fn(),
     insertMessage: mockInsertMessage,
     removeMessages: mockRemoveMessages,
@@ -66,7 +68,7 @@ jest.mock('@/components/chat/provider/prompt-modal-provider', () => ({
   usePromptModal: () => ({ currentPromptId: null }),
 }));
 jest.mock('@/components/chat/provider/response-format-provider', () => ({
-  useResponseFormatContext: () => ({ setResponseFormatWithId: jest.fn() }),
+  useResponseFormatContext: () => ({ setResponseFormatWithId: mockSetResponseFormat }),
 }));
 jest.mock('@/components/chat/provider/suggestions-provider', () => ({
   useSuggestionsContext: () => ({
@@ -125,11 +127,11 @@ function createStream(pendingHandle = false) {
   };
 }
 
-async function startStream(onMessage = jest.fn(), onProgress = jest.fn()) {
+async function startStream(onMessage = jest.fn(), onProgress = jest.fn(), format?: ResponseFormat) {
   let pending!: Promise<void>;
 
   await act(async () => {
-    pending = messagesContext.fetchAnswerStream(10, undefined, onMessage, onProgress);
+    pending = messagesContext.fetchAnswerStream(10, format, onMessage, onProgress);
     await Promise.resolve();
   });
   return { pending, onMessage, onProgress };
@@ -249,10 +251,12 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     expect(mockStartFetchSuggestions).not.toHaveBeenCalled();
   });
 
-  it('preserves normal completion, metadata persistence and suggestions', async () => {
+  it('uses the saved reply ID and preserves metadata and follow-up suggestions', async () => {
+    mockRequest.saveAnswer.mockResolvedValue({ message_id: 37 });
     const stream = createStream();
     const view = renderHandler();
-    const { pending, onMessage, onProgress } = await startStream();
+    const format = { output_content: OutputContent.TEXT, output_layout: OutputLayout.BulletList };
+    const { pending, onMessage, onProgress } = await startStream(jest.fn(), jest.fn(), format);
     const metadata = [{ id: 'source', name: 'Source', source: 'document' }];
 
     await act(async () => {
@@ -271,7 +275,8 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
       content: 'complete answer',
       meta_data: metadata,
     });
-    expect(mockSaveMessageContent).toHaveBeenCalledWith(11, 'complete answer', metadata);
+    expect(mockSetResponseFormat).toHaveBeenCalledWith(10, format);
+    expect(mockSaveMessageContent).toHaveBeenCalledWith(11, 'complete answer', metadata, 37);
     expect(mockStartFetchSuggestions).toHaveBeenCalledWith(10, expect.any(Function));
     const isCurrent = mockStartFetchSuggestions.mock.calls[0][1];
 

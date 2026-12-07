@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
+import { isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
@@ -35,7 +36,7 @@ import { useSuggestionsContext } from './suggestions-provider';
 
 interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
-  submitQuestion: (message: string) => Promise<void>;
+  submitQuestion: (message: string, starter?: { pageContextId: string; session: TokenSessionWitness }) => Promise<void>;
   regenerateAnswer: (questionId: number) => Promise<void>;
   fetchAnswerStream: (
     questionId: number,
@@ -189,12 +190,13 @@ function useMessagesHandler() {
   );
 
   const createAssistantMessage = useCallback(
-    (answerId: number, index: number) => {
+    (questionId: number, answerId: number, index: number) => {
       registerAnimation(answerId);
 
       insertMessage(
         {
           message_id: answerId,
+          reply_message_id: questionId,
           content: '',
           author: {
             author_uuid: 'assistant',
@@ -210,27 +212,30 @@ function useMessagesHandler() {
   const regenerateAnswer = useCallback(
     async (questionId: number) => {
       const question = getMessage(questionId);
-      const answerId = question?.reply_message_id || questionId + 1;
+      const answerId = question?.reply_message_id ?? -questionId;
 
       const newMessages = removeMessages([answerId]);
 
       setTimeout(() => {
         const index = newMessages.map((message) => message.message_id).indexOf(questionId);
 
-        createAssistantMessage(answerId, index);
+        createAssistantMessage(questionId, answerId, index);
       }, 200);
     },
     [createAssistantMessage, getMessage, removeMessages]
   );
 
-  const submitQuestion = useCallback(
-    async (message: string) => {
+  const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
+    async (message, starter) => {
       if (questionSendingRef.current) {
         const error = new Error('A question is already being sent');
 
         toast.error(error.message);
         return Promise.reject(error);
       }
+
+      let optimisticId: number | undefined;
+      const isCurrent = () => !streamScope.disposed && (!starter || isTokenSessionCurrent(starter.session));
 
       questionSendingRef.current = true;
       try {
@@ -245,12 +250,16 @@ function useMessagesHandler() {
           throw new Error('Unable to save the AI chat context');
         }
 
+        if (!isCurrent()) return;
+
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.
         const isFirstMessage = !messageIdsRef.current || messageIdsRef.current.length === 0;
 
         // insert fake message to show user message
         const fakeMessageId = Date.now();
+
+        optimisticId = fakeMessageId;
         const author = {
           author_uuid: currentUser?.uuid || '',
           author_type: AuthorType.Human,
@@ -271,14 +280,17 @@ function useMessagesHandler() {
         const question = await requestInstance.submitQuestion({
           content: message,
           message_type: MessageType.User,
+          ...(starter && { starter_page_context_id: starter.pageContextId }),
           prompt_id: promptId,
           model_name: selectedModelNameRef.current,
         });
 
-        const answerId = question.reply_message_id || question.message_id + 1;
+        if (!isCurrent()) return;
+        const answerId = question.reply_message_id ?? -question.message_id;
 
         // remove fake message
         removeMessages([fakeMessageId]);
+        optimisticId = undefined;
 
         insertMessage(
           {
@@ -293,14 +305,14 @@ function useMessagesHandler() {
 
         // create assistant message after user message
         setTimeout(() => {
-          createAssistantMessage(answerId, 0);
+          if (isCurrent()) createAssistantMessage(question.message_id, answerId, 0);
         }, 200);
 
         void (async () => {
           try {
             const view = await requestInstance.getCurrentView();
 
-            if (isFirstMessage && view) {
+            if (isCurrent() && isFirstMessage && view) {
               await requestInstance.updateViewName(view, message);
             }
             // eslint-disable-next-line
@@ -311,12 +323,16 @@ function useMessagesHandler() {
 
         // eslint-disable-next-line
       } catch (e: any) {
+        if (!isCurrent()) return;
         toast.error(e.message);
 
         return Promise.reject(e);
       } finally {
-        questionSendingRef.current = false;
-        setQuestionSending(false);
+        if (!streamScope.disposed) {
+          if (optimisticId !== undefined) removeMessages([optimisticId]);
+          questionSendingRef.current = false;
+          setQuestionSending(false);
+        }
       }
     },
     [
@@ -331,11 +347,12 @@ function useMessagesHandler() {
       flushChatSettings,
       waitForPendingChatSettings,
       waitUntilRagScopeReady,
+      streamScope,
     ]
   );
 
   const saveAnswer = useCallback(
-    async (questionId: number, content: string, metadata: ChatMessageMetadata[], isCurrent: () => boolean) => {
+    async (questionId: number, placeholderId: number, content: string, metadata: ChatMessageMetadata[], isCurrent: () => boolean) => {
       if (!isCurrent()) return;
       try {
         const answer = await requestInstance.saveAnswer({
@@ -344,7 +361,10 @@ function useMessagesHandler() {
           ...(metadata.length !== 0 && { meta_data: metadata }),
         });
 
-        if (isCurrent()) saveMessageContent(answer.message_id, content, metadata);
+        if (isCurrent()) {
+          saveMessageContent(placeholderId, content, metadata, answer.message_id);
+          return answer.message_id;
+        }
         // eslint-disable-next-line
       } catch (e: any) {
         if (isCurrent()) toast.error(e.message);
@@ -391,14 +411,11 @@ function useMessagesHandler() {
       let answerCompletion: Promise<void> | undefined;
 
       const question = getMessage(questionId);
-      let answerId = question?.reply_message_id;
-
-      if (!answerId) {
-        answerId = questionId + 1;
-      }
+      // Database message IDs are allocated across all chats. The server assigns the reply ID on save.
+      const answerId = question?.reply_message_id ?? -questionId;
 
       if (format) {
-        setResponseFormatWithId(answerId, format);
+        setResponseFormatWithId(questionId, format);
       }
 
       const handleMessageProgress = (message: string, metadata: ChatMessageMetadata[], done?: boolean) => {
@@ -410,10 +427,13 @@ function useMessagesHandler() {
           stream.completed = true;
           if (message) {
             answerCompletion = (async () => {
-              await saveAnswer(questionId, message, metadata, isCurrent);
+              const savedId = await saveAnswer(questionId, answerId, message, metadata, isCurrent);
+
               if (!isCurrent()) return;
               setAnswerApplying(false);
-              if (answerId && messageIdsRef.current.indexOf(answerId) === 0) {
+              const latest = messageIdsRef.current[0];
+
+              if (latest === answerId || (savedId !== undefined && latest === savedId)) {
                 await startFetchSuggestions(questionId, isCurrent);
               }
             })();

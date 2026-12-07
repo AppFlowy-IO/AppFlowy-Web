@@ -33,7 +33,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
   const message = getMessage(id);
 
-  const questionId = id - 1;
+  const questionId = message?.reply_message_id;
   const sources = message?.meta_data;
   const resolvedSources = useResolvedMessageSources(sources);
 

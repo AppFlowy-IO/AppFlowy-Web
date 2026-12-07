@@ -1,7 +1,10 @@
 import { EditorData } from '@appflowyinc/editor';
 import { AxiosInstance } from 'axios';
 
-import type { TokenSessionWitness } from '@/application/session/token';
+import { readErrorIdentity } from '@/application/errors/error-message';
+import { serverErrorCodes } from '@/application/errors/shared-error-codes';
+import { captureTokenSession, type TokenSessionWitness } from '@/application/session/token';
+import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import {
   createInitialInstance,
   getAccessToken,
@@ -288,13 +291,28 @@ export class ChatRequest {
 
   async getStarterQuestions(pageContextId: string, signal: AbortSignal): Promise<string[]> {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/suggested-questions`;
-    const { data } = await this.axiosInstance.get<{ code: number; data: { questions: string[] } }>(url, {
-      params: { page_context_id: pageContextId },
-      signal,
-    });
+    // Immediately after a Folder write, the server can ask us to wait for its permission projection.
+    const backoffMs = [250, 500, 1000, 2000, 4000, 4000];
 
-    if (data.code !== 0) return Promise.reject(data);
-    return data.data.questions;
+    for (let attempt = 0; ; attempt++) {
+      throwIfAborted(signal);
+      try {
+        const { data } = await this.axiosInstance.get<{ code: number; data: { questions: string[]; shared?: boolean } }>(url, {
+          params: { page_context_id: pageContextId, shared: true },
+          signal,
+        });
+
+        if (data.code !== 0) throw data;
+        // Older servers only verify the reader. Their suggestions are private to that reader.
+        return data.data.shared === true ? data.data.questions : [];
+      } catch (error) {
+        if (readErrorIdentity(error).code !== serverErrorCodes.ServiceTemporaryUnavailable || attempt >= backoffMs.length) {
+          throw error;
+        }
+      }
+
+      await abortableDelay(backoffMs[attempt], signal);
+    }
   }
 
   async getSuggestions(questionId: number) {
@@ -341,7 +359,7 @@ export class ChatRequest {
       code: number;
       data: ChatMessage;
       message: string;
-    }>(url, payload);
+    }>(url, payload, { authSessionWitness: captureTokenSession() });
 
     if (res?.data.code === 0) {
       return res.data.data;

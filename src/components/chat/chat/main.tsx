@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useMemo, useRef } from 'react';
 
 import { ChatInput } from '@/components/chat/components/chat-input';
+import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { ChatMessages } from '@/components/chat/components/chat-messages';
 import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-context';
 import { EditorProvider } from '@/components/chat/provider/editor-provider';
@@ -66,6 +67,7 @@ function ChatContentWithModelSync({ currentUser, selectionMode }: { currentUser?
 }
 
 function Main(props: ChatProps) {
+  const session = useChatSession();
   const {
     workspaceId,
     chatId,
@@ -121,7 +123,7 @@ function Main(props: ChatProps) {
 
   return (
     <ChatContext.Provider value={chatContextValue}>
-      <ChatMessagesProvider key={`${workspaceId}:${chatId}`}>
+      <ChatMessagesProvider key={`${workspaceId}:${chatId}:${session.generation}`}>
         <MessageAnimationProvider>
           <SuggestionsProvider>
             <EditorProvider>

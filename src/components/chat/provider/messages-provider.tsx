@@ -9,7 +9,7 @@ export interface ChatMessagesContextTypes {
   addMessages: (messages: ChatMessage[]) => void;
   removeMessages: (ids: number[]) => ChatMessage[];
   insertMessage: (message: ChatMessage, index: number) => void;
-  saveMessageContent: (messageId: number, content: string, metadata: ChatMessageMetadata[]) => void;
+  saveMessageContent: (messageId: number, content: string, metadata: ChatMessageMetadata[], savedId?: number) => void;
 }
 
 export const ChatMessagesContext = createContext<ChatMessagesContextTypes | undefined>(undefined);
@@ -67,7 +67,7 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const saveMessageContent = useCallback(
-    (messageId: number, content: string, metadata: ChatMessageMetadata[]) => {
+    (messageId: number, content: string, metadata: ChatMessageMetadata[], savedId?: number) => {
       const message = messagesRef.current.find(
         (message) => message.message_id === messageId
       );
@@ -75,6 +75,13 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
       if(message) {
         message.content = content;
         message.meta_data = [...metadata];
+        if (savedId !== undefined) {
+          const question = messagesRef.current.find(item => item.message_id === message.reply_message_id);
+
+          if (question) question.reply_message_id = savedId;
+          message.message_id = savedId;
+          setMessageIds(messagesRef.current.map(item => item.message_id));
+        }
       }
     },
     []

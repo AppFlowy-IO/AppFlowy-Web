@@ -1,5 +1,5 @@
 import { expect, describe, it, beforeEach, afterEach } from '@jest/globals';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
 // Mock axios
 jest.mock('axios');
@@ -207,8 +207,34 @@ describe('ChatRequest', () => {
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/message/question`, {
         content: 'Test question',
         message_type: 1,
-      });
+      }, { authSessionWitness: expect.objectContaining({ generation: expect.any(Number) }) });
       expect(result).toEqual(mockResponse);
+    });
+
+    it('posts a selected starter to the chat question endpoint with its parent page context', async () => {
+      const question = {
+        content: 'When is the launch?', message_type: 1, starter_page_context_id: 'parent-page',
+      };
+      const stored = { message_id: 123, content: question.content };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: stored } });
+
+      await expect(chatRequest.submitQuestion(question)).resolves.toEqual(stored);
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(1);
+      expect(mockAxiosInstance.post.mock.calls[0].slice(0, 2)).toEqual([
+        `/api/chat/${workspaceId}/${chatId}/message/question`, question,
+      ]);
+    });
+
+    it('refuses a send from a previous login in the standalone chat request interceptor', () => {
+      const { captureTokenSession } = jest.requireActual<typeof import('@/application/session/token')>('@/application/session/token');
+      const { requestInterceptor } = jest.requireActual<typeof import('@/components/chat/lib/requets')>('@/components/chat/lib/requets');
+      const session = captureTokenSession();
+      const config = {
+        headers: {}, authSessionWitness: { ...session, generation: session.generation - 1 },
+      } as InternalAxiosRequestConfig;
+
+      expect(() => requestInterceptor(config)).toThrow('Request session changed');
     });
 
     it('should reject when API returns error', async () => {
@@ -311,11 +337,58 @@ describe('ChatRequest', () => {
     it('requests questions for the chat parent without a message ID', async () => {
       const { signal } = new AbortController();
 
-      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { questions: ['Which issues are open?'] } } });
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { questions: ['Which issues are open?'], shared: true } } });
       await expect(chatRequest.getStarterQuestions('parent', signal)).resolves.toEqual(['Which issues are open?']);
       expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/suggested-questions`, {
-        params: { page_context_id: 'parent' }, signal,
+        params: { page_context_id: 'parent', shared: true }, signal,
       });
+    });
+
+    it.each([undefined, false])('ignores starters without explicit shared-audience support (%s)', async (shared) => {
+      const { signal } = new AbortController();
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { questions: ['Private fact?'], shared } } });
+      await expect(chatRequest.getStarterQuestions('parent', signal)).resolves.toEqual([]);
+    });
+
+    it('recovers when the Folder projection is temporarily unavailable', async () => {
+      const transient = { code: 1054 };
+
+      mockAxiosInstance.get.mockResolvedValueOnce({ data: transient })
+        .mockRejectedValueOnce({ response: { data: transient, status: 503 } })
+        .mockResolvedValueOnce({ data: { code: 0, data: { questions: ['Which tasks are open?'], shared: true } } });
+
+      await expect(chatRequest.getStarterQuestions('parent', new AbortController().signal))
+        .resolves.toEqual(['Which tasks are open?']);
+      expect(mockAxiosInstance.get).toHaveBeenCalledTimes(3);
+    });
+
+    it('cancels a pending retry when leaving the chat', async () => {
+      const controller = new AbortController();
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 1054 } });
+      const lookup = chatRequest.getStarterQuestions('parent', controller.signal);
+
+      await Promise.resolve();
+      controller.abort();
+      await expect(lookup).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops retrying after the bounded projection wait', async () => {
+      jest.useFakeTimers();
+      try {
+        const transient = { code: 1054 };
+
+        mockAxiosInstance.get.mockResolvedValue({ data: transient });
+        const done = expect(chatRequest.getStarterQuestions('parent', new AbortController().signal)).rejects.toEqual(transient);
+
+        await jest.runAllTimersAsync();
+        await done;
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(7);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it('rejects an unsuccessful application response', async () => {

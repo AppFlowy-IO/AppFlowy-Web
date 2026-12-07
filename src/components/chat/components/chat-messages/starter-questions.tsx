@@ -1,22 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
-import { PrivateAnswer } from '@/components/chat/components/chat-messages/private-answer';
-import { PrivateEvidenceAnswer } from '@/components/chat/request/private-evidence';
+import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { Button } from '@/components/ui/button';
 
-type StarterReply =
-  | { status: 'reading' | 'error'; question: string }
-  | { status: 'answered'; question: string; answer: PrivateEvidenceAnswer };
-
 export function StarterQuestions({ pageContextId, session }: { pageContextId: string; session: TokenSessionWitness }) {
-  const { t } = useTranslation();
-  const { requestInstance, chatId } = useChatContext();
+  const { requestInstance } = useChatContext();
+  const { submitQuestion, questionSending } = useMessagesHandlerContext();
   const [questions, setQuestions] = useState<string[]>([]);
-  const [reply, setReply] = useState<StarterReply>();
-  const activeAnswer = useRef<AbortController | null>(null);
+  const submitting = useRef(false);
 
   useEffect(() => {
     let lookup: AbortController;
@@ -32,15 +25,8 @@ export function StarterQuestions({ pageContextId, session }: { pageContextId: st
       });
     };
 
-    const abort = () => {
-      lookup.abort();
-      activeAnswer.current?.abort();
-      activeAnswer.current = null;
-    };
-
     const hide = () => {
-      abort();
-      setReply(undefined);
+      lookup.abort();
       setQuestions([]);
     };
 
@@ -52,32 +38,21 @@ export function StarterQuestions({ pageContextId, session }: { pageContextId: st
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', restore);
     return () => {
-      abort();
+      lookup.abort();
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', restore);
     };
   }, [pageContextId, requestInstance, session]);
 
   async function ask(question: string) {
-    if (activeAnswer.current || !isTokenSessionCurrent(session)) return;
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && isTokenSessionCurrent(session);
-
-    activeAnswer.current = controller;
-    setReply({ status: 'reading', question });
+    if (submitting.current || !isTokenSessionCurrent(session)) return;
+    submitting.current = true;
     try {
-      const answer = await requestInstance.fetchPrivateEvidence(
-        question,
-        { page_context_id: pageContextId, context_chat_id: chatId },
-        session,
-        controller.signal
-      );
-
-      if (current()) setReply({ status: 'answered', question, answer });
+      await submitQuestion(question, { pageContextId, session });
     } catch {
-      if (current()) setReply({ status: 'error', question });
+      // The shared send handler reports failures and rolls back its optimistic message.
     } finally {
-      if (activeAnswer.current === controller) activeAnswer.current = null;
+      submitting.current = false;
     }
   }
 
@@ -90,21 +65,13 @@ export function StarterQuestions({ pageContextId, session }: { pageContextId: st
           key={question}
           type='button'
           onClick={() => void ask(question)}
-          disabled={reply?.status === 'reading'}
+          disabled={questionSending}
           variant={'outline'}
           className={'h-auto max-w-full whitespace-normal rounded-full px-4 py-2 shadow-sm'}
         >
           {question}
         </Button>
       ))}
-      {reply && (
-        <div className='flex w-full flex-col gap-2 px-2'>
-          <p className='font-medium'>{reply.question}</p>
-          {reply.status === 'reading' && <p role='status'>{t('chat.privateQuestion.reading')}</p>}
-          {reply.status === 'error' && <p role='alert'>{t('chat.privateQuestion.error')}</p>}
-          {reply.status === 'answered' && <PrivateAnswer answer={reply.answer} session={session} />}
-        </div>
-      )}
     </div>
   );
 }

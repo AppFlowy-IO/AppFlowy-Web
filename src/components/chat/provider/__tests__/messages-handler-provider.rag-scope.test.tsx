@@ -1,5 +1,6 @@
 import { act, render } from '@testing-library/react';
 
+import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
 import {
   MessagesHandlerProvider,
   useMessagesHandlerContext,
@@ -24,6 +25,7 @@ const toastError = jest.fn();
 const waitUntilReady = jest.fn<Promise<boolean>, []>();
 const waitForPendingChatSettings = jest.fn<Promise<boolean>, []>();
 const insertMessage = jest.fn();
+const removeMessages = jest.fn<number[], [number[]]>(() => []);
 const requestInstance = {
   submitQuestion: jest.fn().mockResolvedValue({
     message_id: 10,
@@ -34,6 +36,7 @@ const requestInstance = {
   getCurrentView: jest.fn().mockResolvedValue(undefined),
 };
 
+jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 jest.mock('sonner', () => ({
   toast: { error: (...args: unknown[]) => toastError(...args) },
 }));
@@ -73,7 +76,7 @@ jest.mock('@/components/chat/provider/messages-provider', () => ({
     messageIds: [1],
     addMessages: jest.fn(),
     insertMessage,
-    removeMessages: jest.fn(() => []),
+    removeMessages,
     saveMessageContent: jest.fn(),
     getMessage: jest.fn(),
   }),
@@ -95,6 +98,13 @@ jest.mock('@/components/chat/provider/suggestions-provider', () => ({
 }));
 
 let messagesContext: ReturnType<typeof useMessagesHandlerContext>;
+
+function signIn(uuid: string) {
+  saveGoTrueAuth(JSON.stringify({
+    access_token: `token-${uuid}`, refresh_token: `refresh-${uuid}`, expires_at: 2000000000, user: { id: uuid },
+  }));
+  return captureTokenSession();
+}
 
 function ContextProbe() {
   messagesContext = useMessagesHandlerContext();
@@ -143,6 +153,77 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
       prompt_id: undefined,
       model_name: undefined,
     });
+  });
+
+  it('sends a page starter as the user and adds both sides of its turn to the message list', async () => {
+    const question = 'When will the harbor pilot launch?';
+    const session = signIn('user-id');
+
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.submitQuestion.mockResolvedValueOnce({ message_id: 10, reply_message_id: 11, content: question });
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+
+    await act(async () => {
+      await messagesContext.submitQuestion(question, { pageContextId: 'page-abc', session });
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion.mock.calls[0][0]).toMatchObject({
+      content: question, message_type: MessageType.User, starter_page_context_id: 'page-abc',
+    });
+    expect(insertMessage).toHaveBeenCalledWith(expect.objectContaining({
+      content: question, message_id: 10, author: { author_type: AuthorType.Human, author_uuid: 'user-id' },
+    }), 0);
+    expect(insertMessage).toHaveBeenCalledWith(expect.objectContaining({
+      message_id: 11, author: expect.objectContaining({ author_type: AuthorType.Assistant }),
+    }), 0);
+  });
+
+  it('drops a stale starter before posting when the signed-in reader changes during scope validation', async () => {
+    const session = signIn('user-id');
+    const ready = deferred<boolean>();
+
+    waitUntilReady.mockReturnValue(ready.promise);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let send!: Promise<void>;
+
+    act(() => {
+      send = messagesContext.submitQuestion('Where is the transfer?', { pageContextId: 'page-abc', session });
+    });
+    await act(async () => {
+      signIn('another-reader');
+      ready.resolve(true);
+      await send;
+    });
+
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    expect(insertMessage).not.toHaveBeenCalled();
+  });
+
+  it('leaves no rejected starter in the transcript and allows the user to retry', async () => {
+    const question = 'Which crew handles the transfer?';
+    const options = { pageContextId: 'page-abc', session: signIn('user-id') };
+
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.submitQuestion.mockRejectedValueOnce(new Error('Could not verify the starter'));
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+
+    await act(async () => {
+      await expect(messagesContext.submitQuestion(question, options)).rejects.toBeDefined();
+      jest.runOnlyPendingTimers();
+    });
+
+    // An implementation may wait for acceptance or roll back an optimistic bubble.
+    const remaining = new Set(insertMessage.mock.calls.map(([msg]) => msg.message_id));
+
+    for (const [ids] of removeMessages.mock.calls) {
+      ids.forEach((id) => remaining.delete(id));
+    }
+
+    expect([...remaining]).toEqual([]);
+    await act(async () => { await messagesContext.submitQuestion(question, options); });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
   });
 
   it('fails closed when scope validation fails', async () => {

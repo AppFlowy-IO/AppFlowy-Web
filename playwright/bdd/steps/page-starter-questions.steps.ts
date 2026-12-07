@@ -9,8 +9,10 @@ import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet } from '../../support/dashboard-shared-helpers';
 import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
-  createStarterActor, createStarterView, createStarterWorkspace, getRecordedRequests, readRecordedPrompt, readStarterAnswer,
+  createStarterActor, createStarterView, createStarterWorkspace, expectSharedStarterHistory, getRecordedRequests,
+  readRecordedPrompt, sendSharedStarter,
 } from '../../support/page-starter-questions';
+import { shareFixturePage } from '../../support/rooted-page-context';
 
 const { Before, Given, When, Then } = createBdd();
 const task = 'Transfer the cobalt barge to North Pier before noon';
@@ -24,6 +26,7 @@ Before({ tags: '@page-starter-live' }, async ({ $testInfo }) => {
 
 async function createDispatch(request: APIRequestContext) {
   const owner = await createStarterActor(request);
+  const reader = await createStarterActor(request);
   const { id: workspace, space } = await createStarterWorkspace(request, owner.token);
   const parent = await createStarterView(request, owner.token, workspace, space, ViewLayout.Document, 'Page ABC');
   const marker = `Beacon-${randomUUID().slice(0, 8)}`;
@@ -36,13 +39,14 @@ async function createDispatch(request: APIRequestContext) {
 
   expect(rows.map((r) => r.id)).toEqual([...grid.initialRowIds, row]);
   expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container].sort());
-  return { owner, workspace, parent, marker, briefing, document, grid, row };
+  await shareFixturePage(request, owner.token, workspace, parent, reader.email);
+  return { owner, reader, workspace, parent, marker, briefing, document, grid, row };
 }
 
 type Dispatch = Awaited<ReturnType<typeof createDispatch>>;
 type Scenario = Dispatch & {
   opened?: { chat: string; questions: string[]; selected: string };
-  answer?: ReturnType<typeof readStarterAnswer>;
+  answer?: Awaited<ReturnType<typeof sendSharedStarter>>;
 };
 
 const scenarios = new WeakMap<Page, Scenario>();
@@ -93,16 +97,23 @@ When('I create and open a chat under Page ABC', async ({ page, request }) => {
   expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container, chat].sort());
   await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
   const [response] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'GET' &&
-      new URL(r.url()).pathname === `/api/chat/${workspace}/${chat}/suggested-questions`),
+    page.waitForResponse(async (r) => {
+      if (r.request().method() !== 'GET' || new URL(r.url()).pathname !== `/api/chat/${workspace}/${chat}/suggested-questions`) {
+        return false;
+      }
+
+      // A freshly created Folder can still be catching up. Observe the response the UI uses after retry.
+      return r.status() !== 200 || (await r.json()).code !== 1054;
+    }, { timeout: 45_000 }),
     page.goto(`/app/${workspace}/${chat}`),
   ]);
 
   expect(new URL(response.url()).searchParams.get('page_context_id')).toBe(parent);
+  expect(new URL(response.url()).searchParams.get('shared')).toBe('true');
   expect(response.status()).toBe(200);
   const body = await response.json();
 
-  expect(body).toMatchObject({ code: 0, data: { questions: expect.any(Array) } });
+  expect(body).toMatchObject({ code: 0, data: { shared: true, questions: expect.any(Array) } });
   const questions: string[] = body.data.questions;
   const selected = questions.find((question) => question.includes(task));
 
@@ -129,19 +140,20 @@ Given('the AI has not received any context from opening this chat', async ({ pag
 When('I select the suggested question about the cobalt barge task', async ({ page }) => {
   const state = scenario(page);
   const { chat, selected } = openedChat(state);
-  const [response] = await Promise.all([
-    page.waitForResponse((r) => r.request().method() === 'POST' &&
-      new URL(r.url()).pathname === `/api/chat/${state.workspace}/${chat}/answer/stream`, { timeout: answerTimeoutMs }),
-    page.getByRole('button', { name: selected, exact: true }).click(),
-  ]);
 
-  expect(response.request().postDataJSON()).toEqual({
-    verify_starter_question: true,
-    private_evidence: { page_context_id: state.parent, context_chat_id: chat, query: selected },
-  });
-  expect(response.status()).toBe(200);
-  expect(response.headers()['content-type']).toContain('application/x-ndjson');
-  state.answer = readStarterAnswer(await response.text());
+  state.answer = await sendSharedStarter(page, state.workspace, chat, state.parent, selected, answerTimeoutMs);
+});
+
+Then('the conversation shows my selected question exactly once as a user message', async ({ page }) => {
+  const { questions, selected } = openedChat(scenario(page));
+  const conversation = page.locator('#messages-scroller');
+  const sent = conversation.locator('[data-message-id]').getByText(selected, { exact: true });
+
+  await expect(sent).toHaveCount(1);
+  await expect(sent).toBeVisible();
+  for (const question of questions) {
+    await expect(conversation.getByRole('button', { name: question, exact: true })).toHaveCount(0);
+  }
 });
 
 Then('the chat shows an answer about the task that cites its database row', async ({ page, $testInfo }) => {
@@ -153,10 +165,10 @@ Then('the chat shows an answer about the task that cites its database row', asyn
   expect(citations.some((c) => c.source_kind === 'database_view_count')).toBe(false);
   expect(finalText).toContain(`[${rows[0].citation_id}]`);
   expect(finalText).toMatch(/\b(?:barge|north pier|noon|midday)\b/i);
-  const reply = page.getByTestId('ai-chat-container').locator('section[aria-live="polite"]');
+  const reply = page.locator(`#messages-scroller [data-message-id="${answerReceived(state).answerId}"]`);
 
-  await expect(reply.locator('p')).toHaveText(finalText);
-  await reply.getByRole('button', { name: `[${rows[0].citation_id}] database row`, exact: true }).click({ trial: true });
+  await expect(reply).toContainText(/\b(?:barge|north pier|noon|midday)\b/i);
+  await expect(reply.getByRole('button', { name: /dispatch tasks|database.row|grid/i })).toBeVisible();
   await attachAnswer($testInfo, state);
 });
 
@@ -170,15 +182,48 @@ Then('the answer includes the radio code and the task with a citation for each',
   expect(row).toMatchObject({ database_id: state.grid.database, view_id: state.grid.tab });
   expect(finalText).toContain(state.briefing);
   expect(finalText).toContain(task);
-  const reply = page.getByTestId('ai-chat-container').locator('section[aria-live="polite"]');
+  const reply = page.locator(`#messages-scroller [data-message-id="${answerReceived(state).answerId}"]`);
 
-  await expect(reply.locator('p')).toHaveText(finalText);
+  await expect(reply).toContainText(state.briefing);
+  await expect(reply).toContainText(task);
   for (const source of [document!, row!]) {
     expect(finalText).toContain(`[${source.citation_id}]`);
-    const name = `[${source.citation_id}] ${source.source_kind.replaceAll('_', ' ')}`;
+  }
 
-    // Check both buttons can be clicked while keeping the private answer and its sources on screen.
-    await reply.getByRole('button', { name, exact: true }).click({ trial: true });
+  await expect(reply.getByRole('button', { name: /radio briefing|document/i })).toBeVisible();
+  await expect(reply.getByRole('button', { name: /dispatch tasks|database.row|grid/i })).toBeVisible();
+});
+
+Then('another reader opens the chat and sees the saved user message and answer', async ({ browser, page, request, $testInfo }) => {
+  const state = scenario(page);
+  const { workspace, reader } = state;
+  const { chat, selected } = openedChat(state);
+  const turn = answerReceived(state);
+
+  await expectSharedStarterHistory(request, reader.token, workspace, chat, selected, turn);
+  const size = { width: 1440, height: 900 };
+  const context = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    viewport: size,
+    ...(process.env.PLAYWRIGHT_VIDEO === 'on' && { recordVideo: { dir: $testInfo.outputPath('reader-video'), size } }),
+  });
+  const readerPage = await context.newPage();
+
+  try {
+    await signInWithPasswordViaUi(readerPage, reader.email, reader.password, 0, '/app/trash');
+    await readerPage.goto(`/app/${workspace}/${chat}`);
+    const transcript = readerPage.locator('#messages-scroller');
+
+    await expect(transcript.locator(`[data-message-id="${turn.questionId}"]`).getByText(selected, { exact: true })).toBeVisible();
+    const reply = transcript.locator(`[data-message-id="${turn.answerId}"]`);
+
+    await expect(reply).toContainText(/\b(?:barge|north pier|noon|midday)\b/i);
+    await expect(transcript.locator('[data-message-id]')).toHaveCount(2);
+  } finally {
+    await context.close();
+    const video = readerPage.video();
+
+    if (video) await $testInfo.attach('shared-reader', { path: await video.path(), contentType: 'video/webm' });
   }
 });
 

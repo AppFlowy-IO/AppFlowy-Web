@@ -7,7 +7,7 @@ import { useChatContext } from '@/components/chat/chat/context';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { useUserLoader } from '@/components/chat/hooks/use-user-loader';
 import { ANIMATION_PRESETS } from '@/components/chat/lib/animations';
-import { User } from '@/components/chat/types';
+import { AuthorType, User } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -36,7 +36,7 @@ export function ChatMessages({ currentUser }: {
   } = useChatContext();
 
   const {
-    messageIds,
+    messageIds, getMessage,
     hasMore,
     isLoading,
     fetchInitialMessages,
@@ -130,20 +130,25 @@ export function ChatMessages({ currentUser }: {
           className="flex flex-col-reverse"
           scrollThreshold="200px"
         >
-          {messageIds.map((id) => (
-            <div
-              onMouseMove={() => setHoveredId(id)}
-              key={id}
-              className={'overflow-x-hidden'}
-            >
-              <Message
-                id={id}
-                isHovered={hoveredId === id}
-                fetchMember={fetchMember}
-              />
-            </div>
+          {messageIds.map((id) => {
+            const message = getMessage(id);
+            // Keep the streaming component mounted when its provisional ID becomes the saved reply ID.
+            const key = message?.author.author_type === AuthorType.Assistant && message.reply_message_id ? `answer-${message.reply_message_id}` : id;
 
-          ))}
+            return (
+              <div
+                onMouseMove={() => setHoveredId(id)}
+                key={key}
+                className={'overflow-x-hidden'}
+              >
+                <Message
+                  id={id}
+                  isHovered={hoveredId === id}
+                  fetchMember={fetchMember}
+                />
+              </div>
+            );
+          })}
 
         </InfiniteScroll>
         {messageIds.length === 0 && !isLoading &&

@@ -9,11 +9,14 @@ Feature: Start a chat using the contents of its parent page
   @page-starter-live
   Scenario: Ask the configured AI about a task from a child database
     When I select the suggested question about the cobalt barge task
-    Then the chat shows an answer about the task that cites its database row
+    Then the conversation shows my selected question exactly once as a user message
+    And the chat shows an answer about the task that cites its database row
+    And another reader opens the chat and sees the saved user message and answer
 
   @page-starter-recording
   Scenario: Ask about a database task and see the related briefing in the answer
     Given the AI has not received any context from opening this chat
     When I select the suggested question about the cobalt barge task
-    Then the answer includes the radio code and the task with a citation for each
+    Then the conversation shows my selected question exactly once as a user message
+    And the answer includes the radio code and the task with a citation for each
     And the AI received the briefing and only the selected database row

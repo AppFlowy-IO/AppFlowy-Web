@@ -1,6 +1,7 @@
 import axios, { InternalAxiosRequestConfig } from 'axios';
 
 import { resolveLocalApiBaseURL } from '@/application/services/js-services/http/local-dev-origins';
+import { isTokenSessionCurrent } from '@/application/session/token';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 /** Editors without an injected API client use this deployment's backend. */
@@ -26,6 +27,9 @@ export function getAccessToken() {
 }
 
 export function requestInterceptor(config: InternalAxiosRequestConfig) {
+  if (config.authSessionWitness && !isTokenSessionCurrent(config.authSessionWitness)) {
+    throw new Error('Request session changed');
+  }
 
   const access_token = getAccessToken();
 

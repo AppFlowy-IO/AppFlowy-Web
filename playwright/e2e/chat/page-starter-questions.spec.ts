@@ -4,13 +4,13 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { ViewLayout } from '../../../src/application/types';
-import { StreamType } from '../../../src/components/chat/types/request';
+import { MessageType, StreamType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-helpers';
 import { closedIssue, editFixtureParagraph, meetingDecision, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
 import {
   createStarterActor as actor, createStarterView as createView, createStarterWorkspace as workspace,
-  getRecordedRequests, readRecordedPrompt, readStarterAnswer,
+  expectSharedStarterHistory, getRecordedRequests, readRecordedPrompt, sendSharedStarter,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { TestConfig } from '../../support/test-config';
@@ -20,15 +20,33 @@ test.use({ trace: 'off', video: 'off' });
 const startersPath = (ws: string, chat: string, parent: string) =>
   `/api/chat/${ws}/${chat}/suggested-questions?page_context_id=${parent}`;
 
-async function questions(request: APIRequestContext, token: string, ws: string, chat: string, parent: string, lang = 'en') {
-  const response = await request.get(`${TestConfig.apiUrl}${startersPath(ws, chat, parent)}`, {
-    headers: { ...apiHeaders(token), 'Accept-Language': lang },
-  });
+async function questions(request: APIRequestContext, token: string, ws: string, chat: string, parent: string, lang = 'en', shared = false) {
+  const url = new URL(startersPath(ws, chat, parent), TestConfig.apiUrl);
 
-  expect(response.status()).toBe(200);
-  const body = await response.json();
+  if (shared) url.searchParams.set('shared', 'true');
+  async function read() {
+    const response = await request.get(url.href, {
+      headers: { ...apiHeaders(token), 'Accept-Language': lang },
+    });
 
-  expect(body, `starter questions HTTP ${response.status()}`).toMatchObject({ code: 0 });
+    expect(response.status()).toBe(200);
+    return { response, body: await response.json() };
+  }
+
+  let result = await read();
+
+  if (result.body.code === 1054) {
+    // A just-edited folder can be assembling its projection. Retry only this read-only, retryable response.
+    await expect.poll(async () => {
+      result = await read();
+      return result.body.code;
+    }, { timeout: 15_000, message: result.body.message }).not.toBe(1054);
+  }
+
+  const { response, body } = result;
+
+  expect(body, `Starter questions HTTP ${response.status()}: ${body.message}`).toMatchObject({ code: 0 });
+  if (shared) expect(body.data.shared).toBe(true);
   expect(response.headers()['cache-control']).toContain('no-store');
   expect(Array.isArray(body.data.questions)).toBe(true);
   return body.data.questions as string[];
@@ -77,6 +95,21 @@ test('starter questions follow the current chat parent and its readable children
 
   expect(restricted).toMatch(/copper ferry/i);
   expect(restricted).not.toMatch(/cobalt lamp/i);
+  const ownerOnly = (await current(root)).find((question) => /cobalt lamp/i.test(question));
+
+  expect(ownerOnly).toBeTruthy();
+  const shared = await questions(request, owner.token, id, chat, root, 'en', true);
+
+  expect(shared.join('\n')).not.toMatch(/cobalt lamp/i);
+  const deniedShared = await request.post(`${TestConfig.apiUrl}/api/chat/${id}/${chat}/message/question`, {
+    headers: apiHeaders(owner.token),
+    data: { content: ownerOnly, message_type: MessageType.User, starter_page_context_id: root },
+  });
+
+  expect((await deniedShared.json()).code).not.toBe(0);
+  const history = await apiGet<{ messages: unknown[] }>(request, guest.token, `/api/chat/${id}/${chat}/message`);
+
+  expect(history.messages).toEqual([]);
   const editedAction = 'Action: replace the scarlet antenna.';
 
   await editFixtureParagraph(request, owner.token, id, child, 'Action: calibrate the cobalt lamp.', editedAction);
@@ -161,7 +194,8 @@ test('selecting a starter feeds both readable children of Page A to the model an
   const loaded = page.waitForResponse((res) => {
     const url = new URL(res.url());
 
-    return url.pathname === path + '/suggested-questions' && url.searchParams.get('page_context_id') === parent;
+    return url.pathname === path + '/suggested-questions' && url.searchParams.get('page_context_id') === parent
+      && url.searchParams.get('shared') === 'true';
   });
 
   await page.goto(`/app/${id}/${chat}`);
@@ -169,6 +203,8 @@ test('selecting a starter feeds both readable children of Page A to the model an
 
   expect(response.status()).toBe(200);
   const { data } = await response.json();
+
+  expect(data.shared).toBe(true);
   const question = (data.questions as string[]).find((q) => /review the harbor dispatch/i.test(q));
 
   expect(question).toBeTruthy();
@@ -179,19 +215,8 @@ test('selecting a starter feeds both readable children of Page A to the model an
   await expect(chip).toBeVisible();
   // The answer must resolve current evidence even though the starter was generated before the edit.
   await editFixtureParagraph(request, owner.token, id, child, previousFact, docFact);
-  const answered = page.waitForResponse((res) =>
-    res.request().method() === 'POST' && new URL(res.url()).pathname === path + '/answer/stream'
-  );
-
-  await chip.click();
-  const answer = await answered;
-
-  expect(answer.request().postDataJSON()).toEqual({
-    verify_starter_question: true,
-    private_evidence: { query: question, page_context_id: parent, context_chat_id: chat },
-  });
-  expect(answer.status()).toBe(200);
-  const { citations, finalText } = readStarterAnswer(await answer.text());
+  const turn = await sendSharedStarter(page, id, chat, parent, question!, 120_000);
+  const { citations, finalText } = turn;
 
   expect(citations).toEqual(expect.arrayContaining([
     expect.objectContaining({ source_kind: 'document', view_id: child, block_id: expect.any(String) }),
@@ -213,22 +238,19 @@ test('selecting a starter feeds both readable children of Page A to the model an
 
   expect(finalText).toContain(marker);
   expect(finalText).toContain(visibleRow);
-  const result = page.getByTestId('ai-chat-container').locator('section[aria-live="polite"]');
+  const conversation = page.locator('#messages-scroller');
+  const result = conversation.locator(`[data-message-id="${turn.answerId}"]`);
 
-  await expect(result).toContainText(finalText);
-  for (const source of citations.filter((entry) => entry.view_id === child || entry.database_row_id === f.openRow)) {
-    await expect(result.getByRole('button', { name: new RegExp(source.citation_id) })).toBeVisible();
-  }
-
-  const history = await apiGet<{ messages: unknown[] }>(request, owner.token, path + '/message');
-
-  expect(history.messages).toEqual([]);
+  await expect(conversation.locator(`[data-message-id="${turn.questionId}"]`).getByText(question!, { exact: true })).toBeVisible();
+  await expect(result).toContainText(marker);
+  await expect(result).toContainText(visibleRow);
+  await expectSharedStarterHistory(request, owner.token, id, chat, question!, turn);
   const proof = testInfo.outputPath('starter-model-evidence.json');
 
   await writeFile(proof, JSON.stringify({
     question, workspace: id, parent, chat, childDocument: child, databaseView: f.externalTab, visibleRow: f.openRow,
     input: sources.map(({ alias, kind, object_id, view_id, text }) => ({ alias, kind, object_id, view_id, text })),
-    citations, answer: finalText, sharedMessageCount: history.messages.length,
+    citations, answer: finalText, questionId: turn.questionId, answerId: turn.answerId,
   }, null, 2));
   await testInfo.attach('starter-model-evidence', { path: proof, contentType: 'application/json' });
 });
@@ -264,17 +286,31 @@ test('stale starter questions cannot reach the model after a child grant is revo
   const childStarter = forMarker(childMarker);
   const parentStarter = forMarker(parentMarker);
   const assertRejected = async (token: string, query: string) => {
-    const response = await request.post(`${TestConfig.apiUrl}/api/chat/${id}/${chat}/answer/stream`, {
+    const path = `/api/chat/${id}/${chat}`;
+    const response = await request.post(`${TestConfig.apiUrl}${path}/message/question`, {
+      headers: apiHeaders(token),
+      data: { content: query, message_type: MessageType.User, starter_page_context_id: parent },
+    });
+    const failure = await response.json();
+
+    expect(failure.code).not.toBe(0);
+    expect(failure.data?.message_id).toBeUndefined();
+    expect(JSON.stringify(failure)).not.toContain(parentMarker);
+    expect(JSON.stringify(failure)).not.toContain(childMarker);
+    const history = await apiGet<{ messages: unknown[] }>(request, owner.token, path + '/message');
+
+    expect(history.messages).toEqual([]);
+    const privateAnswer = await request.post(`${TestConfig.apiUrl}${path}/answer/stream`, {
       headers: apiHeaders(token),
       data: { private_evidence: { query, page_context_id: parent, context_chat_id: chat }, verify_starter_question: true },
     });
-    const raw = await response.text();
-    const events = raw.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    const privateBody = await privateAnswer.text();
+    const events = privateBody.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
     expect(events.some((event) => event.code !== undefined && event.code !== 0)).toBe(true);
     expect(events.some((event) => event[StreamType.TEXT] || event[StreamType.META_DATA])).toBe(false);
-    expect(raw).not.toContain(parentMarker);
-    expect(raw).not.toContain(childMarker);
+    expect(privateBody).not.toContain(parentMarker);
+    expect(privateBody).not.toContain(childMarker);
     for (const marker of [parentMarker, childMarker]) {
       recordsUrl.searchParams.set('marker', marker);
       const recorded = await request.get(recordsUrl.href);

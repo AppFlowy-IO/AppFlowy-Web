@@ -95,6 +95,7 @@ export interface ChatMessageMetadata {
 
 export interface SendQuestionPayload {
   content: string;
+  starter_page_context_id?: string;
   message_type: MessageType;
   prompt_id?: string;
   model_name?: string;

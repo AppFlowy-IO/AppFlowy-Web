@@ -408,6 +408,22 @@ describe('ChatMessagesProvider', () => {
       expect(message?.content).toBe('Updated content');
     });
 
+    it('replaces a provisional reply ID and links it to its actual question after another chat allocates a message', () => {
+      const wrapper = ({ children }: { children: ReactNode }) => <ChatMessagesProvider>{children}</ChatMessagesProvider>;
+      const { result } = renderHook(() => useChatMessagesContext(), { wrapper });
+
+      act(() => {
+        result.current.addMessages([{ ...mockMessage(-10, ''), reply_message_id: 10 }, mockMessage(10, 'Which task?')]);
+      });
+      const sources = [{ id: 'task', name: 'Dispatch', source: 'appflowy' }];
+
+      act(() => result.current.saveMessageContent(-10, 'North Pier', sources, 17));
+      expect(result.current.messageIds).toEqual([17, 10]);
+      expect(result.current.getMessage(17)).toMatchObject({ content: 'North Pier', reply_message_id: 10, meta_data: sources });
+      expect(result.current.getMessage(10)?.reply_message_id).toBe(17);
+      expect(result.current.getMessage(-10)).toBeUndefined();
+    });
+
     it('should update message metadata', () => {
       const wrapper = ({ children }: { children: ReactNode }) => (
         <ChatMessagesProvider>{children}</ChatMessagesProvider>

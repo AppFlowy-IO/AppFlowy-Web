@@ -17,29 +17,22 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 export function Regenerations({ id, sideOffset }: { id: number; sideOffset: number }) {
   const { t } = useTranslation();
-  const { messageIds } = useChatMessagesContext();
+  const { messageIds, getMessage } = useChatMessagesContext();
   const { setResponseFormat, getMessageResponseFormat } = useResponseFormatContext();
 
   const { regenerateAnswer } = useMessagesHandlerContext();
 
-  const [outputContent, setOutputContent] = useState<OutputContent | undefined>(
-    getMessageResponseFormat(id)?.output_content
-  );
-  const [outputLayout, setOutputLayout] = useState<OutputLayout | undefined>(
-    getMessageResponseFormat(id)?.output_layout
-  );
+  const parentQuestionId = getMessage(id)?.reply_message_id;
+  const savedFormat = parentQuestionId ? getMessageResponseFormat(parentQuestionId) : undefined;
+  const [outputContent, setOutputContent] = useState<OutputContent | undefined>(savedFormat?.output_content);
+  const [outputLayout, setOutputLayout] = useState<OutputLayout | undefined>(savedFormat?.output_layout);
 
   const regenerate = useCallback(() => {
-    const index = messageIds.indexOf(id);
+    // Older saved replies only have a link from the question to the answer.
+    const questionId = parentQuestionId ?? messageIds.find(candidate => getMessage(candidate)?.reply_message_id === id);
 
-    if (index < 0) {
-      return;
-    }
-
-    const questionId = id - 1;
-
-    void regenerateAnswer(questionId);
-  }, [id, messageIds, regenerateAnswer]);
+    if (questionId !== undefined) void regenerateAnswer(questionId);
+  }, [getMessage, id, messageIds, parentQuestionId, regenerateAnswer]);
 
   return (
     <>

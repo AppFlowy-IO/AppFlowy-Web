@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 import { ViewLayout } from '../../src/application/types';
-import { StreamType } from '../../src/components/chat/types/request';
+import { AuthorType, MessageType, StreamType, type ChatMessage } from '../../src/components/chat/types/request';
 
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from './auth-utils';
-import { apiPost } from './dashboard-shared-helpers';
+import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { requireLocalPageContextServices, signInPageContextActor } from './page-context-manifest';
 import { TestConfig } from './test-config';
 
@@ -87,11 +87,70 @@ export function readRecordedPrompt(requests: { messages: ProviderMessage[] }[]) 
   return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[]; row_query?: unknown } };
 }
 
-export function readStarterAnswer(body: string) {
+function readStarterAnswer(body: string) {
   const events = body.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as AnswerEvent);
 
   return {
     citations: events.flatMap((event) => event[StreamType.META_DATA] || []),
     finalText: events.map((event) => event[StreamType.TEXT] || '').join(''),
   };
+}
+
+export async function sendSharedStarter(
+  page: Page, workspace: string, chat: string, parent: string, selected: string, timeout: number
+) {
+  const path = `/api/chat/${workspace}/${chat}`;
+  const posted = (endpoint: string, waitMs = timeout) => page.waitForResponse((response) =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === path + endpoint, { timeout: waitMs });
+  const submitted = posted('/message/question', 30_000).then(async (response) => {
+    expect(response.request().postDataJSON()).toMatchObject({
+      content: selected, message_type: MessageType.User, starter_page_context_id: parent,
+    });
+    const created = await response.json();
+
+    expect(created).toMatchObject({
+      code: 0, data: { author: { author_type: AuthorType.Human }, content: selected, message_id: expect.any(Number) },
+    });
+    return created.data as ChatMessage;
+  });
+  const [sent, stream, answer] = await Promise.all([
+    submitted,
+    posted('/answer/stream').then(async (response) => {
+      if (!response.ok()) throw new Error(`Shared answer stream returned ${response.status()}: ${await response.text()}`);
+      return response;
+    }),
+    posted('/message/answer'),
+    page.getByRole('button', { name: selected, exact: true }).click(),
+  ]);
+
+  expect(stream.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });
+  expect(stream.request().postDataJSON()).not.toHaveProperty('private_evidence');
+  expect(stream.status()).toBe(200);
+  const { finalText, citations } = readStarterAnswer(await stream.text());
+
+  expect(finalText.trim()).not.toBe('');
+  expect(answer.request().postDataJSON()).toMatchObject({
+    question_message_id: sent.message_id, content: finalText, meta_data: citations,
+  });
+  const saved = await answer.json();
+
+  expect(saved).toMatchObject({
+    code: 0, data: { author: { author_type: AuthorType.AI }, content: finalText, message_id: expect.any(Number) },
+  });
+  return { questionId: sent.message_id, answerId: saved.data.message_id as number, finalText, citations };
+}
+
+export async function expectSharedStarterHistory(
+  request: APIRequestContext, token: string, workspace: string, chat: string, selected: string,
+  turn: Awaited<ReturnType<typeof sendSharedStarter>>
+) {
+  const { messages } = await apiGet<{ messages: ChatMessage[] }>(
+    request, token, `/api/chat/${workspace}/${chat}/message`
+  );
+
+  expect(messages).toHaveLength(2);
+  expect(messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ message_id: turn.questionId, author: expect.objectContaining({ author_type: AuthorType.Human }), content: selected }),
+    expect.objectContaining({ message_id: turn.answerId, author: expect.objectContaining({ author_type: AuthorType.AI }), content: turn.finalText }),
+  ]));
 }
