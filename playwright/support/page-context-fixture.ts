@@ -24,6 +24,7 @@ export async function createFixtureGrid(
   const container = randomUUID();
   const tab = randomUUID();
   const database = randomUUID();
+  const initialRowIds = [randomUUID(), randomUUID(), randomUUID()];
 
   await apiPost(request, token, `/api/workspace/${workspace}/v2/page-view/database/default`, {
     schema_version: 'v1',
@@ -37,10 +38,10 @@ export async function createFixtureGrid(
       layout: DatabaseViewLayout.Grid,
       name,
       embedded: false,
-      initial_row_ids: [randomUUID(), randomUUID(), randomUUID()],
+      initial_row_ids: initialRowIds,
     },
   });
-  return { container, tab, database };
+  return { container, tab, database, initialRowIds };
 }
 
 async function primaryField(request: APIRequestContext, token: string, workspace: string, database: string) {

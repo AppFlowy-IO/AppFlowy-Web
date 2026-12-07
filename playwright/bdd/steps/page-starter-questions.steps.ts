@@ -6,6 +6,7 @@ import { createBdd } from 'playwright-bdd';
 
 import { ViewLayout } from '../../../src/application/types';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { apiGet } from '../../support/dashboard-shared-helpers';
 import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, getRecordedRequests, readRecordedPrompt, readStarterAnswer,
@@ -30,8 +31,10 @@ async function createDispatch(request: APIRequestContext) {
   const document = await createStarterView(request, owner.token, workspace, parent, ViewLayout.Document, 'Radio briefing', briefing);
   const grid = await createFixtureGrid(request, owner.token, workspace, parent, 'Dispatch tasks');
   const row = await addFixtureTitledRow(request, owner.token, workspace, grid.database, task);
+  const rows = await apiGet<{ id: string }[]>(request, owner.token, `/api/workspace/${workspace}/database/${grid.database}/row`);
   const folder = await readFixtureFolder(request, owner.token, workspace, parent);
 
+  expect(rows.map((r) => r.id)).toEqual([...grid.initialRowIds, row]);
   expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container].sort());
   return { owner, workspace, parent, marker, briefing, document, grid, row };
 }
@@ -144,15 +147,16 @@ When('I select the suggested question about the cobalt barge task', async ({ pag
 Then('the chat shows an answer about the task that cites its database row', async ({ page, $testInfo }) => {
   const state = scenario(page);
   const { finalText, citations } = answerReceived(state);
-  const row = citations.find((c) => c.source_kind === 'database_row' && c.database_row_id === state.row);
+  const rows = citations.filter((c) => c.source_kind === 'database_row');
 
-  expect(row).toMatchObject({ database_id: state.grid.database, view_id: state.grid.tab });
-  expect(finalText).toContain(`[${row!.citation_id}]`);
+  expect(rows).toMatchObject([{ database_id: state.grid.database, view_id: state.grid.tab, database_row_id: state.row }]);
+  expect(citations.some((c) => c.source_kind === 'database_view_count')).toBe(false);
+  expect(finalText).toContain(`[${rows[0].citation_id}]`);
   expect(finalText).toMatch(/\b(?:barge|north pier|noon|midday)\b/i);
   const reply = page.getByTestId('ai-chat-container').locator('section[aria-live="polite"]');
 
   await expect(reply.locator('p')).toHaveText(finalText);
-  await reply.getByRole('button', { name: `[${row!.citation_id}] database row`, exact: true }).click({ trial: true });
+  await reply.getByRole('button', { name: `[${rows[0].citation_id}] database row`, exact: true }).click({ trial: true });
   await attachAnswer($testInfo, state);
 });
 
@@ -178,7 +182,7 @@ Then('the answer includes the radio code and the task with a citation for each',
   }
 });
 
-Then('the AI received both child sources when I selected the question', async ({ page, request, $testInfo }) => {
+Then('the AI received the briefing and only the selected database row', async ({ page, request, $testInfo }) => {
   const state = scenario(page);
   const { selected } = openedChat(state);
   const { citations } = answerReceived(state);
@@ -186,15 +190,34 @@ Then('the AI received both child sources when I selected the question', async ({
   const prompt = readRecordedPrompt(recorded);
 
   expect(prompt.question).toBe(selected);
-  const document = prompt.evidence.sources.find((s) => s.kind === 'document' && s.view_id === state.document);
-  const row = prompt.evidence.sources.find((s) => s.kind === 'database_row' && s.object_id === state.row);
+  expect(prompt.evidence.sources.map((s) => s.kind).sort()).toEqual(['database_row', 'document']);
+  expect(prompt.evidence.row_query).toBeUndefined();
+  const document = prompt.evidence.sources.find((s) => s.kind === 'document')!;
+  const row = prompt.evidence.sources.find((s) => s.kind === 'database_row')!;
 
-  expect(document).toMatchObject({ text: expect.stringContaining(state.briefing), block_id: expect.any(String) });
-  expect(row).toMatchObject({ database_id: state.grid.database, view_id: state.grid.tab });
-  expect(Object.values(JSON.parse(row!.text))).toContain(task);
+  expect(document).toMatchObject({
+    object_id: state.document, view_id: state.document, text: state.briefing, block_id: expect.any(String),
+  });
+  expect(row).toMatchObject({ object_id: state.row, database_id: state.grid.database, view_id: state.grid.tab });
+  const serialized = JSON.stringify(prompt);
+
+  for (const blankRowId of state.grid.initialRowIds) {
+    expect(serialized).not.toContain(blankRowId);
+  }
+
+  // Read the generated field IDs from the database API independently of the captured model request.
+  const fields = await apiGet<{ id: string; name: string }[]>(request, state.owner.token,
+    `/api/workspace/${state.workspace}/database/${state.grid.database}/fields`);
+  const expected: Record<string, string | boolean | null> = { Name: task, Done: false, Type: null };
+
+  expect(fields.map((field) => field.name).sort()).toEqual(Object.keys(expected).sort());
+  expect(row.field_ids?.slice().sort()).toEqual(fields.map((field) => field.id).sort());
+  expect(JSON.parse(row.text)).toEqual(Object.fromEntries(
+    fields.map(({ name, id }) => [`${name} (${id})`, expected[name]])
+  ));
   expect(citations).toEqual(expect.arrayContaining([
-    expect.objectContaining({ citation_id: document!.alias, block_id: document!.block_id, view_id: state.document }),
-    expect.objectContaining({ citation_id: row!.alias, database_row_id: state.row, view_id: state.grid.tab }),
+    expect.objectContaining({ citation_id: document.alias, block_id: document.block_id, view_id: state.document }),
+    expect.objectContaining({ citation_id: row.alias, database_row_id: state.row, view_id: state.grid.tab }),
   ]));
   await attachAnswer($testInfo, state, { providerSources: prompt.evidence.sources, providerCalls: recorded.length });
 });

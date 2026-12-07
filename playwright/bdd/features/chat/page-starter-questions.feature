@@ -16,4 +16,4 @@ Feature: Start a chat using the contents of its parent page
     Given the AI has not received any context from opening this chat
     When I select the suggested question about the cobalt barge task
     Then the answer includes the radio code and the task with a citation for each
-    And the AI received both child sources when I selected the question
+    And the AI received the briefing and only the selected database row

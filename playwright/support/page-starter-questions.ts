@@ -64,6 +64,7 @@ interface ProviderSource {
   object_id: string;
   block_id?: string;
   database_id?: string;
+  field_ids?: string[];
   view_id: string;
   text: string;
 }
@@ -83,7 +84,7 @@ export function readRecordedPrompt(requests: { messages: ProviderMessage[] }[]) 
   const content = requests[0].messages.filter((message) => message.role === 'user').pop()?.content;
   const text = Array.isArray(content) ? content.map((part) => part.text || '').join('') : content;
 
-  return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[] } };
+  return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[]; row_query?: unknown } };
 }
 
 export function readStarterAnswer(body: string) {

@@ -62,7 +62,7 @@ pnpm test:e2e:bdd:page-abc
 
 The scenario creates a disposable account, a document and a database under Page ABC. It opens a new chat in Chromium, selects a suggested question and checks the answer's database-row citation. The command uses Web at `http://localhost:3000`, whose development proxies forward to Cloud on port 8000 and GoTrue on port 9999. For another local Web port set `BASE_URL`. You can also override `APPFLOWY_BASE_URL`, `APPFLOWY_GOTRUE_BASE_URL` and `APPFLOWY_WS_BASE_URL` individually.
 
-The separate `@page-starter-recording` scenario checks the exact model request on an installation configured with the test recorder. Set `APPFLOWY_E2E_MODEL_RECORDER_URL` to the recorder used by that installation and run `pnpm test:e2e:bdd --grep @page-starter-recording` with its service URLs.
+The separate `@page-starter-recording` scenario inspects the request that reaches the AI provider. For a suggested row question, it verifies that the model receives the child briefing and exactly the selected task row with its saved field values. The three blank sibling rows and the database-wide count stay out of the prompt. Set `APPFLOWY_E2E_MODEL_RECORDER_URL` to the recorder used by the test installation and run `pnpm test:e2e:bdd --grep @page-starter-recording` with its service URLs.
 
 ### Hosted plan restrictions
 
