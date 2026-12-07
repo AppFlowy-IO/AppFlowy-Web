@@ -50,7 +50,13 @@ export async function downloadFile(url: string, filename?: string): Promise<void
  * file routes. A direct `window.open` cannot attach Authorization and would
  * turn accepted public-form attachments into a 401 page.
  */
-export async function openFileUrl(url: string, target = '_blank', filename?: string): Promise<void> {
+export async function openFileUrl(
+  url: string,
+  target = '_blank',
+  filename?: string,
+  signal?: AbortSignal
+): Promise<void> {
+  if (signal?.aborted) return;
   if (!isAppFlowyAuthenticatedFileUrl(url)) {
     await openUrl(url, target, target === '_blank' ? 'noopener,noreferrer' : undefined);
     return;
@@ -66,9 +72,14 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
   // A subsequently-loaded document must never retain a reference to the app.
   // This is defense in depth for the inert MIME allowlist below.
   if (ownsPopup) popup.opener = null;
+  const cancel = () => {
+    if (ownsPopup) popup.close();
+  };
+
+  signal?.addEventListener('abort', cancel, { once: true });
 
   try {
-    const response = await fetchFile(url);
+    const response = await fetchFile(url, signal);
 
     if (!response.ok) {
       throw new Error(`Open failed, the download status is: ${response.status}`);
@@ -76,6 +87,7 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
 
     const blob = await response.blob();
 
+    if (signal?.aborted) return;
     if (!canOpenBlobInline(blob)) {
       if (ownsPopup) popup.close();
       downloadInertBlob(blob, filename);
@@ -90,7 +102,9 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
   } catch (error) {
     if (ownsPopup) popup.close();
-    console.error(error);
+    if (!signal?.aborted) console.error(error);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
   }
 }
 

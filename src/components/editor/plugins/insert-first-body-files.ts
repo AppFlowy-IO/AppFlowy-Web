@@ -11,8 +11,9 @@ import {
   getParent,
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, CollabOrigin, FieldURLType, ImageType } from '@/application/types';
+import { BlockType, CollabOrigin, FieldURLType, ImageType, VideoType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
+import { isVideoFile } from '@/utils/video-file';
 import { getErrorMessage } from '@/utils/errors';
 
 /** Complete all uploads before the first body is sealed; no local-only placeholders are published. */
@@ -58,15 +59,20 @@ export function insertFirstBodyFiles(editor: ReactEditor, files: File[]): boolea
 
           files.forEach((file, fileIndex) => {
             const image = file.type.startsWith('image/');
+            const video = isVideoFile(file);
             const data = image
               ? { url: urls[fileIndex], image_type: ImageType.External }
               : {
                   url: urls[fileIndex],
                   name: file.name,
                   uploaded_at: Date.now(),
-                  url_type: FieldURLType.Upload,
+                  url_type: video ? 'cloud' : FieldURLType.Upload,
+                  ...(video ? { video_type: VideoType.Internal, file_size: file.size } : {}),
                 };
-            const block = createBlock(root, { ty: image ? BlockType.ImageBlock : BlockType.FileBlock, data });
+            const block = createBlock(root, {
+              ty: image ? BlockType.ImageBlock : video ? BlockType.VideoBlock : BlockType.FileBlock,
+              data,
+            });
 
             updateBlockParent(root, block, parent, index++);
           });
