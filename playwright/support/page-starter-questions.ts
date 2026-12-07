@@ -10,6 +10,17 @@ import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { requireLocalPageContextServices, signInPageContextActor } from './page-context-manifest';
 import { TestConfig } from './test-config';
 
+/** Wait for the response the client can use once the Folder projection is ready. */
+export function waitForSharedStarterQuestions(page: Page, workspace: string, chat: string, parent: string) {
+  return page.waitForResponse(async (response) => {
+    const url = new URL(response.url());
+
+    if (response.request().method() !== 'GET' || url.pathname !== `/api/chat/${workspace}/${chat}/suggested-questions`
+      || url.searchParams.get('page_context_id') !== parent || url.searchParams.get('shared') !== 'true') return false;
+    return response.status() !== 200 || (await response.json()).code !== 1054;
+  }, { timeout: 45_000 });
+}
+
 export async function createStarterActor(request: APIRequestContext) {
   requireLocalPageContextServices();
   const email = `chat-starters-${randomUUID()}@example.test`;

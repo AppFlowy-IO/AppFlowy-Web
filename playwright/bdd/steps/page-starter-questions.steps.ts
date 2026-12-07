@@ -10,7 +10,7 @@ import { apiGet } from '../../support/dashboard-shared-helpers';
 import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectSharedStarterHistory, getRecordedRequests,
-  readRecordedPrompt, sendSharedStarter,
+  readRecordedPrompt, sendSharedStarter, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 
@@ -97,14 +97,7 @@ When('I create and open a chat under Page ABC', async ({ page, request }) => {
   expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container, chat].sort());
   await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
   const [response] = await Promise.all([
-    page.waitForResponse(async (r) => {
-      if (r.request().method() !== 'GET' || new URL(r.url()).pathname !== `/api/chat/${workspace}/${chat}/suggested-questions`) {
-        return false;
-      }
-
-      // A freshly created Folder can still be catching up. Observe the response the UI uses after retry.
-      return r.status() !== 200 || (await r.json()).code !== 1054;
-    }, { timeout: 45_000 }),
+    waitForSharedStarterQuestions(page, workspace, chat, parent),
     page.goto(`/app/${workspace}/${chat}`),
   ]);
 

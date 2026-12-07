@@ -56,14 +56,25 @@ class Recorder(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.send_error(400, "Expected a page evidence completion")
         self.server.records.append((json.dumps(prompt), request))
-        self.json_response(200, {
-            "id": "chatcmpl-page-context", "object": "chat.completion", "created": 0,
-            "model": request["model"],
-            "choices": [{"index": 0, "finish_reason": "stop", "message": {
-                "role": "assistant", "content": json.dumps({"claims": claims})
-            }}],
-            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-        })
+        completion = {"id": "chatcmpl-page-context", "created": 0, "model": request["model"]}
+        if request.get("stream"):
+            content = " ".join(f"{claim['text']} [{claim['sources'][0]}]" for claim in claims)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for delta, stop in [({"role": "assistant", "content": content}, None), ({}, "stop")]:
+                event = {**completion, "object": "chat.completion.chunk",
+                         "choices": [{"index": 0, "delta": delta, "finish_reason": stop}]}
+                self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+        else:
+            self.json_response(200, {
+                **completion, "object": "chat.completion",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {
+                    "role": "assistant", "content": json.dumps({"claims": claims})
+                }}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            })
 
     def do_GET(self):
         url = urlsplit(self.path)
