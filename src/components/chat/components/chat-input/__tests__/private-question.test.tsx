@@ -8,7 +8,7 @@ import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
 import { ChatContext } from '@/components/chat/chat/context';
 import { ChatRequest } from '@/components/chat/request/chat-request';
-import { ChatSourceMode } from '@/components/chat/types/request';
+import { ChatSettings, ChatSourceMode } from '@/components/chat/types/request';
 
 import { PrivateQuestion } from '../private-question';
 
@@ -16,6 +16,15 @@ jest.mock('@/application/services/js-services/http/gotrue', () => ({ refreshToke
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
   useTranslation: () => ({ t: (key: string) => key.split('.').pop() }),
+}));
+const mockResolveSavedChatSettings = jest.fn<Promise<ChatSettings>, []>();
+let mockChatSettings: ChatSettings;
+
+jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
+  useMessagesHandlerContext: () => ({
+    resolveSavedChatSettings: mockResolveSavedChatSettings,
+    selectedModelName: 'chosen-model',
+  }),
 }));
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 
@@ -43,6 +52,15 @@ function chat(
   chatId = 'shared-chat',
   options: { openingViewId?: string; sources?: string[]; mode?: ChatSourceMode | null } = {}
 ) {
+  mockChatSettings = {
+    name: 'Chat',
+    full_workspace: options.mode === 'workspace',
+    source_mode: options.mode === null ? undefined : options.mode ?? 'selected',
+    rag_ids: options.sources ?? ['selected-page'],
+    metadata: {},
+    web_search_enabled: false,
+  };
+
   return (
     <ChatContext.Provider
       value={{
@@ -54,16 +72,7 @@ function chat(
         openingViewId: options.openingViewId,
       }}
     >
-      <PrivateQuestion
-        chatSettings={{
-          name: 'Chat',
-          full_workspace: options.mode === 'workspace',
-          source_mode: options.mode === null ? undefined : options.mode ?? 'selected',
-          rag_ids: options.sources ?? ['selected-page'],
-          metadata: {},
-          web_search_enabled: false,
-        }}
-      />
+      <PrivateQuestion chatSettings={mockChatSettings} />
     </ChatContext.Provider>
   );
 }
@@ -92,6 +101,7 @@ function ask(question: string) {
 }
 
 beforeEach(() => {
+  mockResolveSavedChatSettings.mockReset().mockImplementation(async () => mockChatSettings);
   fetchMock.mockReset();
   navigate.mockReset();
   global.fetch = fetchMock;
@@ -189,6 +199,7 @@ it('posts one private request, renders literal text and opens the exact cited ro
 
   expect(url).toBe('https://cloud.example/api/chat/workspace/shared-chat/answer/stream');
   expect(init.headers.Authorization).toBe('Bearer token-reader-one');
+  expect(init.headers['ai-model']).toBe('chosen-model');
   expect(JSON.parse(init.body)).toEqual({
     private_evidence: { query: 'Is my task open?', source_ids: ['selected-page'] },
   });
@@ -217,6 +228,7 @@ it('cancels an in-flight turn on an account switch and ignores its late response
   const mounted = render(chat('reader-one'));
 
   ask('My confidential question');
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
   const signal = fetchMock.mock.calls[0][1].signal as AbortSignal;
 
   expect(screen.getByLabelText('question').hasAttribute('readonly')).toBe(true);
@@ -288,6 +300,25 @@ it('resolves the current parent on each inherited private question and never sen
     { private_evidence: { query: 'What is due?', page_context_id: 'old-parent', context_chat_id: 'shared-chat' } },
     { private_evidence: { query: 'What is due now?', page_context_id: 'new-parent', context_chat_id: 'shared-chat' } },
   ]);
+});
+
+it.each(['selected', 'none'] as const)('waits for a pending edit and uses its acknowledged %s sources', async (mode) => {
+  signIn('reader');
+  let acknowledge!: (value: ChatSettings) => void;
+
+  mockResolveSavedChatSettings.mockReturnValueOnce(new Promise((resolve) => { acknowledge = resolve; }));
+  render(chat('reader', 'shared-chat', { mode: 'workspace' }));
+  fetchMock.mockResolvedValue(payload('Current answer'));
+  ask('What is permitted?');
+  expect(fetchMock).not.toHaveBeenCalled();
+  await act(async () => acknowledge({ ...mockChatSettings, source_mode: mode, rag_ids: ['permitted'] }));
+  if (mode === 'none') {
+    await screen.findByRole('alert');
+    expect(fetchMock).not.toHaveBeenCalled();
+  } else {
+    await screen.findByText('Current answer');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).private_evidence.source_ids).toEqual(['permitted']);
+  }
 });
 
 it('withholds the private request if the inherited parent cannot be loaded', async () => {

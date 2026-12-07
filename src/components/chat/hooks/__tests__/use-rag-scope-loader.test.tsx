@@ -71,7 +71,7 @@ describe('useRagScopeLoader', () => {
       expect(requestInstance.getViewNavigation).not.toHaveBeenCalled();
       const selected = result.current.state.scopedSettings?.selectedRagIds;
 
-      expect(selected).toEqual(mode === 'inherited_parent' ? ['parent-id', 'new-child'] : []);
+      expect(selected).toEqual([]);
     }
   );
 

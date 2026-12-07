@@ -163,6 +163,7 @@
   "newCalendarText": "新增日曆",
   "newBoardText": "新增看板",
   "chat": {
+    "parentPageSources": "父頁面",
     "privateQuestion": {
       "title": "私下提問",
       "description": "只有你可以查看這次問答。提問前可選擇是否儲存。",

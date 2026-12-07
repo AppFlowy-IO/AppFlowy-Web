@@ -366,6 +366,7 @@
   "newCalendarText": "New calendar",
   "newBoardText": "New board",
   "chat": {
+    "parentPageSources": "Parent page",
     "privateQuestion": {
       "title": "Ask privately",
       "description": "Only you can see this exchange. Choose whether to save it before asking.",

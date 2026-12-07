@@ -15,7 +15,6 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
 jest.mock('@/components/chat/provider/response-format-provider', () => ({
   useResponseFormatContext: () => ({ setResponseFormat: jest.fn(), getMessageResponseFormat: () => undefined }),
 }));
-jest.mock('@/components/chat/components/ui/format-group', () => ({ FormatGroup: () => null }));
 
 const message = (id: number, type: AuthorType, reply?: number) => ({
   message_id: id, content: 'message', author: { author_type: type, author_uuid: 'reader' }, reply_message_id: reply,
@@ -26,6 +25,10 @@ function History() {
 
   return (
     <>
+      <button onClick={() => addMessages([{
+        ...message(54, AuthorType.Human, 71),
+        author: { author_type: AuthorType.Human, author_uuid: 'reader', meta: { starter_page_context_id: 'parent' } },
+      }])}>Earlier starter</button>
       <Regenerations id={71} sideOffset={4} />
       <button onClick={() => addMessages([message(71, AuthorType.AI), message(70, AuthorType.Human, 99)])}>Latest</button>
       <button onClick={() => addMessages([message(54, AuthorType.Human, 71)])}>Earlier</button>
@@ -47,4 +50,17 @@ it('enables regeneration once the page with the linked human question arrives', 
   expect(format.hasAttribute('disabled')).toBe(false);
   fireEvent.click(retry);
   expect(mockRegenerate).toHaveBeenCalledWith(54);
+});
+
+it.each(['Earlier', 'Earlier starter'])('offers only formats supported by the saved question (%s)', (label) => {
+  render(<ChatMessagesProvider><History /></ChatMessagesProvider>);
+  fireEvent.click(screen.getByText('Latest'));
+  fireEvent.click(screen.getByText(label));
+  fireEvent.click(screen.getByRole('button', { name: 'chat.button.changeFormat' }));
+
+  for (const format of ['chat.input.button.imageOnly', 'chat.input.button.textWithImage']) {
+    expect(screen.getByRole('button', { name: format }).hasAttribute('disabled')).toBe(label === 'Earlier starter');
+  }
+
+  expect(screen.getByRole('button', { name: 'chat.input.button.text' }).hasAttribute('disabled')).toBe(false);
 });

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
-import { isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
+import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
@@ -54,6 +54,7 @@ interface MessagesHandlerContextTypes {
   setSelectedModelName?: (modelName: string, explicit?: boolean) => void;
   chatSettings: ChatSettings | null;
   updateChatSettings: (payload: Partial<ChatSettings>) => Promise<void>;
+  resolveSavedChatSettings: () => Promise<ChatSettings>;
   registerChatSettingsFlush: (flush: () => Promise<void>) => () => void;
   ragScopeState: RagScopeLoadState;
   refreshRagScope: () => void;
@@ -139,7 +140,10 @@ function useMessagesHandler() {
   const questionSendingRef = useRef(false);
   const [answerApplying, setAnswerApplying] = useState(false);
   const activeStreamRef = useRef<AnswerStreamRequest>();
-  const streamScope = useMemo(() => ({ workspaceId, chatId, disposed: false }), [workspaceId, chatId]);
+  const streamScope = useMemo(
+    () => ({ workspaceId, chatId, userId: currentUser?.uuid, disposed: false }),
+    [workspaceId, chatId, currentUser?.uuid]
+  );
   const chatSettingsFlushersRef = useRef(new Set<() => Promise<void>>());
 
   const registerChatSettingsFlush = useCallback((flush: () => Promise<void>) => {
@@ -227,6 +231,20 @@ function useMessagesHandler() {
     [createAssistantMessage, getMessage, removeMessages]
   );
 
+  const waitForSourceEdits = useCallback(async () => {
+    if (!(await waitUntilRagScopeReady())) throw new Error('Unable to validate the AI chat context');
+    await flushChatSettings();
+    if (!(await waitForPendingChatSettings())) throw new Error('Unable to save the AI chat context');
+  }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
+
+  const resolveSavedChatSettings = useCallback(async () => {
+    await waitForSourceEdits();
+    const saved = await fetchChatSettings();
+
+    if (!saved?.source_mode || streamScope.disposed) throw new Error('Unable to load the saved AI chat context');
+    return saved;
+  }, [waitForSourceEdits, fetchChatSettings, streamScope]);
+
   const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
     async (message, starter) => {
       if (questionSendingRef.current) {
@@ -243,14 +261,7 @@ function useMessagesHandler() {
       try {
         setQuestionSending(true);
 
-        if (!(await waitUntilRagScopeReady())) {
-          throw new Error('Unable to validate the AI chat context');
-        }
-
-        await flushChatSettings();
-        if (!(await waitForPendingChatSettings())) {
-          throw new Error('Unable to save the AI chat context');
-        }
+        await waitForSourceEdits();
 
         if (!isCurrent()) return false;
 
@@ -287,7 +298,12 @@ function useMessagesHandler() {
           model_name: selectedModelNameRef.current,
         });
 
-        if (!isCurrent()) return true;
+        // The question now belongs to shared history. A token refresh in another tab may
+        // retire the starter witness while the same reader is still viewing the chat.
+        const ownsSavedTurn = () => !streamScope.disposed &&
+          (!starter || (starter.session.userId !== null && captureTokenSession().userId === starter.session.userId));
+
+        if (!ownsSavedTurn()) return true;
         const answerId = question.reply_message_id ?? -question.message_id;
 
         // remove fake message
@@ -307,14 +323,14 @@ function useMessagesHandler() {
 
         // create assistant message after user message
         setTimeout(() => {
-          if (isCurrent()) createAssistantMessage(question.message_id, answerId, 0);
+          if (ownsSavedTurn()) createAssistantMessage(question.message_id, answerId, 0);
         }, 200);
 
         void (async () => {
           try {
             const view = await requestInstance.getCurrentView();
 
-            if (isCurrent() && isFirstMessage && view) {
+            if (ownsSavedTurn() && isFirstMessage && view) {
               await requestInstance.updateViewName(view, message);
             }
             // eslint-disable-next-line
@@ -347,9 +363,7 @@ function useMessagesHandler() {
       removeMessages,
       registerFetchSuggestions,
       createAssistantMessage,
-      flushChatSettings,
-      waitForPendingChatSettings,
-      waitUntilRagScopeReady,
+      waitForSourceEdits,
       streamScope,
     ]
   );
@@ -584,6 +598,7 @@ function useMessagesHandler() {
       chatSettings,
       updateChatSettings,
       registerChatSettingsFlush,
+      resolveSavedChatSettings,
       ragScopeState,
       refreshRagScope,
     }),
@@ -602,6 +617,7 @@ function useMessagesHandler() {
       chatSettings,
       updateChatSettings,
       registerChatSettingsFlush,
+      resolveSavedChatSettings,
       ragScopeState,
       refreshRagScope,
     ]

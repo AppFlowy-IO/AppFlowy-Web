@@ -15,6 +15,11 @@ export interface PrivateEvidenceAnswer {
   sources: PrivateEvidenceSource[];
 }
 
+export interface PrivateEvidenceOptions {
+  saveTurnId?: string;
+  modelName?: string;
+}
+
 export interface ChatParentEvidence {
   page_context_id: string;
   context_chat_id: string;
@@ -43,16 +48,16 @@ export async function fetchPrivateEvidence(
   scope: string[] | ChatParentEvidence,
   session: TokenSessionWitness,
   signal: AbortSignal,
-  saveTurnId?: string
+  options: PrivateEvidenceOptions = {}
 ): Promise<PrivateEvidenceAnswer> {
   const body = JSON.stringify({
     private_evidence: Array.isArray(scope)
       ? { query, source_ids: scope }
       : { query, page_context_id: scope.page_context_id, context_chat_id: scope.context_chat_id },
     verify_starter_question: Array.isArray(scope) ? undefined : scope.verifyStarter,
-    save_private_turn: saveTurnId,
+    save_private_turn: options.saveTurnId,
   });
-  const response = await privateFetch(url, session, signal, 'POST', body);
+  const response = await privateFetch(url, session, signal, 'POST', body, options.modelName || 'Auto');
 
   if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
     throw new Error('Private evidence is unavailable');
@@ -84,7 +89,7 @@ export async function fetchPrivateEvidence(
 }
 
 async function privateFetch(
-  url: string, session: TokenSessionWitness, signal: AbortSignal, method: string, body?: string
+  url: string, session: TokenSessionWitness, signal: AbortSignal, method: string, body?: string, modelName?: string
 ) {
   let token = getTokenParsed();
 
@@ -100,6 +105,7 @@ async function privateFetch(
     headers: {
       Authorization: `Bearer ${token.access_token}`,
       'x-platform': 'web-app',
+      ...(modelName && { 'ai-model': modelName }),
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
     },
   });

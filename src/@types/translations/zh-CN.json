@@ -228,6 +228,7 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "parentPageSources": "父页面",
     "privateQuestion": {
       "title": "私下提问",
       "description": "只有你可以查看本次问答。提问前可选择是否保存。",

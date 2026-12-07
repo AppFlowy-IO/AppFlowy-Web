@@ -17,12 +17,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 export function Regenerations({ id, sideOffset }: { id: number; sideOffset: number }) {
   const { t } = useTranslation();
-  const { getQuestionIdForAnswer } = useChatMessagesContext();
+  const { getQuestionIdForAnswer, getMessage } = useChatMessagesContext();
   const { setResponseFormat, getMessageResponseFormat } = useResponseFormatContext();
 
   const { regenerateAnswer } = useMessagesHandlerContext();
 
   const parentQuestionId = getQuestionIdForAnswer(id);
+  const question = parentQuestionId === undefined ? undefined : getMessage(parentQuestionId);
+  const textOnly = Boolean(question?.author.meta?.starter_page_context_id);
   const savedFormat = parentQuestionId ? getMessageResponseFormat(parentQuestionId) : undefined;
   const [outputContent, setOutputContent] = useState<OutputContent | undefined>(savedFormat?.output_content);
   const [outputLayout, setOutputLayout] = useState<OutputLayout | undefined>(savedFormat?.output_layout);
@@ -56,7 +58,7 @@ export function Regenerations({ id, sideOffset }: { id: number; sideOffset: numb
       </Tooltip>
       <Popover modal onOpenChange={(open) => {
         if (open) {
-          setOutputContent(savedFormat?.output_content);
+          setOutputContent(textOnly ? OutputContent.TEXT : savedFormat?.output_content);
           setOutputLayout(savedFormat?.output_layout);
         }
       }}>
@@ -89,6 +91,7 @@ export function Regenerations({ id, sideOffset }: { id: number; sideOffset: numb
           className='flex !min-w-[0px] items-center gap-1 !rounded-[8px] border border-border-primary p-0.5'
         >
           <FormatGroup
+            textOnly={textOnly}
             outputContent={outputContent}
             outputLayout={outputLayout}
             setOutputContent={(content) => {

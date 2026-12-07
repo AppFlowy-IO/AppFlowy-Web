@@ -183,6 +183,34 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     }), 0);
   });
 
+  it.each(['user-id', 'another-reader'])('reconciles an accepted starter only for its active account (%s)', async (reader) => {
+    const session = signIn('user-id');
+    const posted = deferred<{ message_id: number; content: string; author: { author_type: AuthorType; author_uuid: string } }>();
+
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.submitQuestion.mockReturnValueOnce(posted.promise);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let sending!: Promise<boolean>;
+
+    await act(async () => {
+      sending = messagesContext.submitQuestion('Question', { pageContextId: 'page', session });
+    });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      localStorage.setItem('token', JSON.stringify({
+        access_token: 'rotated', refresh_token: 'rotated-refresh', expires_at: 2000000000, user: { id: reader },
+      }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+      posted.resolve({ message_id: 23, content: 'Question', author: { author_type: AuthorType.Human, author_uuid: 'user-id' } });
+      await sending;
+      jest.runOnlyPendingTimers();
+    });
+    const insertedIds = insertMessage.mock.calls.map(([message]) => message.message_id);
+
+    expect(insertedIds.includes(23)).toBe(reader === 'user-id');
+    expect(insertedIds.includes(-23)).toBe(reader === 'user-id');
+  });
+
   it('drops a stale starter before posting when the signed-in reader changes during scope validation', async () => {
     const session = signIn('user-id');
     const ready = deferred<boolean>();
@@ -259,6 +287,18 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     await act(async () => { ready.resolve(true); await pending; });
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
     expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('blocks private scope resolution when an earlier saved picker change fails', async () => {
+    waitUntilReady.mockResolvedValue(true);
+    waitForPendingChatSettings.mockResolvedValue(false);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    const flushPicker = jest.fn().mockResolvedValue(undefined);
+
+    messagesContext.registerChatSettingsFlush(flushPicker);
+    await expect(messagesContext.resolveSavedChatSettings()).rejects.toThrow('Unable to save');
+    expect(flushPicker).toHaveBeenCalledTimes(1);
+    expect(waitForPendingChatSettings).toHaveBeenCalledTimes(1);
   });
 
   it('fails closed when scope validation fails', async () => {

@@ -16,11 +16,13 @@ import { cn } from '@/lib/utils';
 
 export function FormatGroup({
   outputContent,
+  textOnly = false,
   outputLayout,
   setOutputContent,
   setOutputLayout,
 }: {
   outputContent?: OutputContent;
+  textOnly?: boolean;
   outputLayout?: OutputLayout;
   setOutputContent: (content: OutputContent) => void;
   setOutputLayout: (layout: OutputLayout) => void;
@@ -84,6 +86,8 @@ export function FormatGroup({
             onMouseDown={e => {
               e.preventDefault();
             }}
+            disabled={textOnly && !isLayout && key !== OutputContent.TEXT}
+            aria-label={title}
             variant={'ghost'}
             size={'icon'}
             onClick={onClick}

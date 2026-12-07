@@ -122,6 +122,18 @@ describe('RelatedViews persistence', () => {
     });
   });
 
+  it('shows the inherited scope separately and persists only an explicitly chosen document', () => {
+    mockMessagesContext.chatSettings.source_mode = 'inherited_parent';
+    const { unmount } = render(<RelatedViews />);
+
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('chat.parentPageSources');
+    fireEvent.click(screen.getByText('Toggle source'));
+    unmount();
+    expect(updateChatSettings).toHaveBeenCalledWith({
+      rag_ids: ['parent-id'], source_mode: 'selected', full_workspace: false,
+    });
+  });
+
   it('flushes a pending selection on unmount and retains opaque RAG sources', () => {
     const { unmount } = render(<RelatedViews />);
 
@@ -134,7 +146,6 @@ describe('RelatedViews persistence', () => {
 
     expect(updateChatSettings).toHaveBeenCalledWith({
       rag_ids: ['parent-id', 'row-id'],
-      source_mode: 'selected',
       full_workspace: false,
     });
   });
@@ -151,7 +162,6 @@ describe('RelatedViews persistence', () => {
 
     expect(updateChatSettings).toHaveBeenCalledWith({
       rag_ids: ['parent-id', 'row-id'],
-      source_mode: 'selected',
       full_workspace: false,
     });
   });

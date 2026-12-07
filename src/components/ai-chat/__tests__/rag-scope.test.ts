@@ -77,6 +77,23 @@ describe('AI chat RAG scope', () => {
     expect(areSameRagIds(['parent-id', 'parent-id'], ['parent-id', 'child-id'])).toBe(false);
   });
 
+  it('never turns inherited direct children and mounted databases into a checked document subtree', () => {
+    const parent = view({
+      view_id: 'parent',
+      children: [
+        view({ view_id: 'direct-document', children: [view({ view_id: 'grandchild' })] }),
+        view({ view_id: 'mounted-tab', layout: ViewLayout.Grid }),
+      ],
+    });
+
+    expect(resolveScopedRagIds([parent], {
+      source_mode: 'inherited_parent', rag_ids: ['legacy-snapshot'],
+    })).toEqual([]);
+    expect(resolveScopedRagIds([parent], {
+      source_mode: 'selected', rag_ids: ['direct-document'],
+    })).toEqual(['direct-document']);
+  });
+
   it('preserves a database row source when its owner belongs to the parent scope', () => {
     const databaseScope = [
       view({

@@ -29,7 +29,14 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
-import { ChatParentEvidence, fetchPrivateEvidence, privateHistoryRequest, PrivateTurnPage, SavedPrivateTurn } from './private-evidence';
+import {
+  ChatParentEvidence,
+  fetchPrivateEvidence,
+  PrivateEvidenceOptions,
+  privateHistoryRequest,
+  PrivateTurnPage,
+  SavedPrivateTurn,
+} from './private-evidence';
 import { extractNextJsonObject } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -374,11 +381,11 @@ export class ChatRequest {
     scope: string[] | ChatParentEvidence,
     session: TokenSessionWitness,
     signal: AbortSignal,
-    saveTurnId?: string
+    options?: PrivateEvidenceOptions
   ) {
     const url = `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/answer/stream`;
 
-    return fetchPrivateEvidence(url, query, scope, session, signal, saveTurnId);
+    return fetchPrivateEvidence(url, query, scope, session, signal, options);
   }
 
   private get privateHistoryUrl() {
