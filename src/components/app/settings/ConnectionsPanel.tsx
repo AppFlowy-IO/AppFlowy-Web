@@ -31,7 +31,7 @@ const providers = {
     Icon: GoogleCalendarIcon,
     name: 'googleCalendar',
     description: 'googleCalendarDescription',
-    access: 'canSyncEvents',
+    access: 'canReadCalendarEvents',
   },
 } as const;
 

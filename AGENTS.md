@@ -96,6 +96,7 @@ This is a regression checklist and record of user expectations, not a claim that
 - A summary citation carries the saved transcript paragraph ID in `reference.blockIds`. Exercise the numbered badge and the highlighted source. For summary retries, return the error and success from `/api/ai/{workspace}/v2/complete/stream`, keep the previous summary on error and check the replacement after reload.
 - Verify the audio in outgoing PCM frames. Microphone-only carries the microphone signal. Sharing a meeting tab adds its audio, and muting the tab leaves the microphone audible. In a native macOS test, Chrome for Testing 145.0.7632.6 crashed on stopping a tab share, also with two plain localhost pages. Chrome for Testing 153.0.8010.12 released the share cleanly.
 - In a recording demo, show the recognized words in the actual meeting document’s Transcript tab. Verify Cloud stored the spoken text, reopen the document, and keep the saved paragraphs visible long enough to read.
+- Settings → Connections shows “Can read calendar events” for a connected Calendar account. The reminder service clears expired dismissals on its existing poll, including when offline or when another workspace starts before expiry. A valid dismissal still applies only to its original user and workspace.
 
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 

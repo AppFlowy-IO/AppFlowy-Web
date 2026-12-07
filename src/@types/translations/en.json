@@ -843,7 +843,7 @@
       "connection": "Connection",
       "access": "Access",
       "canPreviewLinks": "Can preview links",
-      "canSyncEvents": "Can assist with meeting notes",
+      "canReadCalendarEvents": "Can read calendar events",
       "connect": "Connect",
       "connectAnotherAccount": "Connect another account",
       "disconnectAccount": "Disconnect account",
