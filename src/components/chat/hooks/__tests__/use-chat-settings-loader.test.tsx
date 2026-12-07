@@ -225,7 +225,10 @@ describe('useChatSettingsLoader', () => {
     expect(result.current.chatSettings?.name).toBe('After Write');
   });
 
-  it('keeps submission blocked when a critical write and rollback read both fail', async () => {
+  it.each([
+    { rag_ids: ['uncertain-source'] },
+    { source_mode: 'none' as const },
+  ])('keeps submission blocked when a critical write %j and rollback read both fail', async (patch) => {
     const getChatSettings = jest
       .fn()
       .mockResolvedValueOnce(settings('Before Unknown Write'))
@@ -239,7 +242,7 @@ describe('useChatSettingsLoader', () => {
 
     await act(async () => {
       await result.current.fetchChatSettings();
-      await expect(result.current.persistChatSettings({ rag_ids: ['uncertain-source'] })).rejects.toThrow(
+      await expect(result.current.persistChatSettings(patch)).rejects.toThrow(
         'source response lost'
       );
     });

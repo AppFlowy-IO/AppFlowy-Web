@@ -7,6 +7,7 @@ import { ChatSettings } from '@/components/chat/types';
 
 const SUBMISSION_CRITICAL_SETTINGS_KEYS = new Set([
   'rag_ids',
+  'source_mode',
   'full_workspace',
   `metadata.${RAG_SOURCE_OWNERS_METADATA_KEY}`,
 ]);

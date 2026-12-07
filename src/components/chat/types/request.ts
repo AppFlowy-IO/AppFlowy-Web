@@ -106,7 +106,11 @@ export enum ChatInputMode {
   FormatResponse,
 }
 
+export type ChatSourceMode = 'inherited_parent' | 'selected' | 'none' | 'workspace';
+
 export interface ChatSettings {
+  /** Older servers only expose full_workspace and rag_ids. */
+  source_mode?: ChatSourceMode;
   name: string;
   rag_ids: string[];
   metadata: Record<string, unknown>;

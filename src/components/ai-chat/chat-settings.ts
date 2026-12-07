@@ -24,7 +24,7 @@ export function buildInitialAIChatSettings({
   query?: string;
   sourceIds?: string[];
   sources?: AIChatRagSource[];
-}): Partial<Pick<ChatSettings, 'rag_ids' | 'metadata' | 'full_workspace'>> {
+}): Partial<Pick<ChatSettings, 'rag_ids' | 'metadata' | 'full_workspace' | 'source_mode'>> {
   const defaultRagIds =
     parent && !isSpaceView(parent)
       ? parent.children
@@ -54,8 +54,12 @@ export function buildInitialAIChatSettings({
     ...(Object.keys(sourceOwners).length > 0 ? { [RAG_SOURCE_OWNERS_METADATA_KEY]: sourceOwners } : {}),
   };
 
+  // Keep the document snapshot for older servers. A modern server follows the live parent
+  // unless the user created this chat with specific search results.
+  const sourceMode = requestedSources ? (ragIds.length ? 'selected' : 'none') : 'inherited_parent';
+
   return {
-    ...(parent ? { full_workspace: false, rag_ids: ragIds } : {}),
+    ...(parent ? { full_workspace: false, rag_ids: ragIds, source_mode: sourceMode } : {}),
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
   };
 }

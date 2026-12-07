@@ -50,6 +50,31 @@ function deferredValue<T>() {
 }
 
 describe('useRagScopeLoader', () => {
+  it.each(['inherited_parent', 'workspace', 'none', 'selected'] as const)(
+    'keeps a persisted %s selection when a changed parent is opened',
+    async (mode) => {
+      const parent = view({ children: [view({ view_id: 'new-child' })] });
+      const requestInstance = {
+        fetchCurrentChatParentScope: jest.fn().mockResolvedValue(parent),
+        getViewNavigation: jest.fn(),
+      } as unknown as ChatRequest;
+      const fetchChatSettings = jest.fn().mockResolvedValue(settings({
+        source_mode: mode, full_workspace: mode === 'workspace', rag_ids: ['old-child'],
+      }));
+      const persistChatSettings = jest.fn();
+      const { result } = renderHook(() => useRagScopeLoader({
+        chatId: 'chat', requestInstance, fetchChatSettings, persistChatSettings,
+      }));
+
+      await waitFor(() => expect(result.current.state.status).toBe('ready'));
+      expect(persistChatSettings).not.toHaveBeenCalled();
+      expect(requestInstance.getViewNavigation).not.toHaveBeenCalled();
+      const selected = result.current.state.scopedSettings?.selectedRagIds;
+
+      expect(selected).toEqual(mode === 'workspace' || mode === 'inherited_parent' ? ['parent-id', 'new-child'] : []);
+    }
+  );
+
   it('uses the second setup barrier and persists migration once in React Strict Mode', async () => {
     const parent = view({ children: [view({ view_id: 'child-id' })] });
     const requestInstance = {

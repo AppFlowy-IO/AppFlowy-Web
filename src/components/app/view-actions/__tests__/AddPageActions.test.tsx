@@ -70,7 +70,7 @@ jest.mock('@/components/chat/request', () => ({
     mockChatRequest(...args);
     return {
       getView: mockGetView,
-      updateChatSettings: mockUpdateChatSettings,
+      initializeChatSettings: mockUpdateChatSettings,
     };
   },
 }));
@@ -257,6 +257,7 @@ describe('AddPageActions', () => {
 
     await waitFor(() =>
       expect(mockUpdateChatSettings).toHaveBeenCalledWith({
+        source_mode: 'inherited_parent',
         full_workspace: false,
         rag_ids: [],
       })
@@ -294,6 +295,7 @@ describe('AddPageActions', () => {
 
     await waitFor(() =>
       expect(mockUpdateChatSettings).toHaveBeenCalledWith({
+        source_mode: 'inherited_parent',
         full_workspace: false,
         rag_ids: ['direct-document-id', 'second-direct-document-id'],
       })

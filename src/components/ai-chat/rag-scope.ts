@@ -1,5 +1,5 @@
 import { isSpaceView } from '@/application/view-utils';
-import { ViewLayout } from '@/components/chat/types/request';
+import { type ChatSourceMode, ViewLayout } from '@/components/chat/types/request';
 
 export { isSpaceView };
 
@@ -133,16 +133,20 @@ export function createRagSourceOwners(sources: AIChatRagSource[]): RagSourceOwne
 
 export function resolveScopedRagState(
   views: RagScopeView[],
-  settings: { full_workspace?: boolean; rag_ids?: string[]; metadata?: Record<string, unknown> } | null,
+  settings: { source_mode?: ChatSourceMode; full_workspace?: boolean; rag_ids?: string[]; metadata?: Record<string, unknown> } | null,
   knownOutsideViewIds: ReadonlySet<string> = new Set()
 ): ScopedRagState {
-  if (!settings) {
+  if (!settings || settings.source_mode === 'none') {
     return { selectedRagIds: [], preservedRagIds: [], ragIds: [], sourceOwners: {} };
   }
 
   const selectableIds = collectScopedRagIds(views);
 
-  if (settings.full_workspace) {
+  const useParentTree = settings.source_mode
+    ? settings.source_mode === 'inherited_parent' || settings.source_mode === 'workspace'
+    : settings.full_workspace;
+
+  if (useParentTree) {
     return {
       selectedRagIds: selectableIds,
       preservedRagIds: [],
@@ -189,7 +193,7 @@ export function resolveScopedRagState(
 
 export function resolveScopedRagIds(
   views: RagScopeView[],
-  settings: { full_workspace?: boolean; rag_ids?: string[]; metadata?: Record<string, unknown> } | null
+  settings: { source_mode?: ChatSourceMode; full_workspace?: boolean; rag_ids?: string[]; metadata?: Record<string, unknown> } | null
 ): string[] {
   return resolveScopedRagState(views, settings).selectedRagIds;
 }

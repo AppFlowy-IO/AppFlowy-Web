@@ -541,6 +541,28 @@ describe('ChatRequest', () => {
     });
   });
 
+  describe('initial source selection', () => {
+    it('keeps a concurrent reader selection when initializing a new folder chat', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { source_mode: 'none', rag_ids: [chatId] } } });
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0 } });
+      const params = { source_mode: 'inherited_parent' as const, rag_ids: ['doc'] };
+
+      await chatRequest.initializeChatSettings(params);
+      expect(mockAxiosInstance.post).not.toHaveBeenCalled();
+      await chatRequest.initializeChatSettings({ ...params, metadata: { initial_prompt: 'Compare deadlines' } });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(expect.any(String), { metadata: { initial_prompt: 'Compare deadlines' } });
+    });
+
+    it('still sends the legacy RAG snapshot to a server without source modes', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { rag_ids: [] } } });
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0 } });
+      await chatRequest.initializeChatSettings({ source_mode: 'inherited_parent', full_workspace: false, rag_ids: [] });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(expect.any(String), {
+        source_mode: 'inherited_parent', full_workspace: false, rag_ids: [chatId],
+      });
+    });
+  });
+
   describe('getModelList', () => {
     it('should fetch model list successfully', async () => {
       const mockModels = {

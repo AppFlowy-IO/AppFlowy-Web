@@ -115,6 +115,7 @@ describe('RelatedViews persistence', () => {
 
     expect(updateChatSettings).toHaveBeenCalledWith({
       rag_ids: ['parent-id', 'row-id'],
+      source_mode: 'selected',
       full_workspace: false,
     });
   });
@@ -131,6 +132,7 @@ describe('RelatedViews persistence', () => {
 
     expect(updateChatSettings).toHaveBeenCalledWith({
       rag_ids: ['parent-id', 'row-id'],
+      source_mode: 'selected',
       full_workspace: false,
     });
   });

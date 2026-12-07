@@ -180,9 +180,13 @@ export function useRagScopeLoader({
 
         if (!settings) throw new Error('Unable to load AI chat settings');
 
-        const knownOutsideViewIds = await findKnownOutsideViewIds(requestInstance, parentView, settings);
+        // Only old servers need the legacy document-snapshot migration. Reopening a chat,
+        // moving its parent or toggling an unrelated preference must preserve its source mode.
+        const knownOutsideViewIds = settings.source_mode
+          ? new Set<string>()
+          : await findKnownOutsideViewIds(requestInstance, parentView, settings);
         const scopedSettings = resolveScopedRagState([parentView], settings, knownOutsideViewIds);
-        const update = buildScopedSettingsUpdate(settings, scopedSettings);
+        const update = settings.source_mode ? null : buildScopedSettingsUpdate(settings, scopedSettings);
 
         if (!active) return;
         if (update) await persistChatSettings(update);

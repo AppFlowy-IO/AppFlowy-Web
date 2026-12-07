@@ -41,15 +41,17 @@ export function RelatedViews() {
   const selectableViewIds = useMemo(() => collectScopedRagIds(scopedRoots), [scopedRoots]);
   const ragIds = chatSettings?.rag_ids;
   const fullWorkspace = chatSettings?.full_workspace;
+  const sourceMode = chatSettings?.source_mode;
   const viewIds = useMemo(
-    () => resolveScopedRagIds(scopedRoots, { full_workspace: fullWorkspace, rag_ids: ragIds }),
-    [fullWorkspace, ragIds, scopedRoots]
+    () => resolveScopedRagIds(scopedRoots, { source_mode: sourceMode, full_workspace: fullWorkspace, rag_ids: ragIds }),
+    [sourceMode, fullWorkspace, ragIds, scopedRoots]
   );
   const preservedRagIds = useMemo(() => {
+    if (sourceMode && sourceMode !== 'selected') return [];
     const selectableIds = new Set(selectableViewIds);
 
     return Array.from(new Set(ragIds || [])).filter((id) => !selectableIds.has(id));
-  }, [ragIds, selectableViewIds]);
+  }, [sourceMode, ragIds, selectableViewIds]);
 
   const filteredSpaces = useMemo(() => {
     return searchViews(scopedRoots, searchValue);
@@ -63,8 +65,11 @@ export function RelatedViews() {
     const scopedIds = new Set(selectableViewIds);
 
     return debounce(async (ids: string[]) => {
+      const sources = [...ids.filter((id) => scopedIds.has(id)), ...preservedRagIds];
+
       await updateChatSettings({
-        rag_ids: [...ids.filter((id) => scopedIds.has(id)), ...preservedRagIds],
+        rag_ids: sources,
+        source_mode: sources.length ? 'selected' : 'none',
         full_workspace: false,
       });
     }, 500);

@@ -819,6 +819,21 @@ export class ChatRequest {
     return Promise.reject(response?.data?.message || 'Failed to fetch chat settings');
   }
 
+  /** A chat page already inherits on new servers. Never overwrite a choice a reader made
+   * between creating the page and opening it. Old servers still need their initial snapshot. */
+  async initializeChatSettings(params: UpdateChatSettingsParams): Promise<void> {
+    if (params.source_mode === 'inherited_parent') {
+      const current = await this.getChatSettings();
+
+      if (current.source_mode) {
+        if (params.metadata) await this.updateChatSettings({ metadata: params.metadata });
+        return;
+      }
+    }
+
+    await this.updateChatSettings(params);
+  }
+
   async updateChatSettings(params: UpdateChatSettingsParams): Promise<void> {
     if (!this.workspaceId || !this.chatId) {
       return Promise.reject('workspaceId or chatId is not defined');

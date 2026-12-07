@@ -33,6 +33,7 @@ describe('AI chat initial settings', () => {
         sourceIds: ['doc-1', 'outside-scope'],
       })
     ).toEqual({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['doc-1'],
       metadata: { initial_prompt: 'appflowy' },
@@ -53,6 +54,7 @@ describe('AI chat initial settings', () => {
     });
 
     expect(buildInitialAIChatSettings({ parent })).toEqual({
+      source_mode: 'inherited_parent',
       full_workspace: false,
       rag_ids: [],
     });
@@ -70,6 +72,7 @@ describe('AI chat initial settings', () => {
         sourceIds: ['doc-1', 'doc-1', '', 'outside-scope', 'doc-2'],
       })
     ).toEqual({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['doc-1', 'doc-2'],
     });
@@ -96,6 +99,7 @@ describe('AI chat initial settings', () => {
         query: 'summarize this',
       })
     ).toEqual({
+      source_mode: 'inherited_parent',
       full_workspace: false,
       rag_ids: ['child-id', 'second-child-id'],
       metadata: { initial_prompt: 'summarize this' },
@@ -130,6 +134,7 @@ describe('AI chat initial settings', () => {
         ],
       })
     ).toEqual({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['row-id'],
       metadata: {
