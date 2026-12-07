@@ -21,6 +21,13 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
   test.beforeEach(async ({ page }) => {
     setupPageErrorFilter(page);
     await mockServerInfoPreservingCapabilities(page, { ai_enabled: true, enable_meeting: true });
+    // A block on a server with meetings reads the workspace's transcription time. The test
+    // server has no such route, and its 404 puts a second error banner in every block.
+    await page.route('**/api/workspace/*/usage-and-limit', (route) =>
+      route.fulfill({
+        json: { code: 0, data: { ai_transcription_seconds: 0, ai_transcription_seconds_limit: 3600 } },
+      })
+    );
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
