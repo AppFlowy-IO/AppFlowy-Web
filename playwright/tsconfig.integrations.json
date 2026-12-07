@@ -3,6 +3,7 @@
   "include": [
     "../src/**/*.d.ts",
     "e2e/auth/oauth-errors.spec.ts",
+    "e2e/chat/page-starter-questions.spec.ts",
     "e2e/search/recent-overviews.spec.ts",
     "e2e/wiki/page-context-sources.spec.ts",
     "e2e/wiki/page-context-api.spec.ts",

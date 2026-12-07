@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { type APIRequestContext, expect } from '@playwright/test';
+import * as Y from 'yjs';
 
-import { FieldType } from '../../src/application/database-yjs/database.type';
-import { DatabaseViewLayout, ViewLayout } from '../../src/application/types';
+import { FieldType, FilterType } from '../../src/application/database-yjs/database.type';
+import { SelectOptionFilterCondition } from '../../src/application/database-yjs/fields/select-option/select_option.type';
+import { DatabaseViewLayout, type YDatabase, type YDatabaseFilter, ViewLayout, YjsDatabaseKey } from '../../src/application/types';
 
-import { createFixtureFields } from './dashboard-fixture-api';
+import { createFixtureFields, syncFixtureDatabase } from './dashboard-fixture-api';
 import { apiGet, apiHeaders, apiPost } from './dashboard-shared-helpers';
+import { readDocumentTextBlock } from './page-context-manifest';
 import { TestConfig } from './test-config';
 
 export const meetingDecision = 'We agreed to fix the open navigation issue.';
@@ -157,6 +160,74 @@ export async function seedPageContextSources(request: APIRequestContext, token: 
     openRowKey,
     closedRowKey,
   };
+}
+
+export async function setIssueFilter(
+  request: APIRequestContext, token: string,
+  fixture: Awaited<ReturnType<typeof seedPageContextSources>>, option: 'issue-open' | 'issue-closed',
+  viewId = fixture.mountedTab,
+) {
+  const state = await syncFixtureDatabase(request, token, fixture.workspace, fixture.externalDatabase);
+  const doc = new Y.Doc();
+
+  try {
+    Y.applyUpdate(doc, state.missingUpdate);
+    const database = doc.getMap('data').get('database') as YDatabase;
+    const tab = database.get(YjsDatabaseKey.views).get(viewId);
+
+    if (!tab) throw new Error('Missing fixture database tab');
+    const filters = tab.get(YjsDatabaseKey.filters);
+
+    expect(filters.length).toBeLessThanOrEqual(1);
+    const vector = Y.encodeStateVector(doc);
+
+    if (filters.length) {
+      const filter = filters.get(0);
+
+      expect(filter.get(YjsDatabaseKey.field_id)).toBe(fixture.statusField);
+      filter.set(YjsDatabaseKey.content, option);
+    } else {
+      const filter = new Y.Map() as YDatabaseFilter;
+
+      filter.set(YjsDatabaseKey.id, randomUUID());
+      filter.set(YjsDatabaseKey.field_id, fixture.statusField);
+      filter.set(YjsDatabaseKey.type, FieldType.SingleSelect);
+      filter.set(YjsDatabaseKey.filter_type, FilterType.Data);
+      filter.set(YjsDatabaseKey.condition, SelectOptionFilterCondition.OptionIs);
+      filter.set(YjsDatabaseKey.content, option);
+      filters.push([filter]);
+    }
+
+    const update = Y.encodeStateAsUpdate(doc, vector);
+
+    await syncFixtureDatabase(request, token, fixture.workspace, fixture.externalDatabase, update, state.collabVersion);
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** Change the original CRDT text at its original block ID, as a native Web client does. */
+export async function editFixtureParagraph(
+  request: APIRequestContext, token: string, workspace: string, view: string, previousText: string, nextText: string,
+) {
+  const { route, doc, blockId, text } = await readDocumentTextBlock(
+    request, token, workspace, view, 'paragraph', previousText,
+  );
+
+  try {
+    const vector = Y.encodeStateVector(doc);
+
+    doc.transact(() => {
+      text.delete(0, text.length);
+      text.insert(0, nextText);
+    });
+    await apiPost(request, token, route + '/web-update', {
+      collab_type: 0, doc_state: Array.from(Y.encodeStateAsUpdate(doc, vector)),
+    });
+    return blockId;
+  } finally {
+    doc.destroy();
+  }
 }
 
 export async function putIssueRow(

@@ -1,10 +1,11 @@
-import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuidv4 } from 'uuid';
 
-import { EventType, on } from '@/application/session/event';
-import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
+import { isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
+import { PrivateAnswer } from '@/components/chat/components/chat-messages/private-answer';
+import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { PrivateEvidenceAnswer, PrivateTurnPage } from '@/components/chat/request/private-evidence';
 import { ChatSettings } from '@/components/chat/types/request';
 import { Button } from '@/components/ui/button';
@@ -17,31 +18,14 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 
-function subscribeSession(update: () => void) {
-  const off = [EventType.SESSION_REFRESH, EventType.SESSION_INVALID, EventType.SESSION_VALID].map((event) =>
-    on(event, update)
-  );
-
-  window.addEventListener('storage', update);
-  window.addEventListener('pageshow', update);
-  return () => {
-    off.forEach((unsubscribe) => unsubscribe());
-    window.removeEventListener('storage', update);
-    window.removeEventListener('pageshow', update);
-  };
-}
-
-const sessionGeneration = () => captureTokenSession().generation;
-
 export function PrivateQuestion({ chatSettings }: { chatSettings?: ChatSettings | null }) {
   const { workspaceId, chatId, currentUser, openingViewId } = useChatContext();
-  const generation = useSyncExternalStore(subscribeSession, sessionGeneration);
-  const session = captureTokenSession();
+  const session = useChatSession();
 
   if (!currentUser?.uuid || currentUser.uuid !== session.userId) return null;
   return (
     <PrivateQuestionDialog
-      key={`${workspaceId}:${chatId}:${session.userId}:${generation}:${openingViewId || ''}`}
+      key={`${workspaceId}:${chatId}:${session.userId}:${session.generation}:${openingViewId || ''}`}
       session={session}
       chatSettings={chatSettings}
     />
@@ -96,7 +80,7 @@ function PrivateTurn({
   close: () => void;
 }) {
   const { t } = useTranslation();
-  const { requestInstance, openingViewId, onOpenView } = useChatContext();
+  const { requestInstance, openingViewId } = useChatContext();
   const [query, setQuery] = useState('');
   const chatSources = chatSettings?.rag_ids ?? [];
   const [scope, setScope] = useState(
@@ -239,26 +223,7 @@ function PrivateTurn({
         {t(pending ? 'chat.privateQuestion.reading' : 'chat.privateQuestion.ask')}
       </Button>
       {error && <p role='alert'>{t('chat.privateQuestion.error')}</p>}
-      {answer && (
-        <section aria-live='polite' className='flex flex-col gap-2'>
-          <p className='whitespace-pre-wrap break-words'>{answer.text}</p>
-          {answer.sources.map((source) => (
-            <Button
-              key={source.citation_id}
-              type='button'
-              variant='ghost'
-              className='justify-start'
-              onClick={() => {
-                if (!isTokenSessionCurrent(session)) return;
-                close();
-                onOpenView?.(source.view_id, source.database_row_id || source.block_id || undefined);
-              }}
-            >
-              [{source.citation_id}] {source.source_kind.replaceAll('_', ' ')}
-            </Button>
-          ))}
-        </section>
-      )}
+      {answer && <PrivateAnswer answer={answer} session={session} onNavigate={close} />}
     </form>
   );
 }

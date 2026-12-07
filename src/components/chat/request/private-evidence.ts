@@ -14,6 +14,11 @@ export interface PrivateEvidenceAnswer {
   sources: PrivateEvidenceSource[];
 }
 
+export interface ChatParentEvidence {
+  page_context_id: string;
+  context_chat_id: string;
+}
+
 function isSource(value: unknown): value is PrivateEvidenceSource {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Partial<PrivateEvidenceSource> & { source?: string };
@@ -33,7 +38,7 @@ function isSource(value: unknown): value is PrivateEvidenceSource {
 export async function fetchPrivateEvidence(
   url: string,
   query: string,
-  sourceIds: string[],
+  scope: string[] | ChatParentEvidence,
   session: TokenSessionWitness,
   signal: AbortSignal,
   saveTurnId?: string
@@ -45,7 +50,11 @@ export async function fetchPrivateEvidence(
       'Content-Type': 'application/json',
       'x-platform': 'web-app',
     },
-    body: JSON.stringify({ private_evidence: { query, source_ids: sourceIds }, save_private_turn: saveTurnId }),
+    body: JSON.stringify({
+      private_evidence: { query, ...(Array.isArray(scope) ? { source_ids: scope } : scope) },
+      verify_starter_question: Array.isArray(scope) ? undefined : true,
+      save_private_turn: saveTurnId,
+    }),
     signal,
     cache: 'no-store',
   });

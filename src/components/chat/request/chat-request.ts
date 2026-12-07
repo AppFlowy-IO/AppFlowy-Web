@@ -26,7 +26,7 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
-import { fetchPrivateEvidence, privateHistoryRequest, PrivateTurnPage, SavedPrivateTurn } from './private-evidence';
+import { ChatParentEvidence, fetchPrivateEvidence, privateHistoryRequest, PrivateTurnPage, SavedPrivateTurn } from './private-evidence';
 import { extractNextJsonObject } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -286,6 +286,17 @@ export class ChatRequest {
     return Promise.reject(res?.data);
   }
 
+  async getStarterQuestions(pageContextId: string, signal: AbortSignal): Promise<string[]> {
+    const url = `/api/chat/${this.workspaceId}/${this.chatId}/suggested-questions`;
+    const { data } = await this.axiosInstance.get<{ code: number; data: { questions: string[] } }>(url, {
+      params: { page_context_id: pageContextId },
+      signal,
+    });
+
+    if (data.code !== 0) return Promise.reject(data);
+    return data.data.questions;
+  }
+
   async getSuggestions(questionId: number) {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/${questionId}/related_question`;
 
@@ -342,14 +353,14 @@ export class ChatRequest {
   /** An optional turn ID saves the exchange in its reader-only history. */
   fetchPrivateEvidence(
     query: string,
-    sourceIds: string[],
+    scope: string[] | ChatParentEvidence,
     session: TokenSessionWitness,
     signal: AbortSignal,
     saveTurnId?: string
   ) {
     const url = `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/answer/stream`;
 
-    return fetchPrivateEvidence(url, query, sourceIds, session, signal, saveTurnId);
+    return fetchPrivateEvidence(url, query, scope, session, signal, saveTurnId);
   }
 
   private get privateHistoryUrl() {

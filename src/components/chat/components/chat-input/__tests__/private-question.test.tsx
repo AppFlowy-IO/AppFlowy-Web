@@ -95,6 +95,27 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it('sends only the chat and page identifiers with a starter question and reads the cited answer', async () => {
+  signIn('ada');
+  fetchMock.mockResolvedValue(payload('The pilot launches on Friday [M1].', [{
+    source: 'appflowy', source_kind: 'document', view_id: 'child-note', block_id: 'milestone', citation_id: 'M1',
+  }]));
+  const scope = { page_context_id: 'parent-note', context_chat_id: 'shared-chat' };
+
+  const answer = await request.fetchPrivateEvidence('When is the pilot?', scope, captureTokenSession(), new AbortController().signal);
+
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [url, options] = fetchMock.mock.calls[0];
+
+  expect(url).toBe('https://cloud.example/api/chat/workspace/shared-chat/answer/stream');
+  expect(options.headers.Authorization).toBe('Bearer token-ada');
+  expect(JSON.parse(options.body)).toEqual({
+    private_evidence: { query: 'When is the pilot?', ...scope },
+    verify_starter_question: true,
+  });
+  expect(answer.sources[0]).toMatchObject({ citation_id: 'M1', view_id: 'child-note', block_id: 'milestone' });
+});
+
 it('posts one private request, renders literal text and opens the exact cited row without writing to the shared chat', async () => {
   signIn('reader-one');
   const sharedActions = [

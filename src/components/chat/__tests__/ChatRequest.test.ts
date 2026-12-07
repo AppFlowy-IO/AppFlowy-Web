@@ -307,6 +307,25 @@ describe('ChatRequest', () => {
     });
   });
 
+  describe('getStarterQuestions', () => {
+    it('requests questions for the chat parent without a message ID', async () => {
+      const { signal } = new AbortController();
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { questions: ['Which issues are open?'] } } });
+      await expect(chatRequest.getStarterQuestions('parent', signal)).resolves.toEqual(['Which issues are open?']);
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/suggested-questions`, {
+        params: { page_context_id: 'parent' }, signal,
+      });
+    });
+
+    it('rejects an unsuccessful application response', async () => {
+      const response = { code: 1012, message: 'Unavailable' };
+
+      mockAxiosInstance.get.mockResolvedValue({ data: response });
+      await expect(chatRequest.getStarterQuestions('parent', new AbortController().signal)).rejects.toEqual(response);
+    });
+  });
+
   describe('getSuggestions', () => {
     it('should fetch suggestions successfully', async () => {
       const mockSuggestions = {

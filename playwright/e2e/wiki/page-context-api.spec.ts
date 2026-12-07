@@ -2,17 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 
 import { type APIRequestContext, expect, test } from '@playwright/test';
-import * as Y from 'yjs';
 
-import { FieldType, FilterType } from '../../../src/application/database-yjs/database.type';
-import { SelectOptionFilterCondition } from '../../../src/application/database-yjs/fields/select-option/select_option.type';
-import { type YDatabase, type YDatabaseFilter, ViewLayout, YjsDatabaseKey } from '../../../src/application/types';
+import { ViewLayout } from '../../../src/application/types';
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from '../../support/auth-utils';
-import { syncFixtureDatabase } from '../../support/dashboard-fixture-api';
 import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-helpers';
 import { expectPageContextEvidence, expectWikiChecklist, selectWikiPage } from '../../support/page-context-evidence';
 import {
-  checklistItem, closedIssue, meetingDecision, milestoneTitle, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources,
+  checklistItem, closedIssue, editFixtureParagraph, meetingDecision, milestoneTitle, openIssue, putIssueRow, readFixtureFolder,
+  seedPageContextSources, setIssueFilter,
 } from '../../support/page-context-fixture';
 import { readDocumentTextBlock, requireLocalPageContextServices, signInPageContextActor, type PageContextManifest } from '../../support/page-context-manifest';
 import { expectMixedRootAndSourcesRejected, expectRootedContext, readRootedContext, removeFixtureEmbed, shareFixturePage } from '../../support/rooted-page-context';
@@ -36,70 +33,6 @@ async function signInActor(request: APIRequestContext, role: string, existingEma
   expect(verified.ok()).toBe(true);
   expect((await verified.json()).code).toBe(0);
   return actor;
-}
-
-async function setIssueFilter(
-  request: APIRequestContext, token: string, fixture: Fixture, option: 'issue-open' | 'issue-closed',
-) {
-  const state = await syncFixtureDatabase(request, token, fixture.workspace, fixture.externalDatabase);
-  const doc = new Y.Doc();
-
-  try {
-    Y.applyUpdate(doc, state.missingUpdate);
-    const database = doc.getMap('data').get('database') as YDatabase;
-    const tab = database.get(YjsDatabaseKey.views).get(fixture.mountedTab);
-
-    if (!tab) throw new Error('Missing linked database tab');
-    const filters = tab.get(YjsDatabaseKey.filters);
-
-    expect(filters.length).toBeLessThanOrEqual(1);
-    const vector = Y.encodeStateVector(doc);
-
-    if (filters.length) {
-      const filter = filters.get(0);
-
-      expect(filter.get(YjsDatabaseKey.field_id)).toBe(fixture.statusField);
-      filter.set(YjsDatabaseKey.content, option);
-    } else {
-      const filter = new Y.Map() as YDatabaseFilter;
-
-      filter.set(YjsDatabaseKey.id, randomUUID());
-      filter.set(YjsDatabaseKey.field_id, fixture.statusField);
-      filter.set(YjsDatabaseKey.type, FieldType.SingleSelect);
-      filter.set(YjsDatabaseKey.filter_type, FilterType.Data);
-      filter.set(YjsDatabaseKey.condition, SelectOptionFilterCondition.OptionIs);
-      filter.set(YjsDatabaseKey.content, option);
-      filters.push([filter]);
-    }
-
-    const update = Y.encodeStateAsUpdate(doc, vector);
-
-    await syncFixtureDatabase(request, token, fixture.workspace, fixture.externalDatabase, update, state.collabVersion);
-  } finally {
-    doc.destroy();
-  }
-}
-
-/** Change the original CRDT text at its original block ID, as a native Web client does. */
-async function editMeeting(request: APIRequestContext, token: string, fixture: Fixture) {
-  const { route, doc, blockId, text } = await readDocumentTextBlock(
-    request, token, fixture.workspace, fixture.meeting, 'paragraph', meetingDecision,
-  );
-
-  try {
-    const vector = Y.encodeStateVector(doc);
-
-    doc.transact(() => {
-      text.delete(0, text.length);
-      text.insert(0, revisedDecision);
-    });
-    await apiPost(request, token, route + '/web-update', {
-      collab_type: 0, doc_state: Array.from(Y.encodeStateAsUpdate(doc, vector)),
-    });
-    return blockId;
-  } finally {
-    doc.destroy();
-  }
 }
 
 interface RowDetail { id: string; cells: Record<string, unknown> }
@@ -162,7 +95,7 @@ test(`${accountLabel} edit a linked document and database row and read current P
     decision: meetingDecision, rows: [{ id: fixture.openRow, title: openIssue }], excludedText: [closedIssue, revisedDecision],
   });
 
-  const blockId = await editMeeting(request, owner.token, fixture);
+  const blockId = await editFixtureParagraph(request, owner.token, fixture.workspace, fixture.meeting, meetingDecision, revisedDecision);
 
   expect(blockId).toBe(before.block_id);
   const updatedRow = await putIssueRow(request, owner.token, fixture.workspace, fixture.externalDatabase, fixture.openRowKey, {
@@ -294,7 +227,7 @@ test('a root-only workspace wiki query follows live children and a filtered exte
   await setIssueFilter(request, owner.token, fixture, 'issue-open');
   await check('first read after restoring the saved tab filter', guest, visible);
 
-  const editedBlock = await editMeeting(request, owner.token, fixture);
+  const editedBlock = await editFixtureParagraph(request, owner.token, fixture.workspace, fixture.meeting, meetingDecision, revisedDecision);
 
   await putIssueRow(request, owner.token, fixture.workspace, fixture.externalDatabase, fixture.openRowKey, {
     [fixture.titleField]: openIssue, [fixture.statusField]: ['issue-closed'],
