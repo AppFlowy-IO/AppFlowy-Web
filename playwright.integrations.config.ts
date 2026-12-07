@@ -12,6 +12,7 @@ export default defineConfig(base, {
     '**/image*.spec.ts',
     '**/google-drive.spec.ts',
     '**/video*.spec.ts',
+    '**/audio.spec.ts',
   ],
   // Each worker starts Vite; keep the local default as small as the CI default.
   workers: 1,
