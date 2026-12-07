@@ -27,6 +27,7 @@ export const CALENDAR_REMINDER_LEAD_MS = 90_000;
 const POLL_INTERVAL = 10 * 60_000;
 const LOOK_AHEAD = 30 * 60_000;
 const EVENTS_ENDPOINT = '/calendar/v3/calendars/primary/events';
+const DISMISSAL_PREFIX = 'af-calendar-dismissal:';
 
 export function parseCalendarEvent(
   raw: GoogleEvent,
@@ -132,7 +133,7 @@ export class CalendarReminders {
   private pollTimer?: ReturnType<typeof setInterval>;
   private reminders = new Map<string, { event: CalendarEvent; timer: ReturnType<typeof setTimeout> }>();
   private pending = new Map<string, CalendarEvent>();
-  private handled = new Map<string, number>();
+  private dismissalExpiries = new Map<string, number>();
   private lastPoll = 0;
   private connectionsVersion = 0;
   private readonly dismissalPrefix: string;
@@ -143,16 +144,15 @@ export class CalendarReminders {
     private readonly onReminder: (event: CalendarEvent) => void,
     private readonly onDismiss: (key: string) => void
   ) {
-    this.dismissalPrefix = `af-calendar-dismissal:${workspaceId}:${userId}:`;
+    this.dismissalPrefix = `${DISMISSAL_PREFIX}${workspaceId}:${userId}:`;
   }
 
   start() {
     if (this.pollTimer || this.lifetime.signal.aborted) return;
     try {
+      // Another workspace may have closed before its dismissals expired.
       for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(this.dismissalPrefix) && Number(localStorage.getItem(key)) <= Date.now()) {
-          localStorage.removeItem(key);
-        }
+        if (key.startsWith(DISMISSAL_PREFIX)) this.dismissalExpiries.set(key, Number(localStorage.getItem(key)));
       }
     } catch {
       // Browser storage can be unavailable in restricted contexts.
@@ -174,11 +174,12 @@ export class CalendarReminders {
 
   dismiss(event: CalendarEvent) {
     const key = calendarReminderKey(event);
+    const storageKey = this.dismissalPrefix + key;
     const expiry = event.start + 60 * 60_000;
 
-    this.handled.set(key, expiry);
+    this.dismissalExpiries.set(storageKey, expiry);
     try {
-      localStorage.setItem(this.dismissalPrefix + key, String(expiry));
+      localStorage.setItem(storageKey, String(expiry));
     } catch {
       // The current session still remembers the dismissal when storage is unavailable.
     }
@@ -194,6 +195,16 @@ export class CalendarReminders {
 
     this.request = request;
     this.lastPoll = Date.now();
+    for (const [storageKey, expiry] of this.dismissalExpiries) {
+      if (expiry > this.lastPoll) continue;
+      this.dismissalExpiries.delete(storageKey);
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        // The next service start can retry when browser storage is available.
+      }
+    }
+
     try {
       const connections = (await listConnections(this.workspaceId, request.signal)).filter(
         (connection) => connection.provider === 'google-calendar'
@@ -239,7 +250,6 @@ export class CalendarReminders {
       }
 
       for (const event of desired.values()) this.schedule(event);
-      for (const [key, expiry] of this.handled) if (expiry < Date.now()) this.handled.delete(key);
     } catch {
       /* Retry at the next poll or focus without turning network failures into notifications. */
     }
@@ -248,7 +258,12 @@ export class CalendarReminders {
   private schedule(event: CalendarEvent) {
     const key = calendarReminderKey(event);
 
-    if (this.handled.has(key) || this.pending.has(key) || event.start < Date.now() || this.lifetime.signal.aborted)
+    if (
+      this.dismissalExpiries.has(this.dismissalPrefix + key) ||
+      this.pending.has(key) ||
+      event.start < Date.now() ||
+      this.lifetime.signal.aborted
+    )
       return;
     const existing = this.reminders.get(key);
 
@@ -284,7 +299,7 @@ export class CalendarReminders {
       const currentKey = calendarReminderKey(event);
 
       if (
-        this.handled.has(currentKey) ||
+        this.dismissalExpiries.has(this.dismissalPrefix + currentKey) ||
         this.pending.has(currentKey) ||
         hasSavedDismissal(this.dismissalPrefix + currentKey)
       ) {

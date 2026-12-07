@@ -205,6 +205,31 @@ describe('Google Calendar meeting reminders', () => {
     expect(localStorage.getItem('unrelated-setting')).toBe('value');
   });
 
+  it.each([
+    ['the original session', undefined],
+    ['a reopened session', 'workspace'],
+    ['another workspace', 'other-workspace'],
+  ] as const)('expires stored dismissals on the next poll while offline in %s', async (_session, reopenedWorkspace) => {
+    service.start();
+    await jest.advanceTimersByTimeAsync(210_000);
+    service.dismiss(show.mock.calls[0][0]);
+    const [key] = Object.keys(localStorage);
+    const expiry = now + 65 * 60_000;
+
+    api.listConnections.mockRejectedValue(new Error('offline'));
+    if (reopenedWorkspace) {
+      service.dispose();
+      service = new CalendarReminders(reopenedWorkspace, 'user', show, dismiss);
+      service.start();
+    }
+
+    jest.setSystemTime(expiry - 1);
+    await service.refresh();
+    expect(localStorage.getItem(key)).toBe(String(expiry));
+    await jest.advanceTimersByTimeAsync(10 * 60_000);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
   it('keeps a dismissal for the current session when browser storage is blocked', async () => {
     const blocked = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Blocked'); });
     try {
