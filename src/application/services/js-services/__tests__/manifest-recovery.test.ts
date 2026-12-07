@@ -7,7 +7,7 @@ import { Types, YDoc } from '@/application/types';
 import { collab } from '@/proto/messages';
 
 import { deleteSetDigest } from '../delete-set-digest';
-import { confirmManifestSync, handleMessage, initSync, SyncContext } from '../sync-protocol';
+import { bindSyncContext, confirmManifestSync, handleMessage, initSync, SyncContext, UpdateFlags } from '../sync-protocol';
 
 jest.mock('@/application/db', () => ({ deleteCollabDB: jest.fn(async () => undefined) }));
 jest.mock('@/application/sync-outbox', () => ({
@@ -25,7 +25,7 @@ const createDoc = (): YDoc => {
   docs.push(doc);
   return doc;
 };
-const fixture = () => {
+const fixture = (collabType = Types.DatabaseRow) => {
   const doc = createDoc();
   const server = createDoc();
   const emit = jest.fn();
@@ -33,13 +33,13 @@ const fixture = () => {
   const ready = jest.fn(() => true);
 
   doc.getText('title').insert(0, 'retained row');
-  const ctx: SyncContext = { doc, collabType: Types.DatabaseRow, emit, onManifestSync: confirmed, canRetry: ready };
+  const ctx: SyncContext = { doc, collabType, emit, onManifestSync: confirmed, canRetry: ready };
 
   contexts.push(ctx);
   initSync(ctx);
   emit.mockClear();
   const manifest = (peer = server): collab.ICollabMessage => ({
-    objectId: doc.guid, collabType: Types.DatabaseRow,
+    objectId: doc.guid, collabType,
     syncRequest: {
       stateVector: Y.encodeStateVector(peer),
       deleteSet: { digest: deleteSetDigest(peer) },
@@ -213,15 +213,115 @@ test('does not claim convergence while Yjs still has unresolved dependencies', (
   author.getText('other').insert(1, 'b');
   Y.applyUpdate(f.doc, updates[1]);
   expect(f.doc.store.pendingStructs).toBeTruthy();
-  f.dropUpload();
+  // Rebinding a partial cache must retry even when its first request is lost.
+  bindSyncContext(f.ctx);
+  f.emit.mockClear();
+  jest.advanceTimersByTime(60_000);
+  expect(f.emit).toHaveBeenCalledTimes(1);
+  f.emit.mockClear();
+  handleMessage(f.ctx, f.manifest());
   confirmManifestSync(f.ctx, f.manifest(f.doc).syncRequest!);
   expect(f.confirmed).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(60_000);
+  jest.advanceTimersByTime(120_000);
   expect(f.emit).toHaveBeenCalledTimes(1);
   Y.applyUpdate(f.doc, updates[0]);
   expect(f.doc.store.pendingStructs).toBeFalsy();
   confirmManifestSync(f.ctx, f.manifest(f.doc).syncRequest!);
   expect(f.confirmed).toHaveBeenCalledTimes(1);
+});
+
+test.each([UpdateFlags.Lib0v1, UpdateFlags.Lib0v2])(
+  'an open tab with a delayed select update preserves both option lists on the server (encoding %i)', (flags) => {
+    const f = fixture(Types.Database);
+    const author = createDoc();
+    const fields = new Y.Map<Y.Map<unknown>>();
+    const content = (name: string) => JSON.stringify({ disable_color: false, options: [{ id: 'one', name, color: 'Blue' }] });
+    const entries = [['Priority', '3'], ['Labels', '4'], ['Status', '3']];
+    const options = (doc: Y.Doc, id: string, type: string) => {
+      const field = doc.getMap<typeof fields>('database').get('fields')!.get(id)!;
+
+      return (field.get('type_option') as Y.Map<Y.Map<string>>).get(type)!;
+    };
+    const read = (doc: Y.Doc) => entries.map(([id, type]) => options(doc, id, type).get('content'));
+
+    f.server.getMap('database').set('fields', fields);
+    for (const [id, type] of entries) {
+      fields.set(id, new Y.Map<unknown>([['type_option', new Y.Map([[type, new Y.Map([['content', content(id)]])]])]]));
+    }
+
+    const baseline = Y.encodeStateAsUpdate(f.server);
+
+    Y.applyUpdate(author, baseline);
+    Y.applyUpdate(f.doc, baseline, 'remote');
+    const updates: Uint8Array[] = [];
+
+    author.on(flags === UpdateFlags.Lib0v1 ? 'update' : 'updateV2', (bytes: Uint8Array) => updates.push(bytes));
+    author.getMap('database').set('name', 'Review');
+    options(author, 'Priority', '3').set('content', content('High'));
+    options(author, 'Labels', '4').set('content', content('Customer'));
+    const receive = (payload: Uint8Array) => handleMessage(f.ctx, { objectId: f.doc.guid, update: { payload, flags } });
+    const upload = jest.mocked(enqueueOutboxUpdate);
+
+    receive(updates[1]);
+    receive(updates[2]);
+    expect(f.emit).toHaveBeenCalledWith(expect.objectContaining({ collabMessage: expect.objectContaining({
+      syncRequest: expect.anything(),
+    }) }));
+
+    // An independent local edit still takes the ordinary durable outbox path.
+    f.doc.getMap('database').set('description', 'Local edit');
+    expect(upload).toHaveBeenCalledTimes(1);
+    Y.applyUpdate(f.server, upload.mock.calls[0][0].payload);
+    upload.mockClear();
+    // A legacy server can ask repeatedly without sending a deletion digest.
+    const manifest = f.manifest();
+
+    delete manifest.syncRequest!.deleteSet;
+    for (let i = 0; i < 2; i++) handleMessage(f.ctx, manifest);
+    for (const [record] of upload.mock.calls) Y.applyUpdate(f.server, record.payload);
+    expect(read(f.server)).toEqual(['Priority', 'Labels', 'Status'].map(content));
+    expect(upload).not.toHaveBeenCalled();
+    expect(f.confirmed).not.toHaveBeenCalled();
+
+    receive(updates[0]);
+    handleMessage(f.ctx, f.manifest());
+    expect(upload).toHaveBeenCalledTimes(1);
+    Y.applyUpdate(f.server, upload.mock.calls[0][0].payload);
+    expect(read(f.server)).toEqual(['High', 'Customer', 'Status'].map(content));
+    expect(read(f.doc)).toEqual(read(f.server));
+    expect(f.server.getMap('database').get('description')).toBe('Local edit');
+    handleMessage(f.ctx, f.manifest());
+    expect(f.confirmed).toHaveBeenCalledTimes(1);
+  }
+);
+
+test('waits for the missing target of a deletion and then syncs the complete removal', () => {
+  const f = fixture(Types.Database);
+  const author = createDoc();
+  const edits: Uint8Array[] = [];
+
+  f.server.getMap('options').set('content', 'High');
+  for (const doc of [f.doc, author]) Y.applyUpdate(doc, Y.encodeStateAsUpdate(f.server), 'remote');
+  author.on('update', (update: Uint8Array) => edits.push(update));
+  author.getMap('fields').set('draft', true);
+  author.transact(() => {
+    author.getMap('fields').delete('draft');
+    author.getMap('options').delete('content');
+  });
+  const receive = (payload: Uint8Array) => handleMessage(f.ctx, { objectId: f.doc.guid, update: { flags: 0, payload } });
+
+  receive(edits[1]);
+  expect(f.doc.store.pendingStructs).toBeFalsy();
+  expect(f.doc.store.pendingDs).toBeTruthy();
+  handleMessage(f.ctx, f.manifest());
+  expect(enqueueOutboxUpdate).not.toHaveBeenCalled();
+  receive(edits[0]);
+  handleMessage(f.ctx, f.manifest());
+  const [[record]] = jest.mocked(enqueueOutboxUpdate).mock.calls;
+
+  Y.applyUpdate(f.server, record.payload);
+  expect(f.server.getMap('options').has('content')).toBe(false);
+  expect(f.server.store.pendingDs).toBeFalsy();
 });
 
 test.each(['version', 'databaseRestoreId'] as const)('rejects stale %s confirmation', (field) => {

@@ -23,6 +23,8 @@ import { Action, Notice } from './ui';
 import type { SlidesWorkflowProps } from './SlidesWorkflow';
 import type { SlideAssessment, PresentationStyle } from './types';
 
+type AnalysisRetry = 'template' | 'sources';
+
 const slideCounts: readonly number[] = SLIDE_COUNT_PRESETS;
 
 export default function SlideGenerationSetup({
@@ -111,12 +113,12 @@ export default function SlideGenerationSetup({
     selectionKey, props.isPro, props.customSlideCount, props.companyStyles,
     remainingSlides, maxSlides, maxTemplateBytes,
   ]);
-  const [feedback, setFeedback] = useState<{ key: string; message: string; upgrade: boolean }>();
+  const [feedback, setFeedback] = useState<{ key: string; message: string; upgrade: boolean; retry?: AnalysisRetry }>();
   const activeFeedback = feedback?.key === noticeKey ? feedback : undefined;
   const notice = activeFeedback?.message ?? '';
   const noticeUpgrade = activeFeedback?.upgrade ?? false;
-  const setNotice = (message: string, upgrade = false) =>
-    setFeedback(message ? { key: noticeKey, message, upgrade } : undefined);
+  const setNotice = (message: string, upgrade = false, retry?: AnalysisRetry) =>
+    setFeedback(message ? { key: noticeKey, message, upgrade, retry } : undefined);
 
   useEffect(() => {
     setDraft(undefined);
@@ -146,7 +148,7 @@ export default function SlideGenerationSetup({
       await work(controller.signal);
     } catch (error) {
       if (!controller.signal.aborted) {
-        setNotice(error instanceof Error ? error.message : 'Unable to load the template.', presentationUpgradeRequired(error));
+        setNotice(error instanceof Error ? error.message : 'Unable to load the template.', presentationUpgradeRequired(error), 'template');
       }
     } finally {
       if (templateRequest.current === controller) {
@@ -256,7 +258,7 @@ export default function SlideGenerationSetup({
       if (!source || controller.signal.aborted) return;
       // Opening an existing result is free. A miss must still respect AI admission before assessment.
       if (!canGenerateSelection) {
-        setNotice(countPaywall ?? 'New slides are unavailable right now. Please try again shortly.', !!countPaywall);
+        setNotice(countPaywall ?? 'New slides are unavailable right now. Please try again shortly.', !!countPaywall, 'sources');
         return;
       }
 
@@ -291,7 +293,7 @@ export default function SlideGenerationSetup({
     } catch (error) {
       if (!controller.signal.aborted) {
         setAssessed(undefined);
-        setNotice(error instanceof Error ? error.message : 'Unable to analyze the sources.', presentationUpgradeRequired(error));
+        setNotice(error instanceof Error ? error.message : 'Unable to analyze the sources.', presentationUpgradeRequired(error), 'sources');
         if (presentationUpgradeRequired(error)) void props.onStatusRefresh?.();
       }
     } finally {
@@ -312,6 +314,11 @@ export default function SlideGenerationSetup({
   const review = draft ?? (style.templateName ? style : undefined);
   const needsReview = !!draft || !!review?.requiresReview || review?.reviewed === false;
   const requiresAnalysis = (!!review?.requiresReview || review?.reviewed === false) && !review?.serverStyle?.analysis;
+  const analyzeTemplate = review && requiresAnalysis && !importing
+    ? () => void runTemplateRequest((signal) => analyzeCandidate(review, signal))
+    : undefined;
+  const retryAnalysis = activeFeedback?.retry === 'template' ? analyzeTemplate
+    : activeFeedback?.retry === 'sources' && ready ? generate : undefined;
   const savedTemplates = props.styles.filter((item) => item.serverStyle);
   const updateReview = (patch: Partial<PresentationStyle>) => {
     if (!review?.serverStyle) return;
@@ -533,11 +540,10 @@ export default function SlideGenerationSetup({
                       <summary>Design guidance</summary>
                       <p>{review.serverStyle.analysis.guidelines}</p>
                     </details>
-                    <p className='ps-muted'>Save this template to use its theme in future presentations.</p>
                   </div>
                 )}
-                {requiresAnalysis && !importing && (
-                  <Action onClick={() => void runTemplateRequest((signal) => analyzeCandidate(review, signal))}>
+                {analyzeTemplate && (
+                  <Action onClick={analyzeTemplate}>
                     Analyze theme with AI
                   </Action>
                 )}
@@ -703,11 +709,6 @@ export default function SlideGenerationSetup({
               }}
             />
           </div>
-          {remainingSlides !== undefined && remainingSlides !== null && (
-            <p className='text-sm text-text-secondary'>
-              {remainingSlides} slides available for this request. Generating and regenerating use this allowance.
-            </p>
-          )}
           {!countPaywall && limitMessage && !props.reuse?.available && <Notice>{limitMessage}</Notice>}
           {requiresUpgrade && (
             <div
@@ -840,8 +841,8 @@ export default function SlideGenerationSetup({
         {notice && !props.reuse?.available && !requiresUpgrade && (
           <Notice>
             {notice}{' '}
-            {!assessing && (
-              <Action onClick={generate}>Retry analysis</Action>
+            {retryAnalysis && (
+              <Action onClick={retryAnalysis}>Retry analysis</Action>
             )}
           </Notice>
         )}

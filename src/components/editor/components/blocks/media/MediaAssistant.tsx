@@ -23,7 +23,13 @@ import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-
 import { WriterRequest } from '@/components/chat/request/writer-request';
 import { AIAssistantType, CompletionResult, CompletionRole } from '@/components/chat/types';
 import { MathEquationAILoading } from '@/components/editor/components/blocks/math-equation/MathEquationAILoading';
-import { PDFNode, ImageBlockNode, GoogleDriveBlockNode, AudioBlockNode } from '@/components/editor/editor.type';
+import {
+  PDFNode,
+  ImageBlockNode,
+  GoogleDriveBlockNode,
+  LinkPreviewNode,
+  AudioBlockNode,
+} from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -42,7 +48,7 @@ export default function MediaAssistant({
   actionLabel,
   verbatim = false,
 }: {
-  node: PDFNode | ImageBlockNode | GoogleDriveBlockNode | AudioBlockNode;
+  node: PDFNode | ImageBlockNode | GoogleDriveBlockNode | LinkPreviewNode | AudioBlockNode;
   text: string;
   prepareText?: (signal: AbortSignal) => Promise<string>;
   initialPrompt?: string;
@@ -81,8 +87,7 @@ export default function MediaAssistant({
   const last = useRef<{ prompt: string; history: CompletionResult[] }>();
   const panel = useRef<HTMLElement>(null);
   const originalUrl = useRef(node.data.url);
-  const source = useRef(text);
-  const summaryPrompt = initialPrompt || `${t('document.plugins.pdf.summaryPrompt')}\n\n${source.current}`;
+  const summaryPrompt = initialPrompt || `${t('document.plugins.pdf.summaryPrompt')}\n\n${text}`;
   const escapeDismissible = !input.trim() && !busy;
   const dismissible = mode === 'ask' && escapeDismissible && !last.current;
 
@@ -170,6 +175,7 @@ export default function MediaAssistant({
 
   const insertBelow = () => {
     const live = findSlateEntryByBlockId(editor, node.blockId)?.[0] as
+      | LinkPreviewNode
       | PDFNode
       | ImageBlockNode
       | GoogleDriveBlockNode
@@ -209,7 +215,11 @@ export default function MediaAssistant({
         ref={panel}
         className='mt-1 overflow-hidden rounded-xl border border-border-primary bg-surface-layer-02 text-sm shadow-menu'
         data-testid={
-          node.type === 'audio' ? 'audio-assistant' : node.type === 'google_drive'
+          node.type === 'audio'
+            ? 'audio-assistant'
+            : node.type === 'link_preview'
+            ? 'bookmark-assistant'
+            : node.type === 'google_drive'
             ? 'google-drive-assistant'
             : node.type === 'image'
             ? 'image-assistant'
@@ -277,7 +287,7 @@ export default function MediaAssistant({
             onSubmit={(event) => {
               event.preventDefault();
               if (!input.trim()) return;
-              const prompt = history.current.length ? input.trim() : `${input.trim()}\n\n${source.current}`;
+              const prompt = history.current.length ? input.trim() : `${input.trim()}\n\n${text}`;
 
               setTitle('ask');
               setInput('');

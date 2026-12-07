@@ -11,6 +11,7 @@ import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { AlignType, BlockType } from '@/application/types';
 import { handleCodeKeyDown } from '@/components/editor/components/blocks/code/code-keyboard';
+import { openLinkPreviewAtCaret } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { toggleInlineEquation } from '@/components/editor/utils/math-equation';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -50,6 +51,12 @@ export function useShortcuts(editor: ReactEditor) {
       const e = event.nativeEvent;
 
       if ((event.target as HTMLElement).closest('[contenteditable="false"]')) return;
+      if (!readOnly && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && openLinkPreviewAtCaret(editor)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
       if (!readOnly && isHotkey('mod+shift+e', e)) {
         // Keyboard selection can reach the DOM before Slate's selectionchange
         // handler. Use the current browser range for this formatting command.

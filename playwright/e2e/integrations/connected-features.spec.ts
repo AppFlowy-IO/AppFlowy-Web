@@ -95,7 +95,12 @@ test('connected Drive browsing and Calendar reminders lead to private, transcrib
     })
   );
   await page.goto(new URL('/integrations-fixture', integrationsURL).href);
-  await page.getByRole('button', { name: 'Choose from work@example.com' }).click();
+  // This file's launch options give it a worker of its own, and so a Vite
+  // server that compiles the app from nothing: allow for that first load.
+  const chooseWorkAccount = page.getByRole('button', { name: 'Choose from work@example.com' });
+
+  await expect(chooseWorkAccount).toBeVisible({ timeout: 60_000 });
+  await chooseWorkAccount.click();
   await pickDriveFile(page);
   await expect(page.getByTestId('selected-file')).toHaveText('Private roadmap · work@example.com');
   expect(

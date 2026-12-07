@@ -68,7 +68,7 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
     }
 
     if (type === MentionType.externalLink && url) {
-      return <MentionExternalLink url={url} />;
+      return <MentionExternalLink url={url} text={text} />;
     }
 
     if (type === MentionType.Person && person_id) {

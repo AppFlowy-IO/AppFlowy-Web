@@ -426,7 +426,7 @@ export function getBlockIndex(blockId: string, sharedRoot: YSharedRoot) {
   return parentChildren.toArray().findIndex((id) => id === blockId);
 }
 
-export function compatibleDataDeltaToYText(sharedRoot: YSharedRoot, ops: Op[], blockId: string) {
+export function compatibleDataDeltaToYText(sharedRoot: YSharedRoot, ops: Op[], blockId: string, textId = blockId) {
   const yText = new Y.Text();
 
   executeOperations(
@@ -442,15 +442,15 @@ export function compatibleDataDeltaToYText(sharedRoot: YSharedRoot, ops: Op[], b
           // Just add the yText to textMap without updating block
           const textMap = getTextMap(sharedRoot);
 
-          textMap.set(blockId, yText);
+          textMap.set(textId, yText);
           return;
         }
 
-        block.set(YjsEditorKey.block_external_id, blockId);
+        block.set(YjsEditorKey.block_external_id, textId);
         block.set(YjsEditorKey.block_external_type, YjsEditorKey.text);
         const textMap = getTextMap(sharedRoot);
 
-        textMap.set(blockId, yText);
+        textMap.set(textId, yText);
       },
     ],
     'compatibleDataDeltaToYText'

@@ -7,7 +7,7 @@ import PresentationStudio from '../PresentationStudio';
 import type { Artifact } from '../server-contract';
 import type { MindMap, PageSnapshot } from '../types';
 
-type ViewerProps = { map: MindMap; onMapChange?: (map: MindMap) => Promise<void> };
+type ViewerProps = { map: MindMap; onStyleChange?: (style: { structure: 'left'; branchLine: 'curved' }) => Promise<void> };
 let mockViewerProps: ViewerProps | undefined;
 let mockMounts = 0;
 
@@ -146,7 +146,7 @@ test('a ready page-structure map is not requested again for another view or an e
   expect(loadStructuralMap).toHaveBeenCalledTimes(1);
 });
 
-test('another map starts with fresh viewer state while edits to the same map keep it', async () => {
+test('another map starts with fresh viewer state while style saves to the same map keep it', async () => {
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source()} initialMode='mindmap' canWrite />);
   const savedView = await screen.findByTestId('server-map');
 
@@ -158,8 +158,28 @@ test('another map starts with fresh viewer state while edits to the same map kee
   expect(shown().dataset.mount).toBe('3');
   jest.mocked(editMap).mockResolvedValue(artifact('saved-map', 'Edited map', 3));
   await act(async () => {
-    await mockViewerProps!.onMapChange!(artifact('saved-map', 'Edited map').content);
+    await mockViewerProps!.onStyleChange!({ structure: 'left', branchLine: 'curved' });
   });
   expect(shown().textContent).toBe('Edited map');
   expect(shown().dataset.mount).toBe('3');
+});
+
+test('saving a map style saves the map as it is stored, not as it is shown', async () => {
+  const written = 'Figures are examples (see page:page:block:gone:rev:earlier).';
+  const stored = artifact('saved-map', 'Saved map', 2);
+
+  stored.content.warnings = [written];
+  jest
+    .mocked(loadPresentation)
+    .mockResolvedValue({ status, session: null, styles: [], map: stored.content, mapArtifact: stored } as never);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source()} initialMode='mindmap' canWrite />);
+  await screen.findByTestId('server-map');
+  // The reader is shown no citation ID.
+  expect(mockViewerProps!.map.warnings).toEqual(['Figures are examples (see [source unavailable]).']);
+  jest.mocked(editMap).mockResolvedValue(artifact('saved-map', 'Saved map', 3));
+  await act(async () => {
+    await mockViewerProps!.onStyleChange!({ structure: 'left', branchLine: 'curved' });
+  });
+  // The stored map keeps the text it was saved with.
+  expect(jest.mocked(editMap).mock.calls[0][1].map.warnings).toEqual([written]);
 });

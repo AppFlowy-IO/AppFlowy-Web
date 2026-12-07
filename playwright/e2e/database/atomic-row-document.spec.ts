@@ -408,6 +408,47 @@ test('new ordinary rows can open an atomic empty page immediately after normal s
   commands.forEach(expectDefaultSchema);
 });
 
+test('a populated row page reopens from its persistent cache while offline', async ({ page, request }) => {
+  const rowId = await createGrid(page, request);
+  const editor = editorForRow(page);
+  const text = 'Operations body for Lantern shift.';
+
+  await openRowDetailByRowId(page, rowId);
+  await expect(editor).toBeVisible();
+  await RowDetailSelectors.titleInput(page).fill('Lantern shift');
+  await editor.fill(text);
+  await expect(editor).toContainText(text);
+  await expectRowEmptyFlag(page, rowId, false);
+  await closeRowDetailWithEscape(page);
+
+  const gridUrl = page.url();
+  const rowUrl = new URL(gridUrl);
+
+  rowUrl.searchParams.set('r', rowId);
+  await page.goto(rowUrl.href);
+  await expect(page.getByTestId('editor-content').getByText(text, { exact: true })).toBeVisible();
+  // Return from the full-page row with a fresh grid mount, dropping its in-memory document.
+  await page.goto(gridUrl);
+  await expect(rowIcon(page, rowId)).toBeVisible();
+  const commands = collectCreationCommands(page);
+
+  await page.context().setOffline(true);
+  try {
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    await openRowDetailByRowId(page, rowId);
+    await expect(RowDetailSelectors.modal(page)).toHaveAttribute('data-peek-mode', 'side');
+    await expect(editor).toContainText(text);
+    await expect(page.getByTestId('row-document-load-error')).toHaveCount(0);
+    await closeRowDetailWithEscape(page);
+  } finally {
+    await page.context().setOffline(false);
+  }
+
+  await openRowDetailByRowId(page, rowId);
+  await expect(editor).toContainText(text);
+  expect(commands, 'reopening the same populated body must not request atomic creation').toHaveLength(0);
+});
+
 test('a new row page opened offline shows an inline error without an editor and opens only after reconnect', async ({
   page,
   request,

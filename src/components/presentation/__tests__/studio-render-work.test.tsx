@@ -5,6 +5,7 @@ import { notify } from '@/components/_shared/notify';
 
 import {
   createGenerationRunner,
+  deckBelongsToPage,
   loadPresentation,
   loadSavedDeck,
   loadSourceSnapshot,
@@ -26,6 +27,7 @@ jest.mock('../server-client', () => ({ PresentationAPIError: class extends Error
 jest.mock('../presentation-client', () => ({
   PresentationAPIError: jest.requireMock('../server-client').PresentationAPIError,
   createGenerationRunner: jest.fn(),
+  deckBelongsToPage: jest.fn(),
   loadPresentation: jest.fn(),
   loadSavedDeck: jest.fn(),
   loadSourceSnapshot: jest.fn(),
@@ -60,7 +62,7 @@ jest.mock('../SlidesWorkflow', () => {
           <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: !props.options.allowWebSearch })}>
             Toggle web search
           </button>
-          <button onClick={() => props.onStage('story')}>Edit story</button>
+          <button disabled={!props.canEdit} onClick={() => props.onStage('story')}>Edit story</button>
           <button onClick={props.onCancel}>Cancel setup</button>
           <button onClick={() => props.onPlan((plan) => ({ ...plan, title: 'Edited title' }))}>Change story</button>
           <span data-testid='outline-changed'>{String(props.hasOutlineChanges)}</span>
@@ -162,6 +164,9 @@ beforeEach(() => {
     value: (value: unknown) => JSON.parse(JSON.stringify(value)),
   });
   jest.mocked(createGenerationRunner).mockReturnValue(run);
+  // These tests count renders. The page lookup of a deck opened from Share stays unanswered,
+  // so its answer cannot add one in the middle of a count.
+  jest.mocked(deckBelongsToPage).mockReturnValue(new Promise(() => undefined));
   jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [] } as never);
   jest.mocked(loadSourceSnapshot).mockResolvedValue(source);
   jest.mocked(loadSavedDeck).mockResolvedValue(deck);
@@ -185,7 +190,7 @@ test('job polls that repeat the shown state do not render the studio again', asy
     report = onJob;
     return new Promise(() => undefined);
   });
-  open();
+  open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
   fireEvent.click(screen.getByText('Edit story'));
   fireEvent.click(generateButton());
@@ -240,10 +245,12 @@ test('story plans are compared when the draft changes, not on unrelated renders'
 });
 
 test('the setup stage reaches the dialog before any stage paints', async () => {
-  open();
+  open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
+  fireEvent.click(screen.getByText('Regenerate'));
   fireEvent.click(screen.getByText('Edit story'));
   expect(mockStageReports).toEqual([
+    ['preview', false],
     ['setup', true],
     ['story', false],
   ]);

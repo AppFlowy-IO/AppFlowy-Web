@@ -153,11 +153,12 @@ When('I insert a Dashboard through the slash menu', async ({ page }) => {
   await page.getByTestId('slash-menu-dashboard').click();
 });
 
-Then('the dashboard opens in the page modal', async ({ page }) => {
+Then('the dashboard opens in Edit mode in the page modal', async ({ page }) => {
   const dialog = page.locator('[role="dialog"]').last();
 
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   await expect(dialog.getByTestId('dashboard-view')).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByTestId('dashboard-done-button')).toBeVisible();
 });
 
 When('I close the dashboard page modal', async ({ page }) => {
@@ -174,6 +175,13 @@ Then('the document contains a dashboard block', async ({ page }) => {
 
 When('I link the {string} database as a dashboard through the slash menu', async ({ page }, name: string) => {
   await insertLinkedDatabaseViaSlash(page, documentViewId(page), name, 'Dashboard');
+});
+
+When('I return to the database and reopen the document', async ({ page }) => {
+  await page.goBack();
+  await expect(DatabaseGridSelectors.grid(page)).toBeVisible();
+  await page.goForward();
+  await expect(dashboardBlock(page).getByTestId('dashboard-view')).toBeVisible();
 });
 
 Then('the document contains a dashboard block titled {string}', async ({ page }, title: string) => {

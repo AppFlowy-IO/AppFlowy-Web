@@ -10,6 +10,8 @@ interface EditorInlineAttributes {
   font_color?: string;
   bg_color?: string;
   href?: string;
+  link_name?: string;
+  is_page_link?: boolean;
   code?: boolean;
   font_family?: string;
   formula?: string;
@@ -34,6 +36,8 @@ interface EditorInlineAttributes {
     include_time?: boolean;
     // external link
     url?: string;
+    link_name?: string;
+    is_page_link?: boolean;
     // mention person
     person_id?: string;
     person_name?: string;

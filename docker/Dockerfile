@@ -36,6 +36,9 @@ RUN apk add --no-cache tini
 # Copy built application
 COPY --from=builder /app/dist /usr/share/nginx/html/
 
+# llms.txt templates, outside the web root: docker/nginx.conf fills in the site's address
+COPY --from=builder /app/deploy/llms.txt /app/deploy/llms.official.txt /usr/share/nginx/llms/
+
 # Copy configuration files
 COPY --from=builder /app/docker/nginx.conf /etc/nginx/nginx.conf
 COPY --from=builder /app/docker/entrypoint.sh /docker-entrypoint.sh

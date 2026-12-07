@@ -2,7 +2,7 @@ import * as random from 'lib0/random';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useWebSocket from 'react-use-websocket';
 
-import { CollabSendWindow } from '@/application/realtime/send-window';
+import { CollabSendWindow, RealtimeBackpressureError } from '@/application/realtime/send-window';
 import { isAuthRefreshFailure } from '@/application/services/js-services/http/auth-refresh-error';
 import { defaultConfig } from '@/application/services/js-services/http/cloud-config';
 import { refreshToken } from '@/application/services/js-services/http/gotrue';
@@ -36,6 +36,7 @@ const JITTER_FACTOR = 0.3; // 30% jitter to prevent thundering herd
 const SLOW_POLL_INTERVAL = 60000; // 60s slow-poll after exhausting fast attempts
 const RECONNECT_NONCE_COOLDOWN = 5000; // 5s minimum between nonce-based reconnections
 const WS_READY_STATE_CONNECTING = 0;
+const WS_READY_STATE_OPEN = 1;
 const WS_READY_STATE_CLOSED = 3;
 
 type ReconnectAuthStatus = 'ready' | 'auth-failed' | 'transient-failed';
@@ -406,15 +407,32 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
     shouldConnect
   );
 
+  const hasOpenSocket = useCallback(
+    () => shouldConnectRef.current && getWebSocket()?.readyState === WS_READY_STATE_OPEN,
+    [getWebSocket]
+  );
+
   useLayoutEffect(() => {
     rawSendRef.current = (message, keep) => {
       const protobufMessage = messages.Message.encode(message).finish();
 
+      if (!keep && message.collabMessage?.update) {
+        // The shared socket proxy cannot send directly. Its library sender
+        // silently skips a closing socket, even while React still reports OPEN.
+        if (hasOpenSocket()) {
+          sendMessage(protobufMessage, false);
+          if (hasOpenSocket()) return;
+        }
+
+        // An uncertain handoff is safe to replay: Yjs updates are idempotent.
+        throw new RealtimeBackpressureError();
+      }
+
       sendMessage(protobufMessage, shouldConnectRef.current ? keep : false);
     };
 
-    sendWindow.setConnection(shouldConnect && readyState === 1, options.supportsUpdateAck === true);
-  }, [sendMessage, sendWindow, shouldConnect, readyState, options.supportsUpdateAck]);
+    sendWindow.setConnection(shouldConnect && readyState === WS_READY_STATE_OPEN, options.supportsUpdateAck === true);
+  }, [sendMessage, hasOpenSocket, sendWindow, shouldConnect, readyState, options.supportsUpdateAck]);
 
   useLayoutEffect(() => () => sendWindow.disconnect(), [sendWindow]);
 
@@ -483,7 +501,7 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       Log.debug('sending sync message:', message);
 
       if (!shouldConnectRef.current) {
-        rawSendRef.current(message, false);
+        rawSendRef.current(message, keep);
         return;
       }
 
@@ -492,7 +510,10 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
     [sendWindow]
   );
 
-  const canSendUpdate = useCallback((objectId?: string) => sendWindow.canSendUpdate(objectId), [sendWindow]);
+  const canSendUpdate = useCallback(
+    (objectId?: string) => hasOpenSocket() && sendWindow.canSendUpdate(objectId),
+    [hasOpenSocket, sendWindow]
+  );
   const subscribeSendReady = useCallback((listener: () => void) => sendWindow.subscribeReady(listener), [sendWindow]);
 
   const manualReconnect = useCallback(() => {

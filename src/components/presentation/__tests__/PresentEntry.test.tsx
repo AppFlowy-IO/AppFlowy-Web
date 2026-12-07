@@ -14,6 +14,9 @@ import PresentEntry from '../PresentEntry';
 import { serverOptions, sourceToSnapshot } from '../server-adapter';
 import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
 
+import { cellId } from './fixtures/database-source';
+import { blockCitation, editedPageSource, mediaCitation } from './fixtures/edited-page-source';
+
 import type { Artifact, SourceEnvelope, StoredSession, Theme } from '../server-contract';
 import type { MindMap } from '../types';
 
@@ -26,6 +29,8 @@ const mockRequest = jest.fn();
 let mockUserId = 'user';
 let mockSavedMap: Artifact<MindMap> | undefined;
 let mockSession: StoredSession | null = null;
+// The page as the server reads it now, for a test that needs more than the default document.
+let mockPage: SourceEnvelope | undefined;
 const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
 
 function mockSource(pageId = 'document'): SourceEnvelope {
@@ -54,12 +59,13 @@ function savedMap(map: MindMap, sourceRevision = 'server-envelope-document') {
 function mockWire(config: { url: string; method?: string; data?: { sources?: Array<{ pageId: string }>; session?: StoredSession['payload'] } }) {
   let data: unknown;
 
-  if (config.url.endsWith('/sources')) data = mockSource(config.data?.sources?.[0].pageId ?? 'document');
+  if (config.url.endsWith('/sources')) data = mockPage ?? mockSource(config.data?.sources?.[0].pageId ?? 'document');
   else if (config.url.endsWith('/status')) data = { schemaVersion: 1, promptBundleVersion: 'bundle', plan: 'free',
     usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [mockTheme], slideSchemas: [1, 2], maxSlides: 100,
     aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 } };
   else if (config.url.endsWith('/session')) data = config.method === 'PUT'
     ? { workspaceId: 'workspace', actorId: mockUserId, revision: (mockSession?.revision ?? 0) + 1, payload: config.data?.session, updatedAt: '2026-10-28T00:00:00Z' } : mockSession;
+  else if (config.url.endsWith('/map')) data = { items: mockSavedMap ? [mockSavedMap] : [], nextCursor: null };
   else if (config.url.endsWith('/decks') || config.url.endsWith('/styles')) data = { items: [], nextCursor: null };
   else if (config.url.endsWith('/artifacts/saved-map')) data = mockSavedMap;
   else if (config.url.endsWith('/map/structure')) data = { id: 'structural-map', workspaceId: 'workspace', version: 1, sourceRevision: 'server-envelope-document', origin: 'structural',
@@ -143,6 +149,7 @@ beforeEach(() => {
   mockUserId = 'user';
   mockSession = null;
   mockSavedMap = undefined;
+  mockPage = undefined;
   mockRequest.mockImplementation(mockWire);
 });
 
@@ -261,6 +268,81 @@ it('opens the server-saved mind map with canonical source numbers and native sou
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
 });
 
+it('restores each page’s map and generates once when its synced content changes', async () => {
+  let roadmap = mockSource('roadmap');
+  const interviews = mockSource('interviews');
+  const maps = new Map<string, { pageId: string; artifact: Artifact<MindMap> }>();
+  const generated: string[] = [];
+
+  function recordMap(page: SourceEnvelope, id: string, label: string) {
+    const content: MindMap = { schemaVersion: 1, warnings: [], nodes: [
+      { id: 'root', parentId: null, label, summary: '', sourceIds: ['canonical:page'] },
+    ] };
+    const record = { ...mockSavedMap!, id, version: 1, origin: 'ai', options: serverOptions(),
+      createdAt: new Date(1_800_000_000_000 + maps.size * 1_000).toISOString(), content, sourceRevision: page.revision };
+
+    maps.set(id, { pageId: page.sources[0].pageId, artifact: record });
+    return record;
+  }
+
+  savedMap({ schemaVersion: 1, nodes: [], warnings: [] });
+  const first = recordMap(roadmap, 'map-roadmap', 'June launch');
+
+  mockSession!.payload.narrative = { id: first.id, version: first.version };
+  mockRequest.mockImplementation((config) => {
+    const path = config.url as string;
+    const reply = (data: unknown) => Promise.resolve({ status: 200, data: { code: 0, data }, headers: {} });
+    const page = config.data?.sources?.[0].pageId === 'interviews' ? interviews : roadmap;
+
+    if (path.endsWith('/sources')) return reply(page);
+    if (path.endsWith('/map')) {
+      const items = Array.from(maps.values()).filter(({ pageId }) => pageId === config.params?.pageId)
+        .map(({ artifact }) => ({ id: artifact.id, version: artifact.version, origin: artifact.origin, createdAt: artifact.createdAt, kind: 'map' }));
+
+      return reply({ items, nextCursor: null });
+    }
+
+    if (path.includes('/artifacts/')) return reply(maps.get(path.split('/').pop()!)!.artifact);
+    if (path.endsWith('/generate')) {
+      expect(config.data.task).toBe('mindmap');
+      expect(config.data.sources).toEqual([{ pageId: page.sources[0].pageId, expectedRevision: page.sources[0].revision }]);
+      generated.push(page.sources[0].pageId);
+      const record = recordMap(page, 'generated-' + generated.length, page.blocks[1].text);
+
+      return reply({ id: 'job-' + generated.length, state: 'succeeded', kind: 'mindmap', artifactId: record.id, resultVersion: 1 });
+    }
+
+    if (path.endsWith('/session') && config.method === 'PUT') {
+      mockSession = { ...mockSession!, payload: config.data.session, revision: mockSession!.revision + 1 };
+      return reply(mockSession);
+    }
+
+    return mockWire(config);
+  });
+
+  const open = async (pageId: string, label: string) => {
+    const entry = render(<PresentEntry viewId={pageId} />);
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Present' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
+    await screen.findByRole('button', { name: label }, { timeout: 3_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Close enlarged mind map' }));
+    entry.unmount();
+  };
+
+  interviews.blocks[1].text = 'Customer interviews';
+  await open('roadmap', 'June launch');
+  await open('interviews', 'Customer interviews');
+  expect(generated).toEqual(['interviews']);
+  await open('roadmap', 'June launch');
+  roadmap = { ...roadmap, revision: 'edited-roadmap', sources: [{ ...roadmap.sources[0], revision: 'native-roadmap-2' }],
+    blocks: [roadmap.blocks[0], { ...roadmap.blocks[1], text: 'September launch' }] };
+  await open('roadmap', 'September launch');
+  await open('interviews', 'Customer interviews');
+  await open('roadmap', 'September launch');
+  expect(generated).toEqual(['interviews', 'roadmap']);
+});
+
 it('opens slide settings from a mind map without the narrative notice', async () => {
   savedMap({ schemaVersion: 1, nodes: [
     { id: 'root', parentId: null, label: 'Saved topic', summary: '', sourceIds: ['canonical:page'] },
@@ -281,20 +363,77 @@ it('opens slide settings from a mind map without the narrative notice', async ()
   expect(screen.queryByText(/Mind-map branches are included/)).toBeNull();
 });
 
-it('keeps a saved map from a different source revision out of current-page navigation', async () => {
+it('opens the sources of a map made before the page was edited where the page has them now', async () => {
+  mockPage = editedPageSource;
   savedMap({ schemaVersion: 1, nodes: [
-    { id: 'article', parentId: null, label: 'Imported AI article', summary: 'Actual source content', sourceIds: ['canonical:other-page'] },
-  ], warnings: [] }, 'another-authorized-source-revision');
-  render(<PresentEntry viewId='document' />);
+    { id: 'older', parentId: null, label: 'Older map', summary: '', sourceIds: [cellId, blockCitation('body', 'earlier'), mediaCitation] },
+  ], warnings: [] }, 'envelope-earlier');
+  render(<PresentEntry viewId='page' />);
   fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Imported AI article', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  // Each source is named by what the page has for it now: the row, the block and the image.
+  expect(screen.getByLabelText('Open source 1: LLM Experiments · v4 Hard examples › Passing answers')).toBeTruthy();
+  expect(screen.getByLabelText('Open source 3: Lab · Iteration process')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Open source 2: Lab · Iteration process'));
+  expect(mockToView).toHaveBeenCalledWith('page', 'body');
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
+});
+
+it('says that a source is gone when the page no longer has it, and never shows its ID', async () => {
+  const removed = blockCitation('removed', 'earlier');
+
+  mockPage = editedPageSource;
+  savedMap({ schemaVersion: 1, nodes: [
+    { id: 'older', parentId: null, label: 'Older map', summary: '', sourceIds: [removed, 'canonical:other-page'] },
+  ], warnings: [] }, 'envelope-earlier');
+  render(<PresentEntry viewId='page' />);
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  expect(screen.getByLabelText('Open source 2: Source unavailable')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Open source 1: Source unavailable'));
-  expect(await screen.findByText('Select the original source page and revision to follow this reference.')).toBeTruthy();
+  const message = 'This source was not found in this page as it is now, so it cannot be opened from here.';
+
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(document.body.textContent).not.toContain(removed);
   expect(mockToView).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
-  await waitFor(() => expect(screen.queryByText('Select the original source page and revision to follow this reference.')).toBeNull());
+  await waitFor(() => expect(screen.queryByText(message)).toBeNull());
   expect(await screen.findByRole('region', { name: 'Interactive mind map' })).toBeTruthy();
+});
+
+it('says on the page that a saved map is older, and passes each source on as the page has it now', async () => {
+  const onSource = jest.fn();
+  const page = sourceToSnapshot(editedPageSource);
+
+  savedMap({ schemaVersion: 1, nodes: [
+    { id: 'older', parentId: null, label: 'Older map', summary: '',
+      sourceIds: [cellId, blockCitation('script', 'earlier', ':lines:1-9'), mediaCitation] },
+  ], warnings: [] }, 'envelope-earlier');
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={page} initialMode='mindmap' canWrite onSource={onSource} />);
+  expect(await screen.findByText(/^This map is not based on the page as it is now\./)).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  fireEvent.click(screen.getByLabelText(/^Open source 1:/));
+  expect(onSource).toHaveBeenLastCalledWith(cellId, page);
+  // The code block has other lines now, so its citation is the block.
+  fireEvent.click(screen.getByLabelText(/^Open source 2:/));
+  expect(onSource).toHaveBeenLastCalledWith(blockCitation('script'), page);
+  fireEvent.click(screen.getByLabelText(/^Open source 3:/));
+  expect(onSource).toHaveBeenLastCalledWith(mediaCitation, page);
+  expect(onSource).toHaveBeenCalledTimes(3);
+});
+
+it('shows the notes and summaries of a saved map with names where the model wrote citation IDs', async () => {
+  savedMap({ schemaVersion: 1, nodes: [
+    { id: 'older', parentId: null, label: 'Older map', summary: `Rows such as ${cellId}.`, sourceIds: [cellId] },
+  ], warnings: [`Figures are examples (see ${blockCitation('body', 'earlier')} and ${blockCitation('removed', 'earlier')}).`] }, 'envelope-earlier');
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={sourceToSnapshot(editedPageSource)} initialMode='mindmap' canWrite />);
+  expect(await screen.findByText('Figures are examples (see “Iteration process” and [source unavailable]).')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  expect(screen.getByText('Rows such as “v4 Hard examples › Passing answers”.')).toBeTruthy();
+  expect(document.body.textContent).not.toContain(':rev:');
+  expect(document.body.textContent).not.toContain(cellId);
 });
 
 it('navigates an imported map only through its server-validated canonical reference', async () => {

@@ -97,6 +97,23 @@ describe('deploy/server', () => {
     expect(mockReadFileSync).not.toHaveBeenCalled();
   });
 
+  // Bun hands over the URL as text built from the Host header. A host the URL
+  // parser rejects used to throw here, and every path answered 500.
+  it.each(['999.999.999.999', '256.1.1.1', 'wiki.example.123'])(
+    'answers 400, not 500, when the Host header %s makes the request URL unreadable',
+    async (host) => {
+      const request = { url: `http://${host}/llms.txt`, method: 'GET', headers: new Headers({ host }) };
+
+      expect(() => new URL(request.url)).toThrow();
+
+      const response = await createServer(request as unknown as Request);
+
+      expect(response.status).toBe(400);
+      expect(mockBunFetch).not.toHaveBeenCalled();
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+    }
+  );
+
   it('answers readiness probes without calling the publish API or rendering HTML', async () => {
     const response = await createServer(makeRequest('/health'));
 

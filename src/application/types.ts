@@ -132,6 +132,9 @@ export enum LinkPreviewType {
 export interface LinkPreviewBlockData extends BlockData {
   url?: string;
   preview_type?: LinkPreviewType;
+  caption?: string;
+  link_name?: string;
+  is_page_link?: boolean;
 }
 
 export enum FieldURLType {
@@ -363,6 +366,8 @@ export interface Mention {
 
   // external link
   url?: string;
+  link_name?: string;
+  is_page_link?: boolean;
   type: MentionType;
 
   // mention person
@@ -1635,6 +1640,8 @@ export type LoadView = (
 ) => Promise<YDoc>;
 
 export interface LoadRowDocumentOptions {
+  /** Read only a hydrated local row body. A cache miss returns null without making a request. */
+  localOnly?: boolean;
   maxAttempts?: number;
   /** Require a successful server fetch instead of falling back to local cached content. */
   requireServerFetch?: boolean;

@@ -20,6 +20,7 @@
     "support/audio.fixture.tsx",
     "../playwright.image.config.ts",
     "../playwright.audio.config.ts",
+    "../playwright.bookmark.config.ts",
     "support/dashboard-owned-clone.fixture.tsx",
     "support/dashboard-view-startup.fixture.tsx",
     "support/chart-settings.fixture.tsx",

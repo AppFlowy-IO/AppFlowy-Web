@@ -1,7 +1,7 @@
 import '@/styles/app.scss';
 import { lazy, Suspense } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { BrowserRouter, Route, Routes, useParams } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useMatch } from 'react-router-dom';
 import { validate as isUuid } from 'uuid';
 
 import { ServerRenderedFallback } from '@/components/_shared/ServerRenderedFallback';
@@ -17,8 +17,7 @@ function App() {
         <Suspense fallback={<ServerRenderedFallback label='Loading page' />}>
           <Routes>
             <Route path='/app/pdf-preview' element={<PDFPreviewPage />} />
-            <Route path='/form/:token' element={<FormOrPublishedRoute />} />
-            <Route path='*' element={<MainAppRoutes />} />
+            <Route path='*' element={<FormOrPublishedRoute />} />
           </Routes>
         </Suspense>
       </ErrorBoundary>
@@ -29,12 +28,13 @@ function App() {
 /**
  * `/form/:value` predates public Forms as a valid published-page namespace.
  * Share tokens are UUIDs, so keep ordinary publish slugs on the existing app
- * route instead of sending them through the public Form API.
+ * route instead of sending them through the public Form API. Keep this inside
+ * the root wildcard so the publish fallback can match the full URL.
  */
-export function FormOrPublishedRoute() {
-  const { token } = useParams();
+function FormOrPublishedRoute() {
+  const token = useMatch('/form/:token')?.params.token;
 
-  return token && isUuid(token) ? <FormPage notFoundFallback={<MainAppRoutes />} /> : <MainAppRoutes />;
+  return token && isUuid(token) ? <FormPage token={token} notFoundFallback={<MainAppRoutes />} /> : <MainAppRoutes />;
 }
 
 function RouteError() {

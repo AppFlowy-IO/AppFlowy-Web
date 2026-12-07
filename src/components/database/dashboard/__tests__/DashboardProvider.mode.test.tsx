@@ -115,7 +115,11 @@ class PreferenceRecorder extends Map<string, DashboardModeSnapshot> {
 /** The Dashboard.test harness, plus a probe and an optional mode store. */
 function renderDashboard(
   rows: DashboardRow[],
-  { readOnly = false, modeStore }: { readOnly?: boolean; modeStore?: DashboardModeStore } = {}
+  { readOnly = false, isDocumentBlock = false, modeStore }: {
+    readOnly?: boolean;
+    isDocumentBlock?: boolean;
+    modeStore?: DashboardModeStore;
+  } = {}
 ) {
   const db = createDatabaseDoc(rows);
   const probe: Probe = { current: null };
@@ -123,6 +127,7 @@ function renderDashboard(
   const tree = (nextReadOnly: boolean, store: DashboardModeStore | undefined) => {
     const value: DatabaseContextState = {
       readOnly: nextReadOnly,
+      isDocumentBlock,
       databaseDoc: db.doc,
       databasePageId: VIEW_ID,
       activeViewId: VIEW_ID,
@@ -335,6 +340,18 @@ describe('DashboardProvider R-MODE', () => {
     remount(new Map());
     expect(editing()).toBe('false');
     expect(preference()).toBe('off');
+  });
+
+  it('opens a new empty document dashboard in Edit mode only on its first visit', () => {
+    markDashboardCreatedThisSession(VIEW_ID);
+    const { remount, setReadOnly } = renderDashboard([], { isDocumentBlock: true });
+
+    expect(editing()).toBe('true');
+    remount();
+    expect(editing()).toBe('false');
+    setReadOnly(true);
+    setReadOnly(false);
+    expect(editing()).toBe('false');
   });
 
   it('(g) remote widgets end the automatic Edit mode unless the editor started building', () => {

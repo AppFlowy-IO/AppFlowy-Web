@@ -1,7 +1,7 @@
 name: Web-CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - "main"
       - "develop"
@@ -204,6 +204,14 @@ jobs:
             'http://localhost:8080/api/pdf-proxy?url=http%3A%2F%2F127.0.0.1%2Ffile.pdf')
           test "$PDF_STATUS" = 400
           grep -q '^Invalid PDF request$' /tmp/appflowy-pdf-proxy-response
+
+      - name: Verify llms.txt describes the site it is served on
+        run: |
+          set -euo pipefail
+          # Both images: the nginx-only image fills in the file in nginx (docker/nginx.conf), the
+          # SSR image in the Bun server behind nginx. The script sends every request host of
+          # deploy/llms-txt-hosts.json, non-default ports included, and compares the answers.
+          node .github/scripts/check_llms_txt.mjs http://localhost:8080
 
       - name: Verify failed SSR startup makes the container unready
         if: matrix.dockerfile == 'docker/Dockerfile.ssr'

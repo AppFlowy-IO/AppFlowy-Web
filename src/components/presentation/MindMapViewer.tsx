@@ -8,11 +8,11 @@ import { TransformComponent, TransformWrapper, type ReactZoomPanPinchRef } from 
 import { getMermaidTheme } from '@/components/editor/components/blocks/code/mermaidTheme';
 import { isMac } from '@/utils/hotkeys';
 
-import { collapseBranches, expandBranch, indexMap, initialCollapsed, layoutMap, mapBranchPath } from './mindmap-layout';
+import { collapseBranches, drillDownDisabledReason, expandBranch, indexMap, initialCollapsed, layoutMap, mapBranchPath } from './mindmap-layout';
 import MindMapNodePopover from './MindMapNodePopover';
 import MindMapToolbar from './MindMapToolbar';
-import PresentationPaywall from './PresentationPaywall';
 import { MINDMAP_STYLE_MESSAGE, presentationUpgradeRequired } from './presentation-policy';
+import PresentationPaywall from './PresentationPaywall';
 import { MapNode, MindMap, MapOrigin } from './types';
 import { Action, Notice } from './ui';
 import { usePresentationFullscreen } from './usePresentationFullscreen';
@@ -102,15 +102,17 @@ export default function MindMapViewer({
   generationPaywall,
   map,
   origin,
-  onMapChange,
   mapStyle,
   onStyleChange,
   canGenerate,
   onGenerate,
   generateLabel,
+  refreshMessage,
+  onRetryRefresh,
   onSlides,
   onSource,
   sourceDetails,
+  sourceIdentities,
   onClosePresentation,
 }: {
   onUpgrade?: () => void;
@@ -118,21 +120,23 @@ export default function MindMapViewer({
   generationPaywall?: string;
   map: MindMap;
   origin?: MapOrigin;
-  onMapChange?: (map: MindMap) => Promise<void>;
   mapStyle?: { structure: MapStructure; branchLine: MapBranchLine };
   onStyleChange?: (style: { structure: MapStructure; branchLine: MapBranchLine }) => Promise<void>;
   canGenerate: boolean;
   onGenerate: () => void;
   generateLabel?: string;
+  refreshMessage?: string;
+  onRetryRefresh?: () => void;
   onSlides: () => void;
   onSource: (id: string) => void;
   sourceDetails?: ReadonlyMap<string, SourceDetails>;
+  sourceIdentities?: ReadonlyMap<string, string>;
   onClosePresentation?: () => void;
 }) {
   const mac = isMac();
   const modifierLabel = mac ? '⌘' : 'Ctrl';
   const modifierKey = mac ? 'Meta' : 'Control';
-  const index = useMemo(() => indexMap(map), [map]);
+  const index = useMemo(() => indexMap(map, sourceIdentities), [map, sourceIdentities]);
   const [menu, setMenu] = useState<{ nodeId?: string; x: number; y: number }>();
   const anchor = useRef<{ id: string; x: number; y: number; positionX: number; positionY: number; scale: number }>();
   const [enlarged, setEnlarged] = useState(false);
@@ -287,7 +291,7 @@ export default function MindMapViewer({
     [anchorNode, index]
   );
 
-  const drillDown = useCallback(
+  const focusBranch = useCallback(
     (id: string) => {
       anchor.current = undefined;
       setFocused(id === index.root.id ? undefined : id);
@@ -302,6 +306,14 @@ export default function MindMapViewer({
     },
     [index]
   );
+
+  const drillDown = useCallback(
+    (id: string) => {
+      if (!drillDownDisabledReason(index, id, layout.root.id)) focusBranch(id);
+    },
+    [index, layout.root.id, focusBranch]
+  );
+  const selectedDrillDisabledReason = drillDownDisabledReason(index, selected?.id, layout.root.id);
 
   const selectNode = useCallback((id: string) => setSelectedId((old) => (old === id ? undefined : id)), []);
   const nodeKey = useCallback(
@@ -414,7 +426,7 @@ export default function MindMapViewer({
         event.preventDefault();
         event.stopPropagation();
         if (event.key === '[') {
-          if (focused) drillDown(layout.root.parentId ?? index.root.id);
+          if (focused) focusBranch(layout.root.parentId ?? index.root.id);
         } else {
           const nodeId = target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId ?? menu?.nodeId ?? selected?.id;
 
@@ -440,7 +452,7 @@ export default function MindMapViewer({
         if (event.key === 'Escape' && focused && !fullscreen.active) {
           event.preventDefault();
           event.stopPropagation();
-          drillDown(layout.root.parentId ?? index.root.id);
+          focusBranch(layout.root.parentId ?? index.root.id);
           return;
         }
 
@@ -503,7 +515,7 @@ export default function MindMapViewer({
               container={canvasElement}
               minZoom={Math.round(minScale * 100)}
               focused={!!focused}
-              canDrill={!!selected && selected.id !== layout.root.id}
+              drillDisabledReason={selectedDrillDisabledReason}
               fullscreen={fullscreen}
               structure={structure}
               branchLine={branchLine}
@@ -516,8 +528,8 @@ export default function MindMapViewer({
               onCollapse={() => changeAllBranches(true)}
               onExpand={() => changeAllBranches(false)}
               onDrill={() => selected && drillDown(selected.id)}
-              onParent={() => drillDown(layout.root.parentId ?? index.root.id)}
-              onShowAll={() => drillDown(index.root.id)}
+              onParent={() => focusBranch(layout.root.parentId ?? index.root.id)}
+              onShowAll={() => focusBranch(index.root.id)}
             />
             {selected && (
               <MindMapNodePopover
@@ -527,24 +539,14 @@ export default function MindMapViewer({
                 position={byId.get(selected.id)}
                 sourceNumbers={index.sourceNumbers}
                 sourceDetails={sourceDetails}
-                canDrill={selected.id !== layout.root.id}
+                drillDisabledReason={selectedDrillDisabledReason}
                 canParent={!!focused}
                 modifierLabel={modifierLabel}
                 modifierKey={modifierKey}
                 onClose={clearSelection}
                 onDrill={() => drillDown(selected.id)}
-                onParent={() => drillDown(layout.root.parentId ?? index.root.id)}
+                onParent={() => focusBranch(layout.root.parentId ?? index.root.id)}
                 onSource={onSource}
-                onSave={
-                  onMapChange
-                    ? async (next) => {
-                        await onMapChange({
-                          ...map,
-                          nodes: map.nodes.map((node) => (node.id === next.id ? next : node)),
-                        });
-                      }
-                    : undefined
-                }
               />
             )}
           </>
@@ -568,7 +570,7 @@ export default function MindMapViewer({
               <button
                 title={node.label}
                 aria-current={node.id === layout.root.id ? 'location' : undefined}
-                onClick={() => drillDown(node.id)}
+                onClick={() => focusBranch(node.id)}
               >
                 {node.label}
               </button>
@@ -581,7 +583,11 @@ export default function MindMapViewer({
           <PresentationPaywall message={generationPaywall} onUpgrade={onUpgrade} />
         </div>
       )}
-      {!selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
+      {refreshMessage ? (
+        <div className='ps-map-hint ps-map-refresh' role='status'>
+          {refreshMessage} {onRetryRefresh && <Action onClick={onRetryRefresh}>Retry update</Action>}
+        </div>
+      ) : !selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
       <Menu
         open={!!menu}
         onClose={() => setMenu(undefined)}
@@ -598,7 +604,7 @@ export default function MindMapViewer({
           ? [
               <MenuItem
                 key='drill'
-                disabled={menuNode.id === layout.root.id}
+                disabled={!!drillDownDisabledReason(index, menuNode.id, layout.root.id)}
                 aria-keyshortcuts={`${modifierKey}+]`}
                 onClick={() => drillDown(menuNode.id)}
               >

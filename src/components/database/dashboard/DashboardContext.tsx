@@ -339,7 +339,7 @@ export function DashboardProvider({
   const tRef = useRef(t);
 
   tRef.current = t;
-  const { databaseDoc, workspaceId, variant } = useDatabaseContext();
+  const { databaseDoc, workspaceId, variant, isDocumentBlock = false } = useDatabaseContext();
   const currentUser = useCurrentUserOptional();
   const dashboardViewId = useDatabaseViewId();
   const readOnly = useReadOnly();
@@ -364,8 +364,7 @@ export function DashboardProvider({
   inputsRef.current = inputs;
 
   // `reset` then `loaded`: a remembered preference (the page switched tabs
-  // and back), otherwise the first layout snapshot decides. `auto` opens an
-  // empty dashboard, or one created in this session, in Edit mode.
+  // and back), otherwise the first layout snapshot decides.
   const initialMode = (viewId: string): DashboardModeState => {
     const stored = modeStore?.get(viewId);
 
@@ -375,7 +374,12 @@ export function DashboardProvider({
       rowsEmpty,
       preference: reduceDashboardEditPreference(
         'auto',
-        { type: 'loaded', rowsEmpty, createdThisSession: wasDashboardCreatedThisSession(viewId) },
+        {
+          type: 'loaded',
+          rowsEmpty,
+          createdThisSession: wasDashboardCreatedThisSession(viewId),
+          isEmbedded: isDocumentBlock,
+        },
         inputs
       ),
     };
