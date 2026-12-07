@@ -152,6 +152,8 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 
 ## CI regression history
 
+- PR #755 CI follow-up (2026-12-07). The audio job failed in both CI runs of the PR on “six-dot: turn into Page…”, first in the light theme and then in the dark one: the block's own toolbar was visible while the editor's hover controls stayed at opacity 0. `EditorOverlay` is lazy, so a seeded fixture is ready before the hover listeners exist. A hover made before that is never seen, and the pointer does not move again. In the second run's trace the pointer moved about 0.1 s before the overlay was in the page. It is the only case that hovers for the editor's handle straight after a seeded page load; the others reach the block through the slash menu first. Wait for `hover-controls` to be attached before the hover, as `code-block.spec.ts` does. Delaying the overlay module by three seconds reproduces the failure in both themes; with the wait the case passes.
+
 - PR #760 (2026-12-06). The out-of-order select-option test dropped Cloud's acknowledgement of the property rename along with the delayed database data. On Cloud 0.22.20 the tab then waited to upload the recovered options. Delay only incoming database updates and manifests, keep acknowledgements flowing, and verify both option lists on Cloud before reopening the Grid.
 
 - PR #752 Gallery CI follow-up (2026-12-05). Escape could leave the Feed comment emoji picker open while its trigger tooltip was closing. Apply the shared tooltip entrance animation only in Radix’s `instant-open` and `delayed-open` states so a closed tooltip releases keyboard input. Hover “Add reaction”, open the picker, and check that one Escape returns focus to the trigger with the discussion still open.
@@ -179,6 +181,7 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 - Submenu arrows must match the supplied design, including size, stroke, alignment, and spacing.
 - Alignment submenus must include Left, Center, and Right icons and clearly show the active alignment.
 - Second-level menus appeared in the wrong position. Anchor them to their triggering row, handle horizontal collisions, and keep the submenu reachable.
+- Audio follow-up (2026-12-04): submenus opened from either the six-dot or three-dot menu must close when the pointer leaves their trigger/descendant panels or moves to another row. Allow a short gap-crossing delay; keep left-flipped panels reachable, close nested translation menus independently, and retain ArrowRight/Escape focus behavior.
 - Upload/replace popovers and action menus were cut off near the viewport bottom. Flip or shift them and bound their height; keep inputs and actions accessible in short viewports.
 - Slash-menu labels and icons must follow the requested designs. Confirm the new block actually appears and can be inserted in the locally served app.
 - Turn into Page must actually create the page and preserve the block's content. Do not leave a visible action that silently does nothing. For Image, the user's later clarification was that Turn into contains Page only.
@@ -288,6 +291,19 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 - Preserve typed captions, IME, multiline input, and removal. Unsplash needs keyboard navigation, cancellable search, and best-effort download tracking that cannot block insertion.
 - Persist safe upload-limit classifications across reload, including workspace storage limits, and suppress Retry for terminal quotas. Ignore stale upload completion after source-type transitions, even if the source type later becomes supported again.
 - Fullscreen backdrop clicks must close the viewer; only an actual drag should suppress dismissal. Copy failures must show error feedback without a success toast.
+
+### Audio (2026-12-04)
+
+- React review follow-up: capture the audio picker’s original source for its mounted lifetime. If a collaborator replaces the audio before submission/file selection, reject the stale link, bookmark conversion or upload with feedback; do not overwrite the newer source or caption. Recheck current write access, and permit ordinary caption/metadata changes. After a playback failure unmounts native controls, Retry must clear speed/volume popup anchors before recreating them, preventing menus anchored to detached elements from reopening. Cover both themes with real editor/browser interactions.
+- Invalid-link feedback (2026-12-04): Audio Embed remains enabled for nonempty input, even when malformed (for example a leading `(`) or an unsafe protocol. Clicking Embed or pressing Enter validates without changing the block, retains the draft, and shows the shared error toast plus a themed inline error associated with the input. Use audio-specific copy, clear the error on editing, keep blank/whitespace submission inert, and preserve valid non-audio bookmark fallback. Cover correction, replacement preservation, reload, and both themes.
+- React review follow-up (2026-12-04): native audio `load()` resets playback speed to `defaultPlaybackRate`; preserve the selected speed on public/protected-source Retry. Own the audio source in an effect with cleanup that captures the element, pauses it, removes `src`, and releases loading; StrictMode setup must restore it. Upload staging/completion/retry must also capture the editor’s committed account identity, including switching away and back, while retaining a recovery file for a new explicit retry. Browser and real Yjs regressions cover these lifecycles.
+- Turn into Page keeps the current document active, matching Flutter, and restores editor focus after replacing the audio with a page link. Do not open the new child automatically: immediate Undo must restore the audio and caption, and Redo must restore the page link. Exercise actual keyboard shortcuts through both menu triggers and persist/reload the restored audio.
+- Upload-picker correction (2026-12-04): the latest Flutter screenshot supersedes the Figma footer. Audio has no bottom Cancel/Upload buttons; clicking the drop zone or dropping a file uploads immediately. Use the exact copy “Drag & drop a file or click to Upload” with Upload styled as the action, and keep Escape/outside dismissal.
+- Follow Figma Audio showcase `14394:34422`: compact 112px player, 88px cover/play control, time/seek/volume and six speeds, with the 400px upload/link picker. Native file selection and drop upload immediately; non-audio web links fall back to bookmarks.
+- Use one action-menu implementation for six-dot and three-dot triggers. Preserve blue-fill selection, neutral picker state, red destructive hover, viewport containment and reachable nested translation menus. The black hover toolbar needs explicitly white icons in both themes; the shared button utility can override a low-specificity selector.
+- Preserve native playback through caption edits, metadata writes, focus, visibility and screenshots. Scope protected blobs and AI sessions to the source/account, abort stale work, and discard prior transcription on replacement or account change without automatically restarting it. Native seek fixtures must implement HTTP byte ranges; a full MP3 response alone does not establish seeking support.
+- Reuse the shared caption draft and AI composer. Verify actual IME composition, selection replacement/deletion, undo, external changes and reload. Audio AI must transcribe the actual audio before summarizing/translating; Transcript inserts the service result verbatim. Keep transcription quotas and upload-limit classifications intact.
+- Flutter-to-Web test inventory and native-only/provider boundaries are recorded in `docs/audio-block-flutter-parity.md`. Browser coverage uses the real Slate/Yjs editor and AppTheme with isolated Chrome for Testing; mocked upload/transcription endpoints do not establish live Cloud/provider parity. Figma's Comment item needs a future void-block comment anchor; current Flutter omits it and Web's inline-comment API requires a text range.
 
 ### Google Drive Embed
 
@@ -405,6 +421,7 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - Image: https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=10747-38544
 - Copy link to original icon: https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=11553-8151
 - Slash-menu icons: https://www.figma.com/design/a3iCZh32MlkFqc178phnIM/Database?node-id=199-11920
+- Audio: https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14394-34422
 - Google Drive Embed: https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14963-45081
 
 ## Verification checklist before handing back an embed change

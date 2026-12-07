@@ -22,6 +22,7 @@ import { ReactComponent as CopyLinkIcon } from '@/assets/icons/link.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { AudioBlockMenu } from '@/components/editor/components/blocks/audio/AudioBlockMenu';
 import { CodeMenu } from '@/components/editor/components/blocks/code/CodeMenu';
 import {
   createDatabaseDuplicatePlaceholderData,
@@ -43,6 +44,7 @@ import {
   OutlineDepthControl,
 } from '@/components/editor/components/toolbar/block-controls/OutlineControls';
 import {
+  AudioBlockNode,
   LinkPreviewNode,
   ImageBlockNode,
   GoogleDriveBlockNode,
@@ -738,6 +740,11 @@ function ControlsMenu({
         transformOrigin={popoverProps.transformOrigin}
       />
     );
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.AudioBlock && anchorEl && open) {
+    return <AudioBlockMenu node={node as AudioBlockNode} anchorEl={anchorEl} onClose={onClose}
+      anchorOrigin={popoverProps.anchorOrigin} transformOrigin={popoverProps.transformOrigin} />;
   }
 
   if (onlySingleBlockSelected && node?.type === BlockType.LinkPreview && anchorEl && open) {
