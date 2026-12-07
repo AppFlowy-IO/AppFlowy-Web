@@ -15,6 +15,14 @@ export const TRANSCRIPTION_EXTENSIONS = [
   'mov',
 ] as const;
 export const TRANSCRIPTION_FILE_ACCEPT = TRANSCRIPTION_EXTENSIONS.map((extension) => `.${extension}`).join(',');
+/**
+ * Formats the Audio block holds and the transcription provider documents, which
+ * most browsers cannot play or read a duration from. A link to one is
+ * transcribed, and so is a file whose duration this browser can read. The file
+ * picker does not offer them, because choosing one usually ends in
+ * `unableReadDuration`.
+ */
+const PROVIDER_DECODED_EXTENSIONS = ['wma', 'alac', 'aiff'];
 
 export type TranscriptionErrorCode =
   | 'usageFailed'
@@ -41,10 +49,41 @@ export type TranscriptionErrorCode =
   | 'quotaExceeded';
 
 export class AudioTranscriptionError extends Error {
-  constructor(readonly code: TranscriptionErrorCode, readonly detail?: unknown, readonly maxBytes?: number) {
+  constructor(
+    readonly code: TranscriptionErrorCode,
+    readonly detail?: unknown,
+    readonly maxBytes?: number,
+    /** The server's catalog reason for a failed transcription, when it names one. */
+    readonly reason?: string
+  ) {
     super(code);
     this.name = 'AudioTranscriptionError';
   }
+}
+
+/** Reasons the server names for a failed transcription that this app already words in every language. */
+const FAILURE_REASON_CODES = new Map<string, TranscriptionErrorCode>([
+  ['TRANSCRIPTION_NO_SPEECH', 'noTranscript'],
+  ['FILE_FORMAT_UNSUPPORTED', 'unsupportedFormat'],
+]);
+
+/**
+ * A transcription the provider accepted and then failed. The server names why
+ * in `error_reason` when it recognises the provider's explanation; an older
+ * server sends the explanation alone.
+ */
+export function transcriptFailure(transcript: { error?: string | null; error_reason?: string | null }) {
+  const reason =
+    typeof transcript.error_reason === 'string' && /^[A-Z0-9_]{1,64}$/.test(transcript.error_reason)
+      ? transcript.error_reason
+      : undefined;
+
+  return new AudioTranscriptionError(
+    (reason && FAILURE_REASON_CODES.get(reason)) || 'serviceError',
+    transcript.error,
+    undefined,
+    reason
+  );
 }
 
 const TRANSIENT_IMPORT_ERRORS = new Set<TranscriptionErrorCode>([
@@ -66,7 +105,10 @@ export function isServiceImportError(code: TranscriptionErrorCode | undefined) {
 export function isSupportedTranscriptionFile(name: string) {
   const extension = name.split('.').pop()?.toLowerCase();
 
-  return TRANSCRIPTION_EXTENSIONS.some((supported) => supported === extension);
+  return (
+    TRANSCRIPTION_EXTENSIONS.some((supported) => supported === extension) ||
+    PROVIDER_DECODED_EXTENSIONS.some((supported) => supported === extension)
+  );
 }
 
 /** Only absolute HTTP(S) media URLs are accepted, as in the Flutter dialog. */

@@ -186,6 +186,21 @@ describe('Flutter pre-recorded transcript parity', () => {
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['TRANSCRIPTION_NO_SPEECH', 'noTranscript'],
+    ['FILE_FORMAT_UNSUPPORTED', 'unsupportedFormat'],
+    ['TRANSCRIPTION_SOURCE_UNAVAILABLE', 'serviceError'],
+  ])('keeps the reason the server names for a failed transcription (%s)', async (reason, code) => {
+    mocked.getMeetingTranscript.mockResolvedValueOnce({
+      id: 'transcript-1', status: 'error', error: 'provider explanation', error_reason: reason,
+    });
+    await expect(session.start(direct)).rejects.toMatchObject({ code, reason, detail: 'provider explanation' });
+    // The job is over: starting again submits the recording afresh.
+    mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: 'done' });
+    await session.start(direct);
+    expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects missing audio and empty transcripts', async () => {
     await expect(session.retry()).rejects.toMatchObject({ code: 'noAudio' });
     mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: '' });
@@ -231,6 +246,33 @@ describe('Flutter pre-recorded transcript parity', () => {
     mocked.getMeetingUsage.mockResolvedValue(allowance({ ai_transcription_seconds: undefined, ai_transcription_seconds_limit: undefined }));
     await session.start(direct);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the hosted-only usage check on self-hosted servers and leaves their limits to submission', async () => {
+    localStorage.setItem('__test_force_self_hosted', 'true');
+    try {
+      mocked.getMeetingUsage.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 404 }));
+      const audio = file();
+      const result = await session.start(audio);
+
+      expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+      expect(onUsage).not.toHaveBeenCalled();
+      expect(mocked.uploadMeetingAudio).toHaveBeenCalledWith(
+        'workspace',
+        audio,
+        expect.any(AbortSignal),
+        expect.any(Function)
+      );
+      expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith(
+        'workspace',
+        expect.anything(),
+        90,
+        expect.any(AbortSignal)
+      );
+      expect(result.text).toBe('Meeting notes');
+    } finally {
+      localStorage.removeItem('__test_force_self_hosted');
+    }
   });
 
   it('does not upload when checking usage fails', async () => {

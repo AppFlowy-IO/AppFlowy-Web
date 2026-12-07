@@ -27,7 +27,16 @@ export interface MeetingTranscript {
   audio_duration?: number | null;
   language_code?: string | null;
   words?: MeetingWord[];
+  /** The provider's explanation of a failed transcription, in English: a diagnostic, not wording for a user. */
   error?: string | null;
+  /**
+   * Why a failed transcription failed, as a reason of the server's error catalog
+   * (`TRANSCRIPTION_NO_SPEECH`, `FILE_FORMAT_UNSUPPORTED`,
+   * `TRANSCRIPTION_SOURCE_UNAVAILABLE`, …). Each is about the recording or its
+   * address, not about the service. Absent when the server does not recognise
+   * the explanation, and on older servers.
+   */
+  error_reason?: string | null;
 }
 
 export interface MeetingTranscriptRequest {
@@ -40,7 +49,7 @@ export interface MeetingTranscriptRequest {
 
 const meetingPath = (workspaceId: string) => `/api/meeting/${encodeURIComponent(workspaceId)}/v2`;
 
-/** Usage is a Cloud resource, including on servers without hosted billing. */
+/** Served by the hosted billing gateway only. Self-hosted servers have no such route and answer 404. */
 export function getMeetingUsage(workspaceId: string, signal?: AbortSignal) {
   return executeAPIRequest<WorkspaceUsageAndLimit>(() =>
     getAxios()?.get(`/api/workspace/${encodeURIComponent(workspaceId)}/usage-and-limit`, { signal, timeout: 15_000 })

@@ -251,6 +251,32 @@ function serverCatalogPresentation(identity: ErrorIdentity, locale: string) {
   return { reason, copy, mappedReason: remoteReason };
 }
 
+/**
+ * Public wording for a reason the server names outside an error envelope, such
+ * as a failed transcript's `error_reason`: the server's copy when it is in the
+ * selected language, else this app's translation of a reason it bundles.
+ * Undefined for a reason neither knows, so the caller keeps its own message.
+ */
+export function reasonMessage(reason: unknown, options: Pick<ErrorMessageOptions, 't' | 'locale'> = {}) {
+  if (typeof reason !== 'string' || !/^[A-Z0-9_]{1,64}$/.test(reason)) return undefined;
+  const locale = selectedErrorLocale(options.locale);
+  const remote = getServerErrorCatalog(locale);
+  const remoteMatchesLocale =
+    remote?.locale === locale ||
+    (remote !== undefined && !remote.locale.includes('-') && locale.startsWith(`${remote.locale}-`));
+  const copy = remoteMatchesLocale && remote ? lookup(remote.reasons, reason) : undefined;
+
+  if (copy) return copy;
+  const bundled = lookup(catalog.reasons, reason);
+
+  if (bundled === undefined) return undefined;
+  const key = `userError.${reason}`;
+  const translate = options.t ?? (i18next.isInitialized ? i18next.t.bind(i18next) : undefined);
+  const translated: unknown = translate?.(key, { defaultValue: bundled, interpolation: { escapeValue: false } });
+
+  return typeof translated === 'string' && translated.trim() && translated !== key ? translated : bundled;
+}
+
 /** Do not append local billing remedies to explicit public server guidance. */
 export function hasServerErrorPresentation(error: unknown): boolean {
   const identity = readErrorIdentity(error);

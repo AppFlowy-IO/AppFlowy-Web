@@ -1,4 +1,4 @@
-import { PopoverOrigin, Popper } from '@mui/material';
+import { PopoverOrigin, Popper, Theme } from '@mui/material';
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -9,24 +9,37 @@ import { AudioUrlType, BlockType } from '@/application/types';
 import { ReactComponent as SummaryIcon } from '@/assets/icons/summarize.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
-import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { AudioBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { copyTextToClipboard } from '@/utils/copy';
-import { downloadBlob, fetchFile, openFileUrl } from '@/utils/download';
+import { downloadBlob, openFileUrl } from '@/utils/download';
 import { isLocalFilePath, resolveFileUrl } from '@/utils/file-storage-url';
 
 import { pdfIcons, PDFMenuAIIcon, PDFMenuRow, pdfMenuPaper } from '../pdf/PDFMenuItems';
 
 import { audioAction, AudioAction } from './audio-actions';
 import { audioName } from './audio-data';
+import { retainAudioFile } from './audio-file-cache';
 import { writableAudio } from './audio-upload';
 import { useAudioUploading } from './audio-upload-state';
 import { AudioIcon } from './AudioIcons';
 import { turnAudioIntoPage } from './turn-audio-into-page';
+import { useAudioAIEnabled } from './useAudioAI';
 
 const languages = ['English', 'Deutsch', 'Español', 'Français', 'Italiano', 'Português', '日本語', '简体中文'];
+// Popper rebuilds its positioning instance, and reruns onFirstUpdate, whenever
+// these props change identity. Keep them stable across renders.
+const submenuModifiers = [
+  { name: 'offset', options: { offset: [0, 4] } },
+  { name: 'flip', options: { fallbackPlacements: ['left-start'], padding: 16 } },
+  { name: 'preventOverflow', options: { padding: 16, altAxis: true } },
+];
+const submenuSx = { zIndex: (theme: Theme) => theme.zIndex.modal + 1 };
+const languageMenuSx = { zIndex: (theme: Theme) => theme.zIndex.modal + 2 };
+const focusFirstItem = (panel: HTMLElement | null) =>
+  panel?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
 
 // Popper renders descendants in portals, so DOM mouseleave on the parent
 // cannot distinguish crossing to a child menu from leaving the entire branch.
@@ -71,7 +84,8 @@ export function AudioBlockMenu({
   const editor = useSlateStatic() as YjsEditor;
   const context = useEditorContext();
   const readOnly = useReadOnly() || editor.isElementReadOnly(node);
-  const aiEnabled = useAIEnabled();
+  const aiEnabled = useAudioAIEnabled(!!node.data.url);
+  const owner = useAuthenticatedUserIdOptional();
   const uploading = useAudioUploading(editor, node.blockId);
   const { openPopover } = usePopoverContext();
   const menu = useRef<HTMLDivElement>(null);
@@ -107,12 +121,20 @@ export function AudioBlockMenu({
     [languageAnchor]
   );
 
+  // A submenu opened from the keyboard receives focus once, when its panel
+  // first renders. Popper portals the panel after this component's effects, so
+  // its first update finishes what an early effect could not.
   const focusOpenSubmenu = useCallback(() => {
     if (!focusSubmenu.current) return;
-    const panel = languageAnchor ? languageMenuRef.current : submenuRef.current;
+    const item = (languageMenuRef.current ?? submenuRef.current)?.querySelector<HTMLButtonElement>(
+      'button:not(:disabled)'
+    );
 
-    panel?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [languageAnchor]);
+    if (!item) return;
+    item.focus();
+    focusSubmenu.current = false;
+  }, []);
+  const popperOptions = useMemo(() => ({ onFirstUpdate: focusOpenSubmenu }), [focusOpenSubmenu]);
 
   useEffect(focusOpenSubmenu, [sub, focusOpenSubmenu]);
 
@@ -153,14 +175,17 @@ export function AudioBlockMenu({
   const copy = (url: string) =>
     transfer(() => copyTextToClipboard(url).then(() => notify.success(t('chat.success.copied'))));
   const openSubmenu = (type: 'turn' | 'ai' | 'translate', anchor: HTMLElement, focus = true) => {
-    focusSubmenu.current = focus;
-    if (type === 'translate' && !aiOnly) {
-      if (focus && languageAnchor === anchor)
-        languageMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    const language = type === 'translate' && !aiOnly;
+    // An open submenu is kept, not recreated: its panel can take focus now.
+    const open = language ? languageAnchor === anchor : sub?.type === type && sub.anchor === anchor;
+
+    focusSubmenu.current = focus && !open;
+    if (focus && open) focusFirstItem(language ? languageMenuRef.current : submenuRef.current);
+    if (language) {
       setLanguageAnchor(anchor);
     } else {
       setLanguageAnchor(undefined);
-      setSub({ type, anchor });
+      if (!open) setSub({ type, anchor });
     }
   };
 
@@ -299,10 +324,14 @@ export function AudioBlockMenu({
                     disabled={!available}
                     onClick={() =>
                       transfer(async () => {
-                        const response = await fetchFile(source);
+                        // Reuse bytes the player or AI already downloaded.
+                        const file = retainAudioFile(source, owner);
 
-                        if (!response.ok) throw new Error('Download failed');
-                        downloadBlob(await response.blob(), audioName(node.data));
+                        try {
+                          downloadBlob(await file.load(), audioName(node.data));
+                        } finally {
+                          file.release();
+                        }
                       })
                     }
                   >
@@ -352,14 +381,10 @@ export function AudioBlockMenu({
         open={!!sub}
         anchorEl={subAnchor}
         placement='right-start'
-        popperOptions={{ onFirstUpdate: focusOpenSubmenu }}
+        popperOptions={popperOptions}
         className={pdfMenuPaper.className}
-        modifiers={[
-          { name: 'offset', options: { offset: [0, 4] } },
-          { name: 'flip', options: { fallbackPlacements: ['left-start'], padding: 16 } },
-          { name: 'preventOverflow', options: { padding: 16, altAxis: true } },
-        ]}
-        sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
+        modifiers={submenuModifiers}
+        sx={submenuSx}
       >
         <div
           ref={submenuRef}
@@ -388,14 +413,10 @@ export function AudioBlockMenu({
         open={!!languageAnchor}
         anchorEl={languagePosition}
         placement='right-start'
-        popperOptions={{ onFirstUpdate: focusOpenSubmenu }}
+        popperOptions={popperOptions}
         className={pdfMenuPaper.className}
-        modifiers={[
-          { name: 'offset', options: { offset: [0, 4] } },
-          { name: 'flip', options: { fallbackPlacements: ['left-start'], padding: 16 } },
-          { name: 'preventOverflow', options: { padding: 16, altAxis: true } },
-        ]}
-        sx={{ zIndex: (theme) => theme.zIndex.modal + 2 }}
+        modifiers={submenuModifiers}
+        sx={languageMenuSx}
       >
         <div
           ref={languageMenuRef}

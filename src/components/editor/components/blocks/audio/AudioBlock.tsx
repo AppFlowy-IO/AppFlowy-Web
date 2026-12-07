@@ -10,8 +10,8 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType } from '@/application/types';
 import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
-import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { AudioBlockNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
@@ -31,9 +31,11 @@ import { useAudioUploadAccount } from './audio-upload-ownership';
 import { clearAudioUploadError, useAudioUploadError, useAudioUploading } from './audio-upload-state';
 import { AudioBlockMenu } from './AudioBlockMenu';
 import { AudioIcon } from './AudioIcons';
-import { AudioPlayer } from './AudioPlayer';
+import { AudioTranscription, useAudioAIEnabled } from './useAudioAI';
 import './audio.scss';
 
+// Most documents have no audio: load the player and its slider with the first one.
+const AudioPlayer = lazy(() => import('./AudioPlayer'));
 const AudioAssistant = lazy(() => import('./AudioAssistant'));
 
 export const AudioBlock = memo(
@@ -45,22 +47,39 @@ export const AudioBlock = memo(
     const readOnly = useReadOnly() || editor.isElementReadOnly(node);
     const selected = useBlockSelected(blockId);
     const picker = usePopoverContext();
-    const aiEnabled = useAIEnabled();
     const owner = useAuthenticatedUserIdOptional();
 
     useAudioUploadAccount(editor, owner);
 
     const source = resolveFileUrl(data.url || '', workspaceId, viewId);
+    const audioAI = useAudioAIEnabled(!!source);
     const uploading = useAudioUploading(editor, blockId);
     const uploadError = useAudioUploadError(editor, blockId);
     const failedUpload =
       !source && !uploading && !!(data.upload_error || data.retry_local_url || data.pending_upload_id);
     const [limit, setLimit] = useState(false);
     const [menu, setMenu] = useState<{ anchor: HTMLElement; ai: boolean }>();
-    const [action, setAction] = useState<{ type: Exclude<AudioAction, 'caption'>; source: string; owner?: string }>();
+    const [action, setAction] = useState<Exclude<AudioAction, 'caption'>>();
     const [focusCaption, setFocusCaption] = useState(false);
     const caption = useRef<HTMLTextAreaElement>(null);
     const closeAssistant = useCallback(() => setAction(undefined), []);
+    // A replaced source or account, read-only mode or unavailable AI closes the
+    // menu and composer in this render, so neither acts on the previous audio.
+    const scope = JSON.stringify([owner, source, readOnly, audioAI]);
+    const [openScope, setOpenScope] = useState(scope);
+
+    if (openScope !== scope) {
+      setOpenScope(scope);
+      setAction(undefined);
+      setMenu(undefined);
+    }
+
+    // Kept across actions and reopened composers; never reused for other audio.
+    const [transcription, setTranscription] = useState<AudioTranscription>(() => ({ workspaceId, owner, source }));
+
+    if (transcription.workspaceId !== workspaceId || transcription.owner !== owner || transcription.source !== source)
+      setTranscription({ workspaceId, owner, source });
+    useEffect(() => () => transcription.session?.suspend(), [transcription]);
 
     useEffect(() => {
       if (!uploadError) return;
@@ -74,26 +93,23 @@ export const AudioBlock = memo(
         setLimit(true);
       clearAudioUploadError(editor, blockId);
     }, [uploadError, editor, blockId]);
+    const onAction = useLatest((requested: AudioAction) => {
+      if (readOnly || !writableAudio(editor, blockId)) return;
+      if (requested === 'caption') {
+        CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
+        setFocusCaption(true);
+      } else if (audioAI) setAction(requested);
+    });
+
+    // Subscribe once per block: locating its element walks the document.
     useEffect(() => {
       const current = findSlateEntryByBlockId(editor, blockId)?.[0];
       const element = current && ReactEditor.toDOMNode(editor, current);
-      const handle = (event: Event) => {
-        if (readOnly || !writableAudio(editor, blockId)) return;
-        const requested = (event as CustomEvent<AudioAction>).detail;
-
-        if (requested === 'caption') {
-          CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
-          setFocusCaption(true);
-        } else if (aiEnabled) setAction({ type: requested, source, owner });
-      };
+      const handle = (event: Event) => onAction.current((event as CustomEvent<AudioAction>).detail);
 
       element?.addEventListener(AUDIO_ACTION_EVENT, handle);
       return () => element?.removeEventListener(AUDIO_ACTION_EVENT, handle);
-    }, [editor, blockId, readOnly, data.caption, source, owner, aiEnabled]);
-    useEffect(() => {
-      setAction(undefined);
-      setMenu(undefined);
-    }, [source, owner, readOnly, aiEnabled]);
+    }, [editor, blockId, onAction]);
     useEffect(() => {
       if (!focusCaption || typeof data.caption !== 'string') return;
       if (!readOnly) caption.current?.focus();
@@ -122,7 +138,7 @@ export const AudioBlock = memo(
     );
     const toolbar = !readOnly && (
       <div className={`audio-toolbar ${menu ? 'audio-toolbar-open' : ''}`}>
-        {aiEnabled && (
+        {audioAI && (
           <Tooltip title={t('document.plugins.pdf.askAI')}>
             <Button
               variant='ghost'
@@ -152,20 +168,22 @@ export const AudioBlock = memo(
           onClick={(event) => event.stopPropagation()}
         >
           {source ? (
-            <AudioPlayer
-              key={`${owner}:${source}`}
-              source={source}
-              name={audioName(data)}
-              duration={data.duration_in_second}
-              thumbnail={data.thumbnail}
-              toolbar={toolbar}
-              onDuration={(duration) => {
-                const live = writableAudio(editor, blockId);
+            <Suspense fallback={<div className='audio-player audio-selection-surface' aria-busy='true' />}>
+              <AudioPlayer
+                key={`${owner}:${source}`}
+                source={source}
+                name={audioName(data)}
+                duration={data.duration_in_second}
+                thumbnail={data.thumbnail}
+                toolbar={toolbar}
+                onDuration={(duration) => {
+                  const live = writableAudio(editor, blockId);
 
-                if (!readOnly && live && live.data.url === data.url && duration !== live.data.duration_in_second)
-                  CustomEditor.setBlockData(editor, blockId, { duration_in_second: duration });
-              }}
-            />
+                  if (!readOnly && live && live.data.url === data.url && duration !== live.data.duration_in_second)
+                    CustomEditor.setBlockData(editor, blockId, { duration_in_second: duration });
+                }}
+              />
+            </Suspense>
           ) : (
             <div
               data-media-placeholder='true'
@@ -220,9 +238,15 @@ export const AudioBlock = memo(
               }}
             />
           )}
-          {action && action.source === source && action.owner === owner && aiEnabled && !readOnly && (
+          {action && (
             <Suspense fallback={null}>
-              <AudioAssistant key={`${source}:${action.type}`} node={node} mode={action.type} onClose={closeAssistant} />
+              <AudioAssistant
+                key={`${source}:${action}`}
+                node={node}
+                mode={action}
+                transcription={transcription}
+                onClose={closeAssistant}
+              />
             </Suspense>
           )}
         </div>

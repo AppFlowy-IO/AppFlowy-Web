@@ -62,6 +62,93 @@ describe('speaker preprocessing through the shared completion API', () => {
   });
 });
 
+describe('requests about a recording\'s transcript', () => {
+  const originalFetch = global.fetch;
+  const transcriptText = 'Speaker A: We ship on Friday.';
+
+  afterEach(() => { global.fetch = originalFetch; });
+
+  async function sentBody(payload: Partial<Parameters<WriterRequest['fetchAIAssistant']>[0]>) {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ '1': 'Answer' }),
+    });
+    const { streamPromise } = await new WriterRequest('workspace', 'document').fetchAIAssistant({
+      inputText: 'When do we ship?', assistantType: AIAssistantType.AskAIAnything,
+      ragIds: [], completionHistory: [], ...payload,
+    }, jest.fn());
+
+    await streamPromise;
+    return JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+  }
+
+  it.each([
+    [{ task: 'summarize', text: transcriptText } as const, { task: 'summarize', text: transcriptText }],
+    [
+      { task: 'translate', text: transcriptText, targetLanguage: 'Français' } as const,
+      { task: 'translate', text: transcriptText, target_language: 'Français' },
+    ],
+    [
+      { task: 'answer', text: transcriptText, question: 'When do we ship?' } as const,
+      { task: 'answer', text: transcriptText, question: 'When do we ship?' },
+    ],
+  ])('sends the transcript apart from an empty text, with its task (%o)', async (transcript, wire) => {
+    const history = [{ role: 'human', content: 'Summarize this recording.' }, { role: 'ai', content: 'They ship on Friday.' }];
+    const body = await sentBody({ transcript, completionHistory: history as never, webSearchEnabled: true });
+
+    // A writer that does not read the field refuses empty text; it never answers about the page.
+    expect(body.text).toBe('');
+    expect(body.completion_type).toBe(AIAssistantType.AskAIAnything);
+    // Exactly the fields of the task: the server refuses one that does not belong to it.
+    expect(body.metadata.transcript).toEqual(wire);
+    // The page is not offered as a source, and the conversation travels without the transcript.
+    expect(body.metadata.rag_ids).toEqual([]);
+    expect(body.metadata.completion_history).toEqual(history);
+    expect(body.metadata.web_search_enabled).toBe(true);
+    expect(JSON.stringify(body).split(transcriptText)).toHaveLength(2);
+  });
+
+  it('is an Ask AI request whatever assistant type the caller names', async () => {
+    const body = await sentBody({
+      assistantType: AIAssistantType.CustomPrompt,
+      transcript: { task: 'summarize', text: transcriptText },
+    });
+
+    expect(body.completion_type).toBe(AIAssistantType.AskAIAnything);
+  });
+
+  it('leaves a request without a transcript as released servers know it', async () => {
+    const body = await sentBody({});
+
+    expect(body.text).toBe('When do we ship?');
+    expect(body.metadata).not.toHaveProperty('transcript');
+    expect(body.metadata.rag_ids).toEqual(['document']);
+  });
+
+  it('reports a transcript the model has no room for with the server\'s code and explanation', async () => {
+    const line = {
+      code: 1016,
+      message: 'Payload too large:The transcript is too long for the selected model',
+      error: 'Payload too large:The transcript is too long for the selected model',
+    };
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 413,
+      // The server answers a stream it cannot start with one line of its stream format.
+      json: async () => JSON.parse(`${JSON.stringify(line)}\n`),
+    });
+
+    await expect(
+      new WriterRequest('workspace', 'document').fetchAIAssistant({
+        inputText: '', assistantType: AIAssistantType.AskAIAnything, ragIds: [], completionHistory: [],
+        transcript: { task: 'summarize', text: transcriptText },
+      }, jest.fn())
+    ).rejects.toMatchObject({ code: 1016, message: line.message });
+  });
+});
+
 describe('completion stream responses', () => {
   const originalFetch = global.fetch;
   const originalDecoder = global.TextDecoder;
