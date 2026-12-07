@@ -839,7 +839,7 @@
       "googleDrive": "Google Drive",
       "googleCalendar": "Google Calendar",
       "googleDriveDescription": "Connect Google Drive to preview files directly in your document",
-      "googleCalendarDescription": "Get reminders for upcoming Google Meet meetings and start AI meeting notes while AppFlowy is open.",
+      "googleCalendarDescription": "Manage your connected Google Calendar accounts.",
       "connection": "Connection",
       "access": "Access",
       "canPreviewLinks": "Can preview links",

@@ -1,3 +1,5 @@
+import { v5 as uuidv5 } from 'uuid';
+
 import { listConnections, queryIntegration } from '@/application/services/domains/integration';
 
 export interface CalendarEvent {
@@ -65,7 +67,16 @@ export function parseCalendarEvent(
 }
 
 export function calendarReminderKey(event: CalendarEvent) {
-  return `${event.meetUrl}|${event.start}`;
+  // Keep Meet links out of browser storage and system notification tags.
+  return uuidv5(`${event.meetUrl}|${event.start}`, uuidv5.URL);
+}
+
+function hasSavedDismissal(storageKey: string): boolean {
+  try {
+    return Number(localStorage.getItem(storageKey)) > Date.now();
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchCalendarEvent(event: CalendarEvent, signal?: AbortSignal) {
@@ -124,15 +135,29 @@ export class CalendarReminders {
   private handled = new Map<string, number>();
   private lastPoll = 0;
   private connectionsVersion = 0;
+  private readonly dismissalPrefix: string;
 
   constructor(
     private readonly workspaceId: string,
+    userId: string,
     private readonly onReminder: (event: CalendarEvent) => void,
     private readonly onDismiss: (key: string) => void
-  ) {}
+  ) {
+    this.dismissalPrefix = `af-calendar-dismissal:${workspaceId}:${userId}:`;
+  }
 
   start() {
     if (this.pollTimer || this.lifetime.signal.aborted) return;
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(this.dismissalPrefix) && Number(localStorage.getItem(key)) <= Date.now()) {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // Browser storage can be unavailable in restricted contexts.
+    }
+
     this.pollTimer = setInterval(() => void this.refresh(), POLL_INTERVAL);
     void this.refresh();
   }
@@ -149,8 +174,15 @@ export class CalendarReminders {
 
   dismiss(event: CalendarEvent) {
     const key = calendarReminderKey(event);
+    const expiry = event.start + 60 * 60_000;
 
-    this.handled.set(key, event.start + 60 * 60_000);
+    this.handled.set(key, expiry);
+    try {
+      localStorage.setItem(this.dismissalPrefix + key, String(expiry));
+    } catch {
+      // The current session still remembers the dismissal when storage is unavailable.
+    }
+
     this.pending.delete(key);
     this.onDismiss(key);
   }
@@ -251,7 +283,14 @@ export class CalendarReminders {
 
       const currentKey = calendarReminderKey(event);
 
-      if (this.handled.has(currentKey) || this.pending.has(currentKey)) return;
+      if (
+        this.handled.has(currentKey) ||
+        this.pending.has(currentKey) ||
+        hasSavedDismissal(this.dismissalPrefix + currentKey)
+      ) {
+        return;
+      }
+
       this.pending.set(currentKey, event);
       this.onReminder(event);
     } catch {
