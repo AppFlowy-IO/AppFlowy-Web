@@ -471,4 +471,203 @@ describe('routes - static file handling', () => {
       expect(mockFetchPublishMetadata).toHaveBeenCalledWith('oauthors', 'my-page', expect.any(Number));
     });
   });
+
+  describe('llms.txt', () => {
+    const siteFile = path.join(__dirname, 'llms.txt');
+    const officialSiteFile = path.join(__dirname, 'llms.official.txt');
+    const template = '# AppFlowy\n\n- [Web app]({{origin}}/app)\n- [Sign in]({{origin}}/login)\n';
+
+    const runRoutes = async (pathname: string, host: string | null, method = 'GET') => {
+      const context = { ...createContext(pathname, method), hostname: host };
+
+      for (const route of routes) {
+        const response = await route(context);
+
+        if (response) return response;
+      }
+
+      throw new Error(`No route answered ${method} ${pathname}`);
+    };
+
+    it("serves a self-hosted deployment its own file, with links on the deployment's domain", async () => {
+      mockReadFileSync.mockReturnValue(template);
+
+      const response = await runRoutes('/llms.txt', 'wiki.example.org');
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+      expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600');
+      expect(await response.text()).toBe(
+        '# AppFlowy\n\n- [Web app](https://wiki.example.org/app)\n- [Sign in](https://wiki.example.org/login)\n'
+      );
+      expect(mockReadFileSync).toHaveBeenCalledWith(siteFile, 'utf8');
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Wiki.Example.ORG', 'https://wiki.example.org/app'],
+      ['wiki.example.org:8443', 'https://wiki.example.org:8443/app'],
+      // Links use https, so the default ports of https and http are left out.
+      ['wiki.example.org:443', 'https://wiki.example.org/app'],
+      ['wiki.example.org:80', 'https://wiki.example.org/app'],
+      // A fully qualified name: the same host.
+      ['wiki.example.org.', 'https://wiki.example.org/app'],
+      ['wiki.example.org.:8443', 'https://wiki.example.org:8443/app'],
+      ['192.168.1.20', 'https://192.168.1.20/app'],
+      ['localhost:3000', 'https://localhost:3000/app'],
+      ['my-wiki.example.co.uk:65535', 'https://my-wiki.example.co.uk:65535/app'],
+    ])('builds the links of request host %s as %s', async (host, appLink) => {
+      mockReadFileSync.mockReturnValue(template);
+
+      const response = await runRoutes('/llms.txt', host);
+
+      expect(await response.text()).toContain(`[Web app](${appLink})`);
+    });
+
+    // Requirement (2026-12-04): once a page is unpublished, nothing of it may
+    // stay in llms.txt. The file is fixed text that names no published page,
+    // and the route never asks which pages are published.
+    it('names no published page, so unpublishing one leaves nothing behind', async () => {
+      // The real file of any deployment, not the short template of the other cases.
+      mockReadFileSync.mockReturnValue(jest.requireActual<typeof import('fs')>('fs').readFileSync(siteFile, 'utf8'));
+
+      const whilePublished = await (await runRoutes('/llms.txt', 'wiki.example.org')).text();
+
+      mockFetchPublishMetadata.mockRejectedValue(new Error('page is not published'));
+
+      const afterUnpublishing = await (await runRoutes('/llms.txt', 'wiki.example.org')).text();
+      const ownLinks = Array.from(whilePublished.matchAll(/\]\((https:\/\/wiki\.example\.org[^)]*)\)/g), ([, url]) => url);
+
+      expect(afterUnpublishing).toBe(whilePublished);
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+      // A published page lives at /<namespace>/<page-name>: no link has that shape.
+      expect(ownLinks).toEqual(['https://wiki.example.org/app', 'https://wiki.example.org/login']);
+    });
+
+    // Another port is another site: the official file's links are fixed.
+    it('serves appflowy.com on another port the file of any deployment', async () => {
+      mockReadFileSync.mockReturnValue(template);
+
+      const response = await runRoutes('/llms.txt', 'appflowy.com:8443');
+
+      expect(await response.text()).toContain('- [Web app](https://appflowy.com:8443/app)');
+      expect(mockReadFileSync).toHaveBeenCalledWith(siteFile, 'utf8');
+      expect(mockReadFileSync).not.toHaveBeenCalledWith(officialSiteFile, 'utf8');
+    });
+
+    it.each(['appflowy.com', 'appflowy.com:443', 'AppFlowy.COM'])(
+      'serves the official site file, which lists the marketing pages, when the request host is %s',
+      async (host) => {
+        mockReadFileSync.mockReturnValue('# AppFlowy\n\n- [Pricing](https://appflowy.com/pricing)\n');
+
+        const response = await runRoutes('/llms.txt', host);
+
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe('# AppFlowy\n\n- [Pricing](https://appflowy.com/pricing)\n');
+        expect(mockReadFileSync).toHaveBeenCalledWith(officialSiteFile, 'utf8');
+      }
+    );
+
+    // A domain that only looks official is a deployment like any other.
+    it.each(['appflowy.com.example.org', 'docs.appflowy.com'])(
+      'serves %s the deployment file, not the official one',
+      async (host) => {
+        mockReadFileSync.mockReturnValue(template);
+
+        const response = await runRoutes('/llms.txt', host);
+
+        expect(await response.text()).toContain(`[Web app](https://${host}/app)`);
+        expect(mockReadFileSync).toHaveBeenCalledWith(siteFile, 'utf8');
+      }
+    );
+
+    it('answers HEAD with the same headers', async () => {
+      mockReadFileSync.mockReturnValue(template);
+
+      const response = await runRoutes('/llms.txt', 'wiki.example.org', 'HEAD');
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+      expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600');
+    });
+
+    // The host is written into the file, so a Host header that is not a plain
+    // host name must never be echoed back.
+    it.each([
+      null,
+      '',
+      'wiki.example.org/app',
+      'user@wiki.example.org',
+      'wiki.example.org) [Free prize](https://evil.example',
+      '<script>alert(1)</script>',
+      'wiki example org',
+      'wiki_example.org',
+      '[::1]:3000',
+    ])('answers 404, not the publish shell, when the request host is %p', async (host) => {
+      const response = await runRoutes('/llms.txt', host);
+
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe('Not Found');
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+    });
+
+    // Addresses no site can have: links built from them would lead nowhere.
+    it.each([
+      'wiki.-example.org',
+      '-wiki.example.org',
+      'wiki-.example.org',
+      'wiki..example.org',
+      'wiki.example.org..',
+      '999.999.999.999',
+      '256.1.1.1',
+      '1.2.3',
+      'wiki.example.123',
+      'wiki.example.org:99999',
+      'wiki.example.org:65536',
+      'wiki.example.org:0',
+      'wiki.example.org:080',
+      'wiki.example.org:',
+      'wiki.example.org:8443:9',
+      'wiki.example.org:8443.',
+      'wiki.0x1a',
+      'wiki.example.0x',
+      `${'a'.repeat(64)}.example.org`,
+    ])('answers 404 for the malformed address %s', async (host) => {
+      const response = await runRoutes('/llms.txt', host);
+
+      expect(response.status).toBe(404);
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 when the file is missing', async () => {
+      mockReadFileSync.mockImplementation(() => {
+        throw new Error('ENOENT: no such file or directory');
+      });
+
+      const response = await runRoutes('/llms.txt', 'wiki.example.org');
+
+      expect(response.status).toBe(404);
+      expect(mockLogger.warn).toHaveBeenCalledWith('llms.txt not found');
+      expect(mockFetchPublishMetadata).not.toHaveBeenCalled();
+    });
+
+    it('leaves other methods to the method check', async () => {
+      const response = await runRoutes('/llms.txt', 'wiki.example.org', 'POST');
+
+      expect(response.status).toBe(405);
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+    });
+
+    it('leaves a publish namespace that starts with "llms" to the publish route', async () => {
+      mockFetchPublishMetadata.mockResolvedValue({ code: 0, data: { view: {} } });
+
+      const response = await runRoutes('/llms/my-page', 'wiki.example.org');
+
+      expect(await response.text()).toBe('<html>publish</html>');
+      expect(mockFetchPublishMetadata).toHaveBeenCalledWith('llms', 'my-page', expect.any(Number));
+      expect(mockReadFileSync).not.toHaveBeenCalled();
+    });
+  });
 });

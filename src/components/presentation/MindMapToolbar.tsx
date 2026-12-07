@@ -26,6 +26,7 @@ function MapTool({
   shortcut,
   keyShortcut,
   detail,
+  disabledReason,
   Icon,
   onClick,
   disabled,
@@ -36,6 +37,7 @@ function MapTool({
   shortcut?: string;
   keyShortcut?: string;
   detail?: string;
+  disabledReason?: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
   onClick: () => void;
   disabled?: boolean;
@@ -49,8 +51,8 @@ function MapTool({
       PopperProps={{ container }}
       title={
         <div className='ps-map-tool-tooltip'>
-          <span>{label}</span>
-          {shortcut && <kbd>{shortcut}</kbd>}
+          <span>{disabledReason ?? label}</span>
+          {!disabledReason && shortcut && <kbd>{shortcut}</kbd>}
           {detail && <span className='ps-map-tool-detail'>{detail}</span>}
         </div>
       }
@@ -79,7 +81,7 @@ export default function MindMapToolbar({
   container,
   minZoom,
   focused,
-  canDrill,
+  drillDisabledReason,
   fullscreen,
   structure,
   branchLine,
@@ -98,7 +100,7 @@ export default function MindMapToolbar({
   container: HTMLElement | null;
   minZoom: number;
   focused: boolean;
-  canDrill: boolean;
+  drillDisabledReason: string | undefined;
   fullscreen: ReturnType<typeof usePresentationFullscreen>;
   structure: MapStructure;
   branchLine: MapBranchLine;
@@ -173,7 +175,8 @@ export default function MindMapToolbar({
         shortcut={`${modifier} + ]`}
         keyShortcut={`${keyModifier}+]`}
         Icon={DrillIcon}
-        disabled={!canDrill}
+        disabled={!!drillDisabledReason}
+        disabledReason={drillDisabledReason}
         onClick={onDrill}
       />
       {focused && (

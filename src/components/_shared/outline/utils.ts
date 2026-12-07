@@ -87,21 +87,27 @@ export function filterOutByCondition (views: View[], condition: (view: View) => 
 }): View[] {
   const filterOut = (views: View[]): View[] => {
     const result: View[] = [];
+    let changed = false;
 
     for (const view of views) {
       const { remove } = condition(view);
 
       if (remove) {
+        changed = true;
         continue;
       }
 
-      const newView = { ...view };
+      const children = view.children?.length ? filterOut(view.children) : view.children;
 
-      newView.children = filterOut(view.children);
-      result.push(newView);
+      if (children !== view.children) {
+        changed = true;
+        result.push({ ...view, children });
+      } else {
+        result.push(view);
+      }
     }
 
-    return result;
+    return changed ? result : views;
   };
 
   return filterOut(views);

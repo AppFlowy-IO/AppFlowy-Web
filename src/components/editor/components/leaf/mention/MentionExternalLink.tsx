@@ -1,8 +1,10 @@
-import { debounce } from 'lodash-es';
 import { type MouseEvent, memo, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Text } from 'slate';
 
 import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
+import { InlineLinkActions } from '@/components/editor/components/blocks/link-preview/InlineLinkActions';
 import { MentionLinkPreviewCard } from '@/components/editor/components/leaf/mention/MentionLinkPreviewCard';
+import { useLinkPreviewPopover } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { ThemeModeContext } from '@/components/main/useAppThemeMode';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
@@ -17,16 +19,21 @@ interface RemoteLinkPreviewData {
 // / typing change. Re-rendering only when `url` changes mirrors the sibling
 // Href / LinkPreview components.
 const MentionExternalLink = memo(function MentionExternalLink ({
-  url,
+  url, text,
 }: {
-  url: string;
+  url: string; text?: Text;
 }) {
   const isDark = useContext(ThemeModeContext)?.isDark ?? false;
   const fallbackData = useMemo(() => buildFallbackLinkPreviewData(url), [url]);
   const [remotePreview, setRemotePreview] = useState<RemoteLinkPreviewData | null>(null);
   const data = remotePreview && remotePreview.url === url ? remotePreview.data : fallbackData;
-  const [open, setOpen] = useState(false);
+  const preview = useLinkPreviewPopover(120, 240);
   const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
+  const { triggerRef } = preview;
+  const setTrigger = useCallback((element: HTMLSpanElement | null) => {
+    triggerRef(element);
+    setAnchor(element);
+  }, [triggerRef]);
   const [isVisible, setIsVisible] = useState(false);
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null);
 
@@ -77,36 +84,20 @@ const MentionExternalLink = memo(function MentionExternalLink ({
     return () => controller.abort();
   }, [url, isVisible]);
 
-  // Hover, not click: show the rich preview after a short delay and keep it open
-  // while the pointer moves onto the card (matches the desktop hover behaviour).
-  const debounceShow = useMemo(() => debounce(() => setOpen(true), 120), []);
-  const debounceHide = useMemo(() => debounce(() => setOpen(false), 240), []);
-
-  useEffect(
-    () => () => {
-      debounceShow.cancel();
-      debounceHide.cancel();
-    },
-    [debounceShow, debounceHide]
-  );
-
   const handleOpenLink = useCallback(() => {
     void openUrl(url, '_blank');
   }, [url]);
 
-  const handleEnter = useCallback(
-    (event: MouseEvent) => {
-      if (event.buttons > 0) return;
-      debounceHide.cancel();
-      debounceShow();
-    },
-    [debounceHide, debounceShow]
-  );
+  const handleEnter = (event: MouseEvent) => {
+    if (event.buttons > 0) return;
+    preview.hide.cancel();
+    preview.show();
+  };
 
-  const handleLeave = useCallback(() => {
-    debounceShow.cancel();
-    debounceHide();
-  }, [debounceShow, debounceHide]);
+  const handleLeave = () => {
+    preview.show.cancel();
+    preview.hide();
+  };
 
   const imageUrl = (isDark ? data.logoDark?.url : undefined) || data.logo?.url || data.image?.url;
   // Mirror the desktop buildIconWidget: always show an icon, falling back to a
@@ -116,15 +107,36 @@ const MentionExternalLink = memo(function MentionExternalLink ({
   const iconError = imageUrl !== undefined && imageUrl === failedIconUrl;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={preview.open}
+      onOpenChange={(open) => {
+        if (!open) preview.close();
+      }}
+    >
       <PopoverAnchor asChild>
         <span
-          ref={setAnchor}
+          ref={setTrigger}
           data-mention-link
+          role='link'
+          tabIndex={0}
+          aria-haspopup='dialog'
+          aria-expanded={preview.open}
+          aria-keyshortcuts='ArrowDown Shift+F10'
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || (event.key === 'F10' && event.shiftKey)) {
+              event.preventDefault();
+              event.stopPropagation();
+              preview.openFromKeyboard();
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              event.stopPropagation();
+              handleOpenLink();
+            }
+          }}
           onClick={handleOpenLink}
           onMouseEnter={handleEnter}
           onMouseLeave={handleLeave}
-          className={'cursor-pointer inline-flex items-center gap-1 text-text-primary hover:underline'}
+          className={'inline-flex cursor-pointer items-center gap-1 text-text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-action'}
         >
           {imageUrl && !iconError ? (
             <img
@@ -139,7 +151,7 @@ const MentionExternalLink = memo(function MentionExternalLink ({
           {data.siteName ? (
             <span className={'leading-[24px] text-text-secondary'}>{data.siteName}</span>
           ) : null}
-          <span className={'leading-[24px]'}>{data.title || url}</span>
+          <span className={'leading-[24px]'}>{text?.mention?.link_name || data.title || url}</span>
         </span>
       </PopoverAnchor>
       {/* Portaled by Radix -> escapes the `td { overflow: hidden }` of simple tables.
@@ -147,6 +159,21 @@ const MentionExternalLink = memo(function MentionExternalLink ({
           here to avoid reaching MentionLeaf's onClick={select} (which would select the
           mention text and pop the toolbar). */}
       <PopoverContent
+        ref={preview.panelRef}
+        aria-label={url}
+        tabIndex={-1}
+        // Keep the portaled controls' Tab and Enter out of Slate's shortcuts.
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            preview.close(anchor);
+          }
+        }}
+        onEscapeKeyDown={(event) => {
+          event.preventDefault();
+          preview.close(anchor);
+        }}
         side={'top'}
         align={'start'}
         sideOffset={6}
@@ -155,10 +182,11 @@ const MentionExternalLink = memo(function MentionExternalLink ({
         onCloseAutoFocus={(event) => event.preventDefault()}
         onClick={(event) => event.stopPropagation()}
         onMouseDown={(event) => event.stopPropagation()}
-        onMouseEnter={() => debounceHide.cancel()}
+        onMouseEnter={() => preview.hide.cancel()}
         onMouseLeave={handleLeave}
       >
         <MentionLinkPreviewCard url={url} data={data} onOpen={handleOpenLink} />
+        {text && <InlineLinkActions text={text} url={url} onClose={() => preview.close()} />}
       </PopoverContent>
     </Popover>
   );

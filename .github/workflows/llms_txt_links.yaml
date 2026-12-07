@@ -1,0 +1,58 @@
+name: llms.txt links
+
+# Checks the links of deploy/llms.txt and deploy/llms.official.txt against the
+# live sites. It runs when the files change, and every week because a linked
+# page can move or disappear without any change in this repository.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    branches:
+      - "main"
+      - "develop"
+      - "release/*"
+    paths:
+      - "deploy/llms.txt"
+      - "deploy/llms.official.txt"
+      - "deploy/llms-txt.ts"
+      - "api/llms-txt.ts"
+      - "deploy/llms-txt-urls.ts"
+      - "deploy/llms-txt.integration.test.ts"
+      - ".github/workflows/llms_txt_links.yaml"
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+env:
+  NODE_VERSION: "20.19.0"
+  PNPM_VERSION: "10.9.0"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check llms.txt links
+        run: pnpm test:llms-txt:links

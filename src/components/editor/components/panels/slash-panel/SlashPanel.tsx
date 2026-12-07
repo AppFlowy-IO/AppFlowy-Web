@@ -7,11 +7,10 @@ import { Editor, Element, RangeRef, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { isDatabaseBlockType } from '@/application/database-block';
+import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
-import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
-import { applyYDoc } from '@/application/ydoc/apply';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { isEmbedBlockTypes } from '@/application/slate-yjs/command/const';
@@ -43,6 +42,7 @@ import {
   DatabaseViewLayout,
   YjsEditorKey,
 } from '@/application/types';
+import { applyYDoc } from '@/application/ydoc/apply';
 // import { ReactComponent as AIWriterIcon } from '@/assets/slash_menu_icon_ai_writer.svg';
 import { ReactComponent as EmojiIcon } from '@/assets/icons/add_emoji.svg';
 import { ReactComponent as AddPageIcon } from '@/assets/icons/add_to_page.svg';
@@ -50,6 +50,7 @@ import { ReactComponent as AskAIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
 import { ReactComponent as AudioIcon } from '@/assets/icons/audio.svg';
 import { ReactComponent as BoardIcon } from '@/assets/icons/board.svg';
+import { ReactComponent as BookmarkIcon } from '@/assets/icons/bookmark/bookmark.svg';
 import { ReactComponent as BulletedListIcon } from '@/assets/icons/bulleted_list.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as CalloutIcon } from '@/assets/icons/callout.svg';
@@ -69,7 +70,6 @@ import { ReactComponent as Heading2Icon } from '@/assets/icons/h2.svg';
 import { ReactComponent as Heading3Icon } from '@/assets/icons/h3.svg';
 import { ReactComponent as ImageIcon } from '@/assets/icons/image.svg';
 import { ReactComponent as CodeIcon } from '@/assets/icons/inline_code.svg';
-import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as ListIcon } from '@/assets/icons/list.svg';
 import { ReactComponent as NumberedListIcon } from '@/assets/icons/numbered_list.svg';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/page.svg';
@@ -91,17 +91,17 @@ import { notify } from '@/components/_shared/notify';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAIEnabled } from '@/components/app/app.hooks';
-import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
-import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useAIWriter } from '@/components/chat';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
+import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { DEFAULT_MERMAID_CODE } from '@/components/editor/components/blocks/code/constants';
 import { createDatabaseNodeData } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
-import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
 import FormulaPopover from '@/components/editor/components/leaf/formula/FormulaPopover';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
@@ -1061,7 +1061,7 @@ export function SlashPanel({
       {
         label: t('document.slashMenu.name.bookmark', { defaultValue: 'Web bookmark' }),
         key: 'bookmark',
-        icon: <LinkIcon />,
+        icon: <BookmarkIcon />,
         group: SlashMenuGroupKey.Media,
         keywords: ['bookmark', 'web bookmark', 'link card', 'url card', 'link', 'bm'],
         onClick: () => {

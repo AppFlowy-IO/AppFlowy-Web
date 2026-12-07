@@ -8,6 +8,7 @@ import {
   waitForDrain,
 } from '@/application/sync-outbox';
 import { CollabOrigin, Types, YDoc } from '@/application/types';
+import { hasPendingUpdate } from '@/application/ydoc/apply';
 import { collab, messages } from '@/proto/messages';
 import { Log } from '@/utils/log';
 
@@ -107,6 +108,7 @@ export const bindSyncContext = (ctx: SyncContext): void => {
     collabType,
     version: doc.version,
   });
+  if (hasPendingUpdate(doc)) ctx.manifestRecovery?.start();
   requestManifest(ctx);
 
   if (awareness) {
@@ -148,7 +150,6 @@ const requestManifest = (ctx: SyncContext, requireReady = false): void => {
 };
 
 const manifestCoversUpdate = (doc: YDoc, update: Uint8Array, message: collab.ISyncRequest): boolean => {
-  if (doc.store.pendingStructs || doc.store.pendingDs) return false;
   if (isEmptyUpdateV1(update)) return true;
   // The first v1 varint counts insertion clients. A delete-only diff is sent
   // even for identical docs, so compare the canonical deletion digest too.
@@ -174,7 +175,7 @@ const confirmCoverage = (ctx: SyncContext, message: collab.ISyncRequest): void =
 export const confirmManifestSync = (ctx: SyncContext, message: collab.ISyncRequest): void => {
   const { doc } = ctx;
 
-  if (ctx.manifestRecovery?.isDisposed) return;
+  if (ctx.manifestRecovery?.isDisposed || hasPendingUpdate(doc)) return;
   const stateVector = message.stateVector?.length ? message.stateVector : undefined;
 
   if (!manifestCoversUpdate(doc, Y.encodeStateAsUpdate(doc, stateVector), message)) return;
@@ -183,6 +184,14 @@ export const confirmManifestSync = (ctx: SyncContext, message: collab.ISyncReque
 
 const handleSyncRequest = (ctx: SyncContext, message: collab.ISyncRequest, authoritative: boolean): void => {
   const { doc } = ctx;
+
+  // Yjs can apply a map value's deletion while its replacement is waiting for
+  // an earlier update. Encoding that state forwards the deletion to healthy peers.
+  if (hasPendingUpdate(doc)) {
+    ctx.manifestRecovery?.start();
+    return;
+  }
+
   const stateVector = message.stateVector && message.stateVector.length > 0 ? message.stateVector : undefined;
   const update = Y.encodeStateAsUpdate(doc, stateVector);
 
@@ -271,7 +280,8 @@ const handleUpdate = (ctx: SyncContext, message: collab.IUpdate): void => {
   ctx.lastMessageId = message.messageId || ctx.lastMessageId;
 
   // check if there are any missing update data
-  if (doc.store.pendingStructs || doc.store.pendingDs) {
+  if (hasPendingUpdate(doc)) {
+    ctx.manifestRecovery?.start();
     Log.debug(`Doc ${doc.guid} has missing dependencies. Sending sync request...`);
     emit({
       collabMessage: {

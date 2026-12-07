@@ -1,4 +1,6 @@
-import { expect, Locator, Page, test } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
+
+import { test } from './callout-test';
 
 async function tokenColor(page: Page, token: string) {
   return page.evaluate((name) => {
@@ -27,12 +29,8 @@ async function menu(page: Page, target: string | Locator = 'Hello World') {
   return page.getByTestId('controls-menu');
 }
 
-test.beforeEach(async ({ page }, info) => {
-  await page.goto(`/iframe.html?id=editor-blocks-callout--editing&viewMode=story&theme=${info.project.name}`);
-  // A fresh CI server compiles the full editor on its first story request.
-  await expect(block(page)).toBeVisible({ timeout: 30000 });
+test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId('callout-icon-button').locator('svg')).toHaveCount(2);
-  await page.evaluate(() => document.fonts.ready);
 });
 
 test('emoji selection, icon removal and preset restoration', async ({ page }) => {

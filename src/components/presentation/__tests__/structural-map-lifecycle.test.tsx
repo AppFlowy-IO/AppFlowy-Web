@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
-import PresentationStudio from '../PresentationStudio';
 import { createGenerationRunner, editMap, loadPresentation, loadStructuralMap, saveSession } from '../presentation-client';
+import PresentationStudio from '../PresentationStudio';
 
 import type { Artifact } from '../server-contract';
 import type { MindMap, PageSnapshot } from '../types';
 
-type ViewerProps = { map: MindMap; onMapChange?: (map: MindMap) => Promise<void> };
+type ViewerProps = { map: MindMap; onStyleChange?: (style: { structure: 'left'; branchLine: 'curved' }) => Promise<void> };
 let mockViewerProps: ViewerProps | undefined;
 const mockRunGeneration = jest.fn();
 
@@ -131,7 +131,7 @@ test('waits for the real structural artifact without a local map or a model call
   expect(screen.queryByTestId('server-map')).toBeNull();
   await act(async () => request.resolve(artifact('Server structure')));
   expect((await screen.findByTestId('server-map')).textContent).toBe('Server structure');
-  expect(mockViewerProps?.onMapChange).toBeDefined();
+  expect(mockViewerProps?.onStyleChange).toBeDefined();
   expect(mockRunGeneration).not.toHaveBeenCalled();
 });
 
@@ -168,7 +168,7 @@ test('readers view an authorized saved AI map without creating a structure or ge
   } as never);
   render(<PresentationStudio {...props()} canWrite={false} />);
   expect((await screen.findByTestId('server-map')).textContent).toBe('Authorized saved map');
-  expect(mockViewerProps?.onMapChange).toBeUndefined();
+  expect(mockViewerProps?.onStyleChange).toBeUndefined();
   expect(loadStructuralMap).not.toHaveBeenCalled();
   expect(mockRunGeneration).not.toHaveBeenCalled();
 });
@@ -183,7 +183,7 @@ test.each([false, true])('readers explicitly open an authorized saved page-struc
   await screen.findByText(/You need edit access to this page/);
   fireEvent.click(screen.getByRole('button', { name: presentMindMap ? 'Use page structure' : 'From page structure' }));
   expect((await screen.findByTestId('server-map')).textContent).toBe('Authorized saved structure');
-  expect(mockViewerProps?.onMapChange).toBeUndefined();
+  expect(mockViewerProps?.onStyleChange).toBeUndefined();
   expect(loadStructuralMap).not.toHaveBeenCalled();
   expect(mockRunGeneration).not.toHaveBeenCalled();
   expect(saveSession).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ test('revoking editor access aborts pending structure reads and hides their resu
   expect(screen.getByText(/Editor access is required/)).toBeTruthy();
 });
 
-test('a delayed edit cannot restore or select a map after its source changes', async () => {
+test('a delayed style save cannot restore or select a map after its source changes', async () => {
   const edit = deferred<Artifact<MindMap>>();
   const next = deferred<Artifact<MindMap>>();
   const initial = props();
@@ -257,7 +257,7 @@ test('a delayed edit cannot restore or select a map after its source changes', a
   const view = renderStructure(<PresentationStudio {...initial} />);
 
   await screen.findByTestId('server-map');
-  const saving = mockViewerProps!.onMapChange!(artifact('Edited map').content);
+  const saving = mockViewerProps!.onStyleChange!({ structure: 'left', branchLine: 'curved' });
 
   view.rerender(<PresentationStudio {...initial} snapshot={source('page-a', 'revision-b')} />);
   await act(async () => {

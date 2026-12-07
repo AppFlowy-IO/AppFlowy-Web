@@ -20,6 +20,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/integrations.fixture.tsx',
             'playwright/support/math-equation.fixture.tsx',
             'playwright/support/code-block.fixture.tsx',
+            'playwright/support/remote-selection.fixture.tsx',
             'playwright/support/pdf.fixture.tsx',
             'playwright/support/image.fixture.tsx',
             'playwright/support/audio.fixture.tsx',
@@ -31,7 +32,13 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/calendar-event-drag.fixture.tsx',
           ],
         },
-        server: { host: '127.0.0.1', port: 0, strictPort: false },
+        server: {
+          host: '127.0.0.1',
+          port: 0,
+          strictPort: false,
+          // The app config enables file watching. Test workers serve a fixed fixture.
+          watch: { ignored: () => true },
+        },
       });
 
       try {
@@ -51,6 +58,7 @@ export function fixtureHTML(
     | 'integrations'
     | 'math-equation'
     | 'code-block'
+    | 'remote-selection'
     | 'pdf'
     | 'image'
     | 'audio'

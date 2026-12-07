@@ -45,7 +45,7 @@ describe('link preview providers', () => {
       logo: { url: 'https://example.com/logo.png' },
     });
 
-    expect(fetchPreview).toHaveBeenCalledWith('/api/link-preview?url=' + encodeURIComponent('https://example.com/article'), { signal: undefined });
+    expect(fetchPreview).toHaveBeenCalledWith('/api/link-preview?url=' + encodeURIComponent('https://example.com/article'), { signal: expect.any(AbortSignal) });
   });
 
   it('falls through to the deterministic URL fallback when providers fail', async () => {
@@ -264,7 +264,7 @@ describe('link preview providers', () => {
       image: { url: 'https://opengraph.githubassets.com/hash/AppFlowy-IO/AppFlowy-Web/issues/53' },
     });
     expect(fetchPreview).toHaveBeenCalledTimes(1);
-    expect(fetchPreview).toHaveBeenCalledWith('/api/link-preview?url=' + encodeURIComponent('https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53'), { signal: undefined });
+    expect(fetchPreview).toHaveBeenCalledWith('/api/link-preview?url=' + encodeURIComponent('https://github.com/AppFlowy-IO/AppFlowy-Web/issues/53'), { signal: expect.any(AbortSignal) });
   });
 
   it('keeps default providers available after custom providers', () => {

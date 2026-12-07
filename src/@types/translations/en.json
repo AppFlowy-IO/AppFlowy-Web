@@ -2421,7 +2421,8 @@
   },
   "document": {
     "rowDocument": {
-      "noAccess": "You don't have permission to view this row document"
+      "noAccess": "You don't have permission to view this row document",
+      "unavailableOffline": "This row page isn’t available offline. Connect to the internet to open it."
     },
     "inlineDatabase": {
       "viewInTrash": "This referenced database is in Trash",
@@ -3672,6 +3673,7 @@
   },
   "error": {
     "weAreSorry": "We're sorry",
+    "copyDetails": "Copy error details",
     "generalError": "Something went wrong. Please try again later",
     "loadingViewError": "We're having trouble loading this view. Please check your internet connection, refresh the app, and do not hesitate to reach out to the team if the issue continues.",
     "syncError": "Data is not synced from another device",
@@ -4242,6 +4244,23 @@
       "loadFailed": "Unable to load audio.",
       "uploadLimit": "Upload limit reached. Please choose another file.",
       "actionFailed": "Unable to complete this action. Please try again."
+    },
+    "bookmark": {
+      "title": "Web Bookmark",
+      "placeholder": "Add a web bookmark",
+      "pasteLink": "Paste a link...",
+      "create": "Create bookmark",
+      "hint": "Create a visual bookmark from a link.",
+      "invalidUrl": "Enter a valid http or https link.",
+      "options": "Bookmark options",
+      "convert": "Convert to",
+      "reload": "Reload",
+      "removeLink": "Remove link",
+      "bookmark": "Bookmark",
+      "embed": "Embed",
+      "mention": "Mention",
+      "actionFailed": "Unable to complete this action. Please try again.",
+      "caption": "Bookmark caption"
     }
   },
   "globalComment": {

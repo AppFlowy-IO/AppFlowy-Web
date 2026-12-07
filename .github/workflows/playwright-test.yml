@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -56,7 +57,7 @@ jobs:
   # Playwright 1.58.2 cannot install browsers on Ubuntu 26.04, which
   # ubuntu-latest can select. Keep builds and tests on its supported image.
   callout:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Callout (light and dark)'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -83,7 +84,7 @@ jobs:
           retention-days: 7
 
   code-block:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Code blocks and Mermaid (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -111,7 +112,7 @@ jobs:
           retention-days: 7
 
   pdf:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Embedded PDF (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -139,7 +140,7 @@ jobs:
           retention-days: 7
 
   image:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Image blocks (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -167,9 +168,10 @@ jobs:
           retention-days: 7
 
   audio:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Audio blocks (light and dark)'
     runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -193,8 +195,36 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  bookmark:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Bookmark blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test bookmark editing and appearance
+        run: pnpm test:e2e:bookmark
+      - name: Upload bookmark screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookmark-browser-results
+          path: test-results/
+          retention-days: 7
+
   google-drive:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Google Drive embed (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -222,7 +252,7 @@ jobs:
           retention-days: 7
 
   connections:
-    if: github.event_name != 'schedule' && !inputs.interop_only
+    if: github.event.pull_request.draft != true && github.event_name != 'schedule' && !inputs.interop_only
     name: 'Connections (Chromium, Firefox, WebKit)'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -254,6 +284,8 @@ jobs:
 
   # Build once and share artifact with all test jobs
   build:
+    # The remaining suites depend on this build and skip when it skips.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     name: 'Build'
     outputs:

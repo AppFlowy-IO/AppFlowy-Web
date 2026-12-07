@@ -1544,6 +1544,17 @@
   font-size: 10px;
   pointer-events: none;
 }
+.ps-map-hint.ps-map-refresh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 96px);
+  background: var(--background-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  pointer-events: auto;
+  z-index: 3;
+}
 .ps-node-detail {
   position: absolute;
   width: 300px;

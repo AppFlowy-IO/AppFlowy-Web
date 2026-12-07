@@ -377,7 +377,8 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         !rowDocumentSource ||
         !context?.databaseDoc ||
         !row?.doc ||
-        !writableRef.current
+        !writableRef.current ||
+        !navigator.onLine
       ) {
         throw new Error('The row page cannot be created from this source.');
       }
@@ -505,12 +506,16 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         return;
       }
 
+      // A cached body can be read before lazy Row metadata arrives. A local
+      // miss says nothing about whether a body exists on the server.
       if (!navigator.onLine) {
-        failOpen();
+        const attempt = await handleOpenDocument(documentId, { localOnly: true }, isCurrentRequest);
+
+        if (isCurrentRequest() && attempt !== 'ready' && attempt !== 'forbidden') failOpen();
         return;
       }
 
-      // Wait for row meta to load before making any decisions
+      // Online initialization and recovery also need the Row metadata.
       if (isDocumentEmptyResolved === undefined) {
         Log.debug('[DatabaseRowSubDocument] waiting for row meta to load', {
           rowId,
@@ -752,7 +757,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         data-testid='row-document-load-error'
         className='flex min-h-[300px] w-full flex-col items-center justify-center gap-3 px-8 py-10 text-center text-sm text-text-secondary'
       >
-        {t(offlineFailure ? 'atomicCreation.offline' : 'chat.openPagePreviewFailedToast')}
+        {t(offlineFailure ? 'document.rowDocument.unavailableOffline' : 'chat.openPagePreviewFailedToast')}
         <button
           className='rounded-md bg-fill-theme-thick px-4 py-2 text-text-on-fill'
           onClick={() => {
@@ -761,7 +766,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
             setRetryAttempt((attempt) => attempt + 1);
           }}
         >
-          {t('atomicCreation.retry')}
+          {t('button.retry')}
         </button>
       </div>
     );

@@ -70,11 +70,11 @@ beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: tr
 beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; sessionStorage.clear(); });
 
 test('generation sends IDs and version fences, never prototype authority or source snapshots', () => {
-  const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', style: undefined };
+  const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };
   const wire = generationRequest(input, id);
 
   expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'preset', slideCount: 6 } });
-  for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system']) expect(wire).not.toHaveProperty(field);
+  for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system', 'narrative']) expect(wire).not.toHaveProperty(field);
   expect(JSON.stringify(wire)).not.toContain('server snapshot');
   expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow('Reload the authorized source');
 });
@@ -449,7 +449,8 @@ test('responses arriving after the login lifetime changes are not exposed to the
 test('a revoked saved preference does not hide authorized workspace data or invent a session revision', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => {
     if (config.url?.endsWith('/session')) return Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_PERMISSION_DENIED' } } });
-    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles')) return Promise.resolve(response({ items: [], nextCursor: null }));
+    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles') || config.url?.endsWith('/map'))
+      return Promise.resolve(response({ items: [], nextCursor: null }));
     return Promise.resolve(route(config));
   });
   const loaded = await loadPresentation(scope);

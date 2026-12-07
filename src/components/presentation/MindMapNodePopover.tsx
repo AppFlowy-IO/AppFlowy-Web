@@ -1,13 +1,14 @@
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useTransformEffect, type ReactZoomPanPinchContextState } from 'react-zoom-pan-pinch';
 
 import { ReactComponent as BackIcon } from '@/assets/icons/arrow_left.svg';
 import { ReactComponent as DrillIcon } from '@/assets/icons/arrow_right.svg';
 
 import { overlapArea, positionMapPopover } from './mindmap-popover';
+import { uniqueNumberedSources } from './source-numbering';
 import { Action } from './ui';
 
 import type { MapPosition } from './mindmap-layout';
@@ -24,7 +25,7 @@ export default function MindMapNodePopover({
   position,
   sourceNumbers,
   sourceDetails,
-  canDrill,
+  drillDisabledReason,
   canParent,
   modifierLabel,
   modifierKey,
@@ -32,7 +33,6 @@ export default function MindMapNodePopover({
   onDrill,
   onParent,
   onSource,
-  onSave,
 }: {
   container: HTMLElement | null;
   node: MapNode;
@@ -40,7 +40,7 @@ export default function MindMapNodePopover({
   position?: MapPosition;
   sourceNumbers: ReadonlyMap<string, number>;
   sourceDetails?: ReadonlyMap<string, SourceDetails>;
-  canDrill: boolean;
+  drillDisabledReason: string | undefined;
   canParent: boolean;
   modifierLabel: string;
   modifierKey: string;
@@ -48,13 +48,7 @@ export default function MindMapNodePopover({
   onDrill: () => void;
   onParent: () => void;
   onSource: (id: string) => void;
-  onSave?: (node: MapNode) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [label, setLabel] = useState(node.label);
-  const [summary, setSummary] = useState(node.summary);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   const panel = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLElement>();
   const frame = useRef<number>();
@@ -243,71 +237,11 @@ export default function MindMapNodePopover({
           </Action>
         </div>
         <div className='ps-node-detail-content'>
-          {editing ? (
-            <form
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (!onSave || saving || !label.trim()) return;
-                setSaving(true);
-                setError('');
-                try {
-                  await onSave({ ...node, label: node.parentId ? label.trim() : node.label, summary });
-                  setEditing(false);
-                } catch (failure) {
-                  setError(failure instanceof Error ? failure.message : 'Unable to save node.');
-                } finally {
-                  setSaving(false);
-                }
-              }}
-              onKeyDown={(event) => event.stopPropagation()}
-            >
-              <label>
-                Node label
-                <input
-                  aria-label='Node label'
-                  value={label}
-                  maxLength={150}
-                  disabled={!node.parentId || saving}
-                  onChange={(event) => setLabel(event.target.value)}
-                />
-              </label>
-              <label>
-                Node summary
-                <textarea
-                  aria-label='Node summary'
-                  value={summary}
-                  disabled={saving}
-                  onChange={(event) => setSummary(event.target.value)}
-                />
-              </label>
-              {error && <p role='alert'>{error}</p>}
-              <button type='submit' disabled={saving || !label.trim()}>
-                {saving ? 'Saving…' : 'Save node'}
-              </button>
-              <button type='button' disabled={saving} onClick={() => setEditing(false)}>
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <>
-              <p>{node.summary || 'This node follows the source page structure.'}</p>
-              {onSave && (
-                <Action
-                  onClick={() => {
-                    setLabel(node.label);
-                    setSummary(node.summary);
-                    setEditing(true);
-                  }}
-                >
-                  Edit node
-                </Action>
-              )}
-            </>
-          )}
+          <p>{node.summary || 'This node follows the source page structure.'}</p>
         </div>
         <div className='ps-node-detail-footer'>
           <div className='ps-node-sources' role='group' aria-label='Sources'>
-            {node.sourceIds.map((id) => {
+            {uniqueNumberedSources(node.sourceIds, sourceNumbers).map((id) => {
               const number = sourceNumbers.get(id)!;
               const detail = sourceDetails?.get(id);
               const title = detail?.documentTitle || 'Source unavailable';
@@ -342,9 +276,9 @@ export default function MindMapNodePopover({
           </div>
           <div className='ps-node-detail-nav' role='group' aria-label='Node navigation'>
             {[
-              { label: 'Back to parent node', key: '[', Icon: BackIcon, enabled: canParent, action: onParent },
-              { label: 'Drill down', key: ']', Icon: DrillIcon, enabled: canDrill, action: onDrill },
-            ].map(({ label, key, Icon, enabled, action }) => (
+              { label: 'Back to parent node', key: '[', Icon: BackIcon, enabled: canParent, action: onParent, reason: undefined },
+              { label: 'Drill down', key: ']', Icon: DrillIcon, enabled: !drillDisabledReason, action: onDrill, reason: drillDisabledReason },
+            ].map(({ label, key, Icon, enabled, action, reason }) => (
               <Tooltip
                 key={key}
                 placement='top'
@@ -352,8 +286,8 @@ export default function MindMapNodePopover({
                 PopperProps={{ container }}
                 title={
                   <div className='ps-map-tool-tooltip'>
-                    <span>{label}</span>
-                    <kbd>{`${modifierLabel} + ${key}`}</kbd>
+                    <span>{reason ?? label}</span>
+                    {!reason && <kbd>{`${modifierLabel} + ${key}`}</kbd>}
                   </div>
                 }
               >

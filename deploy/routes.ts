@@ -15,6 +15,7 @@ import {
   parseNamespaceAllowlist,
   resolvePublishRenderMode,
 } from './indexing-policy';
+import { renderLlmsTxt } from './llms-txt';
 import { logger } from './logger';
 import { type PublishErrorPayload } from './publish-error';
 import { resolveViewHrefs } from './publish-links';
@@ -114,6 +115,36 @@ const staticRoute = async ({ req, url }: RequestContext) => {
     logger.warn('Static file not found');
     return;
   }
+};
+
+// Every deployment serves an llms.txt that describes itself: see llms-txt.ts.
+// Without this route the path reaches the publish route as a namespace and
+// comes back as a 200 HTML shell. No published page can live at this path,
+// because Cloud allows only letters, digits, '-' and '_' in a namespace.
+const llmsTxtRoute: RouteHandler = async ({ req, url, hostname }) => {
+  // HEAD is answered too: link checkers and `curl -I` probe this file with it.
+  if (url.pathname !== '/llms.txt' || (req.method !== 'GET' && req.method !== 'HEAD')) {
+    return;
+  }
+
+  let content: string | null = null;
+
+  try {
+    content = renderLlmsTxt(hostname);
+  } catch {
+    logger.warn('llms.txt not found');
+  }
+
+  if (content === null) {
+    return new Response('Not Found', { status: 404 });
+  }
+
+  return new Response(content, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': STATIC_CACHE_CONTROL,
+    },
+  });
 };
 
 const appRoute = async ({ req, url }: RequestContext) => {
@@ -412,4 +443,4 @@ const pdfProxyRoute: RouteHandler = async ({ req, url }) => url.pathname === '/a
   ? handlePDFProxy(req)
   : undefined;
 
-export const routes: RouteHandler[] = [staticRoute, linkPreviewRoute, youtubeImportRoute, pdfProxyRoute, appRoute, publishRoute, methodNotAllowed, notFound];
+export const routes: RouteHandler[] = [staticRoute, llmsTxtRoute, linkPreviewRoute, youtubeImportRoute, pdfProxyRoute, appRoute, publishRoute, methodNotAllowed, notFound];

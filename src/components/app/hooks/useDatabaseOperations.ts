@@ -323,7 +323,10 @@ export function useDatabaseOperations(
       }
 
       try {
-        const { doc } = await openRowSubDocument(currentWorkspaceId, documentId, options);
+        const result = await openRowSubDocument(currentWorkspaceId, documentId, options);
+
+        if (!result) return null;
+        const { doc } = result;
 
         // Set metadata for sync binding
         const docWithMeta = doc as YDoc & {

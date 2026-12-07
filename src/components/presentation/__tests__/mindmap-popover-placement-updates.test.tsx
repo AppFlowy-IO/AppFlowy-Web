@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { useTransformEffect, type ReactZoomPanPinchContextState } from 'react-zoom-pan-pinch';
 
 import MindMapNodePopover from '../MindMapNodePopover';
@@ -75,7 +75,7 @@ function Card({ container, position }: { container: HTMLElement; position?: MapP
       node={node}
       position={position}
       sourceNumbers={new Map()}
-      canDrill={false}
+      drillDisabledReason='This node has no child nodes'
       canParent={false}
       modifierLabel='Ctrl'
       modifierKey='Control'
@@ -83,7 +83,6 @@ function Card({ container, position }: { container: HTMLElement; position?: MapP
       onDrill={() => undefined}
       onParent={() => undefined}
       onSource={() => undefined}
-      onSave={async () => undefined}
     />
   );
 }
@@ -102,14 +101,12 @@ const runFrames = () =>
     frames.splice(0).forEach((callback) => callback(0));
   });
 
-test('places the card when it opens and when a new layout arrives, not on edits or other renders', () => {
+test('places the card when it opens and when a new layout arrives, not on unrelated renders', () => {
   const { container, placements } = canvas();
   const position = at(40, 40);
   const view = render(<Card container={container} position={position} />);
 
   expect(placements()).toBe(1);
-  fireEvent.click(screen.getByText('Edit node'));
-  fireEvent.change(screen.getByLabelText('Node summary'), { target: { value: 'A longer summary' } });
   view.rerender(<Card container={container} position={position} />);
   expect(placements()).toBe(1);
   view.rerender(<Card container={container} position={at(340, 40)} />);

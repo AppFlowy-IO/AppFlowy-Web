@@ -143,6 +143,7 @@ test('requires review for a saved unfinished upload and keeps it recoverable aft
   fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
   await settle();
   expect(screen.getByText('Save unavailable')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry analysis' })).toBeNull();
   expect(selected).not.toHaveBeenCalled();
   const approved = { ...pending, requiresReview: false, reviewed: true, serverVersion: 2,
     serverStyle: { ...pending.serverStyle!, reference: { id: pending.id, version: 2 } } };
@@ -205,7 +206,7 @@ test('upload analyzes the theme, shows its result and requires review before sel
   expect(generate().disabled).toBe(true);
 });
 
-test('analysis failure retains the upload for retry, and a late result cannot replace another design', async () => {
+test.each(['Analyze theme with AI', 'Retry analysis'])('%s retries the current upload and a late result cannot replace another design', async (action) => {
   const raw = { ...pending, serverStyle: { ...pending.serverStyle!, analysis: undefined } };
 
   jest.mocked(importPresentationTemplate).mockResolvedValueOnce(raw);
@@ -218,8 +219,9 @@ test('analysis failure retains the upload for retry, and a late result cannot re
   let finish!: (value: PresentationStyle) => void;
 
   jest.mocked(analyzePresentationTemplate).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  fireEvent.click(screen.getByRole('button', { name: 'Analyze theme with AI' }));
+  fireEvent.click(screen.getByRole('button', { name: action }));
   await settle();
+  expect(analyzePresentationTemplate).toHaveBeenCalledTimes(2);
   const signal = jest.mocked(analyzePresentationTemplate).mock.calls.at(-1)![2]!;
 
   fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));
