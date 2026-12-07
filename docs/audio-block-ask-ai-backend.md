@@ -1,5 +1,7 @@
 # Audio block Ask AI: backend handoff
 
+> **Status, 2026-12-07.** The Audio block is released without these actions: Web's Audio block does not call transcription or the AI writer. "Current Web integration" below describes the integration as it was before its removal; it is kept in PR #768. This document stays as the record of what the services need to provide before the actions return.
+
 Date: 2026-12-04. Frontend branch: `feat/audio-block-revamp`. Updated 2026-12-06 after the PR #755 review: Web changes below, and server behavior checked against Cloud Premium `main` at `315d46a32`.
 
 The revamped Audio block needs source-backed transcription, summarization, translation, and conversational Ask AI. Web already connects these actions to the existing meeting transcription and AI writer APIs. This handoff specifies the behavior those services must support and the remaining integration gaps; it does not propose rebuilding services that already provide it.

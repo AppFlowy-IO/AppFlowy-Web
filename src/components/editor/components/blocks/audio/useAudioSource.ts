@@ -10,7 +10,7 @@ type Resolved = { source: string; owner?: string; attempt: number; url: string; 
 /**
  * The native player cannot send AppFlowy credentials, so protected audio plays
  * from a blob URL. Its bytes download only once playback is `requested`, and
- * are shared with AI actions and Download through the file cache. Public links
+ * are shared with Download through the file cache. Public links
  * stream natively with HTTP ranges. Each Retry `attempt` downloads again.
  */
 export function useAudioSource(source: string, attempt: number, requested: boolean) {

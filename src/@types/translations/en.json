@@ -4241,14 +4241,7 @@
       "replaceChanged": "This audio has changed. Please reopen Replace.",
       "loadFailed": "Unable to load audio.",
       "uploadLimit": "Upload limit reached. Please choose another file.",
-      "actionFailed": "Unable to complete this action. Please try again.",
-      "summarize": "Summarize audio",
-      "transcript": "Transcript",
-      "translate": "Translate transcript",
-      "sourceChanged": "This audio has changed. Please reopen Ask AI.",
-      "transcriptionFailed": "Unable to transcribe audio. Please try again.",
-      "summaryPrompt": "Summarize the following audio transcript. Use only information present in the transcript.",
-      "translatePrompt": "Translate the following audio transcript into {{language}}. Preserve its meaning and do not add information."
+      "actionFailed": "Unable to complete this action. Please try again."
     }
   },
   "globalComment": {

@@ -94,7 +94,7 @@ async function download(source: string, controller: AbortController): Promise<Bl
 
 /**
  * Shares one authenticated download of a protected audio file between its
- * player, AI actions and Download, scoped to the signed-in account. Holding a
+ * player and Download, scoped to the signed-in account. Holding a
  * lease starts nothing; `load` does. The bytes stay available while any holder
  * remains, and the last release cancels an unfinished download.
  */

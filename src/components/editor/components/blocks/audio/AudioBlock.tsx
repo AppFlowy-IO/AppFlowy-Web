@@ -1,5 +1,5 @@
 import { CircularProgress, Tooltip } from '@mui/material';
-import { forwardRef, lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
@@ -31,12 +31,10 @@ import { useAudioUploadAccount } from './audio-upload-ownership';
 import { clearAudioUploadError, useAudioUploadError, useAudioUploading } from './audio-upload-state';
 import { AudioBlockMenu } from './AudioBlockMenu';
 import { AudioIcon } from './AudioIcons';
-import { AudioTranscription, useAudioAIEnabled } from './useAudioAI';
 import './audio.scss';
 
 // Most documents have no audio: load the player and its slider with the first one.
 const AudioPlayer = lazy(() => import('./AudioPlayer'));
-const AudioAssistant = lazy(() => import('./AudioAssistant'));
 
 export const AudioBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<AudioBlockNode>>(({ node, children, ...attributes }, ref) => {
@@ -52,34 +50,23 @@ export const AudioBlock = memo(
     useAudioUploadAccount(editor, owner);
 
     const source = resolveFileUrl(data.url || '', workspaceId, viewId);
-    const audioAI = useAudioAIEnabled(!!source);
     const uploading = useAudioUploading(editor, blockId);
     const uploadError = useAudioUploadError(editor, blockId);
     const failedUpload =
       !source && !uploading && !!(data.upload_error || data.retry_local_url || data.pending_upload_id);
     const [limit, setLimit] = useState(false);
-    const [menu, setMenu] = useState<{ anchor: HTMLElement; ai: boolean }>();
-    const [action, setAction] = useState<Exclude<AudioAction, 'caption'>>();
+    const [menu, setMenu] = useState<HTMLElement>();
     const [focusCaption, setFocusCaption] = useState(false);
     const caption = useRef<HTMLTextAreaElement>(null);
-    const closeAssistant = useCallback(() => setAction(undefined), []);
-    // A replaced source or account, read-only mode or unavailable AI closes the
-    // menu and composer in this render, so neither acts on the previous audio.
-    const scope = JSON.stringify([owner, source, readOnly, audioAI]);
+    // A replaced source or account, or read-only mode, closes the menu in this
+    // render, so it cannot act on the previous audio.
+    const scope = JSON.stringify([owner, source, readOnly]);
     const [openScope, setOpenScope] = useState(scope);
 
     if (openScope !== scope) {
       setOpenScope(scope);
-      setAction(undefined);
       setMenu(undefined);
     }
-
-    // Kept across actions and reopened composers; never reused for other audio.
-    const [transcription, setTranscription] = useState<AudioTranscription>(() => ({ workspaceId, owner, source }));
-
-    if (transcription.workspaceId !== workspaceId || transcription.owner !== owner || transcription.source !== source)
-      setTranscription({ workspaceId, owner, source });
-    useEffect(() => () => transcription.session?.suspend(), [transcription]);
 
     useEffect(() => {
       if (!uploadError) return;
@@ -94,11 +81,9 @@ export const AudioBlock = memo(
       clearAudioUploadError(editor, blockId);
     }, [uploadError, editor, blockId]);
     const onAction = useLatest((requested: AudioAction) => {
-      if (readOnly || !writableAudio(editor, blockId)) return;
-      if (requested === 'caption') {
-        CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
-        setFocusCaption(true);
-      } else if (audioAI) setAction(requested);
+      if (requested !== 'caption' || readOnly || !writableAudio(editor, blockId)) return;
+      CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
+      setFocusCaption(true);
     });
 
     // Subscribe once per block: locating its element walks the document.
@@ -129,37 +114,20 @@ export const AudioBlock = memo(
           className='h-7 w-7 rounded p-1'
           onClick={(event) => {
             event.stopPropagation();
-            setMenu({ anchor: event.currentTarget, ai: false });
+            setMenu(event.currentTarget);
           }}
         >
           <ImageIcon name='more' />
         </Button>
       </Tooltip>
     );
-    const toolbar = !readOnly && (
-      <div className={`audio-toolbar ${menu ? 'audio-toolbar-open' : ''}`}>
-        {audioAI && (
-          <Tooltip title={t('document.plugins.pdf.askAI')}>
-            <Button
-              variant='ghost'
-              size='icon'
-              className='h-7 w-7 rounded p-1'
-              aria-label={t('document.plugins.pdf.askAI')}
-              onClick={(event) => setMenu({ anchor: event.currentTarget, ai: true })}
-            >
-              <ImageIcon name='ai' />
-            </Button>
-          </Tooltip>
-        )}
-        {more}
-      </div>
-    );
+    const toolbar = !readOnly && <div className={`audio-toolbar ${menu ? 'audio-toolbar-open' : ''}`}>{more}</div>;
 
     return (
       <div
         {...attributes}
         className={`audio-block relative w-full ${attributes.className || ''}`}
-        data-selected={!!selected || (!!menu && !menu.ai)}
+        data-selected={!!selected || !!menu}
         data-upload-open={picker.open && picker.blockId === blockId}
       >
         <div
@@ -238,23 +206,11 @@ export const AudioBlock = memo(
               }}
             />
           )}
-          {action && (
-            <Suspense fallback={null}>
-              <AudioAssistant
-                key={`${source}:${action}`}
-                node={node}
-                mode={action}
-                transcription={transcription}
-                onClose={closeAssistant}
-              />
-            </Suspense>
-          )}
         </div>
         {menu && (
           <AudioBlockMenu
             node={node}
-            anchorEl={menu.anchor}
-            aiOnly={menu.ai}
+            anchorEl={menu}
             onClose={() => setMenu(undefined)}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
