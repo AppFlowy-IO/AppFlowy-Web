@@ -21,6 +21,7 @@
     "test:unit": "jest --coverage",
     "test:unit:coverage": "cross-env COVERAGE=true jest --coverage",
     "test:http-api": "jest src/application/services/js-services/http/__tests__/*.integration.test.ts --no-coverage --maxWorkers=1 --testPathIgnorePatterns=/node_modules/",
+    "test:http-api:wiki": "playwright test --workers=1 --project=chromium playwright/e2e/wiki/page-context-api.spec.ts",
     "test:http-api:coverage": "jest src/application/services/js-services/http/__tests__/*.integration.test.ts --coverage --maxWorkers=1 --testPathIgnorePatterns=/node_modules/",
     "test:http-api:auth": "jest src/application/services/js-services/http/__tests__/auth.integration.test.ts --no-coverage --maxWorkers=1 --testPathIgnorePatterns=/node_modules/",
     "test:http-api:workspace": "jest src/application/services/js-services/http/__tests__/workspace.integration.test.ts --no-coverage --maxWorkers=1 --testPathIgnorePatterns=/node_modules/",
