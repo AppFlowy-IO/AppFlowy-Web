@@ -14,7 +14,6 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate })
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 jest.mock('@/components/chat/types', () => jest.requireActual('@/components/chat/types/request'));
 jest.mock('@/components/chat/components/chat-messages', () => ({ ChatMessages: () => null }));
-jest.mock('@/components/chat/components/chat-input/private-question', () => ({ PrivateQuestion: () => null }));
 jest.mock('@/components/chat/components/chat-input/model-selector', () => ({ ModelSelector: () => null }));
 jest.mock('@/components/chat/components/chat-input/prompt-modal', () => ({ PromptModal: () => null }));
 jest.mock('@/components/chat/components/chat-input/related-views', () => ({ RelatedViews: () => null }));

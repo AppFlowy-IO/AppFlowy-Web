@@ -5,6 +5,7 @@ Feature: Start a chat using the contents of its parent page
     Given Page ABC has a radio briefing and a dispatch database with a cobalt barge task
     When I create and open a chat under Page ABC
     Then the chat offers questions about the radio code and the cobalt barge task
+    And the shared chat composer has no private question controls
 
   @page-starter-live
   Scenario: Ask the configured AI about a task from a child database

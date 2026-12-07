@@ -3,7 +3,7 @@ import { AxiosInstance } from 'axios';
 
 import { readErrorIdentity } from '@/application/errors/error-message';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
-import { captureTokenSession, type TokenSessionWitness } from '@/application/session/token';
+import { captureTokenSession } from '@/application/session/token';
 import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import {
   createInitialInstance,
@@ -29,14 +29,6 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
-import {
-  ChatParentEvidence,
-  fetchPrivateEvidence,
-  PrivateEvidenceOptions,
-  privateHistoryRequest,
-  PrivateTurnPage,
-  SavedPrivateTurn,
-} from './private-evidence';
 import { extractNextJsonObject } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -373,41 +365,6 @@ export class ChatRequest {
     }
 
     return Promise.reject(res?.data);
-  }
-
-  /** An optional turn ID saves the exchange in its reader-only history. */
-  fetchPrivateEvidence(
-    query: string,
-    scope: string[] | ChatParentEvidence,
-    session: TokenSessionWitness,
-    signal: AbortSignal,
-    options?: PrivateEvidenceOptions
-  ) {
-    const url = `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/answer/stream`;
-
-    return fetchPrivateEvidence(url, query, scope, session, signal, options);
-  }
-
-  private get privateHistoryUrl() {
-    return `${this.axiosInstance.defaults.baseURL}/api/chat/${this.workspaceId}/${this.chatId}/private-turns`;
-  }
-
-  listPrivateTurns(session: TokenSessionWitness, signal: AbortSignal, before?: string) {
-    const url = this.privateHistoryUrl + (before ? `?before=${encodeURIComponent(before)}` : '');
-
-    return privateHistoryRequest<PrivateTurnPage>(url, session, signal);
-  }
-
-  readPrivateTurn(id: string, session: TokenSessionWitness, signal: AbortSignal) {
-    return privateHistoryRequest<SavedPrivateTurn>(
-      `${this.privateHistoryUrl}/${encodeURIComponent(id)}`,
-      session,
-      signal
-    );
-  }
-
-  deletePrivateTurn(id: string, session: TokenSessionWitness, signal: AbortSignal) {
-    return privateHistoryRequest<void>(`${this.privateHistoryUrl}/${encodeURIComponent(id)}`, session, signal, 'DELETE');
   }
 
   async fetchAnswerStream(

@@ -126,6 +126,13 @@ Then('the chat offers questions about the radio code and the cobalt barge task',
   }
 });
 
+Then('the shared chat composer has no private question controls', async ({ page }) => {
+  await expect(page.getByTestId('chat-input-send')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ask privately' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Saved private exchanges' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Save this exchange privately' })).toHaveCount(0);
+});
+
 Given('the AI has not received any context from opening this chat', async ({ page, request }) => {
   expect(await getRecordedRequests(request, recorder(), scenario(page).marker)).toHaveLength(0);
 });

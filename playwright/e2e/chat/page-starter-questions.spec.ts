@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { ViewLayout } from '../../../src/application/types';
-import { MessageType, StreamType } from '../../../src/components/chat/types/request';
+import { MessageType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-helpers';
 import { closedIssue, editFixtureParagraph, meetingDecision, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
@@ -21,12 +21,11 @@ test.skip(Boolean(process.env.CI) && !process.env.RUN_PAGE_STARTER_LOCAL && !pro
   'The CI release image must support saved chat sources and starter questions.');
 
 const startersPath = (ws: string, chat: string, parent: string) =>
-  `/api/chat/${ws}/${chat}/suggested-questions?page_context_id=${parent}`;
+  `/api/chat/${ws}/${chat}/suggested-questions?page_context_id=${parent}&shared=true`;
 
-async function questions(request: APIRequestContext, token: string, ws: string, chat: string, parent: string, lang = 'en', shared = false) {
+async function questions(request: APIRequestContext, token: string, ws: string, chat: string, parent: string, lang = 'en') {
   const url = new URL(startersPath(ws, chat, parent), TestConfig.apiUrl);
 
-  if (shared) url.searchParams.set('shared', 'true');
   async function read() {
     const response = await request.get(url.href, {
       headers: { ...apiHeaders(token), 'Accept-Language': lang },
@@ -49,7 +48,7 @@ async function questions(request: APIRequestContext, token: string, ws: string, 
   const { response, body } = result;
 
   expect(body, `Starter questions HTTP ${response.status()}: ${body.message}`).toMatchObject({ code: 0 });
-  if (shared) expect(body.data.shared).toBe(true);
+  expect(body.data.shared).toBe(true);
   expect(response.headers()['cache-control']).toContain('no-store');
   expect(Array.isArray(body.data.questions)).toBe(true);
   return body.data.questions as string[];
@@ -76,19 +75,30 @@ test('starter questions follow the current chat parent and its readable children
 
   expect(localized.some((q) => /copper ferry/i.test(q) && /[\u4e00-\u9fff]/u.test(q))).toBe(true);
 
+  const editedAction = 'Action: replace the scarlet antenna.';
+
+  await editFixtureParagraph(request, owner.token, id, child, 'Action: calibrate the cobalt lamp.', editedAction);
+  const edited = (await current(root)).join('\n');
+
+  expect(edited).toMatch(/scarlet antenna/i);
+  expect(edited).not.toMatch(/cobalt lamp/i);
+
   async function denied(token: string, parent: string) {
     const response = await request.get(`${TestConfig.apiUrl}${startersPath(id, chat, parent)}`, { headers: apiHeaders(token) });
     const body = await response.json();
 
     expect(body.code).not.toBe(0);
     expect(body.data?.questions).toBeUndefined();
-    expect(JSON.stringify(body)).not.toMatch(/copper ferry|cobalt lamp|amber pier/i);
+    expect(JSON.stringify(body)).not.toMatch(/copper ferry|cobalt lamp|scarlet antenna|amber pier/i);
   }
 
   await denied(guest.token, root);
   await denied(owner.token, other);
   await shareFixturePage(request, owner.token, id, root, guest.email);
-  expect((await questions(request, guest.token, id, chat, root)).join('\n')).toMatch(/cobalt lamp/i);
+  const visibleBeforeRevocation = await questions(request, guest.token, id, chat, root);
+  const childStarter = visibleBeforeRevocation.find((q) => /scarlet antenna/i.test(q));
+
+  expect(childStarter).toBeTruthy();
   const revoke = (view: string) => apiPost(request, owner.token, `/api/sharing/workspace/${id}/view/${view}/revoke-access`, {
     emails: [guest.email],
   });
@@ -97,35 +107,27 @@ test('starter questions follow the current chat parent and its readable children
   const restricted = (await questions(request, guest.token, id, chat, root)).join('\n');
 
   expect(restricted).toMatch(/copper ferry/i);
-  expect(restricted).not.toMatch(/cobalt lamp/i);
-  const ownerOnly = (await current(root)).find((question) => /cobalt lamp/i.test(question));
+  expect(restricted).not.toMatch(/scarlet antenna/i);
+  const ownerPreview = await current(root);
 
-  expect(ownerOnly).toBeTruthy();
-  const shared = await questions(request, owner.token, id, chat, root, 'en', true);
-
-  expect(shared.join('\n')).not.toMatch(/cobalt lamp/i);
+  expect(ownerPreview.join('\n')).not.toMatch(/scarlet antenna/i);
   const deniedShared = await request.post(`${TestConfig.apiUrl}/api/chat/${id}/${chat}/message/question`, {
     headers: apiHeaders(owner.token),
-    data: { content: ownerOnly, message_type: MessageType.User, starter_page_context_id: root },
+    data: { content: childStarter, message_type: MessageType.User, starter_page_context_id: root },
   });
 
   expect((await deniedShared.json()).code).not.toBe(0);
   const history = await apiGet<{ messages: unknown[] }>(request, guest.token, `/api/chat/${id}/${chat}/message`);
 
   expect(history.messages).toEqual([]);
-  const editedAction = 'Action: replace the scarlet antenna.';
-
-  await editFixtureParagraph(request, owner.token, id, child, 'Action: calibrate the cobalt lamp.', editedAction);
-  const edited = (await current(root)).join('\n');
-
-  expect(edited).toMatch(/scarlet antenna/i);
-  expect(edited).not.toMatch(/cobalt lamp/i);
   await revoke(chat);
   await denied(guest.token, root);
   await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${child}/move-to-trash`, {});
   expect((await current(root)).join('\n')).not.toMatch(/cobalt lamp|scarlet antenna/i);
   await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${chat}/move`, { new_parent_view_id: other });
   await denied(owner.token, root);
+  expect(await current(other)).toEqual([]);
+  await shareFixturePage(request, owner.token, id, other, guest.email);
   const moved = (await current(other)).join('\n');
 
   expect(moved).toMatch(/amber pier/i);
@@ -296,17 +298,6 @@ test('stale starter questions cannot reach the model after a child grant is revo
     const history = await apiGet<{ messages: unknown[] }>(request, owner.token, path + '/message');
 
     expect(history.messages).toEqual([]);
-    const privateAnswer = await request.post(`${TestConfig.apiUrl}${path}/answer/stream`, {
-      headers: apiHeaders(token),
-      data: { private_evidence: { query, page_context_id: parent, context_chat_id: chat }, verify_starter_question: true },
-    });
-    const privateBody = await privateAnswer.text();
-    const events = privateBody.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
-
-    expect(events.some((event) => event.code !== undefined && event.code !== 0)).toBe(true);
-    expect(events.some((event) => event[StreamType.TEXT] || event[StreamType.META_DATA])).toBe(false);
-    expect(privateBody).not.toContain(parentMarker);
-    expect(privateBody).not.toContain(childMarker);
     for (const marker of [parentMarker, childMarker]) {
       recordsUrl.searchParams.set('marker', marker);
       const recorded = await request.get(recordsUrl.href);
@@ -327,7 +318,9 @@ test('stale starter questions cannot reach the model after a child grant is revo
 
   await test.step('old parent after the workspace owner moves the chat', async () => {
     await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${chat}/move`, { new_parent_view_id: other });
-    expect((await questions(request, owner.token, id, chat, other)).join(' ')).toContain('tomorrow');
+    expect(await questions(request, owner.token, id, chat, other)).toEqual([]);
     await assertRejected(owner.token, parentStarter);
+    await shareFixturePage(request, owner.token, id, other, guest.email);
+    expect((await questions(request, owner.token, id, chat, other)).join(' ')).toContain('tomorrow');
   });
 });

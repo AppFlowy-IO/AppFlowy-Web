@@ -42,7 +42,7 @@ export async function expectWikiChecklist(
   );
 }
 
-/** Read the actual evidence used by private Chat for the two selected sources. */
+/** Read the Search evidence for the two selected sources. */
 export async function expectPageContextEvidence(
   request: APIRequestContext,
   token: string,
