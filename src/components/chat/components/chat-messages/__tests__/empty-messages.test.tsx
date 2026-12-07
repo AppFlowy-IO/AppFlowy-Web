@@ -90,16 +90,20 @@ describe('EmptyMessages', () => {
 
     expect(getStarterQuestions).toHaveBeenCalledWith('meeting-page', expect.any(AbortSignal));
     expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.queryByText('chat.placeholder')).toBeNull();
+    expect(screen.queryByText('chat.privateQuestion.title')).toBeNull();
+    expect(screen.queryByText('chat.privateQuestion.description')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
     fetchPrivateEvidence.mockResolvedValue({
       text: 'Launch once Harbor passes review [R1].',
       sources: [{ citation_id: 'R1', source_kind: 'database_row', view_id: 'issue-tab', database_row_id: 'issue-row' }],
     });
     fireEvent.click(choice);
-    expect(choice.title).toBe('chat.privateQuestion.title');
-    expect(fetchPrivateEvidence).toHaveBeenCalledWith(
+    expect(fetchPrivateEvidence.mock.calls[0].slice(0, 4)).toEqual([
       'What did the review decide?', { page_context_id: 'meeting-page', context_chat_id: 'new-chat' },
-      captureTokenSession(), expect.any(AbortSignal), undefined
-    );
+      captureTokenSession(), expect.any(AbortSignal),
+    ]);
+    expect(fetchPrivateEvidence.mock.calls[0][4]).toBeUndefined();
     await screen.findByText('Launch once Harbor passes review [R1].');
     fireEvent.click(screen.getByRole('button', { name: '[R1] database row' }));
     expect(onOpenView).toHaveBeenCalledWith('issue-tab', 'issue-row');
@@ -132,7 +136,7 @@ describe('EmptyMessages', () => {
     expect(mockSubmitQuestion).not.toHaveBeenCalled();
   });
 
-  it('allows retrying failed answers and saves a private turn only when selected', async () => {
+  it('allows retrying a failed starter without saving either attempt', async () => {
     getStarterQuestions.mockResolvedValue(['What did the review decide?']);
     fetchPrivateEvidence.mockRejectedValueOnce(new Error('Parent unavailable'))
       .mockResolvedValueOnce({ text: 'Repaired', sources: [] });
@@ -141,11 +145,9 @@ describe('EmptyMessages', () => {
 
     fireEvent.click(question);
     await screen.findByRole('alert');
-    expect(fetchPrivateEvidence.mock.calls[0][4]).toBeUndefined();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'chat.privateQuestion.save' }));
     fireEvent.click(question);
     await screen.findByText('Repaired');
-    expect(fetchPrivateEvidence.mock.calls[1][4]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(fetchPrivateEvidence.mock.calls.map((call) => call[4])).toEqual([undefined, undefined]);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(mockSubmitQuestion).not.toHaveBeenCalled();
   });
@@ -215,6 +217,6 @@ describe('EmptyMessages', () => {
     await act(async () => rerender(chat()));
     expect(getStarterQuestions).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('chat.placeholder')).toBeTruthy();
+    expect(screen.queryByText('chat.placeholder')).toBeNull();
   });
 });

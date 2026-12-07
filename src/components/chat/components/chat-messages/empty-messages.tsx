@@ -7,10 +7,9 @@ import { StarterQuestions } from '@/components/chat/components/chat-messages/sta
 import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { User } from '@/components/chat/types';
-import { Label } from '@/components/ui/label';
 
 export function EmptyMessages({ currentUser }: { currentUser?: User }) {
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
   const { workspaceId, chatId } = useChatContext();
   const session = useChatSession();
   const { chatSettings, submitQuestion, updateChatSettings, ragScopeState } = useMessagesHandlerContext();
@@ -46,14 +45,7 @@ export function EmptyMessages({ currentUser }: { currentUser?: User }) {
 
   return (
     <div className={'flex min-h-full w-full flex-col items-center justify-center gap-8 py-4'}>
-      <div className={'flex w-full flex-col items-center justify-center gap-6'}>
-        <Logo className={'h-10 w-10 text-text-secondary'} />
-        <Label className={'text-foreground/70'}>
-          {t('chat.placeholder', {
-            name: currentUser?.name || t('chat.dear'),
-          })}
-        </Label>
-      </div>
+      <Logo className={'h-10 w-10 text-text-secondary'} />
       {parentId && !initialPrompt && session.userId && session.userId === currentUser?.uuid && (
         <StarterQuestions
           key={`${workspaceId}:${chatId}:${parentId}:${session.generation}:${i18n.language}`}
