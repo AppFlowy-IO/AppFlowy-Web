@@ -7,6 +7,7 @@ import axios from 'axios';
 import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
 import { ChatContext } from '@/components/chat/chat/context';
 import { ChatRequest } from '@/components/chat/request/chat-request';
+import { ChatSourceMode } from '@/components/chat/types/request';
 
 import { PrivateQuestion } from '../private-question';
 
@@ -35,7 +36,11 @@ function signIn(user: string) {
   });
 }
 
-function chat(user: string, chatId = 'shared-chat', options: { openingViewId?: string; sources?: string[] } = {}) {
+function chat(
+  user: string,
+  chatId = 'shared-chat',
+  options: { openingViewId?: string; sources?: string[]; mode?: ChatSourceMode } = {}
+) {
   return (
     <ChatContext.Provider
       value={{
@@ -50,7 +55,8 @@ function chat(user: string, chatId = 'shared-chat', options: { openingViewId?: s
       <PrivateQuestion
         chatSettings={{
           name: 'Chat',
-          full_workspace: false,
+          full_workspace: options.mode === 'workspace',
+          source_mode: options.mode,
           rag_ids: options.sources ?? ['selected-page'],
           metadata: {},
           web_search_enabled: false,
@@ -102,7 +108,7 @@ it('sends only the chat and page identifiers with a starter question and reads t
   }]));
   const scope = { page_context_id: 'parent-note', context_chat_id: 'shared-chat' };
 
-  const answer = await request.fetchPrivateEvidence('When is the pilot?', scope, captureTokenSession(), new AbortController().signal);
+  const answer = await request.fetchPrivateEvidence('When is the pilot?', { ...scope, verifyStarter: true }, captureTokenSession(), new AbortController().signal);
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   const [url, options] = fetchMock.mock.calls[0];
@@ -226,11 +232,45 @@ it('withholds text when the final block citation metadata is missing', async () 
   expect(screen.queryByText('Meeting decision [M1]')).toBeNull();
 });
 
-it.each([{ sources: [] }, { sources: Array.from({ length: 21 }, (_, i) => `source-${i}`) }])(
+it('resolves the current parent on each inherited private question and never sends its legacy snapshot', async () => {
+  signIn('reader');
+  const parent = jest.spyOn(request, 'fetchCurrentChatParentId').mockResolvedValueOnce('old-parent')
+    .mockResolvedValueOnce('new-parent');
+
+  fetchMock.mockResolvedValueOnce(payload('First answer')).mockResolvedValueOnce(payload('Second answer'));
+  render(chat('reader', 'shared-chat', { mode: 'inherited_parent', sources: ['old-child'] }));
+  ask('What is due?');
+  await screen.findByText('First answer');
+  fireEvent.change(screen.getByLabelText('question'), { target: { value: 'What is due now?' } });
+  fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+  await screen.findByText('Second answer');
+
+  expect(parent).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    { private_evidence: { query: 'What is due?', page_context_id: 'old-parent', context_chat_id: 'shared-chat' } },
+    { private_evidence: { query: 'What is due now?', page_context_id: 'new-parent', context_chat_id: 'shared-chat' } },
+  ]);
+});
+
+it('withholds the private request if the inherited parent cannot be loaded', async () => {
+  signIn('reader');
+  jest.spyOn(request, 'fetchCurrentChatParentId').mockRejectedValue(new Error('Parent unavailable'));
+  render(chat('reader', 'shared-chat', { mode: 'inherited_parent', sources: ['old-child'] }));
+  ask('What is due?');
+  await screen.findByRole('alert');
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each([
+  { sources: [] },
+  { sources: ['shared-chat'] },
+  { sources: ['stale-source'], mode: 'none' as const },
+  { sources: Array.from({ length: 21 }, (_, i) => `source-${i}`) },
+])(
   'keeps an empty or oversized explicit source selection from broadening into a workspace request',
-  async ({ sources }) => {
+  async (settings) => {
     signIn('reader');
-    render(chat('reader', 'shared-chat', { sources }));
+    render(chat('reader', 'shared-chat', settings));
     ask('Which meeting?');
     expect(screen.getByRole('button', { name: 'ask' }).hasAttribute('disabled')).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();

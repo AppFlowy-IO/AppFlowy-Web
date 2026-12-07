@@ -17,6 +17,7 @@ export interface PrivateEvidenceAnswer {
 export interface ChatParentEvidence {
   page_context_id: string;
   context_chat_id: string;
+  verifyStarter?: true;
 }
 
 function isSource(value: unknown): value is PrivateEvidenceSource {
@@ -51,8 +52,10 @@ export async function fetchPrivateEvidence(
       'x-platform': 'web-app',
     },
     body: JSON.stringify({
-      private_evidence: { query, ...(Array.isArray(scope) ? { source_ids: scope } : scope) },
-      verify_starter_question: Array.isArray(scope) ? undefined : true,
+      private_evidence: Array.isArray(scope)
+        ? { query, source_ids: scope }
+        : { query, page_context_id: scope.page_context_id, context_chat_id: scope.context_chat_id },
+      verify_starter_question: Array.isArray(scope) ? undefined : scope.verifyStarter,
       save_private_turn: saveTurnId,
     }),
     signal,

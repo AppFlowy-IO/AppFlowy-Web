@@ -80,11 +80,12 @@ function PrivateTurn({
   close: () => void;
 }) {
   const { t } = useTranslation();
-  const { requestInstance, openingViewId } = useChatContext();
+  const { requestInstance, chatId, openingViewId } = useChatContext();
   const [query, setQuery] = useState('');
-  const chatSources = chatSettings?.rag_ids ?? [];
+  const chatMode = chatSettings?.source_mode ?? (chatSettings?.full_workspace ? 'workspace' : 'selected');
+  const chatSources = chatMode === 'selected' ? (chatSettings?.rag_ids ?? []).filter((id) => id !== chatId) : [];
   const [scope, setScope] = useState(
-    openingViewId ? 'page' : chatSettings?.full_workspace === false ? 'chat' : 'workspace'
+    openingViewId ? 'page' : chatMode === 'workspace' ? 'workspace' : 'chat'
   );
   const [answer, setAnswer] = useState<PrivateEvidenceAnswer>();
   const [save, setSave] = useState(false);
@@ -96,7 +97,9 @@ function PrivateTurn({
   useEffect(() => () => active.current?.abort(), []);
   const sourceIds = scope === 'chat' ? chatSources : scope === 'page' && openingViewId ? [openingViewId] : [];
   const tooLong = new Blob([query.trim()]).size > 4096;
-  const validScope = scope === 'workspace' || (sourceIds.length > 0 && sourceIds.length <= 20);
+  const inherited = scope === 'chat' && chatMode === 'inherited_parent';
+  const validChatScope = chatMode === 'inherited_parent' || (chatSources.length > 0 && chatSources.length <= 20);
+  const validScope = scope === 'workspace' || (scope === 'chat' ? validChatScope : Boolean(openingViewId));
 
   async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (active.current || !isTokenSessionCurrent(session)) return;
@@ -120,9 +123,15 @@ function PrivateTurn({
     e.preventDefault();
     if (!query.trim() || tooLong || !validScope) return;
     void run(async (signal) => {
+      // Resolve the current parent at submission. Search verifies it again before releasing the answer.
+      const evidenceScope = inherited
+        ? { page_context_id: await requestInstance.fetchCurrentChatParentId(), context_chat_id: chatId }
+        : sourceIds;
+
+      if (signal.aborted || !isTokenSessionCurrent(session)) return;
       const next = await requestInstance.fetchPrivateEvidence(
         query.trim(),
-        sourceIds,
+        evidenceScope,
         session,
         signal,
         save ? uuidv4() : undefined
@@ -198,8 +207,8 @@ function PrivateTurn({
         >
           <option value='workspace'>{t('chat.privateQuestion.workspace')}</option>
           {openingViewId && <option value='page'>{t('chat.privateQuestion.page')}</option>}
-          {(chatSources.length > 0 || scope === 'chat') && (
-            <option value='chat'>{t('chat.privateQuestion.chatSources')}</option>
+          {(validChatScope || scope === 'chat') && (
+            <option value='chat' disabled={!validChatScope}>{t('chat.privateQuestion.chatSources')}</option>
           )}
         </select>
       </label>

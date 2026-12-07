@@ -681,7 +681,7 @@ export class ChatRequest {
     return Promise.reject(res?.data);
   }
 
-  async fetchCurrentChatParentScope(forceRefresh = false): Promise<View> {
+  async fetchCurrentChatParentId(): Promise<string> {
     if (!this.chatId) return Promise.reject('chatId is not defined');
 
     const navigation = await this.getViewNavigation(this.chatId);
@@ -691,7 +691,11 @@ export class ChatRequest {
       throw new Error('Unable to locate the AI chat parent');
     }
 
-    return this.fetchCompleteView(path[path.length - 2].view_id, forceRefresh);
+    return path[path.length - 2].view_id;
+  }
+
+  async fetchCurrentChatParentScope(forceRefresh = false): Promise<View> {
+    return this.fetchCompleteView(await this.fetchCurrentChatParentId(), forceRefresh);
   }
 
   async getView(viewId: string, forceRefresh = true) {
