@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import debounce from 'lodash-es/debounce';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as DocIcon } from '@/assets/icons/page.svg';
 import { ReactComponent as ChevronDown } from '@/assets/icons/triangle_down.svg';
@@ -19,6 +20,7 @@ import { Separator } from '@/components/ui/separator';
 import { Spaces } from './spaces';
 
 export function RelatedViews() {
+  const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const [open, setOpen] = useState(false);
   const openGenerationRef = useRef(0);
@@ -128,7 +130,7 @@ export function RelatedViews() {
           data-testid='chat-input-related-views'
         >
           <DocIcon className='h-5 w-5 text-icon-secondary' />
-          {sourceCount}
+          {sourceMode === 'workspace' ? t('sideBar.workspace') : sourceCount}
           {viewsLoading ? <LoadingDots size={12} /> : <ChevronDown className='h-5 w-3' />}
         </Button>
       </PopoverTrigger>

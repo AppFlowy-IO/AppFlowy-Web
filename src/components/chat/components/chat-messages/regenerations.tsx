@@ -17,28 +17,27 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 export function Regenerations({ id, sideOffset }: { id: number; sideOffset: number }) {
   const { t } = useTranslation();
-  const { messageIds, getMessage } = useChatMessagesContext();
+  const { getQuestionIdForAnswer } = useChatMessagesContext();
   const { setResponseFormat, getMessageResponseFormat } = useResponseFormatContext();
 
   const { regenerateAnswer } = useMessagesHandlerContext();
 
-  const parentQuestionId = getMessage(id)?.reply_message_id;
+  const parentQuestionId = getQuestionIdForAnswer(id);
   const savedFormat = parentQuestionId ? getMessageResponseFormat(parentQuestionId) : undefined;
   const [outputContent, setOutputContent] = useState<OutputContent | undefined>(savedFormat?.output_content);
   const [outputLayout, setOutputLayout] = useState<OutputLayout | undefined>(savedFormat?.output_layout);
 
   const regenerate = useCallback(() => {
-    // Older saved replies only have a link from the question to the answer.
-    const questionId = parentQuestionId ?? messageIds.find(candidate => getMessage(candidate)?.reply_message_id === id);
-
-    if (questionId !== undefined) void regenerateAnswer(questionId);
-  }, [getMessage, id, messageIds, parentQuestionId, regenerateAnswer]);
+    if (parentQuestionId !== undefined) void regenerateAnswer(parentQuestionId);
+  }, [parentQuestionId, regenerateAnswer]);
 
   return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
+            disabled={parentQuestionId === undefined}
+            aria-label={t('chat.button.tryAgain')}
             onMouseDown={(e) => {
               e.preventDefault();
             }}
@@ -55,11 +54,18 @@ export function Regenerations({ id, sideOffset }: { id: number; sideOffset: numb
           {t('chat.button.tryAgain')}
         </TooltipContent>
       </Tooltip>
-      <Popover modal>
+      <Popover modal onOpenChange={(open) => {
+        if (open) {
+          setOutputContent(savedFormat?.output_content);
+          setOutputLayout(savedFormat?.output_layout);
+        }
+      }}>
         <Tooltip>
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>
               <Button
+                disabled={parentQuestionId === undefined}
+                aria-label={t('chat.button.changeFormat')}
                 onMouseDown={(e) => {
                   e.preventDefault();
                 }}

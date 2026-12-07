@@ -1,11 +1,12 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useChatContext } from '@/components/chat/chat/context';
-import { ChatMessage, ChatMessageMetadata } from '@/components/chat/types';
+import { AuthorType, ChatMessage, ChatMessageMetadata } from '@/components/chat/types';
 
 export interface ChatMessagesContextTypes {
   messageIds: number[];
   getMessage: (id: number) => ChatMessage | undefined;
+  getQuestionIdForAnswer: (id: number) => number | undefined;
   addMessages: (messages: ChatMessage[]) => void;
   removeMessages: (ids: number[]) => ChatMessage[];
   insertMessage: (message: ChatMessage, index: number) => void;
@@ -41,6 +42,13 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
   const getMessage = useCallback((id: number) => {
     return messagesRef.current.find((message) => message.message_id === id);
   }, []);
+
+  const getQuestionIdForAnswer = useCallback((id: number) => {
+    // Legacy history stores the forward link on a question that may arrive in a later page.
+    return getMessage(id)?.reply_message_id ?? messagesRef.current.find(
+      message => message.author.author_type === AuthorType.Human && message.reply_message_id === id
+    )?.message_id;
+  }, [getMessage]);
 
   const addMessages = useCallback((messages: ChatMessage[]) => {
     for(const message of messages) {
@@ -90,12 +98,13 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       messageIds,
       getMessage,
+      getQuestionIdForAnswer,
       addMessages,
       removeMessages,
       insertMessage,
       saveMessageContent,
     }),
-    [messageIds, getMessage, addMessages, removeMessages, insertMessage, saveMessageContent]
+    [messageIds, getMessage, getQuestionIdForAnswer, addMessages, removeMessages, insertMessage, saveMessageContent]
   );
 
   return (

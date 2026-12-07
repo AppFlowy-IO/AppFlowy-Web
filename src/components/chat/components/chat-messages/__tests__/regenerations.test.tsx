@@ -1,0 +1,50 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+
+import { Regenerations } from '@/components/chat/components/chat-messages/regenerations';
+import { ChatMessagesProvider, useChatMessagesContext } from '@/components/chat/provider/messages-provider';
+import { AuthorType } from '@/components/chat/types';
+
+const mockRegenerate = jest.fn();
+
+jest.mock('@/components/chat/chat/context', () => ({ useChatContext: () => ({ chatId: 'chat' }) }));
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'), useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
+  useMessagesHandlerContext: () => ({ regenerateAnswer: mockRegenerate }),
+}));
+jest.mock('@/components/chat/provider/response-format-provider', () => ({
+  useResponseFormatContext: () => ({ setResponseFormat: jest.fn(), getMessageResponseFormat: () => undefined }),
+}));
+jest.mock('@/components/chat/components/ui/format-group', () => ({ FormatGroup: () => null }));
+
+const message = (id: number, type: AuthorType, reply?: number) => ({
+  message_id: id, content: 'message', author: { author_type: type, author_uuid: 'reader' }, reply_message_id: reply,
+});
+
+function History() {
+  const { addMessages } = useChatMessagesContext();
+
+  return (
+    <>
+      <Regenerations id={71} sideOffset={4} />
+      <button onClick={() => addMessages([message(71, AuthorType.AI), message(70, AuthorType.Human, 99)])}>Latest</button>
+      <button onClick={() => addMessages([message(54, AuthorType.Human, 71)])}>Earlier</button>
+    </>
+  );
+}
+
+it('enables regeneration once the page with the linked human question arrives', () => {
+  render(<ChatMessagesProvider><History /></ChatMessagesProvider>);
+  fireEvent.click(screen.getByText('Latest'));
+  const retry = screen.getByRole('button', { name: 'chat.button.tryAgain' });
+  const format = screen.getByRole('button', { name: 'chat.button.changeFormat' });
+
+  expect(retry.hasAttribute('disabled')).toBe(true);
+  expect(format.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(retry);
+  expect(mockRegenerate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Earlier'));
+  expect(format.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(retry);
+  expect(mockRegenerate).toHaveBeenCalledWith(54);
+});

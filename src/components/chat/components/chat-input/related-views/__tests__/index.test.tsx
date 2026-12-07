@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { RelatedViews } from '@/components/chat/components/chat-input/related-views';
-import { ViewLayout } from '@/components/chat/types';
+import { ChatSourceMode, ViewLayout } from '@/components/chat/types';
 
 import type { ReactNode } from 'react';
 
@@ -11,6 +11,7 @@ const registerChatSettingsFlush = jest.fn((_flush: () => Promise<void>) => jest.
 const mockMessagesContext = {
   chatSettings: {
     name: 'Chat',
+    source_mode: undefined as ChatSourceMode | undefined,
     rag_ids: ['row-id'],
     metadata: {},
     full_workspace: false,
@@ -34,6 +35,11 @@ const mockMessagesContext = {
   },
   refreshRagScope,
 };
+
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
+  useTranslation: () => ({ t: (key: string) => key === 'sideBar.workspace' ? 'Workspace' : key }),
+}));
 
 jest.mock('lodash-es/debounce', () => ({
   __esModule: true,
@@ -97,10 +103,23 @@ describe('RelatedViews persistence', () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     mockMessagesContext.questionSending = false;
+    mockMessagesContext.chatSettings.source_mode = undefined;
   });
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('labels workspace search explicitly and narrows it to the first checked page', () => {
+    mockMessagesContext.chatSettings.source_mode = 'workspace';
+    const { unmount } = render(<RelatedViews />);
+
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('Workspace');
+    fireEvent.click(screen.getByText('Toggle source'));
+    unmount();
+    expect(updateChatSettings).toHaveBeenCalledWith({
+      rag_ids: ['parent-id'], source_mode: 'selected', full_workspace: false,
+    });
   });
 
   it('flushes a pending selection on unmount and retains opaque RAG sources', () => {

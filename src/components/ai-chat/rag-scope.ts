@@ -136,14 +136,14 @@ export function resolveScopedRagState(
   settings: { source_mode?: ChatSourceMode; full_workspace?: boolean; rag_ids?: string[]; metadata?: Record<string, unknown> } | null,
   knownOutsideViewIds: ReadonlySet<string> = new Set()
 ): ScopedRagState {
-  if (!settings || settings.source_mode === 'none') {
+  if (!settings || settings.source_mode === 'none' || settings.source_mode === 'workspace') {
     return { selectedRagIds: [], preservedRagIds: [], ragIds: [], sourceOwners: {} };
   }
 
   const selectableIds = collectScopedRagIds(views);
 
   const useParentTree = settings.source_mode
-    ? settings.source_mode === 'inherited_parent' || settings.source_mode === 'workspace'
+    ? settings.source_mode === 'inherited_parent'
     : settings.full_workspace;
 
   if (useParentTree) {
