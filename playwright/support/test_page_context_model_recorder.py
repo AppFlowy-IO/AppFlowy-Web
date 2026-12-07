@@ -6,6 +6,7 @@ import unittest
 from collections import deque
 from http.server import HTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -43,6 +44,20 @@ class PageContextRecorderTest(unittest.TestCase):
         self.assertEqual(last["choices"][0]["finish_reason"], "stop")
         with urlopen(self.origin + "/requests?marker=Beacon-42", timeout=3) as recorded:
             self.assertEqual(len(json.load(recorded)["requests"]), 1)
+
+    def test_rejected_completion_is_recorded_including_system_and_tool_inputs(self):
+        body = {"model": "page-test", "messages": [
+            {"role": "system", "content": "Hidden-system-marker"},
+            {"role": "user", "content": "ordinary unstructured message"},
+        ], "tools": [{"description": "Hidden-tool-marker"}]}
+        call = Request(self.origin + "/v1/chat/completions", data=json.dumps(body).encode(),
+                       headers={"Content-Type": "application/json"})
+        with self.assertRaises(HTTPError) as rejected:
+            urlopen(call, timeout=3)
+        self.assertEqual(rejected.exception.code, 400)
+        for marker in ["Hidden-system-marker", "Hidden-tool-marker", "unstructured"]:
+            with urlopen(self.origin + "/requests?marker=" + marker, timeout=3) as response:
+                self.assertEqual(json.load(response)["requests"], [body])
 
     def test_nonstreaming_completion_retains_structured_claims(self):
         with self.complete(False) as response:

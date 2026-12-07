@@ -50,12 +50,18 @@ class Recorder(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 256 * 1024:
                 return self.send_error(413)
-            request = json.loads(self.rfile.read(size))
+            raw = self.rfile.read(size).decode("utf-8", errors="replace")
+            try:
+                request = json.loads(raw)
+            except ValueError:
+                self.server.records.append((raw, {"invalid_json": raw}))
+                raise
+            # Negative permission tests must also see requests a real provider would reject.
+            self.server.records.append((json.dumps(request, ensure_ascii=False), request))
             prompt = evidence_prompt(request)
             claims = fixture_claims(prompt)
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.send_error(400, "Expected a page evidence completion")
-        self.server.records.append((json.dumps(prompt), request))
         completion = {"id": "chatcmpl-page-context", "created": 0, "model": request["model"]}
         if request.get("stream"):
             content = " ".join(f"{claim['text']} [{claim['sources'][0]}]" for claim in claims)
@@ -84,7 +90,7 @@ class Recorder(BaseHTTPRequestHandler):
         if not marker:
             return self.send_error(400, "A fixture marker is required")
         self.json_response(200, {
-            "requests": [request for prompt, request in self.server.records if marker in prompt]
+            "requests": [request for body, request in self.server.records if marker in body]
         })
 
 

@@ -186,6 +186,39 @@ describe('ChatMessagesProvider', () => {
       expect(retrieved).toBeUndefined();
     });
 
+    it('looks up an entire history page without rescanning messages for each ID', () => {
+      const wrapper = ({ children }: { children: ReactNode }) => <ChatMessagesProvider>{children}</ChatMessagesProvider>;
+      const { result } = renderHook(() => useChatMessagesContext(), { wrapper });
+      let idReads = 0;
+      const messages = Array.from({ length: 512 }, (_, id) => ({
+        ...mockMessage(id, String(id)),
+        get message_id() { idReads++; return id; },
+      }));
+
+      act(() => result.current.addMessages(messages));
+      idReads = 0;
+      for (const id of result.current.messageIds) {
+        expect(result.current.getMessage(id)?.content).toBe(String(id));
+        expect(result.current.getQuestionIdForAnswer(id)).toBeUndefined();
+      }
+
+      expect(idReads).toBe(0);
+    });
+
+    it('keeps the first visible duplicate and rebuilds legacy reply links when order changes', () => {
+      const wrapper = ({ children }: { children: ReactNode }) => <ChatMessagesProvider>{children}</ChatMessagesProvider>;
+      const { result } = renderHook(() => useChatMessagesContext(), { wrapper });
+
+      act(() => result.current.addMessages([{ ...mockMessage(9, 'later'), reply_message_id: 30 }]));
+      act(() => result.current.insertMessage({ ...mockMessage(9, 'first'), reply_message_id: 31 }, 0));
+      expect(result.current.getMessage(9)?.content).toBe('first');
+      expect(result.current.getQuestionIdForAnswer(30)).toBe(9);
+      expect(result.current.getQuestionIdForAnswer(31)).toBe(9);
+      act(() => { result.current.removeMessages([9]); });
+      expect(result.current.getQuestionIdForAnswer(30)).toBeUndefined();
+      expect(result.current.getQuestionIdForAnswer(31)).toBeUndefined();
+    });
+
     it('should find correct message among many', () => {
       const wrapper = ({ children }: { children: ReactNode }) => (
         <ChatMessagesProvider>{children}</ChatMessagesProvider>

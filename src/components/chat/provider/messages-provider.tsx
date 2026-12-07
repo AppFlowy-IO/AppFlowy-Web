@@ -32,67 +32,81 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
   const [messageIds, setMessageIds] = useState<number[]>([]);
   const messagesRef = useRef<ChatMessage[]>([]);
 
-  useEffect(() => {
-    return () => {
-      setMessageIds([]);
-      messagesRef.current = [];
-    };
-  }, [chatId]);
+  const messagesById = useRef(new Map<number, ChatMessage>());
+  const questionsByAnswer = useRef(new Map<number, number>());
 
-  const getMessage = useCallback((id: number) => {
-    return messagesRef.current.find((message) => message.message_id === id);
-  }, []);
+  const publishOrder = useCallback(() => {
+    const ids: number[] = [];
 
-  const getQuestionIdForAnswer = useCallback((id: number) => {
-    // Legacy history stores the forward link on a question that may arrive in a later page.
-    return getMessage(id)?.reply_message_id ?? messagesRef.current.find(
-      message => message.author.author_type === AuthorType.Human && message.reply_message_id === id
-    )?.message_id;
-  }, [getMessage]);
+    messagesById.current.clear();
+    questionsByAnswer.current.clear();
+    for (const message of messagesRef.current) {
+      const id = message.message_id;
 
-  const addMessages = useCallback((messages: ChatMessage[]) => {
-    for(const message of messages) {
-      messagesRef.current.push(message);
+      ids.push(id);
+      // Overlapping history pages can contain the same ID. Render the first entry in display order.
+      if (!messagesById.current.has(id)) messagesById.current.set(id, message);
+      const reply = message.reply_message_id;
+
+      if (message.author.author_type === AuthorType.Human && typeof reply === 'number' && !questionsByAnswer.current.has(reply)) {
+        questionsByAnswer.current.set(reply, id);
+      }
     }
 
-    setMessageIds(messagesRef.current.map((message) => message.message_id));
+    setMessageIds(ids);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      messagesRef.current = [];
+      publishOrder();
+    };
+  }, [chatId, publishOrder]);
+
+  const getMessage = useCallback((id: number) => messagesById.current.get(id), []);
+
+  const getQuestionIdForAnswer = useCallback((id: number) => (
+    // Legacy history stores the forward link on a question that may arrive in a later page.
+    getMessage(id)?.reply_message_id ?? questionsByAnswer.current.get(id)
+  ), [getMessage]);
+
+  const addMessages = useCallback((messages: ChatMessage[]) => {
+    for (const message of messages) messagesRef.current.push(message);
+    publishOrder();
+  }, [publishOrder]);
 
   const removeMessages = useCallback((ids: number[]) => {
-    messagesRef.current = messagesRef.current.filter((message) => !ids.includes(message.message_id));
+    const removed = new Set(ids);
 
-    setMessageIds(messagesRef.current.map((message) => message.message_id));
-
+    messagesRef.current = messagesRef.current.filter(message => !removed.has(message.message_id));
+    publishOrder();
     return messagesRef.current;
-  }, []);
+  }, [publishOrder]);
 
   const insertMessage = useCallback((message: ChatMessage, index: number) => {
-    const newMessage = [...messagesRef.current];
+    const ordered = [...messagesRef.current];
 
-    newMessage.splice(index, 0, message);
-    messagesRef.current = newMessage;
-    setMessageIds(messagesRef.current.map((message) => message.message_id));
-  }, []);
+    ordered.splice(index, 0, message);
+    messagesRef.current = ordered;
+    publishOrder();
+  }, [publishOrder]);
 
   const saveMessageContent = useCallback(
     (messageId: number, content: string, metadata: ChatMessageMetadata[], savedId?: number) => {
-      const message = messagesRef.current.find(
-        (message) => message.message_id === messageId
-      );
+      const message = getMessage(messageId);
 
-      if(message) {
-        message.content = content;
-        message.meta_data = [...metadata];
-        if (savedId !== undefined) {
-          const question = messagesRef.current.find(item => item.message_id === message.reply_message_id);
+      if (!message) return;
+      message.content = content;
+      message.meta_data = [...metadata];
+      if (savedId !== undefined) {
+        const question = typeof message.reply_message_id === 'number' ? getMessage(message.reply_message_id) : undefined;
 
-          if (question) question.reply_message_id = savedId;
-          message.message_id = savedId;
-          setMessageIds(messagesRef.current.map(item => item.message_id));
-        }
+        if (question) question.reply_message_id = savedId;
+        message.message_id = savedId;
+        publishOrder();
       }
     },
-    []
+    [getMessage, publishOrder]
   );
   const contextValue = useMemo(
     () => ({
