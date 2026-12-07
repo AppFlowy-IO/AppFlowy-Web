@@ -91,6 +91,8 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## CI regression history
 
+- PR #755 CI follow-up (2026-12-07). The audio job failed once on “six-dot: turn into Page…” in the light theme: the block's own toolbar was visible while the editor's hover controls stayed at opacity 0. `EditorOverlay` is lazy, so a seeded fixture is ready before the hover listeners exist. A hover made before that is never seen, and the pointer does not move again. Wait for `hover-controls` to be attached before the hover, as `code-block.spec.ts` does. Delaying the overlay module by three seconds reproduces the failure; with the wait the case passes.
+
 - PR #747 CI follow-up (2026-12-04): presentation title-slide cover tests mount the shared image renderer. Their account fixtures must expose the authenticated user ID used by the media cache. Exercise both initial cover rendering and cover refreshes with the real renderer.
 
 - PR #737 CI follow-up (2026-11-26): since #736, Calendar meetings require server info with `enable_meeting`. The integrations fixture must load server info through `useServerInfo` under the configured base URL, and its mock must opt in; otherwise the Calendar integration renders nothing. Quarter timeline labels omit the year: resolve each to the year nearest today, because late-November views include next January.
