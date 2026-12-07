@@ -11,8 +11,15 @@ import {
   createStarterActor, createStarterView, createStarterWorkspace, getRecordedRequests, readRecordedPrompt, readStarterAnswer,
 } from '../../support/page-starter-questions';
 
-const { Given, When, Then } = createBdd();
+const { Before, Given, When, Then } = createBdd();
 const task = 'Transfer the cobalt barge to North Pier before noon';
+// Local inference may finish before the first NDJSON event is flushed. Cloud's default
+// upstream deadline is six minutes, and the normal AI request deadline is five minutes.
+const answerTimeoutMs = 6 * 60_000;
+
+Before({ tags: '@page-starter-live' }, async ({ $testInfo }) => {
+  $testInfo.setTimeout($testInfo.timeout + answerTimeoutMs);
+});
 
 async function createDispatch(request: APIRequestContext) {
   const owner = await createStarterActor(request);
@@ -82,11 +89,11 @@ When('I create and open a chat under Page ABC', async ({ page, request }) => {
 
   expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container, chat].sort());
   await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
-  const suggested = page.waitForResponse((r) => r.request().method() === 'GET' &&
-    new URL(r.url()).pathname === `/api/chat/${workspace}/${chat}/suggested-questions`);
-
-  await page.goto(`/app/${workspace}/${chat}`);
-  const response = await suggested;
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'GET' &&
+      new URL(r.url()).pathname === `/api/chat/${workspace}/${chat}/suggested-questions`),
+    page.goto(`/app/${workspace}/${chat}`),
+  ]);
 
   expect(new URL(response.url()).searchParams.get('page_context_id')).toBe(parent);
   expect(response.status()).toBe(200);
@@ -119,11 +126,11 @@ Given('the AI has not received any context from opening this chat', async ({ pag
 When('I select the suggested question about the cobalt barge task', async ({ page }) => {
   const state = scenario(page);
   const { chat, selected } = openedChat(state);
-  const answered = page.waitForResponse((r) => r.request().method() === 'POST' &&
-    new URL(r.url()).pathname === `/api/chat/${state.workspace}/${chat}/answer/stream`);
-
-  await page.getByRole('button', { name: selected, exact: true }).click();
-  const response = await answered;
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'POST' &&
+      new URL(r.url()).pathname === `/api/chat/${state.workspace}/${chat}/answer/stream`, { timeout: answerTimeoutMs }),
+    page.getByRole('button', { name: selected, exact: true }).click(),
+  ]);
 
   expect(response.request().postDataJSON()).toEqual({
     verify_starter_question: true,
