@@ -28,10 +28,12 @@ export function GoogleCalendarIntegration() {
   const workspace = useUserWorkspaceInfo();
   const enabled = meetingEnabled && workspace?.selectedWorkspace.role !== Role.Guest;
 
-  return enabled && workspaceId ? <WorkspaceCalendar key={workspaceId} workspaceId={workspaceId} /> : null;
+  return enabled && workspaceId && workspace?.userId ? (
+    <WorkspaceCalendar key={`${workspaceId}:${workspace.userId}`} workspaceId={workspaceId} userId={workspace.userId} />
+  ) : null;
 }
 
-function WorkspaceCalendar({ workspaceId }: { workspaceId: string }) {
+function WorkspaceCalendar({ workspaceId, userId }: { workspaceId: string; userId: string }) {
   const { t } = useTranslation();
   const outline = useAppOutline();
   const operations = useAppOperations();
@@ -46,6 +48,7 @@ function WorkspaceCalendar({ workspaceId }: { workspaceId: string }) {
     const notifications = new Map<string, Notification>();
     const service = new CalendarReminders(
       workspaceId,
+      userId,
       (event) => {
         setEvents((current) => [
           ...current.filter((value) => calendarReminderKey(value) !== calendarReminderKey(event)),
@@ -111,7 +114,7 @@ function WorkspaceCalendar({ workspaceId }: { workspaceId: string }) {
       window.removeEventListener('focus', focus);
       notifications.forEach((notification) => notification.close());
     };
-  }, [workspaceId, t]);
+  }, [workspaceId, userId, t]);
 
   const launch = async (event: CalendarEvent) => {
     if (launchInFlight.current) return;

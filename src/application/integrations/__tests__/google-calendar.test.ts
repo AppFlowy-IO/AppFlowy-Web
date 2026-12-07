@@ -27,11 +27,12 @@ describe('Google Calendar meeting reminders', () => {
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(now);
     jest.clearAllMocks();
+    localStorage.clear();
     api.listConnections.mockResolvedValue([connection]);
     api.queryIntegration.mockImplementation(async (_workspace, _connection, endpoint) =>
       endpoint.endsWith('/event') ? event() : { items: [event()] }
     );
-    service = new CalendarReminders('workspace', show, dismiss);
+    service = new CalendarReminders('workspace', 'user', show, dismiss);
   });
   afterEach(() => {
     service.dispose();
@@ -115,6 +116,41 @@ describe('Google Calendar meeting reminders', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    ['workspace', 'user', 0],
+    ['workspace', 'other-user', 1],
+    ['other-workspace', 'user', 1],
+  ] as const)('remembers a dismissal after reopening only for its workspace and user (%s, %s)', async (workspace, user, count) => {
+    service.start();
+    await jest.advanceTimersByTimeAsync(210_000);
+    expect(show).toHaveBeenCalledTimes(1);
+    service.dismiss(show.mock.calls[0][0]);
+    service.dispose();
+    show.mockClear();
+
+    service = new CalendarReminders(workspace, user, show, dismiss);
+    service.start();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(show).toHaveBeenCalledTimes(count);
+  });
+
+  it('shows a rescheduled occurrence after dismissing the original time and reopening', async () => {
+    service.start();
+    await jest.advanceTimersByTimeAsync(210_000);
+    service.dismiss(show.mock.calls[0][0]);
+    service.dispose();
+    show.mockClear();
+    api.queryIntegration.mockImplementation(async (_workspace, _connection, endpoint) =>
+      endpoint.endsWith('/event') ? event(8) : { items: [event(8)] }
+    );
+
+    service = new CalendarReminders('workspace', 'user', show, dismiss);
+    service.start();
+    await jest.advanceTimersByTimeAsync(180_000);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.calls[0][0].start).toBe(now + 8 * 60_000);
+  });
+
   it('preserves reminders through a transient list failure', async () => {
     service.start();
     await flush();
@@ -149,5 +185,62 @@ describe('Google Calendar meeting reminders', () => {
     service.connectionsChanged();
     await flush();
     expect(api.listConnections).not.toHaveBeenCalled();
+  });
+
+  it('removes expired dismissal records on startup and keeps unrelated browser data', async () => {
+    const nextOccurrence = event();
+    service.start();
+    await jest.advanceTimersByTimeAsync(210_000);
+    service.dismiss(show.mock.calls[0][0]);
+    const [key] = Object.keys(localStorage);
+    expect(key).toBeDefined();
+    expect(key).not.toContain(nextOccurrence.hangoutLink);
+    localStorage.setItem('unrelated-setting', 'value');
+    service.dispose();
+
+    jest.setSystemTime(now + 2 * 60 * 60_000);
+    service = new CalendarReminders('workspace', 'user', show, dismiss);
+    service.start();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem('unrelated-setting')).toBe('value');
+  });
+
+  it.each([
+    ['the original session', undefined],
+    ['a reopened session', 'workspace'],
+    ['another workspace', 'other-workspace'],
+  ] as const)('expires stored dismissals on the next poll while offline in %s', async (_session, reopenedWorkspace) => {
+    service.start();
+    await jest.advanceTimersByTimeAsync(210_000);
+    service.dismiss(show.mock.calls[0][0]);
+    const [key] = Object.keys(localStorage);
+    const expiry = now + 65 * 60_000;
+
+    api.listConnections.mockRejectedValue(new Error('offline'));
+    if (reopenedWorkspace) {
+      service.dispose();
+      service = new CalendarReminders(reopenedWorkspace, 'user', show, dismiss);
+      service.start();
+    }
+
+    jest.setSystemTime(expiry - 1);
+    await service.refresh();
+    expect(localStorage.getItem(key)).toBe(String(expiry));
+    await jest.advanceTimersByTimeAsync(10 * 60_000);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('keeps a dismissal for the current session when browser storage is blocked', async () => {
+    const blocked = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Blocked'); });
+    try {
+      service.start();
+      await jest.advanceTimersByTimeAsync(210_000);
+      service.dismiss(show.mock.calls[0][0]);
+      await service.refresh();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(show).toHaveBeenCalledTimes(1);
+    } finally {
+      blocked.mockRestore();
+    }
   });
 });
