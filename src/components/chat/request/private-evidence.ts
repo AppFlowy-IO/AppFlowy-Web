@@ -1,3 +1,4 @@
+import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { getTokenParsed, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { StreamType } from '@/components/chat/types/request';
 
@@ -44,23 +45,14 @@ export async function fetchPrivateEvidence(
   signal: AbortSignal,
   saveTurnId?: string
 ): Promise<PrivateEvidenceAnswer> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: privateAuthorization(session),
-      'Content-Type': 'application/json',
-      'x-platform': 'web-app',
-    },
-    body: JSON.stringify({
-      private_evidence: Array.isArray(scope)
-        ? { query, source_ids: scope }
-        : { query, page_context_id: scope.page_context_id, context_chat_id: scope.context_chat_id },
-      verify_starter_question: Array.isArray(scope) ? undefined : scope.verifyStarter,
-      save_private_turn: saveTurnId,
-    }),
-    signal,
-    cache: 'no-store',
+  const body = JSON.stringify({
+    private_evidence: Array.isArray(scope)
+      ? { query, source_ids: scope }
+      : { query, page_context_id: scope.page_context_id, context_chat_id: scope.context_chat_id },
+    verify_starter_question: Array.isArray(scope) ? undefined : scope.verifyStarter,
+    save_private_turn: saveTurnId,
   });
+  const response = await privateFetch(url, session, signal, 'POST', body);
 
   if (!response.ok || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
     throw new Error('Private evidence is unavailable');
@@ -91,14 +83,26 @@ export async function fetchPrivateEvidence(
   return answer;
 }
 
-function privateAuthorization(session: TokenSessionWitness) {
-  const token = getTokenParsed();
+async function privateFetch(
+  url: string, session: TokenSessionWitness, signal: AbortSignal, method: string, body?: string
+) {
+  let token = getTokenParsed();
 
-  if (!token || token.user.id !== session.userId || !isTokenSessionCurrent(session)) {
-    throw new Error('The private question session changed');
+  if (!token || !isTokenSessionCurrent(session)) throw new Error('The private question session changed');
+  if (Date.now() >= token.expires_at * 1000) {
+    await refreshToken(token.refresh_token);
+    token = getTokenParsed();
   }
 
-  return `Bearer ${token.access_token}`;
+  if (signal.aborted || !token || !isTokenSessionCurrent(session)) throw new Error('The private question session changed');
+  return fetch(url, {
+    method, signal, body, cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${token.access_token}`,
+      'x-platform': 'web-app',
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+    },
+  });
 }
 
 async function readPrivateResponse(response: Response, session: TokenSessionWitness, signal: AbortSignal) {
@@ -147,12 +151,7 @@ export async function privateHistoryRequest<T>(
   signal: AbortSignal,
   method = 'GET'
 ): Promise<T> {
-  const response = await fetch(url, {
-    method,
-    headers: { Authorization: privateAuthorization(session), 'x-platform': 'web-app' },
-    signal,
-    cache: 'no-store',
-  });
+  const response = await privateFetch(url, session, signal, method);
 
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('Private turn is unavailable');

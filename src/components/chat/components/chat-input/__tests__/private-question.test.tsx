@@ -4,6 +4,7 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axios from 'axios';
 
+import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
 import { ChatContext } from '@/components/chat/chat/context';
 import { ChatRequest } from '@/components/chat/request/chat-request';
@@ -11,6 +12,7 @@ import { ChatSourceMode } from '@/components/chat/types/request';
 
 import { PrivateQuestion } from '../private-question';
 
+jest.mock('@/application/services/js-services/http/gotrue', () => ({ refreshToken: jest.fn() }));
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
   useTranslation: () => ({ t: (key: string) => key.split('.').pop() }),
@@ -39,7 +41,7 @@ function signIn(user: string) {
 function chat(
   user: string,
   chatId = 'shared-chat',
-  options: { openingViewId?: string; sources?: string[]; mode?: ChatSourceMode } = {}
+  options: { openingViewId?: string; sources?: string[]; mode?: ChatSourceMode | null } = {}
 ) {
   return (
     <ChatContext.Provider
@@ -56,7 +58,7 @@ function chat(
         chatSettings={{
           name: 'Chat',
           full_workspace: options.mode === 'workspace',
-          source_mode: options.mode,
+          source_mode: options.mode === null ? undefined : options.mode ?? 'selected',
           rag_ids: options.sources ?? ['selected-page'],
           metadata: {},
           web_search_enabled: false,
@@ -99,6 +101,40 @@ afterEach(() => {
   global.fetch = originalFetch;
   global.TextDecoder = originalDecoder;
   jest.restoreAllMocks();
+});
+
+it('hides private operations when the server returns legacy settings without a source mode', () => {
+  signIn('reader');
+  render(chat('reader', 'shared-chat', { mode: null }));
+  expect(screen.queryByRole('button', { name: 'title' })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('rechecks the reader after refreshing an expired private token (account switch %s)', async (switched) => {
+  const user = 'reader';
+
+  signIn(user);
+  const session = captureTokenSession();
+  const token = { access_token: 'expired', refresh_token: 'refresh-reader', expires_at: 1, user: { id: user } };
+
+  saveGoTrueAuth(JSON.stringify(token), session);
+  jest.mocked(refreshToken).mockImplementationOnce(async () => {
+    if (switched) signIn('another-reader');
+    const refreshed = { ...token, access_token: 'fresh', expires_at: 2000000000 };
+
+    saveGoTrueAuth(JSON.stringify(refreshed), session);
+    return refreshed;
+  });
+  fetchMock.mockResolvedValue(payload('Fresh reply'));
+  const answer = request.fetchPrivateEvidence('Any updates?', [], session, new AbortController().signal);
+
+  if (switched) {
+    await expect(answer).rejects.toThrow('session changed');
+    expect(fetchMock).not.toHaveBeenCalled();
+  } else {
+    await expect(answer).resolves.toMatchObject({ text: 'Fresh reply' });
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer fresh');
+  }
 });
 
 it('sends only the chat and page identifiers with a starter question and reads the cited answer', async () => {
@@ -182,6 +218,8 @@ it('cancels an in-flight turn on an account switch and ignores its late response
 
   ask('My confidential question');
   const signal = fetchMock.mock.calls[0][1].signal as AbortSignal;
+
+  expect(screen.getByLabelText('question').hasAttribute('readonly')).toBe(true);
 
   signIn('reader-two');
   mounted.rerender(chat('reader-two'));

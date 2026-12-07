@@ -22,7 +22,8 @@ export function PrivateQuestion({ chatSettings }: { chatSettings?: ChatSettings 
   const { workspaceId, chatId, currentUser, openingViewId } = useChatContext();
   const session = useChatSession();
 
-  if (!currentUser?.uuid || currentUser.uuid !== session.userId) return null;
+  // Every server shipping private evidence also reports the resolved source mode, including for legacy chats.
+  if (!chatSettings?.source_mode || !currentUser?.uuid || currentUser.uuid !== session.userId) return null;
   return (
     <PrivateQuestionDialog
       key={`${workspaceId}:${chatId}:${session.userId}:${session.generation}:${openingViewId || ''}`}
@@ -217,6 +218,7 @@ function PrivateTurn({
         {t('chat.privateQuestion.question')}
         <textarea
           autoFocus
+          readOnly={pending}
           className='min-h-20 resize-y rounded border border-border-primary bg-surface-primary p-2'
           value={query}
           onChange={(e) => setQuery(e.target.value)}
