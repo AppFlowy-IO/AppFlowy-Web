@@ -343,6 +343,9 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 
 - Imported PPT template review omits the redundant “Save this template to use its theme in future presentations.” hint; keep “Use this template” as the action.
 
+- Imported PowerPoint templates (2026-12-07). Local Cloud intermittently returned `INVALID_MODEL_OUTPUT` after a successful upload. “Retry analysis” must retry the same template. Once analysis succeeds, “Use this template” approves it for Generate. The fixed Web build followed this path to a five-slide preview using the approved style version. Cover first-attempt success and recovery from the file picker through the preview in `template-generation.spec.ts`. Switching designs during a retry must discard its late response.
+- The live `@template-generation` scenario in `imported-template.feature` checks the approved template ID and version in the generation request and rendered scene. Wait for Cloud to acknowledge the selected deck version before reloading. Reopening from Share must return that version and its slide count after a single generation.
+
 - PPT setup omits the “N slides available for this request. Generating and regenerating use this allowance.” informational hint. Keep actual slide limits, quota errors and upgrade behavior intact.
 
 - Saved PPT story plans must remain editable when reopened before the source envelope has loaded. The pencil action edits a local draft; saving resolves authorized evidence and validates the saved artifact version/source revision before regeneration. Retain drafts on source-read or revision failures, preserve read-only/version guards, and cover discard, save/reopen, and both themes in browser tests. Do not treat a deferred source as a known revision mismatch.
