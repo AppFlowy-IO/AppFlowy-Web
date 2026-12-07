@@ -88,19 +88,22 @@ but does not regenerate the deck. Existing imported-template and paid-generation
 upload/AI theme analysis, saved template reuse, regeneration, and usage accounting separately.
 
 
-## Imported template scenario
+## Imported template scenarios
 
-**Passed on 2026-10-29 against the real local Web → Gateway → Cloud → AI stack (26.4 seconds).**
+The template reuse scenario passed on 2026-10-29 against the local Web, Gateway, Cloud and AI services in 26.4 seconds.
 
-`imported-template.feature` uploads the synthetic `fixtures/brand-template.pptx`, waits for the
-real AI theme analysis, reviews and names it, then selects it on another UI-created page. Reloading
-that page must restore the same version with its palette and analysis intact. The scenario asserts
-one upload, one AI analysis and one review across the entire flow. Run it independently with
-`--grep 'saved imported template'` using the same verified environment above. No provider response
-is mocked; configured AI availability is required.
+`imported-template.feature` uploads `fixtures/brand-template.pptx` and approves the analyzed
+design through **Use this template**. Both scenarios check that the file is uploaded once.
+If the provider returns `INVALID_MODEL_OUTPUT`, the test uses **Retry analysis** on the same file
+up to twice. Any further failure fails the scenario.
+
+- `--grep 'saved imported template'` checks that another page can select the reviewed style
+  and restore its palette and analysis after reload.
+- `--grep @template-generation` clicks **Generate presentation** and checks that one generation
+  request and the rendered deck both use the approved template ID and version. Once Cloud has saved
+  that selection, the test reloads, opens the deck from **Share → AI Slides** and checks its version,
+  slide count and scene.
 
 The fixture has two explicit layouts, an Arial typeface and a teal `#1F7A8C` accent. Regenerate it
 with `python fixtures/create_brand_template.py` from this directory in an environment containing
-`python-pptx==1.0.2`. The fixture contains only synthetic reference text. The test checks parsed tokens,
-visible AI interpretation, durable review and reuse; it does not assert pixel fidelity for
-arbitrary third-party decks.
+`python-pptx==1.0.2`. The fixture contains only synthetic reference text.
