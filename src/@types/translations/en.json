@@ -4132,6 +4132,32 @@
     "useThisTemplate": "Use the template"
   },
   "web": {
+    "videoBlock": {
+      "title": "Video",
+      "uploadHint": "Drag & drop a file, click to",
+      "uploadAction": "Upload.",
+      "empty": "Upload or embed a video",
+      "more": "Video options",
+      "play": "Play",
+      "pause": "Pause",
+      "seek": "Seek video",
+      "volume": "Volume",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "speed": "Playback speed",
+      "defaultSpeed": "Default",
+      "caption": "Video caption",
+      "worksWith": "Supports YouTube, Vimeo, and more.",
+      "invalidUrl": "This video link isn't valid.",
+      "replaceChanged": "This video has changed. Please reopen Replace.",
+      "uploadLimit": "Upload limit reached. Please choose another file.",
+      "actionFailed": "Unable to complete this action. Please try again.",
+      "previewFailed": "Oops! Something went wrong. Please check the file link or try again later.",
+      "fullscreen": "Full screen",
+      "exitFullscreen": "Exit full screen",
+      "invalidFile": "Choose a supported video file.",
+      "playbackBlocked": "Playback could not start. Click Play to try again."
+    },
     "continue": "Continue",
     "or": "or",
     "databaseContainerUpgrade": {
@@ -4243,14 +4269,7 @@
       "replaceChanged": "This audio has changed. Please reopen Replace.",
       "loadFailed": "Unable to load audio.",
       "uploadLimit": "Upload limit reached. Please choose another file.",
-      "actionFailed": "Unable to complete this action. Please try again.",
-      "summarize": "Summarize audio",
-      "transcript": "Transcript",
-      "translate": "Translate transcript",
-      "sourceChanged": "This audio has changed. Please reopen Ask AI.",
-      "transcriptionFailed": "Unable to transcribe audio. Please try again.",
-      "summaryPrompt": "Summarize the following audio transcript. Use only information present in the transcript.",
-      "translatePrompt": "Translate the following audio transcript into {{language}}. Preserve its meaning and do not add information."
+      "actionFailed": "Unable to complete this action. Please try again."
     },
     "bookmark": {
       "title": "Web Bookmark",

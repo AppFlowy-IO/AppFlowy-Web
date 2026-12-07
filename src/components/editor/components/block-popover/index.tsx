@@ -37,6 +37,7 @@ function BlockPopover() {
   const editor = useSlateStatic() as YjsEditor;
   const mediaPicker =
     type === BlockType.AudioBlock ||
+    type === BlockType.VideoBlock ||
     type === BlockType.PDFBlock ||
     type === BlockType.ImageBlock ||
     type === BlockType.GoogleDriveBlock ||
@@ -70,7 +71,7 @@ function BlockPopover() {
       case BlockType.EquationBlock:
         return <MathEquationPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.VideoBlock:
-        return <VideoBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <VideoBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.LinkPreview:
         return <LinkPreviewPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.GalleryBlock:

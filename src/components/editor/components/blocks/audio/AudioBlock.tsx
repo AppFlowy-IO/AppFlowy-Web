@@ -1,5 +1,5 @@
 import { CircularProgress, Tooltip } from '@mui/material';
-import { forwardRef, lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
@@ -10,8 +10,8 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType } from '@/application/types';
 import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
-import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { AudioBlockNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
@@ -31,10 +31,10 @@ import { useAudioUploadAccount } from './audio-upload-ownership';
 import { clearAudioUploadError, useAudioUploadError, useAudioUploading } from './audio-upload-state';
 import { AudioBlockMenu } from './AudioBlockMenu';
 import { AudioIcon } from './AudioIcons';
-import { AudioPlayer } from './AudioPlayer';
 import './audio.scss';
 
-const AudioAssistant = lazy(() => import('./AudioAssistant'));
+// Most documents have no audio: load the player and its slider with the first one.
+const AudioPlayer = lazy(() => import('./AudioPlayer'));
 
 export const AudioBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<AudioBlockNode>>(({ node, children, ...attributes }, ref) => {
@@ -45,7 +45,6 @@ export const AudioBlock = memo(
     const readOnly = useReadOnly() || editor.isElementReadOnly(node);
     const selected = useBlockSelected(blockId);
     const picker = usePopoverContext();
-    const aiEnabled = useAIEnabled();
     const owner = useAuthenticatedUserIdOptional();
 
     useAudioUploadAccount(editor, owner);
@@ -56,11 +55,18 @@ export const AudioBlock = memo(
     const failedUpload =
       !source && !uploading && !!(data.upload_error || data.retry_local_url || data.pending_upload_id);
     const [limit, setLimit] = useState(false);
-    const [menu, setMenu] = useState<{ anchor: HTMLElement; ai: boolean }>();
-    const [action, setAction] = useState<{ type: Exclude<AudioAction, 'caption'>; source: string; owner?: string }>();
+    const [menu, setMenu] = useState<HTMLElement>();
     const [focusCaption, setFocusCaption] = useState(false);
     const caption = useRef<HTMLTextAreaElement>(null);
-    const closeAssistant = useCallback(() => setAction(undefined), []);
+    // A replaced source or account, or read-only mode, closes the menu in this
+    // render, so it cannot act on the previous audio.
+    const scope = JSON.stringify([owner, source, readOnly]);
+    const [openScope, setOpenScope] = useState(scope);
+
+    if (openScope !== scope) {
+      setOpenScope(scope);
+      setMenu(undefined);
+    }
 
     useEffect(() => {
       if (!uploadError) return;
@@ -74,26 +80,21 @@ export const AudioBlock = memo(
         setLimit(true);
       clearAudioUploadError(editor, blockId);
     }, [uploadError, editor, blockId]);
+    const onAction = useLatest((requested: AudioAction) => {
+      if (requested !== 'caption' || readOnly || !writableAudio(editor, blockId)) return;
+      CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
+      setFocusCaption(true);
+    });
+
+    // Subscribe once per block: locating its element walks the document.
     useEffect(() => {
       const current = findSlateEntryByBlockId(editor, blockId)?.[0];
       const element = current && ReactEditor.toDOMNode(editor, current);
-      const handle = (event: Event) => {
-        if (readOnly || !writableAudio(editor, blockId)) return;
-        const requested = (event as CustomEvent<AudioAction>).detail;
-
-        if (requested === 'caption') {
-          CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
-          setFocusCaption(true);
-        } else if (aiEnabled) setAction({ type: requested, source, owner });
-      };
+      const handle = (event: Event) => onAction.current((event as CustomEvent<AudioAction>).detail);
 
       element?.addEventListener(AUDIO_ACTION_EVENT, handle);
       return () => element?.removeEventListener(AUDIO_ACTION_EVENT, handle);
-    }, [editor, blockId, readOnly, data.caption, source, owner, aiEnabled]);
-    useEffect(() => {
-      setAction(undefined);
-      setMenu(undefined);
-    }, [source, owner, readOnly, aiEnabled]);
+    }, [editor, blockId, onAction]);
     useEffect(() => {
       if (!focusCaption || typeof data.caption !== 'string') return;
       if (!readOnly) caption.current?.focus();
@@ -113,37 +114,20 @@ export const AudioBlock = memo(
           className='h-7 w-7 rounded p-1'
           onClick={(event) => {
             event.stopPropagation();
-            setMenu({ anchor: event.currentTarget, ai: false });
+            setMenu(event.currentTarget);
           }}
         >
           <ImageIcon name='more' />
         </Button>
       </Tooltip>
     );
-    const toolbar = !readOnly && (
-      <div className={`audio-toolbar ${menu ? 'audio-toolbar-open' : ''}`}>
-        {aiEnabled && (
-          <Tooltip title={t('document.plugins.pdf.askAI')}>
-            <Button
-              variant='ghost'
-              size='icon'
-              className='h-7 w-7 rounded p-1'
-              aria-label={t('document.plugins.pdf.askAI')}
-              onClick={(event) => setMenu({ anchor: event.currentTarget, ai: true })}
-            >
-              <ImageIcon name='ai' />
-            </Button>
-          </Tooltip>
-        )}
-        {more}
-      </div>
-    );
+    const toolbar = !readOnly && <div className={`audio-toolbar ${menu ? 'audio-toolbar-open' : ''}`}>{more}</div>;
 
     return (
       <div
         {...attributes}
         className={`audio-block relative w-full ${attributes.className || ''}`}
-        data-selected={!!selected || (!!menu && !menu.ai)}
+        data-selected={!!selected || !!menu}
         data-upload-open={picker.open && picker.blockId === blockId}
       >
         <div
@@ -152,20 +136,22 @@ export const AudioBlock = memo(
           onClick={(event) => event.stopPropagation()}
         >
           {source ? (
-            <AudioPlayer
-              key={`${owner}:${source}`}
-              source={source}
-              name={audioName(data)}
-              duration={data.duration_in_second}
-              thumbnail={data.thumbnail}
-              toolbar={toolbar}
-              onDuration={(duration) => {
-                const live = writableAudio(editor, blockId);
+            <Suspense fallback={<div className='audio-player audio-selection-surface' aria-busy='true' />}>
+              <AudioPlayer
+                key={`${owner}:${source}`}
+                source={source}
+                name={audioName(data)}
+                duration={data.duration_in_second}
+                thumbnail={data.thumbnail}
+                toolbar={toolbar}
+                onDuration={(duration) => {
+                  const live = writableAudio(editor, blockId);
 
-                if (!readOnly && live && live.data.url === data.url && duration !== live.data.duration_in_second)
-                  CustomEditor.setBlockData(editor, blockId, { duration_in_second: duration });
-              }}
-            />
+                  if (!readOnly && live && live.data.url === data.url && duration !== live.data.duration_in_second)
+                    CustomEditor.setBlockData(editor, blockId, { duration_in_second: duration });
+                }}
+              />
+            </Suspense>
           ) : (
             <div
               data-media-placeholder='true'
@@ -220,17 +206,11 @@ export const AudioBlock = memo(
               }}
             />
           )}
-          {action && action.source === source && action.owner === owner && aiEnabled && !readOnly && (
-            <Suspense fallback={null}>
-              <AudioAssistant key={`${source}:${action.type}`} node={node} mode={action.type} onClose={closeAssistant} />
-            </Suspense>
-          )}
         </div>
         {menu && (
           <AudioBlockMenu
             node={node}
-            anchorEl={menu.anchor}
-            aiOnly={menu.ai}
+            anchorEl={menu}
             onClose={() => setMenu(undefined)}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}

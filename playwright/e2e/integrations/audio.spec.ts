@@ -408,29 +408,6 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
       await page.keyboard.press('Escape');
       await expect(sub).toHaveCount(0);
       await expect(turn).toBeFocused();
-
-      const ask = menu.getByRole('button', { name: 'Ask AI', exact: true });
-      await ask.hover();
-      await expect(sub).toBeVisible();
-      const translate = sub.getByRole('button', { name: 'Translate transcript', exact: true });
-      const languages = page.getByTestId('audio-language-menu');
-      await translate.hover();
-      await languages.getByRole('button', { name: 'English', exact: true }).hover();
-      await page.waitForTimeout(250);
-      await expect(sub).toBeVisible();
-      await expect(languages).toBeVisible();
-      await sub.getByRole('button', { name: 'Transcript', exact: true }).hover();
-      await expect(languages).toHaveCount(0);
-      await expect(sub).toBeVisible();
-      await translate.hover();
-      await expect(languages).toBeVisible();
-      await sub.getByRole('button', { name: 'Transcript', exact: true }).hover();
-      // Leaving a nested branch must not cancel its parent's pending close.
-      await page.waitForTimeout(90);
-      await menu.getByRole('button', { name: 'Delete', exact: true }).hover();
-      await expect(languages).toHaveCount(0);
-      await expect(sub).toHaveCount(0);
-      await expect(menu).toBeVisible();
     });
   }
 }
@@ -495,24 +472,47 @@ for (const control of ['speed', 'volume']) {
   });
 }
 
-test('protected audio Retry acquires a fresh blob and retains its playback speed', async ({ page }) => {
+/** Protected audio: an AppFlowy storage URL the native player cannot authenticate. */
+async function seedProtected(page: Page, data: Record<string, unknown> = {}, options: Record<string, string> = {}) {
   const bytes = await readFile(asset);
-  let downloads = 0;
+  const requests = { downloads: 0, bytes };
   await page.addInitScript(() => {
     window.__APP_CONFIG__ = { APPFLOWY_BASE_URL: location.origin };
   });
   await page.route('**/api/file_storage/*/v1/blob/*/recording.mp3', (route) => {
-    downloads++;
+    requests.downloads++;
     return route.fulfill({ contentType: 'audio/mpeg', body: bytes });
   });
-  await seed(page, {
-    url: new URL('/api/file_storage/workspace/v1/blob/view/recording.mp3', page.url()).href,
-    url_type: 'cloud',
-  });
+  await seed(
+    page,
+    {
+      url: new URL('/api/file_storage/workspace/v1/blob/view/recording.mp3', page.url()).href,
+      url_type: 'cloud',
+      ...data,
+    },
+    options
+  );
+  return requests;
+}
+
+test('protected audio downloads on its first Play; Retry acquires a fresh blob and retains its speed', async ({
+  page,
+}) => {
+  const requests = await seedProtected(page, { duration_in_second: 3 });
   const audio = block(page).locator('audio');
-  await expect(block(page).getByRole('slider', { name: 'Seek audio', exact: true })).toBeEnabled();
+  const play = block(page).getByRole('button', { name: 'Play', exact: true });
+  await expect(play).toBeEnabled();
+  await expect(block(page)).toContainText('00:00 / 00:03');
+  // Opening a document must not download every protected recording in it.
+  await page.waitForTimeout(500);
+  expect(requests.downloads).toBe(0);
+  expect(await audio.getAttribute('src')).toBeNull();
+  await play.click();
+  await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused && el.currentTime > 0)).toBe(true);
+  expect(requests.downloads).toBe(1);
   const original = await audio.getAttribute('src');
   expect(original).toMatch(/^blob:/);
+  await block(page).getByRole('button', { name: 'Pause', exact: true }).click();
   await block(page).getByRole('button', { name: 'Playback speed', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '1.5x', exact: true }).click();
   await audio.dispatchEvent('error');
@@ -521,7 +521,40 @@ test('protected audio Retry acquires a fresh blob and retains its playback speed
   await expect(audio).toHaveAttribute('src', /^blob:/);
   await expect(block(page).getByRole('slider', { name: 'Seek audio', exact: true })).toBeEnabled();
   await expect(audio).toHaveJSProperty('playbackRate', 1.5);
-  expect(downloads).toBe(2);
+  expect(requests.downloads).toBe(2);
+});
+
+test('protected audio is downloaded once for playback and Download', async ({ page }) => {
+  const requests = await seedProtected(page);
+  const audio = block(page).locator('audio');
+  await block(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused)).toBe(true);
+  await block(page).getByRole('button', { name: 'Pause', exact: true }).click();
+  expect(requests.downloads).toBe(1);
+  const downloading = page.waitForEvent('download');
+  await (await more(page)).getByRole('button', { name: 'Download', exact: true }).click();
+  expect((await downloading).suggestedFilename()).toBe('recording.mp3');
+  expect(requests.downloads).toBe(1);
+});
+
+test('dragging the seek bar moves the display and seeks once, on release', async ({ page }) => {
+  await embed(page);
+  const audio = block(page).locator('audio');
+  const seek = block(page).locator('.audio-progress');
+  const box = (await seek.boundingBox())!;
+  const seeks = await audio.evaluateHandle((el: HTMLAudioElement) => {
+    const times: number[] = [];
+    el.addEventListener('seeking', () => times.push(el.currentTime));
+    return times;
+  });
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  for (const fraction of [0.2, 0.4, 0.6]) await page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
+  await expect(block(page)).toContainText('00:01 / 00:03');
+  expect(await seeks.evaluate((times) => times.length)).toBe(0);
+  await page.mouse.up();
+  await expect.poll(() => seeks.evaluate((times) => times.length)).toBe(1);
+  expect(await audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeCloseTo(1.8, 0);
 });
 
 test('unmounting a playing block releases its native audio resource', async ({ page }) => {
@@ -635,128 +668,67 @@ test('native drop uploads once and uploaded audio has separate Open and Download
   expect((await downloadPromise).suggestedFilename()).toBe('dropped.mp3');
 });
 
-test('empty Ask AI dismisses on Escape or outside click but preserves typed drafts', async ({ page }) => {
-  await embed(page);
-  const open = async () => {
-    await block(page).hover();
-    await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-    await page.getByTestId('audio-menu').getByRole('button', { name: 'Ask AI', exact: true }).click();
-  };
-  await open();
-  const assistant = page.getByTestId('audio-assistant');
-  await expect(assistant).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(assistant).toHaveCount(0);
-  await open();
-  await page.getByRole('button', { name: 'Remote edit', exact: true }).click();
-  await expect(assistant).toHaveCount(0);
-  await open();
-  await assistant.getByRole('textbox').pressSequentially('Keep this question');
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Remote edit', exact: true }).click();
-  await expect(assistant.getByRole('textbox')).toHaveValue('Keep this question');
-});
+// Audio AI needs a transcription of the recording, which is not offered yet. The
+// fixture's server reports both AI and transcription (`enable_meeting`) as
+// available, so their absence here is the app's doing, not a capability gate.
+const audioAIRows = ['Ask AI', 'Summarize audio', 'Transcript', 'Translate transcript'];
 
-async function transcription(page: Page, exhausted = false) {
-  const jobs: unknown[] = [];
-  await page.route('**/api/workspace/*/usage-and-limit', (route) =>
-    route.fulfill({
-      json: {
-        code: 0,
-        data: {
-          ai_transcription_seconds: exhausted ? 1000 : 0,
-          ai_transcription_seconds_limit: 1000,
-          single_upload_limit: 25 * 1024 * 1024,
-        },
-      },
-    })
-  );
-  await page.route('**/api/meeting/*/v2/transcribe-audio', (route) => {
-    jobs.push(route.request().postDataJSON());
-    return route.fulfill({ json: { code: 0, data: { id: 'audio-transcript', status: 'queued' } } });
-  });
-  await page.route('**/api/meeting/*/v2/get-transcript/*', (route) =>
-    route.fulfill({
-      json: { code: 0, data: { id: 'audio-transcript', status: 'completed', text: 'We decided to launch on Friday.' } },
-    })
-  );
-  await page.route('**/api/meeting/*/v2/get-paragraphs/*', (route) =>
-    route.fulfill({ json: { code: 0, data: { paragraphs: [] } } })
-  );
-  return jobs;
-}
+for (const empty of [false, true]) {
+  test(`the Audio block offers no AI actions and sends nothing to transcription (empty=${empty})`, async ({ page }) => {
+    const calls: string[] = [];
+    page.on('request', (request) => {
+      const url = request.url();
 
-for (const action of ['Transcript', 'Summarize audio', 'Translate transcript']) {
-  test(`audio AI ${action} uses the actual transcript and inserts its result`, async ({ page }) => {
-    const jobs = await transcription(page);
-    const prompts: { text: string }[] = [];
-    await page.route('**/api/ai/*/v2/complete/stream', (route) => {
-      prompts.push(route.request().postDataJSON());
-      return route.fulfill({ json: { '1': 'Our launch is on Friday.' } });
+      if (/\/api\/meeting\/|\/create_presigned_url|\/usage-and-limit|\/complete\/stream/.test(url)) calls.push(url);
     });
-    await embed(page);
-    await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
-    await page.getByTestId('audio-submenu').getByRole('button', { name: action, exact: true }).click();
-    if (action === 'Translate transcript') {
-      const languages = page.getByTestId('audio-language-menu');
-      await expect(languages).toBeVisible();
-      await languages.getByRole('button', { name: 'English', exact: true }).click();
-    }
-    const assistant = page.getByTestId('audio-assistant');
-    const result = action === 'Transcript' ? 'We decided to launch on Friday.' : 'Our launch is on Friday.';
-    await expect(assistant).toContainText(result);
-    expect(jobs).toHaveLength(1);
-    if (action === 'Transcript') expect(prompts).toHaveLength(0);
-    else expect(prompts[0].text).toContain('We decided to launch on Friday.');
-    if (action === 'Translate transcript') expect(prompts[0].text).toContain('into English');
-    await assistant.getByRole('button', { name: 'Insert below', exact: true }).click();
-    await expect(snapshot(page)).toContainText(result);
-    await expect(block(page)).toHaveCount(1);
-  });
-}
-
-test('AI respects transcription quota before submitting an audio job', async ({ page }) => {
-  const jobs = await transcription(page, true);
-  await embed(page);
-  await block(page).hover();
-  await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-  await page.getByTestId('audio-menu').getByRole('button', { name: 'Transcript', exact: true }).click();
-  await expect(page.getByTestId('audio-assistant').getByRole('alert')).toBeVisible();
-  expect(jobs).toHaveLength(0);
-});
-
-for (const change of ['account', 'source']) {
-  test(`a ${change} change discards the previous audio transcription without restarting it`, async ({ page }) => {
-    const jobs = await transcription(page);
-    await embed(page);
-    const open = async () => {
-      await block(page).hover();
-      await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-      await page.getByTestId('audio-menu').getByRole('button', { name: 'Transcript', exact: true }).click();
-    };
-    await open();
-    const assistant = page.getByTestId('audio-assistant');
-    await expect(assistant).toContainText('We decided to launch on Friday.');
-    expect(jobs).toHaveLength(1);
-    if (change === 'account') await page.getByRole('button', { name: 'Switch account', exact: true }).click();
-    else
-      await page.evaluate(() =>
-        document.dispatchEvent(
-          new CustomEvent('test-audio-update', {
-            detail: { url: new URL('/fixtures/replacement.mp3', location.href).href },
-          })
+    if (empty) {
+      await insert(page);
+      await page.keyboard.press('Escape');
+    } else await embed(page);
+    await block(page).hover();
+    await expect(block(page).getByRole('button', { name: 'Audio options', exact: true })).toBeVisible();
+    await expect(block(page).getByRole('button', { name: 'Ask AI', exact: true })).toHaveCount(0);
+    if (!empty) await expect(block(page).locator('.audio-toolbar').getByRole('button')).toHaveCount(1);
+    const expected = empty
+      ? ['Delete', 'Duplicate', 'Copy link to block', 'Turn into']
+      : [
+          'Delete',
+          'Duplicate',
+          'Copy link to block',
+          'Copy link to original',
+          'Turn into',
+          'Replace',
+          'Open in browser',
+          'Add caption',
+        ];
+    const threeDot = await more(page);
+    await expect(threeDot.getByRole('button')).toHaveText(expected);
+    for (const name of audioAIRows) await expect(threeDot.getByRole('button', { name, exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await block(page).hover();
+    await page.getByTestId('drag-block').click();
+    const sixDot = page.getByTestId('audio-menu');
+    await expect(sixDot.getByRole('button')).toHaveText(expected);
+    await sixDot.getByRole('button', { name: 'Turn into', exact: true }).click();
+    await expect(page.getByTestId('audio-submenu').getByRole('button')).toHaveText(['Page']);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    if (!empty) {
+      await block(page).getByRole('button', { name: 'Play', exact: true }).click();
+      await expect
+        .poll(() =>
+          block(page)
+            .locator('audio')
+            .evaluate((el: HTMLAudioElement) => !el.paused)
         )
-      );
-    await expect(assistant).toHaveCount(0);
-    await expect(block(page).getByRole('slider', { name: 'Seek audio', exact: true })).toBeEnabled();
-    expect(jobs).toHaveLength(1);
-    await open();
-    await expect(assistant).toContainText('We decided to launch on Friday.');
-    expect(jobs).toHaveLength(2);
+        .toBe(true);
+    }
+    await expect(page.getByTestId('audio-assistant')).toHaveCount(0);
+    expect(calls).toEqual([]);
   });
 }
 
-test('toolbar icons stay white on hover and keyboard/hover submenus remain reachable', async ({ page }, info) => {
+test('toolbar icons stay white on hover', async ({ page }, info) => {
   await embed(page);
   await block(page).hover();
   const toolbar = block(page).locator('.audio-toolbar');
@@ -766,19 +738,6 @@ test('toolbar icons stay white on hover and keyboard/hover submenus remain reach
     await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
   }
   await toolbar.screenshot({ path: info.outputPath('audio-toolbar.png') });
-  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).hover();
-  const sub = page.getByTestId('audio-submenu');
-  await expect(sub).toBeVisible();
-  await sub.getByRole('button', { name: 'Translate transcript', exact: true }).hover();
-  await expect(page.getByTestId('audio-language-menu')).toBeVisible();
-  await sub.getByRole('button', { name: 'Translate transcript', exact: true }).focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(
-    page.getByTestId('audio-language-menu').getByRole('button', { name: 'English', exact: true })
-  ).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('audio-language-menu')).toHaveCount(0);
-  await expect(sub.getByRole('button', { name: 'Translate transcript', exact: true })).toBeFocused();
 });
 
 test('captions preserve native IME composition, selection replacement and removal', async ({ page }) => {

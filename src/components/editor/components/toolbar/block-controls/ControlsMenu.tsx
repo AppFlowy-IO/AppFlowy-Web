@@ -28,6 +28,7 @@ import {
   createDatabaseDuplicatePlaceholderData,
   createDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
+import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
@@ -46,6 +47,7 @@ import {
 import {
   AudioBlockNode,
   LinkPreviewNode,
+  VideoBlockNode,
   ImageBlockNode,
   GoogleDriveBlockNode,
   PDFNode,
@@ -763,6 +765,18 @@ function ControlsMenu({
     return (
       <ImageBlockMenu
         node={node as ImageBlockNode}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        anchorOrigin={popoverProps.anchorOrigin}
+        transformOrigin={popoverProps.transformOrigin}
+      />
+    );
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.VideoBlock && anchorEl && open) {
+    return (
+      <VideoBlockMenu
+        node={node as VideoBlockNode}
         anchorEl={anchorEl}
         onClose={onClose}
         anchorOrigin={popoverProps.anchorOrigin}

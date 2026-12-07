@@ -194,6 +194,16 @@ export interface VideoBlockData extends BlockData {
   video_type?: VideoType;
   url_type?: DesktopVideoUrlType;
   name?: string;
+  caption?: string;
+  size_factor?: number;
+  file_size?: number;
+  uploaded_at?: number;
+  uploaded_by?: string;
+  duration_in_second?: number;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
+  retry_local_url?: string;
+  pending_upload_id?: string;
 }
 
 export enum AudioUrlType {

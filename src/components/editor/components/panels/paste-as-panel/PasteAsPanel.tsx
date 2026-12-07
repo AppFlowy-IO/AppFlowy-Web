@@ -200,7 +200,11 @@ export function PasteAsPanel() {
       const audio = type === PasteAsMenuType.Embed && parseAudioLink(url);
 
       if (audio && audio.isAudio) {
-        turnIntoBlock(BlockType.AudioBlock, { url: audio.url, name: audio.name, url_type: AudioUrlType.Network } as AudioBlockData);
+        turnIntoBlock(BlockType.AudioBlock, {
+          url: audio.url,
+          name: audio.name,
+          url_type: AudioUrlType.Network,
+        } as AudioBlockData);
         return;
       }
 

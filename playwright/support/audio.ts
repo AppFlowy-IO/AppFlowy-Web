@@ -28,6 +28,10 @@ export async function embed(page: Page, url = new URL('/fixtures/sample-3s.mp3',
   await page.getByTestId('audio-uploader').getByRole('textbox').fill(url);
   await page.getByRole('button', { name: 'Embed', exact: true }).click();
   await expect(block(page).getByRole('slider', { name: 'Seek audio' })).toBeEnabled();
+  // The picker clears its content as soon as it closes, but its invisible
+  // backdrop takes pointer input until the exit transition ends. Locator
+  // actions wait for that; raw mouse gestures do not.
+  await expect(page.locator('.MuiPopover-root')).toHaveCount(0);
 }
 
 export async function more(page: Page) {

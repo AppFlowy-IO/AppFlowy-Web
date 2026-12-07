@@ -12,6 +12,9 @@ import { notify } from '@/components/_shared/notify';
 import { extractAppFlowyClipboardFragment } from '@/components/editor/clipboard/appflowy-fragment';
 import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
 import { containsSimpleTableBlocks, extractTSVFromTableFragment } from '@/components/editor/clipboard/table-fragment';
+import { uploadVideoBlocks } from '@/components/editor/components/blocks/video/video-upload';
+import { reportVideoUploadError } from '@/components/editor/components/blocks/video/video-upload-state';
+import { isVideoFile } from '@/utils/video-file';
 import { uploadImageBlocks } from '@/components/editor/components/blocks/image/image-upload';
 import { reportImageUploadError } from '@/components/editor/components/blocks/image/image-upload-state';
 import { reportPDFUploadError } from '@/components/editor/components/blocks/pdf/pdf-block-state';
@@ -182,7 +185,7 @@ export const withInsertData = (editor: ReactEditor) => {
         // scales with the slowest IDB write, not the sum.
         const fileIds = await Promise.all(
           fileArray.map(async (file) => {
-            if (file.type.startsWith('image/')) return '';
+            if (file.type.startsWith('image/') || isVideoFile(file)) return '';
             try {
               const res = await fileHandler.handleFileUpload(file);
 
@@ -204,22 +207,29 @@ export const withInsertData = (editor: ReactEditor) => {
           const fileId = fileIds[i];
           const pendingUploadId = createPendingUploadId();
           const isImage = file.type.startsWith('image/');
+          const isVideo = isVideoFile(file);
           const isPDF = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
           let insertedBlockId: string | undefined;
 
-          if (isImage) {
-            insertedBlockId = CustomEditor.addBelowBlock(e, newBlockId, BlockType.ImageBlock, {});
+          if (isImage || isVideo) {
+            insertedBlockId = CustomEditor.addBelowBlock(
+              e,
+              newBlockId,
+              isImage ? BlockType.ImageBlock : BlockType.VideoBlock,
+              {}
+            );
             newBlockId = insertedBlockId || newBlockId;
             if (insertedBlockId) {
-              const imageId = insertedBlockId;
+              const mediaId = insertedBlockId;
+              const upload = isImage ? uploadImageBlocks : uploadVideoBlocks;
 
               pendingUploads.push(
-                uploadImageBlocks({
+                upload({
                   editor: e,
-                  blockId: imageId,
+                  blockId: mediaId,
                   files: [file],
                   uploadFile: e.uploadFile,
-                  onError: (error) => reportImageUploadError(e, imageId, error),
+                  onError: (error) => (isImage ? reportImageUploadError : reportVideoUploadError)(e, mediaId, error),
                 })
               );
             }
@@ -315,9 +325,9 @@ export const withInsertData = (editor: ReactEditor) => {
           CustomEditor.deleteBlock(e, blockId);
         }
 
-        const firstIsImage = fileArray[0].type.startsWith('image/');
+        const firstIsMedia = fileArray[0].type.startsWith('image/') || isVideoFile(fileArray[0]);
 
-        if (newBlockId && firstIsImage) {
+        if (newBlockId && firstIsMedia) {
           const id = CustomEditor.addBelowBlock(e, newBlockId, BlockType.Paragraph, {});
 
           if (!id) return;
