@@ -1,0 +1,193 @@
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+
+import { expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
+import { createBdd } from 'playwright-bdd';
+
+import { ViewLayout } from '../../../src/application/types';
+import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
+import {
+  createStarterActor, createStarterView, createStarterWorkspace, getRecordedRequests, readRecordedPrompt, readStarterAnswer,
+} from '../../support/page-starter-questions';
+
+const { Given, When, Then } = createBdd();
+const task = 'Transfer the cobalt barge to North Pier before noon';
+
+async function createDispatch(request: APIRequestContext) {
+  const owner = await createStarterActor(request);
+  const { id: workspace, space } = await createStarterWorkspace(request, owner.token);
+  const parent = await createStarterView(request, owner.token, workspace, space, ViewLayout.Document, 'Page ABC');
+  const marker = `Beacon-${randomUUID().slice(0, 8)}`;
+  const briefing = `The harbor radio code is ${marker}.`;
+  const document = await createStarterView(request, owner.token, workspace, parent, ViewLayout.Document, 'Radio briefing', briefing);
+  const grid = await createFixtureGrid(request, owner.token, workspace, parent, 'Dispatch tasks');
+  const row = await addFixtureTitledRow(request, owner.token, workspace, grid.database, task);
+  const folder = await readFixtureFolder(request, owner.token, workspace, parent);
+
+  expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container].sort());
+  return { owner, workspace, parent, marker, briefing, document, grid, row };
+}
+
+type Dispatch = Awaited<ReturnType<typeof createDispatch>>;
+type Scenario = Dispatch & {
+  opened?: { chat: string; questions: string[]; selected: string };
+  answer?: ReturnType<typeof readStarterAnswer>;
+};
+
+const scenarios = new WeakMap<Page, Scenario>();
+
+function scenario(page: Page) {
+  const state = scenarios.get(page);
+
+  if (!state) throw new Error('Page ABC has not been created');
+  return state;
+}
+
+function openedChat(state: Scenario) {
+  if (!state.opened) throw new Error('The new chat has not requested its starter questions');
+  return state.opened;
+}
+
+function answerReceived(state: Scenario) {
+  if (!state.answer) throw new Error('The new chat has not answered the selected question');
+  return state.answer;
+}
+
+function recorder() {
+  return new URL('/requests', process.env.APPFLOWY_E2E_MODEL_RECORDER_URL);
+}
+
+async function attachAnswer(testInfo: TestInfo, state: Scenario, provider: Record<string, unknown> = {}) {
+  const { chat, questions, selected } = openedChat(state);
+  const { citations, finalText } = answerReceived(state);
+  const proof = testInfo.outputPath('page-abc-chat.json');
+
+  await writeFile(proof, JSON.stringify({
+    email: state.owner.email, workspace: state.workspace, parent: state.parent, chat, document: state.document,
+    grid: state.grid, row: state.row, questions, selected, ...provider, answer: finalText, citations,
+  }, null, 2));
+  await testInfo.attach('page-abc-chat', { path: proof, contentType: 'application/json' });
+}
+
+Given('Page ABC has a radio briefing and a dispatch database with a cobalt barge task', async ({ page, request }) => {
+  scenarios.set(page, await createDispatch(request));
+});
+
+When('I create and open a chat under Page ABC', async ({ page, request }) => {
+  const state = scenario(page);
+  const { owner, workspace, parent, document, grid } = state;
+  const chat = await createStarterView(request, owner.token, workspace, parent, ViewLayout.AIChat, 'Dispatch chat');
+  const folder = await readFixtureFolder(request, owner.token, workspace, parent);
+
+  expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container, chat].sort());
+  await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
+  const suggested = page.waitForResponse((r) => r.request().method() === 'GET' &&
+    new URL(r.url()).pathname === `/api/chat/${workspace}/${chat}/suggested-questions`);
+
+  await page.goto(`/app/${workspace}/${chat}`);
+  const response = await suggested;
+
+  expect(new URL(response.url()).searchParams.get('page_context_id')).toBe(parent);
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+
+  expect(body).toMatchObject({ code: 0, data: { questions: expect.any(Array) } });
+  const questions: string[] = body.data.questions;
+  const selected = questions.find((question) => question.includes(task));
+
+  expect(questions).toContainEqual(expect.stringContaining(task));
+  state.opened = { chat, questions, selected: selected! };
+});
+
+Then('the chat offers questions about the radio code and the cobalt barge task', async ({ page }) => {
+  const state = scenario(page);
+  const { questions, selected } = openedChat(state);
+
+  expect(questions).toHaveLength(2);
+  expect(questions).toContainEqual(expect.stringContaining(state.marker));
+  expect(selected).not.toContain(state.marker);
+  for (const question of questions) {
+    await expect(page.getByRole('button', { name: question, exact: true })).toBeVisible();
+  }
+});
+
+Given('the AI has not received any context from opening this chat', async ({ page, request }) => {
+  expect(await getRecordedRequests(request, recorder(), scenario(page).marker)).toHaveLength(0);
+});
+
+When('I select the suggested question about the cobalt barge task', async ({ page }) => {
+  const state = scenario(page);
+  const { chat, selected } = openedChat(state);
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' &&
+    new URL(r.url()).pathname === `/api/chat/${state.workspace}/${chat}/answer/stream`);
+
+  await page.getByRole('button', { name: selected, exact: true }).click();
+  const response = await answered;
+
+  expect(response.request().postDataJSON()).toEqual({
+    verify_starter_question: true,
+    private_evidence: { page_context_id: state.parent, context_chat_id: chat, query: selected },
+  });
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toContain('application/x-ndjson');
+  state.answer = readStarterAnswer(await response.text());
+});
+
+Then('the chat shows an answer about the task that cites its database row', async ({ page, $testInfo }) => {
+  const state = scenario(page);
+  const { finalText, citations } = answerReceived(state);
+  const row = citations.find((c) => c.source_kind === 'database_row' && c.database_row_id === state.row);
+
+  expect(row).toMatchObject({ database_id: state.grid.database, view_id: state.grid.tab });
+  expect(finalText).toContain(`[${row!.citation_id}]`);
+  expect(finalText).toMatch(/\b(?:barge|north pier|noon|midday)\b/i);
+  const reply = page.getByTestId('ai-chat-container').locator('section[aria-live="polite"]');
+
+  await expect(reply.locator('p')).toHaveText(finalText);
+  await reply.getByRole('button', { name: `[${row!.citation_id}] database row`, exact: true }).click({ trial: true });
+  await attachAnswer($testInfo, state);
+});
+
+Then('the answer includes the radio code and the task with a citation for each', async ({ page }) => {
+  const state = scenario(page);
+  const { finalText, citations } = answerReceived(state);
+  const document = citations.find((c) => c.source_kind === 'document' && c.view_id === state.document);
+  const row = citations.find((c) => c.source_kind === 'database_row' && c.database_row_id === state.row);
+
+  expect(document).toMatchObject({ block_id: expect.any(String) });
+  expect(row).toMatchObject({ database_id: state.grid.database, view_id: state.grid.tab });
+  expect(finalText).toContain(state.briefing);
+  expect(finalText).toContain(task);
+  const reply = page.getByTestId('ai-chat-container').locator('section[aria-live="polite"]');
+
+  await expect(reply.locator('p')).toHaveText(finalText);
+  for (const source of [document!, row!]) {
+    expect(finalText).toContain(`[${source.citation_id}]`);
+    const name = `[${source.citation_id}] ${source.source_kind.replaceAll('_', ' ')}`;
+
+    // Check both buttons can be clicked while keeping the private answer and its sources on screen.
+    await reply.getByRole('button', { name, exact: true }).click({ trial: true });
+  }
+});
+
+Then('the AI received both child sources when I selected the question', async ({ page, request, $testInfo }) => {
+  const state = scenario(page);
+  const { selected } = openedChat(state);
+  const { citations } = answerReceived(state);
+  const recorded = await getRecordedRequests(request, recorder(), state.marker);
+  const prompt = readRecordedPrompt(recorded);
+
+  expect(prompt.question).toBe(selected);
+  const document = prompt.evidence.sources.find((s) => s.kind === 'document' && s.view_id === state.document);
+  const row = prompt.evidence.sources.find((s) => s.kind === 'database_row' && s.object_id === state.row);
+
+  expect(document).toMatchObject({ text: expect.stringContaining(state.briefing), block_id: expect.any(String) });
+  expect(row).toMatchObject({ database_id: state.grid.database, view_id: state.grid.tab });
+  expect(Object.values(JSON.parse(row!.text))).toContain(task);
+  expect(citations).toEqual(expect.arrayContaining([
+    expect.objectContaining({ citation_id: document!.alias, block_id: document!.block_id, view_id: state.document }),
+    expect.objectContaining({ citation_id: row!.alias, database_row_id: state.row, view_id: state.grid.tab }),
+  ]));
+  await attachAnswer($testInfo, state, { providerSources: prompt.evidence.sources, providerCalls: recorded.length });
+});

@@ -1,0 +1,19 @@
+@page-starter-questions
+Feature: Start a chat using the contents of its parent page
+
+  Background:
+    Given Page ABC has a radio briefing and a dispatch database with a cobalt barge task
+    When I create and open a chat under Page ABC
+    Then the chat offers questions about the radio code and the cobalt barge task
+
+  @page-starter-live
+  Scenario: Ask the configured AI about a task from a child database
+    When I select the suggested question about the cobalt barge task
+    Then the chat shows an answer about the task that cites its database row
+
+  @page-starter-recording
+  Scenario: Ask about a database task and see the related briefing in the answer
+    Given the AI has not received any context from opening this chat
+    When I select the suggested question about the cobalt barge task
+    Then the answer includes the radio code and the task with a citation for each
+    And the AI received both child sources when I selected the question

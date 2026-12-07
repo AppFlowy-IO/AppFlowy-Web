@@ -18,6 +18,51 @@ export const checklistItem = 'Verify the tide forecast before departure.';
 export const milestoneTitle = 'Approve the lighthouse release';
 export const closedIssue = 'Replace the dock ladder';
 
+export async function createFixtureGrid(
+  request: APIRequestContext, token: string, workspace: string, parent: string, name: string,
+) {
+  const container = randomUUID();
+  const tab = randomUUID();
+  const database = randomUUID();
+
+  await apiPost(request, token, `/api/workspace/${workspace}/v2/page-view/database/default`, {
+    schema_version: 'v1',
+    request_id: randomUUID(),
+    container_id: container,
+    parent_view_id: parent,
+    name,
+    database: {
+      database_id: database,
+      view_id: tab,
+      layout: DatabaseViewLayout.Grid,
+      name,
+      embedded: false,
+      initial_row_ids: [randomUUID(), randomUUID(), randomUUID()],
+    },
+  });
+  return { container, tab, database };
+}
+
+async function primaryField(request: APIRequestContext, token: string, workspace: string, database: string) {
+  const fields = await apiGet<Array<{ id: string; is_primary: boolean }>>(
+    request, token, `/api/workspace/${workspace}/database/${database}/fields`,
+  );
+  const primary = fields.find((field) => field.is_primary);
+
+  if (!primary) throw new Error(`No primary field in database ${database}`);
+  return primary.id;
+}
+
+export async function addFixtureTitledRow(
+  request: APIRequestContext, token: string, workspace: string, database: string, title: string,
+): Promise<string> {
+  const field = await primaryField(request, token, workspace, database);
+
+  return apiPost<string>(request, token, `/api/workspace/${workspace}/database/${database}/row`, {
+    cells: { [field]: title }, parse_link_as_link_preview: false,
+  });
+}
+
 export async function seedPageContextSources(request: APIRequestContext, token: string) {
   const workspaceName = `Wiki page context ${randomUUID().slice(0, 8)}`;
   const { workspace_id: workspace } = await apiPost<{ workspace_id: string }>(request, token, '/api/workspace', {
@@ -40,32 +85,9 @@ export async function seedPageContextSources(request: APIRequestContext, token: 
     return id;
   };
 
-  const createGrid = async (parent: string, name: string) => {
-    const container = randomUUID();
-    const tab = randomUUID();
-    const database = randomUUID();
-
-    await post('/v2/page-view/database/default', {
-      schema_version: 'v1',
-      request_id: randomUUID(),
-      container_id: container,
-      parent_view_id: parent,
-      name,
-      database: {
-        database_id: database,
-        view_id: tab,
-        layout: DatabaseViewLayout.Grid,
-        name,
-        embedded: false,
-        initial_row_ids: [randomUUID(), randomUUID(), randomUUID()],
-      },
-    });
-    return { container, tab, database };
-  };
-
   const para = (text: string) => ({ type: 'paragraph', data: { delta: [{ insert: text }] } });
   const root = await createDocument(space, 'A · Release plan', [para('Release work for the lighthouse.')]);
-  const external = await createGrid(space, 'Harbor issues');
+  const external = await createFixtureGrid(request, token, workspace, space, 'Harbor issues');
   const mountedTab = randomUUID();
   const meeting = randomUUID();
 
@@ -98,24 +120,8 @@ export async function seedPageContextSources(request: APIRequestContext, token: 
   const checklist = await createDocument(root, 'C · Launch checklist', [
     { type: 'todo_list', data: { checked: false, delta: [{ insert: checklistItem }] } },
   ]);
-  const milestones = await createGrid(root, 'D · Milestones');
-
-  async function primaryField(database: string) {
-    const fields = await apiGet<Array<{ id: string; is_primary: boolean }>>(
-      request,
-      token,
-      `${base}/database/${database}/fields`
-    );
-    const primary = fields.find((field) => field.is_primary);
-
-    if (!primary) throw new Error(`No primary field in database ${database}`);
-    return primary.id;
-  }
-
-  const addRow = (database: string, cells: Record<string, string | string[]>) =>
-    post<string>(`/database/${database}/row`, { cells, parse_link_as_link_preview: false });
-
-  const milestoneRow = await addRow(milestones.database, { [await primaryField(milestones.database)]: milestoneTitle });
+  const milestones = await createFixtureGrid(request, token, workspace, root, 'D · Milestones');
+  const milestoneRow = await addFixtureTitledRow(request, token, workspace, milestones.database, milestoneTitle);
   const options = [
     { id: 'issue-open', name: 'Open', color: 'Blue' },
     { id: 'issue-closed', name: 'Closed', color: 'Green' },
@@ -127,7 +133,7 @@ export async function seedPageContextSources(request: APIRequestContext, token: 
       typeOptionData: { content: JSON.stringify({ options, disable_color: false }) },
     },
   ]);
-  const titleField = await primaryField(external.database);
+  const titleField = await primaryField(request, token, workspace, external.database);
   const statusField = fields['Issue status'];
   const openRowKey = randomUUID();
   const openRow = await putIssueRow(request, token, workspace, external.database, openRowKey, {

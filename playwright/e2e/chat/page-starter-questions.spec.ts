@@ -6,52 +6,16 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 import { ViewLayout } from '../../../src/application/types';
 import { StreamType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
-import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from '../../support/auth-utils';
 import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-helpers';
 import { closedIssue, editFixtureParagraph, meetingDecision, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
-import { requireLocalPageContextServices, signInPageContextActor } from '../../support/page-context-manifest';
+import {
+  createStarterActor as actor, createStarterView as createView, createStarterWorkspace as workspace,
+  getRecordedRequests, readRecordedPrompt, readStarterAnswer,
+} from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { TestConfig } from '../../support/test-config';
 
 test.use({ trace: 'off', video: 'off' });
-
-async function actor(request: APIRequestContext) {
-  requireLocalPageContextServices();
-  const email = `chat-starters-${randomUUID()}@example.test`;
-  const password = process.env.APPFLOWY_E2E_PASSWORD || DEFAULT_LOCAL_FIXTURE_PASSWORD;
-
-  await createConfirmedPasswordUser(request, email, password);
-  const { token } = await signInPageContextActor(request, email, password);
-  const verify = await request.get(`${TestConfig.apiUrl}/api/user/verify/${token}`);
-
-  expect((await verify.json()).code).toBe(0);
-  return { email, password, token };
-}
-
-async function workspace(request: APIRequestContext, token: string) {
-  const { workspace_id: id } = await apiPost<{ workspace_id: string }>(request, token, '/api/workspace', {
-    workspace_name: 'Page starter questions',
-  });
-  const space = randomUUID();
-
-  await apiPost(request, token, `/api/workspace/${id}/space`, {
-    view_id: space, name: 'Dispatch', space_permission: 0, space_icon: '', space_icon_color: '',
-  });
-  return { id, space };
-}
-
-async function createView(
-  request: APIRequestContext, token: string, ws: string, parent: string, layout: ViewLayout, name: string, text?: string
-) {
-  const id = randomUUID();
-  const blocks = text ? [{ type: 'paragraph', data: { delta: [{ insert: text }] } }] : [];
-
-  await apiPost(request, token, `/api/workspace/${ws}/page-view`, {
-    view_id: id, parent_view_id: parent, layout, name,
-    ...(layout === ViewLayout.Document ? { collab_id: id, page_data: { type: 'page', children: blocks } } : {}),
-  });
-  return id;
-}
 
 const startersPath = (ws: string, chat: string, parent: string) =>
   `/api/chat/${ws}/${chat}/suggested-questions?page_context_id=${parent}`;
@@ -158,24 +122,6 @@ test('starters for a space and a mounted database use only content visible in th
   expect(afterFilterChange).not.toContain(openIssue);
 });
 
-interface ProviderMessage {
-  role: string;
-  content: string | { type: string; text?: string }[];
-}
-
-interface AnswerEvent {
-  [StreamType.TEXT]?: string;
-  [StreamType.META_DATA]?: { citation_id: string; view_id: string; database_row_id?: string }[];
-}
-
-interface ProviderSource {
-  alias: string;
-  kind: string;
-  object_id: string;
-  view_id: string;
-  text: string;
-}
-
 test('selecting a starter feeds both readable children of Page A to the model and renders their cited answer', async ({ page, request }, testInfo) => {
   test.setTimeout(150_000);
   const recorder = process.env.APPFLOWY_E2E_MODEL_RECORDER_URL;
@@ -245,24 +191,14 @@ test('selecting a starter feeds both readable children of Page A to the model an
     private_evidence: { query: question, page_context_id: parent, context_chat_id: chat },
   });
   expect(answer.status()).toBe(200);
-  const events = (await answer.text()).trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as AnswerEvent);
-  const citations = events.flatMap((event) => event[StreamType.META_DATA] || []);
+  const { citations, finalText } = readStarterAnswer(await answer.text());
 
   expect(citations).toEqual(expect.arrayContaining([
     expect.objectContaining({ source_kind: 'document', view_id: child, block_id: expect.any(String) }),
     expect.objectContaining({ source_kind: 'database_row', database_row_id: f.openRow, database_id: f.externalDatabase, view_id: f.externalTab }),
   ]));
-  recordsUrl.searchParams.set('marker', marker);
-  const recorded = await request.get(recordsUrl.href);
-
-  expect(recorded.status()).toBe(200);
-  const { requests } = await recorded.json() as { requests: { messages: ProviderMessage[] }[] };
-
-  expect(requests).toHaveLength(1);
-  const user = requests[0].messages.filter((message) => message.role === 'user').pop();
-  const content = user?.content;
-  const text = Array.isArray(content) ? content.map((part) => part.text || '').join('') : content;
-  const prompt = JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[] } };
+  const requests = await getRecordedRequests(request, recordsUrl, marker);
+  const prompt = readRecordedPrompt(requests);
 
   expect(prompt.question).toBe(question);
   const sources = prompt.evidence.sources;
@@ -274,7 +210,6 @@ test('selecting a starter feeds both readable children of Page A to the model an
   expect(JSON.stringify(requests)).not.toContain(previousFact);
   expect(JSON.stringify(requests)).not.toContain(hiddenRow);
   expect(JSON.stringify(requests)).not.toContain(meetingDecision);
-  const finalText = events.map((event) => event[StreamType.TEXT] || '').join('');
 
   expect(finalText).toContain(marker);
   expect(finalText).toContain(visibleRow);
