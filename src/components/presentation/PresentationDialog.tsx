@@ -122,7 +122,8 @@ export default function PresentationDialog({
 
       if (mode !== 'document') {
         if (!workspaceId) throw new Error('Select a workspace before opening presentations.');
-        const resolved = await loadSourceSnapshot(workspaceId, viewId, undefined, signal);
+        // A row map may cite its properties. Read their current native revisions for the freshness check.
+        const resolved = await loadSourceSnapshot(workspaceId, viewId, isRow ? { includeProperties: true } : undefined, signal);
 
         return { kind: 'server', snapshot: isRow ? { ...resolved, kind: 'row' as const } : resolved };
       }
