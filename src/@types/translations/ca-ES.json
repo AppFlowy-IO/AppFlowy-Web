@@ -822,6 +822,18 @@
     },
     "referencedCalendarPrefix": "Vista de"
   },
+  "timeline": {
+    "menuName": "Cronologia"
+  },
+  "list": {
+    "menuName": "Llista"
+  },
+  "gallery": {
+    "menuName": "Galeria"
+  },
+  "feed": {
+    "menuName": "Canal"
+  },
   "errorDialog": {
     "title": "Error d'@:appName",
     "howToFixFallback": "Lamentem les molèsties! Envieu un problema a la nostra pàgina de GitHub que descrigui el vostre error.",

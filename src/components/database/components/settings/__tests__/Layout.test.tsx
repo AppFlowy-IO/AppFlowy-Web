@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance } from 'i18next';
+import { initReactI18next } from 'react-i18next';
 import { toast } from 'sonner';
 
+import catalan from '@/@types/translations/ca-ES.json';
+import english from '@/@types/translations/en.json';
 import { DatabaseViewLayout, ViewLayout } from '@/application/types';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -47,9 +51,6 @@ jest.mock('@/application/database-yjs', () => ({
   useDatabaseViewId: () => 'view-id',
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateDatabaseLayout: () => mockUpdateLayout }));
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key }),
-}));
 
 async function openLayout(currentLayout: DatabaseViewLayout) {
   render(
@@ -68,7 +69,18 @@ async function openLayout(currentLayout: DatabaseViewLayout) {
 }
 
 describe('database Layout', () => {
-  beforeEach(() => {
+  const i18n = createInstance();
+
+  beforeAll(async () => {
+    await i18n.use(initReactI18next).init({
+      lng: 'en',
+      fallbackLng: 'en',
+      resources: { en: { translation: english }, 'ca-ES': { translation: catalan } },
+    });
+  });
+
+  beforeEach(async () => {
+    await i18n.changeLanguage('en');
     mockIsDashboardWidget = false;
     mockRequiresPro = false;
     mockCreationCalls.length = 0;
@@ -76,6 +88,28 @@ describe('database Layout', () => {
     mockTimelineAllowed = true;
     jest.clearAllMocks();
     mockUpdateLayout.mockReset();
+  });
+
+  it('shows all hosted layout choices in Catalan when the user opens Disseny', async () => {
+    await i18n.changeLanguage('ca-ES');
+    const trigger = await openLayout(DatabaseViewLayout.Grid);
+
+    expect(trigger.getAttribute('aria-label')).toBe('Disseny');
+
+    const labels = [
+      [DatabaseViewLayout.Grid, 'Quadrícula'],
+      [DatabaseViewLayout.Board, 'Pissarra'],
+      [DatabaseViewLayout.Calendar, 'Calendari'],
+      [DatabaseViewLayout.Timeline, 'Cronologia'],
+      [DatabaseViewLayout.List, 'Llista'],
+      [DatabaseViewLayout.Gallery, 'Galeria'],
+      [DatabaseViewLayout.Feed, 'Canal'],
+      [DatabaseViewLayout.Dashboard, 'Tauler'],
+    ] as const;
+
+    for (const [layout, label] of labels) {
+      expect(screen.getByRole('menuitem', { name: label })).toBe(screen.getByTestId(`database-layout-option-${layout}`));
+    }
   });
 
   it('offers Dashboard and Timeline conversion by default', async () => {
@@ -266,7 +300,7 @@ describe('database Layout', () => {
   it('keeps an existing hosted Chart selected without creating another Chart', async () => {
     const trigger = await openLayout(DatabaseViewLayout.Chart);
 
-    expect(trigger.textContent).toContain('chart.menuName');
+    expect(trigger.textContent).toContain('Chart');
     fireEvent.click(screen.getByTestId(`database-layout-option-${DatabaseViewLayout.Chart}`));
     expect(mockUpdateLayout).not.toHaveBeenCalled();
   });
