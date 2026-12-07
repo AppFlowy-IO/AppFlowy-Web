@@ -1,14 +1,15 @@
-import { chromium, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { waitForDocumentTextOnServer } from '../../support/duplicate-test-helpers';
 import { createDocumentPageAndNavigate } from '../../support/page-utils';
+import { mockServerInfoPreservingCapabilities } from '../../support/server-info-helpers';
 import { generateRandomEmail, TestConfig } from '../../support/test-config';
 
 import type { Artifact, PresentationSession, SourceEnvelope } from '../../../src/components/presentation/server-contract';
 import type { MindMap } from '../../../src/components/presentation/types';
 
-test.use({ launchOptions: { executablePath: chromium.executablePath() } });
+test.use({ channel: 'chromium' });
 
 test('Present opens each page’s mind map and regenerates once after a synced edit', async ({ page, request }) => {
   const maps = new Map<string, { pageId: string; artifact: Partial<Artifact<MindMap>> }>();
@@ -71,6 +72,8 @@ test('Present opens each page’s mind map and regenerates once after a synced e
     throw new Error('Unexpected presentation request ' + path);
   });
 
+  // The Present AI mind map menu is available on hosted workspaces with AI enabled.
+  await mockServerInfoPreservingCapabilities(page, { self_hosted: false, ai_enabled: true });
   await signInAndWaitForApp(page, request, generateRandomEmail());
   async function write(pageId: string, text: string) {
     const paragraph = page.locator('#editor-' + pageId).locator('[data-block-type="paragraph"]').first();
