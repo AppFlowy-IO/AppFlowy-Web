@@ -23,6 +23,8 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 
+const workspace = { id: 'workspace', name: 'Test workspace', createdAt: '', databaseStorageId: '', icon: '', memberCount: 1 };
+
 type PageNode = { type: string; data?: { delta?: { insert: string }[] }; children?: PageNode[] };
 function toSlate(node: PageNode): Element {
   return {
@@ -112,7 +114,8 @@ function Fixture() {
   return (
     <AuthInternalContext.Provider
       value={{
-        currentWorkspaceId: 'workspace',
+        currentWorkspaceId: workspace.id,
+        userWorkspaceInfo: { userId: 'test-user', selectedWorkspace: workspace, workspaces: [workspace] },
         isAuthenticated: true,
         aiEnabled: true,
         onChangeWorkspace: async () => undefined,

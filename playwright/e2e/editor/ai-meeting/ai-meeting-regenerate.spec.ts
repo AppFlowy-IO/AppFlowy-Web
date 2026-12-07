@@ -182,28 +182,22 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
     }
   });
 
-  test('should start regeneration when clicking Regenerate button', async ({ page, request }) => {
+  test('retries a failed regeneration and reopens the saved summary with its source', async ({ page, request }) => {
     await setupEditorWithCleanPage(page, request, testEmail);
+    await expect.poll(() => areTestUtilitiesAvailable(page)).toBe(true);
+    await page.route('**/api/meeting/summary_templates{,?**}', (route) => route.fulfill({ json: { code: 0, data: null } }));
 
-    const available = await areTestUtilitiesAvailable(page);
-    if (!available) {
-      test.skip(true, 'Test utilities not available');
-      return;
-    }
+    const attempts: string[] = [];
+    await page.route('**/api/ai/*/v2/complete/stream', (route) => {
+      const { text } = route.request().postDataJSON() as { text: string };
+      attempts.push(text);
+      if (attempts.length === 1) return route.fulfill({ status: 503, json: { message: 'Temporarily unavailable' } });
 
-    // Mock endpoints
-    await page.route('**/api/meeting/summary_templates{,?**}', (route) => {
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ code: 0, data: null }),
-      });
-    });
-    await page.route('**/api/chat/*/v2{,?**}', (route) => {
-      route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream',
-        body: 'data: {"text":"# Regenerated Summary\\n\\nThis is the new summary."}\n\ndata: [DONE]\n\n',
+      const sourceId = /\[BLOCK:([^\]]+)\] Alice: Important discussion\./.exec(text)?.[1];
+      return route.fulfill({
+        contentType: 'application/octet-stream',
+        body: JSON.stringify({ '1': '## Decisions\n\n' }) +
+          JSON.stringify({ '1': `Schedule the release. {ref:${sourceId}}` }),
       });
     });
 
@@ -213,20 +207,26 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
       notes: 'Some meeting notes.',
       speakers: [{ id: 'alice', name: 'Alice', timestamp: 0, content: 'Important discussion.' }],
     });
-    await page.waitForTimeout(1500);
 
-    const regenButton = AIMeetingSelectors.regenerateButton(page);
-    await expect(regenButton).toBeVisible();
+    const block = AIMeetingSelectors.block(page);
+    await AIMeetingSelectors.regenerateButton(page).click();
+    const alert = block.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(block.getByText('Old summary to replace.', { exact: true })).toBeVisible();
+    await alert.getByRole('button', { name: 'Retry' }).click();
+    await expect(block.getByText('Schedule the release.', { exact: true })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toBe(attempts[0]);
+    expect(attempts[1]).toContain('Some meeting notes.');
 
-    await regenButton.click();
-
-    // Either "Generating" text or success/failure notification should appear
-    const generatingOrResult = page
-      .getByText('Generating')
-      .or(page.getByText('Summary regenerated'))
-      .or(page.getByText('Failed to regenerate'));
-
-    await expect(generatingOrResult).toBeVisible({ timeout: 10000 });
+    await page.reload();
+    await expect(block.getByText('Decisions', { exact: true })).toBeVisible();
+    await expect(block.getByText('Old summary to replace.', { exact: true })).toHaveCount(0);
+    await AIMeetingSelectors.refBadge(page, 1).click();
+    await page.getByRole('button', { name: /Important discussion\./ }).click();
+    await expect(block).toHaveAttribute('data-ai-meeting-active', 'transcript');
+    await expect(block.getByText('Important discussion.', { exact: true })).toBeVisible();
   });
 
   test('should close options popover when selecting a template', async ({ page, request }) => {
@@ -245,13 +245,9 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
         body: JSON.stringify({ code: 0, data: null }),
       });
     });
-    await page.route('**/api/chat/*/v2{,?**}', (route) => {
-      route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream',
-        body: 'data: {"text":"# New Summary"}\n\ndata: [DONE]\n\n',
-      });
-    });
+    await page.route('**/api/ai/*/v2/complete/stream', (route) =>
+      route.fulfill({ json: { '1': 'Decisions from the meeting.' } })
+    );
 
     await injectAIMeetingBlock(page, {
       title: 'Template Select',
@@ -271,6 +267,7 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
 
     // Popover should close
     await expect(AIMeetingSelectors.regeneratePopover(page)).not.toBeVisible();
+    await expect(AIMeetingSelectors.block(page).getByText('Decisions from the meeting.', { exact: true })).toBeVisible();
   });
 
   test('should show language options with scroll', async ({ page, request }) => {

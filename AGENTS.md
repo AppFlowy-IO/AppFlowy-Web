@@ -87,6 +87,14 @@ This is a regression checklist and record of user expectations, not a claim that
 - Create Summary and Transcript sections without child blocks, like Flutter's `aiMeetingNode()`; only Notes starts with an empty paragraph. A placeholder paragraph makes desktop show an empty Summary tab and shifts every stored index. Viewing a desktop meeting on Web must not add child blocks.
 - Web-created Google Calendar meeting pages match Flutter's MeetingPageCreator: `show_notes_directly: true` and childless Summary/Transcript. With `false`, desktop hid their attendee notes behind its welcome screen.
 
+## Web live meeting reminders and recording (2026-12-07)
+
+- Keep Google Calendar meeting polling, reminder notifications and live microphone/tab capture disabled in the Web application. Server-enabled AI Transcript file and URL imports and previously saved meeting sections still work.
+- Reproduced with a connected test calendar and local Cloud. With no private space, “Start transcribing” sent a request to `/v2/space` without `space_icon` or `space_icon_color`. Cloud returned HTTP 400 for the missing icon. Sending both fields as empty strings created the private notes page and the saved transcript reopened.
+- Dismissing a reminder and reloading within 90 seconds of the start showed the same occurrence again. Remember dismissals across reload per signed-in user, workspace and occurrence. A rescheduled event can remind again.
+- Exercise both the production app with meetings enabled on the server and the isolated component fixture. The production app must make zero calendar-event and live recording requests. The component fixture exercises the paused workflow with simulated providers; the Cloud-backed editor test checks the real private-space payload.
+- A summary citation carries the saved transcript paragraph ID in `reference.blockIds`. Exercise the numbered badge and the highlighted source. For summary retries, return the error and success from `/api/ai/{workspace}/v2/complete/stream`, keep the previous summary on error and check the replacement after reload.
+
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 
 - `/Linked Dashboard` listed only databases and always created an empty dashboard view. Picking the database of an existing dashboard inserted a blank "View of <database>" in Edit mode instead of its widgets. Desktop behaves the same (`resolve_linked_view_layout_deps` seeds an empty dashboard); its port is pending.

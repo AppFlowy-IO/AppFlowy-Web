@@ -64,9 +64,19 @@ Covered cases:
 
 The popup-blocked case overrides `window.open` to return `null`; it checks the UI response rather than a particular browser's popup-blocker policy. Timeout uses Playwright's clock. Other popup cases use real windows and `postMessage`, without synthetic `MessageEvent` objects or arbitrary sleeps.
 
-`connected-features.spec.ts` runs in Chromium and covers Drive account switching/search, Calendar reminders, private meeting notes and microphone transcription. Provider responses and the transcription websocket are controlled; Chromium captures generated audio through the actual Web Audio path.
+### AI Meeting coverage
 
-GitHub Actions runs this suite in the standalone **Connections (Chromium, Firefox, WebKit)** job, with no Cloud container dependency. It typechecks the tests and retains failure screenshots and retry traces.
+Web pauses Calendar meeting reminders and live recording. The connected-features fixture mounts those components directly so their recording and recovery tests can run with generated audio. The editor suite also opens the normal application against Cloud and verifies the behavior users receive.
+
+| Area | Test cases |
+| --- | --- |
+| Connected calendar in the Web app | `editor/ai-meeting/ai-meeting-calendar-disabled.spec.ts` supplies a connected calendar and server meeting support, then checks for calendar reads, reminders, browser capture and streaming requests before and after reload. It creates a first notes page against Cloud, checks the parent space’s privacy and reopens the attendee notes. |
+| Calendar reminder lifecycle | `connected-features.spec.ts` dismisses an event, reloads, starts its rescheduled occurrence, opens Meet, creates private notes and saves the final speech turn. A cancellation after the reminder closes the notification and the reserved Meet window. `google-calendar.test.ts` covers declined invitations, account and workspace changes, polling, rescheduling and duplicate events. |
+| Live audio | `meeting-transcription.test.ts`, `meeting-audio-worklet.test.ts` and `AIMeetingRecording.test.tsx` cover microphone and shared-tab capture, missing audio, sample rates, permissions, quotas, streaming errors, stopping and resource cleanup. The connected-features browser test uses the real Web Audio pipeline and a simulated speech service. |
+| Starting and importing AI Transcripts | `meeting-availability.spec.ts` exercises the slash command, server settings and a queued live-recording action. `ai-meeting-imports.spec.ts` uses a file chooser, a direct media URL and a YouTube caption track and reopens the saved text. The audio-file, URL dialog and import-hook unit suites cover validation, progress, cancellation, retries, quota and job resumption. |
+| Reading, editing and presenting | `ai-meeting-notes-first.spec.ts` checks desktop-authored data. The `editor/ai-meeting` suite covers titles, tabs, read-only access, copy, summary templates, retrying generation, reopening the saved summary and following a citation to its transcript paragraph. The AI Meeting block unit suites cover speaker inference, languages, quota, duplicate and undo. `presentation/meeting-lists.spec.ts` covers presenting saved summaries. |
+
+GitHub Actions runs the calendar and import fixtures in Chromium in the standalone **Connections (Chromium, Firefox, WebKit)** job. The **editor** job runs the Cloud-backed AI Meeting cases. To run the latter against a local Web and Cloud environment, use `pnpm exec playwright test playwright/e2e/editor/ai-meeting`.
 
 Cloud requests may include query parameters. Match endpoint paths
 with `new URL(request.url()).pathname`, and inspect meaningful query values through `searchParams`

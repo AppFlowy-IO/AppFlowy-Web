@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 
+import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import { ErrorType } from '@/application/utils/error-utils';
 import { useOutlineDrawer } from '@/components/_shared/outline/outline.hooks';
 import { AFScroller } from '@/components/_shared/scroller';
@@ -66,7 +67,7 @@ function MainLayoutContent() {
 
   return (
     <div className={'h-screen w-screen'}>
-      <GoogleCalendarIntegration />
+      {WEB_LIVE_MEETINGS_ENABLED && <GoogleCalendarIntegration />}
       <RowPeekLayout
         leftOffset={drawerOpened ? drawerWidth : 0}
         rightOffset={(chatViewDrawerOpen ? openViewDrawerWidth : 0) + (isPanelOpen ? INLINE_COMMENT_DRAWER_WIDTH : 0)}
