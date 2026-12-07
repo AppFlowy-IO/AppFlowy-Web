@@ -838,6 +838,212 @@ test('one transcription serves Transcript, Summarize and a question, across reop
   expect(prompts[1].metadata.web_search_enabled).toBe(true);
 });
 
+test('a server that reads transcript requests gets the transcript apart from the prompt and the conversation', async ({
+  page,
+}) => {
+  const jobs = await transcription(page);
+  const transcript = 'We decided to launch on Friday.';
+  const requests: {
+    text: string;
+    completion_type: number;
+    format: unknown;
+    metadata: { rag_ids: unknown; transcript?: unknown; completion_history: { role: string; content: string }[] };
+  }[] = [];
+  await page.route('**/api/ai/*/v2/complete/stream', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill(writerStream('Our launch is on Friday.'));
+  });
+  await seed(
+    page,
+    { url: new URL('/fixtures/sample-3s.mp3', page.url()).href, url_type: 'network' },
+    { 'transcript-requests': '' }
+  );
+  const assistant = page.getByTestId('audio-assistant');
+  const act = async (action: string, language?: string) => {
+    await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await page.getByTestId('audio-submenu').getByRole('button', { name: action, exact: true }).click();
+    if (language)
+      await page.getByTestId('audio-language-menu').getByRole('button', { name: language, exact: true }).click();
+  };
+  const ask = async (question: string) => {
+    await assistant.getByRole('textbox').fill(question);
+    await assistant.getByRole('textbox').press('Enter');
+  };
+
+  await act('Summarize audio');
+  await expect(assistant).toContainText('Our launch is on Friday.');
+  // The text is empty: a writer that does not read the transcript field refuses
+  // the request instead of answering about the page.
+  expect(requests[0].text).toBe('');
+  expect(requests[0].completion_type).toBe(7);
+  expect(requests[0].format).toEqual({ output_content: 0, output_layout: 4 });
+  expect(requests[0].metadata.transcript).toEqual({ task: 'summarize', text: transcript });
+  // The page is not named as a source.
+  expect(requests[0].metadata.rag_ids).toEqual([]);
+  expect(requests[0].metadata.completion_history).toEqual([]);
+
+  // A follow-up is answered from the same transcript, and the conversation holds no copy of it.
+  await ask('When is the launch?');
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(assistant.getByRole('button', { name: 'Insert below', exact: true })).toBeEnabled();
+  expect(requests[1].text).toBe('');
+  expect(requests[1].metadata.transcript).toEqual({ task: 'answer', text: transcript, question: 'When is the launch?' });
+  expect(requests[1].metadata.completion_history).toHaveLength(2);
+  expect(requests[1].metadata.completion_history[1]).toEqual({ role: 'ai', content: 'Our launch is on Friday.' });
+  expect(JSON.stringify(requests[1].metadata.completion_history)).not.toContain(transcript);
+
+  await act('Translate transcript', 'Français');
+  await expect.poll(() => requests.length).toBe(3);
+  await expect(assistant).toContainText('Our launch is on Friday.');
+  expect(requests[2].text).toBe('');
+  expect(requests[2].metadata.transcript).toEqual({ task: 'translate', text: transcript, target_language: 'Français' });
+  expect(requests[2].metadata.completion_history).toEqual([]);
+
+  // The transcript itself needs no writer. A question after it starts a conversation of its own.
+  await act('Transcript');
+  await expect(assistant).toContainText(transcript);
+  expect(requests).toHaveLength(3);
+  await ask('Who decided?');
+  await expect.poll(() => requests.length).toBe(4);
+  expect(requests[3].metadata.transcript).toEqual({ task: 'answer', text: transcript, question: 'Who decided?' });
+  expect(requests[3].metadata.completion_history).toEqual([]);
+  expect(jobs).toHaveLength(1);
+});
+
+test('an open conversation keeps its request shape when the server starts reading transcript requests', async ({
+  page,
+}) => {
+  const jobs = await transcription(page);
+  const transcript = 'We decided to launch on Friday.';
+  const requests: { text: string; metadata: { transcript?: unknown; completion_history: unknown[] } }[] = [];
+  await page.route('**/api/ai/*/v2/complete/stream', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill(writerStream('Our launch is on Friday.'));
+  });
+  await embed(page);
+  const assistant = page.getByTestId('audio-assistant');
+  const summarize = async () => {
+    await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await page.getByTestId('audio-submenu').getByRole('button', { name: 'Summarize audio', exact: true }).click();
+  };
+
+  await summarize();
+  await expect(assistant).toContainText('Our launch is on Friday.');
+  expect(requests[0].text).toContain(transcript);
+  expect(requests[0].metadata.transcript).toBeUndefined();
+
+  // The server is upgraded while the conversation is open.
+  await page.evaluate(() =>
+    document.dispatchEvent(
+      new CustomEvent('test-server-info', { detail: { ai_features: ['transcript_completion_v1'] } })
+    )
+  );
+  await assistant.getByRole('textbox').fill('When is the launch?');
+  await assistant.getByRole('textbox').press('Enter');
+  await expect.poll(() => requests.length).toBe(2);
+  // The conversation already holds the transcript: it must not travel beside it as well.
+  expect(requests[1].metadata.transcript).toBeUndefined();
+  expect(requests[1].text).toBe('When is the launch?');
+  expect(JSON.stringify(requests[1]).split(transcript)).toHaveLength(2);
+  await expect(assistant.getByRole('button', { name: 'Insert below', exact: true })).toBeEnabled();
+
+  // A conversation opened after the upgrade uses the new shape.
+  await assistant.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(assistant).toHaveCount(0);
+  await summarize();
+  await expect.poll(() => requests.length).toBe(3);
+  expect(requests[2].text).toBe('');
+  expect(requests[2].metadata.transcript).toEqual({ task: 'summarize', text: transcript });
+  expect(jobs).toHaveLength(1);
+});
+
+test('a recording the transcription service found no speech in says so', async ({ page }) => {
+  const jobs = await transcription(page);
+  await page.route('**/api/meeting/*/v2/get-transcript/*', (route) =>
+    route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          id: 'audio-transcript',
+          status: 'error',
+          error: 'language_detection cannot be performed on files with no spoken audio.',
+          error_reason: 'TRANSCRIPTION_NO_SPEECH',
+        },
+      },
+    })
+  );
+  await embed(page);
+  await block(page).hover();
+  await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await page.getByTestId('audio-menu').getByRole('button', { name: 'Transcript', exact: true }).click();
+  const alert = page.getByTestId('audio-assistant').getByRole('alert');
+  await expect(alert).toContainText('No speech was found in this recording.');
+  // The provider's own English stays a diagnostic.
+  await expect(alert).not.toContainText('language_detection');
+  expect(jobs).toHaveLength(1);
+});
+
+test('a failed transcription is explained in the server\'s words for a reason this app does not bundle', async ({
+  page,
+}) => {
+  const jobs = await transcription(page);
+  const wording = "We couldn't download this recording. Check that it still exists and that its link hasn't expired.";
+  await page.route('**/api/error-messages*', (route) =>
+    route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          schema_version: 1,
+          locale: 'en',
+          reasons: { TRANSCRIPTION_SOURCE_UNAVAILABLE: wording },
+          codes: {},
+        },
+      },
+    })
+  );
+  await page.route('**/api/meeting/*/v2/get-transcript/*', (route) =>
+    route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          id: 'audio-transcript',
+          status: 'error',
+          error: 'Download error, unable to download the file. The file may be private or the link expired.',
+          error_reason: 'TRANSCRIPTION_SOURCE_UNAVAILABLE',
+        },
+      },
+    })
+  );
+  const catalog = page.waitForResponse('**/api/error-messages*');
+  await seed(
+    page,
+    { url: new URL('/fixtures/sample-3s.mp3', page.url()).href, url_type: 'network' },
+    { 'error-catalog': '' }
+  );
+  await catalog;
+  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await page.getByTestId('audio-submenu').getByRole('button', { name: 'Transcript', exact: true }).click();
+  const alert = page.getByTestId('audio-assistant').getByRole('alert');
+  await expect(alert).toContainText(wording);
+  // The provider's own English stays a diagnostic.
+  await expect(alert).not.toContainText('Download error');
+  expect(jobs).toHaveLength(1);
+});
+
+test('a linked WMA recording is submitted for transcription', async ({ page }) => {
+  const jobs = (await transcription(page)) as { audio_url: string }[];
+  const bytes = await readFile(asset);
+  await page.route('**/fixtures/*.wma*', (route) => route.fulfill({ contentType: 'audio/x-ms-wma', body: bytes }));
+  const url = new URL('/fixtures/board-call.wma', page.url()).href;
+  await seed(page, { url, url_type: 'network' });
+  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
+  await page.getByTestId('audio-submenu').getByRole('button', { name: 'Transcript', exact: true }).click();
+  // The provider decodes WMA itself; the browser does not have to.
+  await expect(page.getByTestId('audio-assistant')).toContainText('We decided to launch on Friday.');
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0].audio_url).toBe(url);
+});
+
 test('audio AI follows the server transcription capability; empty blocks keep general Ask AI', async ({ page }) => {
   await seed(
     page,

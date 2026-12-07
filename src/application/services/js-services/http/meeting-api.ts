@@ -27,7 +27,16 @@ export interface MeetingTranscript {
   audio_duration?: number | null;
   language_code?: string | null;
   words?: MeetingWord[];
+  /** The provider's explanation of a failed transcription, in English: a diagnostic, not wording for a user. */
   error?: string | null;
+  /**
+   * Why a failed transcription failed, as a reason of the server's error catalog
+   * (`TRANSCRIPTION_NO_SPEECH`, `FILE_FORMAT_UNSUPPORTED`,
+   * `TRANSCRIPTION_SOURCE_UNAVAILABLE`, …). Each is about the recording or its
+   * address, not about the service. Absent when the server does not recognise
+   * the explanation, and on older servers.
+   */
+  error_reason?: string | null;
 }
 
 export interface MeetingTranscriptRequest {

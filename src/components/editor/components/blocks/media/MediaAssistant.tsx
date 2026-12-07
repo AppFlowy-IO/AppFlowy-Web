@@ -20,7 +20,7 @@ import { insertDataAfterBlock } from '@/components/ai-chat/utils';
 import { RenderEditor } from '@/components/chat/components/ai-writer/render-editor';
 import { ModelSelector } from '@/components/chat/components/chat-input/model-selector';
 import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-context';
-import { WriterRequest } from '@/components/chat/request/writer-request';
+import { TranscriptRequest, WriterRequest } from '@/components/chat/request/writer-request';
 import { AIAssistantType, CompletionResult, CompletionRole, ResponseFormat } from '@/components/chat/types';
 import { MathEquationAILoading } from '@/components/editor/components/blocks/math-equation/MathEquationAILoading';
 import { PDFNode, ImageBlockNode, GoogleDriveBlockNode, AudioBlockNode } from '@/components/editor/editor.type';
@@ -30,6 +30,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { PDFAIMode } from '../pdf/PDFMenuItems';
 import '../pdf/pdf.scss';
+
+/** What an assistant does with a recording's transcript when it opens. */
+export type TranscriptAction = { task: 'summarize' } | { task: 'translate'; targetLanguage: string };
 
 /** Mounted only after an explicit media AI action; uses the same request/renderer as the editor writer. */
 export default function MediaAssistant({
@@ -43,6 +46,7 @@ export default function MediaAssistant({
   verbatim = false,
   format,
   defaultWebSearch = true,
+  transcript,
 }: {
   node: PDFNode | ImageBlockNode | GoogleDriveBlockNode | AudioBlockNode;
   text: string;
@@ -53,6 +57,13 @@ export default function MediaAssistant({
   /** Writer output format; the writer's default asks for a single paragraph. */
   format?: ResponseFormat;
   defaultWebSearch?: boolean;
+  /**
+   * `prepareText` returns a recording's transcript and the server answers
+   * transcript requests. Every request then carries the transcript apart from
+   * its prompt and from the conversation, with what to do: `action` when the
+   * assistant opens, an answer to each typed question.
+   */
+  transcript?: { action?: TranscriptAction };
   mode: PDFAIMode;
   onClose: () => void;
 }) {
@@ -83,7 +94,7 @@ export default function MediaAssistant({
   const data = useRef<EditorData>();
   const controller = useRef<AbortController>();
   const history = useRef<CompletionResult[]>([]);
-  const last = useRef<{ prompt: string; history: CompletionResult[] }>();
+  const last = useRef<{ prompt: string; history: CompletionResult[]; turn: 'action' | 'question' }>();
   const panel = useRef<HTMLElement>(null);
   const originalUrl = useRef(node.data.url);
   const source = useRef(text);
@@ -107,12 +118,13 @@ export default function MediaAssistant({
   }, [escapeDismissible, onClose]);
 
   const generate = useCallback(
-    async (prompt: string, previous: CompletionResult[]) => {
+    // The action is what the assistant does when it opens; a question is typed.
+    async (prompt: string, previous: CompletionResult[], turn: 'action' | 'question') => {
       controller.current?.abort();
       const active = new AbortController();
 
       controller.current = active;
-      last.current = { prompt, history: previous };
+      last.current = { prompt, history: previous, turn };
       data.current = undefined;
       setBusy(true);
       setComplete(false);
@@ -120,20 +132,35 @@ export default function MediaAssistant({
       setContent('');
       try {
         let result = '';
-        const evidence = prepareText && !previous.length ? await prepareText(active.signal) : '';
+        // A transcript request carries the transcript every time. Otherwise the
+        // evidence is part of the first prompt and reaches later turns as history.
+        const evidence = prepareText && (transcript || !previous.length) ? await prepareText(active.signal) : '';
 
         if (active.signal.aborted) return;
-        if (verbatim && !previous.length) {
+        // Only the opening action shows the evidence itself. A question typed
+        // after that action failed is answered, not replaced by the evidence.
+        if (verbatim && turn === 'action') {
           setContent(evidence);
-          history.current = [
-            { role: CompletionRole.Human, content: prompt },
-            { role: CompletionRole.AI, content: evidence },
-          ];
+          history.current = transcript
+            ? []
+            : [
+                { role: CompletionRole.Human, content: prompt },
+                { role: CompletionRole.AI, content: evidence },
+              ];
           setComplete(true);
           return;
         }
 
-        const inputText = evidence ? `${prompt}\n\n${evidence}` : prompt;
+        const question = prompt.trim();
+        const task: TranscriptRequest | undefined =
+          transcript && evidence
+            ? turn === 'action' && transcript.action
+              ? { ...transcript.action, text: evidence }
+              : { task: 'answer', text: evidence, question }
+            : undefined;
+        // With a task, the conversation keeps the prompt alone: the transcript
+        // travels beside it, once per request.
+        const inputText = task ? question : evidence ? `${prompt}\n\n${evidence}` : prompt;
         const { streamPromise } = await request.fetchAIAssistant(
           {
             inputText,
@@ -143,6 +170,7 @@ export default function MediaAssistant({
             completionHistory: previous,
             modelName: modelRef.current,
             webSearchEnabled: webSearchRef.current,
+            transcript: task,
             signal: active.signal,
           },
           (answer, comment) => {
@@ -166,12 +194,12 @@ export default function MediaAssistant({
         if (!active.signal.aborted) setBusy(false);
       }
     },
-    [request, t, prepareText, verbatim, format]
+    [request, t, prepareText, verbatim, format, transcript]
   );
 
   // Keep requests scoped to this assistant. Replacing/deleting the block aborts the stream.
   useEffect(() => {
-    if (mode === 'summary') void generate(summaryPrompt, []);
+    if (mode === 'summary') void generate(summaryPrompt, [], 'action');
     return () => controller.current?.abort();
     // The initial action is immutable for this mounted assistant.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -265,7 +293,9 @@ export default function MediaAssistant({
                   variant='ghost'
                   className='h-7 px-2'
                   disabled={!last.current}
-                  onClick={() => last.current && void generate(last.current.prompt, last.current.history)}
+                  onClick={() =>
+                    last.current && void generate(last.current.prompt, last.current.history, last.current.turn)
+                  }
                 >
                   <RetryIcon width={20} height={20} />
                   {t('button.tryAgain')}
@@ -295,7 +325,7 @@ export default function MediaAssistant({
 
               setTitle('ask');
               setInput('');
-              void generate(prompt, history.current);
+              void generate(prompt, history.current, 'question');
             }}
           >
             <TextareaAutosize

@@ -1,9 +1,29 @@
-import { isDirectMediaUrl, isServiceImportError, isSupportedTranscriptionFile, isTransientImportError, isYoutubeUrl, readMediaDuration, titleFromAudioFile, TRANSCRIPTION_EXTENSIONS } from '../transcription-media';
+import { AUDIO_EXTENSIONS } from '@/components/editor/components/blocks/audio/audio-data';
+
+import { isDirectMediaUrl, isServiceImportError, isSupportedTranscriptionFile, isTransientImportError, isYoutubeUrl, readMediaDuration, titleFromAudioFile, transcriptFailure, TRANSCRIPTION_EXTENSIONS, TRANSCRIPTION_FILE_ACCEPT } from '../transcription-media';
 
 describe('Flutter transcript sources', () => {
   it.each(TRANSCRIPTION_EXTENSIONS)('accepts %s recordings and signed direct links', (extension) => {
     expect(isSupportedTranscriptionFile(`Meeting.${extension.toUpperCase()}`)).toBe(true);
     expect(isDirectMediaUrl(`https://media.example.com/Meeting.${extension}?signature=abc#fragment`)).toBe(true);
+  });
+
+  it.each(AUDIO_EXTENSIONS.split(',').map((extension) => extension.slice(1)))(
+    'transcribes every format the Audio block holds (%s)',
+    (extension) => {
+      expect(isSupportedTranscriptionFile(`Board call.${extension}`)).toBe(true);
+      expect(isDirectMediaUrl(`https://media.example.com/board-call.${extension.toUpperCase()}?signature=abc`)).toBe(true);
+    }
+  );
+
+  it('does not offer formats most browsers cannot read in the file picker', () => {
+    // The provider decodes them from a link. A chosen file needs a duration the browser can read.
+    for (const extension of ['wma', 'alac', 'aiff']) {
+      expect(isSupportedTranscriptionFile(`recording.${extension}`)).toBe(true);
+      expect(TRANSCRIPTION_FILE_ACCEPT.split(',')).not.toContain(`.${extension}`);
+    }
+    expect(isSupportedTranscriptionFile('notes.txt')).toBe(false);
+    expect(isSupportedTranscriptionFile('recording.wmv')).toBe(false);
   });
 
   it.each(['javascript:meeting.mp3', 'file:///recording.mp3', 'https://example.com/page', '/relative.mp4', 'https://user:password@example.com/a.mp3', 'https://example.com/%invalid.mp3'])('rejects non-media/unsafe URL %s', (value) => {
@@ -98,6 +118,43 @@ describe('reading media duration', () => {
     await expect(readMediaDuration(new File(['a'], 'a.mp4'), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
+});
+
+describe('a transcription the provider accepted and then failed', () => {
+  it.each([
+    ['TRANSCRIPTION_NO_SPEECH', 'noTranscript'],
+    ['FILE_FORMAT_UNSUPPORTED', 'unsupportedFormat'],
+  ])('is the failure this app already words when the server names %s', (reason, code) => {
+    const failure = transcriptFailure({ error: 'provider text', error_reason: reason });
+
+    expect(failure.code).toBe(code);
+    expect(failure.reason).toBe(reason);
+    expect(failure.detail).toBe('provider text');
+    // The link dialog offers no Retry: the recording itself is the problem.
+    expect(isTransientImportError(failure.code)).toBe(false);
+  });
+
+  it.each(['TRANSCRIPTION_SOURCE_UNAVAILABLE', 'TRANSCRIPTION_AUDIO_TOO_SHORT', 'TRANSCRIPTION_AUDIO_TOO_LARGE', 'A_LATER_REASON'])(
+    'keeps a reason it has no words for, for the server to explain (%s)',
+    (reason) => {
+      const failure = transcriptFailure({ error: 'provider text', error_reason: reason });
+
+      expect(failure.code).toBe('serviceError');
+      expect(failure.reason).toBe(reason);
+      expect(isTransientImportError(failure.code)).toBe(false);
+    }
+  );
+
+  it.each([undefined, null, '', 'no speech', 'toString', 'A'.repeat(65)])(
+    'is a general service failure without a reason the server could name (%p)',
+    (reason) => {
+      const failure = transcriptFailure({ error: 'provider text', error_reason: reason as never });
+
+      expect(failure.code).toBe('serviceError');
+      expect(failure.reason).toBeUndefined();
+      expect(failure.detail).toBe('provider text');
+    }
+  );
 });
 
 describe('import error classes', () => {

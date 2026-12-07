@@ -9,6 +9,7 @@ import * as api from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { createBlock, dataStringTOJson, getBlock, getChildrenArray, getText, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
+import { ERROR_CODE } from '@/application/constants';
 import { AIMeetingBlockData, BlockType, SubscriptionInterval, SubscriptionPlan, WorkspaceUsageAndLimit, YjsEditorKey, YSharedRoot } from '@/application/types';
 import translations from '@/@types/translations/en.json';
 
@@ -21,6 +22,7 @@ const mockT = (key: string) => {
 let mockEditor: YjsEditor;
 let mockWorkspaceId: string;
 let mockHosted: boolean;
+let mockCatalog: { schema_version: 1; locale: string; reasons: Record<string, string>; codes: Record<string, string> } | undefined;
 const mockSubscriptions = jest.fn();
 const mocked = jest.mocked(api);
 let sequence = 0;
@@ -41,6 +43,7 @@ jest.mock('@/application/integrations/transcription-media', () => ({
   ...jest.requireActual('@/application/integrations/transcription-media'), readMediaDuration: jest.fn(),
 }));
 jest.mock('@/utils/log', () => ({ Log: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
+jest.mock('@/application/errors/server-error-catalog', () => ({ getServerErrorCatalog: () => mockCatalog }));
 
 const usage = (used = 0) => ({ ai_transcription_seconds: used, ai_transcription_seconds_limit: 1000, single_upload_limit: 25 * 1024 * 1024 } as WorkspaceUsageAndLimit);
 const file = () => new File(['recording'], 'Weekly_sync_123.mp4');
@@ -76,6 +79,7 @@ beforeEach(() => {
   localStorage.clear();
   mockWorkspaceId = `workspace-${++sequence}`;
   mockHosted = true;
+  mockCatalog = undefined;
   mockSubscriptions.mockResolvedValue([]);
   mocked.getMeetingUsage.mockResolvedValue(usage());
   mocked.uploadMeetingAudio.mockResolvedValue('https://cdn.example.com/file');
@@ -585,15 +589,89 @@ describe('Flutter quota messages and promotion eligibility', () => {
     expect(result.current.showPromotion).toBe(false);
   });
 
-  it('uses administrator guidance on self-hosted servers', async () => {
+  it('never asks a self-hosted server for hosted usage, and its own refusal is the limit', async () => {
     mockHosted = false;
-    mocked.getMeetingUsage.mockResolvedValue(usage(1000));
+    // The service decides by the same server info as the hook.
+    localStorage.setItem('__test_force_self_hosted', 'true');
+    // A self-hosted server has no usage route: any answer here would be the 404 page.
+    mocked.getMeetingUsage.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 404 }));
     const { result } = fixture();
 
-    await waitFor(() => expect(result.current.quotaExceeded).toBe(true));
+    await act(async () => { await Promise.resolve(); });
+    expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.quotaExceeded).toBe(false);
+
+    // The server refuses the submission: that is the limit, worded for an administrator.
+    mocked.submitMeetingTranscript.mockRejectedValueOnce(
+      Object.assign(new Error('limit'), { code: ERROR_CODE.AI_MEETING_TRANSCRIPTION_LIMIT_EXCEEDED })
+    );
+    await act(async () => { await result.current.importSource(file()); });
+    expect(result.current.quotaExceeded).toBe(true);
+    expect(result.current.message).toBe('This workspace has reached its transcription limit.');
+    expect(result.current.showPromotion).toBe(false);
+    expect(result.current.canRetry).toBe(false);
+    expect(mockSubscriptions).not.toHaveBeenCalled();
+
+    // Dismissing it restores the import: the next submission asks the server again.
+    await act(async () => { result.current.dismissError(); });
+    expect(result.current.quotaExceeded).toBe(false);
+    expect(result.current.error).toBeUndefined();
+    await act(async () => { await result.current.importSource(file()); });
+    expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBeUndefined();
+    expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+  });
+
+  it('uses administrator guidance on self-hosted servers for a limit reported without details', async () => {
+    mockHosted = false;
+    localStorage.setItem('__test_force_self_hosted', 'true');
+    const { result } = fixture();
+
+    act(() => { result.current.reportError(new AudioTranscriptionError('quotaExceeded')); });
+    expect(result.current.quotaExceeded).toBe(true);
     expect(result.current.message).toContain('Contact your administrator');
     expect(result.current.showPromotion).toBe(false);
     expect(mockSubscriptions).not.toHaveBeenCalled();
+    expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+  });
+
+  it('explains a failed transcription with the reason the server names, not the provider\'s English', async () => {
+    mocked.getMeetingTranscript.mockResolvedValue({
+      id: 'job', status: 'error', error: 'Transcoding failed. File does not appear to contain audio.',
+      error_reason: 'FILE_FORMAT_UNSUPPORTED',
+    });
+    const { result } = fixture();
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(result.current.errorCode).toBe('unsupportedFormat');
+    expect(result.current.message).toBe(mockT('document.aiMeeting.import.errors.unsupportedFormat'));
+    expect(result.current.message).not.toContain('Transcoding');
+  });
+
+  it('uses the server catalog for a failure reason this app has no wording of its own for', async () => {
+    mocked.getMeetingTranscript.mockResolvedValue({
+      id: 'job', status: 'error', error: 'Download error, unable to download https://cdn.example.com/file',
+      error_reason: 'TRANSCRIPTION_SOURCE_UNAVAILABLE',
+    });
+    mockCatalog = {
+      schema_version: 1, locale: 'en', codes: {},
+      reasons: { TRANSCRIPTION_SOURCE_UNAVAILABLE: "We couldn't download this recording." },
+    };
+    const { result } = fixture();
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(result.current.errorCode).toBe('serviceError');
+    expect(result.current.message).toBe("We couldn't download this recording.");
+  });
+
+  it('keeps the provider explanation of a failure an older server could not name', async () => {
+    mocked.getMeetingTranscript.mockResolvedValue({ id: 'job', status: 'error', error: 'Invalid audio' });
+    const { result } = fixture();
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(result.current.errorCode).toBe('serviceError');
+    expect(result.current.message).toBe('Invalid audio');
   });
 
   it('does not advertise billing when subscription details are unavailable', async () => {

@@ -18,6 +18,7 @@ import { BlockType, UIVariant, View, ViewIconType, ViewLayout, YDoc, YjsEditorKe
 import { Editor } from '@/components/editor';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
+import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
 import { Toaster } from '@/components/ui/sonner';
 import { i18nInstance } from '@/i18n/config';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
@@ -30,14 +31,16 @@ const query = new URLSearchParams(location.search);
 
 // Audio AI requires transcription, which servers offer with meetings enabled.
 // `meeting-disabled` turns it off; `hosting=self-hosted` (or a self-hosted
-// quota) selects a server without the hosted usage endpoint.
-updateServerInfo(getCloudBaseURL(), {
-  status: 'available',
-  info: {
-    self_hosted: query.get('quota') === 'self-hosted' || query.get('hosting') === 'self-hosted',
-    enable_meeting: !query.has('meeting-disabled'),
-  } as never,
-});
+// quota) selects a server without the hosted usage endpoint;
+// `transcript-requests` selects a server whose writer reads a transcript sent
+// apart from the prompt.
+const serverInfo = {
+  self_hosted: query.get('quota') === 'self-hosted' || query.get('hosting') === 'self-hosted',
+  enable_meeting: !query.has('meeting-disabled'),
+  ai_features: query.has('transcript-requests') ? ['transcript_completion_v1'] : undefined,
+};
+
+updateServerInfo(getCloudBaseURL(), { status: 'available', info: serverInfo as never });
 const doc = new Y.Doc() as YDoc;
 const backgroundDoc = new Y.Doc() as YDoc;
 
@@ -102,6 +105,12 @@ const loadLinkViews = async (variant?: UIVariant) =>
         }),
       ];
 
+/** The app shell loads the server's public error wording; `error-catalog` does the same here. */
+function ServerErrorCatalog() {
+  useServerErrorCatalog(getCloudBaseURL());
+  return null;
+}
+
 function Fixture() {
   const [readOnly, setReadOnly] = useState(query.has('read-only'));
   const [snapshot, setSnapshot] = useState('');
@@ -119,8 +128,19 @@ function Fixture() {
         CustomEditor.setBlockData(editor, node.blockId, (event as CustomEvent).detail);
     };
 
+    // The app refreshes server capabilities while a document is open.
+    const refreshServerInfo = (event: Event) =>
+      updateServerInfo(getCloudBaseURL(), {
+        status: 'available',
+        info: { ...serverInfo, ...(event as CustomEvent).detail } as never,
+      });
+
     document.addEventListener('test-audio-update', update);
-    return () => document.removeEventListener('test-audio-update', update);
+    document.addEventListener('test-server-info', refreshServerInfo);
+    return () => {
+      document.removeEventListener('test-audio-update', update);
+      document.removeEventListener('test-server-info', refreshServerInfo);
+    };
   }, []);
 
   useEffect(() => {
@@ -150,6 +170,7 @@ function Fixture() {
           className='min-h-screen bg-surface-primary text-text-primary'
           style={{ maxWidth: query.has('design') ? 808 : 900, margin: '0 auto', padding: 40 }}
         >
+          {query.has('error-catalog') && <ServerErrorCatalog />}
           {query.has('two-editors') && (
             <div data-testid='background-editor'>
               <Editor

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Node } from 'slate';
 import { useSlateStatic } from 'slate-react';
 
+import { reasonMessage } from '@/application/errors/error-message';
 import {
   AudioFileTranscription,
   AudioTranscriptionSource,
@@ -24,7 +25,7 @@ import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { assertDocExists, dataStringTOJson, getBlock } from '@/application/slate-yjs/utils/yjs';
 import { AIMeetingBlockData, SubscriptionPlan, WorkspaceUsageAndLimit, YjsEditorKey } from '@/application/types';
-import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
+import { useIsOfficialHosted, useServerHostingMode } from '@/components/app/hooks/useServerInfo';
 import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { getErrorMessage } from '@/utils/errors';
@@ -55,6 +56,10 @@ export function useAIMeetingImport({
   const editor = useSlateStatic() as YjsEditor;
   const { workspaceId, getSubscriptions } = useEditorContext();
   const hosted = useIsOfficialHosted();
+  // Usage and limits come from the hosted billing gateway. A self-hosted server
+  // has no such route and answers 404, which says nothing about its
+  // transcription: its answer to a submission is the only limit it has.
+  const selfHosted = useServerHostingMode() === 'self-hosted';
   const [stage, setStage] = useState<AudioTranscriptionStage>('idle');
   const [progress, setProgress] = useState<number>();
   const [error, setError] = useState<unknown>();
@@ -93,7 +98,7 @@ export function useAIMeetingImport({
   const canUpgrade = Boolean(getSubscriptions) && canUpgradeTranscriptionToPro(hosted, activeSubscriptionPlan);
 
   const reloadUsage = useCallback(async () => {
-    if (!available || !mounted.current) return;
+    if (!available || selfHosted || !mounted.current) return;
     usageRequest.current?.abort();
     const controller = new AbortController();
 
@@ -112,7 +117,7 @@ export function useAIMeetingImport({
       setError(new AudioTranscriptionError('usageFailed', failure));
       setErrorDismissed(false);
     }
-  }, [available, workspaceId]);
+  }, [available, selfHosted, workspaceId]);
 
   useEffect(() => {
     attempt.current++;
@@ -347,6 +352,11 @@ export function useAIMeetingImport({
 
   const errorCode = error instanceof AudioTranscriptionError ? error.code : undefined;
   const errorDetail = error instanceof AudioTranscriptionError ? error.detail : error;
+  // The server's own wording for a failed transcription it could name, ahead of the provider's English.
+  const failureReason =
+    error instanceof AudioTranscriptionError && error.code === 'serviceError'
+      ? reasonMessage(error.reason, { t })
+      : undefined;
   const message = quotaExceeded
     ? canUpgrade
       ? t('document.aiMeeting.import.limitFree')
@@ -354,6 +364,8 @@ export function useAIMeetingImport({
           errorDetail,
           t(hosted ? 'document.aiMeeting.import.limitPaid' : 'document.aiMeeting.import.limitSelfHosted')
         )
+    : failureReason
+    ? failureReason
     : errorCode === 'serviceError' && typeof errorDetail === 'string' && errorDetail.trim()
     ? errorDetail
     : errorCode
@@ -392,7 +404,12 @@ export function useAIMeetingImport({
       // Discard an unsubmitted recording so the next import starts fresh.
       // Persisted transcript jobs retain their existing recovery path.
       if (!busy && !latest.current.data.transcript_id) session.current = undefined;
-      if (quotaExceeded) void reloadUsage();
+      // Hosted usage says whether minutes are left. A self-hosted server is
+      // asked again by the next import, so its refusal does not outlive it.
+      if (quotaExceeded) {
+        if (selfHosted) setQuotaExceeded(false);
+        else void reloadUsage();
+      }
     },
     canRetry,
     retry: () => canRetry ? (session.current?.canRetry ? run() : reloadUsage()) : Promise.resolve(),

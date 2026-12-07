@@ -15,6 +15,7 @@ import {
   isDirectMediaUrl,
   isSupportedTranscriptionFile,
   readMediaDuration,
+  transcriptFailure,
 } from './transcription-media';
 import {
   AudioTranscriptResult,
@@ -156,7 +157,7 @@ export class AudioFileTranscription {
           // A failed job cannot complete by polling. A later retry may submit again.
           this.job = undefined;
           this.callbacks.onJob('');
-          throw new AudioTranscriptionError('serviceError', transcript.error);
+          throw transcriptFailure(transcript);
         }
 
         if (transcript.status === 'completed') {

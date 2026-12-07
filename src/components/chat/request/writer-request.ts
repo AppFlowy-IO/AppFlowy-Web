@@ -33,6 +33,21 @@ function getCompletionError(value: unknown): Error | undefined {
   if (typeof data.error === 'string') return new Error(data.error || 'AI request failed');
 }
 
+/** The `ServerInfo.ai_features` value of a server whose writer reads `metadata.transcript`. */
+export const TRANSCRIPT_COMPLETION_FEATURE = 'transcript_completion_v1';
+
+/**
+ * A recording's transcript and what the writer does with it (Cloud's
+ * `CompletionTranscript`). The server answers from the transcript alone: it
+ * reads no page and offers the model no workspace search. Web search applies
+ * to an answer only. Send it only to a server that lists
+ * {@link TRANSCRIPT_COMPLETION_FEATURE}.
+ */
+export type TranscriptRequest =
+  | { task: 'summarize'; text: string }
+  | { task: 'translate'; text: string; targetLanguage: string }
+  | { task: 'answer'; text: string; question: string };
+
 export class WriterRequest {
   private axiosInstance: AxiosInstance = createInitialInstance();
 
@@ -61,6 +76,8 @@ export class WriterRequest {
     customPrompt?: string;
     modelName?: string;
     webSearchEnabled?: boolean;
+    /** Replaces `inputText` and `ragIds`: the request is about this transcript and nothing else. */
+    transcript?: TranscriptRequest;
     signal?: AbortSignal;
   }, onMessage: (text: string, comment: string, done?: boolean) => void) => {
     const baseUrl = this.axiosInstance.defaults.baseURL;
@@ -68,6 +85,7 @@ export class WriterRequest {
 
     const token = getAccessToken(); // Assume this function returns a valid token
 
+    const { transcript } = payload;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined = undefined;
     let cancelled = false;
 
@@ -87,8 +105,10 @@ export class WriterRequest {
         'x-platform': 'web-app',
       },
       body: JSON.stringify({
-        text: payload.inputText,
-        completion_type: payload.assistantType,
+        // The text is empty with a transcript. A writer that does not read the
+        // field refuses empty text; it must never answer about the page instead.
+        text: transcript ? '' : payload.inputText,
+        completion_type: transcript ? AIAssistantType.AskAIAnything : payload.assistantType,
         format: payload.format || {
           output_content: OutputContent.TEXT,
           output_layout: OutputLayout.Paragraph,
@@ -96,11 +116,17 @@ export class WriterRequest {
         metadata: {
           object_id: this.viewId,
           workspace_id: this.workspaceId,
-          rag_ids: payload.ragIds.length === 0 ? [this.viewId] : payload.ragIds,
+          rag_ids: transcript ? [] : payload.ragIds.length === 0 ? [this.viewId] : payload.ragIds,
           completion_history: payload.completionHistory,
           prompt_id: payload.promptId,
           custom_prompt: payload.customPrompt ? { system: payload.customPrompt } : undefined,
           web_search_enabled: payload.webSearchEnabled,
+          transcript: transcript && {
+            task: transcript.task,
+            text: transcript.text,
+            target_language: transcript.task === 'translate' ? transcript.targetLanguage : undefined,
+            question: transcript.task === 'answer' ? transcript.question : undefined,
+          },
         },
       }),
     });

@@ -84,6 +84,12 @@ export interface ServerInfo {
    * on deployments that offer none.
    */
   mention_features?: string[];
+  /**
+   * Advisory, unsigned AI request shapes this server answers beyond the released contract, such as
+   * `transcript_completion_v1` (the writer reads `metadata.transcript`, see `writer-request.ts`).
+   * Listed only while AI is on. Absent on older servers; unknown values are ignored.
+   */
+  ai_features?: string[];
 }
 
 const SERVER_INFO_REQUEST_TIMEOUT_MS = 10_000;
