@@ -328,9 +328,12 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
   const openMenu = async (page: Page) => {
     if (trigger === 'three-dot') return more(page);
     await expect(block(page).getByRole('slider', { name: 'Seek audio', exact: true })).toBeEnabled();
+    const controls = page.getByTestId('hover-controls');
+    // The editor is ready before its lazy overlay installs the hover listeners.
+    // A hover made earlier is never seen, and the pointer does not move again.
+    await expect(controls).toBeAttached();
     // Hover the player, not the caption/seek controls in the block's center.
     await page.getByTestId('audio-player').hover({ position: { x: 8, y: 24 } });
-    const controls = page.getByTestId('hover-controls');
     await expect(controls).toHaveCSS('opacity', '1');
     const handle = (await controls.getByTestId('drag-block').boundingBox())!;
     await page.mouse.click(handle.x + handle.width / 2, handle.y + handle.height / 2);

@@ -142,6 +142,8 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 
 ## CI regression history
 
+- PR #755 CI follow-up (2026-12-07). The audio job failed in both CI runs of the PR on “six-dot: turn into Page…”, first in the light theme and then in the dark one: the block's own toolbar was visible while the editor's hover controls stayed at opacity 0. `EditorOverlay` is lazy, so a seeded fixture is ready before the hover listeners exist. A hover made before that is never seen, and the pointer does not move again. In the second run's trace the pointer moved about 0.1 s before the overlay was in the page. It is the only case that hovers for the editor's handle straight after a seeded page load; the others reach the block through the slash menu first. Wait for `hover-controls` to be attached before the hover, as `code-block.spec.ts` does. Delaying the overlay module by three seconds reproduces the failure in both themes; with the wait the case passes.
+
 - PR #760 (2026-12-06). The out-of-order select-option test dropped Cloud's acknowledgement of the property rename along with the delayed database data. On Cloud 0.22.20 the tab then waited to upload the recovered options. Delay only incoming database updates and manifests, keep acknowledgements flowing, and verify both option lists on Cloud before reopening the Grid.
 
 - PR #752 Gallery CI follow-up (2026-12-05). Escape could leave the Feed comment emoji picker open while its trigger tooltip was closing. Apply the shared tooltip entrance animation only in Radix’s `instant-open` and `delayed-open` states so a closed tooltip releases keyboard input. Hover “Add reaction”, open the picker, and check that one Escape returns focus to the trigger with the discussion still open.
