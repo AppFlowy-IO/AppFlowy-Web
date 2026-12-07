@@ -1,0 +1,88 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+
+import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
+import Main from '@/components/chat/chat/main';
+import type { ChatRequest } from '@/components/chat/request/chat-request';
+import { TooltipProvider } from '@/components/ui/tooltip';
+
+const mockSubmit = jest.fn();
+const mockTranslate = (key: string) => key;
+const request = {} as ChatRequest;
+
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
+jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
+jest.mock('@/components/chat/types', () => jest.requireActual('@/components/chat/types/request'));
+jest.mock('@/components/chat/components/chat-messages', () => ({ ChatMessages: () => null }));
+jest.mock('@/components/chat/components/chat-input/private-question', () => ({ PrivateQuestion: () => null }));
+jest.mock('@/components/chat/components/chat-input/model-selector', () => ({ ModelSelector: () => null }));
+jest.mock('@/components/chat/components/chat-input/prompt-modal', () => ({ PromptModal: () => null }));
+jest.mock('@/components/chat/components/chat-input/related-views', () => ({ RelatedViews: () => null }));
+jest.mock('@/components/chat/components/ui/format-group', () => ({ FormatGroup: () => null }));
+jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
+  MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
+  useMessagesHandlerContext: () => ({
+    submitQuestion: mockSubmit,
+    ragScopeState: { status: 'ready' },
+  }),
+}));
+
+function auth(userId: string, accessToken: string) {
+  return JSON.stringify({
+    access_token: accessToken, refresh_token: 'refresh', expires_at: 2000000000, user: { id: userId },
+  });
+}
+
+function renderComposer() {
+  render(<TooltipProvider><Main workspaceId='workspace' chatId='chat' requestInstance={request} /></TooltipProvider>);
+  return screen.getByRole<HTMLTextAreaElement>('textbox');
+}
+
+beforeEach(() => {
+  mockSubmit.mockReset();
+  saveGoTrueAuth(auth('ada', 'first-token'));
+});
+
+it('retains a rejected draft, preserves text edited while posting, and clears confirmed text', async () => {
+  const composer = renderComposer();
+  const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+  try {
+    fireEvent.change(composer, { target: { value: 'first question' } });
+    mockSubmit.mockRejectedValueOnce(new Error('network unavailable'));
+    await act(async () => { fireEvent.click(screen.getByTestId('chat-input-send')); });
+    expect(composer.value).toBe('first question');
+
+    let accept!: (ok: boolean) => void;
+
+    mockSubmit.mockImplementationOnce(() => new Promise<boolean>((resolve) => { accept = resolve; }));
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+    fireEvent.change(composer, { target: { value: 'next question' } });
+    await act(async () => { accept(true); });
+    expect(composer.value).toBe('next question');
+
+    mockSubmit.mockResolvedValueOnce(true);
+    await act(async () => { fireEvent.click(screen.getByTestId('chat-input-send')); });
+    expect(composer.value).toBe('');
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+it('keeps the mounted composer on remote token rotation and clears it on an account change', () => {
+  const composer = renderComposer();
+
+  fireEvent.change(composer, { target: { value: 'unsent question' } });
+  const oldSession = captureTokenSession();
+
+  act(() => {
+    window.localStorage.setItem('token', auth('ada', 'rotated-token'));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+  });
+
+  expect(captureTokenSession().generation).toBeGreaterThan(oldSession.generation);
+  expect(screen.getByRole('textbox')).toBe(composer);
+  expect(composer.value).toBe('unsent question');
+  act(() => { saveGoTrueAuth(auth('bob', 'other-token')); });
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('');
+});

@@ -149,12 +149,14 @@ describe('useChatSettingsLoader', () => {
     await act(async () => Promise.resolve());
 
     expect(requestInstance.updateChatSettings).toHaveBeenCalledTimes(1);
+    expect(result.current.chatSettings?.rag_ids).toEqual([]);
 
     await act(async () => {
       firstWrite.resolve(undefined);
       await Promise.all([first, second]);
     });
 
+    expect(result.current.chatSettings?.rag_ids).toEqual(['second']);
     expect(requestInstance.updateChatSettings.mock.calls).toEqual([
       [{ rag_ids: ['first'] }],
       [{ rag_ids: ['second'] }],

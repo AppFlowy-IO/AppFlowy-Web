@@ -3,9 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useMemo, useRef } from 'react';
 
 import { ChatInput } from '@/components/chat/components/chat-input';
-import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { ChatMessages } from '@/components/chat/components/chat-messages';
 import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-context';
+import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { EditorProvider } from '@/components/chat/provider/editor-provider';
 import { MessageAnimationProvider } from '@/components/chat/provider/message-animation-provider';
 import {
@@ -123,7 +123,7 @@ function Main(props: ChatProps) {
 
   return (
     <ChatContext.Provider value={chatContextValue}>
-      <ChatMessagesProvider key={`${workspaceId}:${chatId}:${session.generation}`}>
+      <ChatMessagesProvider key={`${workspaceId}:${chatId}:${session.userId ?? ''}`}>
         <MessageAnimationProvider>
           <SuggestionsProvider>
             <EditorProvider>

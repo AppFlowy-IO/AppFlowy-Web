@@ -33,6 +33,7 @@ export interface ChatMessage {
   author: {
     author_type: AuthorType;
     author_uuid: string;
+    meta?: { starter_page_context_id?: string };
   };
   content: string;
   created_at?: string;

@@ -114,15 +114,13 @@ export function ChatInput() {
       return;
     }
 
-    setMessage('');
-    adjustHeight();
-
     try {
-      await submitQuestion(message);
+      if (await submitQuestion(message)) {
+        setMessage((draft) => draft === message ? '' : draft);
+        updateCurrentPromptId(null);
+      }
     } catch (e) {
       console.error(e);
-    } finally {
-      updateCurrentPromptId(null);
     }
   };
 

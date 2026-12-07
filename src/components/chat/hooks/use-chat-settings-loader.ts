@@ -105,7 +105,7 @@ export function useChatSettingsLoader() {
       const operation = writeQueue.tail.then(async () => {
         // Apply updates in the same order as their server writes. This prevents
         // model, web-search, and RAG metadata patches from racing each other.
-        setState((current) => {
+        const applySettings = () => setState((current) => {
           if (
             current.chatId !== owner.chatId ||
             current.requestInstance !== owner.requestInstance ||
@@ -123,8 +123,12 @@ export function useChatSettingsLoader() {
           return { ...current, chatSettings: updated };
         });
 
+        // Starter lookup reads the persisted scope. Publish a source change to consumers
+        // only after Cloud acknowledges it, so a lookup cannot cache the previous selection.
+        if (!criticalPayloadKeys.length) applySettings();
         try {
           await requestInstance.updateChatSettings(payload);
+          if (criticalPayloadKeys.length) applySettings();
           payloadKeys.forEach((key) => {
             writeQueue.failedKeys.delete(key);
             writeQueue.unverifiedKeys.delete(key);

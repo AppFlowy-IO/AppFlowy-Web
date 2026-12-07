@@ -21,6 +21,7 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve: resolvePromise };
 }
 
+const mockUpdateSettings = jest.fn();
 const toastError = jest.fn();
 const waitUntilReady = jest.fn<Promise<boolean>, []>();
 const waitForPendingChatSettings = jest.fn<Promise<boolean>, []>();
@@ -55,7 +56,7 @@ jest.mock('@/components/chat/hooks/use-chat-settings-loader', () => ({
     fetchChatSettings: jest.fn(),
     persistChatSettings: jest.fn(),
     waitForPendingChatSettings,
-    updateChatSettings: jest.fn(),
+    updateChatSettings: mockUpdateSettings,
   }),
 }));
 
@@ -133,7 +134,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
       </MessagesHandlerProvider>
     );
 
-    let submission!: Promise<void>;
+    let submission!: Promise<boolean>;
 
     act(() => {
       submission = messagesContext.submitQuestion('Scoped question');
@@ -160,7 +161,9 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     const session = signIn('user-id');
 
     waitUntilReady.mockResolvedValue(true);
-    requestInstance.submitQuestion.mockResolvedValueOnce({ message_id: 10, reply_message_id: 11, content: question });
+    const author = { author_type: AuthorType.Human, author_uuid: 'user-id', meta: { starter_page_context_id: 'page-abc' } };
+
+    requestInstance.submitQuestion.mockResolvedValueOnce({ message_id: 10, reply_message_id: 11, content: question, author });
     render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
 
     await act(async () => {
@@ -173,7 +176,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
       content: question, message_type: MessageType.User, starter_page_context_id: 'page-abc',
     });
     expect(insertMessage).toHaveBeenCalledWith(expect.objectContaining({
-      content: question, message_id: 10, author: { author_type: AuthorType.Human, author_uuid: 'user-id' },
+      content: question, message_id: 10, author,
     }), 0);
     expect(insertMessage).toHaveBeenCalledWith(expect.objectContaining({
       message_id: 11, author: expect.objectContaining({ author_type: AuthorType.Assistant }),
@@ -186,7 +189,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
 
     waitUntilReady.mockReturnValue(ready.promise);
     render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
-    let send!: Promise<void>;
+    let send!: Promise<boolean>;
 
     act(() => {
       send = messagesContext.submitQuestion('Where is the transfer?', { pageContextId: 'page-abc', session });
@@ -226,6 +229,38 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
   });
 
+  it('retries a rejected initial prompt only after the reader asks', async () => {
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.submitQuestion.mockRejectedValueOnce(new Error('offline'));
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+
+    await act(async () => { await messagesContext.submitInitialPrompt('Search question'); });
+    expect(messagesContext.failedInitialPrompt).toBe('Search question');
+    await act(async () => { await messagesContext.submitInitialPrompt('Search question'); });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+    await act(async () => { await messagesContext.submitInitialPrompt('Search question', true); });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
+    expect(mockUpdateSettings).toHaveBeenCalledWith({ metadata: { initial_prompt_consumed: true } });
+    expect(messagesContext.failedInitialPrompt).toBeNull();
+    await act(async () => { await messagesContext.submitInitialPrompt('Search question', true); });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves an initial prompt unconsumed when its chat closes before posting', async () => {
+    const ready = deferred<boolean>();
+
+    waitUntilReady.mockReturnValue(ready.promise);
+    const { unmount } = render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let pending!: Promise<void>;
+
+    act(() => { pending = messagesContext.submitInitialPrompt('Search question'); });
+    unmount();
+    await act(async () => { ready.resolve(true); await pending; });
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
   it('fails closed when scope validation fails', async () => {
     waitUntilReady.mockResolvedValue(false);
     render(
@@ -256,7 +291,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     );
     messagesContext.registerChatSettingsFlush(() => sourceWrite.promise);
 
-    let submission!: Promise<void>;
+    let submission!: Promise<boolean>;
 
     act(() => {
       submission = messagesContext.submitQuestion('Latest sources');
@@ -302,7 +337,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
       </MessagesHandlerProvider>
     );
 
-    let firstSubmission!: Promise<void>;
+    let firstSubmission!: Promise<boolean>;
 
     act(() => {
       firstSubmission = messagesContext.submitQuestion('First question');

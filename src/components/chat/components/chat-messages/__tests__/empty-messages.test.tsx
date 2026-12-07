@@ -6,7 +6,10 @@ import { EmptyMessages } from '@/components/chat/components/chat-messages/empty-
 import type { ChatRequest } from '@/components/chat/request/chat-request';
 
 const mockSubmitQuestion = jest.fn().mockResolvedValue(undefined);
-const mockUpdateChatSettings = jest.fn().mockResolvedValue(undefined);
+const mockSubmitInitialPrompt = jest.fn().mockResolvedValue(undefined);
+let mockFailedInitialPrompt: string | null;
+let mockRagIds: string[];
+let mockOutputContent: number;
 const getStarterQuestions = jest.fn<Promise<string[]>, [string, AbortSignal]>();
 const onOpenView = jest.fn();
 let mockScopeStatus: 'loading' | 'ready' | 'error';
@@ -20,10 +23,17 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   useMessagesHandlerContext: () => ({
-    chatSettings: { metadata: mockMetadata },
+    chatSettings: { metadata: mockMetadata, rag_ids: mockRagIds },
     submitQuestion: mockSubmitQuestion,
-    updateChatSettings: mockUpdateChatSettings,
+    submitInitialPrompt: mockSubmitInitialPrompt,
+    failedInitialPrompt: mockFailedInitialPrompt,
     ragScopeState: { status: mockScopeStatus, parentView: mockParent && { view_id: mockParent } },
+  }),
+}));
+
+jest.mock('@/components/chat/provider/response-format-provider', () => ({
+  useResponseFormatContext: () => ({
+    responseMode: jest.requireActual('@/components/chat/types/request').ChatInputMode.FormatResponse, responseFormat: { output_content: mockOutputContent },
   }),
 }));
 
@@ -56,6 +66,9 @@ describe('EmptyMessages', () => {
     mockParent = 'meeting-page';
     mockMetadata = {};
     mockLanguage = 'en';
+    mockRagIds = [];
+    mockOutputContent = 0;
+    mockFailedInitialPrompt = null;
     signIn('ada');
   });
 
@@ -64,14 +77,15 @@ describe('EmptyMessages', () => {
     mockScopeStatus = 'loading';
     const { rerender } = render(chat());
 
-    expect(mockSubmitQuestion).not.toHaveBeenCalled();
+    expect(mockSubmitInitialPrompt).not.toHaveBeenCalled();
     mockScopeStatus = 'ready';
     rerender(chat());
 
-    await waitFor(() => expect(mockSubmitQuestion).toHaveBeenCalledWith('Ask after validation'));
-    expect(mockUpdateChatSettings).toHaveBeenCalledWith({
-      metadata: { initial_prompt: 'Ask after validation', initial_prompt_consumed: true },
-    });
+    await waitFor(() => expect(mockSubmitInitialPrompt).toHaveBeenCalledWith('Ask after validation'));
+    mockFailedInitialPrompt = 'Ask after validation';
+    rerender(chat());
+    fireEvent.click(screen.getByRole('button', { name: 'chat.button.tryAgain' }));
+    expect(mockSubmitInitialPrompt).toHaveBeenCalledWith('Ask after validation', true);
     expect(getStarterQuestions).not.toHaveBeenCalled();
   });
 
@@ -130,6 +144,29 @@ describe('EmptyMessages', () => {
     await act(async () => { fireEvent.click(question); });
     expect(mockSubmitQuestion).toHaveBeenCalledTimes(2);
     expect(mockSubmitQuestion.mock.calls[0]).toEqual(mockSubmitQuestion.mock.calls[1]);
+  });
+
+  it('reloads displayed starters when the saved sources change under the same parent', async () => {
+    getStarterQuestions.mockResolvedValueOnce(['About the old selection?']).mockResolvedValueOnce([]);
+    mockRagIds = ['old-page'];
+    const { rerender } = render(chat());
+
+    await screen.findByText('About the old selection?');
+    mockRagIds = [];
+    await act(async () => rerender(chat()));
+    expect(getStarterQuestions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('About the old selection?')).toBeNull();
+  });
+
+  it.each([1, 2])('prevents posting a starter with image output %i', async (output) => {
+    getStarterQuestions.mockResolvedValueOnce(['When is the review?']);
+    mockOutputContent = output;
+    render(chat());
+    const button = await screen.findByRole('button', { name: 'When is the review?' });
+
+    expect(button.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(button);
+    expect(mockSubmitQuestion).not.toHaveBeenCalled();
   });
 
   it('clears the page starters on browser history navigation and refreshes them on restore', async () => {

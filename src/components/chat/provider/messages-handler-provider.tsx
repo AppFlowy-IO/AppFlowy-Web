@@ -36,7 +36,9 @@ import { useSuggestionsContext } from './suggestions-provider';
 
 interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
-  submitQuestion: (message: string, starter?: { pageContextId: string; session: TokenSessionWitness }) => Promise<void>;
+  submitQuestion: (message: string, starter?: { pageContextId: string; session: TokenSessionWitness }) => Promise<boolean>;
+  submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
+  failedInitialPrompt: string | null;
   regenerateAnswer: (questionId: number) => Promise<void>;
   fetchAnswerStream: (
     questionId: number,
@@ -250,7 +252,7 @@ function useMessagesHandler() {
           throw new Error('Unable to save the AI chat context');
         }
 
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
 
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.
@@ -285,7 +287,7 @@ function useMessagesHandler() {
           model_name: selectedModelNameRef.current,
         });
 
-        if (!isCurrent()) return;
+        if (!isCurrent()) return true;
         const answerId = question.reply_message_id ?? -question.message_id;
 
         // remove fake message
@@ -295,7 +297,7 @@ function useMessagesHandler() {
         insertMessage(
           {
             ...question,
-            author,
+            author: { ...question.author, ...author },
           },
           0
         );
@@ -321,9 +323,10 @@ function useMessagesHandler() {
           }
         })();
 
+        return true;
         // eslint-disable-next-line
       } catch (e: any) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         toast.error(e.message);
 
         return Promise.reject(e);
@@ -350,6 +353,29 @@ function useMessagesHandler() {
       streamScope,
     ]
   );
+
+  // The empty view unmounts when the optimistic question appears, then remounts on rollback.
+  const initialPromptAttempt = useRef<{ prompt: string; failed: boolean }>();
+  const [failedInitialPrompt, setFailedInitialPrompt] = useState<string | null>(null);
+  const submitInitialPrompt = useCallback(async (prompt: string, retry = false) => {
+    const previous = initialPromptAttempt.current;
+
+    if (previous?.prompt === prompt && !(retry && previous.failed)) return;
+    const attempt = { prompt, failed: false };
+
+    initialPromptAttempt.current = attempt;
+    setFailedInitialPrompt(null);
+    try {
+      if (await submitQuestion(prompt) && !streamScope.disposed) {
+        await updateChatSettings({ metadata: { initial_prompt_consumed: true } });
+      }
+    } catch {
+      if (!streamScope.disposed && initialPromptAttempt.current === attempt) {
+        attempt.failed = true;
+        setFailedInitialPrompt(prompt);
+      }
+    }
+  }, [submitQuestion, updateChatSettings, streamScope]);
 
   const saveAnswer = useCallback(
     async (questionId: number, placeholderId: number, content: string, metadata: ChatMessageMetadata[], isCurrent: () => boolean) => {
@@ -383,7 +409,7 @@ function useMessagesHandler() {
   const fetchAnswerStream = useCallback(
     async (
       questionId: number,
-      format?: ResponseFormat,
+      requestedFormat?: ResponseFormat,
       onMessage?: (text: string, done?: boolean) => void,
       onProgress?: (step: string) => void,
       signal?: AbortSignal
@@ -413,6 +439,10 @@ function useMessagesHandler() {
       const question = getMessage(questionId);
       // Database message IDs are allocated across all chats. The server assigns the reply ID on save.
       const answerId = question?.reply_message_id ?? -questionId;
+
+      const format = requestedFormat && requestedFormat.output_content !== OutputContent.TEXT && question?.author.meta?.starter_page_context_id
+        ? { output_layout: requestedFormat.output_layout, output_content: OutputContent.TEXT }
+        : requestedFormat;
 
       if (format) {
         setResponseFormatWithId(questionId, format);
@@ -542,6 +572,8 @@ function useMessagesHandler() {
     () => ({
       fetchMessages,
       submitQuestion,
+      submitInitialPrompt,
+      failedInitialPrompt,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
@@ -558,6 +590,8 @@ function useMessagesHandler() {
     [
       fetchMessages,
       submitQuestion,
+      submitInitialPrompt,
+      failedInitialPrompt,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,

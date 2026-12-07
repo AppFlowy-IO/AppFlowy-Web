@@ -21,6 +21,7 @@ const mockRequest = {
   fetchAnswerStream: jest.fn(),
   saveAnswer: jest.fn(),
 };
+let mockStarterPageId: string | undefined;
 let mockChatId = 'chat-A';
 let mockWorkspaceId = 'workspace-A';
 
@@ -57,7 +58,7 @@ jest.mock('@/components/chat/provider/message-animation-provider', () => ({
 jest.mock('@/components/chat/provider/messages-provider', () => ({
   useChatMessagesContext: () => ({
     messageIds: [11],
-    getMessage: (id: number) => ({ reply_message_id: id === 10 ? 11 : 10 }),
+    getMessage: (id: number) => ({ reply_message_id: id === 10 ? 11 : 10, author: { meta: { starter_page_context_id: mockStarterPageId } } }),
     addMessages: jest.fn(),
     insertMessage: mockInsertMessage,
     removeMessages: mockRemoveMessages,
@@ -140,10 +141,27 @@ async function startStream(onMessage = jest.fn(), onProgress = jest.fn(), format
 describe('MessagesHandlerProvider answer stream ownership', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStarterPageId = undefined;
     mockChatId = 'chat-A';
     mockWorkspaceId = 'workspace-A';
     mockRequest.saveAnswer.mockResolvedValue({ message_id: 11 });
     mockStartFetchSuggestions.mockResolvedValue(undefined);
+  });
+
+  it('streams a saved starter as text even if the format changed after posting', async () => {
+    mockStarterPageId = 'page-A';
+    const stream = createStream();
+
+    renderHandler();
+    const format = { output_layout: OutputLayout.BulletList, output_content: OutputContent.IMAGE };
+    const { pending } = await startStream(undefined, undefined, format);
+
+    expect(mockSetResponseFormat).toHaveBeenCalledWith(10, { ...format, output_content: OutputContent.TEXT });
+    expect(mockRequest.fetchAnswerStream.mock.calls[0][0].format.output_content).toBe(OutputContent.TEXT);
+    await act(async () => {
+      stream.completion.resolve(undefined);
+      await pending;
+    });
   });
 
   it('cancels on unmount and ignores late chunks, progress and completion', async () => {

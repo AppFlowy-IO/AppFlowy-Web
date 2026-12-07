@@ -3,11 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
+import { useResponseFormatContext } from '@/components/chat/provider/response-format-provider';
+import { ChatInputMode, OutputContent } from '@/components/chat/types/request';
 import { Button } from '@/components/ui/button';
 
 export function StarterQuestions({ pageContextId, session }: { pageContextId: string; session: TokenSessionWitness }) {
   const { requestInstance } = useChatContext();
   const { submitQuestion, questionSending } = useMessagesHandlerContext();
+  const { responseMode, responseFormat } = useResponseFormatContext();
+  const textSupported = responseMode !== ChatInputMode.FormatResponse || responseFormat.output_content === OutputContent.TEXT;
   const [questions, setQuestions] = useState<string[]>([]);
   const submitting = useRef(false);
 
@@ -65,7 +69,7 @@ export function StarterQuestions({ pageContextId, session }: { pageContextId: st
           key={question}
           type='button'
           onClick={() => void ask(question)}
-          disabled={questionSending}
+          disabled={questionSending || !textSupported}
           variant={'outline'}
           className={'h-auto max-w-full whitespace-normal rounded-full px-4 py-2 shadow-sm'}
         >
