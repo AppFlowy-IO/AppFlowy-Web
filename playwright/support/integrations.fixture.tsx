@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createEditor, Element } from 'slate';
 import { Slate, withReact } from 'slate-react';
 
+import { calendarMeetingPage } from '@/application/integrations/meeting-page';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { withYjs } from '@/application/slate-yjs';
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
@@ -144,4 +145,20 @@ function Fixture() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture />);
+const root = createRoot(document.getElementById('root')!);
+
+if (location.pathname === '/meeting-recording-fixture') {
+  const event = {
+    id: 'meeting',
+    workspaceId: workspace.id,
+    connectionId: 'calendar',
+    summary: 'Audio capture',
+    start: Date.now(),
+    meetUrl: '',
+    attendees: [],
+  };
+
+  root.render(<Recording payload={calendarMeetingPage(event, event.summary, 'Attendees')} />);
+} else {
+  root.render(<Fixture />);
+}
