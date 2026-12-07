@@ -6,10 +6,8 @@ import { useReadOnly, useSlateStatic } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { AlignType, BlockType } from '@/application/types';
-import { ReactComponent as SummaryIcon } from '@/assets/icons/summarize.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
-import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { VideoBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -17,26 +15,23 @@ import { copyTextToClipboard } from '@/utils/copy';
 import { isLocalFilePath, resolveFileUrl } from '@/utils/file-storage-url';
 
 import { ImageMenuRow } from '../image/ImageIcons';
-import { pdfIcons, PDFMenuAIIcon, PDFMenuRow, pdfMenuPaper } from '../pdf/PDFMenuItems';
+import { pdfIcons, PDFMenuRow, pdfMenuPaper } from '../pdf/PDFMenuItems';
 
 import { turnVideoIntoPage } from './turn-video-into-page';
 import { videoAction, VideoAction } from './video-actions';
 import { isExternalVideo, videoAlignment } from './video-data';
 import { writableVideo } from './video-upload';
 import { useVideoUploading } from './video-upload-state';
-import { VideoIcon } from './VideoIcons';
 
-const languages = ['English', 'Deutsch', 'Español', 'Français', 'Italiano', 'Português', '日本語', '简体中文'];
-
-// Popper renders descendants in portals, so DOM mouseleave on the parent
-// cannot distinguish crossing to a child menu from leaving the entire branch.
-function trackSubmenuPointer(anchor: HTMLElement, panels: RefObject<HTMLElement>[], close: () => void) {
+// Popper renders the submenu in a portal, so DOM mouseleave on the parent
+// cannot distinguish crossing to the submenu from leaving the entire branch.
+function trackSubmenuPointer(anchor: HTMLElement, panel: RefObject<HTMLElement>, close: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const onMove = (event: MouseEvent) => {
     const target = event.target;
 
     if (!(target instanceof Node)) return;
-    if (anchor.contains(target) || panels.some((panel) => panel.current?.contains(target))) {
+    if (anchor.contains(target) || panel.current?.contains(target)) {
       clearTimeout(timer);
       timer = undefined;
     } else if (!timer) {
@@ -58,7 +53,6 @@ export function VideoBlockMenu({
   onClose,
   anchorOrigin,
   transformOrigin,
-  aiOnly = false,
   alignOnly = false,
 }: {
   node: VideoBlockNode;
@@ -66,22 +60,18 @@ export function VideoBlockMenu({
   onClose: () => void;
   anchorOrigin?: PopoverOrigin;
   transformOrigin?: PopoverOrigin;
-  aiOnly?: boolean;
   alignOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
   const context = useEditorContext();
   const readOnly = useReadOnly() || editor.isElementReadOnly(node);
-  const aiEnabled = useAIEnabled();
   const uploading = useVideoUploading(editor, node.blockId);
   const { openPopover } = usePopoverContext();
   const menu = useRef<HTMLDivElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
-  const languageMenuRef = useRef<HTMLDivElement>(null);
   const focusSubmenu = useRef(false);
-  const [languageAnchor, setLanguageAnchor] = useState<HTMLElement>();
-  const [sub, setSub] = useState<{ type: 'turn' | 'ai' | 'translate' | 'align'; anchor: HTMLElement }>();
+  const [sub, setSub] = useState<{ type: 'turn' | 'align'; anchor: HTMLElement }>();
   const subAnchor = useMemo(
     () =>
       sub && {
@@ -95,45 +85,21 @@ export function VideoBlockMenu({
       },
     [sub]
   );
-  const languagePosition = useMemo(
-    () =>
-      languageAnchor && {
-        contextElement: languageAnchor,
-        getBoundingClientRect: () => {
-          const row = languageAnchor.getBoundingClientRect();
-          const rect = submenuRef.current?.getBoundingClientRect() || row;
-
-          return new DOMRect(rect.x, row.y, rect.width, row.height);
-        },
-      },
-    [languageAnchor]
-  );
 
   const focusOpenSubmenu = useCallback(() => {
     if (!focusSubmenu.current) return;
-    const panel = languageAnchor ? languageMenuRef.current : submenuRef.current;
-
-    panel?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [languageAnchor]);
+    submenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }, []);
 
   useEffect(focusOpenSubmenu, [sub, focusOpenSubmenu]);
 
   useEffect(() => {
     if (!sub) return;
-    return trackSubmenuPointer(sub.anchor, [submenuRef, languageMenuRef], () => {
+    return trackSubmenuPointer(sub.anchor, submenuRef, () => {
       focusSubmenu.current = false;
-      setLanguageAnchor(undefined);
       setSub(undefined);
     });
   }, [sub]);
-
-  useEffect(() => {
-    if (!languageAnchor) return;
-    return trackSubmenuPointer(languageAnchor, [languageMenuRef], () => {
-      focusSubmenu.current = false;
-      setLanguageAnchor(undefined);
-    });
-  }, [languageAnchor]);
   const source = resolveFileUrl(node.data.url || '', context.workspaceId, context.viewId);
   const available = !!source && !isLocalFilePath(source);
   const pending = uploading || !!node.data.pending_upload_id || !!node.data.retry_local_url;
@@ -154,22 +120,15 @@ export function VideoBlockMenu({
 
   const copy = (url: string) =>
     transfer(() => copyTextToClipboard(url).then(() => notify.success(t('chat.success.copied'))));
-  const openSubmenu = (type: 'turn' | 'ai' | 'translate' | 'align', anchor: HTMLElement, focus = true) => {
+  const openSubmenu = (type: 'turn' | 'align', anchor: HTMLElement, focus = true) => {
     focusSubmenu.current = focus;
-    if (type === 'translate' && !aiOnly) {
-      if (focus && languageAnchor === anchor)
-        languageMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-      setLanguageAnchor(anchor);
-    } else {
-      setLanguageAnchor(undefined);
-      setSub({ type, anchor });
-    }
+    setSub({ type, anchor });
   };
 
-  const submenu = (type: 'turn' | 'ai' | 'translate' | 'align') => ({
+  const submenu = (type: 'turn' | 'align') => ({
     submenu: true,
     'aria-haspopup': 'menu' as const,
-    'aria-expanded': type === 'translate' && !aiOnly ? !!languageAnchor : sub?.type === type,
+    'aria-expanded': sub?.type === type,
     onClick: (event: React.MouseEvent<HTMLButtonElement>) => openSubmenu(type, event.currentTarget),
     onMouseEnter: (event: React.MouseEvent<HTMLButtonElement>) => openSubmenu(type, event.currentTarget, false),
     onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -191,30 +150,6 @@ export function VideoBlockMenu({
       )}
     </ImageMenuRow>
   ));
-  const aiItems = (
-    <>
-      <PDFMenuRow
-        icon={<SummaryIcon className='h-5 w-5' />}
-        disabled={!available || pending}
-        onClick={() => act('summary')}
-      >
-        {t('web.videoBlock.summarize')}
-      </PDFMenuRow>
-      <PDFMenuRow
-        icon={<VideoIcon name='transcript' />}
-        disabled={!available || pending}
-        onClick={() => act('transcript')}
-      >
-        {t('web.videoBlock.transcript')}
-      </PDFMenuRow>
-      <PDFMenuRow icon={<VideoIcon name='translate' />} disabled={!available || pending} {...submenu('translate')}>
-        {t('web.videoBlock.translate')}
-      </PDFMenuRow>
-      <PDFMenuRow icon={<PDFMenuAIIcon />} onClick={() => act('ask')}>
-        {t('document.plugins.pdf.askAI')}
-      </PDFMenuRow>
-    </>
-  );
   const divider = <div className='-mx-2 my-2 border-t border-border-primary' />;
 
   return (
@@ -227,15 +162,6 @@ export function VideoBlockMenu({
       transformOrigin={transformOrigin}
       PaperProps={pdfMenuPaper}
       onKeyDownCapture={(event) => {
-        if (languageAnchor && ['Escape', 'ArrowLeft'].includes(event.key)) {
-          event.preventDefault();
-          event.stopPropagation();
-          focusSubmenu.current = false;
-          languageAnchor.focus();
-          setLanguageAnchor(undefined);
-          return;
-        }
-
         if (sub && ['Escape', 'ArrowLeft'].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();
@@ -252,8 +178,6 @@ export function VideoBlockMenu({
       >
         {alignOnly ? (
           alignmentItems
-        ) : aiOnly ? (
-          aiItems
         ) : (
           <>
             <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
@@ -351,17 +275,6 @@ export function VideoBlockMenu({
                 {t('document.plugins.optionAction.align')}
               </PDFMenuRow>
             )}
-            {!readOnly && aiEnabled && (
-              <>
-                {divider}
-                <PDFMenuRow
-                  icon={<PDFMenuAIIcon />}
-                  {...(node.data.url ? submenu('ai') : { onClick: () => act('ask') })}
-                >
-                  {t('document.plugins.pdf.askAI')}
-                </PDFMenuRow>
-              </>
-            )}
           </>
         )}
       </div>
@@ -384,14 +297,7 @@ export function VideoBlockMenu({
           className='max-h-[calc(100dvh-32px)] w-[240px] overflow-y-auto p-2'
           data-testid='video-submenu'
         >
-          {sub?.type === 'ai' && aiItems}
           {sub?.type === 'align' && alignmentItems}
-          {sub?.type === 'translate' &&
-            languages.map((language) => (
-              <PDFMenuRow key={language} onClick={() => act(`translate:${language}`)}>
-                {language}
-              </PDFMenuRow>
-            ))}
           {sub?.type === 'turn' && (
             <PDFMenuRow
               disabled={pending}
@@ -400,32 +306,6 @@ export function VideoBlockMenu({
               {t('editor.page')}
             </PDFMenuRow>
           )}
-        </div>
-      </Popper>
-      <Popper
-        open={!!languageAnchor}
-        anchorEl={languagePosition}
-        placement='right-start'
-        popperOptions={{ onFirstUpdate: focusOpenSubmenu }}
-        className={pdfMenuPaper.className}
-        modifiers={[
-          { name: 'offset', options: { offset: [0, 4] } },
-          { name: 'flip', options: { fallbackPlacements: ['left-start'], padding: 16 } },
-          { name: 'preventOverflow', options: { padding: 16, altAxis: true } },
-        ]}
-        sx={{ zIndex: (theme) => theme.zIndex.modal + 2 }}
-      >
-        <div
-          ref={languageMenuRef}
-          role='menu'
-          className='max-h-[calc(100dvh-32px)] w-[240px] overflow-y-auto p-2'
-          data-testid='video-language-menu'
-        >
-          {languages.map((language) => (
-            <PDFMenuRow key={language} onClick={() => act(`translate:${language}`)}>
-              {language}
-            </PDFMenuRow>
-          ))}
         </div>
       </Popper>
     </Popover>

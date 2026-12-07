@@ -38,8 +38,9 @@ valid non-video links now follow Flutter's bookmark fallback with feedback.
 Additional regression coverage includes neutral picker vs blue-fill menu selection,
 themed icons and destructive hover, pointer/keyboard submenus, viewport collisions,
 replacement drafts and stale completion, captions/IME/caret/undo/reload, copy success
-toasts, source/account cancellation, supported link validation, and the standard AI
-composer's dismissal/draft behavior.
+toasts, source/account cancellation and supported link validation. Since 2026-12-07
+one case checks that the block offers no AI action; see
+[Released without AI](#released-without-ai-2026-12-07).
 
 The user's replacement correction adds full-URL selection when Embed Link opens.
 Both menu triggers are covered in each theme, including real typing, caret edits,
@@ -74,9 +75,10 @@ empty focused URL field; this is an explicit Web UX requirement.
   video is retained, including position, speed and volume.
 - Flutter's current video action menu omits Comment. The Figma mock includes it,
   but Web has no supported void-media comment target. No inert Comment item is added.
-- AI works from actual transcripts through the existing meeting transcription
-  service. Provider-page transcription and visual understanding need backend
-  capabilities described in `video-block-ai-backend.md`.
+- No AI actions (2026-12-07). The block offers no Ask AI, Summarize video,
+  Transcript or Translate transcript, and requests neither a transcription nor the
+  AI writer. What the services need to provide before the actions return is in
+  `video-block-ai-backend.md`.
 
 ## Commands
 
@@ -165,3 +167,16 @@ and server info (both HTTP 200). One password sign-in reached beta and returned
 transcription and provider permissions remain unverified. The browser suite mocks
 those boundaries and does not certify deployed backend behavior or native-only
 Flutter cases.
+
+## Released without AI (2026-12-07)
+
+- The Video block's AI actions are removed: the Ask AI toolbar button, the Ask AI row of both menus with Summarize video, Transcript and Translate transcript (and its language list), and the video assistant. The block requests neither a transcription nor the AI writer.
+- Not changed: playback, upload and link pickers, captions, alignment and resizing, Turn into Page, Download and Open in browser, mentions and paste, and the AI meeting block's own transcription. The menu keeps two submenus, Turn into and Align, with the same hover, keyboard and pointer-exit behavior.
+- `MediaAssistant` is the file it was before the Audio and Video blocks. PDF, Image, Google Drive and Bookmark use it as before.
+- The removed integration is in PR #758 at `eaa55a886`. The verification notes above that mention AI describe that earlier block.
+- Verification (local, services mocked at their HTTP boundaries; nothing ran against a live server):
+  - Video browser suite: 134 passed, 67 cases in each theme. Before the removal the same branch passed 152, 76 in each theme; the 11 AI scenarios gave way to 2 no-AI cases, and the two submenu cases now use Turn into and Align.
+  - The new no-AI case failed 4 of 4 on the block of PR #758: on the Ask AI toolbar button for a populated block and on the menu's rows for an empty one.
+  - Audio browser suite: 78 passed. Ask AI and summary cases of Bookmark (8), PDF (6), Image (4) and Google Drive (4) passed, one Bookmark case only on a rerun after a cold-start timeout. Image paste and clipboard cases: 22 passed.
+  - 4,317 unit tests in 263 suites passed (editor, integrations, Slate/Yjs, row documents, page and row requests, errors, writer requests, file drop zone and utilities). `pnpm lint` and the Playwright TypeScript project passed.
+  - Not rerun on this branch: the full Bookmark, PDF, Image and Google Drive browser suites, the BDD groups and the Flutter widget tests.

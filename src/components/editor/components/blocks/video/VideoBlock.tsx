@@ -1,5 +1,5 @@
 import { CircularProgress, Tooltip } from '@mui/material';
-import { forwardRef, lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
@@ -11,7 +11,6 @@ import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType } from '@/application/types';
 import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { notify } from '@/components/_shared/notify';
-import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { VideoBlockNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
@@ -25,7 +24,7 @@ import { ImageIcon } from '../image/ImageIcons';
 import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
 
 import { useVideoFileActions } from './useVideoFileActions';
-import { VIDEO_ACTION_EVENT, VideoAction, VideoAIAction } from './video-actions';
+import { VIDEO_ACTION_EVENT, VideoAction } from './video-actions';
 import { isExternalVideo, videoName, videoWidth, videoRatio, videoAlignment, parseVideoLink } from './video-data';
 import { retryVideoUpload, writableVideo } from './video-upload';
 import { clearVideoUploadError, useVideoUploadError, useVideoUploading } from './video-upload-state';
@@ -34,8 +33,6 @@ import { VideoIcon } from './VideoIcons';
 import { VideoPlayerHandle, VideoPlayer } from './VideoPlayer';
 import { VideoResizeHandles } from './VideoResizeHandles';
 import './video.scss';
-
-const VideoAssistant = lazy(() => import('./VideoAssistant'));
 
 export const VideoBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<VideoBlockNode>>(({ node, children, ...attributes }, ref) => {
@@ -46,7 +43,6 @@ export const VideoBlock = memo(
     const readOnly = useReadOnly() || editor.isElementReadOnly(node);
     const selected = useBlockSelected(blockId);
     const picker = usePopoverContext();
-    const aiEnabled = useAIEnabled();
     const owner = useAuthenticatedUserIdOptional();
 
     const source = resolveFileUrl(data.url || '', workspaceId, viewId);
@@ -56,12 +52,7 @@ export const VideoBlock = memo(
     const failedUpload =
       !source && !uploading && !!(data.upload_error || data.retry_local_url || data.pending_upload_id);
     const [limit, setLimit] = useState(false);
-    const [menu, setMenu] = useState<{ anchor: HTMLElement; ai: boolean; align?: boolean }>();
-    const [action, setAction] = useState<{
-      type: VideoAIAction;
-      source: string;
-      owner?: string;
-    }>();
+    const [menu, setMenu] = useState<{ anchor: HTMLElement; align?: boolean }>();
     const [focusCaption, setFocusCaption] = useState(false);
     const frame = useRef<VideoPlayerHandle>(null);
     const container = useRef<HTMLDivElement>(null);
@@ -72,7 +63,6 @@ export const VideoBlock = memo(
     const ratio = videoRatio(data.width, data.height);
     const width = draftWidth ?? videoWidth(data, available);
     const caption = useRef<HTMLTextAreaElement>(null);
-    const closeAssistant = useCallback(() => setAction(undefined), []);
 
     useEffect(() => {
       if (!uploadError) return;
@@ -106,16 +96,15 @@ export const VideoBlock = memo(
         if (requested === 'caption') {
           CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
           setFocusCaption(true);
-        } else if (aiEnabled) setAction({ type: requested, source, owner });
+        }
       };
 
       element?.addEventListener(VIDEO_ACTION_EVENT, handle);
       return () => element?.removeEventListener(VIDEO_ACTION_EVENT, handle);
-    }, [editor, blockId, readOnly, data.caption, source, owner, aiEnabled, fileAction]);
+    }, [editor, blockId, readOnly, data.caption, fileAction]);
     useEffect(() => {
-      setAction(undefined);
       setMenu(undefined);
-    }, [source, owner, readOnly, aiEnabled]);
+    }, [source, owner, readOnly]);
     useEffect(() => {
       if (!focusCaption || typeof data.caption !== 'string') return;
       if (!readOnly) caption.current?.focus();
@@ -156,7 +145,7 @@ export const VideoBlock = memo(
           className='h-7 w-7 rounded p-1'
           onClick={(event) => {
             event.stopPropagation();
-            setMenu({ anchor: event.currentTarget, ai: false });
+            setMenu({ anchor: event.currentTarget });
           }}
         >
           <ImageIcon name='more' />
@@ -165,19 +154,6 @@ export const VideoBlock = memo(
     );
     const toolbar = !readOnly && (
       <div className={`video-toolbar ${menu ? 'video-toolbar-open' : ''}`}>
-        {aiEnabled && (
-          <Tooltip title={t('document.plugins.pdf.askAI')}>
-            <Button
-              variant='ghost'
-              size='icon'
-              className='h-7 w-7 rounded p-1'
-              aria-label={t('document.plugins.pdf.askAI')}
-              onClick={(event) => setMenu({ anchor: event.currentTarget, ai: true })}
-            >
-              <ImageIcon name='ai' />
-            </Button>
-          </Tooltip>
-        )}
         <Tooltip title={t('web.videoBlock.fullscreen')}>
           <Button
             variant='ghost'
@@ -208,7 +184,7 @@ export const VideoBlock = memo(
             size='icon'
             className='h-7 w-7 rounded p-1'
             aria-label={t('document.plugins.optionAction.align')}
-            onClick={(event) => setMenu({ anchor: event.currentTarget, ai: false, align: true })}
+            onClick={(event) => setMenu({ anchor: event.currentTarget, align: true })}
           >
             <ImageIcon name={`align-${align}`} />
           </Button>
@@ -222,7 +198,7 @@ export const VideoBlock = memo(
         {...attributes}
         ref={container}
         className={`video-block relative w-full ${attributes.className || ''}`}
-        data-selected={!!selected || (!!menu && !menu.ai && !menu.align)}
+        data-selected={!!selected || (!!menu && !menu.align)}
         data-upload-open={picker.open && picker.blockId === blockId}
       >
         <div
@@ -354,17 +330,11 @@ export const VideoBlock = memo(
               />
             </div>
           )}
-          {action && action.source === source && action.owner === owner && aiEnabled && !readOnly && (
-            <Suspense fallback={null}>
-              <VideoAssistant key={`${source}:${action.type}`} node={node} mode={action.type} onClose={closeAssistant} />
-            </Suspense>
-          )}
         </div>
         {menu && (
           <VideoBlockMenu
             node={node}
             anchorEl={menu.anchor}
-            aiOnly={menu.ai}
             alignOnly={menu.align}
             onClose={() => setMenu(undefined)}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}

@@ -482,26 +482,14 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
       await expect(sub).toHaveCount(0);
       await expect(turn).toBeFocused();
 
-      const ask = menu.getByRole('button', { name: 'Ask AI', exact: true });
-      await ask.hover();
-      await expect(sub).toBeVisible();
-      const translate = sub.getByRole('button', { name: 'Translate transcript', exact: true });
-      const languages = page.getByTestId('video-language-menu');
-      await translate.hover();
-      await languages.getByRole('button', { name: 'English', exact: true }).hover();
-      await page.waitForTimeout(250);
-      await expect(sub).toBeVisible();
-      await expect(languages).toBeVisible();
-      await sub.getByRole('button', { name: 'Transcript', exact: true }).hover();
-      await expect(languages).toHaveCount(0);
-      await expect(sub).toBeVisible();
-      await translate.hover();
-      await expect(languages).toBeVisible();
-      await sub.getByRole('button', { name: 'Transcript', exact: true }).hover();
-      // Leaving a nested branch must not cancel its parent's pending close.
-      await page.waitForTimeout(90);
+      // Align is the other submenu: hovering one row replaces the other's panel.
+      await menu.getByRole('button', { name: 'Align', exact: true }).hover();
+      await expect(sub.getByRole('button', { name: 'Align center', exact: true })).toBeVisible();
+      await expect(sub.getByRole('button', { name: 'Page', exact: true })).toHaveCount(0);
+      await turn.hover();
+      await expect(sub.getByRole('button', { name: 'Page', exact: true })).toBeVisible();
+      await expect(sub.getByRole('button', { name: 'Align center', exact: true })).toHaveCount(0);
       await menu.getByRole('button', { name: 'Delete', exact: true }).hover();
-      await expect(languages).toHaveCount(0);
       await expect(sub).toHaveCount(0);
       await expect(menu).toBeVisible();
     });
@@ -758,174 +746,85 @@ for (const trigger of ['toolbar', 'menu']) {
   });
 }
 
-test('empty Ask AI dismisses on Escape or outside click but preserves typed drafts', async ({ page }) => {
-  await embed(page);
-  const open = async () => {
-    await block(page).hover();
-    await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-    await page.getByTestId('video-menu').getByRole('button', { name: 'Ask AI', exact: true }).click();
-  };
-  await open();
-  const assistant = page.getByTestId('video-assistant');
-  await expect(assistant).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(assistant).toHaveCount(0);
-  await open();
-  await page.getByRole('button', { name: 'Remote edit', exact: true }).click();
-  await expect(assistant).toHaveCount(0);
-  await open();
-  await assistant.getByRole('textbox').pressSequentially('Keep this question');
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Remote edit', exact: true }).click();
-  await expect(assistant.getByRole('textbox')).toHaveValue('Keep this question');
-});
+// Video AI needs a transcription of the recording, which is not offered yet. The
+// fixture's server reports both AI and transcription (`enable_meeting`) as
+// available, so their absence here is the app's doing, not a capability gate.
+const videoAIRows = ['Ask AI', 'Summarize video', 'Transcript', 'Translate transcript'];
 
-async function transcription(page: Page, exhausted = false) {
-  const jobs: unknown[] = [];
-  await page.route('**/api/workspace/*/usage-and-limit', (route) =>
-    route.fulfill({
-      json: {
-        code: 0,
-        data: {
-          ai_transcription_seconds: exhausted ? 1000 : 0,
-          ai_transcription_seconds_limit: 1000,
-          single_upload_limit: 25 * 1024 * 1024,
-        },
-      },
-    })
-  );
-  await page.route('**/api/meeting/*/v2/transcribe-audio', (route) => {
-    jobs.push(route.request().postDataJSON());
-    return route.fulfill({ json: { code: 0, data: { id: 'video-transcript', status: 'queued' } } });
-  });
-  await page.route('**/api/meeting/*/v2/get-transcript/*', (route) =>
-    route.fulfill({
-      json: { code: 0, data: { id: 'video-transcript', status: 'completed', text: 'We decided to launch on Friday.' } },
-    })
-  );
-  await page.route('**/api/meeting/*/v2/get-paragraphs/*', (route) =>
-    route.fulfill({ json: { code: 0, data: { paragraphs: [] } } })
-  );
-  return jobs;
-}
+for (const empty of [false, true]) {
+  test(`the Video block offers no AI actions and sends nothing to transcription (empty=${empty})`, async ({ page }) => {
+    const calls: string[] = [];
+    page.on('request', (request) => {
+      const url = request.url();
 
-for (const action of ['Transcript', 'Summarize video', 'Translate transcript']) {
-  test(`video AI ${action} uses the actual transcript and inserts its result`, async ({ page }) => {
-    const jobs = await transcription(page);
-    const prompts: { text: string }[] = [];
-    await page.route('**/api/ai/*/v2/complete/stream', (route) => {
-      prompts.push(route.request().postDataJSON());
-      return route.fulfill({ json: { '1': 'Our launch is on Friday.' } });
+      if (/\/api\/meeting\/|\/create_presigned_url|\/usage-and-limit|\/complete\/stream/.test(url)) calls.push(url);
     });
-    await embed(page);
-    await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).click();
-    await page.getByTestId('video-submenu').getByRole('button', { name: action, exact: true }).click();
-    if (action === 'Translate transcript') {
-      const languages = page.getByTestId('video-language-menu');
-      await expect(languages).toBeVisible();
-      await languages.getByRole('button', { name: 'English', exact: true }).click();
-    }
-    const assistant = page.getByTestId('video-assistant');
-    const result = action === 'Transcript' ? 'We decided to launch on Friday.' : 'Our launch is on Friday.';
-    await expect(assistant).toContainText(result);
-    expect(jobs).toHaveLength(1);
-    if (action === 'Transcript') expect(prompts).toHaveLength(0);
-    else expect(prompts[0].text).toContain('We decided to launch on Friday.');
-    if (action === 'Translate transcript') expect(prompts[0].text).toContain('into English');
-    await assistant.getByRole('button', { name: 'Insert below', exact: true }).click();
-    await expect(snapshot(page)).toContainText(result);
-    await expect(block(page)).toHaveCount(1);
-  });
-}
-
-test('AI respects transcription quota before submitting an video job', async ({ page }) => {
-  const jobs = await transcription(page, true);
-  await embed(page);
-  await block(page).hover();
-  await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-  await page.getByTestId('video-menu').getByRole('button', { name: 'Transcript', exact: true }).click();
-  await expect(page.getByTestId('video-assistant').getByRole('alert')).toBeVisible();
-  expect(jobs).toHaveLength(0);
-});
-
-for (const action of ['Transcript', 'Summarize video', 'Ask AI']) {
-  test(`video AI ${action} rejects empty evidence instead of generating content`, async ({ page }) => {
-    await transcription(page);
-    await page.route('**/api/meeting/*/v2/get-transcript/*', (route) =>
-      route.fulfill({ json: { code: 0, data: { id: 'video-transcript', status: 'completed', text: '  \n ' } } })
-    );
-    const prompts: unknown[] = [];
-    await page.route('**/api/ai/*/v2/complete/stream', (route) => {
-      prompts.push(route.request().postDataJSON());
-      return route.fulfill({ json: { '1': 'This answer has no supporting transcript.' } });
-    });
-    await embed(page);
+    if (empty) {
+      await insert(page);
+      await page.keyboard.press('Escape');
+    } else await embed(page);
     await block(page).hover();
-    await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-    await page.getByTestId('video-menu').getByRole('button', { name: action, exact: true }).click();
-    const assistant = page.getByTestId('video-assistant');
-    if (action === 'Ask AI') {
-      await assistant.getByRole('textbox').pressSequentially('What does this video say?');
-      await assistant.getByRole('textbox').press('Enter');
+    await expect(block(page).getByRole('button', { name: 'Video options', exact: true })).toBeVisible();
+    await expect(block(page).getByRole('button', { name: 'Ask AI', exact: true })).toHaveCount(0);
+    if (!empty)
+      expect(
+        await block(page)
+          .locator('.video-toolbar')
+          .getByRole('button')
+          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
+      ).toEqual(['Full screen', 'Align', 'Video options']);
+    const expected = empty
+      ? ['Delete', 'Duplicate', 'Copy link to block', 'Turn into']
+      : [
+          'Delete',
+          'Duplicate',
+          'Copy link to block',
+          'Copy link to original',
+          'Turn into',
+          'Replace',
+          'Full screen',
+          'Open in browser',
+          'Add caption',
+          'Align',
+        ];
+    const threeDot = await more(page);
+    await expect(threeDot.getByRole('button')).toHaveText(expected);
+    for (const name of videoAIRows) await expect(threeDot.getByRole('button', { name, exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await block(page).hover();
+    await page.getByTestId('drag-block').click();
+    const sixDot = page.getByTestId('video-menu');
+    const sub = page.getByTestId('video-submenu');
+    await expect(sixDot.getByRole('button')).toHaveText(expected);
+    await sixDot.getByRole('button', { name: 'Turn into', exact: true }).click();
+    await expect(sub.getByRole('button')).toHaveText(['Page']);
+    if (!empty) {
+      await sixDot.getByRole('button', { name: 'Align', exact: true }).click();
+      await expect(sub.getByRole('button')).toHaveText(['Align left', 'Align center', 'Align right']);
     }
-    await expect(assistant.getByRole('alert')).toContainText('No speech was found');
-    await expect(assistant.getByRole('button', { name: 'Insert below', exact: true })).toBeDisabled();
-    expect(prompts).toHaveLength(0);
-  });
-}
-
-test('video AI uses paragraph evidence when the transcript text is whitespace', async ({ page }) => {
-  await transcription(page);
-  await page.route('**/api/meeting/*/v2/get-transcript/*', (route) =>
-    route.fulfill({ json: { code: 0, data: { id: 'video-transcript', status: 'completed', text: '  \n ' } } })
-  );
-  await page.route('**/api/meeting/*/v2/get-paragraphs/*', (route) =>
-    route.fulfill({ json: { code: 0, data: { paragraphs: [
-      { text: 'We decided to launch on Friday.', start: 0, end: 4000, words: [] },
-    ] } } })
-  );
-  const prompts: { text: string }[] = [];
-  await page.route('**/api/ai/*/v2/complete/stream', (route) => {
-    prompts.push(route.request().postDataJSON());
-    return route.fulfill({ json: { '1': 'Our launch is on Friday.' } });
-  });
-  await embed(page);
-  await block(page).hover();
-  await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-  await page.getByTestId('video-menu').getByRole('button', { name: 'Summarize video', exact: true }).click();
-  await expect(page.getByTestId('video-assistant')).toContainText('Our launch is on Friday.');
-  expect(prompts).toHaveLength(1);
-  expect(prompts[0].text).toContain('We decided to launch on Friday.');
-});
-
-for (const change of ['account', 'source']) {
-  test(`a ${change} change discards the previous video transcription without restarting it`, async ({ page }) => {
-    const jobs = await transcription(page);
-    await embed(page);
-    const open = async () => {
-      await block(page).hover();
-      await block(page).getByRole('button', { name: 'Ask AI', exact: true }).click();
-      await page.getByTestId('video-menu').getByRole('button', { name: 'Transcript', exact: true }).click();
-    };
-    await open();
-    const assistant = page.getByTestId('video-assistant');
-    await expect(assistant).toContainText('We decided to launch on Friday.');
-    expect(jobs).toHaveLength(1);
-    if (change === 'account') await page.getByRole('button', { name: 'Switch account', exact: true }).click();
-    else
-      await page.evaluate(() =>
-        document.dispatchEvent(
-          new CustomEvent('test-video-update', {
-            detail: { url: new URL('/fixtures/replacement.mp4', location.href).href },
-          })
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(sixDot).toHaveCount(0);
+    // The retired action names do nothing, whoever dispatches them.
+    await block(page)
+      .locator('.video-block')
+      .evaluate((element) => {
+        for (const detail of ['ask', 'summary', 'transcript', 'translate:English'])
+          element.dispatchEvent(new CustomEvent('appflowy:video-action', { detail, bubbles: true }));
+      });
+    if (!empty) {
+      await block(page).getByRole('button', { name: 'Play', exact: true }).first().click();
+      await expect
+        .poll(() =>
+          block(page)
+            .locator('.video-preview > video')
+            .evaluate((el: HTMLVideoElement) => !el.paused)
         )
-      );
-    await expect(assistant).toHaveCount(0);
-    await expect(block(page).getByRole('slider', { name: 'Seek video', exact: true })).toBeEnabled();
-    expect(jobs).toHaveLength(1);
-    await open();
-    await expect(assistant).toContainText('We decided to launch on Friday.');
-    expect(jobs).toHaveLength(2);
+        .toBe(true);
+    }
+    await expect(page.getByTestId('video-assistant')).toHaveCount(0);
+    await expect(block(page).getByRole('textbox', { name: 'Video caption' })).toHaveCount(0);
+    expect(calls).toEqual([]);
   });
 }
 
@@ -939,19 +838,16 @@ test('toolbar icons stay white on hover and keyboard/hover submenus remain reach
     await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
   }
   await toolbar.screenshot({ path: info.outputPath('video-toolbar.png') });
-  await (await more(page)).getByRole('button', { name: 'Ask AI', exact: true }).hover();
+  const align = (await more(page)).getByRole('button', { name: 'Align', exact: true });
   const sub = page.getByTestId('video-submenu');
-  await expect(sub).toBeVisible();
-  await sub.getByRole('button', { name: 'Translate transcript', exact: true }).hover();
-  await expect(page.getByTestId('video-language-menu')).toBeVisible();
-  await sub.getByRole('button', { name: 'Translate transcript', exact: true }).focus();
+  await align.hover();
+  await expect(sub.getByRole('button')).toHaveText(['Align left', 'Align center', 'Align right']);
+  await align.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(
-    page.getByTestId('video-language-menu').getByRole('button', { name: 'English', exact: true })
-  ).toBeFocused();
+  await expect(sub.getByRole('button', { name: 'Align left', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('video-language-menu')).toHaveCount(0);
-  await expect(sub.getByRole('button', { name: 'Translate transcript', exact: true })).toBeFocused();
+  await expect(sub).toHaveCount(0);
+  await expect(align).toBeFocused();
 });
 
 test('captions preserve native IME composition, selection replacement and removal', async ({ page }) => {

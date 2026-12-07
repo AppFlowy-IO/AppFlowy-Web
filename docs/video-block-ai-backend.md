@@ -1,5 +1,7 @@
 # Video block Ask AI — backend handoff
 
+> **Status, 2026-12-07.** The Video block is released without these actions: Web's Video block does not call transcription or the AI writer. "What Web currently does" below describes the integration as it was before its removal; its code is in PR #758 at `eaa55a886`. This document stays as the record of what the services need to provide before the actions return.
+
 Updated 2026-12-05. This describes the current Web integration and the backend
 work needed for complete video assistance. Proposed contracts below are requirements,
 not claims that endpoints or provider integrations have been deployed.
