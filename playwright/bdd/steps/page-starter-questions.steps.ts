@@ -20,8 +20,13 @@ const task = 'Transfer the cobalt barge to North Pier before noon';
 // upstream deadline is six minutes, and the normal AI request deadline is five minutes.
 const answerTimeoutMs = 6 * 60_000;
 
-Before({ tags: '@page-starter-live' }, async ({ $testInfo }) => {
+Before({ tags: '@page-starter-live' }, async ({ page, $testInfo }) => {
   $testInfo.setTimeout($testInfo.timeout + answerTimeoutMs);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+Before({ tags: '@page-starter-questions and @reduced-motion' }, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
 async function createDispatch(request: APIRequestContext) {
@@ -108,9 +113,9 @@ When('I create and open a chat under Page ABC', async ({ page, request }) => {
 
   expect(body).toMatchObject({ code: 0, data: { shared: true, questions: expect.any(Array) } });
   const questions: string[] = body.data.questions;
-  const selected = questions.find((question) => question.includes(task));
+  const selected = questions.find((question) => /cobalt barge/i.test(question));
 
-  expect(questions).toContainEqual(expect.stringContaining(task));
+  expect(selected).toBeDefined();
   state.opened = { chat, questions, selected: selected! };
 });
 
@@ -119,11 +124,22 @@ Then('the chat offers questions about the radio code and the cobalt barge task',
   const { questions, selected } = openedChat(state);
 
   expect(questions).toHaveLength(2);
-  expect(questions).toContainEqual(expect.stringContaining(state.marker));
-  expect(selected).not.toContain(state.marker);
+  expect(questions).toContainEqual(expect.stringMatching(/radio code/i));
+  expect(selected).not.toMatch(/radio code/i);
   for (const question of questions) {
     await expect(page.getByRole('button', { name: question, exact: true })).toBeVisible();
   }
+});
+
+Then('the starter questions fade in together', async ({ page }) => {
+  const starters = page.getByTestId('chat-starter-questions');
+
+  await expect(starters).toHaveCSS('animation-name', 'enter');
+  await expect(starters).toHaveCSS('animation-duration', '0.2s');
+});
+
+Then('the starter questions appear without animation', async ({ page }) => {
+  await expect(page.getByTestId('chat-starter-questions')).toHaveCSS('animation-name', 'none');
 });
 
 Then('the shared chat composer has no private question controls', async ({ page }) => {

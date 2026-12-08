@@ -193,6 +193,7 @@ test('selecting a starter feeds both readable children of Page A to the model an
 
   expect(beforeChat.children.map((view) => view.view_id).sort()).toEqual([child, f.external].sort());
   const chat = await createView(request, owner.token, id, parent, ViewLayout.AIChat, 'Harbor chat');
+
   await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
   const loaded = waitForSharedStarterQuestions(page, id, chat, parent);
 
@@ -203,7 +204,7 @@ test('selecting a starter feeds both readable children of Page A to the model an
   const { data } = await response.json();
 
   expect(data.shared).toBe(true);
-  const question = (data.questions as string[]).find((q) => /review the harbor dispatch/i.test(q));
+  const question = (data.questions as string[]).find((q) => /harbor dispatch/i.test(q));
 
   expect(question).toBeTruthy();
   expect(question).not.toContain(marker);

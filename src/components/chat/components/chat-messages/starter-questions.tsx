@@ -63,7 +63,10 @@ export function StarterQuestions({ pageContextId, session }: { pageContextId: st
   if (!questions.length) return null;
 
   return (
-    <div className='flex w-full max-w-2xl flex-col items-center gap-4'>
+    <div
+      data-testid='chat-starter-questions'
+      className='flex w-full max-w-2xl flex-col items-center gap-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200 motion-safe:ease-out'
+    >
       {questions.map((question) => (
         <Button
           key={question}

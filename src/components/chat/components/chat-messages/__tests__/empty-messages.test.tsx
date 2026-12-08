@@ -116,6 +116,23 @@ describe('EmptyMessages', () => {
     expect(screen.queryByText(selected, { selector: 'p' })).toBeNull();
   });
 
+  it('mounts the starter list when questions arrive and keeps it mounted on ordinary rerenders', async () => {
+    let finish!: (questions: string[]) => void;
+
+    getStarterQuestions.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { rerender } = render(chat());
+
+    expect(screen.queryByTestId('chat-starter-questions')).toBeNull();
+    await act(async () => finish(['When does the barge leave?']));
+    const list = screen.getByTestId('chat-starter-questions');
+    const question = screen.getByRole('button', { name: 'When does the barge leave?' });
+
+    rerender(chat());
+    expect(screen.getByTestId('chat-starter-questions')).toBe(list);
+    expect(screen.getByRole('button', { name: 'When does the barge leave?' })).toBe(question);
+    expect(getStarterQuestions).toHaveBeenCalledTimes(1);
+  });
+
   it('submits only the first click while the selected question is being sent', async () => {
     let finish!: () => void;
 
