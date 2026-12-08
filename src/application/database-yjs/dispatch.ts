@@ -2936,12 +2936,16 @@ export function useAddDatabaseView() {
       if (!lifetime.current) throw new Error('Database creation owner changed');
       if (!canCreateRef.current) throw new Error(FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION);
     });
-    const requestViewId = activeViewId || databasePageId;
+    // Older linked tabs can be nested beneath the primary. New tabs belong beside the block's primary view.
+    const primaryView = database?.get(YjsDatabaseKey.views)?.get(databasePageId);
+    const useBlockPrimary =
+      isDocumentBlock && !options?.insertBeforeViewId && primaryView && !primaryView.get(YjsDatabaseKey.is_inline);
+    const requestViewId = useBlockPrimary ? databasePageId : activeViewId || databasePageId;
     const load = (id: string) => atomicRead<View>(owner, `/api/workspace/${workspaceId}/view/${id}`, { depth: 1 });
     const current = await load(requestViewId);
     let container: View;
 
-    if (isDatabaseContainer(current) && !isEmbeddedDatabaseViewWithoutChildren(current)) container = current;
+    if (!useBlockPrimary && isDatabaseContainer(current) && !isEmbeddedDatabaseViewWithoutChildren(current)) container = current;
     else {
       const parent = current.parent_view_id ? await load(current.parent_view_id) : undefined;
 

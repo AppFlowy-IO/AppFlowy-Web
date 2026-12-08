@@ -18,9 +18,16 @@ This is a regression checklist and record of user expectations, not a claim that
 9. When a new issue or correction is reported, update this ledger in the task worktree. Keep the local main-checkout copy current when it exists, preserving other instructions, so subsequent worktrees inherit the learning.
 10. Do not treat historical requests to submit a PR as authorization to submit every future task. Follow the current task's authorization.
 
+
+## Linked Grid tabs in older documents
+
+- In a block with only `view_id`, reopen the primary view and its direct database tabs in Folder order. An explicit `view_ids` list controls its own block, even when another block references the same primary.
+- Opening the document preserves the stored block. Adding a tab from a historical nested tab keeps that child in place, creates the new tab beside the primary, and saves the complete tab list with its legacy primary ID.
+
 ## Slash menu keyboard input
 
 On iPad Safari, the slash keydown can arrive before the editor receives the character. Open the menu after Slate inserts the trigger so the first search is empty. Cover this event order when changing editor panels.
+
 
 ## Opening cached row bodies offline
 

@@ -464,6 +464,7 @@ export interface Database2Props {
    * For standalone databases: should be undefined to show all non-embedded views.
    */
   visibleViewIds?: string[];
+  tabStructureReadOnly?: boolean;
   /**
    * Durably persist a database-tab reorder by moving the view within its folder
    * container. Provided in app mode for container-backed databases; omitted for
@@ -2444,11 +2445,12 @@ function Database(props: Database2Props) {
       databaseDoc: doc,
       databasePageId,
       activeViewId,
+      tabStructureReadOnly: props.tabStructureReadOnly,
       rowMap,
       ensureRow: rowId ? ensurePageRow : ensureRow,
       isDatabaseRowPage: !!rowId,
     };
-  }, [sharedContextProps, doc, databasePageId, activeViewId, rowMap, rowId, ensurePageRow, ensureRow]);
+  }, [sharedContextProps, doc, databasePageId, activeViewId, props.tabStructureReadOnly, rowMap, rowId, ensurePageRow, ensureRow]);
 
   usePublishMountedDatabase(mainContextValue, databaseName, props.shareResources);
 

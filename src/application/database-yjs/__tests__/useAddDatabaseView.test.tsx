@@ -283,6 +283,25 @@ describe('compact Database view callers', () => {
     expect(createDefaultDatabaseView).toHaveBeenCalledWith(expect.objectContaining({ parentViewId, embedded }));
   });
 
+  it.each([false, true])('adds beside the primary when a nested tab is selected (primary container flag %s)', async (containerFlag) => {
+    const f = setup({ isDocumentBlock: true, databasePageId: 'source', activeViewId: 'nested' });
+    const nested = folder('nested', 'source', { embedded: true });
+    const document = { ...folder('document', 'space'), layout: ViewLayout.Document, children: [f.source] };
+
+    addExistingGridView(f.databaseDoc, 'nested');
+    f.source.parent_view_id = document.view_id;
+    f.source.extra = { embedded: true, is_database_container: containerFlag };
+    f.source.children = [nested];
+    const views = [document, f.source, nested];
+
+    jest.mocked(atomicRead).mockImplementation(async (_owner, url) =>
+      views.find((view) => url.endsWith('/' + view.view_id)) as never);
+    await f.result.current.add(DatabaseViewLayout.Grid);
+    expect(createDefaultDatabaseView).toHaveBeenCalledWith(expect.objectContaining({
+      parentViewId: document.view_id, databaseId: 'database-id', embedded: true,
+    }));
+  });
+
   it('uses the authoritative navigation result before the sidebar context rerenders', async () => {
     const f = setup();
 
