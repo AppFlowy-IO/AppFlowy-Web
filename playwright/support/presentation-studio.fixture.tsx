@@ -18,8 +18,8 @@ const snapshot: PageSnapshot = {
   pageId: 'page', title: 'Product launch', revision: '', kind: 'document',
   blocks: [], properties: [], warnings: [],
 };
-// `?shared=<deck id>` opens that deck the way the Share panel does: it reads the deck, whichever
-// page it was made from, and hands it to the studio. Without it the page restores its own deck.
+// With `?shared=<deck id>` the studio receives the specified workspace deck.
+// Without a supplied deck, it restores the current page's own deck.
 const shared = new URLSearchParams(location.search).get('shared');
 
 function Fixture() {

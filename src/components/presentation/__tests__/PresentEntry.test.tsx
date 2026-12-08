@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { setActiveRowPage } from '@/application/row-document/row-page-state';
 import { CoverType, type ViewCover } from '@/application/types';
-import AppShareButton from '@/components/app/share/ShareButton';
 
 // Compile the real lazy chunks before timed interactions; cold coverage transforms
 // otherwise consume the first test's UI deadline on CI.
@@ -126,13 +125,6 @@ jest.mock('../usePresentationAccess', () => ({
   usePresentationAccess: () => ({ isPro: false, canManageStyles: false, onUpgrade: mockUpgrade }),
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@/components/app/publish-manage', () => ({ PublishManage: () => null }));
-jest.mock('@/components/app/share/ShareTabs', () => ({
-  __esModule: true,
-  default: ({ onPresentationRequest }: { onPresentationRequest: () => void }) => (
-    <button onClick={() => onPresentationRequest()}>Create shared deck</button>
-  ),
-}));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
 
 beforeAll(() => {
@@ -518,16 +510,6 @@ it('retains viewer presentation access while disabling source-based generation',
   fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present document' }));
   expect(await screen.findByLabelText('Slide 1 of 2')).toBeTruthy();
-});
-
-it('opens presentation outside the Share popover and restores accessible page controls on exit', async () => {
-  render(<AppShareButton viewId='document' />);
-  fireEvent.click(screen.getByTestId('share-button'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Create shared deck' }));
-  await screen.findByRole('region', { name: 'Create presentation settings' });
-  expect(screen.queryByRole('button', { name: 'Create shared deck' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Close generation settings' }));
-  expect(await screen.findByRole('button', { name: 'shareAction.buttonText' })).toBeTruthy();
 });
 
 
