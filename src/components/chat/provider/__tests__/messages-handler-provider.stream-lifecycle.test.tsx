@@ -400,6 +400,10 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     view.rerender(content(true));
     expect(mockRequest.fetchAnswerStream).toHaveBeenCalledTimes(2);
 
+    await act(async () => second.emit('current'));
+    expect(screen.getByTestId('answer').textContent).toBe('current');
+    expect(mockRequest.saveAnswer).not.toHaveBeenCalled();
+
     await act(async () => {
       first.emit('obsolete replay answer', [], true);
       first.completion.resolve(undefined);

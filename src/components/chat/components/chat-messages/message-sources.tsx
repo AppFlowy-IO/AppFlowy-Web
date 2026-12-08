@@ -7,6 +7,7 @@ import { useChatContext } from '@/components/chat/chat/context';
 import { useViewLoader } from '@/components/chat/provider/view-loader-provider';
 import { ChatMessageMetadata } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const EMPTY_MESSAGE_SOURCES: ChatMessageMetadata[] = [];
@@ -14,6 +15,7 @@ const EMPTY_MESSAGE_SOURCES: ChatMessageMetadata[] = [];
 export interface ResolvedMessageSource {
   metadata: ChatMessageMetadata;
   label: string;
+  viewName?: string;
 }
 
 export function getMessageSourceLabel(source: ChatMessageMetadata): string {
@@ -49,17 +51,22 @@ export function useResolvedMessageSources(sources?: ChatMessageMetadata[]): Reso
   const sourceList = sources ?? EMPTY_MESSAGE_SOURCES;
   const [viewNames, setViewNames] = useState<Record<string, string>>({});
 
-  const appflowySourceIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          sourceList
-            .filter((source) => isAppFlowySource(source) && !source.title?.trim())
-            .map((source) => getAppFlowySourceTarget(source).viewId)
-        )
-      ),
-    [sourceList]
-  );
+  const appflowySourceIds = useMemo(() => {
+    const viewIds = new Set<string>();
+    const rowByView = new Map<string, string>();
+
+    for (const source of sourceList) {
+      if (!isAppFlowySource(source)) continue;
+      const { viewId, rowId } = getAppFlowySourceTarget(source);
+      const previousRow = rowByView.get(viewId);
+
+      // Named rows need their parent view's title only when several rows share a chip.
+      if (!source.title?.trim() || (rowId && previousRow && rowId !== previousRow)) viewIds.add(viewId);
+      if (rowId) rowByView.set(viewId, rowId);
+    }
+
+    return Array.from(viewIds);
+  }, [sourceList]);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,12 +98,67 @@ export function useResolvedMessageSources(sources?: ChatMessageMetadata[]): Reso
       sourceList.map((metadata) => {
         const appflowyTarget = isAppFlowySource(metadata) ? getAppFlowySourceTarget(metadata) : undefined;
         const sourceLabel = getMessageSourceLabel(metadata);
-        const label =
-          (metadata.title?.trim() ? sourceLabel : appflowyTarget && viewNames[appflowyTarget.viewId]) || sourceLabel;
+        const viewName = appflowyTarget && viewNames[appflowyTarget.viewId];
+        const label = metadata.title?.trim() || viewName || sourceLabel;
 
-        return { metadata, label };
+        return { metadata, label, viewName };
       }),
     [sourceList, viewNames]
+  );
+}
+
+// Inline citations need every passage alias. Only the source list groups them by where a click opens.
+function groupSources(sources: ResolvedMessageSource[]) {
+  const groups = new Map<string, Map<string, ResolvedMessageSource>>();
+
+  for (const source of sources) {
+    const { metadata } = source;
+    const target = isAppFlowySource(metadata) ? getAppFlowySourceTarget(metadata) : undefined;
+    const key = target ? `view:${target.viewId}` : `${metadata.source}:${getSafeWebSourceUrl(metadata) ?? metadata.id}`;
+    const row = target?.rowId ?? '';
+    const destinations = groups.get(key);
+
+    if (!destinations) groups.set(key, new Map([[row, source]]));
+    else if (!destinations.has(row)) destinations.set(row, source);
+  }
+
+  return groups;
+}
+
+function DatabaseSourceMenu({ destinations }: { destinations: Map<string, ResolvedMessageSource> }) {
+  const { t } = useTranslation();
+  const { onOpenView } = useChatContext();
+  const targets = Array.from(destinations.values());
+  const label = destinations.get('')?.label || targets[0].viewName || t('importPanel.database');
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant={'ghost'} className={'max-w-[160px] overflow-hidden'} title={label}>
+          <DocumentIcon />
+          <span className={'truncate text-foreground'}>{label}</span>
+          <ChevronDown className={'h-4 w-4 shrink-0'} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={'start'}>
+        {targets.map(({ metadata }, index) => {
+          const { viewId, rowId } = getAppFlowySourceTarget(metadata);
+          const rowName = metadata.title?.trim() || (metadata.name !== 'database_row' && metadata.name.trim());
+          const itemLabel = rowId
+            ? rowName || t('grid.formula.untitledRow', { index: metadata.citation_id || index + 1 })
+            : t('tooltip.viewDataBase');
+
+          return (
+            <DropdownMenuItem
+              key={rowId || ''}
+              onSelect={() => (rowId ? onOpenView?.(viewId, rowId) : onOpenView?.(viewId))}
+            >
+              {itemLabel}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -104,6 +166,7 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
   const { onOpenView } = useChatContext();
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
+  const groups = useMemo(() => groupSources(sources), [sources]);
 
   return (
     <div className={'flex flex-col pb-2 max-sm:hidden'}>
@@ -114,7 +177,7 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
       >
         <span>
           {t('chat.sources.label', {
-            sourceCount: sources.length,
+            sourceCount: groups.size,
           })}
         </span>
 
@@ -122,11 +185,12 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
       </Button>
       {expanded ? (
         <div className={'flex flex-wrap items-start gap-2'}>
-          {sources.map(({ metadata: source, label }) => {
+          {Array.from(groups, ([key, destinations]) => {
+            if (destinations.size > 1) return <DatabaseSourceMenu key={key} destinations={destinations} />;
+            const [{ metadata: source, label }] = destinations.values();
             const webUrl = getSafeWebSourceUrl(source);
             const appflowyTarget = isAppFlowySource(source) ? getAppFlowySourceTarget(source) : undefined;
             const displayLabel = label || t('chat.view.placeholder');
-            const key = `${source.source}:${source.id}:${source.database_row_id || ''}`;
             const content = (
               <>
                 {source.source === 'web' ? <ExternalLink className={'h-4 w-4'} /> : <DocumentIcon />}
