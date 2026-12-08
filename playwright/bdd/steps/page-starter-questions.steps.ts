@@ -8,12 +8,13 @@ import { ViewLayout } from '../../../src/application/types';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { selectWikiPage } from '../../support/page-context-evidence';
-import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
+import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectSharedStarterHistory, getRecordedRequests,
   readRecordedPrompt, sendSharedStarter, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
+import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
 
 const { Before, Given, When, Then } = createBdd();
 const task = 'Transfer the cobalt barge to North Pier before noon';
@@ -39,7 +40,22 @@ async function createDispatch(request: APIRequestContext) {
   const briefing = `The harbor radio code is ${marker}.`;
   const document = await createStarterView(request, owner.token, workspace, parent, ViewLayout.Document, 'Radio briefing', briefing);
   const grid = await createFixtureGrid(request, owner.token, workspace, parent, 'Dispatch tasks');
-  const row = await addFixtureTitledRow(request, owner.token, workspace, grid.database, task);
+  const databasePath = `/api/workspace/${workspace}/database/${grid.database}`;
+  const fields = await apiGet<{ id: string; name: string; field_type: string; is_primary: boolean }[]>(
+    request, owner.token, databasePath + '/fields'
+  );
+  const name = fields.find((field) => field.is_primary);
+  const done = fields.find((field) => field.name === 'Done' && field.field_type === 'Checkbox');
+
+  if (!name || !done) throw new Error('The task grid needs a primary field and a Done checkbox');
+  const row = await apiPost<string>(request, owner.token, databasePath + '/row', {
+    cells: { [name.id]: task, [done.id]: false }, parse_link_as_link_preview: false,
+  });
+  const detail = await apiGet<{ id: string; cells: Record<string, unknown> }[]>(
+    request, owner.token, databasePath + `/row/detail?with_doc=false&ids=${row}`
+  );
+
+  expect(detail).toMatchObject([{ id: row, cells: { Name: task, Done: false } }]);
   const rows = await apiGet<{ id: string }[]>(request, owner.token, `/api/workspace/${workspace}/database/${grid.database}/row`);
   const folder = await readFixtureFolder(request, owner.token, workspace, parent);
 
@@ -174,7 +190,7 @@ Then('the conversation shows my selected question exactly once as a user message
   }
 });
 
-Then('the chat shows an answer about the task that cites its row without exposing internal field IDs', async ({ page, request, $testInfo }) => {
+Then('the answer cites the task row and reports it unfinished without exposing internal field IDs', async ({ page, request, $testInfo }) => {
   const state = scenario(page);
   const { finalText, citations } = answerReceived(state);
   const rows = citations.filter((c) => c.source_kind === 'database_row');
@@ -192,6 +208,7 @@ Then('the chat shows an answer about the task that cites its row without exposin
     expect(finalText.toLowerCase()).not.toContain(id.toLowerCase());
   }
   expect(finalText).toMatch(/\b(?:barge|north pier|noon|midday)\b/i);
+  expect(reportsUncheckedTask(finalText), finalText).toBe(true);
   const reply = page.locator(`#messages-scroller [data-message-id="${answerReceived(state).answerId}"]`);
 
   await expect(reply).toContainText(/\b(?:barge|north pier|noon|midday)\b/i);
