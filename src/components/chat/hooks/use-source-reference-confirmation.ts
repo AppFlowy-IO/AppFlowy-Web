@@ -89,7 +89,7 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
 
         if (!viewIds.length) return false;
         await requestInstance.resolveSourceReferences(
-          { view_ids: viewIds, confirm: true }, signal
+          { view_ids: viewIds, confirm: true, ...(suggested && { discovery_question: message }) }, signal
         );
         if (!isCurrent()) return false;
         // Reload the complete saved selection, including additions made by another client.

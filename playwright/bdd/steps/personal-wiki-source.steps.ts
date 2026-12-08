@@ -132,7 +132,7 @@ When('I inspect the card and choose to add it to the shared chat', async ({ page
     posted('/source-references'), posted('/message/question'), reply.getByRole('button', { name: 'Add and send' }).click(),
   ]);
 
-  expect(confirmed.request().postDataJSON()).toEqual({ view_ids: [data.card], confirm: true });
+  expect(confirmed.request().postDataJSON()).toEqual({ view_ids: [data.card], confirm: true, discovery_question: question });
   expect(await confirmed.json()).toMatchObject({ code: 0 });
   expect(await sent.json()).toMatchObject({ code: 0, data: { content: question } });
 });

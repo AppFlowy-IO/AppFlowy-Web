@@ -354,7 +354,7 @@ export class ChatRequest {
   }
 
   async resolveSourceReferences(
-    payload: { view_ids: string[]; confirm: boolean; question?: string },
+    payload: { view_ids: string[]; confirm: boolean; question?: string; discovery_question?: string },
     signal?: AbortSignal
   ): Promise<ChatSourcePreview> {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/source-references`;

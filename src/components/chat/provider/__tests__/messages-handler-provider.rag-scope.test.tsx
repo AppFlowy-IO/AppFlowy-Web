@@ -179,7 +179,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     });
     if (choice === 'add') {
       expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith(
-        { view_ids: [outsideId], confirm: true }, expect.any(AbortSignal)
+        { view_ids: [outsideId], confirm: true, discovery_question: question }, expect.any(AbortSignal)
       );
     } else {
       expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
@@ -187,6 +187,29 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
 
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
     expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: question }));
+  });
+
+  it('keeps an alias question unsent if its original link disappears before approval', async () => {
+    const question = 'What is the current status of Harbor rollout?';
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [reference] })
+      .mockRejectedValueOnce({ code: 1054, message: 'Source changed' });
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    await act(async () => { submission = messagesContext.submitQuestion(question); });
+    await act(async () => {
+      fireEvent.click(screen.getByText('chat.sourceReferences.add'));
+      await expect(submission).rejects.toThrow('chat.sourceReferences.retry');
+    });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(2);
+    expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith(
+      { view_ids: [outsideId], confirm: true, discovery_question: question }, expect.any(AbortSignal)
+    );
+    expect(fetchChatSettings).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
   });
 
   it.each([
