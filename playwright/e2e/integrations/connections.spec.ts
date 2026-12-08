@@ -2,7 +2,10 @@ import { expect, type Page } from '@playwright/test';
 
 import { allowConnection, CALLBACK_PATH, CLOUD_ORIGIN, startConnection, test } from '../../support/connections';
 
-for (const provider of ['google-drive', 'google-calendar'] as const) {
+for (const [provider, access] of [
+  ['google-drive', 'Can preview links'],
+  ['google-calendar', 'Can read calendar events'],
+] as const) {
   test(`${provider}: consent connects once, fetches account details and survives reload`, async ({
     page,
     connectionApp,
@@ -25,7 +28,10 @@ for (const provider of ['google-drive', 'google-calendar'] as const) {
       .toBe(1);
 
     await page.reload();
-    await expect(page.getByTestId(`connection-${authorization.id}`)).toContainText(`${provider}-1@example.test`);
+    const row = page.getByTestId(`connection-${authorization.id}`);
+
+    await expect(row).toContainText(`${provider}-1@example.test`);
+    await expect(row.getByRole('cell', { name: access, exact: true })).toBeVisible();
     expect(connectionApp.authorizations).toHaveLength(1);
     await expect
       .poll(() => connectionApp.requests.filter((request) => new URL(request.url()).pathname.endsWith('/api/integrations/proxy')).length)

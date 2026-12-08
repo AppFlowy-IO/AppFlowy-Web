@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test';
+import { chromium, defineConfig, devices } from '@playwright/test';
 import { defineBddConfig } from 'playwright-bdd';
 
 import { livePresentationEnvironment } from './playwright/live-presentation/environment';
@@ -29,6 +29,7 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   use: {
     ...devices['Desktop Chrome'],
+    launchOptions: { executablePath: chromium.executablePath() },
     baseURL: environment.webOrigin,
     viewport: { width: 1440, height: 1000 },
     acceptDownloads: true,

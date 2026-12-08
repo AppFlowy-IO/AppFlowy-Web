@@ -233,6 +233,33 @@ describe('Flutter pre-recorded transcript parity', () => {
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
   });
 
+  it('skips the hosted-only usage check on self-hosted servers and leaves their limits to submission', async () => {
+    localStorage.setItem('__test_force_self_hosted', 'true');
+    try {
+      mocked.getMeetingUsage.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 404 }));
+      const audio = file();
+      const result = await session.start(audio);
+
+      expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+      expect(onUsage).not.toHaveBeenCalled();
+      expect(mocked.uploadMeetingAudio).toHaveBeenCalledWith(
+        'workspace',
+        audio,
+        expect.any(AbortSignal),
+        expect.any(Function)
+      );
+      expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith(
+        'workspace',
+        expect.anything(),
+        90,
+        expect.any(AbortSignal)
+      );
+      expect(result.text).toBe('Meeting notes');
+    } finally {
+      localStorage.removeItem('__test_force_self_hosted');
+    }
+  });
+
   it('does not upload when checking usage fails', async () => {
     mocked.getMeetingUsage.mockRejectedValue(new Error('Offline'));
     await expect(session.start(file())).rejects.toThrow('Offline');

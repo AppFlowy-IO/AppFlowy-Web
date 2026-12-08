@@ -449,7 +449,8 @@ test('responses arriving after the login lifetime changes are not exposed to the
 test('a revoked saved preference does not hide authorized workspace data or invent a session revision', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => {
     if (config.url?.endsWith('/session')) return Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_PERMISSION_DENIED' } } });
-    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles')) return Promise.resolve(response({ items: [], nextCursor: null }));
+    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles') || config.url?.endsWith('/map'))
+      return Promise.resolve(response({ items: [], nextCursor: null }));
     return Promise.resolve(route(config));
   });
   const loaded = await loadPresentation(scope);

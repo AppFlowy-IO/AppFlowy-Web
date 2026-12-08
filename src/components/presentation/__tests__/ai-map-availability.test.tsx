@@ -4,6 +4,7 @@ import * as React from 'react';
 import { aiMapUnavailableReason } from '../ai-map-availability';
 import { createGenerationRunner, loadPresentation, loadSourceSnapshot, loadStructuralMap, openReusableGeneration, saveSession, serverOptions } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
+import { serverOptions as savedOptions } from '../server-adapter';
 import { useReusableGeneration } from '../useReusableGeneration';
 
 import type { Artifact, PresentationStatus } from '../server-contract';
@@ -13,6 +14,8 @@ type ViewerProps = {
   map: MindMap;
   origin?: string;
   canGenerate: boolean;
+  refreshMessage?: string;
+  onRetryRefresh?: () => void;
   generationPaywall?: string;
   onUpgrade?: () => void;
   onStyleChange?: (style: { structure: 'left'; branchLine: 'curved' }) => Promise<void>;
@@ -34,6 +37,7 @@ jest.mock('../presentation-client', () => ({
   editMap: jest.fn(),
   saveSession: jest.fn(),
   serverOptions: jest.fn(() => ({})),
+  uiOptions: jest.requireActual('../server-adapter').uiOptions,
   styleReference: jest.fn(),
   themeToStyle: (theme: unknown) => theme,
 }));
@@ -87,13 +91,17 @@ function map(id: string, label: string, origin: 'ai' | 'structural'): Artifact<M
     workspaceId: 'workspace-a',
     sourceRevision: 'revision-a',
     origin,
+    options: savedOptions(),
+    generationJobId: origin === 'ai' ? 'job-' + id : null,
+    resultHash: id, createdAt: '2026-10-28T00:00:00Z',
+    promptBundleVersion: null, compiledPromptChecksum: null, providerModel: null,
     mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
     content: {
       schemaVersion: 1,
       warnings: [],
       nodes: [{ id: 'node', parentId: null, label, summary: '', sourceIds: ['page-a'] }],
     },
-  } as Artifact<MindMap>;
+  };
 }
 
 function status(aiResponses: PresentationStatus['aiResponses']): PresentationStatus {
@@ -222,6 +230,98 @@ describe('Present AI mind map', () => {
     expect((await screen.findByTestId('server-map')).textContent).toBe('Saved AI map');
     expect(mockViewerProps?.origin).toBe('ai');
     expect(mockViewerProps?.onClosePresentation).toBeDefined();
+  });
+
+  test('a failed update leaves the saved map open and submits again only on Retry', async () => {
+    const saved = { ...map('saved', 'June launch', 'ai'), sourceRevision: 'earlier' };
+
+    jest.mocked(loadPresentation).mockResolvedValue(loaded(available, saved));
+    mockRunGeneration.mockRejectedValueOnce(new Error('AI provider unavailable'));
+    const view = render(<PresentationStudio {...present()} />);
+
+    await waitFor(() => expect(mockViewerProps?.onRetryRefresh).toBeDefined());
+    expect(screen.getByTestId('server-map').textContent).toBe('June launch');
+    expect(mockViewerProps?.refreshMessage).toContain('Showing the saved version');
+    view.rerender(<PresentationStudio {...present()} />);
+    await act(async () => undefined);
+    expect(mockRunGeneration).toHaveBeenCalledTimes(1);
+    act(() => mockViewerProps?.onRetryRefresh?.());
+    await screen.findByText('AI generated map');
+    expect(mockRunGeneration).toHaveBeenCalledTimes(2);
+    expect(mockViewerProps?.refreshMessage).toBeUndefined();
+  });
+
+  test.each([
+    [false, available],
+    [true, status({ accountingReady: true, limit: 5, remaining: 0 })],
+  ])('a changed map stays readable when generation is unavailable (canWrite=%s)', async (canWrite, allowance) => {
+    const saved = { ...map('saved', 'June launch', 'ai'), sourceRevision: 'earlier' };
+
+    jest.mocked(loadPresentation).mockResolvedValue(loaded(allowance, saved));
+    render(<PresentationStudio {...present()} canWrite={canWrite} />);
+    await screen.findByText('June launch');
+    expect(mockViewerProps?.refreshMessage).toContain('Showing the saved mind map');
+    expect(mockViewerProps?.onRetryRefresh).toBeUndefined();
+    expect(mockRunGeneration).not.toHaveBeenCalled();
+  });
+
+  test('an older server reporting the same evidence under the saved map settings starts no job', async () => {
+    const options = savedOptions({ includeProperties: false });
+    const saved = { ...map('saved', 'Row body', 'ai'), sourceRevision: 'body-only', options };
+
+    jest.mocked(loadPresentation).mockResolvedValue(loaded(available, saved));
+    jest.mocked(loadSourceSnapshot).mockResolvedValue({ ...source(), revision: 'body-only' });
+    render(<PresentationStudio {...present()} />);
+    await waitFor(() => expect(loadSourceSnapshot).toHaveBeenCalledWith(
+      'workspace-a', 'page-a', expect.objectContaining({ includeProperties: false, allowWebSearch: false }),
+      expect.any(AbortSignal), expect.anything()
+    ));
+    expect(screen.getByTestId('server-map').textContent).toBe('Row body');
+    expect(mockRunGeneration).not.toHaveBeenCalled();
+    expect(mockViewerProps?.refreshMessage).toBeUndefined();
+  });
+
+  test('a late update from the previous page never blocks, replaces or selects the new page’s map', async () => {
+    const saved = { ...map('saved-a', 'Old A', 'ai'), sourceRevision: 'before-edit' };
+    const freshA = map('fresh-a', 'New A', 'ai');
+    const freshB = map('fresh-b', 'Page B', 'ai');
+    let finishA!: (result: unknown) => void;
+
+    jest.mocked(loadPresentation).mockResolvedValueOnce(loaded(available, saved)).mockResolvedValueOnce(loaded(available));
+    jest.mocked(loadSourceSnapshot).mockImplementation(async (_workspace, pageId) => ({ ...source(), pageId }));
+    mockRunGeneration.mockReturnValueOnce(new Promise((resolve) => { finishA = resolve; }))
+      .mockResolvedValueOnce({ map: freshB.content, artifact: freshB, status: available });
+    const view = render(<PresentationStudio {...present()} />);
+
+    await waitFor(() => expect(mockRunGeneration).toHaveBeenCalledTimes(1));
+    const firstSignal = mockRunGeneration.mock.calls[0][1] as AbortSignal;
+
+    view.rerender(<PresentationStudio {...present()} snapshot={{ ...source(), pageId: 'page-b' }} />);
+    await screen.findByText('Page B');
+    expect(firstSignal.aborted).toBe(true);
+    await act(async () => finishA({ map: freshA.content, artifact: freshA, status: available }));
+    expect(screen.getByTestId('server-map').textContent).toBe('Page B');
+    expect(mockRunGeneration).toHaveBeenCalledTimes(2);
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(saveSession).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'page-b' }), expect.any(Number),
+      expect.objectContaining({ narrative: { id: 'fresh-b', version: 1 } }));
+  });
+
+  test('revoking edit access while the changed source is being read starts no AI job', async () => {
+    const saved = { ...map('saved-a', 'Saved A', 'ai'), sourceRevision: 'before-edit' };
+    let finishSource!: (result: PageSnapshot) => void;
+    const input = present();
+
+    jest.mocked(loadPresentation).mockResolvedValue(loaded(available, saved));
+    jest.mocked(loadSourceSnapshot).mockReturnValue(new Promise((resolve) => { finishSource = resolve; }));
+    const view = render(<PresentationStudio {...input} />);
+
+    await waitFor(() => expect(loadSourceSnapshot).toHaveBeenCalledTimes(1));
+    view.rerender(<PresentationStudio {...input} canWrite={false} />);
+    await act(async () => finishSource(source()));
+    expect(screen.getByTestId('server-map').textContent).toBe('Saved A');
+    expect(mockRunGeneration).not.toHaveBeenCalled();
+    expect(saveSession).not.toHaveBeenCalled();
   });
 
   test('keeps one loading surface through saved lookup and AI generation', async () => {

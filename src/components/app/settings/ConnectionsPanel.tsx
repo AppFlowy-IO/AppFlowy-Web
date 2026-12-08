@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import {
   IntegrationConnection,
   IntegrationProvider,
@@ -30,7 +31,7 @@ const providers = {
     Icon: GoogleCalendarIcon,
     name: 'googleCalendar',
     description: 'googleCalendarDescription',
-    access: 'canSyncEvents',
+    access: 'canReadCalendarEvents',
   },
 } as const;
 
@@ -68,7 +69,9 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
         <p className='mt-1 text-sm text-text-secondary'>{t('settings.connections.description')}</p>
       </div>
       <div className='appflowy-scroller flex-1 overflow-y-auto px-8 py-6'>
-        {connections.some((connection) => connection.provider === 'google-calendar') && <CalendarNotifications />}
+        {WEB_LIVE_MEETINGS_ENABLED && connections.some((connection) => connection.provider === 'google-calendar') && (
+          <CalendarNotifications />
+        )}
         <div className='flex items-center justify-between gap-3'>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>

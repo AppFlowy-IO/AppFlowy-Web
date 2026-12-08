@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 
+import { RealtimeBackpressureError } from '@/application/realtime/send-window';
 import { getServerInfo } from '@/application/services/js-services/http/auth-api';
 import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { getTokenParsed, invalidToken } from '@/application/session/token';
@@ -11,7 +12,8 @@ import { useAppflowyWebSocket, Options } from '../useAppflowyWebSocket';
 // Stable return value: useWebSocket must hand back the same object/functions
 // across renders, like the real library does for an unchanged connection.
 const stableSendMessage = jest.fn();
-const stableGetWebSocket = jest.fn(() => null);
+const nativeSocket: { readyState: number } = { readyState: WebSocket.OPEN };
+const stableGetWebSocket = jest.fn(() => nativeSocket);
 let mockReadyState = 1;
 let mockSessionGeneration = 0;
 const mockUseWebSocket = jest.fn(() => ({
@@ -90,6 +92,7 @@ describe('useAppflowyWebSocket', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockReadyState = 1;
+    nativeSocket.readyState = WebSocket.OPEN;
     mockSessionGeneration = 0;
     setStoredToken('token-A');
   });
@@ -121,6 +124,36 @@ describe('useAppflowyWebSocket', () => {
     for (let i = 0; i < 32; i += 1) result.current.sendMessage(update(`next-${i}`));
     expect(stableSendMessage).toHaveBeenCalledTimes(64);
     unmount();
+  });
+
+  it.each([true, false])('refuses a durable update when the native socket closes before send (ACKs %s)', (supportsUpdateAck) => {
+    const { result } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck }));
+    const update = { collabMessage: { objectId: 'doc', update: { payload: new Uint8Array([1]) } } };
+
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+    nativeSocket.readyState = WebSocket.CLOSING;
+    expect(result.current.readyState).toBe(WebSocket.OPEN);
+    expect(() => result.current.sendMessage(update, false)).toThrow(RealtimeBackpressureError);
+    expect(result.current.canSendUpdate?.('doc')).toBe(false);
+    expect(stableSendMessage).not.toHaveBeenCalled();
+
+    // Expose a writable socket without resetting the send window to detect a leaked slot.
+    nativeSocket.readyState = WebSocket.OPEN;
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+    result.current.sendMessage(update, false);
+    expect(stableSendMessage).toHaveBeenCalledTimes(1);
+    expect(stableSendMessage).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('retains a durable update if its socket starts closing during handoff', () => {
+    const { result } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
+    const update = { collabMessage: { objectId: 'doc', update: { payload: new Uint8Array([1]) } } };
+
+    stableSendMessage.mockImplementationOnce(() => { nativeSocket.readyState = WebSocket.CLOSING; });
+    expect(() => result.current.sendMessage(update, false)).toThrow(RealtimeBackpressureError);
+    expect(stableSendMessage).toHaveBeenCalledTimes(1);
+    nativeSocket.readyState = WebSocket.OPEN;
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
   });
 
   it('recovers a stalled shared socket through its owner rather than calling the protected proxy', async () => {

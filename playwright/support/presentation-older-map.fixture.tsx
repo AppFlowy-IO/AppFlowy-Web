@@ -101,7 +101,7 @@ const savedMap: MindMap = {
 };
 
 // The spec answers the saved-map request with this map, and checks that no citation ID is shown.
-Object.assign(window, { olderMap: { map: savedMap, removed, paragraph: blockWith(input.paragraph), imageHolder: blockWith(input.imageHolder) } });
+Object.assign(window, { olderMap: { map: savedMap, envelope, removed, paragraph: blockWith(input.paragraph), imageHolder: blockWith(input.imageHolder) } });
 
 const presenting = new URLSearchParams(location.search).get('view') !== 'page';
 

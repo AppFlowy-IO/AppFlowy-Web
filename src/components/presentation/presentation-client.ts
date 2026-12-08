@@ -8,7 +8,7 @@ import {
 } from './server-adapter';
 import {
   cancelJob, createStructuralMap, downloadExport, getArtifactScene, getJob, getPresentationStatus,
-  getSession, listDecks, listStyleRecords, PresentationAPIError, presentationErrorMessage, readArtifact,
+  getSession, listDecks, listMaps, listStyleRecords, PresentationAPIError, presentationErrorMessage, readArtifact,
   resolveSources, assessSources, reviewStyle, submitExport, submitGeneration, uploadTemplate, findReusableResult, analyzeTemplate,
 } from './server-client';
 
@@ -125,24 +125,48 @@ export async function listStyles(scope: Pick<PresentationScope, 'workspaceId'>, 
   return styles;
 }
 
-/** Finds a saved deck for this page using captured source identities, even after page edits. */
-async function restorePageDeck(scope: PresentationScope, selected: VersionedId | null | undefined, signal?: AbortSignal) {
+/** The session selection is workspace-wide. Only restore artifacts in this page's authorized catalog. */
+async function findPageArtifact(
+  scope: PresentationScope, list: typeof listDecks, selected: VersionedId | null | undefined, signal?: AbortSignal,
+): Promise<ArtifactSummary | undefined> {
   let after: string | undefined;
   let latest: ArtifactSummary | undefined;
+  let structure: ArtifactSummary | undefined;
 
   do {
-    const page = await listDecks(scope, after, 100, signal, scope.pageId);
-    const preferred = page.items.find((item) => item.id === selected?.id);
+    const page = await list(scope, after, 100, signal, scope.pageId);
 
-    if (preferred) return loadSavedDeck(scope, preferred.id, preferred.version, signal);
-    for (const item of page.items) {
-      if (!latest || item.createdAt > latest.createdAt) latest = item;
+    for (let item of page.items) {
+      if (latest && item.id !== selected?.id && item.createdAt <= latest.createdAt) continue;
+      // Cloud records a style save as "manual" for both AI and structural maps. Its first
+      // version identifies the source of the map, even on servers predating mapContentRevisions.
+      if (item.kind === 'map' && item.origin === 'manual' && item.version > 1) {
+        const original = await readArtifact<MindMap>(scope, item.id, 1, signal);
+
+        if (original.origin === 'structural') item = { ...item, origin: 'structural' };
+      }
+
+      if (item.origin === 'structural') {
+        // A structure is a fallback for readers. An AI or imported map takes precedence.
+        if (!structure || item.id === selected?.id || (structure.id !== selected?.id && item.createdAt > structure.createdAt)) {
+          structure = item;
+        }
+      } else {
+        if (item.id === selected?.id) return item;
+        if (!latest || item.createdAt > latest.createdAt) latest = item;
+      }
     }
 
     after = page.nextCursor ?? undefined;
   } while (after);
 
-  return latest ? loadSavedDeck(scope, latest.id, latest.version, signal) : undefined;
+  return latest ?? structure;
+}
+
+async function restorePageDeck(scope: PresentationScope, selected: VersionedId | null | undefined, signal?: AbortSignal) {
+  const deck = await findPageArtifact(scope, listDecks, selected, signal);
+
+  return deck ? loadSavedDeck(scope, deck.id, deck.version, signal) : undefined;
 }
 
 /**
@@ -162,12 +186,17 @@ export async function deckBelongsToPage(scope: PresentationScope, deckId: string
   return false;
 }
 
-/** Reads the map a session points at. Any other artifact at that reference is not a saved map. */
+/** Preserve a selected map version only after establishing that its source includes this page. */
 export async function loadSavedMap(scope: PresentationScope, saved: VersionedId | null | undefined, signal?: AbortSignal): Promise<Artifact<MindMap> | undefined> {
-  if (!saved) return undefined;
-  const record = await readArtifact(scope, saved.id, saved.version, signal);
+  const map = await findPageArtifact(scope, listMaps, saved, signal);
 
-  return isMapArtifact(record) ? record : undefined;
+  if (!map) return undefined;
+  const version = saved?.id === map.id ? saved.version : map.version;
+  const record = await readArtifact(scope, map.id, version, signal);
+
+  if (!isMapArtifact(record))
+    throw new PresentationAPIError('This artifact is not a mind map.', 'ARTIFACT_KIND_MISMATCH', 400);
+  return map.origin === 'structural' && record.origin === 'manual' ? { ...record, origin: 'structural' } : record;
 }
 
 export interface LoadedPresentation {

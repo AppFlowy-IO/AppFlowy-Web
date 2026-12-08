@@ -40,7 +40,7 @@ export interface MeetingTranscriptRequest {
 
 const meetingPath = (workspaceId: string) => `/api/meeting/${encodeURIComponent(workspaceId)}/v2`;
 
-/** Usage is a Cloud resource, including on servers without hosted billing. */
+/** Served by the hosted billing gateway only. Self-hosted servers have no such route and answer 404. */
 export function getMeetingUsage(workspaceId: string, signal?: AbortSignal) {
   return executeAPIRequest<WorkspaceUsageAndLimit>(() =>
     getAxios()?.get(`/api/workspace/${encodeURIComponent(workspaceId)}/usage-and-limit`, { signal, timeout: 15_000 })

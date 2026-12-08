@@ -275,8 +275,66 @@ Then(
   }
 );
 
+When('the test user generates a presentation with that reviewed template', async ({ page }) => {
+  const value = state(page);
+  const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
+  const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
+  const reviewOutline = page.getByRole('switch', { name: 'Review generated story plan', exact: true });
+
+  if (await reviewOutline.isChecked()) await reviewOutline.uncheck();
+  value.sourceUrl = page.url();
+  value.actionStart = value.network.records.length;
+  await generate.click();
+  // A first assessment may ask the author for a purpose before submitting the job.
+  const requests = () => value.network.records.slice(value.actionStart).filter((r) =>
+    r.method === 'POST' && /\/(sources|reusable|slides\/assess|generate)$/.test(r.path));
+  const failure = () => requests().find((r) => r.status >= 400 || (r.code !== undefined && r.code !== 0));
+  const submitted = () => requests().some((r) => r.path.endsWith('/generate'));
+
+  await expect.poll(async () => !!failure() || submitted() || await purpose.isVisible(), {
+    timeout: 180_000, message: 'Waiting for Generate to submit the deck or ask for its purpose',
+  }).toBe(true);
+  const error = failure();
+
+  if (error) throw new Error(`Preparing the deck failed (HTTP ${error.status}, ${error.reason ?? 'unspecified'}).`);
+  if (!submitted()) {
+    await purpose.fill('Approve the project pilot and agree on its owner and next milestone.');
+    await generate.click();
+  }
+
+  value.generation = await value.network.job('slides', value.actionStart);
+});
+
+Then('the preview shows a saved deck in the approved template', async ({ page }) => {
+  const value = state(page);
+  const reviewed = value.network.records.flatMap((r) => r.reviewedStyle ? [r.reviewedStyle] : []);
+  const submissions = value.network.records.slice(value.actionStart).flatMap((r) => r.request ? [r.request] : []);
+  const job = value.generation!;
+
+  expect(reviewed).toHaveLength(1);
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0].style).toEqual(reviewed[0]);
+  const artifact = await value.network.artifact(job.artifactId!, job.resultVersion!, value.actionStart);
+  const scene = await value.network.scene(artifact.id, artifact.version, value.actionStart);
+
+  expect(artifact.generationJobId).toBe(job.id);
+  expect(scene.style).toEqual(reviewed[0]);
+  expect(scene.slideCount).toBeGreaterThan(0);
+  expect(artifact.content.slides).toHaveLength(scene.slideCount);
+  await expect(page.getByRole('navigation', { name: 'Slides', exact: true }).getByRole('button')).toHaveCount(scene.slideCount);
+  await expect(page.locator('.ps-preview-main .ps-scene')).toBeVisible();
+  value.initialArtifact = artifact;
+  value.initialSceneHash = scene.hash;
+});
+
 When('the test user reloads the page and opens that saved presentation from Share', async ({ page }) => {
   const value = state(page);
+  const original = value.initialArtifact!;
+
+  await expect.poll(() => value.network.records.slice(value.actionStart).some(({ savedSelection }) =>
+    savedSelection?.id === original.id && savedSelection.version === original.version), {
+    message: 'Waiting for Cloud to save the selected deck version before reloading',
+  }).toBe(true);
 
   value.actionStart = value.network.records.length;
   await page.getByRole('button', { name: 'Close presentation preview', exact: true }).click();
@@ -306,7 +364,7 @@ Then('the same saved artifact and version are displayed without another generati
   const scene = await value.network.scene(original.id, original.version, value.actionStart);
 
   expect(scene.hash).toBe(value.initialSceneHash);
-  await expect(page.getByRole('navigation', { name: 'Slides', exact: true }).getByRole('button')).toHaveCount(13);
+  await expect(page.getByRole('navigation', { name: 'Slides', exact: true }).getByRole('button')).toHaveCount(original.content.slides.length);
 });
 
 When('the test user edits the first story title and saves and regenerates the presentation', async ({ page }) => {

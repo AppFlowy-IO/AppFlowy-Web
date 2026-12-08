@@ -36,6 +36,8 @@ function BlockPopover() {
   const { setSelectedBlockIds } = useEditorLocalState();
   const editor = useSlateStatic() as YjsEditor;
   const mediaPicker =
+    type === BlockType.AudioBlock ||
+    type === BlockType.VideoBlock ||
     type === BlockType.PDFBlock ||
     type === BlockType.ImageBlock ||
     type === BlockType.GoogleDriveBlock ||
@@ -69,13 +71,13 @@ function BlockPopover() {
       case BlockType.EquationBlock:
         return <MathEquationPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.VideoBlock:
-        return <VideoBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <VideoBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.LinkPreview:
         return <LinkPreviewPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.GalleryBlock:
         return <GalleryBlockPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.AudioBlock:
-        return <AudioBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <AudioBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.GoogleDriveBlock:
         // A new target owns a fresh draft, replacement guard, and account picker.
         return <GoogleDriveBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
