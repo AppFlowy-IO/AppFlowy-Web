@@ -468,6 +468,9 @@ When('I select only the Dispatch tasks database in the reply', async ({ page }) 
   await expect(database).toHaveCSS('opacity', '0');
   await expect(database).toBeChecked();
   await expect(tides).toBeChecked();
+  await expect(reply).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(database).toBeFocused();
   await tides.uncheck();
   await database.focus();
   await page.keyboard.press('Space');
