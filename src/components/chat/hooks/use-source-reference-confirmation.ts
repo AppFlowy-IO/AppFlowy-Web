@@ -1,5 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { readErrorIdentity } from '@/application/errors/error-message';
+import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { EventType, on } from '@/application/session/event';
 import { isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
@@ -13,6 +16,7 @@ interface PendingSourceChoice {
 }
 
 export function useSourceReferenceConfirmation(refreshSettings: () => Promise<unknown>) {
+  const { t } = useTranslation();
   const { chatId, workspaceId, currentUser, requestInstance } = useChatContext();
   const [pending, setPending] = useState<PendingSourceChoice | null>(null);
   const activeRequest = useRef<AbortController>();
@@ -66,6 +70,10 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
       return isCurrent();
     } catch (error) {
       if (!isCurrent()) return false;
+      if (readErrorIdentity(error).code === serverErrorCodes.ServiceTemporaryUnavailable) {
+        throw new Error(t('chat.sourceReferences.retry'));
+      }
+
       throw error;
     } finally {
       offRefresh();
@@ -73,7 +81,7 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
       window.removeEventListener('storage', invalidateSession);
       if (activeRequest.current === controller) activeRequest.current = undefined;
     }
-  }, [workspaceId, requestInstance, refreshSettings]);
+  }, [workspaceId, requestInstance, refreshSettings, t]);
 
   return { pending, confirmLinkedSources };
 }

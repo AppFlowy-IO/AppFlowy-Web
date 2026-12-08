@@ -196,6 +196,32 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(insertMessage).not.toHaveBeenCalled();
   });
 
+  it.each(['preview', 'confirmation'])('leaves Send available after a transient %s error', async (stage) => {
+    const failure = { code: 1054, message: 'Source topology changed' };
+
+    if (stage === 'confirmation') {
+      const { submission } = await openSourceConfirmation();
+
+      requestInstance.resolveSourceReferences.mockRejectedValueOnce(failure);
+      await act(async () => {
+        fireEvent.click(screen.getByText('chat.sourceReferences.add'));
+        await expect(submission).rejects.toThrow('chat.sourceReferences.retry');
+      });
+    } else {
+      requestInstance.resolveSourceReferences.mockRejectedValueOnce(failure);
+      waitUntilReady.mockResolvedValue(true);
+      render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+      await act(async () => {
+        await expect(messagesContext.submitQuestion(linkedQuestion)).rejects.toThrow('chat.sourceReferences.retry');
+      });
+    }
+
+    expect(messagesContext.questionSending).toBe(false);
+    expect(toastError).toHaveBeenCalledWith('chat.sourceReferences.retry');
+    expect(insertMessage).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+  });
+
   it('sends immediately after Cloud finds no eligible outside reference', async () => {
     requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
     waitUntilReady.mockResolvedValue(true);
