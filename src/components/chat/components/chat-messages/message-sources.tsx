@@ -48,7 +48,7 @@ export function getAppFlowySourceTarget(source: ChatMessageMetadata): { viewId: 
 
 export function useResolvedMessageSources(sources?: ChatMessageMetadata[]): ResolvedMessageSource[] {
   const { getView } = useViewLoader();
-  const sourceList = sources ?? EMPTY_MESSAGE_SOURCES;
+  const sourceList = useMemo(() => sources?.filter((source) => source.cited !== false) ?? EMPTY_MESSAGE_SOURCES, [sources]);
   const [viewNames, setViewNames] = useState<Record<string, string>>({});
 
   const appflowySourceIds = useMemo(() => {
@@ -167,6 +167,8 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
   const groups = useMemo(() => groupSources(sources), [sources]);
+
+  if (groups.size === 0) return null;
 
   return (
     <div className={'flex flex-col pb-2 max-sm:hidden'}>

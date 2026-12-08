@@ -89,6 +89,8 @@ export interface ChatMessageMetadata {
   title?: string;
   // Stable request-scoped identifier used for inline citations such as [W1].
   citation_id?: string;
+  /** Earlier servers can include retrieved passages they explicitly marked unused in the answer. */
+  cited?: boolean;
   // Optional database routing metadata for opening cited row search results.
   database_id?: string;
   database_view_id?: string;

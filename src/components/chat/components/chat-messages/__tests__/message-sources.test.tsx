@@ -71,6 +71,22 @@ describe('message sources', () => {
     ).toBe('Roadmap');
   });
 
+  it('hides explicitly unused search hits while preserving cited and legacy sources', () => {
+    const unused = { id: 'unrelated', name: 'Unused hit', source: 'appflowy', citation_id: 'M4', cited: false };
+    const used = { id: 'cited', name: 'Cited page', title: 'Cited page', source: 'appflowy', cited: true };
+    const legacy = { id: 'old', name: 'Old page', title: 'Old page', source: 'appflowy' };
+
+    const { rerender } = render(<MessageSources sources={[unused, used, legacy]} />);
+
+    expect(screen.getByRole('button', { name: '2 sources' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cited page' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Old page' })).toBeTruthy();
+    expect(screen.queryByText('Unused hit')).toBeNull();
+    expect(mockGetView).not.toHaveBeenCalled();
+    rerender(<MessageSources sources={[unused]} />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('renders a web source as a safe external link without loading a workspace view', () => {
     render(
       <MessageSources

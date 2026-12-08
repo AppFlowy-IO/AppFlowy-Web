@@ -7,6 +7,7 @@
     "e2e/chat/page-starter-questions.spec.ts",
     "bdd/steps/page-starter-questions.steps.ts",
     "bdd/steps/database-source-navigation.steps.ts",
+    "bdd/steps/public-chat-context.steps.ts",
     "bdd/steps/personal-wiki-source.steps.ts",
     "e2e/search/recent-overviews.spec.ts",
     "e2e/wiki/page-context-sources.spec.ts",

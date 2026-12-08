@@ -206,6 +206,24 @@ describe('useChatSettingsLoader', () => {
     await expect(result.current.waitForPendingChatSettings()).resolves.toBe(true);
   });
 
+  it.each([true, false])('holds a send if saving the web-search choice %s fails', async (enabled) => {
+    const saved = { ...settings('Web search chat'), web_search_enabled: !enabled };
+    const requestInstance = request(jest.fn().mockResolvedValue(saved));
+
+    requestInstance.updateChatSettings.mockRejectedValueOnce(new Error('web setting write failed'));
+    chatContext = { chatId: 'web-search-chat', requestInstance };
+    const { result } = renderHook(() => useChatSettingsLoader());
+
+    await act(async () => {
+      await result.current.fetchChatSettings();
+      await result.current.updateChatSettings({ web_search_enabled: enabled });
+    });
+
+    await expect(result.current.waitForPendingChatSettings()).resolves.toBe(false);
+    expect(result.current.chatSettings?.web_search_enabled).toBe(!enabled);
+    await expect(result.current.waitForPendingChatSettings()).resolves.toBe(true);
+  });
+
   it('queues a settings refresh behind an in-flight write', async () => {
     const write = deferred<void>();
     const getChatSettings = jest

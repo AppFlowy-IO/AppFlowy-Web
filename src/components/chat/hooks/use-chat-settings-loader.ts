@@ -9,6 +9,7 @@ const SUBMISSION_CRITICAL_SETTINGS_KEYS = new Set([
   'rag_ids',
   'source_mode',
   'full_workspace',
+  'web_search_enabled',
   `metadata.${RAG_SOURCE_OWNERS_METADATA_KEY}`,
 ]);
 
@@ -121,8 +122,8 @@ export function useChatSettingsLoader() {
           setState({ ...owner, loading: false, chatSettings: updated });
         };
 
-        // Starter lookup reads the persisted scope. Publish a source change to consumers
-        // only after Cloud acknowledges it, so a lookup cannot cache the previous selection.
+        // The server reads the saved source and web settings for inference. Expose them to
+        // the composer once Cloud has acknowledged the change.
         if (!criticalPayloadKeys.length) applySettings();
         try {
           await requestInstance.updateChatSettings(payload);
