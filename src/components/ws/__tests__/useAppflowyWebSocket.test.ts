@@ -197,6 +197,22 @@ describe('useAppflowyWebSocket', () => {
     unmount();
   });
 
+  // In a server shutdown the successor is closing too: the replaced socket's close still stops sending.
+  it('stops sending when the replaced socket closes while its successor is closing', () => {
+    const { result, unmount } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
+    const replaced = { readyState: WebSocket.OPEN };
+    const live = { readyState: WebSocket.OPEN };
+
+    act(() => lastSocketOptions().onOpen?.({ target: replaced } as unknown as Event));
+    act(() => lastSocketOptions().onOpen?.({ target: live } as unknown as Event));
+    replaced.readyState = WebSocket.CLOSED;
+    live.readyState = WebSocket.CLOSING;
+    act(() => lastSocketOptions().onClose?.({ target: replaced, code: 1005, wasClean: true } as unknown as CloseEvent));
+
+    expect(result.current.canSendUpdate?.('doc')).toBe(false);
+    unmount();
+  });
+
   it('keeps the send window usable after StrictMode replays effect cleanup', () => {
     const { result, unmount } = renderHook(
       () => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }),
