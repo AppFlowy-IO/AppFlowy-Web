@@ -15,7 +15,23 @@ it('resolves deduplicated page, block, row and database tab links from a message
 it('ignores other deployments, other workspaces, arbitrary identifiers and malformed links', () => {
   const message = [link.replace('work.example', 'work.example:8443'), link.replace(workspace, tab),
     link.replace('work.example', 'user@work.example'), link.replace('/app/', '/published/'),
-    `${link}?v=invalid`, tab, 'https://:'].join(' ');
+    `${link}?v=invalid`, `embedded${link}`, tab, 'https://:'].join(' ');
 
   expect(extractChatReferenceIds(message, workspace, origin)).toEqual([]);
+});
+
+it.each(['v', 'r', 'blockId'])('ignores ambiguous duplicate %s parameters', (key) => {
+  expect(extractChatReferenceIds(`${link}?${key}=${view}&${key}=${tab}`, workspace, origin)).toEqual([]);
+  expect(extractChatReferenceIds(`${link}?${key}=${view}&${key}=${view}`, workspace, origin)).toEqual([]);
+});
+
+it('uses the same first twenty unique page references as Cloud for long messages', () => {
+  const ids = Array.from({ length: 22 }, (_, index) => `22222222-2222-4222-8222-${String(index).padStart(12, '0')}`);
+  const question = [ids[0], ...ids].map((id) => link.replace(view, id)).join(' ');
+
+  expect(extractChatReferenceIds(question, workspace, origin)).toEqual(ids.slice(0, 20));
+});
+
+it('recognizes the server-supported compact identifier in a database row permalink', () => {
+  expect(extractChatReferenceIds(`${link}?r=${view.replace(/-/g, '')}&v=${tab}`, workspace, origin)).toEqual([tab]);
 });
