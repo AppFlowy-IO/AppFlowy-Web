@@ -76,6 +76,8 @@ const lastSocketOptions = () => {
       shouldReconnect?: (event: CloseEvent) => boolean;
       reconnectInterval?: (attemptNumber: number) => number;
       onMessage?: (event: MessageEvent) => void;
+      onOpen?: (event: Event) => void;
+      onClose?: (event: CloseEvent) => void;
     }
   ][];
 
@@ -169,6 +171,30 @@ describe('useAppflowyWebSocket', () => {
       unmount();
       jest.useRealTimers();
     }
+  });
+
+  // A nonce reconnect changes the URL; react-use-websocket then closes the replaced shared socket
+  // without detaching its close handler, so that close can arrive after the successor opened.
+  it('keeps the live socket sending when the replaced socket closes after its successor opened', () => {
+    const { result, unmount } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
+    const replaced = { readyState: WebSocket.OPEN };
+    const live = { readyState: WebSocket.OPEN };
+    const update = (objectId: string) => ({ collabMessage: { objectId, update: { payload: new Uint8Array([1]) } } });
+
+    act(() => lastSocketOptions().onOpen?.({ target: replaced } as unknown as Event));
+    act(() => lastSocketOptions().onOpen?.({ target: live } as unknown as Event));
+    replaced.readyState = WebSocket.CLOSED;
+    act(() => lastSocketOptions().onClose?.({ target: replaced, code: 1005, wasClean: true } as unknown as CloseEvent));
+
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+    result.current.sendMessage(update('doc'));
+    expect(stableSendMessage).toHaveBeenCalledTimes(1);
+
+    // The live socket's own close still stops sending.
+    live.readyState = WebSocket.CLOSED;
+    act(() => lastSocketOptions().onClose?.({ target: live, code: 1006, wasClean: false } as unknown as CloseEvent));
+    expect(result.current.canSendUpdate?.('next')).toBe(false);
+    unmount();
   });
 
   it('keeps the send window usable after StrictMode replays effect cleanup', () => {
