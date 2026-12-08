@@ -11,6 +11,7 @@ import { extractChatReferenceIds, isWikiDiscoveryQuestion } from '@/components/c
 import type { ChatSourceReference } from '@/components/chat/types';
 
 interface PendingSourceChoice {
+  workspaceId: string;
   suggested: boolean;
   references: ChatSourceReference[];
   onChoose: (choice: SourceChoice) => void;
@@ -63,7 +64,7 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
         };
 
         signal.addEventListener('abort', dismiss, { once: true });
-        setPending({ references, suggested, onChoose: choose });
+        setPending({ workspaceId, references, suggested, onChoose: choose });
       });
 
       if (choice === 'cancel' || !isCurrent()) return false;

@@ -18,6 +18,7 @@ import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
 
 const { Before, Given, When, Then } = createBdd();
 const task = 'Transfer the cobalt barge to North Pier before noon';
+const dispatchQuestion = 'Which Dispatch tasks are due for the cobalt barge transfer?';
 // Local inference may finish before the first NDJSON event is flushed. Cloud's default
 // upstream deadline is six minutes, and the normal AI request deadline is five minutes.
 const answerTimeoutMs = 6 * 60_000;
@@ -25,6 +26,11 @@ const answerTimeoutMs = 6 * 60_000;
 Before({ tags: '@page-starter-live' }, async ({ page, $testInfo }) => {
   $testInfo.setTimeout($testInfo.timeout + answerTimeoutMs);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+Before({ tags: '@page-source-boundary' }, async ({ $testInfo }) => {
+  // These cases open the suggested database in a second tab and wait for its live grid.
+  $testInfo.setTimeout($testInfo.timeout + 30_000);
 });
 
 Before({ tags: '@page-starter-questions and @reduced-motion' }, async ({ page }) => {
@@ -207,6 +213,7 @@ Then('the answer cites the task row and reports it unfinished without exposing i
   for (const { id } of fields) {
     expect(finalText.toLowerCase()).not.toContain(id.toLowerCase());
   }
+
   expect(finalText).toMatch(/\b(?:barge|north pier|noon|midday)\b/i);
   expect(reportsUncheckedTask(finalText), finalText).toBe(true);
   const reply = page.locator(`#messages-scroller [data-message-id="${answerReceived(state).answerId}"]`);
@@ -332,14 +339,27 @@ async function previewQuestion(page: Page, state: Scenario, question: string, ex
 
   state.sourceQuestion = question;
   await page.locator('textarea').fill(question);
-  const [preview] = await Promise.all([
-    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
-    page.getByTestId('chat-input-send').click(),
-  ]);
+  const send = async () => {
+    const [preview] = await Promise.all([
+      page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
+      page.getByTestId('chat-input-send').click(),
+    ]);
 
-  expect(preview.request().postDataJSON()).toEqual(expected);
-  expect(preview.status()).toBe(200);
-  expect(await preview.json()).toMatchObject({ code: 0, data: { references: [{ view_id: state.grid.tab }] } });
+    expect(preview.request().postDataJSON()).toEqual(expected);
+    expect(preview.status()).toBe(200);
+    return await preview.json();
+  };
+
+  let result = await send();
+
+  if (result.code === 1054) {
+    await expect(page.getByText('Couldn’t verify the chat sources. Try sending your message again.')).toBeVisible();
+    await expect(page.locator('textarea')).toHaveValue(question);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    result = await send();
+  }
+
+  expect(result).toMatchObject({ code: 0, data: { references: [{ view_id: state.grid.tab }] } });
 }
 
 When('I ask about a link to the dispatch database', async ({ page }) => {
@@ -352,13 +372,23 @@ Given('Page ABC is designated as a workspace wiki source', async ({ request, pag
   const state = scenario(page);
 
   await selectWikiPage(request, state.owner.token, state.workspace, state.parent);
+  // Wiki discovery is optional during indexing. Start the user action once this fresh child
+  // is discoverable. A preview cannot add a source or create a chat message.
+  const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
+
+  await expect.poll(async () => {
+    const result = await apiPost<{ references: { view_id: string }[] }>(request, state.owner.token, endpoint, {
+      confirm: false, view_ids: [], question: dispatchQuestion,
+    });
+
+    return result.references.map(({ view_id }) => view_id);
+  }, { timeout: 30_000, intervals: [250, 500, 1_000] }).toEqual([state.grid.tab]);
 });
 
 When('I ask about Dispatch tasks in plain language', async ({ page }) => {
   const state = scenario(page);
-  const question = 'Which Dispatch tasks are due for the cobalt barge transfer?';
 
-  await previewQuestion(page, state, question, { confirm: false, view_ids: [], question });
+  await previewQuestion(page, state, dispatchQuestion, { confirm: false, view_ids: [], question: dispatchQuestion });
   await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Add suggested pages to this chat?');
 });
 
@@ -366,7 +396,19 @@ Then('the chat asks to add the dispatch database before sending my question', as
   const state = scenario(page);
   const { chat } = openedChat(state);
 
-  await expect(page.getByRole('dialog')).toContainText('Dispatch tasks');
+  const link = page.getByRole('dialog').getByRole('link', { name: 'Dispatch tasks' });
+  const [sourcePage] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+
+  try {
+    await expect(sourcePage.getByTestId('database-grid').first()).toBeVisible({ timeout: 30_000 });
+    await expect(sourcePage.getByText(task, { exact: true }).first()).toBeVisible();
+  } finally {
+    await sourcePage.close();
+  }
+
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(state.sourceQuestion).toBeTruthy();
+  await expect(page.locator('textarea')).toHaveValue(state.sourceQuestion || '');
   const { messages } = await apiGet<{ messages: unknown[] }>(
     request, state.owner.token, `/api/chat/${state.workspace}/${chat}/message`
   );
@@ -377,8 +419,11 @@ Then('the chat asks to add the dispatch database before sending my question', as
 When('I dismiss the source choice and send the same draft again', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('textarea')).toHaveValue(dispatchLinkQuestion(page, scenario(page)));
-  await page.getByTestId('chat-input-send').click();
+  const state = scenario(page);
+  const question = dispatchLinkQuestion(page, state);
+
+  await expect(page.locator('textarea')).toHaveValue(question);
+  await previewQuestion(page, state, question, { confirm: false, view_ids: [state.grid.tab] });
   await expect(page.getByRole('dialog')).toContainText('Dispatch tasks');
 });
 

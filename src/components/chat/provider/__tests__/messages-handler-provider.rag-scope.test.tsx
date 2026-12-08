@@ -144,7 +144,11 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     let submission!: Promise<boolean>;
 
     await act(async () => { submission = messagesContext.submitQuestion(linkedQuestion); });
-    expect(screen.getByRole('dialog').textContent).toContain(reference.title);
+    const sourceLink = screen.getByRole('link', { name: reference.title });
+
+    expect(sourceLink.getAttribute('href')).toBe(`/app/${workspaceId}/${outsideId}`);
+    expect(sourceLink.getAttribute('target')).toBe('_blank');
+    expect(sourceLink.getAttribute('rel')).toContain('noopener');
     expect(insertMessage).not.toHaveBeenCalled();
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
     expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith({ view_ids: [outsideId], confirm: false }, expect.any(AbortSignal));
