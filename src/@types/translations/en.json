@@ -367,6 +367,8 @@
   "newBoardText": "New board",
   "chat": {
     "sourceReferences": {
+      "suggestedTitle": "Add suggested pages to this chat?",
+      "suggestedDescription": "The workspace wiki found related pages outside the current sources. Adding them makes them available for future questions in this shared chat.",
       "retry": "Couldn’t verify the chat sources. Try sending your message again.",
       "searchWorkspace": "Search workspace",
       "title": "Add linked pages to this chat?",

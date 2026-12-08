@@ -51,6 +51,21 @@ describe('useChatSettingsLoader', () => {
     jest.clearAllMocks();
   });
 
+  it('reads the acknowledged source selection inside the same queued submission before repaint', async () => {
+    chatContext = { chatId: 'chat', requestInstance: request(jest.fn().mockResolvedValue({
+      ...settings('Chat'), source_mode: 'workspace',
+    })) };
+    const { result } = renderHook(() => useChatSettingsLoader());
+
+    await act(async () => {
+      await result.current.fetchChatSettings();
+      await result.current.persistChatSettings({ source_mode: 'selected', rag_ids: ['picked'] });
+      expect(result.current.readCurrentSettings()).toMatchObject({ source_mode: 'selected', rag_ids: ['picked'] });
+      await result.current.persistChatSettings({ source_mode: 'workspace', rag_ids: [] });
+      expect(result.current.readCurrentSettings()).toMatchObject({ source_mode: 'workspace', rag_ids: [] });
+    });
+  });
+
   it('ignores a stale settings response after switching chats', async () => {
     const chatA = deferred<ChatSettings>();
     const chatB = deferred<ChatSettings>();

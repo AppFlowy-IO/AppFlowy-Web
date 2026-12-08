@@ -7,6 +7,7 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
+import { selectWikiPage } from '../../support/page-context-evidence';
 import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectSharedStarterHistory, getRecordedRequests,
@@ -52,6 +53,7 @@ type Dispatch = Awaited<ReturnType<typeof createDispatch>>;
 type Scenario = Dispatch & {
   opened?: { chat: string; questions: string[]; selected: string };
   answer?: Awaited<ReturnType<typeof sendSharedStarter>>;
+  sourceQuestion?: string;
 };
 
 const scenarios = new WeakMap<Page, Scenario>();
@@ -308,19 +310,39 @@ Given("the radio briefing is the chat's only selected source", async ({ page, re
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('1');
 });
 
-When('I ask about a link to the dispatch database', async ({ page }) => {
-  const state = scenario(page);
+async function previewQuestion(page: Page, state: Scenario, question: string, expected: object) {
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
 
-  await page.locator('textarea').fill(dispatchLinkQuestion(page, state));
+  state.sourceQuestion = question;
+  await page.locator('textarea').fill(question);
   const [preview] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
     page.getByTestId('chat-input-send').click(),
   ]);
 
-  expect(preview.request().postDataJSON()).toEqual({ confirm: false, view_ids: [state.grid.tab] });
+  expect(preview.request().postDataJSON()).toEqual(expected);
   expect(preview.status()).toBe(200);
   expect(await preview.json()).toMatchObject({ code: 0, data: { references: [{ view_id: state.grid.tab }] } });
+}
+
+When('I ask about a link to the dispatch database', async ({ page }) => {
+  const state = scenario(page);
+
+  await previewQuestion(page, state, dispatchLinkQuestion(page, state), { confirm: false, view_ids: [state.grid.tab] });
+});
+
+Given('Page ABC is designated as a workspace wiki source', async ({ request, page }) => {
+  const state = scenario(page);
+
+  await selectWikiPage(request, state.owner.token, state.workspace, state.parent);
+});
+
+When('I ask about Dispatch tasks in plain language', async ({ page }) => {
+  const state = scenario(page);
+  const question = 'Which Dispatch tasks are due for the cobalt barge transfer?';
+
+  await previewQuestion(page, state, question, { confirm: false, view_ids: [], question });
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Add suggested pages to this chat?');
 });
 
 Then('the chat asks to add the dispatch database before sending my question', async ({ page, request }) => {
@@ -343,7 +365,7 @@ When('I dismiss the source choice and send the same draft again', async ({ page 
   await expect(page.getByRole('dialog')).toContainText('Dispatch tasks');
 });
 
-When('I choose to add the linked database and send my question', async ({ page }) => {
+When('I choose to add the database and send my question', async ({ page }) => {
   const state = scenario(page);
   const path = `/api/chat/${state.workspace}/${openedChat(state).chat}`;
   const posted = (route: string) => page.waitForResponse((res) =>
@@ -356,16 +378,32 @@ When('I choose to add the linked database and send my question', async ({ page }
 
   expect(confirmation.request().postDataJSON()).toEqual({ confirm: true, view_ids: [state.grid.tab] });
   expect(await confirmation.json()).toMatchObject({ code: 0 });
-  expect(await question.json()).toMatchObject({ code: 0, data: { content: dispatchLinkQuestion(page, state) } });
+  expect(await question.json()).toMatchObject({ code: 0, data: { content: state.sourceQuestion } });
 });
 
-Then('the other reader sees the database in the chat sources and the original question exactly once', async ({ page, request }) => {
+When('I choose to send with the current sources', async ({ page }) => {
+  const state = scenario(page);
+  const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/message/question`;
+  const [submitted] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
+    page.getByRole('button', { name: 'Send with current sources' }).click(),
+  ]);
+
+  expect(await submitted.json()).toMatchObject({ code: 0, data: { content: state.sourceQuestion } });
+});
+
+Then('the other reader sees {string} in the chat sources and the original question exactly once', async (
+  { page, request }, selection: string
+) => {
   const state = scenario(page);
   const path = `/api/chat/${state.workspace}/${openedChat(state).chat}`;
   const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(request, state.reader.token, path + '/settings');
   const { messages } = await apiGet<{ messages: { content: string }[] }>(request, state.reader.token, path + '/message');
 
+  expect(['only the briefing', 'the briefing and database']).toContain(selection);
   expect(saved.source_mode).toBe('selected');
-  expect(saved.rag_ids.sort()).toEqual([state.document, state.grid.tab].sort());
-  expect(messages.filter(({ content }) => content === dispatchLinkQuestion(page, state))).toHaveLength(1);
+  const expected = selection === 'only the briefing' ? [state.document] : [state.document, state.grid.tab];
+
+  expect(saved.rag_ids.sort()).toEqual(expected.sort());
+  expect(messages.filter(({ content }) => content === state.sourceQuestion)).toHaveLength(1);
 });

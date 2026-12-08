@@ -11,8 +11,9 @@ import { extractChatReferenceIds } from '@/components/chat/lib/source-references
 import type { ChatSourceReference } from '@/components/chat/types';
 
 interface PendingSourceChoice {
+  suggested: boolean;
   references: ChatSourceReference[];
-  choose: (choice: SourceChoice) => void;
+  onChoose: (choice: SourceChoice) => void;
 }
 
 export function useSourceReferenceConfirmation(refreshSettings: () => Promise<unknown>) {
@@ -26,10 +27,14 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
     setPending(null);
   }, [chatId, workspaceId, currentUser?.uuid, requestInstance]);
 
-  const confirmLinkedSources = useCallback(async (message: string, session: TokenSessionWitness): Promise<boolean> => {
+  const confirmSources = useCallback(async (
+    message: string, session: TokenSessionWitness, discoverWikiSources: boolean
+  ): Promise<boolean> => {
     const ids = extractChatReferenceIds(message, workspaceId, window.location.origin);
 
-    if (!ids.length) return true;
+    const suggested = !ids.length && discoverWikiSources && !!message.trim() && !/https?:\/\//i.test(message);
+
+    if (!ids.length && !suggested) return true;
     const controller = new AbortController();
     const { signal } = controller;
     const isCurrent = () => !signal.aborted && isTokenSessionCurrent(session);
@@ -43,7 +48,9 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
 
     window.addEventListener('storage', invalidateSession);
     try {
-      const references = await requestInstance.resolveSourceReferences(ids, false, signal);
+      const references = await requestInstance.resolveSourceReferences(
+        { view_ids: ids, confirm: false, ...(suggested && { question: message }) }, signal
+      );
 
       if (!isCurrent()) return false;
       if (!references.length) return true;
@@ -56,12 +63,14 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
         };
 
         signal.addEventListener('abort', dismiss, { once: true });
-        setPending({ references, choose });
+        setPending({ references, suggested, onChoose: choose });
       });
 
       if (choice === 'cancel' || !isCurrent()) return false;
       if (choice === 'add') {
-        await requestInstance.resolveSourceReferences(references.map(({ view_id }) => view_id), true, signal);
+        await requestInstance.resolveSourceReferences(
+          { view_ids: references.map(({ view_id }) => view_id), confirm: true }, signal
+        );
         if (!isCurrent()) return false;
         // Reload the complete saved selection, including additions made by another client.
         await refreshSettings();
@@ -83,5 +92,5 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
     }
   }, [workspaceId, requestInstance, refreshSettings, t]);
 
-  return { pending, confirmLinkedSources };
+  return { pending, confirmSources };
 }

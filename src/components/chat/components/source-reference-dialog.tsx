@@ -6,8 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 
 export type SourceChoice = 'add' | 'keep' | 'cancel';
 
-export function SourceReferenceDialog({ references, onChoose }: {
+export function SourceReferenceDialog({ references, suggested, onChoose }: {
   references: ChatSourceReference[];
+  suggested: boolean;
   onChoose: (choice: SourceChoice) => void;
 }) {
   const { t } = useTranslation();
@@ -16,8 +17,8 @@ export function SourceReferenceDialog({ references, onChoose }: {
     <Dialog open onOpenChange={(open) => { if (!open) onChoose('cancel'); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t('chat.sourceReferences.title')}</DialogTitle>
-          <DialogDescription>{t('chat.sourceReferences.description')}</DialogDescription>
+          <DialogTitle>{t(suggested ? 'chat.sourceReferences.suggestedTitle' : 'chat.sourceReferences.title')}</DialogTitle>
+          <DialogDescription>{t(suggested ? 'chat.sourceReferences.suggestedDescription' : 'chat.sourceReferences.description')}</DialogDescription>
         </DialogHeader>
         <ul className='max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-sm text-text-primary'>
           {references.map(({ view_id, title }) => <li key={view_id} className='break-words'>{title}</li>)}

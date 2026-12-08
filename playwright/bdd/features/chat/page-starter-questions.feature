@@ -30,5 +30,19 @@ Feature: Start a chat using the contents of its parent page
     When I ask about a link to the dispatch database
     Then the chat asks to add the dispatch database before sending my question
     When I dismiss the source choice and send the same draft again
-    And I choose to add the linked database and send my question
-    Then the other reader sees the database in the chat sources and the original question exactly once
+    And I choose to add the database and send my question
+    Then the other reader sees "the briefing and database" in the chat sources and the original question exactly once
+
+  @page-source-boundary @page-wiki-discovery
+  Scenario Outline: Consider a related workspace wiki page before sending a plain-language question
+    Given the radio briefing is the chat's only selected source
+    And Page ABC is designated as a workspace wiki source
+    When I ask about Dispatch tasks in plain language
+    Then the chat asks to add the dispatch database before sending my question
+    When I choose to <action>
+    Then the other reader sees "<selection>" in the chat sources and the original question exactly once
+
+    Examples:
+      | action                                | selection                 |
+      | add the database and send my question | the briefing and database |
+      | send with the current sources         | only the briefing         |

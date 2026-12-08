@@ -164,6 +164,8 @@
   "newBoardText": "新增看板",
   "chat": {
     "sourceReferences": {
+      "suggestedTitle": "將建議的頁面新增至此聊天？",
+      "suggestedDescription": "工作區知識庫在目前的來源之外找到相關頁面。新增後，此共用聊天的後續問題也可以使用這些頁面。",
       "retry": "暫時無法驗證聊天來源。請再傳送一次訊息。",
       "searchWorkspace": "搜尋工作區",
       "title": "將連結頁面新增至此聊天？",

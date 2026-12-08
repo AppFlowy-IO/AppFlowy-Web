@@ -85,7 +85,7 @@ function invalidateAnswerStream(stream: AnswerStreamRequest) {
 function useMessagesHandler() {
   const { workspaceId, chatId, requestInstance, currentUser } = useChatContext();
 
-  const { chatSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
+  const { chatSettings, readCurrentSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
     useChatSettingsLoader();
   const {
     state: ragScopeState,
@@ -141,7 +141,7 @@ function useMessagesHandler() {
   const [questionSending, setQuestionSending] = useState(false);
   const questionSendingRef = useRef(false);
   const [answerApplying, setAnswerApplying] = useState(false);
-  const { pending: sourceChoice, confirmLinkedSources } = useSourceReferenceConfirmation(fetchChatSettings);
+  const { pending: sourceChoice, confirmSources } = useSourceReferenceConfirmation(fetchChatSettings);
   const activeStreamRef = useRef<AnswerStreamRequest>();
   const streamScope = useMemo(
     () => ({ workspaceId, chatId, userId: currentUser?.uuid, disposed: false }),
@@ -269,7 +269,10 @@ function useMessagesHandler() {
 
         if (!isCurrent()) return false;
 
-        if (!(await confirmLinkedSources(message, senderSession)) || !isCurrent()) return false;
+        const saved = readCurrentSettings();
+        const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0;
+
+        if (!(await confirmSources(message, senderSession, discoverWikiSources)) || !isCurrent()) return false;
 
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.
@@ -369,7 +372,8 @@ function useMessagesHandler() {
       removeMessages,
       registerFetchSuggestions,
       createAssistantMessage,
-      confirmLinkedSources,
+      confirmSources,
+      readCurrentSettings,
       waitForSourceEdits,
       streamScope,
     ]
@@ -640,7 +644,7 @@ export function MessagesHandlerProvider({ children }: { children: ReactNode }) {
     <MessagesHandlerContext.Provider value={value}>
       {children}
       {value.sourceChoice && (
-        <SourceReferenceDialog references={value.sourceChoice.references} onChoose={value.sourceChoice.choose} />
+        <SourceReferenceDialog {...value.sourceChoice} />
       )}
     </MessagesHandlerContext.Provider>
   );

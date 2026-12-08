@@ -32,6 +32,7 @@ const outsideId = '22222222-2222-4222-8222-222222222222';
 const reference = { view_id: outsideId, title: 'Dispatch schedule' };
 const linkedQuestion = `Summarize ${window.location.origin}/app/${workspaceId}/${outsideId}`;
 const fetchChatSettings = jest.fn();
+const readCurrentSettings = jest.fn();
 const requestInstance = {
   resolveSourceReferences: jest.fn(),
   submitQuestion: jest.fn().mockResolvedValue({
@@ -61,6 +62,7 @@ jest.mock('@/components/chat/chat/context', () => ({
 jest.mock('@/components/chat/hooks/use-chat-settings-loader', () => ({
   useChatSettingsLoader: () => ({
     chatSettings: null,
+    readCurrentSettings,
     fetchChatSettings,
     persistChatSettings: jest.fn(),
     waitForPendingChatSettings,
@@ -123,6 +125,8 @@ function ContextProbe() {
 describe('MessagesHandlerProvider RAG scope readiness', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    readCurrentSettings.mockReturnValue(null);
+    requestInstance.resolveSourceReferences.mockReset();
     jest.useFakeTimers();
     waitForPendingChatSettings.mockResolvedValue(true);
   });
@@ -133,6 +137,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
   });
 
   async function openSourceConfirmation() {
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
     requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]);
     waitUntilReady.mockResolvedValue(true);
     const ui = render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
@@ -142,9 +147,79 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(screen.getByRole('dialog').textContent).toContain(reference.title);
     expect(insertMessage).not.toHaveBeenCalled();
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
-    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith([outsideId], false, expect.any(AbortSignal));
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith({ view_ids: [outsideId], confirm: false }, expect.any(AbortSignal));
     return { ui, submission };
   }
+
+  it.each(['add', 'keep'] as const)('lets a sender %s the wiki suggestion for a plain question', async (choice) => {
+    const question = 'Which inspections are due to be completed at North Pier?';
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]).mockResolvedValueOnce([]);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    await act(async () => { submission = messagesContext.submitQuestion(question); });
+    expect(screen.getByRole('dialog').textContent).toContain('chat.sourceReferences.suggestedTitle');
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith(
+      { view_ids: [], confirm: false, question }, expect.any(AbortSignal)
+    );
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByText(`chat.sourceReferences.${choice}`));
+      expect(await submission).toBe(true);
+    });
+    if (choice === 'add') {
+      expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith(
+        { view_ids: [outsideId], confirm: true }, expect.any(AbortSignal)
+      );
+    } else {
+      expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
+    }
+
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: question }));
+  });
+
+  it.each([
+    { source_mode: 'workspace', rag_ids: [] },
+    { source_mode: 'none', rag_ids: [] },
+    { source_mode: 'inherited_parent', rag_ids: [] },
+    { source_mode: 'selected', rag_ids: [] },
+    { rag_ids: ['old-client-source'] },
+  ])('skips wiki discovery with saved settings %j', async (scope) => {
+    readCurrentSettings.mockReturnValue(scope);
+    waitUntilReady.mockResolvedValue(true);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => { expect(await messagesContext.submitQuestion('What is due?')).toBe(true); });
+    expect(requestInstance.resolveSourceReferences).not.toHaveBeenCalled();
+  });
+
+  it('sends a normal selected-scope question when the wiki finds no outside page', async () => {
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => { expect(await messagesContext.submitQuestion('What is due?')).toBe(true); });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('skips wiki discovery for a verified starter or an external URL in a selected chat', async () => {
+    const session = signIn('user-id');
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => {
+      await messagesContext.submitQuestion('Which action is overdue?', { pageContextId: 'inside', session });
+      await messagesContext.submitQuestion('Consult https://other.example/dispatch');
+    });
+    expect(requestInstance.resolveSourceReferences).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
+  });
 
   it('adds the confirmed sources before saving the original shared question exactly once', async () => {
     const { submission } = await openSourceConfirmation();
@@ -152,7 +227,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
 
     requestInstance.resolveSourceReferences.mockReturnValueOnce(write.promise);
     await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.add')); });
-    expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith([outsideId], true, expect.any(AbortSignal));
+    expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith({ view_ids: [outsideId], confirm: true }, expect.any(AbortSignal));
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
     await act(async () => { write.resolve([]); expect(await submission).toBe(true); });
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);

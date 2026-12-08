@@ -90,17 +90,25 @@ describe('ChatRequest', () => {
       const refs = [{ view_id: 'view-abc', title: 'Page ABC' }];
       const signal = new AbortController().signal;
       mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs } } });
-      await expect(chatRequest.resolveSourceReferences(['view-abc'], confirm, signal)).resolves.toEqual(refs);
+      await expect(chatRequest.resolveSourceReferences({ view_ids: ['view-abc'], confirm }, signal)).resolves.toEqual(refs);
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(
         '/api/chat/workspace-123/chat-456/source-references', { view_ids: ['view-abc'], confirm },
         expect.objectContaining({ signal })
       );
     });
 
+    it('previews a natural-language question without posting a turn', async () => {
+      const payload = { view_ids: [], question: 'When is dispatch scheduled?', confirm: false };
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: [] } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual([]);
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/chat/workspace-123/chat-456/source-references',
+        payload, expect.anything());
+    });
+
     it('propagates a rejected source addition', async () => {
       const failure = { code: 403, message: 'Unable to add the referenced source' };
       mockAxiosInstance.post.mockResolvedValue({ data: failure });
-      await expect(chatRequest.resolveSourceReferences(['view-abc'], true)).rejects.toEqual(failure);
+      await expect(chatRequest.resolveSourceReferences({ view_ids: ['view-abc'], confirm: true })).rejects.toEqual(failure);
     });
   });
 
