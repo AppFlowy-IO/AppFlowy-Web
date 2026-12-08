@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { ReactComponent as ChatIcon } from '@/assets/icons/chat_suggestion.svg';
 import { Button } from '@/components/ui/button';
+import { CheckboxIndicator } from '@/components/ui/checkbox-indicator';
+import { cn } from '@/lib/utils';
 
 type MessageAction<T extends string> = {
   id: T;
@@ -54,24 +56,33 @@ export function InteractiveMessage<T extends string>({
         <ul className='min-w-0 max-w-full space-y-1'>
           {pages.map(({ id, label, workspaceId }) => (
             <li key={id} className='flex items-center gap-2 py-1 text-sm'>
-              <input
-                type='checkbox'
-                aria-label={label}
-                checked={selected.has(id)}
-                disabled={disabled}
-                className='h-4 w-4 shrink-0 cursor-pointer accent-fill-theme-thick focus-visible:ring-2 focus-visible:ring-border-theme-thick'
-                onChange={(event) => {
-                  const checked = event.currentTarget.checked;
+              <span className='relative inline-flex h-6 w-6 shrink-0 items-center justify-center'>
+                <input
+                  type='checkbox'
+                  aria-label={label}
+                  checked={selected.has(id)}
+                  disabled={disabled}
+                  className='peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed forced-colors:appearance-auto forced-colors:opacity-100'
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked;
 
-                  setSelected((previous) => {
-                    const next = new Set(previous);
+                    setSelected((previous) => {
+                      const next = new Set(previous);
 
-                    if (checked) next.add(id);
-                    else next.delete(id);
-                    return next;
-                  });
-                }}
-              />
+                      if (checked) next.add(id);
+                      else next.delete(id);
+                      return next;
+                    });
+                  }}
+                />
+                <CheckboxIndicator
+                  checked={selected.has(id)}
+                  className={cn(
+                    'pointer-events-none rounded-200 peer-focus-visible:ring-2 peer-focus-visible:ring-border-theme-thick peer-disabled:opacity-50 forced-colors:hidden',
+                    !disabled && !selected.has(id) && 'peer-hover:text-border-primary-hover'
+                  )}
+                />
+              </span>
               <a
                 className='break-words text-text-action underline underline-offset-2 hover:text-text-action-hover'
                 href={`/app/${encodeURIComponent(workspaceId)}/${encodeURIComponent(id)}`}

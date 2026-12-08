@@ -457,14 +457,31 @@ When('I select only the Dispatch tasks database in the reply', async ({ page }) 
   const add = reply.getByRole('button', { name: 'Add and send' });
   const database = reply.getByRole('checkbox', { name: 'Dispatch tasks', exact: true });
   const tides = reply.getByRole('checkbox', { name: 'Tide log', exact: true });
+  const databaseRow = reply.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Dispatch tasks', exact: true }) });
+  const checkedIcon = databaseRow.getByTestId('checkbox-checked-icon');
+  const iconSize = await page.evaluate(() => `${parseFloat(getComputedStyle(document.documentElement).fontSize) * 1.25}px`);
 
   await expect(reply.getByRole('checkbox')).toHaveCount(2);
+  await expect(checkedIcon).toBeVisible();
+  await expect(checkedIcon).toHaveCSS('width', iconSize);
+  await expect(checkedIcon).toHaveCSS('height', iconSize);
+  await expect(database).toHaveCSS('opacity', '0');
+  await expect(database).toBeChecked();
+  await expect(tides).toBeChecked();
   await tides.uncheck();
-  await database.uncheck();
+  await database.focus();
+  await page.keyboard.press('Space');
+  await expect(database).not.toBeChecked();
+  await expect(databaseRow.getByTestId('checkbox-unchecked-icon')).toBeVisible();
+  await expect(database).toBeFocused();
   await expect(add).toBeDisabled();
-  await database.check();
+  await page.keyboard.press('Space');
+  await expect(database).toBeChecked();
+  await expect(databaseRow.getByTestId('checkbox-checked-icon')).toBeVisible();
   await expect(add).toBeEnabled();
   await expect(tides).not.toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(reply.getByRole('link', { name: 'Dispatch tasks', exact: true })).toBeFocused();
 });
 
 // A future contract is simulated on this response only. Authorization, chat settings and
