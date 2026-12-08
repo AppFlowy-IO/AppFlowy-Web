@@ -3,6 +3,36 @@ import { expect, Page, Route, test } from '@playwright/test';
 const restriction = 'Signup is not allowed for this email address. Contact your administrator to request access.';
 const restrictionMessage = 'Sign-up is not allowed for this email address. Contact your administrator to request access.';
 
+for (const [errorCode, message] of [
+  ['saml_scim_provisioning_required', 'Your account has not been provisioned for this sign-in method. Contact your administrator.'],
+  ['saml_scim_identity_conflict', 'Your sign-in identity does not match the provisioned account. Contact your administrator.'],
+]) {
+  test(`SAML ${errorCode} stops sign-in before token exchange and allows returning to login`, async ({ page, baseURL }) => {
+    await mockServices(page);
+    const tokenRequests: string[] = [];
+
+    await page.route('**/gotrue/token**', (route) => {
+      tokenRequests.push(route.request().url());
+      return route.fulfill({ status: 503 });
+    });
+    const callback = new URL('/auth/callback', baseURL!);
+
+    callback.searchParams.set('code', 'must-not-be-exchanged');
+    callback.hash = new URLSearchParams({
+      error: 'access_denied', error_code: errorCode, error_description: 'SQLSTATE private diagnostic',
+    }).toString();
+    await page.goto(callback.toString());
+    const dialog = page.getByRole('dialog');
+
+    await expect(dialog.getByText(message, { exact: true })).toBeVisible();
+    await expect(dialog).not.toContainText('expired');
+    await expect(dialog).not.toContainText('SQLSTATE');
+    expect(tokenRequests).toEqual([]);
+    await dialog.getByRole('button', { name: 'Back to Home' }).click();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  });
+}
+
 // Exercise the production login route and callback. Only the Cloud/GoTrue
 // boundaries are fixtures; these tests never create an account or a session.
 async function mockServices(page: Page, catalog?: (route: Route) => Promise<void>) {

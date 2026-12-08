@@ -5537,6 +5537,7 @@
     "EXPORT_PROBLEM": "We couldn't finish the export.",
     "UPLOAD_MISSING": "We couldn't find this upload.",
     "UPLOAD_EXPIRED": "This upload has expired.",
+    "IMPORT_EXPIRED": "This import didn't finish in time and was stopped. Try importing again.",
     "UPGRADE_REQUIREMENT": "An upgrade is required for this action.",
     "ARCHIVE_PROBLEM": "We couldn't extract this ZIP file.",
     "WORKSPACE_OPEN_PROBLEM": "We couldn't open this workspace.",
@@ -5614,6 +5615,8 @@
     "SIGN_UP_DISABLED": "Sign-ups are disabled. Contact your administrator to request access.",
     "SIGN_UP_RESTRICTED": "Sign-up is not allowed for this email address. Contact your administrator to request access.",
     "ACCOUNT_SUSPENDED": "Your account is suspended. Contact support for help.",
+    "SAML_PROVISIONING_REQUIRED": "Your account has not been provisioned for this sign-in method. Contact your administrator.",
+    "SAML_IDENTITY_CONFLICT": "Your sign-in identity does not match the provisioned account. Contact your administrator.",
     "CURRENT_PASSWORD_INCORRECT": "Your current password is incorrect. Try again."
   },
   "userErrorDetail": {

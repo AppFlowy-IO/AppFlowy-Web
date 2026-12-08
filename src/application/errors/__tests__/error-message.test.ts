@@ -200,6 +200,40 @@ describe('shared error presentation', () => {
 });
 
 describe('GoTrue namespace and legacy responses', () => {
+  it.each([
+    ['saml_scim_provisioning_required', 'Your account has not been provisioned for this sign-in method. Contact your administrator.'],
+    ['saml_scim_identity_conflict', 'Your sign-in identity does not match the provisioned account. Contact your administrator.'],
+  ])('preserves the SAML refusal %s without showing arbitrary provider diagnostics', (code, message) => {
+    for (const separator of ['?', '#']) {
+      const params = new URLSearchParams({ error: 'access_denied', error_code: code, error_description: diagnostic });
+      const result = parseGoTrueErrorFromUrl(`https://appflowy.test/auth/callback${separator}${params}`);
+
+      expect(result).toMatchObject({ code: -1, sourceDomain: 'gotrue', errorCode: code, message });
+      expect(userFriendlyErrorMessage(result)).toBe(message);
+      expect(getErrorDiagnostic(result)).toBe(diagnostic);
+      expect(result?.message).not.toContain('expired');
+      expect(result?.message).not.toContain('SQLSTATE');
+    }
+
+    const response = parseGoTrueFailure({ response: { status: 403, data: { error_code: code, msg: diagnostic } } });
+
+    expect(response).toMatchObject({ code: 403, errorCode: code, message });
+  });
+
+  it('uses localized catalog copy for a SAML refusal while preserving its machine identity', () => {
+    const result = parseGoTrueError({ error: 'access_denied', error_code: 'saml_scim_provisioning_required', msg: diagnostic });
+    const instance = i18next.createInstance();
+
+    void instance.init({ lng: 'fr', resources: { fr: { translation: { userError: {
+      SAML_PROVISIONING_REQUIRED: 'Votre compte n’a pas été provisionné pour cette méthode de connexion. Contactez votre administrateur.',
+    } } } } });
+    expect(userFriendlyErrorMessage(result, { t: instance.t, locale: 'fr' })).toBe(
+      'Votre compte n’a pas été provisionné pour cette méthode de connexion. Contactez votre administrateur.'
+    );
+    expect(result.errorCode).toBe('saml_scim_provisioning_required');
+    expect(getErrorDiagnostic(result)).toBe(diagnostic);
+  });
+
   it.each(['?', '#'])('explains a signup-whitelist rejection in an OAuth %s callback', (separator) => {
     const params = new URLSearchParams({ error: 'access_denied', error_code: '', error_description: signupRestriction });
     const result = parseGoTrueErrorFromUrl(`https://appflowy.test/auth/callback${separator}${params}`);
