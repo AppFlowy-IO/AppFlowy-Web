@@ -65,6 +65,9 @@ interface ProviderMessage {
 }
 
 interface AnswerEvent {
+  code?: number;
+  error?: string;
+  message?: string;
   [StreamType.TEXT]?: string;
   [StreamType.META_DATA]?: { citation_id: string; source_kind: string; view_id: string; block_id?: string; database_id?: string; database_row_id?: string }[];
 }
@@ -101,6 +104,9 @@ export function readRecordedPrompt(requests: { messages: ProviderMessage[] }[]) 
 function readStarterAnswer(body: string) {
   const events = body.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as AnswerEvent);
 
+  const failure = events.find((event) => event.error || event.code);
+
+  if (failure) throw new Error(`Shared answer stream failed (${failure.code ?? 'provider'}): ${failure.message || failure.error}`);
   return {
     citations: events.flatMap((event) => event[StreamType.META_DATA] || []),
     finalText: events.map((event) => event[StreamType.TEXT] || '').join(''),
@@ -128,18 +134,22 @@ export async function sendSharedStarter(
     submitted,
     posted('/answer/stream').then(async (response) => {
       if (!response.ok()) throw new Error(`Shared answer stream returned ${response.status()}: ${await response.text()}`);
-      return response;
+      const body = await response.text();
+      const { finalText, citations } = readStarterAnswer(body);
+
+      // A rejected AI stream never produces a saved answer. Surface the diagnostic immediately.
+      expect(finalText.trim(), 'Shared answer stream ended without answer text').not.toBe('');
+      return { response, finalText, citations };
     }),
     posted('/message/answer'),
     page.getByRole('button', { name: selected, exact: true }).click(),
   ]);
 
-  expect(stream.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });
-  expect(stream.request().postDataJSON()).not.toHaveProperty('private_evidence');
-  expect(stream.status()).toBe(200);
-  const { finalText, citations } = readStarterAnswer(await stream.text());
+  expect(stream.response.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });
+  expect(stream.response.request().postDataJSON()).not.toHaveProperty('private_evidence');
+  expect(stream.response.status()).toBe(200);
+  const { finalText, citations } = stream;
 
-  expect(finalText.trim()).not.toBe('');
   expect(answer.request().postDataJSON()).toMatchObject({
     question_message_id: sent.message_id, content: finalText, meta_data: citations,
   });

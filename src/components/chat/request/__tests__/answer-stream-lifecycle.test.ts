@@ -89,6 +89,24 @@ describe('answer stream transport lifetime', () => {
     expect(body.locked).toBe(false);
   });
 
+  it.each([
+    [{ code: 1054, message: 'Evidence changed', error: 'Evidence changed' }, 'Evidence changed'],
+    [{ error: 'Invalid citation' }, 'Invalid citation'],
+  ])('propagates terminal provider errors without finishing a partial reply', async (failure, message) => {
+    const { source, body } = openStream();
+    const onMessage = jest.fn();
+    const { streamPromise } = await new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, onMessage);
+
+    source.enqueue(new TextEncoder().encode(JSON.stringify({ [StreamType.TEXT]: 'unverified' }) + '\n'));
+    source.enqueue(new TextEncoder().encode(JSON.stringify(failure) + '\n'));
+    source.close();
+
+    await expect(streamPromise).rejects.toMatchObject({ message });
+    expect(onMessage).toHaveBeenCalledWith('unverified', [], false);
+    expect(onMessage).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), true);
+    expect(body.locked).toBe(false);
+  });
+
   it('allows cleanup to cancel an already errored body without an unhandled rejection', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { source, body } = openStream();

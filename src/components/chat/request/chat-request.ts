@@ -30,7 +30,7 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
-import { extractNextJsonObject } from './stream-json-parser';
+import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
 
@@ -458,33 +458,32 @@ export class ChatRequest {
 
             if (!extracted) break;
 
-            try {
-              const data = JSON.parse(extracted.jsonStr);
+            const data = JSON.parse(extracted.jsonStr);
+            const failure = getAIStreamError(data);
 
-              Object.entries(data).forEach(([key, value]) => {
-                if (key === StreamType.META_DATA) {
-                  if (Array.isArray(value)) {
-                    metadata.push(...value.filter(isChatMessageMetadata));
-                  }
+            if (failure) throw failure;
 
-                  return;
+            Object.entries(data).forEach(([key, value]) => {
+              if (key === StreamType.META_DATA) {
+                if (Array.isArray(value)) {
+                  metadata.push(...value.filter(isChatMessageMetadata));
                 }
 
-                if (key === StreamType.PROGRESS) {
-                  onProgress?.(value as string);
-                  return;
-                }
+                return;
+              }
 
-                // Only append known content types to the answer text
-                if (key === StreamType.TEXT || key === StreamType.IMAGE) {
-                  text += value;
-                }
-              });
+              if (key === StreamType.PROGRESS) {
+                onProgress?.(value as string);
+                return;
+              }
 
-              onMessage(text, [], false);
-            } catch (e) {
-              console.error('Failed to parse JSON:', e);
-            }
+              // Only append known content types to the answer text
+              if (key === StreamType.TEXT || key === StreamType.IMAGE) {
+                text += value;
+              }
+            });
+
+            onMessage(text, [], false);
 
             buffer = buffer.slice(extracted.nextIndex);
           }
@@ -492,7 +491,8 @@ export class ChatRequest {
 
         onMessage(text, metadata, true);
       } catch (error) {
-        console.error('Stream reading error:', error);
+        // The cancel handle can run after fetch has already aborted its reader.
+        if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
       } finally {
         reader.releaseLock();
         try {
