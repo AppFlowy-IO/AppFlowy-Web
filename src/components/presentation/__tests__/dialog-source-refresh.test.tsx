@@ -9,7 +9,6 @@ import '../DocumentPresenter';
 import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
-import { cachedSavedDecks, forgetSavedDecks, listCachedSavedDecks } from '../saved-deck-cache';
 import { artifactToDeck } from '../server-adapter';
 import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
 
@@ -187,7 +186,6 @@ beforeEach(() => {
   mockCover = undefined;
   setActiveRowPage(null);
   mockRequest.mockImplementation(mockWire);
-  forgetSavedDecks('workspace', 'user');
 });
 
 test('a rename keeps an open AI Slides studio and its running generation', async () => {
@@ -452,20 +450,4 @@ test('a cover change shows on the open title slide without reloading the documen
   expect(screen.getByLabelText('Slide 1 of 2')).toBe(slide);
   expect(slide.querySelector('.ps-doc-cover img')?.getAttribute('src')).toBe('/covers/m_cover_image_3.png');
   expect(mockLoadView).toHaveBeenCalledTimes(loads);
-});
-
-test('closing an AI dialog drops the cached deck catalog; closing a document presentation keeps it', async () => {
-  await listCachedSavedDecks({ workspaceId: 'workspace', pageId: 'document' }, 'user');
-  render(<PresentEntry viewId='document' />);
-
-  await presentDocument();
-  fireEvent.click(await screen.findByRole('button', { name: 'Exit presentation' }));
-  await waitFor(() => expect(screen.queryByLabelText('Slide 1 of 2')).toBeNull());
-  expect(cachedSavedDecks('workspace', 'user')).toEqual([]);
-
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Generate AI ppt' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Close generation settings' }, { timeout: 5000 }));
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Create presentation settings' })).toBeNull());
-  expect(cachedSavedDecks('workspace', 'user')).toBeUndefined();
 });

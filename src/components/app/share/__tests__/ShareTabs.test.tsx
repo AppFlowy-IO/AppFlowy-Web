@@ -7,28 +7,17 @@ const mockUpdateGroupInAccessList = jest.fn();
 const mockSharePanelProps = jest.fn();
 const mockPublishPanelProps = jest.fn();
 const mockUseViewActionPermissions = jest.fn();
-const mockAISlidesPanelProps = jest.fn();
 let mockCanShare = true;
 let mockHasLoadedPermission = true;
 let mockIsLoadingPermission = false;
 let mockIsLoadingPeople = false;
 let mockOutlineViewAvailable = true;
-let mockAIEnabled = true;
-
-jest.mock('@/components/presentation/AISlidesSharePanel', () => ({
-  __esModule: true,
-  default: (props: unknown) => {
-    mockAISlidesPanelProps(props);
-    return <div data-testid='ai-slides-panel' />;
-  },
-}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 jest.mock('@/components/app/app.hooks', () => ({
-  useAIEnabled: () => mockAIEnabled,
   useAppView: (viewId: string) => (mockOutlineViewAvailable ? { view_id: viewId, is_published: false } : undefined),
 }));
 
@@ -94,64 +83,16 @@ function renderShareTabs(hidePublish: boolean) {
 }
 
 describe('ShareTabs publish availability', () => {
-  it('opens AI Slides for a row while checking access on its containing database', async () => {
-    render(
-      <ShareTabs
-        opened
-        viewId='database-view'
-        presentationViewId='row-document'
-        presentationIsRow
-        presentationTitle='Project'
-        onPresentationRequest={jest.fn()}
-        hidePublish
-        onClose={() => undefined}
-      />
-    );
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'AI Slides' }), { button: 0, ctrlKey: false });
-    await screen.findByTestId('ai-slides-panel');
-    expect(mockAISlidesPanelProps).toHaveBeenCalledWith(
-      expect.objectContaining({
-        viewId: 'row-document',
-        permissionViewId: 'database-view',
-        isRow: true,
-        title: 'Project',
-      })
-    );
-  });
   beforeEach(() => {
     mockSharePanelProps.mockClear();
     mockUpdateGroupInAccessList.mockClear();
     mockPublishPanelProps.mockClear();
     mockUseViewActionPermissions.mockClear();
-    mockAISlidesPanelProps.mockClear();
     mockCanShare = true;
     mockHasLoadedPermission = true;
     mockIsLoadingPermission = false;
     mockIsLoadingPeople = false;
     mockOutlineViewAvailable = true;
-    mockAIEnabled = true;
-  });
-
-  it('hides AI Slides when server AI is disabled without loading the presentation panel', () => {
-    mockAIEnabled = false;
-    render(<ShareTabs opened viewId='page' presentationViewId='page' onPresentationRequest={jest.fn()} onClose={jest.fn()} />);
-    expect(screen.queryByRole('tab', { name: 'AI Slides' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'shareAction.shareTab' })).toBeTruthy();
-    expect(screen.getByTestId('share-panel')).toBeTruthy();
-    expect(mockAISlidesPanelProps).not.toHaveBeenCalled();
-  });
-
-  it('returns to Share if AI is disabled while AI Slides is selected', async () => {
-    const props = { opened: true, viewId: 'page', presentationViewId: 'page', onPresentationRequest: jest.fn(), onClose: jest.fn() };
-    const view = render(<ShareTabs {...props} />);
-
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'AI Slides' }), { button: 0, ctrlKey: false });
-    await screen.findByTestId('ai-slides-panel');
-    mockAIEnabled = false;
-    view.rerender(<ShareTabs {...props} />);
-    expect(screen.queryByRole('tab', { name: 'AI Slides' })).toBeNull();
-    expect(screen.queryByTestId('ai-slides-panel')).toBeNull();
-    expect(screen.getByTestId('share-panel')).toBeTruthy();
   });
 
   it('keeps Share available while removing Publish when requested', () => {

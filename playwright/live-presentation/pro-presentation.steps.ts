@@ -327,7 +327,7 @@ Then('the preview shows a saved deck in the approved template', async ({ page })
   value.initialSceneHash = scene.hash;
 });
 
-When('the test user reloads the page and opens that saved presentation from Share', async ({ page }) => {
+When('the test user reloads the page and reopens its saved presentation from the Present menu', async ({ page }) => {
   const value = state(page);
   const original = value.initialArtifact!;
 
@@ -339,17 +339,8 @@ When('the test user reloads the page and opens that saved presentation from Shar
   value.actionStart = value.network.records.length;
   await page.getByRole('button', { name: 'Close presentation preview', exact: true }).click();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByTestId('share-button').first().click();
-  await page.getByRole('tab', { name: 'AI Slides', exact: true }).click();
-  const catalog = page.getByRole('region', { name: 'Workspace presentations', exact: true });
-  // Independent runs may produce identical titles; open the exact artifact created by this run.
-  const row = catalog.locator(`[data-artifact-id="${value.initialArtifact!.id}"]`);
-
-  try {
-    await row.getByRole('button', { name: 'Preview', exact: true }).click();
-  } catch {
-    throw new Error('Unable to open the task-owned saved presentation from the Share catalog.');
-  }
+  await page.getByTestId('present-button').click();
+  await page.getByRole('menuitem', { name: 'Generate AI ppt', exact: true }).click();
 
   await expect(page.getByRole('button', { name: 'Edit story plan', exact: true })).toBeVisible();
 });

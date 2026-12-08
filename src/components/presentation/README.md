@@ -5,9 +5,9 @@ This feature provides **Present document**, **Present AI mind map**, and **AI Sl
 The **Present** button is enabled in page and modal headers by `PRESENTATION_ENTRY_ENABLED` in [`feature-flags.ts`](./feature-flags.ts). The entry requires server info to confirm official AppFlowy Cloud hosting.
 
 AI presentation actions also follow the server's `ai_enabled` capability through `useAIEnabled`.
-When AI is disabled, including self-hosted servers without a configured model, the AI mind-map and
-slide menu items, direct AI generation button, and **Share → AI Slides** tab are hidden. The AI
-catalog panel does not mount or load in that state. Document presentation does not require AI.
+With AI enabled, **Present → Generate AI ppt** opens the current page’s saved deck or its creation
+settings. When the server disables AI, the AI mind-map and slide actions are hidden. Document
+presentation remains available.
 
 ## Run locally
 
@@ -18,8 +18,7 @@ pnpm dev --host 127.0.0.1 --port 5182 --strictPort
 
 Use the app's normal server configuration and sign in at `/app`. The configured Cloud deployment must provide the presentation endpoints. This worktree does not start a model provider, mock backend, Cloud proxy, or unauthenticated presentation lab.
 
-- **Share → AI Slides** lists up to 30 authorized workspace presentations. Catalog cards read titles and slide counts with at most four artifact reads in flight; slide scenes load only for the deck opened by Preview, Present or Download. A failed artifact stays local to its card. This is a workspace catalog, not a current-page list. Successful metadata lists are reused for a minute per user; Retry, or closing an AI presentation dialog, lists it again.
-- Presentation style management and prompt administration remain implemented without an entry in the Settings dialog. The server checks administrator access; normal generation never sends a system prompt or provider configuration from the browser.
+Presentation style management and prompt administration remain implemented without an entry in the Settings dialog. The server checks administrator access. Normal generation never sends a system prompt or provider configuration from the browser.
 
 ## Server integration
 
@@ -48,7 +47,7 @@ saved artifact without a new generation request. Any generation-setting change r
 immediately; late network replies cannot restore Open for obsolete inputs. Open revalidates, and a
 miss never silently submits paid generation. AI Slides first opens the saved deck for the current
 page, without preparing sources or assessing them. Regenerate opens settings; a page with no deck
-opens settings directly. Share-provided decks render immediately from their existing plan/scene.
+opens settings directly.
 Loading, preview and settings share one dialog with fixed viewport-bounded dimensions. The footer
 stays at the bottom while the settings body scrolls; its progress line has reserved space.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
