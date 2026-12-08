@@ -7,7 +7,7 @@ import { EventType, on } from '@/application/session/event';
 import { isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
 import type { SourceChoice } from '@/components/chat/components/source-reference-dialog';
-import { extractChatReferenceIds } from '@/components/chat/lib/source-references';
+import { extractChatReferenceIds, isWikiDiscoveryQuestion } from '@/components/chat/lib/source-references';
 import type { ChatSourceReference } from '@/components/chat/types';
 
 interface PendingSourceChoice {
@@ -32,7 +32,7 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
   ): Promise<boolean> => {
     const ids = extractChatReferenceIds(message, workspaceId, window.location.origin);
 
-    const suggested = !ids.length && discoverWikiSources && !!message.trim() && !/https?:\/\//i.test(message);
+    const suggested = !ids.length && discoverWikiSources && isWikiDiscoveryQuestion(message);
 
     if (!ids.length && !suggested) return true;
     const controller = new AbortController();

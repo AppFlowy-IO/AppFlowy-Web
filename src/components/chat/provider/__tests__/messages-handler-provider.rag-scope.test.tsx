@@ -207,6 +207,17 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('still sends the entire question when it exceeds the wiki query byte limit', async () => {
+    const question = '港'.repeat(1366);
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => { expect(await messagesContext.submitQuestion(question)).toBe(true); });
+    expect(requestInstance.resolveSourceReferences).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: question }));
+  });
+
   it('skips wiki discovery for a verified starter or an external URL in a selected chat', async () => {
     const session = signIn('user-id');
 

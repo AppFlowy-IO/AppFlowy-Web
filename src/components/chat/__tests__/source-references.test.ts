@@ -1,4 +1,4 @@
-import { extractChatReferenceIds } from '@/components/chat/lib/source-references';
+import { extractChatReferenceIds, isWikiDiscoveryQuestion } from '@/components/chat/lib/source-references';
 
 const workspace = '11111111-1111-4111-8111-111111111111';
 const view = '22222222-2222-4222-8222-222222222222';
@@ -34,4 +34,11 @@ it('uses the same first twenty unique page references as Cloud for long messages
 
 it('recognizes the server-supported compact identifier in a database row permalink', () => {
   expect(extractChatReferenceIds(`${link}?r=${view.replace(/-/g, '')}&v=${tab}`, workspace, origin)).toEqual([tab]);
+});
+
+it('uses the wiki query byte limit for both ASCII and multibyte messages', () => {
+  expect(isWikiDiscoveryQuestion('a'.repeat(4096))).toBe(true);
+  expect(isWikiDiscoveryQuestion('a'.repeat(4097))).toBe(false);
+  expect(isWikiDiscoveryQuestion('港'.repeat(1365) + 'a')).toBe(true);
+  expect(isWikiDiscoveryQuestion('港'.repeat(1365) + 'ab')).toBe(false);
 });
