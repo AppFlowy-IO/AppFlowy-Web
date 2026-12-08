@@ -1,6 +1,8 @@
 import { type APIRequestContext, type APIResponse, expect } from '@playwright/test';
 import * as Y from 'yjs';
 
+import { AccessLevel } from '../../src/application/types';
+
 import { apiGet, apiHeaders, apiPost } from './dashboard-shared-helpers';
 import { checklistItem, meetingDecision, type seedPageContextSources } from './page-context-fixture';
 import { TestConfig } from './test-config';
@@ -36,10 +38,12 @@ interface Evidence {
   dependency_revisions: { kind: string; id: string; revision: string }[];
 }
 
-export async function shareFixturePage(request: APIRequestContext, owner: string, workspace: string, view: string, email: string) {
+export async function shareFixturePage(
+  request: APIRequestContext, owner: string, workspace: string, view: string, email: string, accessLevel = AccessLevel.ReadOnly
+) {
   const response = await request.put(`${TestConfig.apiUrl}/api/sharing/workspace/${workspace}/view`, {
     headers: apiHeaders(owner),
-    data: { view_id: view, emails: [email], access_level: 10, auto_confirm: true },
+    data: { view_id: view, emails: [email], access_level: accessLevel, auto_confirm: true },
   });
 
   await expect(response).toBeOK();
