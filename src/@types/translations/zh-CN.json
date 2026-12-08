@@ -229,6 +229,7 @@
   "newBoardText": "新建看板",
   "chat": {
     "sourceReferences": {
+      "textOnly": "你可以使用当前来源发送这个问题。",
       "suggestedTitle": "要使用这些建议页面吗？",
       "retry": "暂时无法验证聊天来源。请尝试重新发送消息。",
       "searchWorkspace": "搜索工作空间",

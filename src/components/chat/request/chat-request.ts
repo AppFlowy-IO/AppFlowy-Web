@@ -17,7 +17,7 @@ import {
   ChatMessageMetadata,
   ChatMessage,
   ChatSettings,
-  ChatSourceReference,
+  ChatSourcePreview,
   GetChatMessagesPayload,
   RepeatedChatMessage,
   ResponseFormat,
@@ -30,6 +30,7 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
+import { interactionParams, readRelatedQuestions, readSourcePreview } from './interactive-replies';
 import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -315,17 +316,17 @@ export class ChatRequest {
     }
   }
 
-  async getSuggestions(questionId: number) {
+  async getSuggestions(questionId: number): Promise<Suggestions> {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/${questionId}/related_question`;
 
     const res = await this.axiosInstance.get<{
       code: number;
-      data: Suggestions;
+      data: { message_id: number | string; items: unknown; message?: unknown };
       message: string;
-    }>(url);
+    }>(url, { params: interactionParams });
 
     if (res?.data.code === 0) {
-      return res.data.data;
+      return readRelatedQuestions(res.data.data);
     }
 
     return Promise.reject(res?.data);
@@ -355,16 +356,19 @@ export class ChatRequest {
   async resolveSourceReferences(
     payload: { view_ids: string[]; confirm: boolean; question?: string },
     signal?: AbortSignal
-  ): Promise<ChatSourceReference[]> {
+  ): Promise<ChatSourcePreview> {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/source-references`;
     const { data } = await this.axiosInstance.post<{
       code: number;
-      data: { references: ChatSourceReference[] };
+      data: { references: unknown; message?: unknown };
       message: string;
-    }>(url, payload, { signal, authSessionWitness: captureTokenSession() });
+    }>(url, payload, {
+      signal, authSessionWitness: captureTokenSession(),
+      ...(!payload.confirm && { params: interactionParams }),
+    });
 
     if (data.code !== 0) throw data;
-    return data.data.references;
+    return readSourcePreview(data.data);
   }
 
   async submitQuestion(payload: SendQuestionPayload) {

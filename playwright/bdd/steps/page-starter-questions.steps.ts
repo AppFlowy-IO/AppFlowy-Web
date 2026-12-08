@@ -348,6 +348,7 @@ async function previewQuestion(
       page.getByTestId('chat-input-send').click(),
     ]);
 
+    expect(new URL(preview.url()).searchParams.get('interaction_version')).toBe('1');
     expect(preview.request().postDataJSON()).toEqual(expected);
     expect(preview.status()).toBe(200);
     return await preview.json();
@@ -464,6 +465,47 @@ When('I select only the Dispatch tasks database in the reply', async ({ page }) 
   await database.check();
   await expect(add).toBeEnabled();
   await expect(tides).not.toBeChecked();
+});
+
+// A future contract is simulated on this response only. Authorization, chat settings and
+// the eventual question use the public Cloud API and are checked again as a second reader.
+const futureSourceText = 'The dispatch database may help with this question.';
+
+When('I send a linked question and the server returns a future interaction type', async ({ page }) => {
+  const state = scenario(page);
+  const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
+  const question = dispatchLinkQuestion(page, state);
+
+  await page.route((url) => url.pathname === endpoint, async (route) => {
+    const upstream = await route.fetch();
+    const body = await upstream.json();
+
+    expect(route.request().postDataJSON()).toEqual({ confirm: false, view_ids: [state.grid.tab] });
+    expect(new URL(route.request().url()).searchParams.get('interaction_version')).toBe('1');
+    expect(body).toMatchObject({ code: 0, data: { references: [{ view_id: state.grid.tab }] } });
+    await route.fulfill({ response: upstream, json: { ...body, data: {
+      ...body.data, message: { content: futureSourceText, interaction: { version: 24, kind: 'pending_review' } },
+    } } });
+  });
+  state.sourceQuestion = question;
+  await page.locator('textarea').fill(question);
+  await page.getByTestId('chat-input-send').click();
+});
+
+Then('the chat shows its fallback as text and waits for my decision', async ({ page, request }) => {
+  const state = scenario(page);
+  const reply = sourceReferenceReply(page);
+
+  await expect(reply.getByText(futureSourceText, { exact: true })).toBeVisible();
+  await expect(reply.getByRole('checkbox')).toHaveCount(0);
+  await expect(reply.getByRole('link')).toHaveCount(0);
+  await expect(reply.getByRole('button', { name: 'Add and send' })).toHaveCount(0);
+  await expect(page.locator('#messages-scroller').getByTestId('chat-pending-turn')
+    .getByText(state.sourceQuestion!, { exact: true })).toBeVisible();
+  const { messages } = await apiGet<{ messages: unknown[] }>(request, state.reader.token,
+    `/api/chat/${state.workspace}/${openedChat(state).chat}/message`);
+
+  expect(messages).toHaveLength(0);
 });
 
 When('I choose to add the database and send my question', async ({ page }) => {

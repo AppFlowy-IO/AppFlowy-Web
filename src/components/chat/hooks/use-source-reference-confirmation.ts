@@ -15,6 +15,7 @@ export interface PendingSourceChoice {
   workspaceId: string;
   message: string;
   busy: boolean;
+  fallbackText?: string;
   suggested: boolean;
   references: ChatSourceReference[];
   onChoose: (choice: SourceChoice) => void;
@@ -56,12 +57,12 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
     signal.addEventListener('abort', clearPending);
     window.addEventListener('storage', invalidateSession);
     try {
-      const references = await requestInstance.resolveSourceReferences(
+      const { references, fallbackText } = await requestInstance.resolveSourceReferences(
         { view_ids: ids, confirm: false, ...(suggested && { question: message }) }, signal
       );
 
       if (!isCurrent()) return false;
-      if (!references.length) return true;
+      if (!references.length && fallbackText === undefined) return true;
       const choice = await new Promise<SourceChoice>((resolve) => {
         let answered = false;
         const dismiss = () => choose('cancel');
@@ -77,7 +78,7 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
         };
 
         signal.addEventListener('abort', dismiss, { once: true });
-        setPending({ workspaceId, message, busy: false, references, suggested, onChoose: choose });
+        setPending({ workspaceId, message, busy: false, references, suggested, fallbackText, onChoose: choose });
       });
 
       if (choice === 'cancel' || !isCurrent()) return false;

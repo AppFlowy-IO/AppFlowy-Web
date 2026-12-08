@@ -367,6 +367,7 @@
   "newBoardText": "New board",
   "chat": {
     "sourceReferences": {
+      "textOnly": "You can send this question with the current sources.",
       "suggestedTitle": "Use these suggested pages?",
       "retry": "Couldn’t verify the chat sources. Try sending your message again.",
       "searchWorkspace": "Search workspace",

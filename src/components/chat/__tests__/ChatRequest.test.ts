@@ -86,23 +86,68 @@ describe('ChatRequest', () => {
   });
 
   describe('resolveSourceReferences', () => {
-    it.each([false, true])('previews or confirms the exact view IDs (confirm=%s)', async (confirm) => {
-      const refs = [{ view_id: 'view-abc', title: 'Page ABC' }];
-      const signal = new AbortController().signal;
+    const id = '22222222-2222-4222-8222-222222222222';
+    const refs = [{ view_id: id, title: 'Dispatch schedule' }];
+    const path = '/api/chat/workspace-123/chat-456/source-references';
+    const signal = new AbortController().signal;
+    const payload = { view_ids: [id], confirm: false };
+
+    it.each([false, true])('keeps legacy references and negotiates only previews (confirm=%s)', async (confirm) => {
       mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs } } });
-      await expect(chatRequest.resolveSourceReferences({ view_ids: ['view-abc'], confirm }, signal)).resolves.toEqual(refs);
-      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
-        '/api/chat/workspace-123/chat-456/source-references', { view_ids: ['view-abc'], confirm },
-        expect.objectContaining({ signal })
-      );
+      await expect(chatRequest.resolveSourceReferences({ ...payload, confirm }, signal)).resolves.toEqual({ references: refs });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(path, { ...payload, confirm },
+        expect.objectContaining(confirm ? { signal } : { signal, params: { interaction_version: 1 } }));
+      if (confirm) expect(mockAxiosInstance.post.mock.calls[0][2]?.params).toBeUndefined();
+    });
+
+    it('decodes V1 source selection using the authorized references from the preview', async () => {
+      const message = { interaction: { version: 1, kind: 'select_sources' }, content: 'Use an additional page?' };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { message, references: refs } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual({ references: refs });
+    });
+
+    it.each([
+      { version: 2, kind: 'select_sources' },
+      { version: 1, kind: 'quick_replies' },
+      { version: '1', kind: 'select_sources' },
+      null,
+    ])('keeps readable text and disables unrecognized source controls %j', async (interaction) => {
+      const fallback = 'Read Dispatch schedule for details.';
+      const message = { interaction, content: fallback };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs, message } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual({ references: [], fallbackText: fallback });
+    });
+
+    it.each([
+      { view_id: 'not-a-page-id', title: 'Broken source' },
+      { view_id: id, title: null },
+    ])('disables a V1 source selection that mixes a valid and malformed option', async (badOption) => {
+      const fallbackText = 'The source list could not be displayed.';
+      const message = { interaction: { version: 1, kind: 'select_sources' }, content: fallbackText };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { message, references: [...refs, badOption] } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual({ references: [], fallbackText });
+    });
+
+    it('uses readable original titles as text when a newer instruction lacks fallback content', async () => {
+      const message = { interaction: { version: 3, kind: 'select_sources' } };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs, message } } });
+      const result = await chatRequest.resolveSourceReferences(payload);
+
+      expect(result.references).toEqual([]);
+      expect(result.fallbackText).toContain('Dispatch schedule');
+      expect(result.fallbackText).not.toContain(id);
     });
 
     it('previews a natural-language question without posting a turn', async () => {
-      const payload = { view_ids: [], question: 'When is dispatch scheduled?', confirm: false };
+      const draft = { view_ids: [], question: 'When is dispatch scheduled?', confirm: false };
+
       mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: [] } } });
-      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual([]);
-      expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/chat/workspace-123/chat-456/source-references',
-        payload, expect.anything());
+      await expect(chatRequest.resolveSourceReferences(draft)).resolves.toEqual({ references: [] });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(path, draft, expect.objectContaining({ params: { interaction_version: 1 } }));
     });
 
     it('propagates a rejected source addition', async () => {
@@ -427,20 +472,50 @@ describe('ChatRequest', () => {
   });
 
   describe('getSuggestions', () => {
-    it('should fetch suggestions successfully', async () => {
-      const mockSuggestions = {
-        message_id: '123',
-        items: ['Question 1?', 'Question 2?'],
-      };
+    const path = `/api/chat/${workspaceId}/${chatId}/123/related_question`;
+    const choices = [{ content: 'Who opens the pier?' }, { content: 'When is the next sailing?' }];
 
-      mockAxiosInstance.get.mockResolvedValue({
-        data: { code: 0, data: mockSuggestions },
-      });
+    it.each([
+      { message_id: 123, items: choices, message: { interaction: { version: 1, kind: 'quick_replies' }, content: 'Next questions' } },
+      { message_id: '123', items: choices },
+      { message_id: '123', items: choices.map(({ content }) => content) },
+    ])('reads V1 and legacy related questions as plain user sends', async (data) => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data } });
+
+      await expect(chatRequest.getSuggestions(123)).resolves.toEqual({ message_id: '123', items: choices });
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(path, { params: { interaction_version: 1 } });
+    });
+
+    it.each([{ version: 2, kind: 'quick_replies' }, { version: 1, kind: 'select_sources' }, {}])(
+      'falls back to noninteractive content when the related controls are unknown %j', async (interaction) => {
+        const fallbackText = 'More information about the next sailing is available.';
+
+        mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: {
+          message_id: 123, items: choices, message: { interaction, content: fallbackText },
+        } } });
+        await expect(chatRequest.getSuggestions(123)).resolves.toEqual({ message_id: '123', items: [], fallbackText });
+      }
+    );
+
+    it('keeps V1 related questions as text if any offered action lacks a valid label', async () => {
+      const fallbackText = 'See the tide report for more information.';
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: {
+        message_id: 123, items: [...choices, { content: null }],
+        message: { interaction: { version: 1, kind: 'quick_replies' }, content: fallbackText },
+      } } });
+      await expect(chatRequest.getSuggestions(123)).resolves.toEqual({ message_id: '123', items: [], fallbackText });
+    });
+
+    it('keeps legible related-question labels as text when a future response lacks readable content', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: {
+        message_id: 123, items: choices, message: { interaction: { version: 9, kind: 'actions' } },
+      } } });
 
       const result = await chatRequest.getSuggestions(123);
 
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/123/related_question`);
-      expect(result).toEqual(mockSuggestions);
+      expect(result.items).toEqual([]);
+      for (const { content } of choices) expect(result.fallbackText).toContain(content);
     });
 
     it('should return empty suggestions', async () => {

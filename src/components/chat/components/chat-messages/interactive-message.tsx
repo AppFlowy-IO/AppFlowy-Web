@@ -48,7 +48,7 @@ export function InteractiveMessage<T extends string>({
       tabIndex={focusOnMount ? -1 : undefined}
       className='flex min-w-0 flex-col items-start gap-2 text-text-primary outline-none'
     >
-      <p id={titleId} className='text-sm font-medium'>{title}</p>
+      <p id={titleId} className='whitespace-pre-wrap break-words text-sm font-medium'>{title}</p>
       {description && <p id={descriptionId} className='text-sm text-text-secondary'>{description}</p>}
       {pages && (
         <ul className='min-w-0 max-w-full space-y-1'>

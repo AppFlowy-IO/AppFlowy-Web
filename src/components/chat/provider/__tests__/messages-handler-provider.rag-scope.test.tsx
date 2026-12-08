@@ -139,7 +139,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
 
   async function openSourceConfirmation(references = [reference]) {
     readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce(references);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references });
     waitUntilReady.mockResolvedValue(true);
     const ui = render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
     let submission!: Promise<boolean>;
@@ -163,7 +163,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
 
     readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
     waitUntilReady.mockResolvedValue(true);
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]).mockResolvedValueOnce([]);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [reference] }).mockResolvedValueOnce({ references: [] });
     render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
     let submission!: Promise<boolean>;
 
@@ -206,7 +206,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
   it('sends a normal selected-scope question when the wiki finds no outside page', async () => {
     readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
     waitUntilReady.mockResolvedValue(true);
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [] });
     render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
     await act(async () => { expect(await messagesContext.submitQuestion('What is due?')).toBe(true); });
     expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
@@ -250,7 +250,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith({ view_ids: [outsideId], confirm: true }, expect.any(AbortSignal));
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
     expect(messagesContext.sourceChoice?.busy).toBe(true);
-    await act(async () => { write.resolve([]); });
+    await act(async () => { write.resolve({ references: [] }); });
     expect(messagesContext.sourceChoice?.busy).toBe(true);
     expect(screen.getByRole('button', { name: 'chat.sourceReferences.add' }).hasAttribute('disabled')).toBe(true);
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
@@ -259,6 +259,34 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
     expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
     expect(fetchChatSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['keep', 'edit'] as const)('handles the %s choice for unsupported source controls locally', async (action) => {
+    const fallback = '<button>Open a suggested page</button>';
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [], fallbackText: fallback });
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    await act(async () => { submission = messagesContext.submitQuestion(linkedQuestion); });
+    expect(screen.getByText(fallback).textContent).toBe(fallback);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'chat.sourceReferences.add' })).toBeNull();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    await act(async () => {
+      const button = screen.getByRole('button', { name: `chat.sourceReferences.${action}` });
+
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(await submission).toBe(action === 'keep');
+    });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
+    expect(fetchChatSettings).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(action === 'keep' ? 1 : 0);
+    if (action === 'keep') expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
   });
 
   it('sends using the current sources when the sender declines to add a page', async () => {
@@ -279,7 +307,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(messagesContext.sourceChoice?.busy).toBe(true);
     await act(async () => { signIn('next-user'); });
     expect(messagesContext.sourceChoice).toBeNull();
-    await act(async () => { write.resolve([]); expect(await submission).toBe(false); });
+    await act(async () => { write.resolve({ references: [] }); expect(await submission).toBe(false); });
     expect(fetchChatSettings).not.toHaveBeenCalled();
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
   });
@@ -289,7 +317,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     const { submission } = await openSourceConfirmation([reference, secondPage]);
     const pending = messagesContext.sourceChoice!;
 
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [] });
     await act(async () => {
       pending.onChoose({ add: ['unoffered-page', secondPage.view_id, secondPage.view_id] });
       pending.onChoose({ add: [reference.view_id] });
@@ -324,7 +352,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
       firstReply.onChoose('cancel');
       expect(await submission).toBe(false);
     });
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [reference] });
     let next!: Promise<boolean>;
 
     await act(async () => { next = messagesContext.submitQuestion(linkedQuestion); });
@@ -395,7 +423,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
   });
 
   it('sends immediately after Cloud finds no eligible outside reference', async () => {
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [] });
     waitUntilReady.mockResolvedValue(true);
     render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
     await act(async () => { expect(await messagesContext.submitQuestion(linkedQuestion)).toBe(true); });

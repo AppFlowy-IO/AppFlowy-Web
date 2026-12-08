@@ -42,6 +42,7 @@ export interface ChatMessage {
 }
 
 export interface Suggestions {
+  fallbackText?: string;
   message_id: string;
   items: SuggestionItem[];
 }
@@ -112,6 +113,12 @@ export type ChatSourceMode = 'inherited_parent' | 'selected' | 'none' | 'workspa
 export interface ChatSourceReference {
   view_id: string;
   title: string;
+}
+
+export interface ChatSourcePreview {
+  references: ChatSourceReference[];
+  /** A text-only reply when this client cannot interpret the server's interaction. */
+  fallbackText?: string;
 }
 
 export interface ChatSettings {

@@ -48,6 +48,17 @@ describe('assistant follow-up actions', () => {
     expect(mockSubmitQuestion).toHaveBeenCalledWith(second);
   });
 
+  it('renders an unsupported server message as literal text without action controls', () => {
+    const text = '<button>Show more</button> {"interaction":{"version":1,"kind":"quick_replies"}}';
+
+    render(<MessageSuggestions suggestions={{ message_id: '11', items: [], fallbackText: text }} />);
+
+    expect(screen.getByText(text).textContent).toBe(text);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(mockSubmitQuestion).not.toHaveBeenCalled();
+  });
+
   it('blocks follow-up sends while a question is pending and hides actions in message selection mode', () => {
     const options = suggestions('Which task is open?');
 

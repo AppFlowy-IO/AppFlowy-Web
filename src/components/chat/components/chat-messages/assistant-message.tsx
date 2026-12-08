@@ -164,7 +164,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
       )}
       {resolvedSources.length > 0 ? <ResolvedMessageSources sources={resolvedSources} /> : null}
       {done && <MessageActions id={id} isHovered={isHovered} />}
-      {suggestions && suggestions.items.length > 0 ? <MessageSuggestions suggestions={suggestions} /> : null}
+      {suggestions && <MessageSuggestions suggestions={suggestions} />}
     </div>
   );
 }

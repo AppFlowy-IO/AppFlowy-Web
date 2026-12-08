@@ -14,7 +14,12 @@ export function MessageSuggestions({ suggestions }: { suggestions: Suggestions }
   const { submitQuestion, questionSending } = useMessagesHandlerContext();
   const questions = [...new Set(suggestions.items.map(({ content }) => content).filter((content) => content.trim()))];
 
-  if (selectionMode || !questions.length) return null;
+  if (selectionMode) return null;
+  if (suggestions.fallbackText !== undefined) {
+    return suggestions.fallbackText ? <p className='mt-4 whitespace-pre-wrap break-words text-text-primary'>{suggestions.fallbackText}</p> : null;
+  }
+
+  if (!questions.length) return null;
 
   return (
     <motion.div

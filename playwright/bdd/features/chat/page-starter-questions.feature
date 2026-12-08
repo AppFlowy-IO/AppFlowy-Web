@@ -41,6 +41,14 @@ Feature: Start a chat using the contents of its parent page
     And I choose to add the database and send my question
     Then the other reader sees "the briefing and database" in the chat sources and the original question exactly once
 
+  @page-source-boundary @future-chat-interaction
+  Scenario: Send with current sources when the server offers an unknown interaction
+    Given the radio briefing is the chat's only selected source
+    When I send a linked question and the server returns a future interaction type
+    Then the chat shows its fallback as text and waits for my decision
+    When I choose to send with the current sources
+    Then the other reader sees "only the briefing" in the chat sources and the original question exactly once
+
   @page-source-boundary @page-wiki-discovery
   Scenario Outline: Consider a related workspace wiki page before sending a plain-language question
     Given the radio briefing is the chat's only selected source
