@@ -17,6 +17,7 @@ import {
   ChatMessageMetadata,
   ChatMessage,
   ChatSettings,
+  ChatSourceReference,
   GetChatMessagesPayload,
   RepeatedChatMessage,
   ResponseFormat,
@@ -349,6 +350,18 @@ export class ChatRequest {
     }
 
     return Promise.reject(res?.data);
+  }
+
+  async resolveSourceReferences(viewIds: string[], confirm: boolean, signal?: AbortSignal): Promise<ChatSourceReference[]> {
+    const url = `/api/chat/${this.workspaceId}/${this.chatId}/source-references`;
+    const { data } = await this.axiosInstance.post<{
+      code: number;
+      data: { references: ChatSourceReference[] };
+      message: string;
+    }>(url, { view_ids: viewIds, confirm }, { signal, authSessionWitness: captureTokenSession() });
+
+    if (data.code !== 0) throw data;
+    return data.data.references;
   }
 
   async submitQuestion(payload: SendQuestionPayload) {

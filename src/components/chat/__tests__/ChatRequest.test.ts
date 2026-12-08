@@ -85,6 +85,25 @@ describe('ChatRequest', () => {
     });
   });
 
+  describe('resolveSourceReferences', () => {
+    it.each([false, true])('previews or confirms the exact view IDs (confirm=%s)', async (confirm) => {
+      const refs = [{ view_id: 'view-abc', title: 'Page ABC' }];
+      const signal = new AbortController().signal;
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs } } });
+      await expect(chatRequest.resolveSourceReferences(['view-abc'], confirm, signal)).resolves.toEqual(refs);
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/api/chat/workspace-123/chat-456/source-references', { view_ids: ['view-abc'], confirm },
+        expect.objectContaining({ signal })
+      );
+    });
+
+    it('propagates a rejected source addition', async () => {
+      const failure = { code: 403, message: 'Unable to add the referenced source' };
+      mockAxiosInstance.post.mockResolvedValue({ data: failure });
+      await expect(chatRequest.resolveSourceReferences(['view-abc'], true)).rejects.toEqual(failure);
+    });
+  });
+
   describe('getCurrentUser', () => {
     it('should return user data on success', async () => {
       const mockUserData = {

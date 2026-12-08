@@ -37,7 +37,7 @@ function optInSuites(): RegExp | undefined {
     // Needs AppFlowy-Cloud-Premium#1743 (a member's own removal also ends access that a group or a
     // space gives them). Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_OWN_REMOVAL ? [] : ['@cloud-own-removal']),
-    ...(process.env.RUN_PAGE_STARTER_LOCAL === '1' ? [] : ['@page-starter-live']),
+    ...(process.env.RUN_PAGE_STARTER_LOCAL === '1' ? [] : ['@page-starter-live', '@page-source-boundary']),
     ...(process.env.APPFLOWY_E2E_MODEL_RECORDER_URL ? [] : ['@page-starter-recording']),
   ];
 

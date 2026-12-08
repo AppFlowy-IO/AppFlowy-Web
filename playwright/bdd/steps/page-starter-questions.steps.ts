@@ -6,7 +6,7 @@ import { createBdd } from 'playwright-bdd';
 
 import { ViewLayout } from '../../../src/application/types';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
-import { apiGet } from '../../support/dashboard-shared-helpers';
+import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { addFixtureTitledRow, createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectSharedStarterHistory, getRecordedRequests,
@@ -281,4 +281,83 @@ Then('the AI received the briefing and only the selected database row', async ({
     expect.objectContaining({ citation_id: row.alias, database_row_id: state.row, view_id: state.grid.tab }),
   ]));
   await attachAnswer($testInfo, state, { providerSources: prompt.evidence.sources, providerCalls: recorded.length });
+});
+
+function dispatchLinkQuestion(page: Page, state: Scenario) {
+  const link = new URL(`/app/${state.workspace}/${state.grid.container}?v=${state.grid.tab}`, page.url());
+
+  return `Which task is recorded in ${link.href}?`;
+}
+
+Given("the radio briefing is the chat's only selected source", async ({ page, request }) => {
+  const state = scenario(page);
+  const { chat } = openedChat(state);
+
+  await apiPost(request, state.owner.token, `/api/chat/${state.workspace}/${chat}/settings`, {
+    source_mode: 'selected', full_workspace: false, rag_ids: [state.document],
+  });
+  await page.reload();
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('1');
+});
+
+When('I ask about a link to the dispatch database', async ({ page }) => {
+  const state = scenario(page);
+  const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
+
+  await page.locator('textarea').fill(dispatchLinkQuestion(page, state));
+  const [preview] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
+    page.getByTestId('chat-input-send').click(),
+  ]);
+
+  expect(preview.request().postDataJSON()).toEqual({ confirm: false, view_ids: [state.grid.tab] });
+  expect(preview.status()).toBe(200);
+  expect(await preview.json()).toMatchObject({ code: 0, data: { references: [{ view_id: state.grid.tab }] } });
+});
+
+Then('the chat asks to add the dispatch database before sending my question', async ({ page, request }) => {
+  const state = scenario(page);
+  const { chat } = openedChat(state);
+
+  await expect(page.getByRole('dialog')).toContainText('Dispatch tasks');
+  const { messages } = await apiGet<{ messages: unknown[] }>(
+    request, state.owner.token, `/api/chat/${state.workspace}/${chat}/message`
+  );
+
+  expect(messages).toHaveLength(0);
+});
+
+When('I dismiss the source choice and send the same draft again', async ({ page }) => {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('textarea')).toHaveValue(dispatchLinkQuestion(page, scenario(page)));
+  await page.getByTestId('chat-input-send').click();
+  await expect(page.getByRole('dialog')).toContainText('Dispatch tasks');
+});
+
+When('I choose to add the linked database and send my question', async ({ page }) => {
+  const state = scenario(page);
+  const path = `/api/chat/${state.workspace}/${openedChat(state).chat}`;
+  const posted = (route: string) => page.waitForResponse((res) =>
+    res.request().method() === 'POST' && new URL(res.url()).pathname === path + route
+  );
+  const [confirmation, question] = await Promise.all([
+    posted('/source-references'), posted('/message/question'),
+    page.getByRole('button', { name: 'Add and send' }).click(),
+  ]);
+
+  expect(confirmation.request().postDataJSON()).toEqual({ confirm: true, view_ids: [state.grid.tab] });
+  expect(await confirmation.json()).toMatchObject({ code: 0 });
+  expect(await question.json()).toMatchObject({ code: 0, data: { content: dispatchLinkQuestion(page, state) } });
+});
+
+Then('the other reader sees the database in the chat sources and the original question exactly once', async ({ page, request }) => {
+  const state = scenario(page);
+  const path = `/api/chat/${state.workspace}/${openedChat(state).chat}`;
+  const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(request, state.reader.token, path + '/settings');
+  const { messages } = await apiGet<{ messages: { content: string }[] }>(request, state.reader.token, path + '/message');
+
+  expect(saved.source_mode).toBe('selected');
+  expect(saved.rag_ids.sort()).toEqual([state.document, state.grid.tab].sort());
+  expect(messages.filter(({ content }) => content === dispatchLinkQuestion(page, state))).toHaveLength(1);
 });

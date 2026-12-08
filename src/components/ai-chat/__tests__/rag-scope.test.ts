@@ -58,8 +58,8 @@ describe('AI chat RAG scope', () => {
     expect(collectScopedRagIds([document])).toEqual(['document-id']);
   });
 
-  it('expands full-workspace settings to the scoped document IDs', () => {
-    expect(resolveScopedRagIds(scope, { full_workspace: true, rag_ids: [] })).toEqual(['parent-id', 'child-id']);
+  it('leaves the selection empty for legacy workspace search', () => {
+    expect(resolveScopedRagIds(scope, { full_workspace: true, rag_ids: [] })).toEqual([]);
   });
 
   it('removes saved IDs outside the scope and duplicates', () => {

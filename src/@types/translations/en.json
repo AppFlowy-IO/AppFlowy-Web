@@ -366,6 +366,13 @@
   "newCalendarText": "New calendar",
   "newBoardText": "New board",
   "chat": {
+    "sourceReferences": {
+      "searchWorkspace": "Search workspace",
+      "title": "Add linked pages to this chat?",
+      "description": "These pages are outside the current sources. Adding them makes them available for future questions in this shared chat.",
+      "keep": "Send with current sources",
+      "add": "Add and send"
+    },
     "parentPageSources": "Parent page",
     "newChat": "AI Chat",
     "inputMessageHint": "Ask @:appName AI",

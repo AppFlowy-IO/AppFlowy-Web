@@ -104,6 +104,8 @@ describe('RelatedViews persistence', () => {
     jest.useFakeTimers();
     mockMessagesContext.questionSending = false;
     mockMessagesContext.chatSettings.source_mode = undefined;
+    mockMessagesContext.chatSettings.rag_ids = ['row-id'];
+    mockMessagesContext.chatSettings.full_workspace = false;
   });
 
   afterEach(() => {
@@ -120,6 +122,32 @@ describe('RelatedViews persistence', () => {
     expect(updateChatSettings).toHaveBeenCalledWith({
       rag_ids: ['parent-id'], source_mode: 'selected', full_workspace: false,
     });
+  });
+
+  it.each([undefined, 'selected'] as const)('clears the final source to workspace search (%s)', async (mode) => {
+    mockMessagesContext.chatSettings.source_mode = mode;
+    mockMessagesContext.chatSettings.rag_ids = ['parent-id'];
+    render(<RelatedViews />);
+    fireEvent.click(screen.getByText('Toggle source'));
+    await act(async () => { await registerChatSettingsFlush.mock.calls[0][0](); });
+    expect(updateChatSettings).toHaveBeenCalledWith({
+      rag_ids: [], full_workspace: true, ...(mode && { source_mode: 'workspace' }),
+    });
+  });
+
+  it('can clear confirmed sources outside the visible picker tree', () => {
+    mockMessagesContext.chatSettings.source_mode = 'selected';
+    mockMessagesContext.chatSettings.rag_ids = ['outside-page'];
+    render(<RelatedViews />);
+    fireEvent.click(screen.getByText('chat.sourceReferences.searchWorkspace'));
+    expect(updateChatSettings).toHaveBeenCalledWith({ rag_ids: [], full_workspace: true, source_mode: 'workspace' });
+  });
+
+  it('shows workspace search on an older server with residual saved IDs', () => {
+    mockMessagesContext.chatSettings.full_workspace = true;
+    render(<RelatedViews />);
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('Workspace');
+    expect(screen.queryByText('chat.sourceReferences.searchWorkspace')).toBeNull();
   });
 
   it('shows the inherited scope separately and persists only an explicitly chosen document', () => {

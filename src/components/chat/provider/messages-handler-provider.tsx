@@ -13,8 +13,10 @@ import { toast } from 'sonner';
 
 import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
+import { SourceReferenceDialog } from '@/components/chat/components/source-reference-dialog';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
+import { useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import {
   AuthorType,
@@ -139,6 +141,7 @@ function useMessagesHandler() {
   const [questionSending, setQuestionSending] = useState(false);
   const questionSendingRef = useRef(false);
   const [answerApplying, setAnswerApplying] = useState(false);
+  const { pending: sourceChoice, confirmLinkedSources } = useSourceReferenceConfirmation(fetchChatSettings);
   const activeStreamRef = useRef<AnswerStreamRequest>();
   const streamScope = useMemo(
     () => ({ workspaceId, chatId, userId: currentUser?.uuid, disposed: false }),
@@ -255,7 +258,8 @@ function useMessagesHandler() {
       }
 
       let optimisticId: number | undefined;
-      const isCurrent = () => !streamScope.disposed && (!starter || isTokenSessionCurrent(starter.session));
+      const senderSession = starter?.session ?? captureTokenSession();
+      const isCurrent = () => !streamScope.disposed && isTokenSessionCurrent(senderSession);
 
       questionSendingRef.current = true;
       try {
@@ -264,6 +268,8 @@ function useMessagesHandler() {
         await waitForSourceEdits();
 
         if (!isCurrent()) return false;
+
+        if (!(await confirmLinkedSources(message, senderSession)) || !isCurrent()) return false;
 
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.
@@ -299,9 +305,9 @@ function useMessagesHandler() {
         });
 
         // The question now belongs to shared history. A token refresh in another tab may
-        // retire the starter witness while the same reader is still viewing the chat.
-        const ownsSavedTurn = () => !streamScope.disposed &&
-          (!starter || (starter.session.userId !== null && captureTokenSession().userId === starter.session.userId));
+        // retire the original witness while the same reader is still viewing the chat.
+        const ownsSavedTurn = () => !streamScope.disposed && (isTokenSessionCurrent(senderSession) ||
+          (senderSession.userId !== null && captureTokenSession().userId === senderSession.userId));
 
         if (!ownsSavedTurn()) return true;
         const answerId = question.reply_message_id ?? -question.message_id;
@@ -363,6 +369,7 @@ function useMessagesHandler() {
       removeMessages,
       registerFetchSuggestions,
       createAssistantMessage,
+      confirmLinkedSources,
       waitForSourceEdits,
       streamScope,
     ]
@@ -588,6 +595,7 @@ function useMessagesHandler() {
       submitQuestion,
       submitInitialPrompt,
       failedInitialPrompt,
+      sourceChoice,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
@@ -607,6 +615,7 @@ function useMessagesHandler() {
       submitQuestion,
       submitInitialPrompt,
       failedInitialPrompt,
+      sourceChoice,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
@@ -627,7 +636,14 @@ function useMessagesHandler() {
 export function MessagesHandlerProvider({ children }: { children: ReactNode }) {
   const value = useMessagesHandler();
 
-  return <MessagesHandlerContext.Provider value={value}>{children}</MessagesHandlerContext.Provider>;
+  return (
+    <MessagesHandlerContext.Provider value={value}>
+      {children}
+      {value.sourceChoice && (
+        <SourceReferenceDialog references={value.sourceChoice.references} onChoose={value.sourceChoice.choose} />
+      )}
+    </MessagesHandlerContext.Provider>
+  );
 }
 
 export function useMessagesHandlerContext() {

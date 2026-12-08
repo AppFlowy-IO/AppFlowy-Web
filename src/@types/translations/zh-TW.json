@@ -163,6 +163,13 @@
   "newCalendarText": "新增日曆",
   "newBoardText": "新增看板",
   "chat": {
+    "sourceReferences": {
+      "searchWorkspace": "搜尋工作區",
+      "title": "將連結頁面新增至此聊天？",
+      "description": "這些頁面不在目前的來源中。新增後，此共用聊天的後續問題也可以使用這些頁面。",
+      "keep": "使用目前的來源傳送",
+      "add": "新增並傳送"
+    },
     "parentPageSources": "父頁面",
     "newChat": "AI 聊天",
     "inputMessageHint": "詢問 @:appName AI",

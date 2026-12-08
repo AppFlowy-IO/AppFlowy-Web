@@ -23,3 +23,12 @@ Feature: Start a chat using the contents of its parent page
     Then the conversation shows my selected question exactly once as a user message
     And the answer includes the radio code and the task with a citation for each
     And the AI received the briefing and only the selected database row
+
+  @page-source-boundary
+  Scenario: Add a linked database to a shared chat before sending the original question
+    Given the radio briefing is the chat's only selected source
+    When I ask about a link to the dispatch database
+    Then the chat asks to add the dispatch database before sending my question
+    When I dismiss the source choice and send the same draft again
+    And I choose to add the linked database and send my question
+    Then the other reader sees the database in the chat sources and the original question exactly once

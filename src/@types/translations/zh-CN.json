@@ -228,6 +228,13 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "sourceReferences": {
+      "searchWorkspace": "搜索工作空间",
+      "title": "将链接页面添加到此聊天？",
+      "description": "这些页面不在当前来源中。添加后，此共享聊天的后续问题也可以使用这些页面。",
+      "keep": "使用当前来源发送",
+      "add": "添加并发送"
+    },
     "parentPageSources": "父页面",
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",

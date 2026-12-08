@@ -119,7 +119,7 @@ function buildScopedSettingsUpdate(settings: ChatSettings, scoped: ScopedRagStat
   const ragIdsChanged = !areSameRagIds(settings.rag_ids || [], scoped.ragIds);
   const ownersChanged = !areSameRagSourceOwners(currentOwners, scoped.sourceOwners);
 
-  if (!settings.full_workspace && !ragIdsChanged && !ownersChanged) return null;
+  if (settings.full_workspace || (!ragIdsChanged && !ownersChanged)) return null;
 
   return {
     full_workspace: false,

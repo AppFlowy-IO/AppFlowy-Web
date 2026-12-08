@@ -49,11 +49,11 @@ export function RelatedViews() {
     [sourceMode, fullWorkspace, ragIds, scopedRoots]
   );
   const preservedRagIds = useMemo(() => {
-    if (sourceMode && sourceMode !== 'selected') return [];
+    if (sourceMode ? sourceMode !== 'selected' : fullWorkspace) return [];
     const selectableIds = new Set(selectableViewIds);
 
     return Array.from(new Set(ragIds || [])).filter((id) => !selectableIds.has(id));
-  }, [sourceMode, ragIds, selectableViewIds]);
+  }, [sourceMode, fullWorkspace, ragIds, selectableViewIds]);
 
   const filteredSpaces = useMemo(() => {
     return searchViews(scopedRoots, searchValue);
@@ -64,19 +64,19 @@ export function RelatedViews() {
   const sourceCount = selected.size + preservedRagIds.length;
   let sourceLabel: string | number = sourceCount;
 
-  if (!sourceCount && sourceMode === 'workspace') sourceLabel = t('sideBar.workspace');
+  if (!sourceCount && (sourceMode === 'workspace' || (!sourceMode && fullWorkspace))) sourceLabel = t('sideBar.workspace');
   if (!sourceCount && sourceMode === 'inherited_parent') sourceLabel = t('chat.parentPageSources');
 
   const handleToggle = useMemo(() => {
     const scopedIds = new Set(selectableViewIds);
 
-    return debounce(async (ids: string[]) => {
-      const sources = [...ids.filter((id) => scopedIds.has(id)), ...preservedRagIds];
+    return debounce(async (ids: string[], clearSaved = false) => {
+      const sources = clearSaved ? [] : [...ids.filter((id) => scopedIds.has(id)), ...preservedRagIds];
 
       await updateChatSettings({
         rag_ids: sources,
-        ...(sourceMode && { source_mode: sources.length ? 'selected' : 'none' }),
-        full_workspace: false,
+        ...(sourceMode && { source_mode: sources.length ? 'selected' : 'workspace' }),
+        full_workspace: sources.length === 0,
       });
     }, 500);
   }, [preservedRagIds, selectableViewIds, sourceMode, updateChatSettings]);
@@ -148,6 +148,20 @@ export function RelatedViews() {
         >
           <SearchInput className='m-2' value={searchValue} onChange={setSearchValue} />
           <Separator />
+          {preservedRagIds.length > 0 && (
+            <Button
+              variant='ghost'
+              size='sm'
+              disabled={viewsLoading || questionSending}
+              className='m-1 justify-start'
+              onClick={() => {
+                void handleToggle([], true);
+                handleOpenChange(false);
+              }}
+            >
+              {t('chat.sourceReferences.searchWorkspace')}
+            </Button>
+          )}
           <div className={'appflowy-scrollbar flex-1 overflow-y-auto overflow-x-hidden p-2'}>
             <Spaces
               getInitialExpand={getInitialExpand}

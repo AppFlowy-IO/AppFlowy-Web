@@ -109,6 +109,11 @@ export enum ChatInputMode {
 
 export type ChatSourceMode = 'inherited_parent' | 'selected' | 'none' | 'workspace';
 
+export interface ChatSourceReference {
+  view_id: string;
+  title: string;
+}
+
 export interface ChatSettings {
   /** Older servers only expose full_workspace and rag_ids. */
   source_mode?: ChatSourceMode;

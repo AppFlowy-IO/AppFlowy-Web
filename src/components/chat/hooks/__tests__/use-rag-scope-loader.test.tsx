@@ -75,7 +75,7 @@ describe('useRagScopeLoader', () => {
     }
   );
 
-  it('uses the second setup barrier and persists migration once in React Strict Mode', async () => {
+  it('preserves workspace search when a legacy chat reopens in Strict Mode', async () => {
     const parent = view({ children: [view({ view_id: 'child-id' })] });
     const requestInstance = {
       fetchCurrentChatParentScope: jest.fn().mockResolvedValue(parent),
@@ -97,14 +97,11 @@ describe('useRagScopeLoader', () => {
     await waitFor(() => expect(result.current.state.status).toBe('ready'));
 
     await expect(result.current.waitUntilReady()).resolves.toBe(true);
-    expect(persistChatSettings).toHaveBeenCalledTimes(1);
-    expect(persistChatSettings).toHaveBeenCalledWith({
-      full_workspace: false,
-      rag_ids: ['parent-id', 'child-id'],
-    });
+    expect(persistChatSettings).not.toHaveBeenCalled();
+    expect(result.current.state.scopedSettings?.selectedRagIds).toEqual([]);
   });
 
-  it('keeps readiness blocked until full-workspace migration is persisted', async () => {
+  it('keeps readiness blocked until stale legacy selection metadata is repaired', async () => {
     const migration = deferred();
     const parent = view({ children: [view({ view_id: 'child-id' })] });
     const requestInstance = {
@@ -113,8 +110,7 @@ describe('useRagScopeLoader', () => {
     } as unknown as ChatRequest;
     const fetchChatSettings = jest.fn().mockResolvedValue(
       settings({
-        full_workspace: true,
-        rag_ids: [],
+        rag_ids: ['child-id', 'child-id'],
       })
     );
     const persistChatSettings = jest.fn(() => migration.promise);
@@ -144,7 +140,7 @@ describe('useRagScopeLoader', () => {
     expect(ready).toBe(true);
     expect(persistChatSettings).toHaveBeenCalledWith({
       full_workspace: false,
-      rag_ids: ['parent-id', 'child-id'],
+      rag_ids: ['child-id'],
     });
   });
 
@@ -216,8 +212,7 @@ describe('useRagScopeLoader', () => {
     } as unknown as ChatRequest;
     const fetchChatSettings = jest.fn().mockResolvedValue(
       settings({
-        full_workspace: true,
-        rag_ids: [],
+        rag_ids: ['child-id', 'child-id'],
       })
     );
     const persistenceError = new Error('settings unavailable');
@@ -235,7 +230,7 @@ describe('useRagScopeLoader', () => {
 
     expect(persistChatSettings).toHaveBeenCalledWith({
       full_workspace: false,
-      rag_ids: ['parent-id', 'child-id'],
+      rag_ids: ['child-id'],
     });
     expect(result.current.state.error).toBe(persistenceError);
     await expect(result.current.waitUntilReady()).resolves.toBe(false);

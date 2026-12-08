@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
 import {
@@ -27,7 +27,13 @@ const waitUntilReady = jest.fn<Promise<boolean>, []>();
 const waitForPendingChatSettings = jest.fn<Promise<boolean>, []>();
 const insertMessage = jest.fn();
 const removeMessages = jest.fn<number[], [number[]]>(() => []);
+const workspaceId = '11111111-1111-4111-8111-111111111111';
+const outsideId = '22222222-2222-4222-8222-222222222222';
+const reference = { view_id: outsideId, title: 'Dispatch schedule' };
+const linkedQuestion = `Summarize ${window.location.origin}/app/${workspaceId}/${outsideId}`;
+const fetchChatSettings = jest.fn();
 const requestInstance = {
+  resolveSourceReferences: jest.fn(),
   submitQuestion: jest.fn().mockResolvedValue({
     message_id: 10,
     reply_message_id: 11,
@@ -38,6 +44,7 @@ const requestInstance = {
 };
 
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
+jest.mock('react-i18next', () => ({ ...jest.requireActual('react-i18next'), useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('sonner', () => ({
   toast: { error: (...args: unknown[]) => toastError(...args) },
 }));
@@ -45,6 +52,7 @@ jest.mock('sonner', () => ({
 jest.mock('@/components/chat/chat/context', () => ({
   useChatContext: () => ({
     chatId: 'chat-id',
+    workspaceId,
     requestInstance,
     currentUser: { uuid: 'user-id' },
   }),
@@ -53,7 +61,7 @@ jest.mock('@/components/chat/chat/context', () => ({
 jest.mock('@/components/chat/hooks/use-chat-settings-loader', () => ({
   useChatSettingsLoader: () => ({
     chatSettings: null,
-    fetchChatSettings: jest.fn(),
+    fetchChatSettings,
     persistChatSettings: jest.fn(),
     waitForPendingChatSettings,
     updateChatSettings: mockUpdateSettings,
@@ -122,6 +130,97 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
   afterEach(() => {
     jest.runOnlyPendingTimers();
     jest.useRealTimers();
+  });
+
+  async function openSourceConfirmation() {
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]);
+    waitUntilReady.mockResolvedValue(true);
+    const ui = render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    await act(async () => { submission = messagesContext.submitQuestion(linkedQuestion); });
+    expect(screen.getByRole('dialog').textContent).toContain(reference.title);
+    expect(insertMessage).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith([outsideId], false, expect.any(AbortSignal));
+    return { ui, submission };
+  }
+
+  it('adds the confirmed sources before saving the original shared question exactly once', async () => {
+    const { submission } = await openSourceConfirmation();
+    const write = deferred<unknown>();
+
+    requestInstance.resolveSourceReferences.mockReturnValueOnce(write.promise);
+    await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.add')); });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith([outsideId], true, expect.any(AbortSignal));
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    await act(async () => { write.resolve([]); expect(await submission).toBe(true); });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
+    expect(fetchChatSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends using the current sources when the sender declines to add a page', async () => {
+    const { submission } = await openSourceConfirmation();
+
+    await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.keep')); await submission; });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
+  });
+
+  it.each(['dismiss', 'navigate', 'switch account'])('cancels pending confirmation on %s', async (action) => {
+    const { ui, submission } = await openSourceConfirmation();
+
+    await act(async () => {
+      if (action === 'navigate') ui.unmount();
+      else if (action === 'dismiss') fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      else {
+        signIn('other-account');
+      }
+
+      expect(await submission).toBe(false);
+    });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+  });
+
+  it('keeps the question unsent when access is revoked before confirmation', async () => {
+    const { submission } = await openSourceConfirmation();
+
+    requestInstance.resolveSourceReferences.mockRejectedValueOnce(new Error('Source access changed'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('chat.sourceReferences.add'));
+      await expect(submission).rejects.toThrow('Source access changed');
+    });
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    expect(insertMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends immediately after Cloud finds no eligible outside reference', async () => {
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
+    waitUntilReady.mockResolvedValue(true);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => { expect(await messagesContext.submitQuestion(linkedQuestion)).toBe(true); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  it('abandons a typed link before preview if the account changes while settings flush', async () => {
+    signIn('original-reader');
+    const ready = deferred<boolean>();
+
+    waitUntilReady.mockReturnValue(ready.promise);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    act(() => { submission = messagesContext.submitQuestion(linkedQuestion); });
+    await act(async () => {
+      signIn('next-reader');
+      ready.resolve(true);
+      expect(await submission).toBe(false);
+    });
+    expect(requestInstance.resolveSourceReferences).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
   });
 
   it('does not submit a question until scope validation succeeds', async () => {
