@@ -1,4 +1,5 @@
-import { DatabaseNodeData } from '@/application/types';
+import { DatabaseNodeData, View } from '@/application/types';
+import { isDashboardOwnedView, isDatabaseContainer, isDatabaseLayout, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
 import { getErrorDiagnostic } from '@/utils/errors';
 
 /**
@@ -22,6 +23,22 @@ export function getViewIds(data: DatabaseNodeData): string[] {
   }
 
   return [];
+}
+
+export function hasLegacyTabMembership(data: DatabaseNodeData): boolean {
+  return Boolean(data.view_id) && !Array.isArray(data.view_ids);
+}
+
+/** Older Desktop blocks stored one ID and kept their other tabs directly beneath it in Folder order. */
+export function getLegacyTabIds(primary: View, databaseId: string | undefined): string[] {
+  const children = (primary.children ?? []).filter((child) =>
+    child.view_id && (!child.parent_view_id || child.parent_view_id === primary.view_id) &&
+    isDatabaseLayout(child.layout) && !isDashboardOwnedView(child) &&
+    (!isDatabaseContainer(child) || isEmbeddedDatabaseViewWithoutChildren(child)) &&
+    (!databaseId || !child.extra?.database_id || child.extra.database_id === databaseId)
+  );
+
+  return [...new Set([primary.view_id, ...children.map((child) => child.view_id)])];
 }
 
 /**

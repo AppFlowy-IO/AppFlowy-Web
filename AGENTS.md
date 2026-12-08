@@ -18,9 +18,16 @@ This is a regression checklist and record of user expectations, not a claim that
 9. When a new issue or correction is reported, update this ledger in the task worktree. Keep the local main-checkout copy current when it exists, preserving other instructions, so subsequent worktrees inherit the learning.
 10. Do not treat historical requests to submit a PR as authorization to submit every future task. Follow the current task's authorization.
 
-## REST-created database rows
+## Linked Grid tabs in older documents
 
-The row upsert API retains all 128 hash bits in the row ID. Web must accept that ID for row synchronization, decode it from database blobs, and use the same bytes as the UUIDv5 namespace for the row document and metadata. Verify a Markdown upsert through the Grid, including reopening the row after a second PUT with the same `pre_hash`. An authenticated read-only view must also receive updates to an authored row body.
+- In a block with only `view_id`, reopen the primary view and its direct database tabs in Folder order. An explicit `view_ids` list controls its own block, even when another block references the same primary.
+- Opening the document preserves the stored block. Adding a tab from a historical nested tab keeps that child in place, creates the new tab beside the primary, and saves the complete tab list with its legacy primary ID.
+
+## Slash menu keyboard input
+
+On iPad Safari, the slash keydown can arrive before the editor receives the character. Open the menu after Slate inserts the trigger so the first search is empty. Cover this event order when changing editor panels.
+
+
 
 ## Opening cached row bodies offline
 
@@ -140,6 +147,7 @@ The row upsert API retains all 128 hash bits in the row ID. Web must accept that
 
 ## Presentation setup (2026-12-04)
 
+- Keep AI Slides out of the Share menu on documents and database rows, including when server AI is enabled (2026-12-08). Use Present → Generate AI ppt to create or reopen the current page’s deck.
 - In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. PPT uses the original document without mind-map guidance; preserve explicit user-edited story plans separately.
 
 ## Reopened decks and the saved mind map (PR #749 review, 2026-12-05)
@@ -415,7 +423,7 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 - Imported PPT template review omits the redundant “Save this template to use its theme in future presentations.” hint; keep “Use this template” as the action.
 
 - Imported PowerPoint templates (2026-12-07). Local Cloud intermittently returned `INVALID_MODEL_OUTPUT` after a successful upload. “Retry analysis” must retry the same template. Once analysis succeeds, “Use this template” approves it for Generate. The fixed Web build followed this path to a five-slide preview using the approved style version. Cover first-attempt success and recovery from the file picker through the preview in `template-generation.spec.ts`. Switching designs during a retry must discard its late response.
-- The live `@template-generation` scenario in `imported-template.feature` checks the approved template ID and version in the generation request and rendered scene. Wait for Cloud to acknowledge the selected deck version before reloading. Reopening from Share must return that version and its slide count after a single generation.
+- The live `@template-generation` scenario in `imported-template.feature` checks the approved template ID and version in the generation request and rendered scene. Wait for Cloud to acknowledge the selected deck version before reloading. Reopening from the Present menu must return that version and its slide count after a single generation.
 
 - PPT setup omits the “N slides available for this request. Generating and regenerating use this allowance.” informational hint. Keep actual slide limits, quota errors and upgrade behavior intact.
 

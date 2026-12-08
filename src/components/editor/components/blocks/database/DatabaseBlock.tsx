@@ -26,7 +26,7 @@ import {
 import { useResizePositioning } from './hooks/useResizePositioning';
 import { useViewMeta } from './hooks/useViewMeta';
 import { useViewSelection } from './hooks/useViewSelection';
-import { getViewIds, isDatabaseDuplicatePlaceholder, replaceViewIds } from './utils/databaseBlockUtils';
+import { getLegacyTabIds, getViewIds, hasLegacyTabMembership, isDatabaseDuplicatePlaceholder, replaceViewIds } from './utils/databaseBlockUtils';
 
 function DatabaseDuplicatePlaceholder() {
   const { t } = useTranslation();
@@ -50,6 +50,7 @@ type DatabaseBlockBodyProps = EditorElementProps<DatabaseNode> & {
 
 function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...attributes }: DatabaseBlockBodyProps) {
   const persistedViewIds = getViewIds(node.data);
+  const legacyTabs = hasLegacyTabMembership(node.data);
   const persistedViewId = persistedViewIds[0] ?? '';
   const parentViewId = typeof node.data?.parent_id === 'string' ? node.data.parent_id : '';
   const databaseId = typeof node.data?.database_id === 'string' ? node.data.database_id : undefined;
@@ -65,7 +66,6 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
   const recoveredViewId = recoveredView?.key === recoveryKey ? recoveredView.viewId : '';
   const persistedRecoveryKeyRef = useRef('');
   const viewId = persistedViewId || recoveredViewId;
-  const allowedViewIds = persistedViewIds.length > 0 ? persistedViewIds : recoveredViewId ? [recoveredViewId] : [];
 
   const navigateToView = context?.navigateToView;
   const loadView = context?.loadView;
@@ -87,7 +87,19 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
     eventEmitter: context.eventEmitter,
   });
 
-  // 2. Visible view IDs from block data
+  const { databaseName, loadViewMeta, viewMeta } = useViewMeta({
+    viewId,
+    loadViewMeta: context.loadViewMeta,
+    includeChildren: legacyTabs,
+    ignoreMetaErrors: true,
+  });
+  const databaseCollabId = resolveEmbeddedDatabaseCollabId(databaseId, doc);
+  const blockViewIds = legacyTabs && viewMeta
+    ? getLegacyTabIds(viewMeta, databaseId ?? viewMeta.extra?.database_id ?? databaseCollabId)
+    : persistedViewIds;
+  const allowedViewIds = !blockViewIds.length && recoveredViewId ? [recoveredViewId] : blockViewIds;
+  // Saving a partial list would permanently hide the other nested tabs after reconnecting.
+  const membershipReady = !legacyTabs || Boolean(viewMeta && (!viewMeta.has_children || viewMeta.children?.length));
   const { visibleViewIds, onViewAdded: onVisibleViewAdded } = useEmbeddedVisibleViewIds({
     allowedViewIds,
   });
@@ -97,15 +109,6 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
     viewId,
     visibleViewIds,
   });
-
-  // 4. View metadata loading
-  const { databaseName, loadViewMeta } = useViewMeta({
-    viewId,
-    loadViewMeta: context?.loadViewMeta,
-    ignoreMetaErrors: true, // Embedded databases don't require meta
-    onNotFound: () => setNotFound(true),
-  });
-  const databaseCollabId = resolveEmbeddedDatabaseCollabId(databaseId, doc);
 
   // 5. Detect when the database page is deleted from (or restored to) trash.
   const deletionStatus = useDatabaseDeletionStatus({
@@ -231,7 +234,8 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
         existingViewIds.length !== nextViewIds.length ||
         existingViewIds.some((viewId, index) => viewId !== nextViewIds[index]);
 
-      if (!orderChanged) return true;
+      // Deleting the last nested tab leaves the same primary ID but still needs an explicit one-tab list.
+      if (!orderChanged && !hasLegacyTabMembership(node.data)) return true;
 
       Log.debug('[DatabaseBlock] View IDs changed', {
         addedViewIds,
@@ -376,7 +380,7 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
               onChangeView={onChangeView}
               onViewAdded={onViewAdded}
               onRendered={handleRendered}
-              onViewIdsChanged={handleViewIdsChanged}
+              onViewIdsChanged={membershipReady ? handleViewIdsChanged : undefined}
               permissionSource={{
                 sourceViewId: viewId,
                 sourceDatabaseId: databaseCollabId,
@@ -437,6 +441,7 @@ export const DatabaseBlock = memo(
       prevDatabaseId === nextDatabaseId &&
       prevParentViewId === nextParentViewId &&
       prevIsDuplicatePlaceholder === nextIsDuplicatePlaceholder &&
+      hasLegacyTabMembership(prevProps.node.data) === hasLegacyTabMembership(nextProps.node.data) &&
       prevViewIds.length === nextViewIds.length &&
       prevViewIds.every((id, index) => id === nextViewIds[index])
     );

@@ -13,7 +13,6 @@ import { loadSourceSnapshot } from './presentation-client';
 import { loadDocumentPresenter, loadPresentationStudio } from './presentation-preload';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationShell from './PresentationShell';
-import { forgetSavedDecks } from './saved-deck-cache';
 import { snapshotFromSlate } from './snapshot-adapter';
 import { DeckAction, Mode, PageSnapshot, SavedDeck, SourceProperty } from './types';
 import { usePresentationAccess } from './usePresentationAccess';
@@ -173,13 +172,6 @@ export default function PresentationDialog({
     };
   }, [mode, sourceReadable, identity, readSource]);
 
-  useEffect(() => {
-    const userId = user?.uid;
-
-    if (mode === 'document' || !workspaceId || !userId) return;
-    // The studio can generate decks; the Share panel must list them on its next visit.
-    return () => forgetSavedDecks(workspaceId, userId);
-  }, [mode, workspaceId, user?.uid]);
   function close() {
     onClose();
   }

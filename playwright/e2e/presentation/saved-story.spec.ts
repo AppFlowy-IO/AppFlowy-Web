@@ -21,7 +21,7 @@ const originalPlan: ServerSlidePlan = {
 
 /**
  * `held` keeps every source read unanswered until `releaseSources` is called. `webSearch` and
- * `createdAt` describe the saved deck. `shared` opens the deck the way the Share panel does, and
+ * `createdAt` describe the saved deck. `shared` passes the deck directly to the studio, and
  * `otherPage` makes it a deck of another page: the workspace list names it, this page's list does not.
  */
 async function openSavedDeck(page: Page, {
@@ -320,7 +320,7 @@ test('a story plan made with web search is saved while its web results are curre
   expect(calls.errors).toEqual([]);
 });
 
-test('a deck that Share opened from another page says so instead of reporting a changed page', async ({ page }) => {
+test('opening a supplied deck from another page identifies its source as another page', async ({ page }) => {
   const calls = await openSavedDeck(page, { shared: true, otherPage: true });
   const edit = page.getByRole('button', { name: 'Edit story plan', exact: true });
   const save = page.getByRole('button', { name: 'Save and regenerate', exact: true });
@@ -346,7 +346,7 @@ test('a deck that Share opened from another page says so instead of reporting a 
   expect(calls.errors).toEqual([]);
 });
 
-test('a deck that Share opened from this page saves its story', async ({ page }) => {
+test('a supplied deck from this page saves its story', async ({ page }) => {
   const calls = await openSavedDeck(page, { shared: true });
   await page.getByRole('button', { name: 'Edit story plan', exact: true }).click();
   const title = page.getByRole('textbox', { name: 'Presentation title' });

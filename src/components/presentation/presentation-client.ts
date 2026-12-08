@@ -169,10 +169,7 @@ async function restorePageDeck(scope: PresentationScope, selected: VersionedId |
   return deck ? loadSavedDeck(scope, deck.id, deck.version, signal) : undefined;
 }
 
-/**
- * Whether the deck was made from this page. Share lists the decks of the whole workspace, and a
- * deck carries no page of its own; the page's own list is what names the decks made from it.
- */
+/** The deck's source page is identified by its membership in that page's deck list. */
 export async function deckBelongsToPage(scope: PresentationScope, deckId: string, signal?: AbortSignal): Promise<boolean> {
   let after: string | undefined;
 
