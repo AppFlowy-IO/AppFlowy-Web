@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token';
+import { SourceReferenceMessage } from '@/components/chat/components/chat-messages/source-reference-message';
 import {
   MessagesHandlerProvider,
   useMessagesHandlerContext,
@@ -119,7 +120,7 @@ function signIn(uuid: string) {
 
 function ContextProbe() {
   messagesContext = useMessagesHandlerContext();
-  return null;
+  return messagesContext.sourceChoice && <SourceReferenceMessage {...messagesContext.sourceChoice} />;
 }
 
 describe('MessagesHandlerProvider RAG scope readiness', () => {
@@ -136,9 +137,9 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     jest.useRealTimers();
   });
 
-  async function openSourceConfirmation() {
+  async function openSourceConfirmation(references = [reference]) {
     readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
-    requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce(references);
     waitUntilReady.mockResolvedValue(true);
     const ui = render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
     let submission!: Promise<boolean>;
@@ -146,6 +147,8 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     await act(async () => { submission = messagesContext.submitQuestion(linkedQuestion); });
     const sourceLink = screen.getByRole('link', { name: reference.title });
 
+    expect(messagesContext.sourceChoice?.message).toBe(linkedQuestion);
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(sourceLink.getAttribute('href')).toBe(`/app/${workspaceId}/${outsideId}`);
     expect(sourceLink.getAttribute('target')).toBe('_blank');
     expect(sourceLink.getAttribute('rel')).toContain('noopener');
@@ -165,7 +168,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     let submission!: Promise<boolean>;
 
     await act(async () => { submission = messagesContext.submitQuestion(question); });
-    expect(screen.getByRole('dialog').textContent).toContain('chat.sourceReferences.suggestedTitle');
+    expect(screen.getByRole('group', { name: 'chat.sourceReferences.suggestedTitle' })).toBeTruthy();
     expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith(
       { view_ids: [], confirm: false, question }, expect.any(AbortSignal)
     );
@@ -208,7 +211,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     await act(async () => { expect(await messagesContext.submitQuestion('What is due?')).toBe(true); });
     expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(messagesContext.sourceChoice).toBeNull();
   });
 
   it('still sends the entire question when it exceeds the wiki query byte limit', async () => {
@@ -239,12 +242,20 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
   it('adds the confirmed sources before saving the original shared question exactly once', async () => {
     const { submission } = await openSourceConfirmation();
     const write = deferred<unknown>();
+    const refresh = deferred<unknown>();
 
     requestInstance.resolveSourceReferences.mockReturnValueOnce(write.promise);
+    fetchChatSettings.mockReturnValueOnce(refresh.promise);
     await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.add')); });
     expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith({ view_ids: [outsideId], confirm: true }, expect.any(AbortSignal));
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
-    await act(async () => { write.resolve([]); expect(await submission).toBe(true); });
+    expect(messagesContext.sourceChoice?.busy).toBe(true);
+    await act(async () => { write.resolve([]); });
+    expect(messagesContext.sourceChoice?.busy).toBe(true);
+    expect(screen.getByRole('button', { name: 'chat.sourceReferences.add' }).hasAttribute('disabled')).toBe(true);
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    await act(async () => { refresh.resolve({}); expect(await submission).toBe(true); });
+    expect(messagesContext.sourceChoice).toBeNull();
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
     expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
     expect(fetchChatSettings).toHaveBeenCalledTimes(1);
@@ -258,12 +269,83 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
   });
 
+  it('clears the reply immediately if the account changes during source confirmation', async () => {
+    signIn('original-user');
+    const { submission } = await openSourceConfirmation();
+    const write = deferred<unknown>();
+
+    requestInstance.resolveSourceReferences.mockReturnValueOnce(write.promise);
+    await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.add')); });
+    expect(messagesContext.sourceChoice?.busy).toBe(true);
+    await act(async () => { signIn('next-user'); });
+    expect(messagesContext.sourceChoice).toBeNull();
+    await act(async () => { write.resolve([]); expect(await submission).toBe(false); });
+    expect(fetchChatSettings).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+  });
+
+  it('only adds selected pages from the preview, and consumes the choice exactly once', async () => {
+    const secondPage = { view_id: '33333333-3333-4333-8333-333333333333', title: 'Radio briefing' };
+    const { submission } = await openSourceConfirmation([reference, secondPage]);
+    const pending = messagesContext.sourceChoice!;
+
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce([]);
+    await act(async () => {
+      pending.onChoose({ add: ['unoffered-page', secondPage.view_id, secondPage.view_id] });
+      pending.onChoose({ add: [reference.view_id] });
+      expect(await submission).toBe(true);
+    });
+
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(2);
+    expect(requestInstance.resolveSourceReferences).toHaveBeenLastCalledWith(
+      { view_ids: [secondPage.view_id], confirm: true }, expect.any(AbortSignal)
+    );
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
+  });
+
+  it('does not save sources or send when a selection contains no offered pages', async () => {
+    const { submission } = await openSourceConfirmation();
+
+    await act(async () => {
+      messagesContext.sourceChoice!.onChoose({ add: ['unoffered-page'] });
+      expect(await submission).toBe(false);
+    });
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(1);
+    expect(fetchChatSettings).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+  });
+
+  it('ignores an action from a dismissed reply while another question awaits its choice', async () => {
+    const { submission } = await openSourceConfirmation();
+    const firstReply = messagesContext.sourceChoice!;
+
+    await act(async () => {
+      firstReply.onChoose('cancel');
+      expect(await submission).toBe(false);
+    });
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce([reference]);
+    let next!: Promise<boolean>;
+
+    await act(async () => { next = messagesContext.submitQuestion(linkedQuestion); });
+    const nextReply = messagesContext.sourceChoice!;
+
+    await act(async () => firstReply.onChoose({ add: [outsideId] }));
+    expect(messagesContext.sourceChoice).toBe(nextReply);
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      nextReply.onChoose('keep');
+      expect(await next).toBe(true);
+    });
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['dismiss', 'navigate', 'switch account'])('cancels pending confirmation on %s', async (action) => {
     const { ui, submission } = await openSourceConfirmation();
 
     await act(async () => {
       if (action === 'navigate') ui.unmount();
-      else if (action === 'dismiss') fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      else if (action === 'dismiss') fireEvent.click(screen.getByRole('button', { name: 'chat.sourceReferences.edit' }));
       else {
         signIn('other-account');
       }
@@ -317,7 +399,7 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     waitUntilReady.mockResolvedValue(true);
     render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
     await act(async () => { expect(await messagesContext.submitQuestion(linkedQuestion)).toBe(true); });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(messagesContext.sourceChoice).toBeNull();
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
   });
 

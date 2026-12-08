@@ -5,13 +5,14 @@ import { expect, type APIRequestContext, type Page, type TestInfo } from '@playw
 import { createBdd } from 'playwright-bdd';
 
 import { ViewLayout } from '../../../src/application/types';
+import { AuthorType, type ChatMessage } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { selectWikiPage } from '../../support/page-context-evidence';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
-  createStarterActor, createStarterView, createStarterWorkspace, expectSharedStarterHistory, getRecordedRequests,
-  readRecordedPrompt, sendSharedStarter, waitForSharedStarterQuestions,
+  createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, expectSharedStarterHistory, getRecordedRequests,
+  readRecordedPrompt, sendSharedStarter, sourceReferenceReply, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
@@ -334,7 +335,9 @@ Given("the radio briefing is the chat's only selected source", async ({ page, re
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('1');
 });
 
-async function previewQuestion(page: Page, state: Scenario, question: string, expected: object) {
+async function previewQuestion(
+  page: Page, state: Scenario, question: string, expected: object, expectedIds = [state.grid.tab]
+) {
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
 
   state.sourceQuestion = question;
@@ -359,7 +362,9 @@ async function previewQuestion(page: Page, state: Scenario, question: string, ex
     result = await send();
   }
 
-  expect(result).toMatchObject({ code: 0, data: { references: [{ view_id: state.grid.tab }] } });
+  expect(result.code).toBe(0);
+  expect(result.data.references.map((ref: { view_id: string }) => ref.view_id).sort()).toEqual([...expectedIds].sort());
+  await expectPendingSourceQuestion(page, question);
 }
 
 When('I ask about a link to the dispatch database', async ({ page }) => {
@@ -372,31 +377,38 @@ Given('Page ABC is designated as a workspace wiki source', async ({ request, pag
   const state = scenario(page);
 
   await selectWikiPage(request, state.owner.token, state.workspace, state.parent);
-  // Wiki discovery is optional during indexing. Start the user action once this fresh child
-  // is discoverable. A preview cannot add a source or create a chat message.
+  // This new folder and its index can advance separately. Wait for consecutive read-only
+  // previews to agree before exercising the single real send.
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
+
+  let consecutiveMatches = 0;
 
   await expect.poll(async () => {
     const result = await apiPost<{ references: { view_id: string }[] }>(request, state.owner.token, endpoint, {
       confirm: false, view_ids: [], question: dispatchQuestion,
     });
 
-    return result.references.map(({ view_id }) => view_id);
-  }, { timeout: 30_000, intervals: [250, 500, 1_000] }).toEqual([state.grid.tab]);
+    const matches = result.references.length === 1 && result.references[0].view_id === state.grid.tab;
+
+    consecutiveMatches = matches ? consecutiveMatches + 1 : 0;
+    return consecutiveMatches;
+  }, { timeout: 30_000, intervals: [500, 1_000] }).toBe(2);
 });
 
 When('I ask about Dispatch tasks in plain language', async ({ page }) => {
   const state = scenario(page);
 
   await previewQuestion(page, state, dispatchQuestion, { confirm: false, view_ids: [], question: dispatchQuestion });
-  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Add suggested pages to this chat?');
 });
 
 Then('the chat asks to add the dispatch database before sending my question', async ({ page, request }) => {
   const state = scenario(page);
   const { chat } = openedChat(state);
 
-  const link = page.getByRole('dialog').getByRole('link', { name: 'Dispatch tasks' });
+  const reply = sourceReferenceReply(page);
+
+  await expect(reply.getByRole('checkbox', { name: 'Dispatch tasks', exact: true })).toBeChecked();
+  const link = reply.getByRole('link', { name: 'Dispatch tasks', exact: true });
   const [sourcePage] = await Promise.all([page.waitForEvent('popup'), link.click()]);
 
   try {
@@ -406,9 +418,7 @@ Then('the chat asks to add the dispatch database before sending my question', as
     await sourcePage.close();
   }
 
-  await expect(page.getByRole('dialog')).toBeVisible();
-  expect(state.sourceQuestion).toBeTruthy();
-  await expect(page.locator('textarea')).toHaveValue(state.sourceQuestion || '');
+  await expectPendingSourceQuestion(page, state.sourceQuestion!);
   const { messages } = await apiGet<{ messages: unknown[] }>(
     request, state.owner.token, `/api/chat/${state.workspace}/${chat}/message`
   );
@@ -416,15 +426,44 @@ Then('the chat asks to add the dispatch database before sending my question', as
   expect(messages).toHaveLength(0);
 });
 
-When('I dismiss the source choice and send the same draft again', async ({ page }) => {
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+When('I edit the pending question and send the revised draft again', async ({ page }) => {
+  await sourceReferenceReply(page).getByRole('button', { name: 'Edit message', exact: true }).click();
+  await expect(page.getByTestId('chat-pending-turn')).toHaveCount(0);
   const state = scenario(page);
   const question = dispatchLinkQuestion(page, state);
 
   await expect(page.locator('textarea')).toHaveValue(question);
-  await previewQuestion(page, state, question, { confirm: false, view_ids: [state.grid.tab] });
-  await expect(page.getByRole('dialog')).toContainText('Dispatch tasks');
+  const revised = question.replace('Which task', 'Which unfinished task');
+
+  await previewQuestion(page, state, revised, { confirm: false, view_ids: [state.grid.tab] });
+  await expect(sourceReferenceReply(page)).toContainText('Dispatch tasks');
+});
+
+When('I send a question with links to Dispatch tasks and a second document', async ({ page, request }) => {
+  const state = scenario(page);
+  const tides = await createStarterView(request, state.owner.token, state.workspace, state.parent,
+    ViewLayout.Document, 'Tide log', 'The next high tide is at noon.');
+  const documentUrl = new URL(`/app/${state.workspace}/${tides}`, page.url());
+  const dbUrl = new URL(`/app/${state.workspace}/${state.grid.container}?v=${state.grid.tab}`, page.url());
+  const question = `Which task in ${dbUrl.href} is due before the high tide in ${documentUrl.href}?`;
+  const ids = [state.grid.tab, tides];
+
+  await previewQuestion(page, state, question, { confirm: false, view_ids: ids }, ids);
+});
+
+When('I select only the Dispatch tasks database in the reply', async ({ page }) => {
+  const reply = sourceReferenceReply(page);
+  const add = reply.getByRole('button', { name: 'Add and send' });
+  const database = reply.getByRole('checkbox', { name: 'Dispatch tasks', exact: true });
+  const tides = reply.getByRole('checkbox', { name: 'Tide log', exact: true });
+
+  await expect(reply.getByRole('checkbox')).toHaveCount(2);
+  await tides.uncheck();
+  await database.uncheck();
+  await expect(add).toBeDisabled();
+  await database.check();
+  await expect(add).toBeEnabled();
+  await expect(tides).not.toBeChecked();
 });
 
 When('I choose to add the database and send my question', async ({ page }) => {
@@ -435,7 +474,7 @@ When('I choose to add the database and send my question', async ({ page }) => {
   );
   const [confirmation, question] = await Promise.all([
     posted('/source-references'), posted('/message/question'),
-    page.getByRole('button', { name: 'Add and send' }).click(),
+    sourceReferenceReply(page).getByRole('button', { name: 'Add and send' }).click(),
   ]);
 
   expect(confirmation.request().postDataJSON()).toEqual({ confirm: true, view_ids: [state.grid.tab] });
@@ -448,7 +487,7 @@ When('I choose to send with the current sources', async ({ page }) => {
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/message/question`;
   const [submitted] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
-    page.getByRole('button', { name: 'Send with current sources' }).click(),
+    sourceReferenceReply(page).getByRole('button', { name: 'Send with current sources' }).click(),
   ]);
 
   expect(await submitted.json()).toMatchObject({ code: 0, data: { content: state.sourceQuestion } });
@@ -460,12 +499,15 @@ Then('the other reader sees {string} in the chat sources and the original questi
   const state = scenario(page);
   const path = `/api/chat/${state.workspace}/${openedChat(state).chat}`;
   const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(request, state.reader.token, path + '/settings');
-  const { messages } = await apiGet<{ messages: { content: string }[] }>(request, state.reader.token, path + '/message');
+  const { messages } = await apiGet<{ messages: ChatMessage[] }>(request, state.reader.token, path + '/message');
 
   expect(['only the briefing', 'the briefing and database']).toContain(selection);
   expect(saved.source_mode).toBe('selected');
   const expected = selection === 'only the briefing' ? [state.document] : [state.document, state.grid.tab];
 
   expect(saved.rag_ids.sort()).toEqual(expected.sort());
-  expect(messages.filter(({ content }) => content === state.sourceQuestion)).toHaveLength(1);
+  expect(messages.filter(({ author }) => author.author_type === AuthorType.Human).map(({ content }) => content))
+    .toEqual([state.sourceQuestion]);
+  await expect(page.getByTestId('chat-pending-turn')).toHaveCount(0);
+  await expect(page.locator('#messages-scroller [data-message-id]').getByText(state.sourceQuestion!, { exact: true })).toHaveCount(1);
 });

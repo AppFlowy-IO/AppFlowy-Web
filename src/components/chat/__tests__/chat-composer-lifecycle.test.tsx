@@ -13,7 +13,11 @@ const request = {} as ChatRequest;
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 jest.mock('@/components/chat/types', () => jest.requireActual('@/components/chat/types/request'));
-jest.mock('@/components/chat/components/chat-messages', () => ({ ChatMessages: () => null }));
+jest.mock('@/components/chat/components/chat-messages', () => ({
+  ChatMessages: ({ onEditQuestion }: { onEditQuestion: (question: string) => void }) => (
+    <button onClick={() => onEditQuestion('Which task is overdue?')}>Edit suggested question</button>
+  ),
+}));
 jest.mock('@/components/chat/components/chat-input/model-selector', () => ({ ModelSelector: () => null }));
 jest.mock('@/components/chat/components/chat-input/prompt-modal', () => ({ PromptModal: () => null }));
 jest.mock('@/components/chat/components/chat-input/related-views', () => ({ RelatedViews: () => null }));
@@ -84,4 +88,18 @@ it('keeps the mounted composer on remote token rotation and clears it on an acco
   expect(composer.value).toBe('unsent question');
   act(() => { saveGoTrueAuth(auth('bob', 'other-token')); });
   expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('');
+});
+
+it('returns a suggested question to the composer for editing and preserves a newer draft', () => {
+  const composer = renderComposer();
+  const edit = screen.getByRole('button', { name: 'Edit suggested question' });
+
+  fireEvent.click(edit);
+  expect(composer.value).toBe('Which task is overdue?');
+  expect(document.activeElement).toBe(composer);
+
+  fireEvent.change(composer, { target: { value: 'My newer draft' } });
+  fireEvent.click(edit);
+  expect(composer.value).toBe('My newer draft');
+  expect(mockSubmit).not.toHaveBeenCalled();
 });

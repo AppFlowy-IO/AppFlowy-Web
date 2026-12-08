@@ -10,6 +10,19 @@ import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { requireLocalPageContextServices, signInPageContextActor } from './page-context-manifest';
 import { TestConfig } from './test-config';
 
+export function sourceReferenceReply(page: Page) {
+  return page.locator('#messages-scroller').getByTestId('chat-pending-turn').getByTestId('chat-source-reference-message');
+}
+
+export async function expectPendingSourceQuestion(page: Page, question: string) {
+  const turn = page.locator('#messages-scroller').getByTestId('chat-pending-turn');
+
+  await expect(turn.getByText(question, { exact: true })).toBeVisible();
+  await expect(sourceReferenceReply(page)).toBeVisible();
+  await expect(sourceReferenceReply(page)).toHaveAccessibleDescription('Selected pages will become sources for everyone in this chat.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 /** Wait for the response the client can use once the Folder projection is ready. */
 export function waitForSharedStarterQuestions(page: Page, workspace: string, chat: string, parent: string) {
   return page.waitForResponse(async (response) => {

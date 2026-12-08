@@ -7,6 +7,7 @@ import { useChatContext } from '@/components/chat/chat/context';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { useUserLoader } from '@/components/chat/hooks/use-user-loader';
 import { ANIMATION_PRESETS } from '@/components/chat/lib/animations';
+import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { AuthorType, User } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -15,16 +16,21 @@ import { EmptyMessages } from '../chat-messages/empty-messages';
 import { Message } from '../chat-messages/message';
 import { useChatMessages } from '../chat-messages/use-chat-messages';
 
+import HumanQuestion from './human-question';
+import { SourceReferenceMessage } from './source-reference-message';
+
 const LoadingIndicator = () => (
   <div className="flex items-center justify-center w-full h-[48px]">
     <LoadingDots />
   </div>
 );
 
-export function ChatMessages({ currentUser }: {
+export function ChatMessages({ currentUser, onEditQuestion }: {
   currentUser?: User;
+  onEditQuestion: (question: string) => void;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const { sourceChoice } = useMessagesHandlerContext();
   const isFirstLoadRef = useRef(true);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -58,6 +64,12 @@ export function ChatMessages({ currentUser }: {
       behavior: 'smooth',
     });
   }, []);
+
+  const waitingForSources = Boolean(sourceChoice);
+
+  useEffect(() => {
+    if (waitingForSources) scrollToBottom(true);
+  }, [waitingForSources, scrollToBottom]);
 
   const checkScrollPosition = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -119,6 +131,12 @@ export function ChatMessages({ currentUser }: {
           selectionMode ? 'pb-9' : 'pb-2',
         )}
       >
+        {sourceChoice && (
+          <div data-testid='chat-pending-turn' className='message mb-4 flex shrink-0 flex-col gap-6'>
+            <HumanQuestion content={sourceChoice.message} userId={currentUser?.uuid ?? ''} fetchMember={fetchMember} />
+            <SourceReferenceMessage {...sourceChoice} onEdit={() => onEditQuestion(sourceChoice.message)} />
+          </div>
+        )}
         <InfiniteScroll
           dataLength={messageIds.length}
           next={loadMoreMessages}
@@ -151,7 +169,7 @@ export function ChatMessages({ currentUser }: {
           })}
 
         </InfiniteScroll>
-        {messageIds.length === 0 && !isLoading &&
+        {messageIds.length === 0 && !isLoading && !sourceChoice &&
           <div className={'absolute top-0 left-0 w-full h-full'}>
             <EmptyMessages currentUser={currentUser} />
           </div>}

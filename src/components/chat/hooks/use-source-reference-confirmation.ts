@@ -6,12 +6,15 @@ import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { EventType, on } from '@/application/session/event';
 import { isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
-import type { SourceChoice } from '@/components/chat/components/source-reference-dialog';
 import { extractChatReferenceIds, isWikiDiscoveryQuestion } from '@/components/chat/lib/source-references';
 import type { ChatSourceReference } from '@/components/chat/types';
 
-interface PendingSourceChoice {
+export type SourceChoice = 'keep' | 'cancel' | { add: string[] };
+
+export interface PendingSourceChoice {
   workspaceId: string;
+  message: string;
+  busy: boolean;
   suggested: boolean;
   references: ChatSourceReference[];
   onChoose: (choice: SourceChoice) => void;
@@ -25,7 +28,6 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
 
   useLayoutEffect(() => () => {
     activeRequest.current?.abort();
-    setPending(null);
   }, [chatId, workspaceId, currentUser?.uuid, requestInstance]);
 
   const confirmSources = useCallback(async (
@@ -43,10 +45,15 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
       if (!isTokenSessionCurrent(session)) controller.abort();
     };
 
+    const clearPending = () => {
+      if (activeRequest.current === controller) setPending(null);
+    };
+
     activeRequest.current = controller;
     const offRefresh = on(EventType.SESSION_REFRESH, invalidateSession);
     const offInvalid = on(EventType.SESSION_INVALID, invalidateSession);
 
+    signal.addEventListener('abort', clearPending);
     window.addEventListener('storage', invalidateSession);
     try {
       const references = await requestInstance.resolveSourceReferences(
@@ -56,21 +63,32 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
       if (!isCurrent()) return false;
       if (!references.length) return true;
       const choice = await new Promise<SourceChoice>((resolve) => {
+        let answered = false;
         const dismiss = () => choose('cancel');
         const choose = (value: SourceChoice) => {
+          if (answered) return;
+          answered = true;
           signal.removeEventListener('abort', dismiss);
-          setPending(null);
+          if (typeof value === 'object') {
+            setPending((current) => current?.onChoose === choose ? { ...current, busy: true } : current);
+          }
+
           resolve(value);
         };
 
         signal.addEventListener('abort', dismiss, { once: true });
-        setPending({ workspaceId, references, suggested, onChoose: choose });
+        setPending({ workspaceId, message, busy: false, references, suggested, onChoose: choose });
       });
 
       if (choice === 'cancel' || !isCurrent()) return false;
-      if (choice === 'add') {
+      if (choice !== 'keep') {
+        const selected = new Set(choice.add);
+        const offered = new Set(references.map(({ view_id }) => view_id));
+        const viewIds = [...offered].filter((id) => selected.has(id));
+
+        if (!viewIds.length) return false;
         await requestInstance.resolveSourceReferences(
-          { view_ids: references.map(({ view_id }) => view_id), confirm: true }, signal
+          { view_ids: viewIds, confirm: true }, signal
         );
         if (!isCurrent()) return false;
         // Reload the complete saved selection, including additions made by another client.
@@ -88,7 +106,9 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
     } finally {
       offRefresh();
       offInvalid();
+      signal.removeEventListener('abort', clearPending);
       window.removeEventListener('storage', invalidateSession);
+      clearPending();
       if (activeRequest.current === controller) activeRequest.current = undefined;
     }
   }, [workspaceId, requestInstance, refreshSettings, t]);

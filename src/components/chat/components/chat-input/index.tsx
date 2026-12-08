@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -27,7 +27,11 @@ import { RelatedViews } from './related-views';
 
 const MAX_HEIGHT = 200;
 
-export function ChatInput() {
+export interface ChatInputHandle {
+  editQuestion: (question: string) => void;
+}
+
+export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
   const [message, setMessage] = useState('');
@@ -40,6 +44,7 @@ export function ChatInput() {
     cancelAnswerStream,
     answerApplying,
     questionSending,
+    sourceChoice,
     chatSettings,
     updateChatSettings,
     ragScopeState,
@@ -47,6 +52,14 @@ export function ChatInput() {
   const { responseFormat, responseMode, setResponseFormat, setResponseMode } = useResponseFormatContext();
   const { openModal, currentPromptId, updateCurrentPromptId, reloadDatabasePrompts } = usePromptModal();
   const { chatId } = useChatContext();
+
+  useImperativeHandle(inputHandle, () => ({
+    editQuestion(question: string) {
+      // Keep any newer draft the user typed while the sources were being checked.
+      setMessage((draft) => draft || question);
+      textareaRef.current?.focus();
+    },
+  }), []);
 
   const webSearchEnabled = chatSettings?.web_search_enabled ?? false;
 
@@ -185,7 +198,8 @@ export function ChatInput() {
         )}
         <Textarea
           autoFocus
-          value={message}
+          value={sourceChoice?.message === message ? '' : message}
+          readOnly={Boolean(sourceChoice)}
           onChange={handleChange}
           onInput={handleInput}
           onKeyDown={handleKeyDown}
@@ -300,7 +314,7 @@ export function ChatInput() {
                 disabled={!message.trim() || disabled}
                 data-testid='chat-input-send'
               >
-                {questionSending ? <LoadingDots /> : <SendIcon className='h-7 w-7' />}
+                {questionSending && !sourceChoice ? <LoadingDots /> : <SendIcon className='h-7 w-7' />}
               </Button>
             )}
           </div>

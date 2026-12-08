@@ -164,11 +164,12 @@
   "newBoardText": "新增看板",
   "chat": {
     "sourceReferences": {
-      "suggestedTitle": "將建議的頁面新增至此聊天？",
+      "suggestedTitle": "要使用這些建議頁面嗎？",
       "retry": "暫時無法驗證聊天來源。請再傳送一次訊息。",
       "searchWorkspace": "搜尋工作區",
-      "title": "將連結頁面新增至此聊天？",
-      "description": "新增這些頁面後，此共用聊天可使用這些頁面回答本次和後續的問題。",
+      "title": "要使用這些連結頁面嗎？",
+      "description": "選取的頁面將成為此聊天中所有人的來源。",
+      "edit": "編輯訊息",
       "keep": "使用目前的來源傳送",
       "add": "新增並傳送"
     },

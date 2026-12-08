@@ -13,10 +13,9 @@ import { toast } from 'sonner';
 
 import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
-import { SourceReferenceDialog } from '@/components/chat/components/source-reference-dialog';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
-import { useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
+import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import {
   AuthorType,
@@ -41,6 +40,7 @@ interface MessagesHandlerContextTypes {
   submitQuestion: (message: string, starter?: { pageContextId: string; session: TokenSessionWitness }) => Promise<boolean>;
   submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
   failedInitialPrompt: string | null;
+  sourceChoice: PendingSourceChoice | null;
   regenerateAnswer: (questionId: number) => Promise<void>;
   fetchAnswerStream: (
     questionId: number,
@@ -643,9 +643,6 @@ export function MessagesHandlerProvider({ children }: { children: ReactNode }) {
   return (
     <MessagesHandlerContext.Provider value={value}>
       {children}
-      {value.sourceChoice && (
-        <SourceReferenceDialog {...value.sourceChoice} />
-      )}
     </MessagesHandlerContext.Provider>
   );
 }

@@ -6,7 +6,9 @@ import { createBdd } from 'playwright-bdd';
 import { AccessLevel, ViewLayout } from '../../../src/application/types';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
-import { createStarterActor, createStarterView, createStarterWorkspace } from '../../support/page-starter-questions';
+import {
+  createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, sourceReferenceReply,
+} from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 
 import type { ChatMessage } from '../../../src/components/chat/types/request';
@@ -103,19 +105,19 @@ When('I favorite the handover card and ask the chat for its radio code', async (
 });
 
 Then('the chat offers the original card from my personal wiki before sending', async ({ page }) => {
-  const dialog = page.getByRole('dialog');
+  await expectPendingSourceQuestion(page, question);
+  const reply = sourceReferenceReply(page);
 
-  await expect(dialog).toHaveAccessibleDescription(
-    'Add these pages to use them for this question and future questions in this shared chat.'
-  );
-  await expect(dialog.getByRole('link', { name: title })).toBeVisible();
+  await expect(reply.getByRole('link', { name: title, exact: true })).toBeVisible();
+  await expect(reply.getByRole('checkbox', { name: title, exact: true })).toBeChecked();
+  await expect(reply).not.toContainText(/personal wiki|workspace wiki/i);
   expect(await fixture(page).history()).toHaveLength(0);
 });
 
 When('I inspect the card and choose to add it to the shared chat', async ({ page }) => {
   const data = fixture(page);
-  const dialog = page.getByRole('dialog');
-  const [original] = await Promise.all([page.waitForEvent('popup'), dialog.getByRole('link', { name: title }).click()]);
+  const reply = sourceReferenceReply(page);
+  const [original] = await Promise.all([page.waitForEvent('popup'), reply.getByRole('link', { name: title }).click()]);
 
   try {
     await expect(original.getByText(data.fact, { exact: true }).first()).toBeVisible();
@@ -123,11 +125,11 @@ When('I inspect the card and choose to add it to the shared chat', async ({ page
     await original.close();
   }
 
-  await expect(page.locator('textarea')).toHaveValue(question);
+  await expectPendingSourceQuestion(page, question);
   const posted = (suffix: string) => page.waitForResponse((r) =>
     new URL(r.url()).pathname === data.path + suffix && r.request().method() === 'POST');
   const [confirmed, sent] = await Promise.all([
-    posted('/source-references'), posted('/message/question'), dialog.getByRole('button', { name: 'Add and send' }).click(),
+    posted('/source-references'), posted('/message/question'), reply.getByRole('button', { name: 'Add and send' }).click(),
   ]);
 
   expect(confirmed.request().postDataJSON()).toEqual({ view_ids: [data.card], confirm: true });
@@ -145,6 +147,7 @@ Then('the other reader sees three saved sources and the answer includes the card
   const messages = await data.history();
 
   expect(messages.filter(({ content }) => content === question)).toHaveLength(1);
+  await expect(page.getByTestId('chat-pending-turn')).toHaveCount(0);
   await expect(page.locator('#messages-scroller')).toContainText(data.code, { ignoreCase: true });
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('3');
 });
