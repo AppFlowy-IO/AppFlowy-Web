@@ -18,6 +18,10 @@ This is a regression checklist and record of user expectations, not a claim that
 9. When a new issue or correction is reported, update this ledger in the task worktree. Keep the local main-checkout copy current when it exists, preserving other instructions, so subsequent worktrees inherit the learning.
 10. Do not treat historical requests to submit a PR as authorization to submit every future task. Follow the current task's authorization.
 
+## REST-created database rows
+
+The row upsert API retains all 128 hash bits in the row ID. Web must accept that ID for row synchronization, decode it from database blobs, and use the same bytes as the UUIDv5 namespace for the row document and metadata. Verify a Markdown upsert through the Grid, including reopening the row after a second PUT with the same `pre_hash`. An authenticated read-only view must also receive updates to an authored row body.
+
 ## Opening cached row bodies offline
 
 - F-03 (2026-12-06). After reading an authored row body online, returning to the grid and reopening the row while offline must show its persisted body. Exercise a fresh grid mount so the test reads the local cache. A missing body or an empty local placeholder can show an offline read message. First-body creation requires an online, authoritative missing-record response.
