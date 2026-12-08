@@ -377,7 +377,6 @@
       "keep": "Send with current sources",
       "add": "Add and send"
     },
-    "parentPageSources": "Parent page",
     "newChat": "AI Chat",
     "inputMessageHint": "Ask @:appName AI",
     "inputLocalAIMessageHint": "Ask @:appName Local AI",

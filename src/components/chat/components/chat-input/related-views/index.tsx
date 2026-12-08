@@ -62,10 +62,6 @@ export function RelatedViews() {
   const { selected, getCheckStatus, toggleNode, getInitialExpand } = useCheckboxTree(viewIds, scopedRoots);
 
   const sourceCount = selected.size + preservedRagIds.length;
-  let sourceLabel: string | number = sourceCount;
-
-  if (!sourceCount && (sourceMode === 'workspace' || (!sourceMode && fullWorkspace))) sourceLabel = t('sideBar.workspace');
-  if (!sourceCount && sourceMode === 'inherited_parent') sourceLabel = t('chat.parentPageSources');
 
   const handleToggle = useMemo(() => {
     const scopedIds = new Set(selectableViewIds);
@@ -134,7 +130,7 @@ export function RelatedViews() {
           data-testid='chat-input-related-views'
         >
           <DocIcon className='h-5 w-5 text-icon-secondary' />
-          {sourceLabel}
+          {sourceCount}
           {viewsLoading ? <LoadingDots size={12} /> : <ChevronDown className='h-5 w-3' />}
         </Button>
       </PopoverTrigger>

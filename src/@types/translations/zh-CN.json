@@ -239,7 +239,6 @@
       "keep": "使用当前来源发送",
       "add": "添加并发送"
     },
-    "parentPageSources": "父页面",
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",
     "inputLocalAIMessageHint": "问 @:appName 本地 AI",

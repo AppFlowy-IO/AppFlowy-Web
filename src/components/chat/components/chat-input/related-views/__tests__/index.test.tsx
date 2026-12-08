@@ -38,7 +38,7 @@ const mockMessagesContext = {
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
-  useTranslation: () => ({ t: (key: string) => key === 'sideBar.workspace' ? 'Workspace' : key }),
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 jest.mock('lodash-es/debounce', () => ({
@@ -112,11 +112,11 @@ describe('RelatedViews persistence', () => {
     jest.useRealTimers();
   });
 
-  it('labels workspace search explicitly and narrows it to the first checked page', () => {
+  it('shows zero for workspace search and narrows it to the first checked page', () => {
     mockMessagesContext.chatSettings.source_mode = 'workspace';
     const { unmount } = render(<RelatedViews />);
 
-    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('Workspace');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('0');
     fireEvent.click(screen.getByText('Toggle source'));
     unmount();
     expect(updateChatSettings).toHaveBeenCalledWith({
@@ -143,18 +143,18 @@ describe('RelatedViews persistence', () => {
     expect(updateChatSettings).toHaveBeenCalledWith({ rag_ids: [], full_workspace: true, source_mode: 'workspace' });
   });
 
-  it('shows workspace search on an older server with residual saved IDs', () => {
+  it('shows zero on an older server with workspace search and residual saved IDs', () => {
     mockMessagesContext.chatSettings.full_workspace = true;
     render(<RelatedViews />);
-    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('Workspace');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('0');
     expect(screen.queryByText('chat.sourceReferences.searchWorkspace')).toBeNull();
   });
 
-  it('shows the inherited scope separately and persists only an explicitly chosen document', () => {
+  it('shows zero for an inherited scope and persists only an explicitly chosen document', () => {
     mockMessagesContext.chatSettings.source_mode = 'inherited_parent';
     const { unmount } = render(<RelatedViews />);
 
-    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('chat.parentPageSources');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('0');
     fireEvent.click(screen.getByText('Toggle source'));
     unmount();
     expect(updateChatSettings).toHaveBeenCalledWith({
@@ -165,9 +165,9 @@ describe('RelatedViews persistence', () => {
   it('flushes a pending selection on unmount and retains opaque RAG sources', () => {
     const { unmount } = render(<RelatedViews />);
 
-    expect(screen.getByTestId('chat-input-related-views').textContent).toContain('1');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('1');
     fireEvent.click(screen.getByText('Toggle source'));
-    expect(screen.getByTestId('chat-input-related-views').textContent).toContain('2');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('2');
     expect(updateChatSettings).not.toHaveBeenCalled();
 
     unmount();

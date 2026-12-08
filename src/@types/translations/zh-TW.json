@@ -174,7 +174,6 @@
       "keep": "使用目前的來源傳送",
       "add": "新增並傳送"
     },
-    "parentPageSources": "父頁面",
     "newChat": "AI 聊天",
     "inputMessageHint": "詢問 @:appName AI",
     "inputLocalAIMessageHint": "詢問 @:appName 本機 AI",
