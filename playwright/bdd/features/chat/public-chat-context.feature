@@ -18,3 +18,10 @@ Feature: Ask general and public questions in a workspace chat
     And I ask "help me check the stock price of nvida" in the workspace chat
     Then the answer shows the dated test quote and links to its web source
     And reopening the chat still links to the same web source
+
+  Scenario: Choose how to verify a quote after a public search returns no usable price
+    Given the public search cannot verify the price
+    When I enable web search in the composer
+    And I ask "help me check the stock price of nvida" in the workspace chat
+    Then the answer explains the live quote is unavailable and shows no unused source chips
+    And I can choose the suggested question about verifying the price

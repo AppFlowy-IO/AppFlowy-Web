@@ -13,8 +13,10 @@ const followup = 'How does a language model learn from text?';
 const trainingAnswer = 'During training it predicts the next token and adjusts its weights when the prediction is wrong.';
 const unavailable = 'I cannot verify a current NVIDIA stock price without a live quote.';
 const quote = 'The test feed reported USD 42.17 at 14:30 UTC on 12 January 2026.';
+const verifyPrice = "How can I verify NVIDIA's stock price?";
+const instructions = 'Look up NVDA on its listing exchange and check the last trade timestamp.';
 const quoteUrl = 'https://quotes.example.test/nvda';
-const states = new WeakMap<Page, { path: string; chatUrl: string; questionId?: number; followupQuestionId?: number }>();
+const states = new WeakMap<Page, { path: string; chatUrl: string; questionId?: number; followupQuestionId?: number; missingQuote?: boolean }>();
 
 function state(page: Page) {
   const value = states.get(page);
@@ -54,11 +56,11 @@ Given('a workspace chat has no selected pages and an unrelated LLM experiment do
     const source: ChatMessageMetadata = {
       id: doc, source: 'appflowy', name: 'LLM Iteration Lab', citation_id: 'M4', cited: false,
     };
-    const replies: Record<string, string> = { 'what is llm': explanation, [followup]: trainingAnswer };
+    const replies: Record<string, string> = { 'what is llm': explanation, [followup]: trainingAnswer, [verifyPrice]: instructions };
     let text = replies[saved?.content ?? ''] ?? unavailable;
     const sources = [source];
 
-    if (searchEnabled && saved?.content === 'help me check the stock price of nvida') {
+    if (searchEnabled && !state(page).missingQuote && saved?.content === 'help me check the stock price of nvida') {
       text = quote + ' [W1]';
       sources.push({ id: quoteUrl, source: 'web', name: 'NVIDIA quote', citation_id: 'W1', cited: true });
     }
@@ -72,11 +74,13 @@ Given('a workspace chat has no selected pages and an unrelated LLM experiment do
     const url = new URL(route.request().url());
     const questionId = Number(url.pathname.split('/').slice(-2)[0]);
     const question = (await history()).messages.find((message) => message.message_id === questionId);
-    const items = question?.content === 'what is llm' ? [{ content: followup }] : [];
+    const suggested = question?.content === 'what is llm' ? followup :
+      (state(page).missingQuote && question?.content === 'help me check the stock price of nvida' ? verifyPrice : undefined);
+    const items = suggested ? [{ content: suggested }] : [];
 
     state(page).followupQuestionId = questionId;
     expect(url.searchParams.get('interaction_version')).toBe('1');
-    const message = items.length ? { content: followup, interaction: { version: 1, kind: 'quick_replies' } } : undefined;
+    const message = suggested ? { content: suggested, interaction: { version: 1, kind: 'quick_replies' } } : undefined;
 
     await route.fulfill({ json: { code: 0, data: { message_id: questionId, items, message } } });
   });
@@ -115,13 +119,17 @@ When('I ask {string} in the workspace chat', async ({ page }, question: string) 
   current.questionId = data.message_id;
 });
 
-Then('I can send the suggested follow-up about how language models learn', async ({ page }) => {
+Given('the public search cannot verify the price', async ({ page }) => {
+  state(page).missingQuote = true;
+});
+
+async function chooseFollowup(page: Page, previousAnswer: string, question: string, expectedAnswer: string) {
   const current = state(page);
   const messages = page.locator('#messages-scroller');
 
-  await expect(messages.getByText(explanation, { exact: true })).toBeVisible();
+  await expect(messages.getByText(previousAnswer, { exact: true })).toBeVisible();
   await expect.poll(() => current.followupQuestionId).toBe(current.questionId);
-  const action = messages.getByRole('button', { name: followup, exact: true });
+  const action = messages.getByRole('button', { name: question, exact: true });
 
   await expect(action).toBeVisible();
   const [submitted] = await Promise.all([
@@ -132,9 +140,18 @@ Then('I can send the suggested follow-up about how language models learn', async
   const { data } = await submitted.json();
 
   expect(data.author.author_type).toBe(AuthorType.Human);
-  expect(data.content).toBe(followup);
+  expect(data.content).toBe(question);
   expect(data.message_id).not.toBe(current.questionId);
-  await expect(messages.getByText(trainingAnswer, { exact: true })).toBeVisible();
+  await expect(messages.getByText(expectedAnswer, { exact: true })).toBeVisible();
+}
+
+Then('I can send the suggested follow-up about how language models learn', async ({ page }) => {
+  await chooseFollowup(page, explanation, followup, trainingAnswer);
+});
+
+Then('I can choose the suggested question about verifying the price', async ({ page }) => {
+  await chooseFollowup(page, unavailable, verifyPrice, instructions);
+  await expect(page.getByTestId('chat-input-web-search-toggle')).toHaveAttribute('aria-pressed', 'true');
 });
 
 async function expectUncitedAnswer(page: Page) {
