@@ -19,7 +19,7 @@ export function SourceReferenceDialog({ workspaceId, references, suggested, onCh
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(suggested ? 'chat.sourceReferences.suggestedTitle' : 'chat.sourceReferences.title')}</DialogTitle>
-          <DialogDescription>{t(suggested ? 'chat.sourceReferences.suggestedDescription' : 'chat.sourceReferences.description')}</DialogDescription>
+          <DialogDescription>{t('chat.sourceReferences.description')}</DialogDescription>
         </DialogHeader>
         <ul className='max-h-48 list-disc space-y-1 overflow-y-auto pl-5 text-sm text-text-primary'>
           {references.map(({ view_id, title }) => (

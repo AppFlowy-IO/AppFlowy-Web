@@ -103,7 +103,12 @@ When('I favorite the handover card and ask the chat for its radio code', async (
 });
 
 Then('the chat offers the original card from my personal wiki before sending', async ({ page }) => {
-  await expect(page.getByRole('dialog').getByRole('link', { name: title })).toBeVisible();
+  const dialog = page.getByRole('dialog');
+
+  await expect(dialog).toHaveAccessibleDescription(
+    'Add these pages to use them for this question and future questions in this shared chat.'
+  );
+  await expect(dialog.getByRole('link', { name: title })).toBeVisible();
   expect(await fixture(page).history()).toHaveLength(0);
 });
 
