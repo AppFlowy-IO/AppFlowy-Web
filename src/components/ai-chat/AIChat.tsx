@@ -1,14 +1,17 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import React, { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { getAxiosInstance } from '@/application/services/js-services/http';
+import { ViewLayout } from '@/application/types';
 import { getUserIconUrl } from '@/application/user-metadata';
+import { isDatabaseContainer } from '@/application/view-utils';
+import { findView } from '@/components/_shared/outline/utils';
 import { useAIChatContext } from '@/components/ai-chat/AIChatProvider';
-import { useAppOperations, useCurrentWorkspaceId, useToView } from '@/components/app/app.hooks';
+import { useAppOperations, useAppOutline, useCurrentWorkspaceId, useToView } from '@/components/app/app.hooks';
 import { useCurrentUserWorkspaceAvatar } from '@/components/app/useWorkspaceMemberProfile';
 import { Chat } from '@/components/chat/chat';
 import { ChatRequest } from '@/components/chat/request/chat-request';
 import { useCurrentUser } from '@/components/main/app.hooks';
-import { getAxiosInstance } from '@/application/services/js-services/http';
 import { getPlatform } from '@/utils/platform';
 import { downloadPage } from '@/utils/url';
 
@@ -27,9 +30,10 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
     };
   }, [currentUser, currentUserAvatar]);
   const isMobile = getPlatform().isMobile;
-  const [openMobilePrompt, setOpenMobilePrompt] = React.useState(isMobile);
+  const [openMobilePrompt, setOpenMobilePrompt] = useState(isMobile);
 
   const { updatePage, loadDatabasePrompts, testDatabasePromptConfig } = useAppOperations();
+  const outline = useAppOutline();
   const toView = useToView();
 
   const {
@@ -42,16 +46,20 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
     drawerOpen,
   } = useAIChatContext();
 
-  const handleOpenSource = React.useCallback(
+  const handleOpenSource = useCallback(
     (viewId: string, rowId?: string) => {
-      if (rowId) {
-        void toView(viewId, rowId);
+      // The preview drawer renders documents from the loaded outline. The page router also
+      // resolves linked database tabs, rows, and views outside that outline.
+      const view = rowId ? null : findView(outline ?? [], viewId);
+
+      if (view?.layout === ViewLayout.Document && !isDatabaseContainer(view)) {
+        onOpenView(viewId);
         return;
       }
 
-      onOpenView(viewId);
+      void toView(viewId, rowId);
     },
-    [onOpenView, toView]
+    [onOpenView, outline, toView]
   );
 
   const requestInstance = useMemo(() => {

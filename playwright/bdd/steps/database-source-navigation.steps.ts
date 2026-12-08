@@ -1,0 +1,95 @@
+import { expect, type Page } from '@playwright/test';
+import { createBdd } from 'playwright-bdd';
+
+import { ViewLayout } from '../../../src/application/types';
+import { MessageType } from '../../../src/components/chat/types/request';
+import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { apiPost } from '../../support/dashboard-shared-helpers';
+import { seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
+import { createStarterActor, createStarterView } from '../../support/page-starter-questions';
+
+const { Given, When, Then } = createBdd();
+const reportTitle = 'Inspect the harbor signal box';
+const answers = new WeakMap<Page, {
+  chatPath: string; viewName: string; row: string; closedRow: string; titleField: string; embedded: boolean;
+}>();
+
+function answer(page: Page) {
+  const state = answers.get(page);
+
+  if (!state) throw new Error('Missing database citation fixture');
+  return state;
+}
+
+function sourceChip(page: Page) {
+  return page.locator('#messages-scroller').getByRole('button', { name: answer(page).viewName, exact: true });
+}
+
+Given('a saved chat answer cites the {string} database view and one of its rows', async ({ page, request }, source: string) => {
+  const { token, email, password } = await createStarterActor(request);
+  const f = await seedPageContextSources(request, token);
+  const embedded = source === 'embedded';
+  const view = embedded ? f.mountedTab : f.externalTab;
+  const viewName = embedded ? 'Open issues' : 'Harbor issues';
+  const addRow = (title: string, status: string) =>
+    apiPost<string>(request, token, `/api/workspace/${f.workspace}/database/${f.externalDatabase}/row`, {
+      cells: { [f.titleField]: title, [f.statusField]: [status] }, parse_link_as_link_preview: false,
+    });
+  const row = await addRow(reportTitle, 'issue-open');
+  const closedRow = await addRow('Archive the old signal box', 'issue-closed');
+
+  // The same database has two projections. Only the embedded view filters out the closed issue.
+  await setIssueFilter(request, token, f, 'issue-open');
+  const chat = await createStarterView(request, token, f.workspace, f.root, ViewLayout.AIChat, 'Issue review');
+  const messages = `/api/chat/${f.workspace}/${chat}/message`;
+  const question = await apiPost<{ message_id: number }>(request, token, messages + '/question', {
+    content: 'Which issue needs attention?', message_type: MessageType.User,
+  });
+  const target = { source: 'appflowy', database_id: f.externalDatabase, database_view_id: view };
+
+  // Store a deterministic answer through the chat API so reopening it exercises actual saved metadata.
+  await apiPost(request, token, messages + '/answer', {
+    question_message_id: question.message_id,
+    content: 'The navigation report is open. [R1]',
+    meta_data: [
+      { ...target, id: view, name: 'database_view_count', citation_id: 'Q1' },
+      { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R1' },
+    ],
+  });
+  const chatPath = `/app/${f.workspace}/${chat}`;
+
+  answers.set(page, { chatPath, viewName, row, closedRow, titleField: f.titleField, embedded });
+  await signInWithPasswordViaUi(page, email, password, 0, '/app/trash');
+  await page.goto(chatPath);
+  await expect(sourceChip(page)).toBeVisible();
+});
+
+When('I select "View database" from that answer\'s database source', async ({ page }) => {
+  await sourceChip(page).click();
+  await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
+});
+
+Then('the cited database displays the report row in the intended view', async ({ page }) => {
+  const { row, titleField, closedRow, embedded } = answer(page);
+  const title = page.getByTestId(`grid-cell-${row}-${titleField}`);
+
+  await expect(title).toBeVisible();
+  await expect(title).toContainText(reportTitle);
+  const closed = page.getByTestId(`grid-cell-${closedRow}-${titleField}`);
+
+  if (embedded) await expect(closed).toHaveCount(0);
+  else await expect(closed).toBeVisible();
+});
+
+When('I return to the answer and select the cited report row', async ({ page }) => {
+  await page.goto(answer(page).chatPath);
+  await sourceChip(page).click();
+  await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
+});
+
+Then('the open row shows the report title', async ({ page }) => {
+  const title = page.getByTestId('row-title-input');
+
+  await expect(title).toBeVisible();
+  await expect(title).toHaveText(reportTitle);
+});
