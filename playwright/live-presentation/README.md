@@ -101,7 +101,7 @@ up to twice. Any further failure fails the scenario.
   and restore its palette and analysis after reload.
 - `--grep @template-generation` clicks **Generate presentation** and checks that one generation
   request and the rendered deck both use the approved template ID and version. Once Cloud has saved
-  that selection, the test reloads, opens the deck from **Share → AI Slides** and checks its version,
+  that selection, the test reloads, opens the deck from **Present → Generate AI ppt** and checks its version,
   slide count and scene.
 
 The fixture has two explicit layouts, an Arial typeface and a teal `#1F7A8C` accent. Regenerate it

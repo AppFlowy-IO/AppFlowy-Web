@@ -13,5 +13,5 @@ Feature: Reusable imported PowerPoint templates
     When the test user uploads and reviews the template fixture on a new page
     And the test user generates a presentation with that reviewed template
     Then the preview shows a saved deck in the approved template
-    When the test user reloads the page and opens that saved presentation from Share
+    When the test user reloads the page and reopens its saved presentation from the Present menu
     Then the same saved artifact and version are displayed without another generation

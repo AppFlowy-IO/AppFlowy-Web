@@ -136,6 +136,7 @@ This is a regression checklist and record of user expectations, not a claim that
 
 ## Presentation setup (2026-12-04)
 
+- Keep AI Slides out of the Share menu on documents and database rows, including when server AI is enabled (2026-12-08). Use Present → Generate AI ppt to create or reopen the current page’s deck.
 - In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. PPT uses the original document without mind-map guidance; preserve explicit user-edited story plans separately.
 
 ## Reopened decks and the saved mind map (PR #749 review, 2026-12-05)
@@ -411,7 +412,7 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
 - Imported PPT template review omits the redundant “Save this template to use its theme in future presentations.” hint; keep “Use this template” as the action.
 
 - Imported PowerPoint templates (2026-12-07). Local Cloud intermittently returned `INVALID_MODEL_OUTPUT` after a successful upload. “Retry analysis” must retry the same template. Once analysis succeeds, “Use this template” approves it for Generate. The fixed Web build followed this path to a five-slide preview using the approved style version. Cover first-attempt success and recovery from the file picker through the preview in `template-generation.spec.ts`. Switching designs during a retry must discard its late response.
-- The live `@template-generation` scenario in `imported-template.feature` checks the approved template ID and version in the generation request and rendered scene. Wait for Cloud to acknowledge the selected deck version before reloading. Reopening from Share must return that version and its slide count after a single generation.
+- The live `@template-generation` scenario in `imported-template.feature` checks the approved template ID and version in the generation request and rendered scene. Wait for Cloud to acknowledge the selected deck version before reloading. Reopening from the Present menu must return that version and its slide count after a single generation.
 
 - PPT setup omits the “N slides available for this request. Generating and regenerating use this allowance.” informational hint. Keep actual slide limits, quota errors and upgrade behavior intact.
 

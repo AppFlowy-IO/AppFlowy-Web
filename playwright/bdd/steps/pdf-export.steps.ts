@@ -292,6 +292,7 @@ async function openExportTab(page: Page): Promise<void> {
 
   await expect(popover).toBeVisible();
   await expect(exportTab, `the ${state.surface ?? 'page'} Share menu offers "Export as"`).toBeVisible();
+  await expect(popover.getByRole('tab', { name: 'AI Slides', exact: true })).toHaveCount(0);
   await exportTab.click({ force: true });
   await expect(ExportSelectors.pdfButton(page)).toBeEnabled({ timeout: 15_000 });
 }

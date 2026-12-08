@@ -208,7 +208,7 @@ export default function PresentationStudio({
   const setShowAIMap = useCallback((ai: boolean) => setMapChoice({ identity, ai }), [identity]);
   const defaultMapAttempt = useRef<string>();
   const [outlineDraft, setOutlineDraft] = useState<{ plan: StoryPlan; baseline: StoryPlan }>();
-  // The page a deck opened from Share was made from, once looked up.
+  // Whether the supplied deck belongs to another page, once looked up.
   const [deckPage, setDeckPage] = useState<{ key: string; other: boolean }>();
   // When the story editor was opened: web results expire by the clock.
   const [storyOpenedAt, setStoryOpenedAt] = useState(0);
