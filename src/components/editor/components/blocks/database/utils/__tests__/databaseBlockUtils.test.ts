@@ -1,12 +1,47 @@
+import { View, ViewLayout } from '@/application/types';
+
 import {
   addViewId,
   createDatabaseNodeData,
+  getLegacyTabIds,
+  hasLegacyTabMembership,
   removeViewId,
   replaceViewIds,
   serializeDatabaseNodeData,
 } from '../databaseBlockUtils';
 
 describe('database block view ID compatibility', () => {
+  it('inherits tabs only when the block has a primary ID and no explicit list', () => {
+    expect(hasLegacyTabMembership({ view_id: 'first' })).toBe(true);
+    expect(hasLegacyTabMembership({})).toBe(false);
+    expect(hasLegacyTabMembership({ view_id: 'first', view_ids: [] })).toBe(false);
+    expect(hasLegacyTabMembership({ view_id: 'first', view_ids: ['first'] })).toBe(false);
+  });
+
+  it('keeps direct tabs of the same database in Folder order', () => {
+    function view(viewId: string, overrides: Partial<View> = {}): View {
+      return {
+        view_id: viewId, parent_view_id: 'first', name: viewId, layout: ViewLayout.Grid,
+        extra: null, children: [], icon: null, is_private: false, is_published: false, ...overrides,
+      };
+    }
+
+    const primary = view('first', {
+      children: [
+        view('legacy-board', { layout: ViewLayout.Board }),
+        view('other-database', { extra: { database_id: 'elsewhere' } }),
+        view('document', { layout: ViewLayout.Document }),
+        view('widget', { extra: { dashboard_owner: 'dashboard' } }),
+        view('wrapper', { has_children: true, extra: { is_database_container: true, embedded: true } }),
+        view('outside', { parent_view_id: 'another-parent' }),
+        view('embedded-grid', { extra: { database_id: 'database', embedded: true, is_database_container: true } }),
+        view('legacy-board'),
+      ],
+    });
+
+    expect(getLegacyTabIds(primary, 'database')).toEqual(['first', 'legacy-board', 'embedded-grid']);
+  });
+
   it('creates the canonical cross-client payload with both ID representations', () => {
     expect(
       createDatabaseNodeData({

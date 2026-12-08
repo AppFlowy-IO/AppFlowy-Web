@@ -519,13 +519,17 @@ describe('DatabaseTabs', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: initialWidth });
     });
 
-    it('renders the view pill instead of the tabs, and keeps the actions', () => {
+    it.each([
+      { isDocumentBlock: false, tabStructureReadOnly: false },
+      { isDocumentBlock: true, tabStructureReadOnly: true },
+    ])('shows the view pill and row actions with tabStructureReadOnly=$tabStructureReadOnly', ({ isDocumentBlock, tabStructureReadOnly }) => {
       (useDatabaseContext as jest.Mock).mockReturnValue({
         createDatabaseView: jest.fn(),
-        isDocumentBlock: false,
+        isDocumentBlock,
         loadViewMeta: jest.fn(async () => databaseContainer),
         readOnly: false,
         showActions: true,
+        tabStructureReadOnly,
       } as unknown as DatabaseContextState);
 
       render(
@@ -542,7 +546,7 @@ describe('DatabaseTabs', () => {
       expect(screen.queryByTestId('database-view-tabs')).toBeNull();
       expect(pill.getAttribute('data-view-ids')).toBe('view-a,view-b');
       expect(pill.getAttribute('data-selected')).toBe('view-b');
-      expect(pill.getAttribute('data-can-add')).toBe('true');
+      expect(pill.getAttribute('data-can-add')).toBe(String(!tabStructureReadOnly));
       expect(screen.getByTestId('database-actions-mock')).toBeTruthy();
     });
 
