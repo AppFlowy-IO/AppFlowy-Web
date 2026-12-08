@@ -12,7 +12,7 @@ Feature: Start a chat using the contents of its parent page
     Then the starter questions fade in together
     When I select the suggested question about the cobalt barge task
     Then the conversation shows my selected question exactly once as a user message
-    And the chat shows an answer about the task that cites its database row
+    And the chat shows an answer about the task that cites its row without exposing internal field IDs
     And another reader opens the chat and sees the saved user message and answer
 
   @page-starter-recording @reduced-motion

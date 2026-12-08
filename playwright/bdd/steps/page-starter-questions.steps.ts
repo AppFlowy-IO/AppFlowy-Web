@@ -172,7 +172,7 @@ Then('the conversation shows my selected question exactly once as a user message
   }
 });
 
-Then('the chat shows an answer about the task that cites its database row', async ({ page, $testInfo }) => {
+Then('the chat shows an answer about the task that cites its row without exposing internal field IDs', async ({ page, request, $testInfo }) => {
   const state = scenario(page);
   const { finalText, citations } = answerReceived(state);
   const rows = citations.filter((c) => c.source_kind === 'database_row');
@@ -180,12 +180,20 @@ Then('the chat shows an answer about the task that cites its database row', asyn
   expect(rows).toMatchObject([{ database_id: state.grid.database, view_id: state.grid.tab, database_row_id: state.row }]);
   expect(citations.some((c) => c.source_kind === 'database_view_count')).toBe(false);
   expect(finalText).toContain(`[${rows[0].citation_id}]`);
+  const fields = await apiGet<{ id: string; name: string }[]>(
+    request, state.owner.token, `/api/workspace/${state.workspace}/database/${state.grid.database}/fields`
+  );
+
+  await attachAnswer($testInfo, state, { fields });
+  expect(fields.map((field) => field.name)).toEqual(expect.arrayContaining(['Name', 'Done']));
+  for (const { id } of fields) {
+    expect(finalText.toLowerCase()).not.toContain(id.toLowerCase());
+  }
   expect(finalText).toMatch(/\b(?:barge|north pier|noon|midday)\b/i);
   const reply = page.locator(`#messages-scroller [data-message-id="${answerReceived(state).answerId}"]`);
 
   await expect(reply).toContainText(/\b(?:barge|north pier|noon|midday)\b/i);
   await expect(reply.getByRole('button', { name: /dispatch tasks|database.row|grid/i })).toBeVisible();
-  await attachAnswer($testInfo, state);
 });
 
 Then('the answer includes the radio code and the task with a citation for each', async ({ page }) => {
