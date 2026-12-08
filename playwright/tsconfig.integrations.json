@@ -34,6 +34,7 @@
     "e2e/calendar/calendar-popup.spec.ts",
     "support/calendar-popup.fixture.tsx",
     "support/row-text-page-link.fixture.tsx",
+    "support/grid-new-row-focus.fixture.tsx",
     "fixtures/form/**/*.tsx",
     "e2e/form/**/*.ts"
   ],

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import translations from '@/@types/translations/en.json';
 import { loadParityFixture } from '@/application/database-yjs/__tests__/dashboard-parity-helpers';
@@ -19,6 +19,8 @@ jest.mock('react-i18next', () => {
   });
   return { useTranslation: () => ({ t: i18n.t.bind(i18n) }) };
 });
+
+jest.mock('@/application/database-yjs/effective-conditions', () => ({ useEffectiveViewFilters: () => undefined }));
 
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContext: () => ({ isDocumentBlock: false }),
@@ -59,8 +61,7 @@ describe('GridNewRow (addendum A6)', () => {
 
   it('adds a row at the end and reveals it', async () => {
     render(<GridNewRow />);
-    fireEvent.click(screen.getByTestId('grid-new-row'));
-    await Promise.resolve();
+    await act(async () => fireEvent.click(screen.getByTestId('grid-new-row')));
     expect(newRow).toHaveBeenCalledWith({ cellsData: {}, tailing: true });
   });
 });

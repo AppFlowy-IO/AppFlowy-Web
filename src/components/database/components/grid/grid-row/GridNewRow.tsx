@@ -1,10 +1,12 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDatabaseContext, useDatabaseFields, useDatabaseView } from '@/application/database-yjs';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch';
+import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
 import { getGroupRowCellsData } from '@/application/database-yjs/group-row';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { GridNewRowFocusContext } from '@/components/database/grid/GridNewRowFocus';
 import { useGridContext } from '@/components/database/grid/useGridContext';
 import { RowCreationSpinner, useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
 
@@ -16,21 +18,44 @@ export function useCreateGridGroupRow(groupFieldId?: string, groupId?: string) {
   const { lastVisibleRowId, revealCreatedRow } = useGridContext();
   const fields = useDatabaseFields();
   const view = useDatabaseView();
+  const filters = useEffectiveViewFilters();
+  const beginFocus = useContext(GridNewRowFocusContext)?.begin;
 
   return useCallback(async () => {
     const cellsData = getGridGroupCellsData(fields, groupFieldId, groupId, view);
 
-    await onNewRow(
-      isDocumentBlock
-        ? {
-            beforeRowId: lastVisibleRowId,
-            cellsData,
-            tailing: !lastVisibleRowId,
-          }
-        : { cellsData, tailing: true }
-    );
-    revealCreatedRow();
-  }, [fields, groupFieldId, groupId, isDocumentBlock, lastVisibleRowId, onNewRow, revealCreatedRow, view]);
+    // Filtered rows open in a detail view through the shared creation dispatch.
+    const finishFocus = (filters?.length ?? 0) === 0 ? beginFocus?.(groupId) : undefined;
+
+    try {
+      const rowId = await onNewRow(
+        isDocumentBlock
+          ? {
+              beforeRowId: lastVisibleRowId,
+              cellsData,
+              tailing: !lastVisibleRowId,
+            }
+          : { cellsData, tailing: true }
+      );
+
+      revealCreatedRow();
+      finishFocus?.(rowId);
+    } catch (error) {
+      finishFocus?.();
+      throw error;
+    }
+  }, [
+    fields,
+    groupFieldId,
+    groupId,
+    isDocumentBlock,
+    lastVisibleRowId,
+    onNewRow,
+    revealCreatedRow,
+    view,
+    filters,
+    beginFocus,
+  ]);
 }
 
 function GridNewRow({ groupFieldId, groupId }: { groupFieldId?: string; groupId?: string }) {
@@ -54,7 +79,11 @@ function GridNewRow({ groupFieldId, groupId }: { groupFieldId?: string; groupId?
       data-group-id={groupId}
     >
       {/* "+ New page" (addendum A6): the 16px add glyph and the shared grid.row.newRow label. */}
-      {pending ? <RowCreationSpinner className='h-4 w-4' /> : <PlusIcon aria-hidden='true' className={'h-4 w-4'} data-parity-id='dash-widget-grid-new-row__icon' />}
+      {pending ? (
+        <RowCreationSpinner className='h-4 w-4' />
+      ) : (
+        <PlusIcon aria-hidden='true' className={'h-4 w-4'} data-parity-id='dash-widget-grid-new-row__icon' />
+      )}
       <span className='leading-5' data-parity-id='dash-widget-grid-new-row__label'>
         {t('grid.row.newRow')}
       </span>

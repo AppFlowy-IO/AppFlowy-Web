@@ -31,6 +31,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/chart-settings.fixture.tsx',
             'playwright/support/person-cell.fixture.tsx',
             'playwright/support/row-text-page-link.fixture.tsx',
+            'playwright/support/grid-new-row-focus.fixture.tsx',
             'playwright/support/calendar-event-drag.fixture.tsx',
           ],
         },
@@ -71,6 +72,7 @@ export function fixtureHTML(
     | 'chart-settings'
     | 'person-cell'
     | 'row-text-page-link'
+    | 'grid-new-row-focus'
     | 'calendar-event-drag'
 ) {
   return `<!doctype html><html lang="en"><head><title>AppFlowy integration tests</title></head>

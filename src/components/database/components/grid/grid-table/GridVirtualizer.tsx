@@ -16,6 +16,7 @@ import { RowsLoadingRow } from '@/components/database/components/loading/RowsLoa
 import DatabaseStickyBottomOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyBottomOverlay';
 import DatabaseStickyHorizontalScrollbar from '@/components/database/components/sticky-overlay/DatabaseStickyHorizontalScrollbar';
 import DatabaseStickyTopOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyTopOverlay';
+import { GridCreatedRowFocus } from '@/components/database/grid/GridNewRowFocus';
 import { useGridContext, useGridHydration } from '@/components/database/grid/useGridContext';
 import { getEmbeddedGridViewportStyle } from '@/components/database/layout';
 import { TooltipGroupProvider } from '@/components/ui/tooltip';
@@ -147,6 +148,13 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
 
   return (
     <GridDragContext.Provider value={contextValue}>
+      <GridCreatedRowFocus
+        rows={data}
+        columns={columns}
+        virtualizer={virtualizer}
+        columnVirtualizer={columnVirtualizer}
+        isReady={isReady}
+      />
       {/* One tooltip provider for the grid's rows and cells, not one per tooltip (W8). */}
       <TooltipGroupProvider>
         <div

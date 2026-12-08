@@ -12,6 +12,8 @@ import { useRowCreationAction } from '../useRowCreationAction';
 const mockCreate = jest.fn();
 
 jest.mock('@/application/database-yjs/dispatch', () => ({ useNewRowDispatch: () => mockCreate }));
+jest.mock('@/application/database-yjs/effective-conditions', () => ({ useEffectiveViewFilters: () => undefined }));
+
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContext: () => ({ isDocumentBlock: false }),
   useDatabaseFields: () => undefined,

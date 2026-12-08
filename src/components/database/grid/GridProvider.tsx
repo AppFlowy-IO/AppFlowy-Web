@@ -12,6 +12,7 @@ import {
 import type { RenderRow } from '@/components/database/components/grid/grid-row';
 import { useDatabaseHistoryScopeContext } from '@/components/database/DatabaseHistoryScope';
 import { useDatabaseHistoryScope } from '@/components/database/databaseHistoryScopeCoordinator';
+import { GridNewRowFocusContext, useGridNewRowFocus } from '@/components/database/grid/GridNewRowFocus';
 import {
   createGridInteractionStore,
   GridContext,
@@ -104,7 +105,26 @@ function GridProviderContent({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const interactionStore = useMemo(() => createGridInteractionStore(), [activeViewId]);
   const [visibleRowLimit, setVisibleRowLimit] = useState(EMBEDDED_GRID_INITIAL_ROW_LIMIT);
-  const embeddedVisibleRowLimit = isDocumentBlock ? visibleRowLimit : undefined;
+  const newRowFocus = useGridNewRowFocus();
+  // A sort can put the new row beyond an embedded grid's loaded window.
+  const createdRowIndex = newRowFocus.request
+    ? (grouping.isGrouped
+        ? grouping.visibleGroups.flatMap((group) =>
+            group.collapsed ? [] : group.rows.map((row) => ({ ...row, groupId: group.id }))
+          )
+        : rowOrders
+      )?.findIndex(
+        (row) =>
+          row.id === newRowFocus.request?.rowId &&
+          (newRowFocus.request?.groupId === undefined ||
+            ('groupId' in row && row.groupId === newRowFocus.request.groupId))
+      ) ?? -1
+    : -1;
+  const embeddedVisibleRowLimit = isDocumentBlock ? Math.max(visibleRowLimit, createdRowIndex + 1) : undefined;
+
+  useEffect(() => {
+    if (isDocumentBlock && createdRowIndex >= visibleRowLimit) setVisibleRowLimit(createdRowIndex + 1);
+  }, [isDocumentBlock, createdRowIndex, visibleRowLimit]);
   const {
     rows: initialRows,
     remainingRowCount,
@@ -240,20 +260,22 @@ function GridProviderContent({
   );
 
   return (
-    <GridContext.Provider value={contextValue}>
-      <GridStickyHeaderContext.Provider value={showStickyHeader}>
-        <GridHydrationContext.Provider value={hydrating}>
-          <GridInteractionContext.Provider value={interactionContextValue}>
-            <div
-              ref={ref}
-              data-database-history-scope={ownsHistoryScope ? historyScopeId : undefined}
-              className={'flex min-h-0 flex-1 flex-col'}
-            >
-              {children}
-            </div>
-          </GridInteractionContext.Provider>
-        </GridHydrationContext.Provider>
-      </GridStickyHeaderContext.Provider>
-    </GridContext.Provider>
+    <GridNewRowFocusContext.Provider value={newRowFocus}>
+      <GridContext.Provider value={contextValue}>
+        <GridStickyHeaderContext.Provider value={showStickyHeader}>
+          <GridHydrationContext.Provider value={hydrating}>
+            <GridInteractionContext.Provider value={interactionContextValue}>
+              <div
+                ref={ref}
+                data-database-history-scope={ownsHistoryScope ? historyScopeId : undefined}
+                className={'flex min-h-0 flex-1 flex-col'}
+              >
+                {children}
+              </div>
+            </GridInteractionContext.Provider>
+          </GridHydrationContext.Provider>
+        </GridStickyHeaderContext.Provider>
+      </GridContext.Provider>
+    </GridNewRowFocusContext.Provider>
   );
 }
