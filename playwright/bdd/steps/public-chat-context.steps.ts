@@ -154,10 +154,19 @@ Then('reopening the chat still hides the unused sources', async ({ page }) => {
   await expectUncitedAnswer(page);
 });
 
-Then('the answer shows the dated test quote and links to its web source', async ({ page }) => {
+async function expectCitedQuote(page: Page) {
   const messages = page.locator('#messages-scroller');
 
   await expect(messages.getByText(quote, { exact: false }).first()).toBeVisible();
   await expect(messages.getByRole('link', { name: 'NVIDIA quote', exact: true }).last()).toHaveAttribute('href', quoteUrl);
   await expect(messages.getByRole('button', { name: 'LLM Iteration Lab' })).toHaveCount(0);
+}
+
+Then('the answer shows the dated test quote and links to its web source', async ({ page }) => {
+  await expectCitedQuote(page);
+});
+
+Then('reopening the chat still links to the same web source', async ({ page }) => {
+  await page.reload();
+  await expectCitedQuote(page);
 });

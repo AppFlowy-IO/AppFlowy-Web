@@ -409,7 +409,7 @@ function useMessagesHandler() {
         const answer = await requestInstance.saveAnswer({
           question_message_id: questionId,
           content,
-          ...(metadata.length !== 0 && { meta_data: metadata }),
+          ...(metadata.length !== 0 && { metadata }),
         });
 
         if (isCurrent()) {

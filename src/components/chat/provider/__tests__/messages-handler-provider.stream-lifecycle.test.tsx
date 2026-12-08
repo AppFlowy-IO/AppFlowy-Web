@@ -291,7 +291,7 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     expect(mockRequest.saveAnswer).toHaveBeenCalledWith({
       question_message_id: 10,
       content: 'complete answer',
-      meta_data: metadata,
+      metadata,
     });
     expect(mockSetResponseFormat).toHaveBeenCalledWith(10, format);
     expect(mockSaveMessageContent).toHaveBeenCalledWith(11, 'complete answer', metadata, 37);

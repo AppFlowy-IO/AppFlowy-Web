@@ -17,3 +17,4 @@ Feature: Ask general and public questions in a workspace chat
     When I enable web search in the composer
     And I ask "help me check the stock price of nvida" in the workspace chat
     Then the answer shows the dated test quote and links to its web source
+    And reopening the chat still links to the same web source

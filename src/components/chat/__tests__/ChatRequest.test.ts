@@ -342,18 +342,18 @@ describe('ChatRequest', () => {
       const result = await chatRequest.saveAnswer({
         question_message_id: 123,
         content: 'AI response',
-        meta_data: [],
+        metadata: [],
       });
 
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/message/answer`, {
         question_message_id: 123,
         content: 'AI response',
-        meta_data: [],
+        metadata: [],
       });
       expect(result).toEqual(mockSavedAnswer);
     });
 
-    it('should handle metadata in answer', async () => {
+    it('sends citations under the canonical answer request field', async () => {
       const metadata = [{ id: '1', source: 'doc1', name: 'Document 1' }];
 
       mockAxiosInstance.post.mockResolvedValue({
@@ -363,12 +363,12 @@ describe('ChatRequest', () => {
       await chatRequest.saveAnswer({
         question_message_id: 123,
         content: 'Response with sources',
-        meta_data: metadata,
+        metadata,
       });
 
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ meta_data: metadata })
+        { question_message_id: 123, content: 'Response with sources', metadata }
       );
     });
   });

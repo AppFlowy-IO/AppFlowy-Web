@@ -510,14 +510,13 @@ export class ChatRequest {
     return { cancel, streamPromise };
   }
 
-  async saveAnswer(payload: { question_message_id: number; content: string; meta_data?: ChatMessageMetadata[] }) {
+  async saveAnswer(payload: { question_message_id: number; content: string; metadata?: ChatMessageMetadata[] }) {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/message/answer`;
 
     const res = await this.axiosInstance.post<{
       code: number;
       data: ChatMessage;
       message: string;
-      meta_data: ChatMessageMetadata[];
     }>(url, payload);
 
     if (res?.data.code === 0) {

@@ -48,14 +48,15 @@ Given('a saved chat answer cites the {string} database view and one of its rows'
   const target = { source: 'appflowy', database_id: f.externalDatabase, database_view_id: view };
 
   // Store a deterministic answer through the chat API so reopening it exercises actual saved metadata.
-  await apiPost(request, token, messages + '/answer', {
+  const saved = await apiPost<{ meta_data: { citation_id: string }[] }>(request, token, messages + '/answer', {
     question_message_id: question.message_id,
-    content: 'The navigation report is open. [R1]',
-    meta_data: [
+    content: 'The navigation report is open. [Q1] [R1]',
+    metadata: [
       { ...target, id: view, name: 'database_view_count', citation_id: 'Q1' },
       { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R1' },
     ],
   });
+  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1']);
   const chatPath = `/app/${f.workspace}/${chat}`;
 
   answers.set(page, { chatPath, viewName, row, closedRow, titleField: f.titleField, embedded });
