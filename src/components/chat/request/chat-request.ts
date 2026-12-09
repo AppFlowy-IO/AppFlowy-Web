@@ -3,6 +3,7 @@ import { AxiosInstance } from 'axios';
 
 import { readErrorIdentity } from '@/application/errors/error-message';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
+import { handleAPIResponseError } from '@/application/services/js-services/http/core';
 import { captureTokenSession } from '@/application/session/token';
 import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import {
@@ -426,7 +427,9 @@ export class ChatRequest {
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      const data: unknown = await response.json().catch(() => undefined);
+
+      throw handleAPIResponseError({ data, status: response.status, headers: Object.fromEntries(response.headers) });
     }
 
     const streamPromise = (async () => {

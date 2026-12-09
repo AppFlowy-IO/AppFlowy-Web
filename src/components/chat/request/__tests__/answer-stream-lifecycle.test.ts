@@ -35,6 +35,57 @@ describe('answer stream transport lifetime', () => {
     jest.restoreAllMocks();
   });
 
+  it('shows the public error when the server rejects an answer before streaming', async () => {
+    const message = 'Chat sources are temporarily unavailable. Try again.';
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Map([['retry-after', '2'], ['x-request-id', 'answer-354']]),
+      json: async () => ({
+        code: -5,
+        message: 'Internal evidence read diagnostic',
+        user_error: { schema_version: 1, reason: 'SERVICE_BUSY', locale: 'en', message },
+      }),
+    });
+    const onMessage = jest.fn();
+
+    await expect(new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, onMessage))
+      .rejects.toMatchObject({ code: -5, httpStatus: 503, message, requestId: 'answer-354', retryAfterSecs: 2 });
+    expect(onMessage).not.toHaveBeenCalled();
+  });
+
+  it('uses the HTTP error guidance when a proxy returns a non-JSON 503', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Map(),
+      json: async () => {
+        throw new SyntaxError('Unexpected proxy HTML');
+      },
+    });
+
+    await expect(new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, jest.fn()))
+      .rejects.toMatchObject({
+        code: 503,
+        httpStatus: 503,
+        sourceDomain: 'http',
+        message: "AppFlowy isn't available right now. Try again later.",
+      });
+  });
+
+  it('preserves a legacy action timeout when answer evidence retries are exhausted', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Map(),
+      json: async () => ({ code: 1057, message: 'Page context is temporarily unavailable. Retry the question.' }),
+    });
+
+    await expect(new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, jest.fn()))
+      .rejects.toMatchObject({ code: 1057, httpStatus: 503, message: 'This action timed out.' });
+  });
+
   it('aborts fetch before response headers arrive', async () => {
     global.fetch = jest.fn(
       (_url: string, options: RequestInit) =>
