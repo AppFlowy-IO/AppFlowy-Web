@@ -19,7 +19,7 @@ export const milestoneTitle = 'Approve the lighthouse release';
 export const closedIssue = 'Replace the dock ladder';
 
 export async function createFixtureGrid(
-  request: APIRequestContext, token: string, workspace: string, parent: string, name: string,
+  request: APIRequestContext, token: string, workspace: string, parent: string, name: string, tabName = name,
 ) {
   const container = randomUUID();
   const tab = randomUUID();
@@ -36,7 +36,7 @@ export async function createFixtureGrid(
       database_id: database,
       view_id: tab,
       layout: DatabaseViewLayout.Grid,
-      name,
+      name: tabName,
       embedded: false,
       initial_row_ids: initialRowIds,
     },
@@ -254,6 +254,7 @@ export async function putIssueRow(
 
 export interface FixtureFolderView {
   view_id: string;
+  name: string;
   parent_view_id: string;
   children: FixtureFolderView[];
 }

@@ -52,38 +52,58 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
   const sourceList = useMemo(() => Array.isArray(sources)
     ? sources.filter((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && source.cited !== false)
     : EMPTY_MESSAGE_SOURCES, [sources]);
-  const [viewNames, setViewNames] = useState<Record<string, string>>({});
+  const [viewNames, setViewNames] = useState<Record<string, { name?: string; containerName?: string }>>({});
 
-  const appflowySourceIds = useMemo(() => {
-    const viewIds = new Set<string>();
+  const viewsToLoad = useMemo(() => {
+    const views = new Map<string, boolean>();
     const rowByView = new Map<string, string>();
 
     for (const source of sourceList) {
       if (!isAppFlowySource(source)) continue;
       const { viewId, rowId } = getAppFlowySourceTarget(source);
       const previousRow = rowByView.get(viewId);
+      const isDatabase = Boolean(source.database_view_id || source.database_id ||
+        source.name === 'database_view_count' || source.name === 'database_field_values');
 
-      // Named rows need their parent view's title only when several rows share a chip.
-      if (!source.title?.trim() || (rowId && previousRow && rowId !== previousRow)) viewIds.add(viewId);
+      // A database citation can have a saved tab title. Named rows retain their own titles.
+      if ((isDatabase && !rowId) || !source.title?.trim() || (rowId && previousRow && rowId !== previousRow)) {
+        views.set(viewId, isDatabase || views.get(viewId) === true);
+      }
+
       if (rowId) rowByView.set(viewId, rowId);
     }
 
-    return Array.from(viewIds);
+    return views;
   }, [sourceList]);
 
   useEffect(() => {
     let cancelled = false;
 
-    if (appflowySourceIds.length === 0) {
+    if (viewsToLoad.size === 0) {
       setViewNames((current) => (Object.keys(current).length === 0 ? current : {}));
       return;
     }
 
-    void Promise.all(
-      appflowySourceIds.map(async (sourceId) => {
-        const view = await getView(sourceId, false, 'silent');
+    const requests = new Map<string, ReturnType<typeof getView>>();
+    const loadView = (id: string) => {
+      const request = requests.get(id) ?? getView(id, false, 'silent');
 
-        return [sourceId, view?.name || ''] as const;
+      requests.set(id, request);
+      return request;
+    };
+
+    void Promise.all(
+      Array.from(viewsToLoad, async ([id, isDatabase]) => {
+        const view = await loadView(id);
+        const container = isDatabase && view?.parent_view_id && !view.extra?.is_database_container
+          ? await loadView(view.parent_view_id)
+          : view;
+        const databaseId = view?.extra?.database_id;
+        const containerName = container?.extra?.is_database_container &&
+          (!databaseId || !container.extra.database_id || container.extra.database_id === databaseId)
+          ? container.name.trim() : undefined;
+
+        return [id, { name: view?.name?.trim(), containerName }] as const;
       })
     ).then((entries) => {
       if (!cancelled) {
@@ -94,13 +114,14 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
     return () => {
       cancelled = true;
     };
-  }, [appflowySourceIds, getView]);
+  }, [viewsToLoad, getView]);
 
   return useMemo(
     () =>
       sourceList.map((metadata) => {
         const appflowyTarget = isAppFlowySource(metadata) ? getAppFlowySourceTarget(metadata) : undefined;
-        const viewName = appflowyTarget && viewNames[appflowyTarget.viewId]?.trim();
+        const names = appflowyTarget && viewNames[appflowyTarget.viewId];
+        const viewName = names?.containerName || names?.name;
         // Older database citations store the evidence kind in the name field.
         let fallback = getMessageSourceLabel(metadata);
 
@@ -110,7 +131,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
           fallback = t('grid.formula.untitledRow', { index: metadata.citation_id || '' }).trim();
         }
 
-        const label = metadata.title?.trim() || viewName || fallback;
+        const label = (!appflowyTarget?.rowId && names?.containerName) || metadata.title?.trim() || viewName || fallback;
 
         return { metadata, label, viewName };
       }),

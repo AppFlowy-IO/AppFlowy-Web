@@ -27,10 +27,21 @@ Feature: Start a chat using the contents of its parent page
   @page-starter-live @zero-selected-employees
   Scenario: A typed headcount question finds the Employees database outside the chat parent
     Given a shared Employees database sits beside Page ABC and the chat has zero selected pages
-    When I type a headcount question in the chat
+    When I type the database question "How many employees do we have?"
     Then the answer gives the exact headcount and cites the Employees database with zero pages still selected
     When I return to the chat and ask "show me employees name"
     Then the single saved follow-up names each employee and its database link opens those rows
+
+  @page-starter-live @database-question-clarification
+  Scenario: Resolve a misspelling and clarify an unknown database without an access warning
+    Given a shared Employees database sits beside Page ABC and the chat has zero selected pages
+    And Employees and 5000_employees both appear in workspace title search
+    When I type the database question "how many empplyees?"
+    Then the chat gives the verified roster count with one database source
+    When I type the database question "How many spectrometers?"
+    Then the chat asks which database to count with no sources or retry action
+    When I type the database question "Employees"
+    Then the chat gives the verified roster count with one database source
 
   @page-source-boundary
   Scenario: Add a linked database to a shared chat before sending the original question

@@ -145,9 +145,14 @@ describe('message sources', () => {
     ['database_field_values', 'fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
   ])('uses a readable %s citation and a localized count in %s', async (kind, language, fallback, one, other) => {
     await mockI18n.changeLanguage(language);
-    let deliverView!: (view: { name: string }) => void;
+    let releaseTab!: () => void;
+    const tab = new Promise((resolve) => {
+      releaseTab = () => resolve({ name: 'Grid', parent_view_id: 'container', extra: { database_id: 'db' } });
+    });
 
-    mockGetView.mockReturnValue(new Promise((resolve) => { deliverView = resolve; }));
+    mockGetView.mockImplementation((id: string) => id === 'view' ? tab : Promise.resolve({
+      name: 'employees', extra: { database_id: 'db', is_database_container: true },
+    }));
     const source = { id: 'view', database_view_id: 'view', name: kind, citation_id: 'Q1', source: 'appflowy' };
     const web = { id: 'https://example.test', name: 'News', source: 'web' };
 
@@ -166,12 +171,44 @@ describe('message sources', () => {
 
     expect(screen.getByText(`3 employees 【${fallback}】`)).toBeTruthy();
     expect(screen.getByRole('button', { name: one })).toBeTruthy();
-    deliverView({ name: 'Employees' });
-    expect(await screen.findByText('3 employees 【Employees】')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
+    releaseTab();
+    expect(await screen.findByText('3 employees 【employees】')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'employees' }));
     expect(mockOpenView).toHaveBeenCalledWith('view');
     rerender(<Answer sources={[source, web]} />);
     expect(screen.getByRole('button', { name: other })).toBeTruthy();
+  });
+
+  it.each([
+    [undefined],
+    [{ name: 'Project notes', extra: {} }],
+    [{ name: 'Another database', extra: { is_database_container: true, database_id: 'another' } }],
+  ])('keeps the cited tab label when its parent is unavailable or belongs to another page', async (parent) => {
+    mockGetView.mockImplementation(async (id: string) => id === 'view'
+      ? { name: 'Archived employees', parent_view_id: 'parent', extra: { database_id: 'db' } }
+      : parent);
+    render(<MessageSources sources={[{
+      id: 'view', database_view_id: 'view', name: 'database_view_count', source: 'appflowy',
+    }]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Archived employees' }));
+    expect(mockOpenView).toHaveBeenCalledWith('view');
+  });
+
+  it('resolves saved tab captions to one container label and opens the cited tab', async () => {
+    mockGetView.mockImplementation(async (id: string) => id === 'tab'
+      ? { name: 'Grid', parent_view_id: 'directory', extra: { database_id: 'db' } }
+      : { name: 'employees', extra: { is_database_container: true, database_id: 'db' } });
+    const tab = { id: 'tab', title: 'Grid', source: 'appflowy', database_view_id: 'tab' };
+
+    render(<MessageSources sources={[
+      { ...tab, name: 'database_view_count', citation_id: 'Q1' },
+      { ...tab, name: 'database_field_values', citation_id: 'F1' },
+    ]} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'employees' }));
+    expect(screen.getByRole('button', { name: '1 source found' })).toBeTruthy();
+    expect(mockGetView.mock.calls.map(([id]) => id)).toEqual(['tab', 'directory']);
+    expect(mockOpenView).toHaveBeenCalledWith('tab');
   });
 
   it('labels a legacy row citation when its owning view has no readable title', async () => {
@@ -244,7 +281,11 @@ describe('message sources', () => {
   });
 
   it('groups related rows under each database view and keeps every distinct row and view route', async () => {
-    mockGetView.mockImplementation(async (id: string) => ({ name: id === 'grid' ? 'Grid' : 'Linked grid' }));
+    mockGetView.mockImplementation(async (id: string) => {
+      if (id === 'grid') return { name: 'Grid', parent_view_id: 'container', extra: { database_id: 'db' } };
+      if (id === 'container') return { name: 'employees', extra: { database_id: 'db', is_database_container: true } };
+      return { name: 'Linked grid' };
+    });
     const row = {
       id: 'obj-a',
       source: 'appflowy',
@@ -256,14 +297,14 @@ describe('message sources', () => {
       { ...row, citation_id: 'R1' },
       { ...row, id: 'older-row-object', citation_id: 'R2' },
       { ...row, id: 'obj-b', database_row_id: 'b', title: 'Budget approval', citation_id: 'R3' },
-      { id: 'grid', name: 'database_view_count', source: 'appflowy', database_view_id: 'grid', citation_id: 'Q1' },
+      { id: 'grid', name: 'database_view_count', title: 'Grid', source: 'appflowy', database_view_id: 'grid', citation_id: 'Q1' },
       { ...row, database_view_id: 'linked-grid', citation_id: 'R4' },
     ];
 
     render(<MessageSources sources={sources} />);
 
     expect(screen.getByRole('button', { name: '2 sources found' })).not.toBeNull();
-    const menu = await screen.findByRole('button', { name: 'Grid' });
+    const menu = await screen.findByRole('button', { name: 'employees' });
 
     for (const label of ['Row R1', 'Budget approval', 'View database']) {
       fireEvent.keyDown(menu, { key: 'ArrowDown' });

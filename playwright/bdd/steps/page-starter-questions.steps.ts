@@ -202,7 +202,11 @@ When('I select the suggested question about the cobalt barge task', async ({ pag
 Given('a shared Employees database sits beside Page ABC and the chat has zero selected pages', async ({ page, request }) => {
   const state = scenario(page);
   const { owner, reader, workspace, space } = state;
-  const grid = await createFixtureGrid(request, owner.token, workspace, space, 'Employees');
+  const grid = await createFixtureGrid(request, owner.token, workspace, space, 'Employees', 'Grid');
+  const directory = await readFixtureFolder(request, owner.token, workspace, grid.container);
+
+  expect(directory.name).toBe('Employees');
+  expect(directory.children).toEqual(expect.arrayContaining([expect.objectContaining({ view_id: grid.tab, name: 'Grid' })]));
   const path = `/api/workspace/${workspace}/database/${grid.database}`;
   const fields = await apiGet<{ id: string; is_primary: boolean }[]>(request, owner.token, path + '/fields');
   const name = fields.find((field) => field.is_primary);
@@ -227,10 +231,53 @@ Given('a shared Employees database sits beside Page ABC and the chat has zero se
   state.employees = { grid, nameField: name.id, saved };
 });
 
-When('I type a headcount question in the chat', async ({ page }) => {
+Given('Employees and 5000_employees both appear in workspace title search', async ({ page, request }) => {
+  const { workspace, space, owner, employees: fixture } = scenario(page);
+
+  if (!fixture) throw new Error('The Employees database has not been created');
+  const numbered = await createFixtureGrid(request, owner.token, workspace, space, '5000_employees');
+  const params = new URLSearchParams({ query: 'empplyees', mode: 'keyword', score: '0', 'search_fields[0]': 'title' });
+
+  await expect.poll(async () => {
+    const hits = await apiGet<{ object_id: string }[]>(request, owner.token, `/api/search/${workspace}?${params}`);
+
+    return [fixture.grid.container, numbered.container].every((id) => hits.some((hit) => hit.object_id === id));
+  }, { timeout: 30_000, message: 'Employees should be available in workspace title search' }).toBe(true);
+});
+
+When('I type the database question {string}', async ({ page }, question: string) => {
   const state = scenario(page);
 
-  state.answer = await sendSharedQuestion(page, state.workspace, openedChat(state).chat, 'How many employees do we have?', answerTimeoutMs);
+  state.answer = await sendSharedQuestion(page, state.workspace, openedChat(state).chat, question, answerTimeoutMs);
+});
+
+Then('the chat gives the verified roster count with one database source', async ({ page }) => {
+  const state = scenario(page);
+  const { answerId, finalText, citations } = answerReceived(state);
+
+  if (!state.employees) throw new Error('The employee directory was not created');
+  expect(finalText.trim()).toBe('- 3');
+  expect(citations).toEqual([expect.objectContaining({
+    source_kind: 'database_view_count', view_id: state.employees.grid.tab, database_id: state.employees.grid.database,
+  })]);
+  const reply = page.locator(`[data-message-id="${answerId}"]`);
+
+  await expect(reply.locator('[data-slate-editor="true"]')).toHaveText('3');
+  await expect(reply.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
+  await expect(reply.getByRole('button', { name: 'Employees', exact: true })).toBeVisible();
+});
+
+Then('the chat asks which database to count with no sources or retry action', async ({ page }) => {
+  const { answerId, finalText, citations } = answerReceived(scenario(page));
+
+  expect(finalText).toBe('Which database should I count? Send me its name.');
+  expect(citations).toEqual([]);
+  await page.reload();
+  const reply = page.locator(`[data-message-id="${answerId}"]`);
+
+  await expect(reply.getByText(finalText, { exact: true })).toBeVisible();
+  await expect(reply.getByRole('button', { name: /sources? found|retry/i })).toHaveCount(0);
+  await expect(page.getByText('Workspace access information is out of sync.', { exact: false })).toHaveCount(0);
 });
 
 Then('the answer gives the exact headcount and cites the Employees database with zero pages still selected', async ({ page, request, $testInfo }) => {
