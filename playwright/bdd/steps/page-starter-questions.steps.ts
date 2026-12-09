@@ -83,6 +83,7 @@ type Scenario = Dispatch & {
     saved: { source_mode: string; rag_ids: string[] };
   };
   namesTurn?: { question: string; answer: Awaited<ReturnType<typeof sendSharedQuestion>> };
+  departments?: Awaited<ReturnType<typeof createFixtureGrid>>;
   sourceQuestion?: string;
   discoveryQuestion?: string;
 };
@@ -249,6 +250,49 @@ When('I type the database question {string}', async ({ page }, question: string)
   const state = scenario(page);
 
   state.answer = await sendSharedQuestion(page, state.workspace, openedChat(state).chat, question, answerTimeoutMs);
+});
+
+Given('a shared Departments database has annual budgets and zero pages are selected', async ({ page, request }) => {
+  const state = scenario(page);
+  const { owner, workspace, reader, space } = state;
+  const grid = await createFixtureGrid(request, owner.token, workspace, space, 'Departments', 'Grid');
+  const path = `/api/workspace/${workspace}/database/${grid.database}`;
+  const field = await apiPost<string>(request, owner.token, path + '/fields', {
+    name: 'Annual Budget', field_type: 1, type_option_data: { format: 1, symbol: '$', scale: 0, name: 'Number' },
+  });
+
+  for (const [i, value] of ['1200.10', '-0.03'].entries()) {
+    await apiPatch(request, owner.token, path + '/row/' + grid.initialRowIds[i], { cells: { [field]: value } });
+  }
+
+  await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  state.departments = grid;
+});
+
+Then('the Departments answer is {string} and cites the database', async ({ page }, expected: string) => {
+  const state = scenario(page);
+  const { answerId, citations } = answerReceived(state);
+
+  if (!state.departments) throw new Error('Departments was not created');
+  expect(citations).toEqual([expect.objectContaining({
+    view_id: state.departments.tab, database_id: state.departments.database,
+  })]);
+  const reply = page.locator(`[data-message-id="${answerId}"]`);
+
+  await expect(reply.locator('[data-slate-editor="true"]')).toHaveText(expected);
+  await expect(reply.getByRole('button', { name: 'Departments', exact: true })).toBeVisible();
+});
+
+Then('the budget answer and its source are still visible after reload', async ({ page }) => {
+  const { answerId } = answerReceived(scenario(page));
+
+  await page.reload();
+  const reply = page.locator(`[data-message-id="${answerId}"]`);
+
+  await expect(reply.locator('[data-slate-editor="true"]')).toHaveText('$1,200.07');
+  await expect(reply.getByRole('button', { name: 'Departments', exact: true })).toBeVisible();
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
 });
 
 Then('the chat gives the verified roster count with one database source', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createInstance } from 'i18next';
 
 import en from '@/@types/translations/en.json';
@@ -143,6 +143,7 @@ describe('message sources', () => {
     ['database_view_count', 'fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
     ['database_field_values', 'en', 'Database', '1 source found', '2 sources found'],
     ['database_field_values', 'fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
+    ['database_field_sum', 'en', 'Database', '1 source found', '2 sources found'],
   ])('uses a readable %s citation and a localized count in %s', async (kind, language, fallback, one, other) => {
     await mockI18n.changeLanguage(language);
     let releaseTab!: () => void;
@@ -175,7 +176,7 @@ describe('message sources', () => {
     expect(await screen.findByText('3 employees 【employees】')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'employees' }));
     expect(mockOpenView).toHaveBeenCalledWith('view');
-    rerender(<Answer sources={[source, web]} />);
+    await act(async () => { rerender(<Answer sources={[source, web]} />); });
     expect(screen.getByRole('button', { name: other })).toBeTruthy();
   });
 

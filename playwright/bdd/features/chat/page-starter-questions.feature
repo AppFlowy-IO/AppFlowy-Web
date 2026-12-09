@@ -43,6 +43,15 @@ Feature: Start a chat using the contents of its parent page
     When I type the database question "Employees"
     Then the chat gives the verified roster count with one database source
 
+  @page-starter-live @database-budget-followup
+  Scenario: Sum a numeric column after counting a shared database
+    Given a shared Departments database has annual budgets and zero pages are selected
+    When I type the database question "How many departments?"
+    Then the Departments answer is "3" and cites the database
+    When I type the database question "help me calculate the total budget for departments"
+    Then the Departments answer is "$1,200.07" and cites the database
+    And the budget answer and its source are still visible after reload
+
   @page-source-boundary
   Scenario: Add a linked database to a shared chat before sending the original question
     Given the radio briefing is the chat's only selected source

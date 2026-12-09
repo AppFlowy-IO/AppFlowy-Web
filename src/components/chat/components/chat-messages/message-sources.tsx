@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const EMPTY_MESSAGE_SOURCES: ChatMessageMetadata[] = [];
+const DATABASE_MEASUREMENTS = new Set(['database_view_count', 'database_field_values', 'database_field_sum']);
 
 export interface ResolvedMessageSource {
   metadata: ChatMessageMetadata;
@@ -62,8 +63,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
       if (!isAppFlowySource(source)) continue;
       const { viewId, rowId } = getAppFlowySourceTarget(source);
       const previousRow = rowByView.get(viewId);
-      const isDatabase = Boolean(source.database_view_id || source.database_id ||
-        source.name === 'database_view_count' || source.name === 'database_field_values');
+      const isDatabase = Boolean(source.database_view_id || source.database_id || DATABASE_MEASUREMENTS.has(source.name));
 
       // A database citation can have a saved tab title. Named rows retain their own titles.
       if ((isDatabase && !rowId) || !source.title?.trim() || (rowId && previousRow && rowId !== previousRow)) {
@@ -125,7 +125,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
         // Older database citations store the evidence kind in the name field.
         let fallback = getMessageSourceLabel(metadata);
 
-        if (appflowyTarget && (metadata.name === 'database_view_count' || metadata.name === 'database_field_values')) {
+        if (appflowyTarget && DATABASE_MEASUREMENTS.has(metadata.name)) {
           fallback = t('importPanel.database');
         } else if (appflowyTarget?.rowId && metadata.name === 'database_row') {
           fallback = t('grid.formula.untitledRow', { index: metadata.citation_id || '' }).trim();
