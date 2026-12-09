@@ -77,12 +77,13 @@ interface ProviderMessage {
   content: string | { type: string; text?: string }[];
 }
 
-interface AnswerEvent {
-  code?: number;
-  error?: string;
-  message?: string;
-  [StreamType.TEXT]?: string;
-  [StreamType.META_DATA]?: { citation_id: string; source_kind: string; view_id: string; block_id?: string; database_id?: string; database_row_id?: string }[];
+interface AnswerCitation {
+  citation_id: string;
+  source_kind: string;
+  view_id: string;
+  block_id?: string;
+  database_id?: string;
+  database_row_id?: string;
 }
 
 interface ProviderSource {
@@ -114,16 +115,36 @@ export function readRecordedPrompt(requests: { messages: ProviderMessage[] }[]) 
   return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[]; row_query?: unknown } };
 }
 
-function readSharedAnswer(body: string) {
-  const events = body.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as AnswerEvent);
+/** Chromium can discard the completed NDJSON body from its debugging protocol. Clone this one
+ * response inside the browser so the test observes the same chunks that Web receives. */
+async function captureSharedAnswer(page: Page, streamPath: string) {
+  return page.evaluateHandle((path) => {
+    const original = window.fetch;
 
-  const failure = events.find((event) => event.error || event.code);
+    const body = new Promise<string>((resolve) => {
+      window.fetch = (input, init) => {
+        const matches = new URL(input instanceof Request ? input.url : String(input), location.href).pathname === path;
+        const response = original.call(window, input, init);
 
-  if (failure) throw new Error(`Shared answer stream failed (${failure.code ?? 'provider'}): ${failure.message || failure.error}`);
-  return {
-    citations: events.flatMap((event) => event[StreamType.META_DATA] || []),
-    finalText: events.map((event) => event[StreamType.TEXT] || '').join(''),
-  };
+        if (matches) {
+          window.fetch = original;
+          resolve(response.then((value) => value.clone().text()));
+        }
+
+        return response;
+      };
+    });
+
+    return { body };
+  }, streamPath);
+}
+
+interface AnswerEvent {
+  code?: number;
+  error?: string;
+  message?: string;
+  [StreamType.TEXT]?: string;
+  [StreamType.META_DATA]?: AnswerCitation[];
 }
 
 export async function sendSharedQuestion(
@@ -132,6 +153,7 @@ export async function sendSharedQuestion(
   const path = `/api/chat/${workspace}/${chat}`;
   const posted = (endpoint: string, waitMs = timeout) => page.waitForResponse((response) =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === path + endpoint, { timeout: waitMs });
+  const capture = await captureSharedAnswer(page, path + '/answer/stream');
   const submitted = posted('/message/question', 30_000).then(async (response) => {
     const payload = response.request().postDataJSON();
 
@@ -145,16 +167,18 @@ export async function sendSharedQuestion(
     });
     return created.data as ChatMessage;
   });
-  const [sent, stream, answer] = await Promise.all([
+  const [sent, stream, observed, answer] = await Promise.all([
     submitted,
-    posted('/answer/stream').then(async (response) => {
-      if (!response.ok()) throw new Error(`Shared answer stream returned ${response.status()}: ${await response.text()}`);
-      const body = await response.text();
-      const { finalText, citations } = readSharedAnswer(body);
+    posted('/answer/stream'),
+    capture.evaluate(({ body }) => body).then((body) => {
+      const events = body.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as AnswerEvent);
+      const failure = events.find((event) => event.error || event.code);
 
-      // A rejected AI stream never produces a saved answer. Surface the diagnostic immediately.
-      expect(finalText.trim(), 'Shared answer stream ended without answer text').not.toBe('');
-      return { response, finalText, citations };
+      if (failure) throw new Error(`Shared answer stream failed (${failure.code ?? 'provider'}): ${failure.message || failure.error}`);
+      const finalText = events.map((event) => event[StreamType.TEXT] || '').join('');
+
+      expect(finalText.trim(), 'Chat must stream a nonempty answer').not.toBe('');
+      return { finalText, citations: events.flatMap((event) => event[StreamType.META_DATA] || []) };
     }),
     posted('/message/answer'),
     starterParent
@@ -162,10 +186,10 @@ export async function sendSharedQuestion(
       : page.locator('textarea').fill(question).then(() => page.getByTestId('chat-input-send').click()),
   ]);
 
-  expect(stream.response.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });
-  expect(stream.response.request().postDataJSON()).not.toHaveProperty('private_evidence');
-  expect(stream.response.status()).toBe(200);
-  const { finalText, citations } = stream;
+  expect(stream.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });
+  expect(stream.request().postDataJSON()).not.toHaveProperty('private_evidence');
+  expect(stream.status()).toBe(200);
+  const { finalText, citations } = observed;
 
   expect(answer.request().postDataJSON()).toMatchObject({
     question_message_id: sent.message_id, content: finalText, ...(citations.length > 0 && { metadata: citations }),
@@ -175,6 +199,7 @@ export async function sendSharedQuestion(
   expect(saved).toMatchObject({
     code: 0, data: { author: { author_type: AuthorType.AI }, content: finalText, message_id: expect.any(Number) },
   });
+  if (citations.length) expect(saved.data.meta_data).toEqual(expect.arrayContaining(citations));
   return { questionId: sent.message_id, answerId: saved.data.message_id as number, finalText, citations };
 }
 

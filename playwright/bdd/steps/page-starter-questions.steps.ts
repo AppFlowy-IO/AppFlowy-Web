@@ -20,6 +20,7 @@ import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
 const { Before, Given, When, Then } = createBdd();
 const task = 'Transfer the cobalt barge to North Pier before noon';
 const dispatchQuestion = 'Which Dispatch tasks are due for the cobalt barge transfer?';
+const employees = ['Alex Chen', 'Priya Shah', 'Mateo Diaz'];
 // Local inference may finish before the first NDJSON event is flushed. Cloud's default
 // upstream deadline is six minutes, and the normal AI request deadline is five minutes.
 const answerTimeoutMs = 6 * 60_000;
@@ -76,7 +77,11 @@ type Dispatch = Awaited<ReturnType<typeof createDispatch>>;
 type Scenario = Dispatch & {
   opened?: { chat: string; questions: string[]; selected: string };
   answer?: Awaited<ReturnType<typeof sendSharedQuestion>>;
-  employees?: { grid: Awaited<ReturnType<typeof createFixtureGrid>>; saved: { source_mode: string; rag_ids: string[] } };
+  employees?: {
+    grid: Awaited<ReturnType<typeof createFixtureGrid>>;
+    nameField: string;
+    saved: { source_mode: string; rag_ids: string[] };
+  };
   sourceQuestion?: string;
 };
 
@@ -119,7 +124,7 @@ Given('Page ABC has a radio briefing and a dispatch database with a cobalt barge
   scenarios.set(page, await createDispatch(request));
 });
 
-When('I create and open a chat under Page ABC', async ({ page, request }) => {
+When('I create and open a chat under Page ABC', async ({ page, request, $testInfo }) => {
   const state = scenario(page);
   const { owner, workspace, parent, document, grid } = state;
   const chat = await createStarterView(request, owner.token, workspace, parent, ViewLayout.AIChat, 'Dispatch chat');
@@ -143,6 +148,25 @@ When('I create and open a chat under Page ABC', async ({ page, request }) => {
 
   expect(selected).toBeDefined();
   state.opened = { chat, questions, selected: selected! };
+  await $testInfo.attach('page-abc-fixture', {
+    body: JSON.stringify({ account: owner.email, chatUrl: page.url(), workspace, parent, chat }, null, 2),
+    contentType: 'application/json',
+  });
+
+  const model = process.env.APPFLOWY_E2E_CHAT_MODEL;
+
+  if (model) {
+    await page.getByTestId('model-selector-button').click();
+    await page.getByTestId('model-option-' + model).click();
+    await expect(page.getByTestId('model-selector-button')).toContainText(model);
+    await expect.poll(async () => {
+      const settings = await apiGet<{ metadata?: { ai_model?: string } }>(
+        request, owner.token, `/api/chat/${workspace}/${chat}/settings`,
+      );
+
+      return settings.metadata?.ai_model;
+    }).toBe(model);
+  }
 });
 
 Then('the chat offers questions about the radio code and the cobalt barge task', async ({ page }) => {
@@ -195,17 +219,15 @@ Given('a shared Employees database sits beside Page ABC and the chat has zero se
   const name = fields.find((field) => field.is_primary);
 
   if (!name) throw new Error('The Employees database has no primary field');
-  const names = ['Alex Chen', 'Priya Shah', 'Mateo Diaz'];
-
   for (const [i, id] of grid.initialRowIds.entries()) {
-    await apiPatch(request, owner.token, path + '/row/' + id, { cells: { [name.id]: names[i] } });
+    await apiPatch(request, owner.token, path + '/row/' + id, { cells: { [name.id]: employees[i] } });
   }
 
   const details = await apiGet<{ cells: { Name: string } }[]>(
     request, owner.token, path + '/row/detail?with_doc=false&ids=' + grid.initialRowIds.join(','),
   );
 
-  expect(details.map((row) => row.cells.Name).sort()).toEqual([...names].sort());
+  expect(details.map((row) => row.cells.Name).sort()).toEqual([...employees].sort());
   await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
   const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, owner.token, `/api/chat/${workspace}/${openedChat(state).chat}/settings`
@@ -213,7 +235,7 @@ Given('a shared Employees database sits beside Page ABC and the chat has zero se
 
   expect(saved.source_mode).toBe('inherited_parent');
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
-  state.employees = { grid, saved };
+  state.employees = { grid, nameField: name.id, saved };
 });
 
 When('I type a headcount question in the chat', async ({ page }) => {
@@ -224,29 +246,53 @@ When('I type a headcount question in the chat', async ({ page }) => {
 
 Then('the answer gives the exact headcount and cites the Employees database with zero pages still selected', async ({ page, request, $testInfo }) => {
   const state = scenario(page);
-  const { finalText, citations, answerId } = answerReceived(state);
+  const { finalText, citations, questionId, answerId } = answerReceived(state);
 
   if (!state.employees) throw new Error('The employee directory was not created');
-  const { grid, saved } = state.employees;
+  const { grid, nameField, saved } = state.employees;
+  const proof = $testInfo.outputPath('employee-headcount.json');
+
+  await writeFile(proof, JSON.stringify({
+    account: state.owner.email, chatUrl: page.url(), questionId, answerId,
+    databaseId: grid.database, viewId: grid.tab, answer: finalText, citations,
+  }, null, 2));
+  await $testInfo.attach('employee-headcount', { path: proof, contentType: 'application/json' });
   const headcount = /\b(?:three|3)\s+(?:(?:active|current|listed|total)\s+)?employees?\b|\b(?:headcount|employees?|staff)\b[^.\n]{0,45}\b(?:three|3)\b/i;
 
   expect(finalText.replace(/\*+/g, '')).toMatch(headcount);
   expect(citations).toContainEqual(expect.objectContaining({
     source_kind: 'database_view_count', view_id: grid.tab, database_id: grid.database,
   }));
-  await expect(page.locator(`[data-message-id="${answerId}"]`)).toContainText(headcount);
+  const reply = page.locator(`[data-message-id="${answerId}"]`);
+
+  await expect(reply).toContainText(headcount);
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
   const after = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, state.owner.token, `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`
   );
 
   expect(after).toMatchObject({ source_mode: saved.source_mode, rag_ids: saved.rag_ids });
-  const proof = $testInfo.outputPath('employee-headcount.json');
+  const screenshot = $testInfo.outputPath('employee-headcount.png');
 
-  await writeFile(proof, JSON.stringify({
-    account: state.owner.email, chatUrl: page.url(), databaseId: grid.database, answer: finalText, citations,
-  }, null, 2));
-  await $testInfo.attach('employee-headcount', { path: proof, contentType: 'application/json' });
+  await page.screenshot({ path: screenshot });
+  await $testInfo.attach('employee-headcount-chat', { path: screenshot, contentType: 'image/png' });
+
+  const directory = reply.getByRole('button', { name: 'Employees', exact: true });
+  const groupsRows = (await directory.getAttribute('aria-haspopup')) === 'menu';
+
+  await directory.click();
+  if (groupsRows) await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
+  const roster = page.getByTestId('database-grid').first();
+
+  await expect(roster).toHaveAttribute('data-row-count', String(employees.length), { timeout: 30_000 });
+  for (const [i, row] of grid.initialRowIds.entries()) {
+    await expect(roster.getByTestId(`grid-cell-${row}-${nameField}`)).toContainText(employees[i]);
+  }
+
+  const rosterScreenshot = $testInfo.outputPath('employee-directory.png');
+
+  await roster.screenshot({ path: rosterScreenshot });
+  await $testInfo.attach('employee-directory', { path: rosterScreenshot, contentType: 'image/png' });
 });
 
 Then('the conversation shows my selected question exactly once as a user message', async ({ page }) => {
