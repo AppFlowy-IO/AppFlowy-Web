@@ -1,4 +1,4 @@
-import { AppFlowyEditor, Editor, useEditor } from '@appflowyinc/editor';
+import { AppFlowyEditor, Editor, EditorProvider, useEditor } from '@appflowyinc/editor';
 import { useEffect, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 
@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/chat/components/ui/alert';
 import { useEditorContext } from '@/components/chat/provider/editor-provider';
 
 import { resolveCitationMarkdown } from './citation-markdown';
+
 import type { ResolvedMessageSource } from './message-sources';
 
 const EMPTY_RESOLVED_SOURCES: ResolvedMessageSource[] = [];
@@ -20,17 +21,29 @@ function RegisterMessageEditor({ editor, id }: { editor: AppFlowyEditor; id: num
   return null;
 }
 
-export function AnswerMd({
-  mdContent,
-  id,
-  sources = EMPTY_RESOLVED_SOURCES,
-}: {
+interface AnswerMdProps {
   mdContent: string;
   id?: number;
   sources?: ResolvedMessageSource[];
-}) {
-  const editor = useEditor();
+}
+
+export function AnswerMd({ mdContent, id, sources = EMPTY_RESOLVED_SOURCES }: AnswerMdProps) {
   const renderedContent = useMemo(() => resolveCitationMarkdown(mdContent, sources), [mdContent, sources]);
+  // The read-only editor keeps its first Slate text on label-only changes. Refresh its
+  // instance when citation names arrive, while preserving it across streamed text chunks.
+  const citationLabels = useMemo(() => JSON.stringify(sources
+    .filter(({ metadata }) => metadata.citation_id)
+    .map(({ metadata, label }) => [metadata.citation_id, label])), [sources]);
+
+  return (
+    <EditorProvider key={citationLabels}>
+      <AnswerEditor renderedContent={renderedContent} id={id} />
+    </EditorProvider>
+  );
+}
+
+function AnswerEditor({ renderedContent, id }: { renderedContent: string; id?: number }) {
+  const editor = useEditor();
 
   useEffect(() => {
     if (!renderedContent) return;

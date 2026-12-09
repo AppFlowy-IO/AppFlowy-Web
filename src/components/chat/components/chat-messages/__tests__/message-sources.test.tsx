@@ -1,5 +1,8 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createInstance } from 'i18next';
 
+import en from '@/@types/translations/en.json';
+import fr from '@/@types/translations/fr-FR.json';
 import { resolveCitationMarkdown } from '@/components/chat/components/chat-messages/citation-markdown';
 import MessageSources, {
   getAppFlowySourceTarget,
@@ -13,16 +16,10 @@ import { ChatMessageMetadata } from '@/components/chat/types';
 const mockGetView = jest.fn();
 const mockOpenView = jest.fn();
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { sourceCount?: number; index?: string | number }) => {
-      if (key === 'chat.sources.label') return `${options?.sourceCount ?? 0} sources`;
-      if (key === 'grid.formula.untitledRow') return `Row ${options?.index}`;
-      if (key === 'tooltip.viewDataBase') return 'View database';
+const mockI18n = createInstance();
 
-      return key;
-    },
-  }),
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: mockI18n.t }),
 }));
 
 jest.mock('@/components/chat/provider/view-loader-provider', () => ({
@@ -34,8 +31,15 @@ jest.mock('@/components/chat/chat/context', () => ({
 }));
 
 describe('message sources', () => {
-  beforeEach(() => {
+  beforeAll(async () => {
+    await mockI18n.init({ lng: 'en', fallbackLng: 'en', resources: {
+      en: { translation: en }, 'fr-FR': { translation: fr },
+    } });
+  });
+
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await mockI18n.changeLanguage('en');
   });
 
   it.each([{}, null, undefined])('opens an uncited saved answer with legacy metadata %p', (metadata) => {
@@ -84,7 +88,7 @@ describe('message sources', () => {
 
     const { rerender } = render(<MessageSources sources={[unused, used, legacy]} />);
 
-    expect(screen.getByRole('button', { name: '2 sources' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '2 sources found' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Cited page' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Old page' })).toBeTruthy();
     expect(screen.queryByText('Unused hit')).toBeNull();
@@ -134,6 +138,40 @@ describe('message sources', () => {
     expect(mockOpenView).toHaveBeenCalledWith('page-id');
   });
 
+  it.each([
+    ['en', 'Database', '1 source found', '2 sources found'],
+    ['fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
+  ])('uses a readable aggregate citation and a localized count in %s', async (language, fallback, one, other) => {
+    await mockI18n.changeLanguage(language);
+    let deliverView!: (view: { name: string }) => void;
+
+    mockGetView.mockReturnValue(new Promise((resolve) => { deliverView = resolve; }));
+    const aggregate = { id: 'view', database_view_id: 'view', name: 'database_view_count', citation_id: 'Q1', source: 'appflowy' };
+    const web = { id: 'https://example.test', name: 'News', source: 'web' };
+
+    function Answer({ sources }: { sources: ChatMessageMetadata[] }) {
+      const resolved = useResolvedMessageSources(sources);
+
+      return (
+        <>
+          <p>{resolveCitationMarkdown('3 employees [Q1]', resolved)}</p>
+          <ResolvedMessageSources sources={resolved} />
+        </>
+      );
+    }
+
+    const { rerender } = render(<Answer sources={[aggregate]} />);
+
+    expect(screen.getByText(`3 employees 【${fallback}】`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: one })).toBeTruthy();
+    deliverView({ name: 'Employees' });
+    expect(await screen.findByText('3 employees 【Employees】')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
+    expect(mockOpenView).toHaveBeenCalledWith('view');
+    rerender(<Answer sources={[aggregate, web]} />);
+    expect(screen.getByRole('button', { name: other })).toBeTruthy();
+  });
+
   it('opens cited database rows through their owning database view', async () => {
     const source = {
       id: 'row-document-id',
@@ -181,7 +219,7 @@ describe('message sources', () => {
     );
 
     expect(screen.getByText('【Meeting notes】 【Meeting notes】 【Meeting notes】')).not.toBeNull();
-    expect(screen.getByRole('button', { name: '2 sources' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: '2 sources found' })).not.toBeNull();
     const pages = screen.getAllByRole('button', { name: 'Meeting notes' });
 
     expect(pages).toHaveLength(2);
@@ -208,7 +246,7 @@ describe('message sources', () => {
 
     render(<MessageSources sources={sources} />);
 
-    expect(screen.getByRole('button', { name: '2 sources' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: '2 sources found' })).not.toBeNull();
     const menu = await screen.findByRole('button', { name: 'Grid' });
 
     for (const label of ['Row R1', 'Budget approval', 'View database']) {
@@ -257,7 +295,7 @@ describe('message sources', () => {
       />
     );
 
-    expect(screen.getByRole('button', { name: '5 sources' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: '5 sources found' })).not.toBeNull();
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([`${url}/`, `${url}/#notes`]);
     expect(
       screen.getAllByRole('button', { name: 'Article' }).filter((chip) => chip.hasAttribute('disabled'))

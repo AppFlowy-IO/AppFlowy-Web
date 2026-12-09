@@ -180,6 +180,10 @@
   "newCalendarText": "Nouveau calendrier",
   "newBoardText": "Nouveau tableau",
   "chat": {
+    "sources": {
+      "label_one": "{{count}} source trouvée",
+      "label_other": "{{count}} sources trouvées"
+    },
     "retryAnswer": "Réessayer de répondre",
     "readingPages": "Lecture des pages pour votre question",
     "newChat": "Chat IA",

@@ -1,4 +1,3 @@
-import { EditorProvider } from '@appflowyinc/editor';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -146,9 +145,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
         content && (
           <div className={'flex w-full gap-2 overflow-hidden py-1 pl-0.5'}>
             <MessageCheckbox id={id} />
-            <EditorProvider>
-              <AnswerMd id={id} mdContent={content} sources={resolvedSources} />
-            </EditorProvider>
+            <AnswerMd id={id} mdContent={content} sources={resolvedSources} />
           </div>
         )
       )}

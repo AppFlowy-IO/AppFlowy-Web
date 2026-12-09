@@ -10,6 +10,10 @@
   "youCanAlso": "Vous pouvez aussi",
   "and": "et",
   "chat": {
+    "sources": {
+      "label_one": "{{count}} source trouvée",
+      "label_other": "{{count}} sources trouvées"
+    },
     "retryAnswer": "Réessayer de répondre",
     "readingPages": "Lecture des pages pour votre question"
   },

@@ -266,6 +266,8 @@ Then('the answer gives the exact headcount and cites the Employees database with
   const reply = page.locator(`[data-message-id="${answerId}"]`);
 
   await expect(reply).toContainText(headcount);
+  await expect(reply).toContainText('【Employees】');
+  if (citations.length === 1) await expect(reply.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
   const after = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, state.owner.token, `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`

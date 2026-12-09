@@ -461,7 +461,8 @@
       "title": "Suggested"
     },
     "sources": {
-      "label": "{{sourceCount}} sources found"
+      "label_one": "{{count}} source found",
+      "label_other": "{{count}} sources found"
     },
     "search": {
       "label": "Search",

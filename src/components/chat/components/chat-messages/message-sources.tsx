@@ -48,6 +48,7 @@ export function getAppFlowySourceTarget(source: ChatMessageMetadata): { viewId: 
 
 export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): ResolvedMessageSource[] {
   const { getView } = useViewLoader();
+  const { t } = useTranslation();
   const sourceList = useMemo(() => Array.isArray(sources)
     ? sources.filter((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && source.cited !== false)
     : EMPTY_MESSAGE_SOURCES, [sources]);
@@ -99,13 +100,16 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
     () =>
       sourceList.map((metadata) => {
         const appflowyTarget = isAppFlowySource(metadata) ? getAppFlowySourceTarget(metadata) : undefined;
-        const sourceLabel = getMessageSourceLabel(metadata);
-        const viewName = appflowyTarget && viewNames[appflowyTarget.viewId];
-        const label = metadata.title?.trim() || viewName || sourceLabel;
+        const viewName = appflowyTarget && viewNames[appflowyTarget.viewId]?.trim();
+        // Older aggregate citations store the evidence kind in the name field.
+        const fallback = appflowyTarget && metadata.name === 'database_view_count'
+          ? t('importPanel.database')
+          : getMessageSourceLabel(metadata);
+        const label = metadata.title?.trim() || viewName || fallback;
 
         return { metadata, label, viewName };
       }),
-    [sourceList, viewNames]
+    [sourceList, viewNames, t]
   );
 }
 
@@ -180,9 +184,7 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
         className={'w-full justify-start text-foreground !no-underline opacity-60 hover:text-primary'}
       >
         <span>
-          {t('chat.sources.label', {
-            sourceCount: groups.size,
-          })}
+          {t('chat.sources.label', { count: groups.size })}
         </span>
 
         <ChevronDown className={`ml-1 h-4 w-4 ${expanded ? 'rotate-180 transform' : ''}`} />
