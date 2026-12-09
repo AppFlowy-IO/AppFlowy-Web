@@ -29,6 +29,8 @@ Feature: Start a chat using the contents of its parent page
     Given a shared Employees database sits beside Page ABC and the chat has zero selected pages
     When I type a headcount question in the chat
     Then the answer gives the exact headcount and cites the Employees database with zero pages still selected
+    When I return to the chat and ask "show me employees name"
+    Then the single saved follow-up names each employee and its database link opens those rows
 
   @page-source-boundary
   Scenario: Add a linked database to a shared chat before sending the original question

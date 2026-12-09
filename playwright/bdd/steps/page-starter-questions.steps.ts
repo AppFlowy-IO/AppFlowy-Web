@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 
-import { expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
+import { expect, type APIRequestContext, type Page, type Request, type TestInfo } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
 import { ViewLayout } from '../../../src/application/types';
@@ -82,6 +82,7 @@ type Scenario = Dispatch & {
     nameField: string;
     saved: { source_mode: string; rag_ids: string[] };
   };
+  namesTurn?: { question: string; answer: Awaited<ReturnType<typeof sendSharedQuestion>> };
   sourceQuestion?: string;
   discoveryQuestion?: string;
 };
@@ -274,7 +275,15 @@ Then('the answer gives the exact headcount and cites the Employees database with
 
   await page.reload();
   await expectCountWithSource();
-  const directory = reply.getByRole('button', { name: 'Employees', exact: true });
+  await openEmployeesSource(page, answerId, grid, nameField);
+  const rosterScreenshot = $testInfo.outputPath('employee-directory.png');
+
+  await page.getByTestId('database-grid').first().screenshot({ path: rosterScreenshot });
+  await $testInfo.attach('employee-directory', { path: rosterScreenshot, contentType: 'image/png' });
+});
+
+async function openEmployeesSource(page: Page, answerId: number, grid: Dispatch['grid'], nameField: string) {
+  const directory = page.locator(`[data-message-id="${answerId}"]`).getByRole('button', { name: 'Employees', exact: true });
   const groupsRows = (await directory.getAttribute('aria-haspopup')) === 'menu';
 
   await directory.click();
@@ -285,11 +294,76 @@ Then('the answer gives the exact headcount and cites the Employees database with
   for (const [i, row] of grid.initialRowIds.entries()) {
     await expect(roster.getByTestId(`grid-cell-${row}-${nameField}`)).toContainText(employees[i]);
   }
+}
 
-  const rosterScreenshot = $testInfo.outputPath('employee-directory.png');
+When('I return to the chat and ask {string}', async ({ page }, question: string) => {
+  const state = scenario(page);
+  const { chat } = openedChat(state);
 
-  await roster.screenshot({ path: rosterScreenshot });
-  await $testInfo.attach('employee-directory', { path: rosterScreenshot, contentType: 'image/png' });
+  await page.goto(`/app/${state.workspace}/${chat}`);
+  await expect(page.locator(`[data-message-id="${answerReceived(state).answerId}"] [data-slate-editor]`)).toHaveText('3');
+  const questionPosts: Request[] = [];
+  const recordQuestion = (request: Request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === `/api/chat/${state.workspace}/${chat}/message/question`) {
+      questionPosts.push(request);
+    }
+  };
+
+  page.on('request', recordQuestion);
+  try {
+    state.namesTurn = { question, answer: await sendSharedQuestion(page, state.workspace, chat, question, answerTimeoutMs) };
+  } finally {
+    page.off('request', recordQuestion);
+  }
+
+  expect(questionPosts.map((entry) => entry.postDataJSON().content)).toEqual([question]);
+});
+
+Then('the single saved follow-up names each employee and its database link opens those rows', async ({ page, request, $testInfo }) => {
+  const state = scenario(page);
+
+  if (!state.employees || !state.namesTurn) throw new Error('The employee names follow-up has not been answered');
+  const { grid, nameField } = state.employees;
+  const { question, answer } = state.namesTurn;
+  const { questionId, answerId, finalText, citations } = answer;
+  const { chat } = openedChat(state);
+  const transcript = page.locator('#messages-scroller');
+  const reply = transcript.locator(`[data-message-id="${answerId}"]`);
+  const expectNames = async () => {
+    await expect(transcript.getByText(question, { exact: true })).toHaveCount(1);
+    for (const name of employees) await expect(reply.locator('[data-slate-editor]')).toContainText(name);
+    await expect(reply.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
+    await expect(reply.getByRole('button', { name: 'Employees', exact: true })).toHaveCount(1);
+    await expect(reply.getByRole('log')).toHaveCount(0);
+  };
+
+  await $testInfo.attach('employee-names', {
+    body: JSON.stringify({ questionId, answerId, finalText, citations }, null, 2),
+    contentType: 'application/json',
+  });
+  expect(finalText.trim().split('\n').sort()).toEqual(employees.map((name) => `- ${name}`).sort());
+  expect(citations).toEqual([expect.objectContaining({
+    source_kind: 'database_field_values', database_id: grid.database, view_id: grid.tab,
+  })]);
+  await expectNames();
+  const { messages } = await apiGet<{ messages: ChatMessage[] }>(
+    request, state.reader.token, `/api/chat/${state.workspace}/${chat}/message`
+  );
+
+  expect(messages).toHaveLength(4);
+  expect(messages.filter((message) => message.content === question)).toMatchObject([
+    { message_id: questionId, author: { author_type: AuthorType.Human } },
+  ]);
+  expect(messages.find((message) => message.message_id === answerId)).toMatchObject({
+    author: { author_type: AuthorType.AI }, content: finalText, meta_data: expect.arrayContaining(citations),
+  });
+
+  await page.reload();
+  await expectNames();
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await page.screenshot({ path: $testInfo.outputPath('employee-names-answer.png') });
+  await openEmployeesSource(page, answerId, grid, nameField);
+  await page.screenshot({ path: $testInfo.outputPath('employee-names-source.png') });
 });
 
 Then('the conversation shows my selected question exactly once as a user message', async ({ page }) => {
