@@ -124,6 +124,54 @@ When('I ask {string} in the workspace chat', async ({ page }, question: string) 
   current.questionId = data.message_id;
 });
 
+When('the question service returns HTTP 503 as I send {string}', async ({ page }, question: string) => {
+  const path = state(page).path + '/message/question';
+
+  await page.route((url) => url.pathname === path, (route) => route.fulfill({
+    status: 503, contentType: 'text/plain', body: 'Service Unavailable',
+  }), { times: 1 });
+  await page.locator('textarea').fill(question);
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === path),
+    page.getByTestId('chat-input-send').click(),
+  ]);
+
+  expect(response.status()).toBe(503);
+});
+
+Then('my draft is intact with a readable send error and the chat has no saved question', async ({ page, request }) => {
+  const { path, token } = state(page);
+
+  await expect(page.getByText('Chat is temporarily unavailable. Try sending your message again.', { exact: true })).toBeVisible();
+  await expect(page.locator('textarea')).toHaveValue('what is llm');
+  await expect(page.locator('#messages-scroller [data-message-id]')).toHaveCount(0);
+  await expect(page.getByText(/Request failed with status code 503/i)).toHaveCount(0);
+  expect((await apiGet<{ messages: ChatMessage[] }>(request, token, path + '/message')).messages).toHaveLength(0);
+});
+
+When('I resend the same draft', async ({ page }) => {
+  const { path } = state(page);
+  const [answer] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === path + '/message/answer'),
+    page.getByTestId('chat-input-send').click(),
+  ]);
+
+  expect((await answer.json()).code).toBe(0);
+});
+
+Then('the chat saves one question and its answer', async ({ page, request }) => {
+  const { path, token } = state(page);
+  const { messages } = await apiGet<{ messages: ChatMessage[] }>(request, token, path + '/message');
+
+  expect(messages).toHaveLength(2);
+  expect(messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ content: 'what is llm', author: expect.objectContaining({ author_type: AuthorType.Human }) }),
+    expect.objectContaining({ content: explanation, author: expect.objectContaining({ author_type: AuthorType.AI }) }),
+  ]));
+  await expect(page.locator('textarea')).toHaveValue('');
+  await expect(page.locator('#messages-scroller').getByText(explanation, { exact: true })).toBeVisible();
+});
+
 Given('the parent source picker cannot load its page tree', async ({ page }) => {
   const { parentViewPath } = state(page);
   const isPickerTree = (url: URL) => url.pathname === parentViewPath && url.searchParams.get('depth') === '50';

@@ -14,6 +14,7 @@
       "label_one": "{{count}} source trouvée",
       "label_other": "{{count}} sources trouvées"
     },
+    "sendUnavailable": "Le clavardage est temporairement indisponible. Réessayez d’envoyer votre message.",
     "retryAnswer": "Réessayer de répondre",
     "readingPages": "Lecture des pages pour votre question"
   },

@@ -637,6 +637,25 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
   });
 
+  it('shows the public reason when a failed question POST includes guidance with its 503', async () => {
+    const publicMessage = 'Workspace access information is out of sync.';
+    const failure = {
+      response: { status: 503, data: {
+        code: 1057, message: 'storage: internal detail',
+        user_error: { schema_version: 1, reason: 'CHAT_WORKSPACE_SYNC_REQUIRED', message: publicMessage, locale: 'en' },
+      } },
+    };
+
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.submitQuestion.mockRejectedValueOnce(failure);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => {
+      await expect(messagesContext.submitQuestion('Who is on our team?')).rejects.toBe(failure);
+    });
+
+    expect(toastError).toHaveBeenCalledWith(publicMessage);
+  });
+
   it('retries a rejected initial prompt only after the reader asks', async () => {
     waitUntilReady.mockResolvedValue(true);
     requestInstance.submitQuestion.mockRejectedValueOnce(new Error('offline'));

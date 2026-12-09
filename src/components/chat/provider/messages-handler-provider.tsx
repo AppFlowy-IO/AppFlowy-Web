@@ -9,8 +9,10 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { readErrorIdentity } from '@/application/errors/error-message';
 import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
 import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
@@ -96,6 +98,7 @@ function latestOwnUnansweredId(head: ChatMessage | undefined, userId?: string) {
 }
 
 function useMessagesHandler() {
+  const { t } = useTranslation();
   const { workspaceId, chatId, requestInstance, currentUser } = useChatContext();
 
   const { chatSettings, readCurrentSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
@@ -401,7 +404,14 @@ function useMessagesHandler() {
         // eslint-disable-next-line
       } catch (e: any) {
         if (!isCurrent()) return false;
-        toast.error(e.message);
+        if (optimisticId === undefined) {
+          toast.error(e.message);
+        } else {
+          const identity = readErrorIdentity(e);
+          const bareUnavailable = identity.sourceDomain === 'http' && identity.httpStatus === 503 && !identity.user_error;
+
+          toast.error(bareUnavailable ? t('chat.sendUnavailable') : getErrorMessage(e));
+        }
 
         return Promise.reject(e);
       } finally {
@@ -413,6 +423,7 @@ function useMessagesHandler() {
       }
     },
     [
+      t,
       currentUser?.uuid,
       insertMessage,
       registerAnimation,

@@ -13,6 +13,12 @@ Feature: Ask general and public questions in a workspace chat
     When I ask "what is llm" in the workspace chat
     Then the answer appears with zero selected pages
 
+  Scenario: Keep the draft and send it once after the question service recovers
+    When the question service returns HTTP 503 as I send "what is llm"
+    Then my draft is intact with a readable send error and the chat has no saved question
+    When I resend the same draft
+    Then the chat saves one question and its answer
+
   Scenario: Ask for an NVIDIA quote while web search is off
     When I ask "help me check the stock price of nvida" in the workspace chat
     Then the answer explains the live quote is unavailable and shows no unused source chips
