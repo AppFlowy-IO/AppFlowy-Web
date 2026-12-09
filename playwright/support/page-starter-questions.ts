@@ -114,7 +114,7 @@ export function readRecordedPrompt(requests: { messages: ProviderMessage[] }[]) 
   return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[]; row_query?: unknown } };
 }
 
-function readStarterAnswer(body: string) {
+function readSharedAnswer(body: string) {
   const events = body.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as AnswerEvent);
 
   const failure = events.find((event) => event.error || event.code);
@@ -126,20 +126,22 @@ function readStarterAnswer(body: string) {
   };
 }
 
-export async function sendSharedStarter(
-  page: Page, workspace: string, chat: string, parent: string, selected: string, timeout: number
+export async function sendSharedQuestion(
+  page: Page, workspace: string, chat: string, question: string, timeout: number, starterParent?: string
 ) {
   const path = `/api/chat/${workspace}/${chat}`;
   const posted = (endpoint: string, waitMs = timeout) => page.waitForResponse((response) =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === path + endpoint, { timeout: waitMs });
   const submitted = posted('/message/question', 30_000).then(async (response) => {
-    expect(response.request().postDataJSON()).toMatchObject({
-      content: selected, message_type: MessageType.User, starter_page_context_id: parent,
-    });
+    const payload = response.request().postDataJSON();
+
+    expect(payload).toMatchObject({ content: question, message_type: MessageType.User });
+    if (starterParent) expect(payload.starter_page_context_id).toBe(starterParent);
+    else expect(payload).not.toHaveProperty('starter_page_context_id');
     const created = await response.json();
 
     expect(created).toMatchObject({
-      code: 0, data: { author: { author_type: AuthorType.Human }, content: selected, message_id: expect.any(Number) },
+      code: 0, data: { author: { author_type: AuthorType.Human }, content: question, message_id: expect.any(Number) },
     });
     return created.data as ChatMessage;
   });
@@ -148,14 +150,16 @@ export async function sendSharedStarter(
     posted('/answer/stream').then(async (response) => {
       if (!response.ok()) throw new Error(`Shared answer stream returned ${response.status()}: ${await response.text()}`);
       const body = await response.text();
-      const { finalText, citations } = readStarterAnswer(body);
+      const { finalText, citations } = readSharedAnswer(body);
 
       // A rejected AI stream never produces a saved answer. Surface the diagnostic immediately.
       expect(finalText.trim(), 'Shared answer stream ended without answer text').not.toBe('');
       return { response, finalText, citations };
     }),
     posted('/message/answer'),
-    page.getByRole('button', { name: selected, exact: true }).click(),
+    starterParent
+      ? page.getByRole('button', { name: question, exact: true }).click()
+      : page.locator('textarea').fill(question).then(() => page.getByTestId('chat-input-send').click()),
   ]);
 
   expect(stream.response.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });
@@ -164,7 +168,7 @@ export async function sendSharedStarter(
   const { finalText, citations } = stream;
 
   expect(answer.request().postDataJSON()).toMatchObject({
-    question_message_id: sent.message_id, content: finalText, meta_data: citations,
+    question_message_id: sent.message_id, content: finalText, ...(citations.length > 0 && { metadata: citations }),
   });
   const saved = await answer.json();
 
@@ -176,7 +180,7 @@ export async function sendSharedStarter(
 
 export async function expectSharedStarterHistory(
   request: APIRequestContext, token: string, workspace: string, chat: string, selected: string,
-  turn: Awaited<ReturnType<typeof sendSharedStarter>>
+  turn: Awaited<ReturnType<typeof sendSharedQuestion>>
 ) {
   const { messages } = await apiGet<{ messages: ChatMessage[] }>(
     request, token, `/api/chat/${workspace}/${chat}/message`

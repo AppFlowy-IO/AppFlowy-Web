@@ -54,8 +54,8 @@ export function buildInitialAIChatSettings({
     ...(Object.keys(sourceOwners).length > 0 ? { [RAG_SOURCE_OWNERS_METADATA_KEY]: sourceOwners } : {}),
   };
 
-  // Keep the document snapshot for older servers. A modern server follows the live parent
-  // unless the user created this chat with specific search results.
+  // Older servers read the document snapshot. Modern servers use the parent for starters
+  // and search the authorized workspace for ordinary questions with no explicit selection.
   const sourceMode = requestedSources ? (ragIds.length ? 'selected' : 'none') : 'inherited_parent';
 
   return {

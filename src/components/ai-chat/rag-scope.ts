@@ -37,6 +37,11 @@ export interface ScopedRagState {
   sourceOwners: RagSourceOwners;
 }
 
+/** The server resolves ordinary questions in these chats without the parent's picker tree. */
+export function usesAutomaticWorkspaceScope(settings: { source_mode?: ChatSourceMode } | null): boolean {
+  return settings?.source_mode === 'workspace' || settings?.source_mode === 'inherited_parent';
+}
+
 function visitViews(views: RagScopeView[], visit: (view: RagScopeView) => void) {
   const stack = [...views].reverse();
 

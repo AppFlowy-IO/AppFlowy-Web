@@ -4,11 +4,13 @@ import { captureTokenSession, saveGoTrueAuth } from '@/application/session/token
 import { ChatContext } from '@/components/chat/chat/context';
 import { EmptyMessages } from '@/components/chat/components/chat-messages/empty-messages';
 import type { ChatRequest } from '@/components/chat/request/chat-request';
+import type { ChatSourceMode } from '@/components/chat/types/request';
 
 const mockSubmitQuestion = jest.fn().mockResolvedValue(undefined);
 const mockSubmitInitialPrompt = jest.fn().mockResolvedValue(undefined);
 let mockFailedInitialPrompt: string | null;
 let mockRagIds: string[];
+let mockSourceMode: ChatSourceMode | undefined;
 let mockOutputContent: number;
 const getStarterQuestions = jest.fn<Promise<string[]>, [string, AbortSignal]>();
 const onOpenView = jest.fn();
@@ -23,7 +25,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   useMessagesHandlerContext: () => ({
-    chatSettings: { metadata: mockMetadata, rag_ids: mockRagIds },
+    chatSettings: { metadata: mockMetadata, rag_ids: mockRagIds, source_mode: mockSourceMode },
     submitQuestion: mockSubmitQuestion,
     submitInitialPrompt: mockSubmitInitialPrompt,
     failedInitialPrompt: mockFailedInitialPrompt,
@@ -67,6 +69,7 @@ describe('EmptyMessages', () => {
     mockMetadata = {};
     mockLanguage = 'en';
     mockRagIds = [];
+    mockSourceMode = undefined;
     mockOutputContent = 0;
     mockFailedInitialPrompt = null;
     signIn('ada');
@@ -114,6 +117,16 @@ describe('EmptyMessages', () => {
       pageContextId: 'meeting-page', session: captureTokenSession(),
     });
     expect(screen.queryByText(selected, { selector: 'p' })).toBeNull();
+  });
+
+  it('can send the initial typed prompt from an automatic chat before its starter parent loads', async () => {
+    mockSourceMode = 'inherited_parent';
+    mockScopeStatus = 'loading';
+    mockMetadata = { initial_prompt: 'How many employees do we have?' };
+    render(chat());
+
+    await waitFor(() => expect(mockSubmitInitialPrompt).toHaveBeenCalledWith('How many employees do we have?'));
+    expect(getStarterQuestions).not.toHaveBeenCalled();
   });
 
   it('mounts the starter list when questions arrive and keeps it mounted on ordinary rerenders', async () => {

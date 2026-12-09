@@ -8,6 +8,7 @@ import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
 import { ReactComponent as SendIcon } from '@/assets/icons/filled_round_arrow_up.svg';
 import { ReactComponent as AutoTextIcon } from '@/assets/icons/text.svg';
 import { ReactComponent as ImageTextIcon } from '@/assets/icons/text_image.svg';
+import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { FormatGroup } from '@/components/chat/components/ui/format-group';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
@@ -67,7 +68,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     void updateChatSettings({ web_search_enabled: !webSearchEnabled });
   }, [webSearchEnabled, updateChatSettings]);
 
-  const disabled = questionSending || ragScopeState.status !== 'ready';
+  const disabled = questionSending || (ragScopeState.status !== 'ready' && !usesAutomaticWorkspaceScope(chatSettings));
 
   useEffect(() => {
     return () => {

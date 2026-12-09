@@ -10,7 +10,7 @@ import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-help
 import { closedIssue, editFixtureParagraph, meetingDecision, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
 import {
   createStarterActor as actor, createStarterView as createView, createStarterWorkspace as workspace,
-  expectSharedStarterHistory, getRecordedRequests, readRecordedPrompt, sendSharedStarter, waitForSharedStarterQuestions,
+  expectSharedStarterHistory, getRecordedRequests, readRecordedPrompt, sendSharedQuestion, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { TestConfig } from '../../support/test-config';
@@ -214,7 +214,7 @@ test('selecting a starter feeds both readable children of Page A to the model an
   await expect(chip).toBeVisible();
   // The answer must resolve current evidence even though the starter was generated before the edit.
   await editFixtureParagraph(request, owner.token, id, child, previousFact, docFact);
-  const turn = await sendSharedStarter(page, id, chat, parent, question!, 120_000);
+  const turn = await sendSharedQuestion(page, id, chat, question!, 120_000, parent);
   const { citations, finalText } = turn;
 
   expect(citations).toEqual(expect.arrayContaining([

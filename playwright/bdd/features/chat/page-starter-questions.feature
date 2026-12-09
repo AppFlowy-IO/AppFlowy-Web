@@ -24,6 +24,12 @@ Feature: Start a chat using the contents of its parent page
     And the answer includes the radio code and the task with a citation for each
     And the AI received the briefing and only the selected database row
 
+  @page-starter-live @zero-selected-employees
+  Scenario: A typed headcount question finds the Employees database outside the chat parent
+    Given a shared Employees database sits beside Page ABC and the chat has zero selected pages
+    When I type a headcount question in the chat
+    Then the answer gives the exact headcount and cites the Employees database with zero pages still selected
+
   @page-source-boundary
   Scenario: Add a linked database to a shared chat before sending the original question
     Given the radio briefing is the chat's only selected source

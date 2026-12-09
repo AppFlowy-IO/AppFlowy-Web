@@ -7,12 +7,12 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
-import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
+import { apiGet, apiPatch, apiPost } from '../../support/dashboard-shared-helpers';
 import { selectWikiPage } from '../../support/page-context-evidence';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, expectSharedStarterHistory, getRecordedRequests,
-  readRecordedPrompt, sendSharedStarter, sourceReferenceReply, waitForSharedStarterQuestions,
+  readRecordedPrompt, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
@@ -69,13 +69,14 @@ async function createDispatch(request: APIRequestContext) {
   expect(rows.map((r) => r.id)).toEqual([...grid.initialRowIds, row]);
   expect(folder.children.map((v) => v.view_id).sort()).toEqual([document, grid.container].sort());
   await shareFixturePage(request, owner.token, workspace, parent, reader.email);
-  return { owner, reader, workspace, parent, marker, briefing, document, grid, row };
+  return { owner, reader, workspace, space, parent, marker, briefing, document, grid, row };
 }
 
 type Dispatch = Awaited<ReturnType<typeof createDispatch>>;
 type Scenario = Dispatch & {
   opened?: { chat: string; questions: string[]; selected: string };
-  answer?: Awaited<ReturnType<typeof sendSharedStarter>>;
+  answer?: Awaited<ReturnType<typeof sendSharedQuestion>>;
+  employees?: { grid: Awaited<ReturnType<typeof createFixtureGrid>>; saved: { source_mode: string; rag_ids: string[] } };
   sourceQuestion?: string;
 };
 
@@ -182,7 +183,70 @@ When('I select the suggested question about the cobalt barge task', async ({ pag
   const state = scenario(page);
   const { chat, selected } = openedChat(state);
 
-  state.answer = await sendSharedStarter(page, state.workspace, chat, state.parent, selected, answerTimeoutMs);
+  state.answer = await sendSharedQuestion(page, state.workspace, chat, selected, answerTimeoutMs, state.parent);
+});
+
+Given('a shared Employees database sits beside Page ABC and the chat has zero selected pages', async ({ page, request }) => {
+  const state = scenario(page);
+  const { owner, reader, workspace, space } = state;
+  const grid = await createFixtureGrid(request, owner.token, workspace, space, 'Employees');
+  const path = `/api/workspace/${workspace}/database/${grid.database}`;
+  const fields = await apiGet<{ id: string; is_primary: boolean }[]>(request, owner.token, path + '/fields');
+  const name = fields.find((field) => field.is_primary);
+
+  if (!name) throw new Error('The Employees database has no primary field');
+  const names = ['Alex Chen', 'Priya Shah', 'Mateo Diaz'];
+
+  for (const [i, id] of grid.initialRowIds.entries()) {
+    await apiPatch(request, owner.token, path + '/row/' + id, { cells: { [name.id]: names[i] } });
+  }
+
+  const details = await apiGet<{ cells: { Name: string } }[]>(
+    request, owner.token, path + '/row/detail?with_doc=false&ids=' + grid.initialRowIds.join(','),
+  );
+
+  expect(details.map((row) => row.cells.Name).sort()).toEqual([...names].sort());
+  await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
+  const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(
+    request, owner.token, `/api/chat/${workspace}/${openedChat(state).chat}/settings`
+  );
+
+  expect(saved.source_mode).toBe('inherited_parent');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  state.employees = { grid, saved };
+});
+
+When('I type a headcount question in the chat', async ({ page }) => {
+  const state = scenario(page);
+
+  state.answer = await sendSharedQuestion(page, state.workspace, openedChat(state).chat, 'How many employees do we have?', answerTimeoutMs);
+});
+
+Then('the answer gives the exact headcount and cites the Employees database with zero pages still selected', async ({ page, request, $testInfo }) => {
+  const state = scenario(page);
+  const { finalText, citations, answerId } = answerReceived(state);
+
+  if (!state.employees) throw new Error('The employee directory was not created');
+  const { grid, saved } = state.employees;
+  const headcount = /\b(?:three|3)\s+(?:(?:active|current|listed|total)\s+)?employees?\b|\b(?:headcount|employees?|staff)\b[^.\n]{0,45}\b(?:three|3)\b/i;
+
+  expect(finalText.replace(/\*+/g, '')).toMatch(headcount);
+  expect(citations).toContainEqual(expect.objectContaining({
+    source_kind: 'database_view_count', view_id: grid.tab, database_id: grid.database,
+  }));
+  await expect(page.locator(`[data-message-id="${answerId}"]`)).toContainText(headcount);
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  const after = await apiGet<{ source_mode: string; rag_ids: string[] }>(
+    request, state.owner.token, `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`
+  );
+
+  expect(after).toMatchObject({ source_mode: saved.source_mode, rag_ids: saved.rag_ids });
+  const proof = $testInfo.outputPath('employee-headcount.json');
+
+  await writeFile(proof, JSON.stringify({
+    account: state.owner.email, chatUrl: page.url(), databaseId: grid.database, answer: finalText, citations,
+  }, null, 2));
+  await $testInfo.attach('employee-headcount', { path: proof, contentType: 'application/json' });
 });
 
 Then('the conversation shows my selected question exactly once as a user message', async ({ page }) => {

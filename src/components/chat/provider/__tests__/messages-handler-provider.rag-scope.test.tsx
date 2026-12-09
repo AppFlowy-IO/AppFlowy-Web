@@ -504,6 +504,38 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     });
   });
 
+  it.each([
+    { source_mode: 'workspace', rag_ids: [] },
+    { source_mode: 'inherited_parent', rag_ids: ['legacy-child-snapshot'] },
+  ])('sends typed questions using the saved %j scope while the parent is unavailable', async (scope) => {
+    readCurrentSettings.mockReturnValue(scope);
+    waitUntilReady.mockResolvedValue(false);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    const question = 'How many employees do we have?';
+
+    await act(async () => { expect(await messagesContext.submitQuestion(question)).toBe(true); });
+    expect(waitUntilReady).not.toHaveBeenCalled();
+    expect(waitForPendingChatSettings).toHaveBeenCalledTimes(1);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledWith({
+      message_type: MessageType.User, content: question, model_name: undefined, prompt_id: undefined,
+    });
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('still requires the resolved parent when a user clicks a starter in an automatic chat', async () => {
+    readCurrentSettings.mockReturnValue({ source_mode: 'inherited_parent', rag_ids: [] });
+    waitUntilReady.mockResolvedValue(false);
+    const session = signIn('user-id');
+
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => {
+      await expect(messagesContext.submitQuestion('Which dispatch tasks are due?', {
+        pageContextId: 'dispatch', session,
+      })).rejects.toThrow('Unable to validate');
+    });
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+  });
+
   it('sends a page starter as the user and adds both sides of its turn to the message list', async () => {
     const question = 'When will the harbor pilot launch?';
     const session = signIn('user-id');
@@ -649,7 +681,14 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(waitForPendingChatSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('fails closed when scope validation fails', async () => {
+  it.each([
+    null,
+    { source_mode: 'selected', rag_ids: ['selected-page'] },
+    { source_mode: 'selected', rag_ids: [] },
+    { source_mode: 'none', rag_ids: [] },
+    { rag_ids: ['chat-id'] },
+  ])('preserves the scope validation barrier for saved settings %j', async (scope) => {
+    readCurrentSettings.mockReturnValue(scope);
     waitUntilReady.mockResolvedValue(false);
     render(
       <MessagesHandlerProvider>
@@ -696,7 +735,8 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
   });
 
-  it('fails closed when a pending settings write failed', async () => {
+  it.each([null, { source_mode: 'workspace', rag_ids: [] }])('fails closed when a pending settings write failed with %j', async (scope) => {
+    readCurrentSettings.mockReturnValue(scope);
     waitUntilReady.mockResolvedValue(true);
     waitForPendingChatSettings.mockResolvedValue(false);
     render(

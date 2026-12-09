@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner';
 
 import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
+import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
@@ -235,8 +236,8 @@ function useMessagesHandler() {
     [createAssistantMessage, getMessage, removeMessages]
   );
 
-  const waitForSourceEdits = useCallback(async () => {
-    if (!(await waitUntilRagScopeReady())) throw new Error('Unable to validate the AI chat context');
+  const waitForSourceEdits = useCallback(async (requireParent = true) => {
+    if (requireParent && !(await waitUntilRagScopeReady())) throw new Error('Unable to validate the AI chat context');
     await flushChatSettings();
     if (!(await waitForPendingChatSettings())) throw new Error('Unable to save the AI chat context');
   }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
@@ -266,7 +267,7 @@ function useMessagesHandler() {
       try {
         setQuestionSending(true);
 
-        await waitForSourceEdits();
+        await waitForSourceEdits(Boolean(starter) || !usesAutomaticWorkspaceScope(readCurrentSettings()));
 
         if (!isCurrent()) return false;
 

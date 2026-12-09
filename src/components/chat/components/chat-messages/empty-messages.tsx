@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
+import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { StarterQuestions } from '@/components/chat/components/chat-messages/starter-questions';
 import { useChatSession } from '@/components/chat/hooks/use-chat-session';
@@ -20,12 +21,13 @@ export function EmptyMessages({ currentUser }: { currentUser?: User }) {
     ? metadata.initial_prompt.trim()
     : '';
   const parentId = ragScopeState.status === 'ready' ? ragScopeState.parentView?.view_id : undefined;
+  const canSendInitialPrompt = ragScopeState.status === 'ready' || usesAutomaticWorkspaceScope(chatSettings);
 
   const sourceKey = JSON.stringify([chatSettings?.source_mode, chatSettings?.full_workspace, chatSettings?.rag_ids]);
 
   useEffect(() => {
-    if (ragScopeState.status === 'ready' && initialPrompt) void submitInitialPrompt(initialPrompt);
-  }, [initialPrompt, ragScopeState.status, submitInitialPrompt]);
+    if (canSendInitialPrompt && initialPrompt) void submitInitialPrompt(initialPrompt);
+  }, [initialPrompt, canSendInitialPrompt, submitInitialPrompt]);
 
   return (
     <div className={'flex min-h-full w-full flex-col items-center justify-center gap-8 py-4'}>
