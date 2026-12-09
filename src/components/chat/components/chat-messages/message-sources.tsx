@@ -104,7 +104,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
         // Older database citations store the evidence kind in the name field.
         let fallback = getMessageSourceLabel(metadata);
 
-        if (appflowyTarget && metadata.name === 'database_view_count') {
+        if (appflowyTarget && (metadata.name === 'database_view_count' || metadata.name === 'database_field_values')) {
           fallback = t('importPanel.database');
         } else if (appflowyTarget?.rowId && metadata.name === 'database_row') {
           fallback = t('grid.formula.untitledRow', { index: metadata.citation_id || '' }).trim();

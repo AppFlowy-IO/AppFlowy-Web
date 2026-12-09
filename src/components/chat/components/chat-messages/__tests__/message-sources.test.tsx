@@ -139,14 +139,16 @@ describe('message sources', () => {
   });
 
   it.each([
-    ['en', 'Database', '1 source found', '2 sources found'],
-    ['fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
-  ])('uses a readable aggregate citation and a localized count in %s', async (language, fallback, one, other) => {
+    ['database_view_count', 'en', 'Database', '1 source found', '2 sources found'],
+    ['database_view_count', 'fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
+    ['database_field_values', 'en', 'Database', '1 source found', '2 sources found'],
+    ['database_field_values', 'fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
+  ])('uses a readable %s citation and a localized count in %s', async (kind, language, fallback, one, other) => {
     await mockI18n.changeLanguage(language);
     let deliverView!: (view: { name: string }) => void;
 
     mockGetView.mockReturnValue(new Promise((resolve) => { deliverView = resolve; }));
-    const aggregate = { id: 'view', database_view_id: 'view', name: 'database_view_count', citation_id: 'Q1', source: 'appflowy' };
+    const source = { id: 'view', database_view_id: 'view', name: kind, citation_id: 'Q1', source: 'appflowy' };
     const web = { id: 'https://example.test', name: 'News', source: 'web' };
 
     function Answer({ sources }: { sources: ChatMessageMetadata[] }) {
@@ -160,7 +162,7 @@ describe('message sources', () => {
       );
     }
 
-    const { rerender } = render(<Answer sources={[aggregate]} />);
+    const { rerender } = render(<Answer sources={[source]} />);
 
     expect(screen.getByText(`3 employees 【${fallback}】`)).toBeTruthy();
     expect(screen.getByRole('button', { name: one })).toBeTruthy();
@@ -168,7 +170,7 @@ describe('message sources', () => {
     expect(await screen.findByText('3 employees 【Employees】')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
     expect(mockOpenView).toHaveBeenCalledWith('view');
-    rerender(<Answer sources={[aggregate, web]} />);
+    rerender(<Answer sources={[source, web]} />);
     expect(screen.getByRole('button', { name: other })).toBeTruthy();
   });
 
