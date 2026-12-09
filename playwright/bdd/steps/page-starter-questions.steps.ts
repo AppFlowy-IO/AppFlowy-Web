@@ -621,7 +621,7 @@ When('I send a linked question and the server returns a future interaction type'
   await page.getByTestId('chat-input-send').click();
 });
 
-Then('the chat shows its fallback as text and waits for my decision', async ({ page, request }) => {
+Then('the chat shows its fallback as text and waits for my decision', async ({ page, request, $testInfo }) => {
   const state = scenario(page);
   const reply = sourceReferenceReply(page);
 
@@ -635,6 +635,9 @@ Then('the chat shows its fallback as text and waits for my decision', async ({ p
     `/api/chat/${state.workspace}/${openedChat(state).chat}/message`);
 
   expect(messages).toHaveLength(0);
+  if (process.env.PLAYWRIGHT_VIDEO === 'on') {
+    await page.screenshot({ path: $testInfo.outputPath('future-source-fallback.png') });
+  }
 });
 
 When('I choose to add the database and send my question', async ({ page }) => {
