@@ -12,7 +12,7 @@ import { selectWikiPage } from '../../support/page-context-evidence';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, expectSharedStarterHistory, getRecordedRequests,
-  readRecordedPrompt, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
+  readRecordedPrompt, selectFixtureChatModel, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
@@ -153,20 +153,7 @@ When('I create and open a chat under Page ABC', async ({ page, request, $testInf
     contentType: 'application/json',
   });
 
-  const model = process.env.APPFLOWY_E2E_CHAT_MODEL;
-
-  if (model) {
-    await page.getByTestId('model-selector-button').click();
-    await page.getByTestId('model-option-' + model).click();
-    await expect(page.getByTestId('model-selector-button')).toContainText(model);
-    await expect.poll(async () => {
-      const settings = await apiGet<{ metadata?: { ai_model?: string } }>(
-        request, owner.token, `/api/chat/${workspace}/${chat}/settings`,
-      );
-
-      return settings.metadata?.ai_model;
-    }).toBe(model);
-  }
+  await selectFixtureChatModel(page, request, owner.token, workspace, chat);
 });
 
 Then('the chat offers questions about the radio code and the cobalt barge task', async ({ page }) => {

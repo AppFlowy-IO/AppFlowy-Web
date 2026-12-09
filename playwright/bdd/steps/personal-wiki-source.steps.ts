@@ -7,7 +7,7 @@ import { AccessLevel, ViewLayout } from '../../../src/application/types';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import {
-  createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, sourceReferenceReply,
+  createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, selectFixtureChatModel, sourceReferenceReply,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 
@@ -79,7 +79,7 @@ Given('my shared chat has two saved documents and a colleague has written an Aur
   await expect(page.getByText(data.fact, { exact: true }).first()).toBeVisible();
 });
 
-When('I favorite the handover card and ask the chat for its radio code', async ({ page }) => {
+When('I favorite the handover card and ask the chat for its radio code', async ({ page, request }) => {
   const data = fixture(page);
   const favorite = page.getByTestId('favorite-button');
 
@@ -94,6 +94,7 @@ When('I favorite the handover card and ask the chat for its radio code', async (
   await expect.poll(() => data.offer(data.sender.token), { timeout: 30_000 }).toEqual(candidate);
   await page.goto(`/app/${data.workspace}/${data.chat}`);
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('2');
+  await selectFixtureChatModel(page, request, data.sender.token, data.workspace, data.chat);
   await page.locator('textarea').fill(question);
   const [response] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === data.path + '/source-references' && r.request().method() === 'POST'),
@@ -126,15 +127,20 @@ When('I inspect the card and choose to add it to the shared chat', async ({ page
   }
 
   await expectPendingSourceQuestion(page, question);
-  const posted = (suffix: string) => page.waitForResponse((r) =>
-    new URL(r.url()).pathname === data.path + suffix && r.request().method() === 'POST');
-  const [confirmed, sent] = await Promise.all([
-    posted('/source-references'), posted('/message/question'), reply.getByRole('button', { name: 'Add and send' }).click(),
+  const posted = (suffix: string, timeout = 30_000) => page.waitForResponse((r) =>
+    new URL(r.url()).pathname === data.path + suffix && r.request().method() === 'POST', { timeout });
+  const [confirmed, sent, saved] = await Promise.all([
+    posted('/source-references'), posted('/message/question'), posted('/message/answer', 150_000),
+    reply.getByRole('button', { name: 'Add and send' }).click(),
   ]);
 
   expect(confirmed.request().postDataJSON()).toEqual({ view_ids: [data.card], confirm: true, discovery_question: question });
   expect(await confirmed.json()).toMatchObject({ code: 0 });
-  expect(await sent.json()).toMatchObject({ code: 0, data: { content: question } });
+  const submitted = await sent.json();
+
+  expect(submitted).toMatchObject({ code: 0, data: { content: question } });
+  expect(saved.request().postDataJSON()).toMatchObject({ question_message_id: submitted.data.message_id });
+  expect(await saved.json()).toMatchObject({ code: 0 });
 });
 
 Then('the other reader sees three saved sources and the answer includes the card’s radio code', async ({ page, request }) => {
@@ -142,10 +148,9 @@ Then('the other reader sees three saved sources and the answer includes the card
   const settings = await apiGet<{ rag_ids: string[] }>(request, data.reader.token, data.path + '/settings');
 
   expect(settings.rag_ids.sort()).toEqual([...data.selected, data.card].sort());
-  await expect.poll(async () => (await data.history()).find(({ content }) =>
-    content.toLowerCase().includes(data.code.toLowerCase())), { timeout: 90_000 }).toBeDefined();
   const messages = await data.history();
 
+  expect(messages.some(({ content }) => content.toLowerCase().includes(data.code.toLowerCase()))).toBe(true);
   expect(messages.filter(({ content }) => content === question)).toHaveLength(1);
   await expect(page.getByTestId('chat-pending-turn')).toHaveCount(0);
   await expect(page.locator('#messages-scroller')).toContainText(data.code, { ignoreCase: true });

@@ -23,6 +23,25 @@ export async function expectPendingSourceQuestion(page: Page, question: string) 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
+/** Selects the opted-in provider only for this fixture chat. */
+export async function selectFixtureChatModel(
+  page: Page, request: APIRequestContext, token: string, workspace: string, chat: string,
+) {
+  const model = process.env.APPFLOWY_E2E_CHAT_MODEL;
+
+  if (!model) return;
+  await page.getByTestId('model-selector-button').click();
+  await page.getByTestId('model-option-' + model).click();
+  await expect(page.getByTestId('model-selector-button')).toContainText(model);
+  await expect.poll(async () => {
+    const settings = await apiGet<{ metadata?: { ai_model?: string } }>(
+      request, token, `/api/chat/${workspace}/${chat}/settings`,
+    );
+
+    return settings.metadata?.ai_model;
+  }).toBe(model);
+}
+
 /** Wait for the response the client can use once the Folder projection is ready. */
 export function waitForSharedStarterQuestions(page: Page, workspace: string, chat: string, parent: string) {
   return page.waitForResponse(async (response) => {
