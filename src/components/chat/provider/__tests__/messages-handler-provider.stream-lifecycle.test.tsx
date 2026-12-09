@@ -7,7 +7,7 @@ import {
   MessagesHandlerProvider,
   useMessagesHandlerContext,
 } from '@/components/chat/provider/messages-handler-provider';
-import { OutputContent, OutputLayout, type ResponseFormat } from '@/components/chat/types';
+import { AuthorType, OutputContent, OutputLayout, type ResponseFormat } from '@/components/chat/types';
 import type { ChatMessageMetadata } from '@/components/chat/types/request';
 
 const mockToastError = jest.fn();
@@ -18,6 +18,7 @@ const mockRemoveMessages = jest.fn(() => []);
 const mockInsertMessage = jest.fn();
 const mockTranslate = (key: string) => key;
 const mockRequest = {
+  getChatMessages: jest.fn(),
   fetchAnswerStream: jest.fn(),
   saveAnswer: jest.fn(),
 };
@@ -44,7 +45,7 @@ jest.mock('@/components/chat/components/chat-messages/message-sources', () => ({
 }));
 jest.mock('@/components/chat/types', () => jest.requireActual('@/components/chat/types/request'));
 jest.mock('@/components/chat/chat/context', () => ({
-  useChatContext: () => ({ chatId: mockChatId, workspaceId: mockWorkspaceId, requestInstance: mockRequest }),
+  useChatContext: () => ({ chatId: mockChatId, workspaceId: mockWorkspaceId, requestInstance: mockRequest, currentUser: { uuid: 'owner' } }),
 }));
 jest.mock('@/components/chat/hooks/use-chat-settings-loader', () => ({
   useChatSettingsLoader: () => ({ chatSettings: null }),
@@ -146,6 +147,59 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     mockWorkspaceId = 'workspace-A';
     mockRequest.saveAnswer.mockResolvedValue({ message_id: 11 });
     mockStartFetchSuggestions.mockResolvedValue(undefined);
+  });
+
+  const unanswered = { message_id: 11, author: { author_type: AuthorType.Human, author_uuid: 'owner' } };
+
+  it.each([
+    ['an older page', { before: 20 }, unanswered],
+    ['another reader’s question', { limit: 20 }, { ...unanswered, author: { author_type: AuthorType.Human, author_uuid: 'guest' } }],
+    ['a question that already has a reply', { limit: 20 }, { ...unanswered, reply_message_id: 12 }],
+    ['an assistant reply', { limit: 20 }, { ...unanswered, author: { author_type: AuthorType.AI, author_uuid: 'owner' } }],
+  ] as const)('offers no history retry for %s', async (_name, params, head) => {
+    mockRequest.getChatMessages.mockResolvedValueOnce({ messages: [head] });
+    renderHandler();
+    await act(async () => { await messagesContext.fetchMessages(params); });
+    expect(messagesContext.resumableQuestionId).toBeUndefined();
+    await act(async () => { await messagesContext.resumeUnansweredQuestion(); });
+    expect(mockRequest.getChatMessages).toHaveBeenCalledTimes(1);
+    expect(mockInsertMessage).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the latest saved turn once when its owner double-clicks Retry', async () => {
+    const verifying = deferred<{ messages: typeof unanswered[] }>();
+
+    mockRequest.getChatMessages.mockResolvedValueOnce({ messages: [unanswered] }).mockReturnValueOnce(verifying.promise);
+    renderHandler();
+    await act(async () => { await messagesContext.fetchMessages({ limit: 20 }); });
+    expect(messagesContext.resumableQuestionId).toBe(11);
+    await act(async () => {
+      const first = messagesContext.resumeUnansweredQuestion();
+
+      await messagesContext.resumeUnansweredQuestion();
+      verifying.resolve({ messages: [unanswered] });
+      await first;
+    });
+    expect(mockRequest.getChatMessages).toHaveBeenCalledTimes(2);
+    expect(mockInsertMessage).toHaveBeenCalledTimes(1);
+    expect(mockInsertMessage).toHaveBeenCalledWith(expect.objectContaining({
+      message_id: -11, reply_message_id: 11, author: expect.objectContaining({ author_type: AuthorType.Assistant }),
+    }), 0);
+    expect(messagesContext.resumableQuestionId).toBeUndefined();
+  });
+
+  it('leaves a reply saved by another browser intact when the owner clicks Retry', async () => {
+    mockRequest.getChatMessages.mockResolvedValueOnce({ messages: [unanswered] }).mockResolvedValueOnce({
+      messages: [{ message_id: 12, author: { author_type: AuthorType.AI } }, { ...unanswered, reply_message_id: 12 }],
+    });
+    renderHandler();
+    await act(async () => { await messagesContext.fetchMessages({ limit: 20 }); });
+    await act(async () => { await messagesContext.resumeUnansweredQuestion(); });
+    expect(mockRequest.fetchAnswerStream).not.toHaveBeenCalled();
+    expect(mockInsertMessage).toHaveBeenCalledWith(expect.objectContaining({ message_id: 11, reply_message_id: 12 }), 0);
+    expect(mockInsertMessage).toHaveBeenCalledWith(expect.objectContaining({ message_id: 12 }), 0);
+    expect(mockInsertMessage).not.toHaveBeenCalledWith(expect.objectContaining({ message_id: -11 }), 0);
+    expect(messagesContext.resumableQuestionId).toBeUndefined();
   });
 
   it('streams a saved starter as text even if the format changed after posting', async () => {

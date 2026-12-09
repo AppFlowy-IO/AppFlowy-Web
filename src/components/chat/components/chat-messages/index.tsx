@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import { ArrowDown } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import InfiniteScroll from 'react-infinite-scroll-component';
 
 import { useChatContext } from '@/components/chat/chat/context';
@@ -30,7 +31,8 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
   onEditQuestion: (question: string) => void;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const { sourceChoice } = useMessagesHandlerContext();
+  const { t } = useTranslation();
+  const { sourceChoice, resumableQuestionId, resumeUnansweredQuestion } = useMessagesHandlerContext();
   const isFirstLoadRef = useRef(true);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -164,6 +166,11 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
                   isHovered={hoveredId === id}
                   fetchMember={fetchMember}
                 />
+                {id === resumableQuestionId && !selectionMode && (
+                  <Button variant='outline' size='sm' className='mb-4' onClick={() => void resumeUnansweredQuestion()}>
+                    {t('chat.retryAnswer')}
+                  </Button>
+                )}
               </div>
             );
           })}

@@ -83,3 +83,15 @@ Feature: Ask general and public questions in a workspace chat
     When I retry that same saved question
     And the server answers "The selected page is readable again."
     Then the saved answer "The selected page is readable again." is visible after reopening without progress labels
+
+  @chat-progress
+  Scenario: Reopen an unanswered question and retry the saved turn
+    Given the experiment document is selected for this chat
+    When I send a question with a controlled answer stream
+    And the server reports "Reading pages for your question"
+    And the server cannot read the chat sources
+    Then the source error offers to retry inside the conversation
+    When I reopen the chat and retry my unanswered question
+    And the server answers "The selected page is readable again."
+    Then the saved answer "The selected page is readable again." is visible after reopening without progress labels
+    And the reopened conversation has no unanswered question action

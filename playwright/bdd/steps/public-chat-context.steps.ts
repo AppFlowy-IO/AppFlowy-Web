@@ -329,3 +329,22 @@ When('I retry that same saved question', async ({ page }) => {
   await page.locator('#messages-scroller').getByRole('alert').getByRole('button', { name: 'Retry' }).click();
   await expectStreamRequests(page, [id, id]);
 });
+
+When('I reopen the chat and retry my unanswered question', async ({ page }) => {
+  const current = state(page);
+  const messages = page.locator('#messages-scroller');
+  const retry = messages.getByRole('button', { name: 'Retry answer', exact: true });
+
+  await page.reload();
+  await expect(retry).toBeVisible();
+  await expect(messages.getByRole('alert')).toHaveCount(0);
+  await expect(messages.getByText('Answer activity', { exact: true })).toHaveCount(0);
+  await installChatProgressStream(page, current.path);
+  await retry.click();
+  await expectStreamRequests(page, [current.questionId!]);
+  await expect(retry).toHaveCount(0);
+});
+
+Then('the reopened conversation has no unanswered question action', async ({ page }) => {
+  await expect(page.locator('#messages-scroller').getByRole('button', { name: 'Retry answer' })).toHaveCount(0);
+});

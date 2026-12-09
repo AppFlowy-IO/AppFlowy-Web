@@ -21,6 +21,7 @@ import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
+  ChatMessage,
   ChatMessageMetadata,
   ChatSettings,
   GetChatMessagesPayload,
@@ -30,6 +31,7 @@ import {
   RepeatedChatMessage,
   ResponseFormat,
 } from '@/components/chat/types';
+import { getErrorMessage } from '@/utils/errors';
 
 import { useMessageAnimation } from './message-animation-provider';
 import { useChatMessagesContext } from './messages-provider';
@@ -43,6 +45,8 @@ interface MessagesHandlerContextTypes {
   submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
   failedInitialPrompt: string | null;
   sourceChoice: PendingSourceChoice | null;
+  resumeUnansweredQuestion: () => Promise<void>;
+  resumableQuestionId?: number;
   regenerateAnswer: (questionId: number) => Promise<void>;
   fetchAnswerStream: (
     questionId: number,
@@ -82,6 +86,11 @@ function invalidateAnswerStream(stream: AnswerStreamRequest) {
 
   stream.cancel = undefined;
   cancel?.();
+}
+
+function latestOwnUnansweredId(head: ChatMessage | undefined, userId?: string) {
+  if (userId && head?.author.author_type === AuthorType.Human && head.author.author_uuid === userId &&
+    head.message_id > 0 && (head.reply_message_id === undefined || head.reply_message_id === null)) return head.message_id;
 }
 
 function useMessagesHandler() {
@@ -182,6 +191,12 @@ function useMessagesHandler() {
     };
   }, [streamScope]);
 
+  const [historyHead, setHistoryHead] = useState<ChatMessage>();
+  const historyQuestionId = latestOwnUnansweredId(historyHead, currentUser?.uuid);
+  const resuming = useRef(false);
+  const resumableQuestionId = !questionSending && !answerApplying && !sourceChoice && historyQuestionId === messageIds[0]
+    ? historyQuestionId : undefined;
+
   const fetchMessages = useCallback(
     async (payload?: GetChatMessagesPayload) => {
       try {
@@ -189,6 +204,10 @@ function useMessagesHandler() {
         const messages = data.messages;
 
         addMessages(messages);
+        // Only a newest-first history page establishes which persisted turn is last.
+        if (payload?.before === undefined && payload?.after === undefined && payload?.offset === undefined) {
+          setHistoryHead(messages[0]);
+        }
 
         return data;
         // eslint-disable-next-line
@@ -219,6 +238,32 @@ function useMessagesHandler() {
     },
     [insertMessage, registerAnimation]
   );
+
+  const resumeUnansweredQuestion = useCallback(async () => {
+    if (resumableQuestionId === undefined || resuming.current || streamScope.disposed) return;
+    resuming.current = true;
+    try {
+      // A second browser may have saved the reply since this one opened the conversation.
+      const { messages: [head, preceding] } = await requestInstance.getChatMessages({ limit: 2 });
+
+      if (streamScope.disposed || questionSendingRef.current || messageIdsRef.current[0] !== resumableQuestionId) return;
+      if (latestOwnUnansweredId(head, streamScope.userId) === resumableQuestionId) {
+        createAssistantMessage(resumableQuestionId, -resumableQuestionId, 0);
+      } else if (head?.author.author_type === AuthorType.AI && preceding?.message_id === resumableQuestionId &&
+        preceding.reply_message_id === head.message_id) {
+        // Bring a reply from another browser and its forward link into the existing history together.
+        removeMessages([preceding.message_id, head.message_id]);
+        insertMessage(preceding, 0);
+        insertMessage(head, 0);
+      }
+
+      setHistoryHead(undefined);
+    } catch (error) {
+      if (!streamScope.disposed) toast.error(getErrorMessage(error));
+    } finally {
+      resuming.current = false;
+    }
+  }, [resumableQuestionId, streamScope, requestInstance, createAssistantMessage, removeMessages, insertMessage]);
 
   const regenerateAnswer = useCallback(
     async (questionId: number) => {
@@ -603,6 +648,8 @@ function useMessagesHandler() {
       submitInitialPrompt,
       failedInitialPrompt,
       sourceChoice,
+      resumableQuestionId,
+      resumeUnansweredQuestion,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
@@ -623,6 +670,8 @@ function useMessagesHandler() {
       submitInitialPrompt,
       failedInitialPrompt,
       sourceChoice,
+      resumableQuestionId,
+      resumeUnansweredQuestion,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
