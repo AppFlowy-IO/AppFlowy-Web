@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/page.svg';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useViewLoader } from '@/components/chat/provider/view-loader-provider';
-import { ChatMessageMetadata } from '@/components/chat/types';
+import { ChatMessage, ChatMessageMetadata } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -46,9 +46,11 @@ export function getAppFlowySourceTarget(source: ChatMessageMetadata): { viewId: 
   };
 }
 
-export function useResolvedMessageSources(sources?: ChatMessageMetadata[]): ResolvedMessageSource[] {
+export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): ResolvedMessageSource[] {
   const { getView } = useViewLoader();
-  const sourceList = useMemo(() => sources?.filter((source) => source.cited !== false) ?? EMPTY_MESSAGE_SOURCES, [sources]);
+  const sourceList = useMemo(() => Array.isArray(sources)
+    ? sources.filter((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && source.cited !== false)
+    : EMPTY_MESSAGE_SOURCES, [sources]);
   const [viewNames, setViewNames] = useState<Record<string, string>>({});
 
   const appflowySourceIds = useMemo(() => {
@@ -240,7 +242,7 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
   );
 }
 
-function MessageSources({ sources }: { sources: ChatMessageMetadata[] }) {
+function MessageSources({ sources }: { sources: ChatMessage['meta_data'] }) {
   const resolvedSources = useResolvedMessageSources(sources);
 
   return <ResolvedMessageSources sources={resolvedSources} />;

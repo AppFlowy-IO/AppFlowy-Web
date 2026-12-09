@@ -87,7 +87,7 @@ Feature: Ask general and public questions in a workspace chat
     Examples:
       | reason                       | explanation                                          |
       | CHAT_SOURCES_UNAVAILABLE     | Chat couldn't read its workspace sources.            |
-      | CHAT_WORKSPACE_SYNC_REQUIRED | Chat can't verify access to workspace pages while they're out of sync. |
+      | CHAT_WORKSPACE_SYNC_REQUIRED | Workspace access information is out of sync.          |
 
   @chat-progress
   Scenario: Reopen an unanswered question and retry the saved turn
@@ -97,6 +97,19 @@ Feature: Ask general and public questions in a workspace chat
     And the server returns the chat source error "CHAT_WORKSPACE_SYNC_REQUIRED"
     Then the conversation offers Retry and explains "If this continues, contact your workspace administrator."
     When I reopen the chat and retry my unanswered question
+    And the server answers "The selected page is readable again."
+    Then the saved answer "The selected page is readable again." is visible after reopening without progress labels
+    And the reopened conversation has no unanswered question action
+
+  @chat-progress
+  Scenario: Reopen a workspace sync failure and retry inside the assistant's turn
+    Given the experiment document is selected for this chat
+    When I send a question with a controlled answer stream
+    And the server reports "Reading pages for your question"
+    And the server returns the chat source error "CHAT_WORKSPACE_SYNC_REQUIRED"
+    Then the conversation offers Retry and explains "Workspace access information is out of sync."
+    Given the server includes the recorded sync failure in the question's history
+    When I reopen the chat and retry from the assistant's saved failure
     And the server answers "The selected page is readable again."
     Then the saved answer "The selected page is readable again." is visible after reopening without progress labels
     And the reopened conversation has no unanswered question action

@@ -168,7 +168,7 @@ describe('answer stream transport lifetime', () => {
   }
 
   it.each([
-    ['CHAT_WORKSPACE_SYNC_REQUIRED', 'Les pages ne sont pas synchronisées.', true],
+    ['CHAT_WORKSPACE_SYNC_REQUIRED', 'Les droits d’accès de l’espace de travail ne sont pas synchronisés.', true],
     ['CHAT_SOURCES_UNAVAILABLE', 'Les sources sont temporairement indisponibles.', true],
     ['SERVICE_BUSY', 'Le service est occupé.', false],
   ] as const)('preserves the public reason %s after the first source-read event', async (reason, message, canRetry) => {

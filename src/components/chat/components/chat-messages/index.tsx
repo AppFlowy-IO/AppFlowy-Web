@@ -1,9 +1,10 @@
 import { motion } from 'framer-motion';
 import { ArrowDown } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import InfiniteScroll from 'react-infinite-scroll-component';
 
+import { savedPublicErrorMessage } from '@/application/errors/error-message';
 import { useChatContext } from '@/components/chat/chat/context';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { useUserLoader } from '@/components/chat/hooks/use-user-loader';
@@ -18,6 +19,7 @@ import { Message } from '../chat-messages/message';
 import { useChatMessages } from '../chat-messages/use-chat-messages';
 
 import HumanQuestion from './human-question';
+import { recordedSyncFailure, SourceFailureMessage } from './source-failure-message';
 import { SourceReferenceMessage } from './source-reference-message';
 
 const LoadingIndicator = () => (
@@ -50,6 +52,20 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
     fetchInitialMessages,
     loadMoreMessages,
   } = useChatMessages();
+
+  // A provisional reply takes over its question's saved failure as soon as a retry starts.
+  const questionsWithReplies = useMemo(() => {
+    const replied = new Set<number>();
+
+    for (const id of messageIds) {
+      const message = getMessage(id);
+
+      if ((message?.author.author_type === AuthorType.AI || message?.author.author_type === AuthorType.Assistant) &&
+        typeof message.reply_message_id === 'number') replied.add(message.reply_message_id);
+    }
+
+    return replied;
+  }, [messageIds, getMessage]);
 
   const scrollToBottom = useCallback((immediate = false) => {
     const container = scrollContainerRef.current;
@@ -154,6 +170,8 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
             const message = getMessage(id);
             // Keep the streaming component mounted when its provisional ID becomes the saved reply ID.
             const key = message?.author.author_type === AuthorType.Assistant && message.reply_message_id ? `answer-${message.reply_message_id}` : id;
+            const failure = recordedSyncFailure(message, questionsWithReplies);
+            const canRetry = id === resumableQuestionId && !selectionMode;
 
             return (
               <div
@@ -166,7 +184,15 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
                   isHovered={hoveredId === id}
                   fetchMember={fetchMember}
                 />
-                {id === resumableQuestionId && !selectionMode && (
+                {failure ? (
+                  <div className='mb-9'>
+                    <SourceFailureMessage
+                      message={savedPublicErrorMessage('CHAT_WORKSPACE_SYNC_REQUIRED', { t })}
+                      steps={failure.steps}
+                      onRetry={canRetry ? () => void resumeUnansweredQuestion() : undefined}
+                    />
+                  </div>
+                ) : canRetry && (
                   <Button variant='outline' size='sm' className='mb-4' onClick={() => void resumeUnansweredQuestion()}>
                     {t('chat.retryAnswer')}
                   </Button>

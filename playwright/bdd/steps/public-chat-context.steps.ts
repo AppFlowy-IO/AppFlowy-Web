@@ -320,9 +320,10 @@ When('the server returns the chat source error {string}', async ({ page }, reaso
 });
 
 Then('the conversation offers Retry and explains {string}', async ({ page }, explanation: string) => {
-  const error = page.locator('#messages-scroller').getByRole('alert');
+  const error = page.locator('#messages-scroller').getByTestId('chat-source-failure');
 
-  await expect(error).toContainText(explanation);
+  await expect(error.getByRole('status')).toContainText(explanation);
+  await expect(page.locator('#messages-scroller').getByRole('alert')).toHaveCount(0);
   await expect(error.getByRole('button', { name: 'Retry' })).toBeEnabled();
   await page.getByText('Answer activity', { exact: true }).click();
   await expect(page.locator('#messages-scroller details')).toContainText('Reading pages for your question');
@@ -331,7 +332,7 @@ Then('the conversation offers Retry and explains {string}', async ({ page }, exp
 When('I retry that same saved question', async ({ page }) => {
   const id = state(page).questionId!;
 
-  await page.locator('#messages-scroller').getByRole('alert').getByRole('button', { name: 'Retry' }).click();
+  await page.getByTestId('chat-source-failure').getByRole('button', { name: 'Retry' }).click();
   await expectStreamRequests(page, [id, id]);
 });
 
@@ -343,6 +344,7 @@ When('I reopen the chat and retry my unanswered question', async ({ page }) => {
   await page.reload();
   await expect(retry).toBeVisible();
   await expect(messages.getByRole('alert')).toHaveCount(0);
+  await expect(messages.getByTestId('chat-source-failure')).toHaveCount(0);
   await expect(messages.getByText('Answer activity', { exact: true })).toHaveCount(0);
   await installChatProgressStream(page, current.path);
   await retry.click();
@@ -350,6 +352,49 @@ When('I reopen the chat and retry my unanswered question', async ({ page }) => {
   await expect(retry).toHaveCount(0);
 });
 
+Given("the server includes the recorded sync failure in the question's history", async ({ page }) => {
+  const { path, questionId } = state(page);
+
+  // Keep the public reason catalog at the same revision as the controlled stream and marker.
+  await page.route((url) => url.pathname.endsWith('/api/error-messages'), (route) => route.fulfill({
+    json: { code: 0, data: {
+      schema_version: 1, locale: 'en', codes: {},
+      reasons: { CHAT_WORKSPACE_SYNC_REQUIRED: errorCatalog.reasons.CHAT_WORKSPACE_SYNC_REQUIRED },
+    } },
+  }));
+  // The controlled inference stream does not hit Cloud. Overlay only its new public marker on
+  // the real persisted question, retaining the marker even after success to exercise older data.
+  await page.route((url) => url.pathname === path + '/message', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json() as { data: { messages: ChatMessage[] } };
+    const question = json.data.messages.find((m) => m.message_id === questionId);
+
+    if (question) question.author.meta = {
+      ...question.author.meta, answer_failure: { reason: 'CHAT_WORKSPACE_SYNC_REQUIRED', activity: ['reading_pages'] },
+    };
+    await route.fulfill({ response, json });
+  });
+});
+
+When("I reopen the chat and retry from the assistant's saved failure", async ({ page }) => {
+  const { path, questionId } = state(page);
+  const failure = page.getByTestId('chat-source-failure');
+
+  await page.reload();
+  await expect(failure).toContainText('Workspace access information is out of sync.');
+  await expect(page.getByRole('button', { name: 'Retry answer', exact: true })).toHaveCount(0);
+  await failure.getByText('Answer activity', { exact: true }).click();
+  await expect(failure.getByRole('listitem')).toHaveText('Reading pages for your question');
+  await installChatProgressStream(page, path);
+  const retry = failure.getByRole('button', { name: 'Retry', exact: true });
+
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expectStreamRequests(page, [questionId!]);
+  await expect(failure).toHaveCount(0);
+});
+
 Then('the reopened conversation has no unanswered question action', async ({ page }) => {
   await expect(page.locator('#messages-scroller').getByRole('button', { name: 'Retry answer' })).toHaveCount(0);
+  await expect(page.getByTestId('chat-source-failure')).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 import { EditorProvider } from '@appflowyinc/editor';
 
-import { ChatMessageMetadata } from '@/components/chat/types';
+import { ChatMessage } from '@/components/chat/types';
 
 import { AnswerMd } from '../chat-messages/answer-md';
 import { MessageActions } from '../chat-messages/message-actions';
@@ -16,7 +16,7 @@ export function AIAnswer({
 }: {
   content: string;
   id: number;
-  sources?: ChatMessageMetadata[];
+  sources?: ChatMessage['meta_data'];
   isHovered: boolean;
 }) {
   const resolvedSources = useResolvedMessageSources(sources);

@@ -181,6 +181,7 @@
   "newBoardText": "Nouveau tableau",
   "chat": {
     "retryAnswer": "Réessayer de répondre",
+    "readingPages": "Lecture des pages pour votre question",
     "newChat": "Chat IA",
     "inputMessageHint": "Demandez à l'IA @:appName",
     "inputLocalAIMessageHint": "Demander l'IA locale @:appName",

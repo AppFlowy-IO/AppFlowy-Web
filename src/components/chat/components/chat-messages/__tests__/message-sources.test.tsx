@@ -38,6 +38,12 @@ describe('message sources', () => {
     jest.clearAllMocks();
   });
 
+  it.each([{}, null, undefined])('opens an uncited saved answer with legacy metadata %p', (metadata) => {
+    render(<MessageSources sources={metadata} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(mockGetView).not.toHaveBeenCalled();
+  });
+
   it('prefers the web result title and keeps the URL as its target', () => {
     const source = {
       id: 'https://example.com/article',

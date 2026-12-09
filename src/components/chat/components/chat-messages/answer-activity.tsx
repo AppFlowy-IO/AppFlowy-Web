@@ -2,8 +2,9 @@ import { useTranslation } from 'react-i18next';
 
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 
+export const readingPagesStep = 'Reading pages for your question';
 const publicSteps = new Set([
-  'Reading pages for your question', 'Search update queued', 'Search update pending',
+  readingPagesStep, 'Search update queued', 'Search update pending',
   'Searching the web', 'Web search is temporarily unavailable', 'Web search found no results',
   'Verifying public quote', 'Searching workspace documents', 'Listing attached documents', 'Fetching web page',
 ]);
@@ -23,7 +24,7 @@ export function AnswerActivity({ steps, finished }: { steps: string[]; finished:
       {steps.map((step) => (
         <li key={step} className='flex items-baseline gap-2'>
           <span aria-hidden='true' className='h-1.5 w-1.5 shrink-0 self-center rounded-full bg-current opacity-50' />
-          {step}
+          {step === readingPagesStep ? t('chat.readingPages', { defaultValue: step }) : step}
         </li>
       ))}
     </ol>

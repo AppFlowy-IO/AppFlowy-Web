@@ -10,7 +10,8 @@
   "youCanAlso": "Vous pouvez aussi",
   "and": "et",
   "chat": {
-    "retryAnswer": "Réessayer de répondre"
+    "retryAnswer": "Réessayer de répondre",
+    "readingPages": "Lecture des pages pour votre question"
   },
   "blockActions": {
     "addBelowTooltip": "Cliquez pour ajouter ci-dessous",

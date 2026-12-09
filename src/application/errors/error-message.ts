@@ -324,6 +324,14 @@ export function userFriendlyErrorMessage(error: unknown, options: ErrorMessageOp
   return serverMessage ?? guidance(reason);
 }
 
+/** History stores stable public reasons so each reader sees the current catalog in their language. */
+export function savedPublicErrorMessage(reason: keyof typeof catalog.reasons, options?: ErrorMessageOptions): string {
+  return userFriendlyErrorMessage({
+    sourceDomain: 'appflowy.server',
+    user_error: { schema_version: 1, reason, message: catalog.reasons[reason] },
+  }, options);
+}
+
 export function userErrorSupportDetails(error: unknown): string {
   const identity = readErrorIdentity(error);
 

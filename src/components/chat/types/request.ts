@@ -33,12 +33,16 @@ export interface ChatMessage {
   author: {
     author_type: AuthorType;
     author_uuid: string;
-    meta?: { starter_page_context_id?: string };
+    meta?: {
+      starter_page_context_id?: string;
+      answer_failure?: { reason: string; activity?: string[] };
+    };
   };
   content: string;
   created_at?: string;
   reply_message_id?: number;
-  meta_data?: ChatMessageMetadata[];
+  // Legacy uncited replies can store a JSON object or null in place of the citation array.
+  meta_data?: ChatMessageMetadata[] | Record<string, unknown> | null;
 }
 
 export interface Suggestions {

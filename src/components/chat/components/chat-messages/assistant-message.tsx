@@ -12,16 +12,16 @@ import { useResponseFormatContext } from '@/components/chat/provider/response-fo
 import { useSuggestionsContext } from '@/components/chat/provider/suggestions-provider';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import { ChatInputMode } from '@/components/chat/types';
-import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 import { AnswerMd } from '../chat-messages/answer-md';
-import { AnswerActivity, publicProgressText } from './answer-activity';
 import { MessageActions } from '../chat-messages/message-actions';
 import { ResolvedMessageSources, useResolvedMessageSources } from '../chat-messages/message-sources';
 import { MessageSuggestions } from '../chat-messages/message-suggestions';
 
+import { AnswerActivity, publicProgressText } from './answer-activity';
 import MessageCheckbox from './message-checkbox';
+import { SourceFailureMessage } from './source-failure-message';
 
 export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boolean }) {
   const isOfficialHosted = useIsOfficialHosted();
@@ -114,6 +114,16 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
     return getMessageSuggestions(questionId);
   }, [questionId, getMessageSuggestions]);
 
+  if (error?.canRetry) {
+    return <SourceFailureMessage
+      message={error.message}
+      steps={progressSteps}
+      onRetry={() => setAttempt((value) => value + 1)}
+      busy={answerApplying}
+      live
+    />;
+  }
+
   return (
     <div className={'assistant-message relative flex w-full transform flex-col gap-1 transition-transform'}>
       {(loading || progressSteps.length > 0) && (
@@ -127,11 +137,6 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
                 <div className='flex items-center gap-3'>
                   <Error className='!min-h-5 !min-w-5 text-icon-error-thick' />
                   {isOfficialHosted && error.isResponseLimit ? t('chat.errors.responseLimit') : error.message}
-                  {error.canRetry && (
-                    <Button variant='outline' size='sm' disabled={answerApplying} onClick={() => setAttempt((value) => value + 1)}>
-                      {t('chat.retry')}
-                    </Button>
-                  )}
                 </div>
               </AlertDescription>
             </Alert>
