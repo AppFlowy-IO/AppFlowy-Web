@@ -2,6 +2,13 @@ import { createContext } from 'react';
 
 import { AppendBreadcrumb, CollabObjectPermission, View } from '@/application/types';
 
+export interface PagePreviewOptions {
+  placement: 'side';
+  rowId?: string;
+}
+
+export const PAGE_PREVIEW_WIDTH = 'min(600px, 48vw)';
+
 /**
  * Navigation state context — changes on every page navigation.
  *
@@ -45,13 +52,14 @@ export interface AppNavigationContextType {
   viewHasBeenDeleted?: boolean;
   /** The view ID currently displayed in the page modal overlay, if any. */
   openPageModalViewId?: string;
+  pagePreviewOptions?: PagePreviewOptions;
   /**
    * Report the folder view actually mounted by a page modal. Database
    * containers render a child view with a separate permission target.
    */
   setOpenPageModalEffectiveViewId?: (modalViewId: string, effectiveViewId?: string) => void;
   /** Open a view in the page modal overlay. */
-  openPageModal?: (viewId: string) => void;
+  openPageModal?: (viewId: string, options?: PagePreviewOptions) => void;
   /** Close the page modal before navigating to a workspace-level destination. */
   closePageModal?: () => void;
 }

@@ -1,10 +1,11 @@
-import React, { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { useActiveRowPage } from '@/application/row-document/row-page-state';
 import { AIChatProvider } from '@/components/ai-chat/AIChatProvider';
 import { AppOverlayProvider } from '@/components/app/app-overlay/AppOverlayProvider';
 import { useAppViewId, useCurrentWorkspaceId, useEventEmitter } from '@/components/app/app.hooks';
+import type { PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { RequestAccessError } from '@/components/app/hooks/useWorkspaceData';
 import RequestAccess from '@/components/app/landing-pages/RequestAccess';
 import { InlineCommentComposer } from '@/components/inline-comment/InlineCommentComposer';
@@ -17,14 +18,13 @@ interface AppContextConsumerProps {
   children: React.ReactNode;
   requestAccessError: RequestAccessError | null;
   openModalViewId?: string;
-  setOpenModalViewId: (id: string | undefined) => void;
+  previewOptions?: PagePreviewOptions;
+  closeModal: () => void;
 }
 
 // Thin UI shell — context providers are handled by AppBusinessLayer
 export const AppContextConsumer: React.FC<AppContextConsumerProps> = memo(
-  ({ children, requestAccessError, openModalViewId, setOpenModalViewId }) => {
-    const closeModal = useCallback(() => setOpenModalViewId(undefined), [setOpenModalViewId]);
-
+  ({ children, requestAccessError, openModalViewId, previewOptions, closeModal }) => {
     return (
       <AIChatProvider>
         <AppOverlayProvider>
@@ -35,8 +35,10 @@ export const AppContextConsumer: React.FC<AppContextConsumerProps> = memo(
             {
               <Suspense>
                 <ViewModal
+                  key={openModalViewId}
                   open={!!openModalViewId}
                   viewId={openModalViewId}
+                  previewOptions={previewOptions}
                   onClose={closeModal}
                 />
               </Suspense>

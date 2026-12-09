@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
 
 import en from '@/@types/translations/en.json';
@@ -81,7 +81,7 @@ describe('message sources', () => {
     ).toBe('Roadmap');
   });
 
-  it('hides explicitly unused search hits while preserving cited and legacy sources', () => {
+  it('hides explicitly unused search hits while preserving cited and legacy sources', async () => {
     const unused = { id: 'unrelated', name: 'Unused hit', source: 'appflowy', citation_id: 'M4', cited: false };
     const used = { id: 'cited', name: 'Cited page', title: 'Cited page', source: 'appflowy', cited: true };
     const legacy = { id: 'old', name: 'Old page', title: 'Old page', source: 'appflowy' };
@@ -92,7 +92,8 @@ describe('message sources', () => {
     expect(screen.getByRole('button', { name: 'Cited page' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Old page' })).toBeTruthy();
     expect(screen.queryByText('Unused hit')).toBeNull();
-    expect(mockGetView).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockGetView.mock.calls).toEqual([['old', false, 'silent']]));
+    expect(within(screen.getByRole('button', { name: 'Cited page' })).getByTestId('source-icon-document')).toBeTruthy();
     rerender(<MessageSources sources={[unused]} />);
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -245,8 +246,18 @@ describe('message sources', () => {
     render(<MessageSources sources={[source]} />);
 
     expect(mockGetView).not.toHaveBeenCalled();
+    expect(within(screen.getByRole('button', { name: 'Roadmap row' })).getByTestId('source-icon-database')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Roadmap row' }));
     expect(mockOpenView).toHaveBeenCalledWith('database-view-id', 'database-row-id');
+  });
+  it('recognizes a saved database citation from its workspace view when legacy metadata only names the page', async () => {
+    mockGetView.mockResolvedValue({ name: 'Departments', layout: 1 });
+    render(<MessageSources sources={[{ id: 'departments', source: 'appflowy', name: 'Departments', title: 'Departments' }]} />);
+    const chip = screen.getByRole('button', { name: 'Departments' });
+
+    expect(await within(chip).findByTestId('source-icon-database')).toBeTruthy();
+    fireEvent.click(chip);
+    expect(mockOpenView).toHaveBeenCalledWith('departments');
   });
   it('groups document passages by destination while preserving every inline citation and both same-named pages', () => {
     function Answer({ sources }: { sources: ChatMessageMetadata[] }) {

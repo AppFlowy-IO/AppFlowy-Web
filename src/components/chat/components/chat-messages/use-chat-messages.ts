@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
+import { AuthorType } from '@/components/chat/types';
 
 const DEFAULT_LIMIT = 20;
 
@@ -22,6 +23,39 @@ export function useChatMessages() {
   const {
     fetchMessages,
   } = useMessagesHandlerContext();
+
+  // A retry can finish several turns later. Display its saved reply next to the
+  // linked question as soon as both are loaded. Pagination uses the server order.
+  const displayIds = useMemo(() => {
+    const answers = new Map<number, number>();
+    const linked = new Set<number>();
+
+    for (const id of messageIds) {
+      const question = getMessage(id);
+      const reply = question?.reply_message_id;
+
+      if (question?.author.author_type !== AuthorType.Human || typeof reply !== 'number' || linked.has(reply)) continue;
+      const author = getMessage(reply)?.author.author_type;
+
+      if (author === AuthorType.AI || author === AuthorType.Assistant) {
+        answers.set(id, reply);
+        linked.add(reply);
+      }
+    }
+
+    if (!answers.size) return messageIds;
+    const ordered: number[] = [];
+
+    for (const id of messageIds) {
+      if (linked.has(id)) continue;
+      const reply = answers.get(id);
+
+      if (reply !== undefined) ordered.push(reply);
+      ordered.push(id);
+    }
+
+    return ordered;
+  }, [messageIds, getMessage]);
 
   const fetchMessagesWithParams = useCallback(async(params: FetchMessagesParams) => {
     if(loadingRef.current) return;
@@ -60,7 +94,7 @@ export function useChatMessages() {
   }, [fetchMessagesWithParams]);
 
   return {
-    messageIds, getMessage,
+    messageIds: displayIds, getMessage,
     hasMore,
     isLoading,
     fetchInitialMessages,

@@ -2,6 +2,8 @@ import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isDatabaseLayout } from '@/application/view-utils';
+import { ReactComponent as DatabaseIcon } from '@/assets/icons/grid.svg';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/page.svg';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useViewLoader } from '@/components/chat/provider/view-loader-provider';
@@ -17,6 +19,12 @@ export interface ResolvedMessageSource {
   metadata: ChatMessageMetadata;
   label: string;
   viewName?: string;
+  isDatabase?: boolean;
+}
+
+function hasDatabaseMetadata(source: ChatMessageMetadata) {
+  return Boolean(source.database_view_id || source.database_id || source.database_row_id ||
+    source.name === 'database_row' || DATABASE_MEASUREMENTS.has(source.name));
 }
 
 export function getMessageSourceLabel(source: ChatMessageMetadata): string {
@@ -53,7 +61,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
   const sourceList = useMemo(() => Array.isArray(sources)
     ? sources.filter((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && source.cited !== false)
     : EMPTY_MESSAGE_SOURCES, [sources]);
-  const [viewNames, setViewNames] = useState<Record<string, { name?: string; containerName?: string }>>({});
+  const [viewNames, setViewNames] = useState<Record<string, { name?: string; containerName?: string; isDatabase: boolean }>>({});
 
   const viewsToLoad = useMemo(() => {
     const views = new Map<string, boolean>();
@@ -63,10 +71,11 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
       if (!isAppFlowySource(source)) continue;
       const { viewId, rowId } = getAppFlowySourceTarget(source);
       const previousRow = rowByView.get(viewId);
-      const isDatabase = Boolean(source.database_view_id || source.database_id || DATABASE_MEASUREMENTS.has(source.name));
+      const isDatabase = hasDatabaseMetadata(source);
+      const legacyView = !isDatabase && !source.citation_id && source.cited === undefined;
 
       // A database citation can have a saved tab title. Named rows retain their own titles.
-      if ((isDatabase && !rowId) || !source.title?.trim() || (rowId && previousRow && rowId !== previousRow)) {
+      if (legacyView || (isDatabase && !rowId) || !source.title?.trim() || (rowId && previousRow && rowId !== previousRow)) {
         views.set(viewId, isDatabase || views.get(viewId) === true);
       }
 
@@ -93,8 +102,10 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
     };
 
     void Promise.all(
-      Array.from(viewsToLoad, async ([id, isDatabase]) => {
+      Array.from(viewsToLoad, async ([id, databaseHint]) => {
         const view = await loadView(id);
+        const isDatabase = databaseHint || Boolean(view?.extra?.is_database_container || view?.extra?.database_id ||
+          (view?.layout !== undefined && isDatabaseLayout(Number(view.layout))));
         const container = isDatabase && view?.parent_view_id && !view.extra?.is_database_container
           ? await loadView(view.parent_view_id)
           : view;
@@ -103,7 +114,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
           (!databaseId || !container.extra.database_id || container.extra.database_id === databaseId)
           ? container.name.trim() : undefined;
 
-        return [id, { name: view?.name?.trim(), containerName }] as const;
+        return [id, { name: view?.name?.trim(), containerName, isDatabase }] as const;
       })
     ).then((entries) => {
       if (!cancelled) {
@@ -133,7 +144,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
 
         const label = (!appflowyTarget?.rowId && names?.containerName) || metadata.title?.trim() || viewName || fallback;
 
-        return { metadata, label, viewName };
+        return { metadata, label, viewName, isDatabase: hasDatabaseMetadata(metadata) || Boolean(names?.isDatabase) };
       }),
     [sourceList, viewNames, t]
   );
@@ -167,12 +178,17 @@ function DatabaseSourceMenu({ destinations }: { destinations: Map<string, Resolv
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant={'ghost'} className={'max-w-[160px] overflow-hidden'} title={label}>
-          <DocumentIcon />
+          <DatabaseIcon aria-hidden='true' data-testid='source-icon-database' />
           <span className={'truncate text-foreground'}>{label}</span>
           <ChevronDown className={'h-4 w-4 shrink-0'} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={'start'}>
+        {!destinations.has('') && (
+          <DropdownMenuItem onSelect={() => onOpenView?.(getAppFlowySourceTarget(targets[0].metadata).viewId)}>
+            {t('tooltip.viewDataBase')}
+          </DropdownMenuItem>
+        )}
         {targets.map(({ metadata }, index) => {
           const { viewId, rowId } = getAppFlowySourceTarget(metadata);
           const rowName = metadata.title?.trim() || (metadata.name !== 'database_row' && metadata.name.trim());
@@ -219,13 +235,18 @@ export function ResolvedMessageSources({ sources }: { sources: ResolvedMessageSo
         <div className={'flex flex-wrap items-start gap-2'}>
           {Array.from(groups, ([key, destinations]) => {
             if (destinations.size > 1) return <DatabaseSourceMenu key={key} destinations={destinations} />;
-            const [{ metadata: source, label }] = destinations.values();
+            const [{ metadata: source, label, isDatabase }] = destinations.values();
             const webUrl = getSafeWebSourceUrl(source);
             const appflowyTarget = isAppFlowySource(source) ? getAppFlowySourceTarget(source) : undefined;
             const displayLabel = label || t('chat.view.placeholder');
+            const isDatabaseSource = appflowyTarget && (isDatabase || hasDatabaseMetadata(source));
+            const SourceIcon = source.source === 'web' ? ExternalLink : isDatabaseSource ? DatabaseIcon : DocumentIcon;
             const content = (
               <>
-                {source.source === 'web' ? <ExternalLink className={'h-4 w-4'} /> : <DocumentIcon />}
+                <SourceIcon
+                  className='h-4 w-4' aria-hidden='true'
+                  data-testid={source.source === 'web' ? 'source-icon-web' : isDatabaseSource ? 'source-icon-database' : 'source-icon-document'}
+                />
                 <span className={'truncate text-foreground'}>{displayLabel}</span>
               </>
             );

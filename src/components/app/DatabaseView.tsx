@@ -30,6 +30,7 @@ import {
   useRefreshOutline,
 } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import type { PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { useUnlistedDatabaseTabReadOnly } from '@/components/app/hooks/useUnlistedDatabaseTabReadOnly';
 import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
@@ -41,6 +42,7 @@ import { Log } from '@/utils/log';
 import ViewMetaPreview from 'src/components/view-meta/ViewMetaPreview';
 
 type DatabaseViewProps = ViewComponentProps & {
+  previewOptions?: PagePreviewOptions;
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
@@ -80,7 +82,24 @@ async function upgradeDatabaseContainerWithRetry(workspaceId: string, databasePa
 function DatabaseView(props: DatabaseViewProps) {
   const { viewMeta, uploadFile } = props;
   const { t } = useTranslation();
-  const [search, setSearch] = useSearchParams();
+  const [routeSearch, setRouteSearch] = useSearchParams();
+  // A citation owns its tab and row selection while the URL still belongs to the chat.
+  const [panelSearch, setPanelSearch] = useState(() => {
+    const params = new URLSearchParams();
+
+    if (props.previewOptions) {
+      if (viewMeta.viewId) params.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, viewMeta.viewId);
+      if (props.previewOptions.rowId) params.set('r', props.previewOptions.rowId);
+    }
+
+    return params;
+  });
+  const inPanel = props.previewOptions?.placement === 'side';
+  const search = inPanel ? panelSearch : routeSearch;
+  const setSearch = useCallback((update: (previous: URLSearchParams) => URLSearchParams, options?: { replace: boolean }) => {
+    if (inPanel) setPanelSearch((previous) => update(new URLSearchParams(previous)));
+    else setRouteSearch(update, options);
+  }, [inPanel, setRouteSearch]);
   const outline = useAppOutline();
 
   /**

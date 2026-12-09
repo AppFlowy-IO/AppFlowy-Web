@@ -59,11 +59,10 @@ async function createDispatch(request: APIRequestContext) {
   const row = await apiPost<string>(request, owner.token, databasePath + '/row', {
     cells: { [name.id]: task, [done.id]: false }, parse_link_as_link_preview: false,
   });
-  const detail = await apiGet<{ id: string; cells: Record<string, unknown> }[]>(
+  await expect.poll(() => apiGet<{ id: string; cells: Record<string, unknown> }[]>(
     request, owner.token, databasePath + `/row/detail?with_doc=false&ids=${row}`
-  );
-
-  expect(detail).toMatchObject([{ id: row, cells: { Name: task, Done: false } }]);
+  ), { timeout: 30_000, message: 'The newly created dispatch row should be readable' })
+    .toMatchObject([{ id: row, cells: { Name: task, Done: false } }]);
   const rows = await apiGet<{ id: string }[]>(request, owner.token, `/api/workspace/${workspace}/database/${grid.database}/row`);
   const folder = await readFixtureFolder(request, owner.token, workspace, parent);
 
@@ -217,11 +216,13 @@ Given('a shared Employees database sits beside Page ABC and the chat has zero se
     await apiPatch(request, owner.token, path + '/row/' + id, { cells: { [name.id]: employees[i] } });
   }
 
-  const details = await apiGet<{ cells: { Name: string } }[]>(
-    request, owner.token, path + '/row/detail?with_doc=false&ids=' + grid.initialRowIds.join(','),
-  );
+  await expect.poll(async () => {
+    const details = await apiGet<{ cells: { Name: string } }[]>(
+      request, owner.token, path + '/row/detail?with_doc=false&ids=' + grid.initialRowIds.join(','),
+    );
 
-  expect(details.map((row) => row.cells.Name).sort()).toEqual([...employees].sort());
+    return details.map((row) => row.cells.Name).sort();
+  }, { timeout: 30_000, message: 'The Employees view should contain the saved names' }).toEqual([...employees].sort());
   await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
   const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, owner.token, `/api/chat/${workspace}/${openedChat(state).chat}/settings`
@@ -252,6 +253,49 @@ When('I type the database question {string}', async ({ page }, question: string)
   state.answer = await sendSharedQuestion(page, state.workspace, openedChat(state).chat, question, answerTimeoutMs);
 });
 
+Given('the Employees rows have searchable status values', async ({ page, request }) => {
+  const { owner, workspace, employees: roster } = scenario(page);
+
+  if (!roster) throw new Error('The employee directory was not created');
+  const path = `/api/workspace/${workspace}/database/${roster.grid.database}`;
+  const status = await apiPost<string>(request, owner.token, path + '/fields', { name: 'Lifecycle', field_type: 0 });
+
+  for (const [i, row] of roster.grid.initialRowIds.entries()) {
+    await apiPatch(request, owner.token, path + '/row/' + row, { cells: { [status]: i === 0 ? 'On leave' : 'Onboarding' } });
+  }
+
+  await expect.poll(async () => {
+    const rows = await apiGet<{ cells: { Lifecycle?: string } }[]>(
+      request, owner.token, path + '/row/detail?with_doc=false&ids=' + roster.grid.initialRowIds.join(','),
+    );
+
+    return rows.map((row) => row.cells.Lifecycle).sort();
+  }, { timeout: 30_000, message: 'The Employees view should contain the saved statuses' }).toEqual(['On leave', 'Onboarding', 'Onboarding']);
+
+  const query = new URLSearchParams({ query: 'Employees', mode: 'keyword', score: '0', 'search_fields[0]': 'title' });
+
+  await expect.poll(async () => {
+    const hits = await apiGet<{ object_id: string }[]>(request, owner.token, `/api/search/${workspace}?${query}`);
+
+    return hits.some((hit) => hit.object_id === roster.grid.container);
+  }, { timeout: 30_000, message: 'Workspace search should find the Employees directory' }).toBe(true);
+});
+
+Then('the saved summary shows a current employee status and cites Employees', async ({ page }) => {
+  const state = scenario(page);
+  const { answerId, finalText, citations } = answerReceived(state);
+
+  if (!state.employees) throw new Error('The employee directory was not created');
+  expect(finalText).toMatch(/on leave|onboarding/i);
+  expect(citations).toContainEqual(expect.objectContaining({ database_id: state.employees.grid.database }));
+  await page.reload();
+  const reply = page.locator(`[data-message-id="${answerId}"]`);
+
+  await expect(reply.locator('[data-slate-editor="true"]')).toContainText(/on leave|onboarding/i);
+  await expect(reply.getByRole('button', { name: 'Employees', exact: true })).toBeVisible();
+  await expect(reply.getByTestId('chat-source-failure')).toHaveCount(0);
+});
+
 Given('a shared Departments database has annual budgets and zero pages are selected', async ({ page, request }) => {
   const state = scenario(page);
   const { owner, workspace, reader, space } = state;
@@ -260,9 +304,14 @@ Given('a shared Departments database has annual budgets and zero pages are selec
   const field = await apiPost<string>(request, owner.token, path + '/fields', {
     name: 'Annual Budget', field_type: 1, type_option_data: { format: 1, symbol: '$', scale: 0, name: 'Number' },
   });
+  const target = await apiPost<string>(request, owner.token, path + '/fields', {
+    name: 'Headcount Target', field_type: 1,
+  });
 
   for (const [i, value] of ['1200.10', '-0.03'].entries()) {
-    await apiPatch(request, owner.token, path + '/row/' + grid.initialRowIds[i], { cells: { [field]: value } });
+    await apiPatch(request, owner.token, path + '/row/' + grid.initialRowIds[i], {
+      cells: { [field]: value, [target]: ['74', '63'][i] },
+    });
   }
 
   await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
@@ -379,7 +428,7 @@ async function openEmployeesSource(page: Page, answerId: number, grid: Dispatch[
 
   await directory.click();
   if (groupsRows) await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
-  const roster = page.getByTestId('database-grid').first();
+  const roster = page.getByTestId('chat-source-panel').getByTestId('database-grid').first();
 
   await expect(roster).toHaveAttribute('data-row-count', String(employees.length), { timeout: 30_000 });
   for (const [i, row] of grid.initialRowIds.entries()) {
@@ -391,7 +440,8 @@ When('I return to the chat and ask {string}', async ({ page }, question: string)
   const state = scenario(page);
   const { chat } = openedChat(state);
 
-  await page.goto(`/app/${state.workspace}/${chat}`);
+  await expect(page).toHaveURL(new URL(`/app/${state.workspace}/${chat}`, page.url()).href);
+  await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
   await expect(page.locator(`[data-message-id="${answerReceived(state).answerId}"] [data-slate-editor]`)).toHaveText('3');
   const questionPosts: Request[] = [];
   const recordQuestion = (request: Request) => {
@@ -586,13 +636,14 @@ Then('the AI received the briefing and only the selected database row', async ({
   const expected: Record<string, string | boolean | null> = { Name: task, Done: false, Type: null };
 
   expect(fields.map((field) => field.name).sort()).toEqual(Object.keys(expected).sort());
-  expect(row.field_ids?.slice().sort()).toEqual(fields.map((field) => field.id).sort());
-  expect(JSON.parse(row.text)).toEqual(Object.fromEntries(
-    fields.map(({ name, id }) => [`${name} (${id})`, expected[name]])
-  ));
+  expect(row.field_ids).toBeUndefined();
+  expect(JSON.parse(row.text)).toEqual(expected);
   expect(citations).toEqual(expect.arrayContaining([
     expect.objectContaining({ citation_id: document.alias, block_id: document.block_id, view_id: state.document }),
-    expect.objectContaining({ citation_id: row.alias, database_row_id: state.row, view_id: state.grid.tab }),
+    expect.objectContaining({
+      citation_id: row.alias, database_row_id: state.row, view_id: state.grid.tab,
+      field_ids: expect.arrayContaining(fields.map((field) => field.id)),
+    }),
   ]));
   await attachAnswer($testInfo, state, { providerSources: prompt.evidence.sources, providerCalls: recorded.length });
 });

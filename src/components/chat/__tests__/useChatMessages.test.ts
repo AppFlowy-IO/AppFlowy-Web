@@ -1,13 +1,17 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { expect, describe, it, beforeEach } from '@jest/globals';
 
+import { AuthorType } from '@/components/chat/types';
+
 // Mock the context providers
 const mockFetchMessages = jest.fn();
-const mockMessageIds = [1, 2, 3];
+const mockGetMessage = jest.fn();
+let mockMessageIds = [1, 2, 3];
 
 jest.mock('@/components/chat/provider/messages-provider', () => ({
   useChatMessagesContext: jest.fn(() => ({
     messageIds: mockMessageIds,
+    getMessage: mockGetMessage,
   })),
 }));
 
@@ -24,9 +28,25 @@ describe('useChatMessages', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchMessages.mockReset();
+    mockGetMessage.mockReset();
+    mockMessageIds = [1, 2, 3];
   });
 
   describe('Initial State', () => {
+    it('pairs a late saved reply with its original question when the older page loads', () => {
+      mockMessageIds = [54, 53, 52];
+      mockGetMessage.mockImplementation((id: number) => ({
+        author: { author_type: id > 52 ? AuthorType.AI : AuthorType.Human },
+        reply_message_id: ({ 51: 54, 52: 53 } as Record<number, number>)[id],
+      }));
+      const { result, rerender } = renderHook(() => useChatMessages());
+
+      expect(result.current.messageIds).toEqual([54, 53, 52]);
+      mockMessageIds = [...mockMessageIds, 51];
+      rerender();
+      expect(result.current.messageIds).toEqual([53, 52, 54, 51]);
+    });
+
     it('should return messageIds from context', () => {
       mockFetchMessages.mockResolvedValue({ messages: [], has_more: false });
 

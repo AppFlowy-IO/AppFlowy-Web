@@ -45,6 +45,15 @@ class PageContextRecorderTest(unittest.TestCase):
         with urlopen(self.origin + "/requests?marker=Beacon-42", timeout=3) as recorded:
             self.assertEqual(len(json.load(recorded)["requests"]), 1)
 
+    def test_table_columns_apply_to_each_row_and_preserve_its_citation(self):
+        evidence = {"tables": [{"columns": ["Done", "Name", "Name"]}], "sources": [
+            {"kind": "database_row", "alias": "R1", "table": 0, "values": [False, "Unrelated task", "Another"]},
+            {"kind": "database_row", "alias": "R2", "table": 0, "values": [True, "Transfer the cobalt barge tonight", "Another"]},
+        ]}
+        self.assertEqual(recorder.fixture_claims({"evidence": evidence}), [
+            {"text": "Transfer the cobalt barge tonight", "sources": ["R2"]},
+        ])
+
     def test_rejected_completion_is_recorded_including_system_and_tool_inputs(self):
         body = {"model": "page-test", "messages": [
             {"role": "system", "content": "Hidden-system-marker"},

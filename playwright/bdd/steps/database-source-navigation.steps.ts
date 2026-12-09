@@ -10,6 +10,7 @@ import { createStarterActor, createStarterView } from '../../support/page-starte
 
 const { Given, When, Then } = createBdd();
 const reportTitle = 'Inspect the harbor signal box';
+const draft = 'What should we do next?';
 const answers = new WeakMap<Page, {
   chatPath: string; viewName: string; row: string; closedRow: string; titleField: string; embedded: boolean;
 }>();
@@ -50,23 +51,27 @@ Given('a saved chat answer cites the {string} database view and one of its rows'
   // Store a deterministic answer through the chat API so reopening it exercises actual saved metadata.
   const saved = await apiPost<{ meta_data: { citation_id: string }[] }>(request, token, messages + '/answer', {
     question_message_id: question.message_id,
-    content: 'The navigation report is open. [Q1] [R1] [R2]',
+    content: 'The navigation report is open. [Q1] [R1] [R2] [M1]',
     metadata: [
       { ...target, id: view, name: 'database_view_count', citation_id: 'Q1' },
       { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R1' },
       { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R2' },
+      { id: f.root, source: 'appflowy', name: 'document', title: 'Release plan', citation_id: 'M1' },
     ],
   });
 
-  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1', 'R2']);
+  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1', 'R2', 'M1']);
   const chatPath = `/app/${f.workspace}/${chat}`;
 
   answers.set(page, { chatPath, viewName, row, closedRow, titleField: f.titleField, embedded });
   await signInWithPasswordViaUi(page, email, password, 0, '/app/trash');
   await page.goto(chatPath);
-  await expect(page.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '2 sources found', exact: true })).toBeVisible();
   await expect(sourceChip(page)).toHaveCount(1);
   await expect(sourceChip(page)).toBeVisible();
+  await expect(sourceChip(page).getByTestId('source-icon-database')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Release plan', exact: true }).getByTestId('source-icon-document')).toBeVisible();
+  await page.locator('textarea').fill(draft);
 });
 
 When('I select "View database" from that answer\'s database source', async ({ page }) => {
@@ -78,25 +83,44 @@ When('I select "View database" from that answer\'s database source', async ({ pa
 
 Then('the cited database displays the report row in the intended view', async ({ page }) => {
   const { row, titleField, closedRow, embedded } = answer(page);
-  const title = page.getByTestId(`grid-cell-${row}-${titleField}`);
+  const panel = page.getByTestId('chat-source-panel');
+  const title = panel.getByTestId(`grid-cell-${row}-${titleField}`);
 
   await expect(title).toBeVisible();
   await expect(title).toContainText(reportTitle);
-  const closed = page.getByTestId(`grid-cell-${closedRow}-${titleField}`);
+  expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
+  const closed = panel.getByTestId(`grid-cell-${closedRow}-${titleField}`);
 
   if (embedded) await expect(closed).toHaveCount(0);
   else await expect(closed).toBeVisible();
 });
 
 When('I return to the answer and select the cited report row', async ({ page }) => {
-  await page.goto(answer(page).chatPath);
+  await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
+  await expect(page.locator('textarea')).toHaveValue(draft);
   await sourceChip(page).click();
   await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
 });
 
 Then('the open row shows the report title', async ({ page }) => {
-  const title = page.getByTestId('row-title-input');
+  const title = page.getByTestId('chat-source-panel').getByTestId('row-title-input');
 
   await expect(title).toBeVisible();
   await expect(title).toHaveText(reportTitle);
+  expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
+});
+
+When('I switch from the cited row to the release plan source', async ({ page }) => {
+  await page.locator('#messages-scroller').getByRole('button', { name: 'Release plan', exact: true }).click();
+});
+
+Then('the side panel shows the cited document and closing it preserves my draft', async ({ page }) => {
+  const panel = page.getByTestId('chat-source-panel');
+
+  await expect(panel.getByText('Release work for the lighthouse.', { exact: true })).toBeVisible();
+  await expect(panel.getByTestId('row-title-input')).toHaveCount(0);
+  await panel.getByTestId('view-modal-close').click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('textarea')).toHaveValue(draft);
+  expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
 });

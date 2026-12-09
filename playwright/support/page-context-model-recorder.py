@@ -28,7 +28,13 @@ def fixture_claims(prompt):
         if source["kind"] == "document" and "The harbor radio code is Beacon-" in source["text"]:
             claims.append({"text": source["text"], "sources": [source["alias"]]})
         if source["kind"] == "database_row":
-            for value in json.loads(source["text"]).values():
+            if "table" in source:
+                columns = prompt["evidence"]["tables"][source["table"]]["columns"]
+                values = (value for _, value in zip(columns, source["values"], strict=True))
+            else:
+                cells = json.loads(source["text"])
+                values = (cell["value"] for cell in cells) if isinstance(cells, list) else cells.values()
+            for value in values:
                 if isinstance(value, str) and value.startswith("Transfer the cobalt barge "):
                     claims.append({"text": value, "sources": [source["alias"]]})
     return claims

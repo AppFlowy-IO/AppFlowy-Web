@@ -292,7 +292,7 @@ export default defineConfig(async ({ command, mode }) => {
           rewrite: (path) => path.replace(/^\/s3/, ''),
         },
         '/gotrue': {
-          target: 'http://localhost:9999',
+          target: process.env.APPFLOWY_DEV_GOTRUE_PROXY_TARGET || 'http://localhost:9999',
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/gotrue/, ''),
         },

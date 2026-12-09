@@ -43,6 +43,18 @@ Feature: Start a chat using the contents of its parent page
     When I type the database question "Employees"
     Then the chat gives the verified roster count with one database source
 
+  @page-starter-live @ranked-employee-status
+  Scenario: A typed summary uses employee statuses found by workspace search
+    Given a shared Employees database sits beside Page ABC and the chat has zero selected pages
+    And the Employees rows have searchable status values
+    And a shared Departments database has annual budgets and zero pages are selected
+    When I type the database question "sumamrize my employees status"
+    Then the saved summary shows a current employee status and cites Employees
+    When I type the database question "What's the total budget for departments?"
+    Then the Departments answer is "$1,200.07" and cites the database
+    When I type the database question "What is the total headcount target?"
+    Then the Departments answer is "137" and cites the database
+
   @page-starter-live @database-budget-followup
   Scenario: Sum a numeric column after counting a shared database
     Given a shared Departments database has annual budgets and zero pages are selected
@@ -51,6 +63,10 @@ Feature: Start a chat using the contents of its parent page
     When I type the database question "help me calculate the total budget for departments"
     Then the Departments answer is "$1,200.07" and cites the database
     And the budget answer and its source are still visible after reload
+    When I type the database question "what is the toal head count ?"
+    Then the Departments answer is "Headcount Target: 137" and cites the database
+    When I type the database question "what is the total headcount target?"
+    Then the Departments answer is "137" and cites the database
 
   @page-source-boundary
   Scenario: Add a linked database to a shared chat before sending the original question
