@@ -5,7 +5,7 @@ import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYj
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
-import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { addBlock, findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { dataStringTOJson, getBlock } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, CollabOrigin, YjsEditorKey } from '@/application/types';
 import {
@@ -60,9 +60,9 @@ function setup(slashText = '') {
     made: () => finish({ data: DASHBOARD, discard }),
     failed: (message: string) => fail(new Error(message)),
     /** What the slash menu does with a database block: in an empty block, or below one with text. */
-    insert: () =>
+    insert: (inBlockId = slashBlockId) =>
       insertDatabaseBlockWithLoading(editor, {
-        targetBlockId: slashBlockId,
+        targetBlockId: inBlockId,
         insertLoading: (targetBlockId) => {
           const [target] = findSlateEntryByBlockId(editor, targetBlockId)!;
           const id = CustomEditor.getBlockTextContent(target, 2)
@@ -82,6 +82,18 @@ function setup(slashText = '') {
       editor.insertText(text);
       editor.flushLocalChanges();
     },
+    /** Puts a quote at the end of the document, in a step of its own, with an empty paragraph to type `/` in. */
+    addQuote: () => {
+      const root = editor.sharedRoot;
+      const quoteId = addBlock(editor, { ty: BlockType.QuoteBlock, data: {} }, getBlock('document', root), 3)!;
+      const insideId = addBlock(editor, { ty: BlockType.Paragraph, data: {} }, getBlock(quoteId, root), 0)!;
+
+      editor.undoManager.stopCapturing();
+      return { quoteId, insideId };
+    },
+    /** Whether any block of the document, at any depth, is a loading block. */
+    hasLoadingBlock: () =>
+      Array.from(Node.elements(editor)).some(([node]) => (node.data as { is_loading?: boolean })?.is_loading === true),
     dispose: () => {
       editor.disconnect();
       doc.destroy();
@@ -203,49 +215,6 @@ describe('a database block put in with a loading block', () => {
     }
   });
 
-  it('discards the database of a loading block that was undone, and forgets the redo of that block', async () => {
-    const f = setup();
-
-    try {
-      const pending = f.insert();
-
-      f.editor.undo();
-      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
-      f.made();
-      await expect(pending).rejects.toThrow(GONE);
-      expect(f.discard).toHaveBeenCalledTimes(1);
-
-      // A redo would bring back a loading block that nothing fills in.
-      f.editor.redo();
-      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
-    } finally {
-      f.dispose();
-    }
-  });
-
-  it('keeps the redo of other steps when the loading block was undone', async () => {
-    const f = setup();
-
-    try {
-      f.typeIn(0, ' text');
-      f.editor.select(f.editor.end([1, 0]));
-      const pending = f.insert();
-
-      f.editor.undo();
-      f.editor.undo();
-      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
-      f.made();
-      await expect(pending).rejects.toThrow(GONE);
-
-      f.editor.redo();
-      expect(f.blocks()).toEqual(['paragraph:Above text', 'paragraph:', 'paragraph:Below']);
-      f.editor.redo();
-      expect(f.blocks()).toEqual(['paragraph:Above text', 'paragraph:', 'paragraph:Below']);
-    } finally {
-      f.dispose();
-    }
-  });
-
   it('shows the database in a loading block that an undo took out and a redo put back', async () => {
     const f = setup();
 
@@ -271,7 +240,112 @@ describe('a database block put in with a loading block', () => {
     }
   });
 
-  it('forgets the redo of a loading block that was undone, redone and undone again', async () => {
+});
+
+describe('a loading block that is gone when its database is made', () => {
+  it('puts the database where a loading block that was undone was, and no redo brings that block back', async () => {
+    const f = setup();
+
+    try {
+      f.typeIn(0, ' text');
+      f.editor.select(f.editor.end([1, 0]));
+      const pending = f.insert();
+
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above text', 'paragraph:', 'paragraph:Below']);
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+
+      // The block is put where it was asked for, as before there was a loading block.
+      f.made();
+      await pending;
+      expect(f.discard).not.toHaveBeenCalled();
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:', 'paragraph:Below']);
+      expect(f.editor.children[1].data).toEqual(DASHBOARD);
+      expect(f.editor.children[2].blockId).toBe(f.slashBlockId);
+
+      f.editor.redo();
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:', 'paragraph:Below']);
+      expect(f.hasLoadingBlock()).toBe(false);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('saves that database block without the loading flag, as a step of the undo history of its own', async () => {
+    const f = setup();
+
+    try {
+      const pending = f.insert();
+
+      f.editor.undo();
+      f.made();
+      await pending;
+      const saved = getBlock(f.editor.children[1].blockId, f.editor.sharedRoot);
+
+      expect(saved.get(YjsEditorKey.block_type)).toBe(BlockType.DashboardBlock);
+      expect(saved.get(YjsEditorKey.block_parent)).toBe('document');
+      expect(dataStringTOJson(saved.get(YjsEditorKey.block_data))).toEqual({
+        parent_id: 'document',
+        view_ids: ['copy'],
+        view_id: 'copy',
+        database_id: 'database',
+      });
+      expect(f.editor.undoManager.undoStack).toHaveLength(1);
+
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+      f.editor.redo();
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:', 'paragraph:Below']);
+      expect(f.editor.children[1].data).toEqual(DASHBOARD);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('keeps the cursor and the step of a user who types where the loading block was undone', async () => {
+    const f = setup();
+
+    try {
+      const pending = f.insert();
+
+      f.editor.undo();
+      f.typeIn(1, 'Notes');
+      f.made();
+      await pending;
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:Notes', 'paragraph:Below']);
+      expect(f.editor.selection).toEqual({
+        anchor: { path: [2, 0, 0], offset: 5 },
+        focus: { path: [2, 0, 0], offset: 5 },
+      });
+
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:Notes', 'paragraph:Below']);
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('puts the database below the block that has text, where that loading block was', async () => {
+    const f = setup('Notes');
+
+    try {
+      const pending = f.insert();
+
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:Notes', 'paragraph:Below']);
+      f.made();
+      await pending;
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:Notes', BlockType.DashboardBlock, 'paragraph:Below']);
+      expect(f.editor.children[2].data).toEqual(DASHBOARD);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('puts the database where a loading block that was undone, redone and undone again was', async () => {
     const f = setup();
 
     try {
@@ -281,17 +355,19 @@ describe('a database block put in with a loading block', () => {
       f.editor.redo();
       f.editor.undo();
       f.made();
-      await expect(pending).rejects.toThrow(GONE);
-      expect(f.discard).toHaveBeenCalledTimes(1);
+      await pending;
+      expect(f.discard).not.toHaveBeenCalled();
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:', 'paragraph:Below']);
 
       f.editor.redo();
-      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:', 'paragraph:Below']);
+      expect(f.hasLoadingBlock()).toBe(false);
     } finally {
       f.dispose();
     }
   });
 
-  it('discards the database of a loading block that was deleted', async () => {
+  it('puts the database where a deleted loading block was, and an undo of the deletion puts back the database', async () => {
     const f = setup();
 
     try {
@@ -300,9 +376,80 @@ describe('a database block put in with a loading block', () => {
       CustomEditor.deleteBlock(f.editor, f.editor.children[1].blockId);
       expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:Below']);
       f.made();
-      await expect(pending).rejects.toThrow(GONE);
+      await pending;
+      expect(f.discard).not.toHaveBeenCalled();
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:Below']);
+      expect(f.editor.children[1].data).toEqual(DASHBOARD);
+
+      // The insertion, the deletion, and the database block: no undo shows a loading block again.
+      const shown: string[][] = [];
+
+      while (f.editor.undoManager.undoStack.length > 0) {
+        f.editor.undo();
+        expect(f.hasLoadingBlock()).toBe(false);
+        shown.push(f.blocks());
+      }
+
+      expect(shown).toEqual([
+        ['paragraph:Above', 'paragraph:Below'],
+        ['paragraph:Above', BlockType.DashboardBlock, 'paragraph:Below'],
+        ['paragraph:Above', 'paragraph:', 'paragraph:Below'],
+      ]);
+
+      // Nor does a redo.
+      while (f.editor.undoManager.redoStack.length > 0) {
+        f.editor.redo();
+        expect(f.hasLoadingBlock()).toBe(false);
+      }
+
+      expect(f.blocks()).toEqual(['paragraph:Above', BlockType.DashboardBlock, 'paragraph:Below']);
+      expect(f.editor.children[1].data).toEqual(DASHBOARD);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('removes the database, and reports nothing, when the block that held the loading block was deleted', async () => {
+    const f = setup();
+
+    try {
+      const { quoteId, insideId } = f.addQuote();
+      const pending = f.insert(insideId);
+
+      expect(f.hasLoadingBlock()).toBe(true);
+      CustomEditor.deleteBlock(f.editor, quoteId);
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+      f.made();
+      await pending;
       expect(f.discard).toHaveBeenCalledTimes(1);
-      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:Below']);
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+    } finally {
+      f.dispose();
+    }
+  });
+
+  it('forgets the redo of a loading block when the block that held it was undone too', async () => {
+    const f = setup();
+
+    try {
+      const { insideId } = f.addQuote();
+      const pending = f.insert(insideId);
+
+      f.editor.undo();
+      f.editor.undo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below']);
+      f.made();
+      await pending;
+      expect(f.discard).toHaveBeenCalledTimes(1);
+
+      // The quote comes back, and no loading block that nothing ends.
+      f.editor.redo();
+      f.editor.redo();
+      expect(f.blocks()).toEqual(['paragraph:Above', 'paragraph:', 'paragraph:Below', BlockType.QuoteBlock]);
+      expect((f.editor.children[3].children as Element[]).map((node) => node.type)).toEqual([
+        YjsEditorKey.text,
+        BlockType.Paragraph,
+      ]);
     } finally {
       f.dispose();
     }

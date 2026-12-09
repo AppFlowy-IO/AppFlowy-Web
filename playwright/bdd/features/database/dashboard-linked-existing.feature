@@ -80,3 +80,19 @@ Feature: Link an existing dashboard into a document
     And widget 3 of the document's dashboard is titled "Grid"
     And widget 3 of the document's dashboard renders a "Grid" view
     And widget 3 of the document's dashboard shows the rows in order "Website launch, Mobile app, API cleanup"
+
+  # As on desktop (`database_block_loading_insertion_test.dart`): a loading
+  # block that is gone when the dashboard is made does not stop the dashboard,
+  # which is put where it was asked for, and nothing is reported.
+  Scenario: A linked dashboard still arrives when its loading block was undone
+    Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    And the user adds the "Grid" view of "Projects" from the widget picker
+    When the user links the dashboard of "Projects" in a new document
+    And the user undoes the loading block while the dashboard is still being copied
+    Then the document shows the linked dashboard where its loading block was
+    And no error toast is shown
+    And the document's dashboard has 1 widgets
+    And the document's dashboard is in View mode
+    And widget 1 of the document's dashboard is titled "Grid"
+    And widget 1 of the document's dashboard renders a "Grid" view
+    And widget 1 of the document's dashboard shows the rows in order "Website launch, Mobile app, API cleanup"

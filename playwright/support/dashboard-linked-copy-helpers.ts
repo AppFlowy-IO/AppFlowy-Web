@@ -67,6 +67,28 @@ export async function expectDashboardInLoadingBlock(page: Page, documentId: stri
   await expect(blocks.getByTestId('database-loading-placeholder')).toHaveCount(0);
 }
 
+/** The kind of each block of a document, in reading order. */
+export function documentBlockTypes(page: Page, documentId: string): Promise<(string | null)[]> {
+  return page
+    .locator(`#editor-${documentId} [data-block-type]`)
+    .evaluateAll((blocks) => blocks.map((block) => block.getAttribute('data-block-type')));
+}
+
+/**
+ * The loading block `loadingBlockId` is gone, and its dashboard is there all
+ * the same: in a block of its own where the loading block was, above the
+ * paragraph the undo put back. The document has no other dashboard block.
+ */
+export async function expectDashboardWhereLoadingBlockWas(page: Page, documentId: string, loadingBlockId: string) {
+  const blocks = documentDashboardBlocks(page, documentId);
+
+  await expect(blocks.getByTestId('dashboard-view')).toBeVisible(WIDGET_TIMEOUT);
+  await expect(blocks).toHaveCount(1);
+  await expect(blocks).not.toHaveAttribute('data-block-id', loadingBlockId);
+  await expect(blocks.getByTestId('database-loading-placeholder')).toHaveCount(0);
+  await expect.poll(() => documentBlockTypes(page, documentId)).toEqual(['dashboard', 'paragraph']);
+}
+
 /** What a view of each kind renders at its root. */
 const LAYOUT_ROOTS: Record<string, string> = {
   Grid: '[data-testid="database-grid"]',

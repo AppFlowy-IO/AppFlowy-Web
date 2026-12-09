@@ -398,7 +398,7 @@ describe('linking an existing dashboard from the slash menu', () => {
     await waitFor(() => expect(mockCreateLinkedView).toHaveBeenCalledTimes(2));
   });
 
-  it('removes the new dashboard when the loading block has nothing to give it to', async () => {
+  it('removes the new dashboard when the document has no place for its block', async () => {
     await openPicker();
     fireEvent.click(screen.getByText('Team dashboard'));
     await waitFor(() => expect(mockInsertWithLoading).toHaveBeenCalledTimes(1));

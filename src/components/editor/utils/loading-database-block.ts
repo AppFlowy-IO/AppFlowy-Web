@@ -3,12 +3,13 @@ import * as Y from 'yjs';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { addBlock, findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import {
   createBlock,
   deleteBlock,
   executeOperations,
   getBlock,
+  getBlockIndex,
   getChildrenArray,
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
@@ -21,7 +22,7 @@ import { fillPlaceholderBlock, PLACEHOLDER_SETTLED } from './placeholder-block';
 export interface CreatedDatabaseBlock {
   /** The data the block shows its database with. */
   data: DatabaseNodeData;
-  /** Removes what was made, when no block is left to show it. It reports its own failure. */
+  /** Removes what was made, when the document has no place for its block. It reports its own failure. */
   discard: () => Promise<void>;
 }
 
@@ -36,6 +37,13 @@ export interface DatabaseBlockWithLoading {
 
 interface LoadingBlock {
   blockId: string;
+  /** The kind of database block it is. */
+  type: BlockType;
+  /** Where it was put: the block that holds it, and its place among the blocks held there. */
+  parentId: string;
+  index: number;
+  /** Throws when the editor can no longer write to the document the block was put into. */
+  assertEditable: () => void;
   /** Throws when the loading block is gone, or the editor can no longer be written to. */
   assertShown: () => void;
   /** The block the loading block was put below. None when it took the place of the target. */
@@ -57,9 +65,13 @@ interface LoadingBlock {
  * The loading block is one step of the undo history. Getting its database is no
  * step, so an undo removes the block and a redo brings it back with its
  * database, never as a loading block. When `create` fails, the loading block is
- * taken out, and the document and its history are as they were. When the
- * loading block is gone by the time `create` ends (undone, deleted, or the
- * editor closed), what `create` made is discarded.
+ * taken out, and the document and its history are as they were.
+ *
+ * A loading block that is gone when `create` ends (undone, or deleted) does not
+ * stop its database block: that block is put where the loading block was, as
+ * Desktop does, and nothing is reported. What `create` made is discarded only
+ * when the document has no place for the block: that place is gone too, or the
+ * editor can no longer be written to, which is the one case that throws.
  */
 export async function insertDatabaseBlockWithLoading(editor: YjsEditor, options: DatabaseBlockWithLoading) {
   const loading = insertLoadingBlock(editor, options);
@@ -72,12 +84,13 @@ export async function insertDatabaseBlockWithLoading(editor: YjsEditor, options:
     throw error;
   }
 
+  let shown = false;
+
   try {
-    showDatabase(editor, loading, created.data);
-  } catch (error) {
+    shown = showDatabase(editor, loading, created.data);
+  } finally {
     // No block shows the new database: remove it rather than leave it behind.
-    await created.discard();
-    throw error;
+    if (!shown) await created.discard();
   }
 }
 
@@ -105,27 +118,78 @@ function insertLoadingBlock(
     history?.stopCapturing();
   }
 
+  const block = getBlock(blockId, editor.sharedRoot);
+
   return {
     blockId,
+    type: block.get(YjsEditorKey.block_type),
+    parentId: block.get(YjsEditorKey.block_parent),
+    index: getBlockIndex(blockId, editor.sharedRoot),
+    assertEditable: target.assertEditable,
     assertShown: target.assertCurrent,
     aboveBlockId: findSlateEntryByBlockId(editor, targetBlockId) ? targetBlockId : undefined,
-    item: getBlock(blockId, editor.sharedRoot)._item,
+    item: block._item,
     doc: editor.sharedRoot.doc,
   };
 }
 
-/** Gives the loading block the data of its database. Throws when no block is left to show it. */
-function showDatabase(editor: YjsEditor, loading: LoadingBlock, data: DatabaseNodeData) {
+/**
+ * Shows the database: in the loading block, or where that block was when it is
+ * gone. False when that place is gone too. Throws when the editor can no longer
+ * be written to.
+ */
+function showDatabase(editor: YjsEditor, loading: LoadingBlock, data: DatabaseNodeData): boolean {
   try {
-    loading.assertShown();
+    loading.assertEditable();
   } catch (error) {
     forgetRemovedLoadingBlock(editor, loading);
     throw error;
   }
 
-  if (!fillPlaceholderBlock(editor, loading.blockId, data)) {
-    throw new Error('The Database insertion block is unavailable');
+  if (fillPlaceholderBlock(editor, loading.blockId, data)) return true;
+  forgetRemovedLoadingBlock(editor, loading);
+  return putWhereLoadingBlockWas(editor, loading, data);
+}
+
+/**
+ * The loading block is gone: undone, or deleted. Its database block is put
+ * where the loading block was, the place it was asked for, as Desktop does. It
+ * is a step of the undo history, of its own. False when the block that held the
+ * loading block is gone too.
+ */
+function putWhereLoadingBlockWas(editor: YjsEditor, loading: LoadingBlock, data: DatabaseNodeData): boolean {
+  const parent = getBlock(loading.parentId, editor.sharedRoot);
+
+  if (!parent) return false;
+  const history = historyOf(editor);
+
+  editor.flushLocalChanges();
+  history?.stopCapturing();
+  try {
+    if (!addBlock(editor, { ty: loading.type, data }, parent, loading.index)) return false;
+  } finally {
+    history?.stopCapturing();
   }
+
+  showDatabaseWhenPutBack(editor, loading, data);
+  return true;
+}
+
+/**
+ * An undo of the deletion of the loading block puts that block back as it was
+ * deleted: loading. It then gets its database, as on Desktop, and is no loading
+ * block that nothing ends.
+ */
+function showDatabaseWhenPutBack(editor: YjsEditor, loading: LoadingBlock, data: DatabaseNodeData) {
+  const history = historyOf(editor);
+  const items = itemsOf(loading);
+
+  if (!history?.undoStack.some((step) => holdsAny(step.deletions, items))) return;
+  const show = () => {
+    if (fillPlaceholderBlock(editor, loading.blockId, data)) history.off('stack-item-popped', show);
+  };
+
+  history.on('stack-item-popped', show);
 }
 
 /**

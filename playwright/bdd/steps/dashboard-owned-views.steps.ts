@@ -13,7 +13,10 @@ import {
   widgetAtIndex,
 } from '../../support/dashboard-add-widget-helpers';
 import {
+  documentBlockTypes,
+  documentDashboardBlocks,
   expectDashboardInLoadingBlock,
+  expectDashboardWhereLoadingBlockWas,
   expectLoadingDashboardBlock,
   holdLinkedDashboardCreation,
 } from '../../support/dashboard-linked-copy-helpers';
@@ -694,6 +697,34 @@ Then('the document shows a linked copy of the dashboard of {string}', async ({ p
 
   await expectDashboardInLoadingBlock(page, documentViewId, loadingBlockId);
   memory(page).copiedDashboardViewId = await newDashboardViewId(page, viewIdsBefore, database);
+});
+
+// The undo takes the loading block out, and puts back the paragraph `/` was typed in.
+When('the user undoes the loading block while the dashboard is still being copied', async ({ page }) => {
+  const entry = memory(page);
+
+  if (!entry.documentViewId || !entry.startLinkedDashboard) {
+    throw new Error('No dashboard is being linked in this scenario');
+  }
+
+  entry.loadingBlockId = await expectLoadingDashboardBlock(page, entry.documentViewId);
+  // The picker took the keyboard focus with it: a click in the document gives it back to the editor.
+  await documentDashboardBlocks(page, entry.documentViewId).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => documentBlockTypes(page, entry.documentViewId!)).toEqual(['paragraph']);
+  entry.startLinkedDashboard();
+});
+
+// As on Desktop, a loading block that is gone does not stop its dashboard.
+Then('the document shows the linked dashboard where its loading block was', async ({ page }) => {
+  const { documentViewId, loadingBlockId } = memory(page);
+
+  if (!documentViewId || !loadingBlockId) throw new Error('No loading block was seen in this scenario');
+  await expectDashboardWhereLoadingBlockWas(page, documentViewId, loadingBlockId);
+});
+
+Then('no error toast is shown', async ({ page }) => {
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
 });
 
 Then('the copied dashboard has {int} widgets', async ({ page }, count: number) => {
