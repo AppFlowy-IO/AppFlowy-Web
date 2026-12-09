@@ -2,7 +2,9 @@ import { readErrorIdentity, supportedPublicError } from '@/application/errors/er
 
 /** A retryable workspace read keeps the question in the thread and can use its original ID. */
 export function isChatSourceReadFailure(error: unknown): boolean {
-  return supportedPublicError(readErrorIdentity(error).user_error)?.reason === 'CHAT_SOURCES_UNAVAILABLE';
+  const reason = supportedPublicError(readErrorIdentity(error).user_error)?.reason;
+
+  return reason === 'CHAT_SOURCES_UNAVAILABLE' || reason === 'CHAT_WORKSPACE_SYNC_REQUIRED';
 }
 
 export interface ExtractedJsonObject {

@@ -4,10 +4,12 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { waitFor } from '@testing-library/react';
 import i18next from 'i18next';
 
+import { userFriendlyErrorMessage } from '@/application/errors/error-message';
 import { OutputContent, OutputLayout, StreamType } from '@/components/chat/types/request';
 import { updateServerInfo } from '@/utils/server-info';
 
 import { ChatRequest } from '../chat-request';
+import { isChatSourceReadFailure } from '../stream-json-parser';
 
 jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'https://cloud.example' }));
 jest.mock('@/components/chat/lib/requets', () => ({
@@ -164,6 +166,31 @@ describe('answer stream transport lifetime', () => {
 
     return { body, source };
   }
+
+  it.each([
+    ['CHAT_WORKSPACE_SYNC_REQUIRED', 'Les pages ne sont pas synchronisées.', true],
+    ['CHAT_SOURCES_UNAVAILABLE', 'Les sources sont temporairement indisponibles.', true],
+    ['SERVICE_BUSY', 'Le service est occupé.', false],
+  ] as const)('preserves the public reason %s after the first source-read event', async (reason, message, canRetry) => {
+    const { source } = openStream();
+    const onProgress = jest.fn();
+    const { streamPromise } = await new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, jest.fn(), onProgress);
+
+    const frames = [
+      { [StreamType.PROGRESS]: 'Reading pages for your question' },
+      { code: -5, message: 'internal diagnostic', user_error: { schema_version: 1, reason, locale: 'fr', message } },
+    ];
+
+    source.enqueue(new TextEncoder().encode(frames.map(frame => JSON.stringify(frame)).join('\n') + '\n'));
+    source.close();
+
+    const error: unknown = await streamPromise.catch(cause => cause);
+
+    expect(error).toMatchObject({ code: -5, user_error: { reason } });
+    expect(onProgress).toHaveBeenCalledWith('Reading pages for your question');
+    expect(userFriendlyErrorMessage(error, { locale: 'fr' })).toBe(message);
+    expect(isChatSourceReadFailure(error)).toBe(canRetry);
+  });
 
   it('keeps the final partial answer when manually stopped during a pending read', async () => {
     const { source, body } = openStream();

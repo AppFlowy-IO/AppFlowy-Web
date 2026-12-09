@@ -180,6 +180,7 @@
   "newCalendarText": "Nouveau calendrier",
   "newBoardText": "Nouveau tableau",
   "chat": {
+    "retryAnswer": "Réessayer de répondre",
     "newChat": "Chat IA",
     "inputMessageHint": "Demandez à l'IA @:appName",
     "inputLocalAIMessageHint": "Demander l'IA locale @:appName",

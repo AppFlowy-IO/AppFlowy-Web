@@ -367,6 +367,7 @@
   "newBoardText": "New board",
   "chat": {
     "answerActivity": "Answer activity",
+    "retryAnswer": "Retry answer",
     "sourceReferences": {
       "textOnly": "You can send this question with the current sources.",
       "suggestedTitle": "Use these suggested pages?",
@@ -5482,6 +5483,7 @@
     "CONTENT_DELETED": "This content was deleted.",
     "SERVICE_BUSY": "Please try again later.",
     "CHAT_SOURCES_UNAVAILABLE": "Chat couldn't read its workspace sources. Try again later.",
+    "CHAT_WORKSPACE_SYNC_REQUIRED": "Chat can't verify access to workspace pages while they're out of sync. Try again in a moment. If this continues, contact your workspace administrator.",
     "EMAIL_FORMAT": "Enter a valid email address, like name@example.com.",
     "PASSWORD_REQUIREMENTS": "This password doesn't meet the password requirements.",
     "SIGN_IN_PROBLEM": "We couldn't sign you in. Try signing in again.",
