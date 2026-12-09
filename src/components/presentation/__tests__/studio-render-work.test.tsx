@@ -164,7 +164,7 @@ beforeEach(() => {
     value: (value: unknown) => JSON.parse(JSON.stringify(value)),
   });
   jest.mocked(createGenerationRunner).mockReturnValue(run);
-  // These tests count renders. The page lookup of a deck opened from Share stays unanswered,
+  // These tests count renders. The page lookup for the supplied deck stays unanswered,
   // so its answer cannot add one in the middle of a count.
   jest.mocked(deckBelongsToPage).mockReturnValue(new Promise(() => undefined));
   jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [] } as never);

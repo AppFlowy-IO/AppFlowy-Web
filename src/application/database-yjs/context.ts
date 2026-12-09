@@ -168,6 +168,8 @@ export interface DatabaseContextState {
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;
   onRendered?: () => void;
   showActions?: boolean;
+  /** The host is still resolving which tabs belong to this block. Rows remain independently editable. */
+  tabStructureReadOnly?: boolean;
   workspaceId: string;
   createDatabaseView?: (viewId: string, payload: CreateDatabaseViewPayload) => Promise<CreateDatabaseViewResponse>;
   updatePage?: (viewId: string, payload: UpdatePagePayload) => Promise<void>;

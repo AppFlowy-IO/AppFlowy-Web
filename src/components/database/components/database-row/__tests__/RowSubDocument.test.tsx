@@ -1,17 +1,27 @@
 import { render, screen } from '@testing-library/react';
 import { Context, useEffect } from 'react';
 
+import { UIVariant } from '@/application/types';
+
 import { RowSubDocument } from '../RowSubDocument';
 
 const mounts: string[] = [];
 
-// `useReadOnly` reads the database context in the app; a context here keeps the
-// memoized wrapper re-rendering on access changes exactly as it does there.
+interface ReaderState {
+  readOnly: boolean;
+  bindViewSync?: () => void;
+  variant?: UIVariant;
+  isEmptyDocument?: boolean;
+}
 jest.mock('@/application/database-yjs', () => {
   const { createContext, useContext } = jest.requireActual<typeof import('react')>('react');
-  const ReadOnlyContext = createContext(true);
+  const ReadOnlyContext = createContext<ReaderState>({ readOnly: true });
 
-  return { ReadOnlyContext, useReadOnly: () => useContext(ReadOnlyContext) };
+  return {
+    ReadOnlyContext,
+    useDatabaseContext: () => useContext(ReadOnlyContext),
+    useRowMetaSelector: () => ({ isEmptyDocument: useContext(ReadOnlyContext).isEmptyDocument }),
+  };
 });
 jest.mock('@/components/publish/PublishRowSubDocument', () => ({
   PublishRowSubDocument: ({ rowId }: { rowId: string }) => <div data-testid='publish-row-document'>{rowId}</div>,
@@ -26,11 +36,11 @@ jest.mock('../DatabaseRowSubDocument', () => ({
   },
 }));
 
-const { ReadOnlyContext } = jest.requireMock<{ ReadOnlyContext: Context<boolean> }>('@/application/database-yjs');
+const { ReadOnlyContext } = jest.requireMock<{ ReadOnlyContext: Context<ReaderState> }>('@/application/database-yjs');
 
-function rowDocument(rowId: string, readOnly: boolean) {
+function rowDocument(rowId: string, readOnly: boolean, reader: Omit<ReaderState, 'readOnly'> = {}) {
   return (
-    <ReadOnlyContext.Provider value={readOnly}>
+    <ReadOnlyContext.Provider value={{ readOnly, ...reader }}>
       <RowSubDocument rowId={rowId} />
     </ReadOnlyContext.Provider>
   );
@@ -64,6 +74,22 @@ it('keeps the editable row document mounted while access drops to read-only and 
 it('uses the publish renderer for a row first shown read-only', () => {
   render(rowDocument('row-a', true));
 
+  expect(shownRenderer()).toBe('publish:row-a');
+});
+
+it('keeps an authenticated read-only body live once its authored content is known', () => {
+  const reader = { bindViewSync: jest.fn(), isEmptyDocument: true };
+  const { rerender } = render(rowDocument('row-a', true, reader));
+
+  expect(shownRenderer()).toBe('publish:row-a');
+  rerender(rowDocument('row-a', true, { ...reader, isEmptyDocument: false }));
+  expect(shownRenderer()).toBe('editable:row-a');
+  rerender(rowDocument('row-a', true, reader));
+  expect(mounts).toEqual(['row-a']);
+});
+
+it('uses the static reader for an authored public snapshot', () => {
+  render(rowDocument('row-a', true, { variant: UIVariant.Publish, bindViewSync: jest.fn(), isEmptyDocument: false }));
   expect(shownRenderer()).toBe('publish:row-a');
 });
 

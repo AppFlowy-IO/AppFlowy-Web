@@ -1505,6 +1505,16 @@ describe('useSync public API', () => {
     }).toThrow('Invalid Y.Doc guid');
   });
 
+  it('registers a hash-derived REST ID only for database rows', () => {
+    const ws = createWs();
+    const bc = createBroadcastChannel();
+    const doc = createDoc('18b77f7b-59ce-e85c-55bf-dd57f32db171');
+    const { result } = renderHook(() => useSync(ws, bc, defaultEventEmitter, defaultWorkspaceId));
+
+    expect(() => result.current.registerSyncContext({ doc, collabType: Types.Document })).toThrow('Invalid Y.Doc guid');
+    expect(result.current.registerSyncContext({ doc, collabType: Types.DatabaseRow }).doc).toBe(doc);
+  });
+
   it('replaces stale sync context when same guid is re-registered with different doc instance', async () => {
     const ws = createWs();
     const bc = createBroadcastChannel();

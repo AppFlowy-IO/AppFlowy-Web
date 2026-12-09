@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ReactNode, StrictMode } from 'react';
 import { createEditor, Editor } from 'slate';
 
@@ -20,8 +20,6 @@ const mockLoadCatalog = jest.fn();
 const mockCreateLinkedView = jest.fn();
 /** The block the editor's selection is in (`getBlockEntry`); none unless a test sets it. */
 let mockBlockEntry: unknown;
-const mockCapturedBlockIds: string[] = [];
-const mockPlaceBlock = jest.fn();
 const mockCheckCreation = jest.fn();
 const mockCreationOptions = jest.fn();
 const mockTranslate = (key: string) => key;
@@ -67,10 +65,7 @@ jest.mock('@/components/editor/components/panels/Panels.hooks', () => ({
 }));
 jest.mock('@/application/slate-yjs/utils/editor', () => ({ getBlockEntry: () => mockBlockEntry }));
 jest.mock('@/components/editor/utils/block-creation-target', () => ({
-  captureBlockCreationTarget: (_editor: unknown, blockId: string) => {
-    mockCapturedBlockIds.push(blockId);
-    return { assertCurrent: jest.fn(), replace: (replaceBlock: unknown) => mockPlaceBlock(blockId, replaceBlock) };
-  },
+  captureBlockCreationTarget: () => ({ assertCurrent: jest.fn(), replace: jest.fn() }),
   captureExistingDatabaseBlock: () => undefined,
 }));
 jest.mock('@/components/editor/components/toolbar/selection-toolbar/utils', () => ({
@@ -88,6 +83,12 @@ jest.mock('@/application/services/domains/view', () => {
 });
 jest.mock('@/application/database-yjs/linked-view-creation', () => ({
   createLinkedDatabaseViewForLayout: (...args: unknown[]) => mockCreateLinkedView(...args),
+}));
+/** The loading block of a linked dashboard: its own tests cover what it does to the document. */
+const mockInsertWithLoading = jest.fn();
+
+jest.mock('@/components/editor/utils/loading-database-block', () => ({
+  insertDatabaseBlockWithLoading: (...args: unknown[]) => mockInsertWithLoading(...args),
 }));
 
 /** A standalone Grid database with an existing dashboard tab. */
@@ -280,10 +281,10 @@ describe('linking an existing dashboard from the slash menu', () => {
     mockEditor.selection = null;
     // The paragraph `/` was typed in.
     mockBlockEntry = [{ blockId: 'slash-block' }, [0]];
-    mockCapturedBlockIds.length = 0;
-    mockPlaceBlock.mockReset();
     mockLoadCatalog.mockResolvedValue([SOURCE_DATABASE]);
     mockCreateLinkedView.mockResolvedValue(created);
+    // The loading block is in the document from here until the dashboard is made.
+    mockInsertWithLoading.mockImplementation((_editor: unknown, options: LoadingBlockOptions) => options.create());
     Object.assign(mockEditorContext, pageServices);
   });
 
@@ -292,10 +293,26 @@ describe('linking an existing dashboard from the slash menu', () => {
     Object.keys(pageServices).forEach((key) => delete (mockEditorContext as Record<string, unknown>)[key]);
   });
 
+  type LoadingBlockOptions = {
+    targetBlockId: string;
+    create: () => Promise<{ data: unknown; discard: () => Promise<void> }>;
+  };
+
   async function openPicker() {
     render(<SlashPanel setEmojiPosition={jest.fn()} />);
+    await reopenPicker();
+  }
+
+  async function reopenPicker() {
     fireEvent.click(screen.getByTestId('slash-menu-linkedDashboard'));
     await screen.findByText('Source database');
+  }
+
+  /** What the latest pick made for its loading block. */
+  function madeForLoadingBlock() {
+    const results = mockInsertWithLoading.mock.results;
+
+    return results[results.length - 1].value as ReturnType<LoadingBlockOptions['create']>;
   }
 
   it('lists the dashboards of a database beneath it without a click', async () => {
@@ -330,42 +347,79 @@ describe('linking an existing dashboard from the slash menu', () => {
         deletePage: pageServices.deletePage,
       })
     );
-    // The block goes where `/` was typed, captured before the copy started.
-    await waitFor(() => expect(mockPlaceBlock).toHaveBeenCalledTimes(1));
-    expect(mockCapturedBlockIds).toEqual(['slash-block']);
-    expect(mockPlaceBlock).toHaveBeenCalledWith('slash-block', expect.any(Function));
+    // The block goes where `/` was typed: a loading block first, which gets this data.
+    expect(mockInsertWithLoading).toHaveBeenCalledTimes(1);
+    expect(mockInsertWithLoading).toHaveBeenCalledWith(mockEditor, expect.objectContaining({ targetBlockId: 'slash-block' }));
+    await expect(madeForLoadingBlock()).resolves.toMatchObject({
+      data: {
+        parent_id: 'document',
+        view_ids: ['linked-dashboard'],
+        view_id: 'linked-dashboard',
+        database_id: 'database',
+      },
+    });
     expect(notify.error).not.toHaveBeenCalled();
   });
 
-  it('ignores another pick while a dashboard is still being copied', async () => {
+  it('closes the picker at once for the loading block, while the dashboard is still being copied', async () => {
+    mockCreateLinkedView.mockReturnValue(new Promise(() => undefined));
+    await openPicker();
+    fireEvent.click(screen.getByText('Team dashboard'));
+
+    await waitFor(() => expect(screen.queryByText('Team dashboard')).toBeNull());
+    expect(mockInsertWithLoading).toHaveBeenCalledTimes(1);
+    expect(mockCreateLinkedView).toHaveBeenCalledTimes(1);
+    expect(notify.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps a picker that was opened again while a dashboard is still being copied', async () => {
     let finish: (value: typeof created) => void = () => undefined;
 
-    mockCreateLinkedView.mockReturnValue(
+    mockCreateLinkedView.mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve;
       })
     );
     await openPicker();
     fireEvent.click(screen.getByText('Team dashboard'));
-    await waitFor(() => expect(mockCreateLinkedView).toHaveBeenCalledTimes(1));
-    // The picker stays open during the copy, so the row can be picked again.
-    fireEvent.click(screen.getByText('Team dashboard'));
-    fireEvent.click(screen.getByText('Source database'));
-    finish(created);
+    await waitFor(() => expect(screen.queryByText('Team dashboard')).toBeNull());
 
-    await waitFor(() => expect(mockPlaceBlock).toHaveBeenCalledTimes(1));
-    expect(mockCreateLinkedView).toHaveBeenCalledTimes(1);
+    // Another link is started while the first dashboard is copied. The first one ends.
+    await reopenPicker();
+    await act(async () => {
+      finish(created);
+      await mockInsertWithLoading.mock.results[0].value;
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+    });
+    expect(screen.getByText('Team dashboard')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Source database'));
+    await waitFor(() => expect(mockInsertWithLoading).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockCreateLinkedView).toHaveBeenCalledTimes(2));
   });
 
-  it('removes the new dashboard when the block it was meant for is gone', async () => {
-    mockPlaceBlock.mockImplementation(() => {
-      throw new Error('Database creation target is no longer editable');
-    });
+  it('removes the new dashboard when the document has no place for its block', async () => {
+    await openPicker();
+    fireEvent.click(screen.getByText('Team dashboard'));
+    await waitFor(() => expect(mockInsertWithLoading).toHaveBeenCalledTimes(1));
+    const dashboard = await madeForLoadingBlock();
+
+    await dashboard.discard();
+    expect(pageServices.deletePage).toHaveBeenCalledWith('linked-dashboard');
+
+    // A removal that fails is reported, and does not hide why there is no block.
+    pageServices.deletePage.mockRejectedValueOnce(new Error('Offline'));
+    await expect(dashboard.discard()).resolves.toBeUndefined();
+  });
+
+  it('reports why a dashboard could not be linked', async () => {
+    mockInsertWithLoading.mockRejectedValue(new Error('Database creation target is no longer editable'));
     await openPicker();
     fireEvent.click(screen.getByText('Team dashboard'));
 
-    await waitFor(() => expect(pageServices.deletePage).toHaveBeenCalledWith('linked-dashboard'));
-    expect(notify.error).toHaveBeenCalledWith('Database creation target is no longer editable');
+    await waitFor(() =>
+      expect(notify.error).toHaveBeenCalledWith('Database creation target is no longer editable')
+    );
   });
 
   it('starts an empty dashboard when the database itself is picked', async () => {

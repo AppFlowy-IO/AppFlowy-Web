@@ -13,6 +13,14 @@ import {
   widgetAtIndex,
 } from '../../support/dashboard-add-widget-helpers';
 import {
+  documentBlockTypes,
+  documentDashboardBlocks,
+  expectDashboardInLoadingBlock,
+  expectDashboardWhereLoadingBlockWas,
+  expectLoadingDashboardBlock,
+  holdLinkedDashboardCreation,
+} from '../../support/dashboard-linked-copy-helpers';
+import {
   convertedCopyViewId,
   copiedDatabaseWidget,
   CopiedDatabaseDashboard,
@@ -258,6 +266,10 @@ interface OwnedViewsMemory {
   copiedDashboardViewId?: string;
   documentViewId?: string;
   databaseCopy?: CopiedDatabaseDashboard;
+  /** Lets through the creation of the dashboard being linked into the document. */
+  startLinkedDashboard?: () => void;
+  /** The block that showed a loading placeholder for that dashboard. */
+  loadingBlockId?: string;
 }
 
 const memories = new WeakMap<Page, OwnedViewsMemory>();
@@ -299,10 +311,14 @@ async function readViewConfiguration(page: Page, databaseId: string, viewId: str
   );
 }
 
-/** The new Dashboard-layout view of the host database that is not `except`. */
-async function newDashboardViewId(page: Page, known: string[]) {
+/** The new Dashboard-layout view of `database` (the host database by default) that is not `known`. */
+async function newDashboardViewId(
+  page: Page,
+  known: string[],
   // The host database, also before the scenario's dashboard is known (a linked block being set up).
-  const databaseId = fixtureDatabase(page, dashboardWorld(page).dashboardHost ?? 'Projects').databaseId;
+  database = dashboardWorld(page).dashboardHost ?? 'Projects'
+) {
+  const databaseId = fixtureDatabase(page, database).databaseId;
   let viewId = '';
 
   await expect
@@ -514,20 +530,17 @@ When('the user duplicates the dashboard block', async ({ page }) => {
   memory(page).copiedDashboardViewId = await newDashboardViewId(page, known);
 });
 
+// The copy is not waited for: the scenario looks at the document while it is made.
 When('the user links the dashboard of {string} in a new document', async ({ page }, database: string) => {
-  const known = await hostViewIdList(page, database);
+  const entry = memory(page);
 
+  entry.viewIdsBefore = await hostViewIdList(page, database);
   await leaveEditMode(page);
-  const documentId = await createDocumentPageAndNavigate(page);
-
+  entry.documentViewId = await createDocumentPageAndNavigate(page);
   // `/Linked Dashboard` lists the database's dashboards under it: picking one copies it.
-  await openLinkedDashboardPicker(page, documentId, database);
+  await openLinkedDashboardPicker(page, entry.documentViewId, database);
+  entry.startLinkedDashboard = await holdLinkedDashboardCreation(page);
   await linkedDatabasePickerOption(page, dashboardViewId(page)).click();
-  await expect(
-    page.locator(`#editor-${documentId} [data-block-type="dashboard"]`).getByTestId('dashboard-view')
-  ).toBeVisible(WIDGET_TIMEOUT);
-  memory(page).documentViewId = documentId;
-  memory(page).copiedDashboardViewId = await newDashboardViewId(page, known);
 });
 
 // Checks ---------------------------------------------------------------------
@@ -661,6 +674,57 @@ Then('the tab bar shows only the view of widget {int}', async ({ page }, index: 
   const viewId = memory(page).shownViewIds[index];
 
   await expect.poll(() => tabBarViewIds(page), WIDGET_TIMEOUT).toEqual([viewId]);
+});
+
+Then('the document shows a loading block in place of the linked dashboard', async ({ page }) => {
+  const entry = memory(page);
+
+  if (!entry.documentViewId || !entry.startLinkedDashboard) {
+    throw new Error('No dashboard is being linked in this scenario');
+  }
+
+  entry.loadingBlockId = await expectLoadingDashboardBlock(page, entry.documentViewId);
+  entry.startLinkedDashboard();
+});
+
+// The dashboard takes the place of the loading block: the same block shows it.
+Then('the document shows a linked copy of the dashboard of {string}', async ({ page }, database: string) => {
+  const { documentViewId, loadingBlockId, viewIdsBefore } = memory(page);
+
+  if (!documentViewId || !loadingBlockId || !viewIdsBefore) {
+    throw new Error('No loading block was seen in this scenario');
+  }
+
+  await expectDashboardInLoadingBlock(page, documentViewId, loadingBlockId);
+  memory(page).copiedDashboardViewId = await newDashboardViewId(page, viewIdsBefore, database);
+});
+
+// The undo takes the loading block out, and puts back the paragraph `/` was typed in.
+When('the user undoes the loading block while the dashboard is still being copied', async ({ page }) => {
+  const entry = memory(page);
+
+  if (!entry.documentViewId || !entry.startLinkedDashboard) {
+    throw new Error('No dashboard is being linked in this scenario');
+  }
+
+  entry.loadingBlockId = await expectLoadingDashboardBlock(page, entry.documentViewId);
+  // The picker took the keyboard focus with it: a click in the document gives it back to the editor.
+  await documentDashboardBlocks(page, entry.documentViewId).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => documentBlockTypes(page, entry.documentViewId!)).toEqual(['paragraph']);
+  entry.startLinkedDashboard();
+});
+
+// As on Desktop, a loading block that is gone does not stop its dashboard.
+Then('the document shows the linked dashboard where its loading block was', async ({ page }) => {
+  const { documentViewId, loadingBlockId } = memory(page);
+
+  if (!documentViewId || !loadingBlockId) throw new Error('No loading block was seen in this scenario');
+  await expectDashboardWhereLoadingBlockWas(page, documentViewId, loadingBlockId);
+});
+
+Then('no error toast is shown', async ({ page }) => {
+  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
 });
 
 Then('the copied dashboard has {int} widgets', async ({ page }, count: number) => {

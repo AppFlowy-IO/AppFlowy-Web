@@ -2443,7 +2443,9 @@
     "inlineDatabase": {
       "viewInTrash": "This referenced database is in Trash",
       "viewDeleted": "This referenced database was permanently deleted",
-      "noAccess": "You don't have permission to view this database"
+      "noAccess": "You don't have permission to view this database",
+      "duplicating": "Duplicating database...",
+      "loading": "Loading database..."
     },
     "callout": {
       "changeIcon": "Icon",

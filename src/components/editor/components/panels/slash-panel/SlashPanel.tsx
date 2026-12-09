@@ -101,7 +101,10 @@ import { usePopoverContext } from '@/components/editor/components/block-popover/
 import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { DEFAULT_MERMAID_CODE } from '@/components/editor/components/blocks/code/constants';
-import { createDatabaseNodeData } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
+import {
+  createDatabaseNodeData,
+  createLoadingDatabaseNodeData,
+} from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
 import FormulaPopover from '@/components/editor/components/leaf/formula/FormulaPopover';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
@@ -109,6 +112,7 @@ import { getRangeRect } from '@/components/editor/components/toolbar/selection-t
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { createSubpage } from '@/components/editor/subpage/create-subpage';
 import { captureBlockCreationTarget, captureExistingDatabaseBlock } from '@/components/editor/utils/block-creation-target';
+import { insertDatabaseBlockWithLoading } from '@/components/editor/utils/loading-database-block';
 import { insertInlineEquation } from '@/components/editor/utils/math-equation';
 import { Button as OutlineButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -303,7 +307,8 @@ export function SlashPanel({
 
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
-  // The picker stays open while a linked view is created or copied: one pick at a time.
+  // The picker stays open while a linked view is created: one pick at a time. A linked
+  // dashboard closes it at once, for a loading block in the document.
   const linkingRef = useRef(false);
 
   const getIsInsideAIMeeting = useCallback(() => {
@@ -671,6 +676,12 @@ export function SlashPanel({
       }
 
       const { option, dashboard } = selection;
+      let pickerClosed = false;
+      const closePicker = () => {
+        pickerClosed = true;
+        linkingRef.current = false;
+        setLinkedPicker(null);
+      };
 
       linkingRef.current = true;
       try {
@@ -739,58 +750,59 @@ export function SlashPanel({
           const slashBlockId = getBlockEntry(editor)?.[0].blockId;
 
           if (!slashBlockId) throw new Error('The linked Dashboard insertion block is unavailable');
-          // The block where `/` was typed, even if the cursor moves while a copy is made.
-          const slashBlock = captureBlockCreationTarget(editor, slashBlockId);
+          const layout = linkedPicker.layout;
           // The database starts an empty dashboard. One of its dashboards starts a
           // copy of its widgets and global filters, with its own copies of the views
           // those widgets own, as a duplicated block does.
-          const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(linkedPicker.layout, {
-            requestViewId: documentId,
-            sourceViewId: dashboard?.view_id ?? sourceViewId,
-            duplicate: Boolean(dashboard),
-            payload: {
-              parent_view_id: documentId,
-              database_id: databaseId,
-              name: referencedName,
-              embedded: true,
-            },
-            createDatabaseView,
-            loadView,
-            loadViewMeta,
-            updatePage,
-            bindViewSync,
-            deletePage,
-            scheduleDeferredCleanup,
-          });
+          const createDashboard = async () => {
+            const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(layout, {
+              requestViewId: documentId,
+              sourceViewId: dashboard?.view_id ?? sourceViewId,
+              duplicate: Boolean(dashboard),
+              payload: {
+                parent_view_id: documentId,
+                database_id: databaseId,
+                name: referencedName,
+                embedded: true,
+              },
+              createDatabaseView,
+              loadView,
+              loadViewMeta,
+              updatePage,
+              bindViewSync,
+              deletePage,
+              scheduleDeferredCleanup,
+            });
 
-          if (databaseUpdatePending && response.database_update?.length && loadView) {
-            const databaseDoc = await loadView(response.view_id, false, false, { databaseId });
+            if (databaseUpdatePending && response.database_update?.length && loadView) {
+              const databaseDoc = await loadView(response.view_id, false, false, { databaseId });
 
-            applyYDoc(databaseDoc, new Uint8Array(response.database_update));
-          }
-
-          try {
-            slashBlock.replace((blockId) =>
-              turnInto(
-                blockType,
-                createDatabaseNodeData({ parentId: documentId, viewIds: [response.view_id], databaseId }),
-                blockId
-              )
-            );
-          } catch (error) {
-            // No block shows the new dashboard: remove it rather than leave it behind.
-            try {
-              await deletePage?.(response.view_id);
-            } catch (cleanupError) {
-              Log.warn('[SlashPanel] failed to remove a linked dashboard without a block', {
-                viewId: response.view_id,
-                error: cleanupError,
-              });
+              applyYDoc(databaseDoc, new Uint8Array(response.database_update));
             }
 
-            throw error;
-          }
+            return {
+              data: createDatabaseNodeData({ parentId: documentId, viewIds: [response.view_id], databaseId }),
+              discard: async () => {
+                try {
+                  await deletePage?.(response.view_id);
+                } catch (cleanupError) {
+                  Log.warn('[SlashPanel] failed to remove a linked dashboard without a block', {
+                    viewId: response.view_id,
+                    error: cleanupError,
+                  });
+                }
+              },
+            };
+          };
 
+          // A copy is a request per view the widgets own. The block where `/` was
+          // typed shows a loading block meanwhile, even if the cursor moves.
+          closePicker();
+          await insertDatabaseBlockWithLoading(editor, {
+            targetBlockId: slashBlockId,
+            insertLoading: (blockId) => turnInto(blockType, createLoadingDatabaseNodeData(documentId), blockId),
+            create: createDashboard,
+          });
           return;
         }
 
@@ -846,8 +858,8 @@ export function SlashPanel({
 
         notify.error(error.message);
       } finally {
-        linkingRef.current = false;
-        setLinkedPicker(null);
+        // A picker that a loading block took over from may be open again, for another link.
+        if (!pickerClosed) closePicker();
       }
     },
     [

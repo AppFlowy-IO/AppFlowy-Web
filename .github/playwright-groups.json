@@ -64,8 +64,8 @@
   },
   {
     "name": "mention-search-bdd",
-    "spec": "playwright/.features-gen/playwright/bdd/features/editor/mention-search.feature.spec.js",
-    "description": "Mention panel search: defaults, typed sections, keep-and-narrow and the local lane",
+    "spec": "playwright/.features-gen/playwright/bdd/features/editor/mention-search.feature.spec.js playwright/.features-gen/playwright/bdd/features/editor/slash-menu-input.feature.spec.js",
+    "description": "Mention search defaults, filtering and local results, plus slash menu keyboard input",
     "bdd": "true",
     "shard": "",
     "workers": "1"

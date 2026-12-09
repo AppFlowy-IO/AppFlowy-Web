@@ -263,6 +263,7 @@ export const PanelProvider = ({
   useEffect(() => {
     const { insertText } = editor;
 
+    // iPad Safari can deliver keydown before text input. Anchor the search after Slate inserts the trigger.
     editor.insertText = (text: string, options?: TextInsertTextOptions) => {
       insertText(text, options);
       const { selection } = editor;
@@ -336,20 +337,7 @@ export const PanelProvider = ({
       const { key } = e;
       const target = e.target;
 
-      if (!(target instanceof Node) || !ReactEditor.hasEditableTarget(editor, target)) return;
-
-      if (!openRef.current) {
-        if (!isPanelTriggerCharacter(key) || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-
-        const trigger: PanelTriggerCharacter = key;
-
-        window.setTimeout(() => {
-          if (!openRef.current) {
-            openTriggerPanel(panelTypeByTrigger[trigger], trigger);
-          }
-        }, 0);
-        return;
-      }
+      if (!openRef.current || !(target instanceof Node) || !ReactEditor.hasEditableTarget(editor, target)) return;
 
       switch (key) {
         case 'Escape':
@@ -382,7 +370,7 @@ export const PanelProvider = ({
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [closePanel, editor, openTriggerPanel]);
+  }, [closePanel, editor]);
 
   useEffect(() => {
     const handleDocumentKeyDown = (e: KeyboardEvent) => {
