@@ -90,8 +90,7 @@ Given('a workspace chat has no selected pages and an unrelated LLM experiment do
 
     await route.fulfill({ json: { code: 0, data: { message_id: questionId, items, message } } });
   });
-  await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
-  await page.goto(chatUrl);
+  await signInWithPasswordViaUi(page, owner.email, owner.password, 0, chatUrl);
   await expect(page.getByTestId('chat-input-send')).toBeVisible({ timeout: 45_000 });
   await expect(page.getByTestId('chat-input-web-search-toggle')).toHaveAttribute('aria-pressed', 'false');
 });
@@ -315,6 +314,7 @@ Then('the saved answer {string} is visible after reopening without progress labe
   await expectNoAnswerActivity(page);
   if (process.env.PLAYWRIGHT_VIDEO === 'on') await page.screenshot({ path: $testInfo.outputPath('finished-answer.png') });
   await page.reload();
+  await expect(messages).toBeVisible({ timeout: 30_000 });
   await expect(messages.getByText(answer, { exact: true })).toBeVisible();
   await expectNoAnswerActivity(page);
   await expect(messages.getByText('Please check my question.', { exact: true })).toHaveCount(1);
