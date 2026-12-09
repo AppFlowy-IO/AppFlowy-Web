@@ -4,6 +4,7 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage, type ChatMessageMetadata, StreamType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { emitChatFrame, expectStreamRequests, installChatProgressStream } from '../../support/chat-progress-stream';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { createStarterActor, createStarterView, createStarterWorkspace } from '../../support/page-starter-questions';
 
@@ -16,7 +17,7 @@ const quote = 'The test feed reported USD 42.17 at 14:30 UTC on 12 January 2026.
 const verifyPrice = "How can I verify NVIDIA's stock price?";
 const instructions = 'Look up NVDA on its listing exchange and check the last trade timestamp.';
 const quoteUrl = 'https://quotes.example.test/nvda';
-const states = new WeakMap<Page, { path: string; chatUrl: string; questionId?: number; followupQuestionId?: number; missingQuote?: boolean }>();
+const states = new WeakMap<Page, { path: string; chatUrl: string; token: string; document: string; questionId?: number; followupQuestionId?: number; missingQuote?: boolean }>();
 
 function state(page: Page) {
   const value = states.get(page);
@@ -45,7 +46,7 @@ Given('a workspace chat has no selected pages and an unrelated LLM experiment do
   const history = () => apiGet<{ messages: ChatMessage[] }>(request, owner.token, path + '/message');
 
   expect((await settings()).rag_ids).toEqual([]);
-  states.set(page, { path, chatUrl });
+  states.set(page, { path, chatUrl, token: owner.token, document: doc });
   // Only inference output is controlled. Resolve its input from the real saved question and search setting.
   await page.route((url) => url.pathname === path + '/answer/stream', async (route) => {
     const questionId = route.request().postDataJSON().question_id;
@@ -186,4 +187,91 @@ Then('the answer shows the dated test quote and links to its web source', async 
 Then('reopening the chat still links to the same web source', async ({ page }) => {
   await page.reload();
   await expectCitedQuote(page);
+});
+
+Given('the experiment document is selected for this chat', async ({ page, request }) => {
+  const current = state(page);
+
+  await apiPost(request, current.token, current.path + '/settings', {
+    source_mode: 'selected', full_workspace: false, rag_ids: [current.document],
+  });
+  await page.reload();
+  await expect(page.getByTestId('chat-input-send')).toBeVisible();
+});
+
+When('I send a question with a controlled answer stream', async ({ page }) => {
+  const current = state(page);
+
+  await installChatProgressStream(page, current.path);
+  await page.locator('textarea').fill('Please check my question.');
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === current.path + '/message/question');
+
+  await page.getByTestId('chat-input-send').click();
+  current.questionId = (await (await saved).json()).data.message_id;
+  await expectStreamRequests(page, [current.questionId!]);
+});
+
+Then('the chat waits without claiming it read or indexed any pages', async ({ page }) => {
+  const progress = page.locator('#messages-scroller').getByRole('log');
+
+  await expect(progress).toBeVisible();
+  await expect(progress).not.toContainText(/reading pages|search update/i);
+});
+
+When('the server reports {string}', async ({ page }, status: string) => {
+  await emitChatFrame(page, { [StreamType.PROGRESS]: status });
+  await expect(page.locator('#messages-scroller').getByRole('log').getByText(status, { exact: true })).toBeVisible();
+});
+
+Then('the chat shows the reported steps and never promises an index completion', async ({ page }) => {
+  const progress = page.locator('#messages-scroller').getByRole('log');
+
+  await expect(progress).toContainText('Reading pages for your question');
+  await expect(progress).not.toContainText(/completed|finished|indexing now/i);
+  await emitChatFrame(page, { [StreamType.PROGRESS]: 'Private wiki: unpublished page title' });
+  await expect(progress).not.toContainText('unpublished page title');
+});
+
+Then('quote verification and workspace index updates have not been reported', async ({ page }) => {
+  await expect(page.locator('#messages-scroller').getByRole('log')).not.toContainText(/verifying public quote|search update/i);
+});
+
+When('the server answers {string}', async ({ page }, text: string) => {
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === state(page).path + '/message/answer');
+
+  await emitChatFrame(page, { [StreamType.TEXT]: text }, true);
+  expect((await (await saved).json()).code).toBe(0);
+});
+
+Then('the saved answer {string} is visible after reopening without progress labels', async ({ page }, answer: string) => {
+  const messages = page.locator('#messages-scroller');
+
+  await expect(messages.getByText(answer, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(messages.getByText(answer, { exact: true })).toBeVisible();
+  await expect(messages.getByRole('log')).toHaveCount(0);
+  await expect(messages.getByText('Please check my question.', { exact: true })).toHaveCount(1);
+});
+
+const sourceError = "Chat couldn't read its workspace sources. Try again later.";
+
+When('the server cannot read the chat sources', async ({ page }) => {
+  await emitChatFrame(page, {
+    code: -5, message: sourceError,
+    user_error: { schema_version: 1, reason: 'CHAT_SOURCES_UNAVAILABLE', locale: 'en', message: sourceError },
+  }, true);
+});
+
+Then('the source error offers to retry inside the conversation', async ({ page }) => {
+  const error = page.locator('#messages-scroller').getByRole('alert');
+
+  await expect(error).toContainText(sourceError);
+  await expect(error.getByRole('button', { name: 'Retry' })).toBeEnabled();
+});
+
+When('I retry that same saved question', async ({ page }) => {
+  const id = state(page).questionId!;
+
+  await page.locator('#messages-scroller').getByRole('alert').getByRole('button', { name: 'Retry' }).click();
+  await expectStreamRequests(page, [id, id]);
 });

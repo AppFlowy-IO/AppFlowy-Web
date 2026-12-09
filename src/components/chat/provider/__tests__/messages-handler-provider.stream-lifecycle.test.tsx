@@ -335,6 +335,28 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     expect(messagesContext.answerApplying).toBe(false);
   });
 
+  it('preserves a typed source failure inline without saving partial output or repeating it as a toast', async () => {
+    const stream = createStream();
+    const message = "Chat couldn't read its workspace sources. Try again later.";
+    const failure = Object.assign(new Error(message), {
+      code: -5, user_error: { schema_version: 1, reason: 'CHAT_SOURCES_UNAVAILABLE', locale: 'en', message },
+    });
+
+    renderHandler();
+    const { pending } = await startStream();
+
+    await act(async () => {
+      stream.emit('Partial answer', [], false);
+      stream.completion.reject(failure);
+      await expect(pending).rejects.toBe(failure);
+    });
+
+    expect(mockRequest.saveAnswer).not.toHaveBeenCalled();
+    expect(mockRemoveMessages).not.toHaveBeenCalled();
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(messagesContext.answerApplying).toBe(false);
+  });
+
   it('honors manual stop before the cancellation handle is available', async () => {
     const stream = createStream(true);
 

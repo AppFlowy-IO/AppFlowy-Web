@@ -17,6 +17,7 @@ import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
 import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
+import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
   ChatMessageMetadata,
@@ -539,8 +540,9 @@ function useMessagesHandler() {
         // eslint-disable-next-line
       } catch (e: any) {
         if (!isCurrent()) return;
-        toast.error(e.message);
         setAnswerApplying(false);
+        if (isChatSourceReadFailure(e)) throw e;
+        toast.error(e.message);
         const code = e.code;
 
         if (code !== ERROR_CODE_NO_LIMIT) {

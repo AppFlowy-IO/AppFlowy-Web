@@ -25,3 +25,45 @@ Feature: Ask general and public questions in a workspace chat
     And I ask "help me check the stock price of nvida" in the workspace chat
     Then the answer explains the live quote is unavailable and shows no unused source chips
     And I can choose the suggested question about verifying the price
+
+  @chat-progress
+  Scenario Outline: Show only the reported search update while reading a selected page
+    Given the experiment document is selected for this chat
+    When I send a question with a controlled answer stream
+    Then the chat waits without claiming it read or indexed any pages
+    When the server reports "Reading pages for your question"
+    And the server reports "<admission>"
+    Then the chat shows the reported steps and never promises an index completion
+    When the server answers "The experiment tracks response quality."
+    Then the saved answer "The experiment tracks response quality." is visible after reopening without progress labels
+
+    Examples:
+      | admission            |
+      | Search update queued |
+      | Search update pending|
+
+  @chat-progress
+  Scenario Outline: Keep a public lookup limitation with the answer after reopening
+    When I enable web search in the composer
+    And I send a question with a controlled answer stream
+    And the server reports "Searching the web"
+    And the server reports "<status>"
+    Then quote verification and workspace index updates have not been reported
+    When the server answers "<answer>"
+    Then the saved answer "<answer>" is visible after reopening without progress labels
+
+    Examples:
+      | status                                | answer                                                  |
+      | Web search is temporarily unavailable | Web search was unavailable. I couldn't check the price. |
+      | Web search found no results           | Web search returned no matching results for that price. |
+
+  @chat-progress
+  Scenario: Retry an unavailable selected page without posting a second question
+    Given the experiment document is selected for this chat
+    When I send a question with a controlled answer stream
+    And the server reports "Reading pages for your question"
+    And the server cannot read the chat sources
+    Then the source error offers to retry inside the conversation
+    When I retry that same saved question
+    And the server answers "The selected page is readable again."
+    Then the saved answer "The selected page is readable again." is visible after reopening without progress labels

@@ -66,7 +66,7 @@ describe('answer stream transport lifetime', () => {
       .rejects.toMatchObject({ code: -5, httpStatus: 503, message });
     const { headers } = jest.mocked(global.fetch).mock.calls[0][1] as { headers: Record<string, string> };
 
-    expect(headers.Accept).toBe('*/*, application/json; appflowy-error-schema=1');
+    expect(headers.Accept).toBe('application/x-ndjson; chat-progress=1, */*, application/json; appflowy-error-schema=1');
     expect(headers['Accept-Language']).toBe('fr-CA');
     expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain('x-appflowy-error-schema');
   });
@@ -120,7 +120,9 @@ describe('answer stream transport lifetime', () => {
 
     await expect(new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, jest.fn()))
       .rejects.toMatchObject({ code: 1057, httpStatus: 503, message: 'This action timed out.' });
-    expect(jest.mocked(global.fetch).mock.calls[0][1]?.headers).toEqual(expect.objectContaining({ Accept: '*/*' }));
+    expect(jest.mocked(global.fetch).mock.calls[0][1]?.headers).toEqual(
+      expect.objectContaining({ Accept: 'application/x-ndjson; chat-progress=1, */*' })
+    );
   });
 
   it('aborts fetch before response headers arrive', async () => {
@@ -175,6 +177,21 @@ describe('answer stream transport lifetime', () => {
 
     expect(onMessage).toHaveBeenLastCalledWith('partial answer', [], true);
     expect(body.locked).toBe(false);
+  });
+
+  it('ignores unknown progress payloads while streaming a legacy answer', async () => {
+    const { source } = openStream();
+    const onMessage = jest.fn();
+    const onProgress = jest.fn();
+    const { streamPromise } = await new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, onMessage, onProgress);
+
+    for (const frame of [{ '5': { future: 'field' } }, { '5': 'Reading pages for your question' }, { '1': 'Hello' }]) {
+      source.enqueue(new TextEncoder().encode(JSON.stringify(frame) + '\n'));
+    }
+    source.close();
+    await streamPromise;
+    expect(onProgress.mock.calls).toEqual([['Reading pages for your question']]);
+    expect(onMessage).toHaveBeenLastCalledWith('Hello', [], true);
   });
 
   it.each([

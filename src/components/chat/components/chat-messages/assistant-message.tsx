@@ -11,7 +11,9 @@ import { useMessagesHandlerContext } from '@/components/chat/provider/messages-h
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
 import { useResponseFormatContext } from '@/components/chat/provider/response-format-provider';
 import { useSuggestionsContext } from '@/components/chat/provider/suggestions-provider';
+import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import { ChatInputMode } from '@/components/chat/types';
+import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 import { AnswerMd } from '../chat-messages/answer-md';
@@ -22,12 +24,25 @@ import { MessageSuggestions } from '../chat-messages/message-suggestions';
 import MessageCheckbox from './message-checkbox';
 
 const MAX_PROGRESS_STEPS = 5;
+const PUBLIC_PROGRESS = new Set([
+  'Reading pages for your question', 'Search update queued', 'Search update pending',
+  'Searching the web', 'Web search is temporarily unavailable', 'Web search found no results',
+  'Verifying public quote', 'Searching workspace documents', 'Listing attached documents', 'Fetching web page',
+]);
+
+function publicProgressText(step: string) {
+  if (PUBLIC_PROGRESS.has(step)) return step;
+  // Older servers include the query or destination in tool progress.
+  if (step.startsWith('Searching the web for ')) return 'Searching the web';
+  if (step.startsWith('Searching workspace documents for ')) return 'Searching workspace documents';
+  if (step.startsWith('Fetching http')) return 'Fetching web page';
+}
 
 export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boolean }) {
   const isOfficialHosted = useIsOfficialHosted();
   const { getMessage } = useChatMessagesContext();
   const { responseFormat, responseMode } = useResponseFormatContext();
-  const { fetchAnswerStream } = useMessagesHandlerContext();
+  const { fetchAnswerStream, answerApplying } = useMessagesHandlerContext();
 
   const { getMessageSuggestions } = useSuggestionsContext();
 
@@ -38,7 +53,8 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
   const resolvedSources = useResolvedMessageSources(sources);
 
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<{ message: string; isResponseLimit: boolean } | null>(null);
+  const [error, setError] = useState<{ message: string; isResponseLimit: boolean; canRetry: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<string>('');
   const [done, setDone] = useState<boolean>(false);
   const [progressSteps, setProgressSteps] = useState<{ id: number; text: string }[]>([]);
@@ -47,10 +63,14 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
   const { t } = useTranslation();
 
   const handleProgress = useCallback((step: string) => {
+    const text = publicProgressText(step);
+
+    if (!text) return;
     const id = ++stepIdRef.current;
 
     setProgressSteps((prev) => {
-      const next = [...prev, { id, text: step }];
+      if (prev[prev.length - 1]?.text === text) return prev;
+      const next = [...prev, { id, text }];
 
       return next.length > MAX_PROGRESS_STEPS ? next.slice(-MAX_PROGRESS_STEPS) : next;
     });
@@ -103,13 +123,14 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
         setError({
           message: getErrorMessage(e, '') || request.t('chat.errors.responseUnavailable'),
           isResponseLimit: isAPIErrorCode(e, ERROR_CODE_NO_LIMIT),
+          canRetry: isChatSourceReadFailure(e),
         });
         setLoading(false);
       }
     })();
 
     return () => controller.abort();
-  }, [questionId]);
+  }, [questionId, attempt]);
 
   const suggestions = useMemo(() => {
     if (!questionId) return null;
@@ -126,13 +147,18 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
                 <div className='flex items-center gap-3'>
                   <Error className='!min-h-5 !min-w-5 text-icon-error-thick' />
                   {isOfficialHosted && error.isResponseLimit ? t('chat.errors.responseLimit') : error.message}
+                  {error.canRetry && (
+                    <Button variant='outline' size='sm' disabled={answerApplying} onClick={() => setAttempt((value) => value + 1)}>
+                      {t('chat.retry')}
+                    </Button>
+                  )}
                 </div>
               </AlertDescription>
             </Alert>
           </div>
         </div>
       ) : loading ? (
-        <div className={'flex flex-col gap-1 overflow-hidden pl-0.5'}>
+        <div role='log' aria-live='polite' aria-relevant='additions text' className={'flex flex-col gap-1 overflow-hidden pl-0.5'}>
           {progressSteps.length > 0 ? (
             <>
               {progressSteps.map((step, i) => (

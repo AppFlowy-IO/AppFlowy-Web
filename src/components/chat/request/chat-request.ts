@@ -416,7 +416,7 @@ export class ChatRequest {
       method: 'POST',
       signal,
       headers: {
-        ...cloudErrorHeadersForFetch(url),
+        ...cloudErrorHeadersForFetch(url, 'application/x-ndjson; chat-progress=1, */*'),
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
         'ai-model': payload.model_name || 'Auto',
@@ -482,7 +482,7 @@ export class ChatRequest {
               }
 
               if (key === StreamType.PROGRESS) {
-                onProgress?.(value as string);
+                if (typeof value === 'string') onProgress?.(value);
                 return;
               }
 

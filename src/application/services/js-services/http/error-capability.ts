@@ -81,9 +81,9 @@ export function applyErrorCapability(
 }
 
 /** Native streams bypass the Axios interceptor but negotiate the same Cloud error contract. */
-export function cloudErrorHeadersForFetch(url: string): Record<string, string> {
+export function cloudErrorHeadersForFetch(url: string, accept: string): Record<string, string> {
   const baseURL = getCloudBaseURL();
-  const headers = new AxiosHeaders({ Accept: '*/*' });
+  const headers = new AxiosHeaders({ Accept: accept });
 
   applyErrorCapability({ headers, url }, baseURL, resolveLocalApiBaseURL(baseURL));
   return Object.fromEntries(Array.from(headers, ([name, value]) => [name, String(value)]));
