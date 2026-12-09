@@ -245,17 +245,22 @@ Then('the answer gives the exact headcount and cites the Employees database with
     databaseId: grid.database, viewId: grid.tab, answer: finalText, citations,
   }, null, 2));
   await $testInfo.attach('employee-headcount', { path: proof, contentType: 'application/json' });
-  const headcount = /\b(?:three|3)\s+(?:(?:active|current|listed|total)\s+)?employees?\b|\b(?:headcount|employees?|staff)\b[^.\n]{0,45}\b(?:three|3)\b/i;
-
-  expect(finalText.replace(/\*+/g, '')).toMatch(headcount);
-  expect(citations).toContainEqual(expect.objectContaining({
+  // The default Web answer layout is a bullet list. Its single count links through the
+  // native source chip, whose metadata is also saved when the shared chat is reopened.
+  expect(finalText.trim()).toBe('- 3');
+  expect(citations).toEqual([expect.objectContaining({
     source_kind: 'database_view_count', view_id: grid.tab, database_id: grid.database,
-  }));
+  })]);
   const reply = page.locator(`[data-message-id="${answerId}"]`);
+  const expectCountWithSource = async () => {
+    await expect(reply.locator('[data-slate-editor="true"]')).toHaveText('3');
+    await expect(reply.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
+    await expect(reply.getByRole('button', { name: 'Employees', exact: true })).toHaveCount(1);
+    await expect(reply.getByRole('log')).toHaveCount(0);
+    await expect(reply.getByText('Answer activity', { exact: true })).toHaveCount(0);
+  };
 
-  await expect(reply).toContainText(headcount);
-  await expect(reply).toContainText('【Employees】');
-  if (citations.length === 1) await expect(reply.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
+  await expectCountWithSource();
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
   const after = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, state.owner.token, `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`
@@ -267,6 +272,8 @@ Then('the answer gives the exact headcount and cites the Employees database with
   await page.screenshot({ path: screenshot });
   await $testInfo.attach('employee-headcount-chat', { path: screenshot, contentType: 'image/png' });
 
+  await page.reload();
+  await expectCountWithSource();
   const directory = reply.getByRole('button', { name: 'Employees', exact: true });
   const groupsRows = (await directory.getAttribute('aria-haspopup')) === 'menu';
 
