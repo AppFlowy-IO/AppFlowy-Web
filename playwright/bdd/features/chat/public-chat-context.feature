@@ -74,23 +74,28 @@ Feature: Ask general and public questions in a workspace chat
     And the saved answer "The experiment tracks response quality." is visible after reopening without progress labels
 
   @chat-progress
-  Scenario: Retry an unavailable selected page without posting a second question
+  Scenario Outline: Retry a workspace source error without posting a second question
     Given the experiment document is selected for this chat
     When I send a question with a controlled answer stream
     And the server reports "Reading pages for your question"
-    And the server cannot read the chat sources
-    Then the source error offers to retry inside the conversation
+    And the server returns the chat source error "<reason>"
+    Then the conversation offers Retry and explains "<explanation>"
     When I retry that same saved question
     And the server answers "The selected page is readable again."
     Then the saved answer "The selected page is readable again." is visible after reopening without progress labels
+
+    Examples:
+      | reason                       | explanation                                          |
+      | CHAT_SOURCES_UNAVAILABLE     | Chat couldn't read its workspace sources.            |
+      | CHAT_WORKSPACE_SYNC_REQUIRED | Chat can't verify access to workspace pages while they're out of sync. |
 
   @chat-progress
   Scenario: Reopen an unanswered question and retry the saved turn
     Given the experiment document is selected for this chat
     When I send a question with a controlled answer stream
     And the server reports "Reading pages for your question"
-    And the server cannot read the chat sources
-    Then the source error offers to retry inside the conversation
+    And the server returns the chat source error "CHAT_WORKSPACE_SYNC_REQUIRED"
+    Then the conversation offers Retry and explains "If this continues, contact your workspace administrator."
     When I reopen the chat and retry my unanswered question
     And the server answers "The selected page is readable again."
     Then the saved answer "The selected page is readable again." is visible after reopening without progress labels

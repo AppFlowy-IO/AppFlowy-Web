@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
@@ -8,7 +10,10 @@ import { emitChatFrame, expectStreamRequests, installChatProgressStream } from '
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { createStarterActor, createStarterView, createStarterWorkspace } from '../../support/page-starter-questions';
 
+import type ErrorCatalog from '../../../src/application/errors/shared-error-catalog.json';
+
 const { After, Given, When, Then } = createBdd();
+const errorCatalog = createRequire(import.meta.url)('../../../src/application/errors/shared-error-catalog.json') as typeof ErrorCatalog;
 const explanation = 'A large language model learns patterns from text to generate language.';
 const followup = 'How does a language model learn from text?';
 const trainingAnswer = 'During training it predicts the next token and adjusts its weights when the prediction is wrong.';
@@ -305,19 +310,19 @@ Then('the saved answer {string} is visible after reopening without progress labe
   await expect(messages.getByText('Please check my question.', { exact: true })).toHaveCount(1);
 });
 
-const sourceError = "Chat couldn't read its workspace sources. Try again later.";
+When('the server returns the chat source error {string}', async ({ page }, reason: keyof typeof errorCatalog.reasons) => {
+  const message = errorCatalog.reasons[reason];
 
-When('the server cannot read the chat sources', async ({ page }) => {
+  expect(message).toBeTruthy();
   await emitChatFrame(page, {
-    code: -5, message: sourceError,
-    user_error: { schema_version: 1, reason: 'CHAT_SOURCES_UNAVAILABLE', locale: 'en', message: sourceError },
+    code: -5, message, user_error: { schema_version: 1, reason, locale: 'en', message },
   }, true);
 });
 
-Then('the source error offers to retry inside the conversation', async ({ page }) => {
+Then('the conversation offers Retry and explains {string}', async ({ page }, explanation: string) => {
   const error = page.locator('#messages-scroller').getByRole('alert');
 
-  await expect(error).toContainText(sourceError);
+  await expect(error).toContainText(explanation);
   await expect(error.getByRole('button', { name: 'Retry' })).toBeEnabled();
   await page.getByText('Answer activity', { exact: true }).click();
   await expect(page.locator('#messages-scroller details')).toContainText('Reading pages for your question');
