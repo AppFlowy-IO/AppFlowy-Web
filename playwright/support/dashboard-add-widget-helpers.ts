@@ -50,6 +50,11 @@ export function layoutOf(name: string): DatabaseViewLayout {
   return layout;
 }
 
+/** The name the picker gives a new view of `layout`: its New view label ("Table" for a Grid). */
+function newViewNameOf(layout: DatabaseViewLayout): string | undefined {
+  return Object.keys(PICKER_LAYOUT_LABELS).find((label) => PICKER_LAYOUT_LABELS[label] === layout);
+}
+
 // ---------------------------------------------------------------------------
 // Persisted state
 // ---------------------------------------------------------------------------
@@ -164,6 +169,7 @@ export async function chooseNewViewType(page: Page, layoutName: string) {
 export async function createWidgetViewThroughPicker(page: Page, layoutName: string, database: string) {
   const target = fixtureDatabase(page, database);
   const layout = layoutOf(layoutName);
+  const viewName = newViewNameOf(layout) ?? layoutName;
   const widgetId = await openWidgetPicker(page);
 
   if (target.databaseId === hostDatabase(page).databaseId) {
@@ -191,7 +197,7 @@ export async function createWidgetViewThroughPicker(page: Page, layoutName: stri
         return (
           widget?.database_id === target.databaseId &&
           view?.layout === layout &&
-          new RegExp(`^${escapeRegExp(layoutName)}( \\(\\d+\\))?$`).test(view.name ?? '')
+          new RegExp(`^${escapeRegExp(viewName)}( \\(\\d+\\))?$`).test(view.name ?? '')
         );
       },
       { ...WIDGET_TIMEOUT, message: `waiting for the widget to show a new ${layoutName} view of "${database}"` }

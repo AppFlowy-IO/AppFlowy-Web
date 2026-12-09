@@ -3,8 +3,10 @@ import { View, ViewLayout } from '@/application/types';
 import {
   addViewId,
   createDatabaseNodeData,
+  createLoadingDatabaseNodeData,
   getLegacyTabIds,
   hasLegacyTabMembership,
+  isLoadingDatabaseBlock,
   removeViewId,
   replaceViewIds,
   serializeDatabaseNodeData,
@@ -116,5 +118,23 @@ describe('database block view ID compatibility', () => {
       view_ids: ['linked-view'],
       view_id: 'linked-view',
     });
+  });
+});
+
+describe('a database block whose view is still being made', () => {
+  it('is saved as desktop saves its own loading block', () => {
+    const loading = createLoadingDatabaseNodeData('document-id');
+
+    // Desktop reads `is_loading`; a view or a database id would make either client look for a view.
+    expect(loading).toEqual({ parent_id: 'document-id', is_loading: true });
+    expect(serializeDatabaseNodeData(loading)).toBe('{"parent_id":"document-id","is_loading":true}');
+    expect(hasLegacyTabMembership(loading)).toBe(false);
+  });
+
+  it('is loading only while it says so', () => {
+    expect(isLoadingDatabaseBlock(createLoadingDatabaseNodeData('document-id'))).toBe(true);
+    // Desktop ends the loading with `false`; the web replaces the data.
+    expect(isLoadingDatabaseBlock({ parent_id: 'document-id', is_loading: false, view_ids: ['view'] })).toBe(false);
+    expect(isLoadingDatabaseBlock(createDatabaseNodeData({ parentId: 'document-id', viewIds: ['view'] }))).toBe(false);
   });
 });
