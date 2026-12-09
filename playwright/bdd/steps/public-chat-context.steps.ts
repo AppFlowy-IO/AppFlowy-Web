@@ -17,7 +17,7 @@ const quote = 'The test feed reported USD 42.17 at 14:30 UTC on 12 January 2026.
 const verifyPrice = "How can I verify NVIDIA's stock price?";
 const instructions = 'Look up NVDA on its listing exchange and check the last trade timestamp.';
 const quoteUrl = 'https://quotes.example.test/nvda';
-const states = new WeakMap<Page, { path: string; chatUrl: string; token: string; document: string; questionId?: number; followupQuestionId?: number; missingQuote?: boolean }>();
+const states = new WeakMap<Page, { path: string; chatUrl: string; parentViewPath: string; token: string; document: string; questionId?: number; followupQuestionId?: number; missingQuote?: boolean }>();
 
 function state(page: Page) {
   const value = states.get(page);
@@ -46,7 +46,7 @@ Given('a workspace chat has no selected pages and an unrelated LLM experiment do
   const history = () => apiGet<{ messages: ChatMessage[] }>(request, owner.token, path + '/message');
 
   expect((await settings()).rag_ids).toEqual([]);
-  states.set(page, { path, chatUrl, token: owner.token, document: doc });
+  states.set(page, { path, chatUrl, parentViewPath: `/api/workspace/${id}/view/${space}`, token: owner.token, document: doc });
   // Only inference output is controlled. Resolve its input from the real saved question and search setting.
   await page.route((url) => url.pathname === path + '/answer/stream', async (route) => {
     const questionId = route.request().postDataJSON().question_id;
@@ -118,6 +118,24 @@ When('I ask {string} in the workspace chat', async ({ page }, question: string) 
   expect(data.content).toBe(question);
   expect((await answered.json()).code).toBe(0);
   current.questionId = data.message_id;
+});
+
+Given('the parent source picker cannot load its page tree', async ({ page }) => {
+  const { parentViewPath } = state(page);
+  const isPickerTree = (url: URL) => url.pathname === parentViewPath && url.searchParams.get('depth') === '50';
+
+  await page.route(isPickerTree, (route) => route.fulfill({ status: 503, json: { code: 1057, message: 'Folder view is busy' } }));
+  await Promise.all([
+    page.waitForResponse((response) => response.status() === 503 && isPickerTree(new URL(response.url()))),
+    page.reload(),
+  ]);
+
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+});
+
+Then('the answer appears with zero selected pages', async ({ page }) => {
+  await expect(page.locator('#messages-scroller').getByText(explanation, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
 });
 
 Given('the public search cannot verify the price', async ({ page }) => {

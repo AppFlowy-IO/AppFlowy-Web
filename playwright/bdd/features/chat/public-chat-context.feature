@@ -8,6 +8,11 @@ Feature: Ask general and public questions in a workspace chat
     When I ask "what is llm" in the workspace chat
     Then I can send the suggested follow-up about how language models learn
 
+  Scenario: Send a typed workspace question while the parent source picker is unavailable
+    Given the parent source picker cannot load its page tree
+    When I ask "what is llm" in the workspace chat
+    Then the answer appears with zero selected pages
+
   Scenario: Ask for an NVIDIA quote while web search is off
     When I ask "help me check the stock price of nvida" in the workspace chat
     Then the answer explains the live quote is unavailable and shows no unused source chips
