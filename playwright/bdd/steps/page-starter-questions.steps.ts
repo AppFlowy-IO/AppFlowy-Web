@@ -83,6 +83,7 @@ type Scenario = Dispatch & {
     saved: { source_mode: string; rag_ids: string[] };
   };
   sourceQuestion?: string;
+  discoveryQuestion?: string;
 };
 
 const scenarios = new WeakMap<Page, Scenario>();
@@ -442,11 +443,13 @@ Given("the radio briefing is the chat's only selected source", async ({ page, re
 });
 
 async function previewQuestion(
-  page: Page, state: Scenario, question: string, expected: object, expectedIds = [state.grid.tab]
+  page: Page, state: Scenario, question: string,
+  expected: { confirm: false; view_ids: string[]; question?: string }, expectedIds = [state.grid.tab]
 ) {
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;
 
   state.sourceQuestion = question;
+  state.discoveryQuestion = expected.question;
   await page.locator('textarea').fill(question);
   const send = async () => {
     const [preview] = await Promise.all([
@@ -645,7 +648,10 @@ When('I choose to add the database and send my question', async ({ page }) => {
     sourceReferenceReply(page).getByRole('button', { name: 'Add and send' }).click(),
   ]);
 
-  expect(confirmation.request().postDataJSON()).toEqual({ confirm: true, view_ids: [state.grid.tab] });
+  expect(confirmation.request().postDataJSON()).toEqual({
+    confirm: true, view_ids: [state.grid.tab],
+    ...(state.discoveryQuestion && { discovery_question: state.discoveryQuestion }),
+  });
   expect(await confirmation.json()).toMatchObject({ code: 0 });
   expect(await question.json()).toMatchObject({ code: 0, data: { content: state.sourceQuestion } });
 });
