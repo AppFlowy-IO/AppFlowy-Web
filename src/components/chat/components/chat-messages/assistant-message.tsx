@@ -36,7 +36,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
   const sources = message?.meta_data;
   const resolvedSources = useResolvedMessageSources(sources);
 
-  const [loading, setLoading] = useState(false);
+  const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<{ message: string; isResponseLimit: boolean; canRetry: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<string>('');
@@ -64,7 +64,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
     // A question owns one request per mounted effect. StrictMode may replay it;
     // unrelated context renders and a manual stop must not start another answer.
-    setLoading(true);
+    setStreaming(true);
     setError(null);
     setContent('');
     setDone(false);
@@ -81,9 +81,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
             : undefined,
           (text, done) => {
             if (controller.signal.aborted) return;
-            if (done || text) {
-              setLoading(false);
-            }
+            if (done) setStreaming(false);
 
             setDone(done || false);
             setContent(text);
@@ -91,7 +89,8 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
           (step) => {
             if (!controller.signal.aborted) request.handleProgress(step);
           },
-          controller.signal
+          controller.signal,
+          () => setStreaming(false)
         );
       } catch (e) {
         if (controller.signal.aborted) return;
@@ -101,7 +100,8 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
           isResponseLimit: isAPIErrorCode(e, ERROR_CODE_NO_LIMIT),
           canRetry: isChatSourceReadFailure(e),
         });
-        setLoading(false);
+      } finally {
+        if (!controller.signal.aborted) setStreaming(false);
       }
     })();
 
@@ -116,7 +116,6 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
   if (error?.canRetry) {
     return <SourceFailureMessage
       message={error.message}
-      steps={progressSteps}
       onRetry={() => setAttempt((value) => value + 1)}
       busy={answerApplying}
       live
@@ -125,8 +124,8 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
   return (
     <div className={'assistant-message relative flex w-full transform flex-col gap-1 transition-transform'}>
-      {(loading || progressSteps.length > 0) && (
-        <AnswerActivity steps={progressSteps} finished={done || Boolean(error)} />
+      {streaming && !error && (progressSteps.length > 0 || !content) && (
+        <AnswerActivity steps={progressSteps} />
       )}
       {error ? (
         <div className={`flex w-full items-center justify-center`}>

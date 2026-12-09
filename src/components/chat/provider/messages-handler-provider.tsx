@@ -53,7 +53,8 @@ interface MessagesHandlerContextTypes {
     format?: ResponseFormat,
     onMessage?: (text: string, done?: boolean) => void,
     onProgress?: (step: string) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onStop?: () => void
   ) => Promise<void>;
   cancelAnswerStream: () => void;
   questionSending: boolean;
@@ -77,6 +78,7 @@ interface AnswerStreamRequest {
   stopRequested: boolean;
   completed: boolean;
   cancel?: () => void;
+  onStop?: () => void;
 }
 
 function invalidateAnswerStream(stream: AnswerStreamRequest) {
@@ -484,7 +486,8 @@ function useMessagesHandler() {
       requestedFormat?: ResponseFormat,
       onMessage?: (text: string, done?: boolean) => void,
       onProgress?: (step: string) => void,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      onStop?: () => void
     ) => {
       if (streamScope.disposed || signal?.aborted) return;
       if (activeStreamRef.current) invalidateAnswerStream(activeStreamRef.current);
@@ -494,6 +497,7 @@ function useMessagesHandler() {
         obsolete: false,
         stopRequested: false,
         completed: false,
+        onStop,
       };
 
       activeStreamRef.current = stream;
@@ -605,6 +609,7 @@ function useMessagesHandler() {
       } finally {
         signal?.removeEventListener('abort', abortStream);
         stream.cancel = undefined;
+        stream.onStop = undefined;
       }
     },
     [
@@ -621,9 +626,10 @@ function useMessagesHandler() {
   const cancelAnswerStream = useCallback(() => {
     const stream = activeStreamRef.current;
 
-    if (!stream || stream.obsolete || stream.scope.disposed) return;
+    if (!stream || stream.obsolete || stream.scope.disposed || stream.stopRequested || stream.completed) return;
     // A manual stop may still produce the transport's final partial answer for persistence.
     stream.stopRequested = true;
+    stream.onStop?.();
     const cancel = stream.cancel;
 
     stream.cancel = undefined;

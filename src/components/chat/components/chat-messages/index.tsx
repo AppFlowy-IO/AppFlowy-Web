@@ -19,7 +19,7 @@ import { Message } from '../chat-messages/message';
 import { useChatMessages } from '../chat-messages/use-chat-messages';
 
 import HumanQuestion from './human-question';
-import { recordedSyncFailure, SourceFailureMessage } from './source-failure-message';
+import { hasRecordedSyncFailure, SourceFailureMessage } from './source-failure-message';
 import { SourceReferenceMessage } from './source-reference-message';
 
 const LoadingIndicator = () => (
@@ -170,7 +170,7 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
             const message = getMessage(id);
             // Keep the streaming component mounted when its provisional ID becomes the saved reply ID.
             const key = message?.author.author_type === AuthorType.Assistant && message.reply_message_id ? `answer-${message.reply_message_id}` : id;
-            const failure = recordedSyncFailure(message, questionsWithReplies);
+            const failure = hasRecordedSyncFailure(message, questionsWithReplies);
             const canRetry = id === resumableQuestionId && !selectionMode;
 
             return (
@@ -188,7 +188,6 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
                   <div className='mb-9'>
                     <SourceFailureMessage
                       message={savedPublicErrorMessage('CHAT_WORKSPACE_SYNC_REQUIRED', { t })}
-                      steps={failure.steps}
                       onRetry={canRetry ? () => void resumeUnansweredQuestion() : undefined}
                     />
                   </div>

@@ -63,15 +63,24 @@ Feature: Ask general and public questions in a workspace chat
       | Web search found no results           | Web search returned no matching results for that price. |
 
   @chat-progress
-  Scenario: Review source and search steps when a fast stream starts writing the answer
+  Scenario: Show source and search steps until a fast stream finishes writing the answer
     Given the experiment document is selected for this chat
     When I send a question with a controlled answer stream
     And the server reports "Reading pages for your question"
     And the server streams several lookup steps and begins writing the answer
     Then the partial answer and all reported lookup steps are visible while the stream is open
     When the server answers "tracks response quality."
-    Then I can expand the finished answer's activity to review the lookup steps
-    And the saved answer "The experiment tracks response quality." is visible after reopening without progress labels
+    Then the saved answer "The experiment tracks response quality." is visible after reopening without progress labels
+
+  @chat-progress
+  Scenario: Stop a streaming answer and keep the partial text without its activity
+    Given the experiment document is selected for this chat
+    When I send a question with a controlled answer stream
+    And the server reports "Reading pages for your question"
+    And the server streams several lookup steps and begins writing the answer
+    Then the partial answer and all reported lookup steps are visible while the stream is open
+    When I stop generating the answer
+    Then the saved answer "The experiment" is visible after reopening without progress labels
 
   @chat-progress
   Scenario Outline: Retry a workspace source error without posting a second question

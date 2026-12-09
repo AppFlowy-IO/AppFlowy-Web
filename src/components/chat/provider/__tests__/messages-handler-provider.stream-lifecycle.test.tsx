@@ -526,8 +526,15 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
 
     await act(async () => undefined);
     await act(async () => {
+      stream.progress('Searching the web');
       stream.emit('partial answer');
-      messagesContext.cancelAnswerStream();
+    });
+    expect(screen.getByRole('log').textContent).toContain('Searching the web');
+    await act(async () => messagesContext.cancelAnswerStream());
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(screen.getByTestId('answer').textContent).toBe('partial answer');
+    await act(async () => {
+      stream.progress('Fetching web page');
       stream.emit('partial answer', [], true);
       stream.completion.resolve(undefined);
     });
@@ -538,6 +545,25 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     expect(stream.handle.cancel).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('answer').textContent).toBe('partial answer');
     expect(mockRequest.saveAnswer).toHaveBeenCalledWith({ question_message_id: 10, content: 'partial answer' });
+  });
+
+  it('hides pending activity immediately when stopped before the response headers arrive', async () => {
+    const stream = createStream(true);
+
+    render(<MessagesHandlerProvider><Probe /><AssistantMessage id={11} isHovered={false} /></MessagesHandlerProvider>);
+    await act(async () => undefined);
+    expect(screen.getByRole('log')).toBeTruthy();
+    await act(async () => messagesContext.cancelAnswerStream());
+    expect(screen.queryByRole('log')).toBeNull();
+
+    await act(async () => stream.response.resolve(stream.handle));
+    expect(stream.handle.cancel).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      stream.emit('', [], true);
+      stream.completion.resolve(undefined);
+    });
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(mockRequest.saveAnswer).not.toHaveBeenCalled();
   });
 
   it('disposes a completing assistant before a pending save applies to its provider', async () => {
@@ -554,10 +580,14 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     const view = render(content(true));
 
     await act(async () => undefined);
+    await act(async () => stream.progress('Searching the web'));
+    expect(screen.getByRole('log')).toBeTruthy();
     await act(async () => {
       stream.emit('complete answer', [], true);
       stream.completion.resolve(undefined);
     });
+    expect(screen.queryByRole('log')).toBeNull();
+    expect(screen.queryByText('Searching the web')).toBeNull();
     view.rerender(content(false));
     expect(messagesContext.answerApplying).toBe(false);
     expect(stream.handle.cancel).not.toHaveBeenCalled();

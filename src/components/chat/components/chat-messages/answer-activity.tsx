@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 
-export const readingPagesStep = 'Reading pages for your question';
+const readingPagesStep = 'Reading pages for your question';
 const publicSteps = new Set([
   readingPagesStep, 'Search update queued', 'Search update pending',
   'Searching the web', 'Web search is temporarily unavailable', 'Web search found no results',
@@ -17,7 +17,7 @@ export function publicProgressText(step: string) {
   if (step.startsWith('Fetching http')) return 'Fetching web page';
 }
 
-export function AnswerActivity({ steps, finished }: { steps: string[]; finished: boolean }) {
+export function AnswerActivity({ steps }: { steps: string[] }) {
   const { t } = useTranslation();
   const entries = (
     <ol className='flex flex-col gap-1'>
@@ -30,18 +30,8 @@ export function AnswerActivity({ steps, finished }: { steps: string[]; finished:
     </ol>
   );
 
-  if (finished) {
-    if (!steps.length) return null;
-    return (
-      <details className='w-fit text-sm text-text-secondary'>
-        <summary className='cursor-pointer rounded px-1 focus-visible:outline-primary'>{t('chat.answerActivity')}</summary>
-        <div className='py-1 pl-2'>{entries}</div>
-      </details>
-    );
-  }
-
   return (
-    <div role='log' aria-live='polite' aria-relevant='additions text' className='flex flex-col gap-1 pl-0.5 text-sm text-text-secondary'>
+    <div role='log' aria-label={t('chat.answerActivity')} aria-live='polite' aria-relevant='additions text' className='flex flex-col gap-1 pl-0.5 text-sm text-text-secondary'>
       {steps.length ? entries : <span>{t('chat.generating')}</span>}
       <LoadingDots />
     </div>

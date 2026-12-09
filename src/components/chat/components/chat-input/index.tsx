@@ -300,6 +300,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
             {answerApplying ? (
               <Button
                 onClick={cancelAnswerStream}
+                aria-label={t('document.plugins.codeBlock.stop')}
                 size={'icon'}
                 variant={'link'}
                 className={'p-0 text-fill-theme-thick'}

@@ -283,32 +283,40 @@ When('the server streams several lookup steps and begins writing the answer', as
   }, { steps: lookupSteps, progress: StreamType.PROGRESS, text: StreamType.TEXT });
 });
 
-Then('the partial answer and all reported lookup steps are visible while the stream is open', async ({ page }) => {
+Then('the partial answer and all reported lookup steps are visible while the stream is open', async ({ page, $testInfo }) => {
   const messages = page.locator('#messages-scroller');
 
   await expect(messages.getByText('The experiment', { exact: true })).toBeVisible();
   await expect(messages.getByRole('log').getByRole('listitem')).toHaveText(lookupSteps);
   await expect(messages.getByRole('log').getByText('Reading pages for your question')).toBeVisible();
+  if (process.env.PLAYWRIGHT_VIDEO === 'on') await page.screenshot({ path: $testInfo.outputPath('active-lookup.png') });
 });
 
-Then("I can expand the finished answer's activity to review the lookup steps", async ({ page, $testInfo }) => {
-  const activity = page.locator('#messages-scroller details').filter({ has: page.getByText('Answer activity', { exact: true }) });
+async function expectNoAnswerActivity(page: Page) {
+  const messages = page.locator('#messages-scroller');
 
-  await expect(activity.getByText(lookupSteps[0])).toBeHidden();
-  await activity.locator('summary').focus();
-  await page.keyboard.press('Enter');
-  await expect(activity.getByRole('listitem')).toHaveText(lookupSteps);
-  await $testInfo.attach('review-answer-activity', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect(messages.getByRole('log')).toHaveCount(0);
+  await expect(messages.getByText('Answer activity', { exact: true })).toHaveCount(0);
+  await expect(messages.getByText('Reading pages for your question', { exact: true })).toHaveCount(0);
+}
+
+When('I stop generating the answer', async ({ page }) => {
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === state(page).path + '/message/answer');
+
+  await page.getByRole('button', { name: 'Stop generating' }).click();
+  await expectNoAnswerActivity(page);
+  expect((await (await saved).json()).code).toBe(0);
 });
 
-Then('the saved answer {string} is visible after reopening without progress labels', async ({ page }, answer: string) => {
+Then('the saved answer {string} is visible after reopening without progress labels', async ({ page, $testInfo }, answer: string) => {
   const messages = page.locator('#messages-scroller');
 
   await expect(messages.getByText(answer, { exact: true })).toBeVisible();
+  await expectNoAnswerActivity(page);
+  if (process.env.PLAYWRIGHT_VIDEO === 'on') await page.screenshot({ path: $testInfo.outputPath('finished-answer.png') });
   await page.reload();
   await expect(messages.getByText(answer, { exact: true })).toBeVisible();
-  await expect(messages.getByRole('log')).toHaveCount(0);
-  await expect(messages.getByText('Answer activity', { exact: true })).toHaveCount(0);
+  await expectNoAnswerActivity(page);
   await expect(messages.getByText('Please check my question.', { exact: true })).toHaveCount(1);
 });
 
@@ -327,8 +335,7 @@ Then('the conversation offers Retry and explains {string}', async ({ page }, exp
   await expect(error.getByRole('status')).toContainText(explanation);
   await expect(page.locator('#messages-scroller').getByRole('alert')).toHaveCount(0);
   await expect(error.getByRole('button', { name: 'Retry' })).toBeEnabled();
-  await page.getByText('Answer activity', { exact: true }).click();
-  await expect(page.locator('#messages-scroller details')).toContainText('Reading pages for your question');
+  await expectNoAnswerActivity(page);
 });
 
 When('I retry that same saved question', async ({ page }) => {
@@ -378,15 +385,15 @@ Given("the server includes the recorded sync failure in the question's history",
   });
 });
 
-When("I reopen the chat and retry from the assistant's saved failure", async ({ page }) => {
+When("I reopen the chat and retry from the assistant's saved failure", async ({ page, $testInfo }) => {
   const { path, questionId } = state(page);
   const failure = page.getByTestId('chat-source-failure');
 
   await page.reload();
   await expect(failure).toContainText('Workspace access information is out of sync.');
   await expect(page.getByRole('button', { name: 'Retry answer', exact: true })).toHaveCount(0);
-  await failure.getByText('Answer activity', { exact: true }).click();
-  await expect(failure.getByRole('listitem')).toHaveText('Reading pages for your question');
+  await expectNoAnswerActivity(page);
+  if (process.env.PLAYWRIGHT_VIDEO === 'on') await page.screenshot({ path: $testInfo.outputPath('saved-failure.png') });
   await installChatProgressStream(page, path);
   const retry = failure.getByRole('button', { name: 'Retry', exact: true });
 
