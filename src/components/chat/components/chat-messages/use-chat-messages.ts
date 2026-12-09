@@ -14,7 +14,6 @@ export function useChatMessages() {
   const [hasMore, setHasMore] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const lastMessageId = useRef<number | null>(null);
-  const isInitialLoad = useRef(true);
   const loadingRef = useRef(false);
 
   const {
@@ -26,6 +25,7 @@ export function useChatMessages() {
 
   const fetchMessagesWithParams = useCallback(async(params: FetchMessagesParams) => {
     if(loadingRef.current) return;
+    loadingRef.current = true;
 
     try {
       setIsLoading(true);
@@ -43,17 +43,12 @@ export function useChatMessages() {
     } catch(e: any) {
       // do nothing
     } finally {
+      loadingRef.current = false;
       setIsLoading(false);
     }
   }, [fetchMessages]);
 
-  const fetchInitialMessages = useCallback(async() => {
-    isInitialLoad.current = true;
-    const data = await fetchMessagesWithParams({ limit: DEFAULT_LIMIT });
-
-    isInitialLoad.current = false;
-    return data;
-  }, [fetchMessagesWithParams]);
+  const fetchInitialMessages = useCallback(() => fetchMessagesWithParams({ limit: DEFAULT_LIMIT }), [fetchMessagesWithParams]);
 
   const loadMoreMessages = useCallback(async() => {
     if(!lastMessageId.current) return;

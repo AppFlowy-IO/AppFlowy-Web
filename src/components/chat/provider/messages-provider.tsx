@@ -36,16 +36,15 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
   const questionsByAnswer = useRef(new Map<number, number>());
 
   const publishOrder = useCallback(() => {
-    const ids: number[] = [];
-
     messagesById.current.clear();
     questionsByAnswer.current.clear();
     for (const message of messagesRef.current) {
       const id = message.message_id;
 
-      ids.push(id);
-      // Overlapping history pages can contain the same ID. Render the first entry in display order.
-      if (!messagesById.current.has(id)) messagesById.current.set(id, message);
+      // A history refresh can overlap pagination or a just-saved local reply.
+      // Retain the first occurrence in display order, including for legacy reply links.
+      if (messagesById.current.has(id)) continue;
+      messagesById.current.set(id, message);
       const reply = message.reply_message_id;
 
       if (message.author.author_type === AuthorType.Human && typeof reply === 'number' && !questionsByAnswer.current.has(reply)) {
@@ -53,7 +52,8 @@ export const ChatMessagesProvider = ({ children }: { children: ReactNode }) => {
       }
     }
 
-    setMessageIds(ids);
+    messagesRef.current = Array.from(messagesById.current.values());
+    setMessageIds(Array.from(messagesById.current.keys()));
   }, []);
 
   useEffect(() => {

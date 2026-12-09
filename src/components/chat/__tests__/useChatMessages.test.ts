@@ -234,6 +234,28 @@ describe('useChatMessages', () => {
   });
 
   describe('Loading State Management', () => {
+    it('requests an overlapping history page only once and advances its cursor after it completes', async () => {
+      let completePage!: (value: { messages: { message_id: number }[]; has_more: boolean }) => void;
+
+      mockFetchMessages
+        .mockResolvedValueOnce({ messages: [{ message_id: 410 }], has_more: true })
+        .mockReturnValueOnce(new Promise((resolve) => { completePage = resolve; }))
+        .mockResolvedValueOnce({ messages: [], has_more: false });
+      const { result } = renderHook(() => useChatMessages());
+
+      await act(async () => { await result.current.fetchInitialMessages(); });
+      await act(async () => {
+        const first = result.current.loadMoreMessages();
+
+        await result.current.loadMoreMessages();
+        expect(mockFetchMessages).toHaveBeenCalledTimes(2);
+        completePage({ messages: [{ message_id: 372 }], has_more: true });
+        await first;
+      });
+      await act(async () => { await result.current.loadMoreMessages(); });
+      expect(mockFetchMessages).toHaveBeenLastCalledWith({ limit: 20, before: 372 });
+    });
+
     it('should set isLoading to true during fetch', async () => {
       let resolvePromise: (value: any) => void;
       const pendingPromise = new Promise((resolve) => {

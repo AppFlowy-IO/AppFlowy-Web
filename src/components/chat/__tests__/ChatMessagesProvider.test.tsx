@@ -212,7 +212,8 @@ describe('ChatMessagesProvider', () => {
       act(() => result.current.addMessages([{ ...mockMessage(9, 'later'), reply_message_id: 30 }]));
       act(() => result.current.insertMessage({ ...mockMessage(9, 'first'), reply_message_id: 31 }, 0));
       expect(result.current.getMessage(9)?.content).toBe('first');
-      expect(result.current.getQuestionIdForAnswer(30)).toBe(9);
+      expect(result.current.messageIds).toEqual([9]);
+      expect(result.current.getQuestionIdForAnswer(30)).toBeUndefined();
       expect(result.current.getQuestionIdForAnswer(31)).toBe(9);
       act(() => { result.current.removeMessages([9]); });
       expect(result.current.getQuestionIdForAnswer(30)).toBeUndefined();
@@ -450,6 +451,8 @@ describe('ChatMessagesProvider', () => {
       });
       const sources = [{ id: 'task', name: 'Dispatch', source: 'appflowy' }];
 
+      // History may already contain the saved reply when the stream acknowledges its ID.
+      act(() => result.current.addMessages([mockMessage(17, 'North Pier')]));
       act(() => result.current.saveMessageContent(-10, 'North Pier', sources, 17));
       expect(result.current.messageIds).toEqual([17, 10]);
       expect(result.current.getMessage(17)).toMatchObject({ content: 'North Pier', reply_message_id: 10, meta_data: sources });
@@ -553,22 +556,23 @@ describe('ChatMessagesProvider', () => {
   });
 
   describe('Edge Cases', () => {
-    it('should handle duplicate message ids', () => {
+    it('keeps distinct equal-text questions once across repeated initial and overlapping older pages', () => {
       const wrapper = ({ children }: { children: ReactNode }) => (
         <ChatMessagesProvider>{children}</ChatMessagesProvider>
       );
 
       const { result } = renderHook(() => useChatMessagesContext(), { wrapper });
 
+      const history = [410, 372, 354].map((id) => mockMessage(id, 'How many employees do we have?'));
+
       act(() => {
-        result.current.addMessages([
-          mockMessage(1, 'First'),
-          mockMessage(1, 'Duplicate'),
-        ]);
+        result.current.addMessages(history);
+        result.current.addMessages(history);
+        result.current.addMessages(history);
+        result.current.addMessages([history[2], mockMessage(320, 'Earlier message')]);
       });
 
-      // Both messages are added (no deduplication at provider level)
-      expect(result.current.messageIds).toEqual([1, 1]);
+      expect(result.current.messageIds).toEqual([410, 372, 354, 320]);
     });
 
     it('should handle rapid sequential operations', () => {
