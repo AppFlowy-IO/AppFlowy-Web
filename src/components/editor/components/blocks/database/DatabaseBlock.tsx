@@ -26,18 +26,37 @@ import {
 import { useResizePositioning } from './hooks/useResizePositioning';
 import { useViewMeta } from './hooks/useViewMeta';
 import { useViewSelection } from './hooks/useViewSelection';
-import { getLegacyTabIds, getViewIds, hasLegacyTabMembership, isDatabaseDuplicatePlaceholder, replaceViewIds } from './utils/databaseBlockUtils';
+import {
+  getLegacyTabIds,
+  getViewIds,
+  hasLegacyTabMembership,
+  isDatabaseDuplicatePlaceholder,
+  isLoadingDatabaseBlock,
+  replaceViewIds,
+} from './utils/databaseBlockUtils';
 
-function DatabaseDuplicatePlaceholder() {
+type DatabasePlaceholderKind = 'duplicate' | 'loading';
+
+/** What a block shows in place of a database that is not made yet, if anything. */
+function getDatabasePlaceholderKind(data: DatabaseNode['data']): DatabasePlaceholderKind | null {
+  if (isDatabaseDuplicatePlaceholder(data)) return 'duplicate';
+  return isLoadingDatabaseBlock(data) ? 'loading' : null;
+}
+
+function DatabasePlaceholder({ kind }: { kind: DatabasePlaceholderKind }) {
   const { t } = useTranslation();
 
   return (
     <div
-      data-testid='database-duplicate-placeholder'
+      data-testid={kind === 'duplicate' ? 'database-duplicate-placeholder' : 'database-loading-placeholder'}
       className='flex min-h-12 w-full items-center gap-3 rounded border border-line-divider bg-background-primary px-3 text-sm font-medium text-text-secondary'
     >
       <CircularProgress size={16} />
-      <span>{t('document.inlineDatabase.duplicating', 'Duplicating database...')}</span>
+      <span>
+        {kind === 'duplicate'
+          ? t('document.inlineDatabase.duplicating', 'Duplicating database...')
+          : t('document.inlineDatabase.loading', 'Loading database...')}
+      </span>
     </div>
   );
 }
@@ -404,18 +423,18 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
 
 export const DatabaseBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<DatabaseNode>>(({ node, children, ...attributes }, ref) => {
-    const isDuplicatePlaceholder = isDatabaseDuplicatePlaceholder(node.data);
+    const placeholderKind = getDatabasePlaceholderKind(node.data);
     const editor = useSlateStatic();
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
 
-    if (isDuplicatePlaceholder) {
+    if (placeholderKind) {
       return (
         <div {...attributes} contentEditable={readOnly ? false : undefined} className='relative w-full cursor-pointer'>
           <div ref={ref} className='absolute left-0 top-0 h-full w-full caret-transparent'>
             {children}
           </div>
           <div contentEditable={false} className='container-bg relative my-1 flex w-full select-none flex-col'>
-            <DatabaseDuplicatePlaceholder />
+            <DatabasePlaceholder kind={placeholderKind} />
           </div>
         </div>
       );
@@ -434,13 +453,13 @@ export const DatabaseBlock = memo(
     const nextDatabaseId = nextProps.node.data.database_id;
     const prevParentViewId = prevProps.node.data.parent_id;
     const nextParentViewId = nextProps.node.data.parent_id;
-    const prevIsDuplicatePlaceholder = isDatabaseDuplicatePlaceholder(prevProps.node.data);
-    const nextIsDuplicatePlaceholder = isDatabaseDuplicatePlaceholder(nextProps.node.data);
+    const prevPlaceholderKind = getDatabasePlaceholderKind(prevProps.node.data);
+    const nextPlaceholderKind = getDatabasePlaceholderKind(nextProps.node.data);
 
     return (
       prevDatabaseId === nextDatabaseId &&
       prevParentViewId === nextParentViewId &&
-      prevIsDuplicatePlaceholder === nextIsDuplicatePlaceholder &&
+      prevPlaceholderKind === nextPlaceholderKind &&
       hasLegacyTabMembership(prevProps.node.data) === hasLegacyTabMembership(nextProps.node.data) &&
       prevViewIds.length === nextViewIds.length &&
       prevViewIds.every((id, index) => id === nextViewIds[index])

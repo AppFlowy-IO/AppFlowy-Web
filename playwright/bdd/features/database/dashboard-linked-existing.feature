@@ -5,7 +5,8 @@ Feature: Link an existing dashboard into a document
   the picked one: the same widgets, arrangement and global filters. The
   widgets show the same views and rows; widget views the dashboard owns are
   copied; arranging either dashboard afterwards leaves the other unchanged.
-  Picking the database itself still starts an empty dashboard.
+  Picking the database itself still starts an empty dashboard. Until the
+  dashboard is there, the document shows a loading block in its place.
 
   Scenario: A linked dashboard starts with a copy of the picked dashboard's widgets
     Given the dashboard fixture workspace is ready
@@ -49,12 +50,33 @@ Feature: Link an existing dashboard into a document
     Then the document's dashboard shows the widgets "Projects Grid"
     And the document's dashboard is in View mode
 
+  # The same scenario on desktop: `dashboard_linked_existing_cloud.feature`. A
+  # copy is a request per view the widgets own, so the document shows a loading
+  # block where the dashboard will be until it is there.
   Scenario: Linking an existing dashboard copies the views its widgets own
     Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    # The picker names a new view after its kind, and calls a Grid "Table".
+    And the user creates a new "Gallery" view of "Projects" from the widget picker
+    And the user creates a new "Grid" view of "Projects" from the widget picker
     And the user adds the "Grid" view of "Projects" from the widget picker
-    And the user creates a new "Board" view of "Projects" from the widget picker
     When the user links the dashboard of "Projects" in a new document
-    Then the copied dashboard has 2 widgets
-    And widget 1 of the copied dashboard shows the "Grid" view of "Projects"
+    Then the document shows a loading block in place of the linked dashboard
+    And the document shows a linked copy of the dashboard of "Projects"
+    And the copied dashboard has 3 widgets
+    And widget 1 of the copied dashboard shows a view that belongs to the copied dashboard
+    And widget 1 of the copied dashboard is titled "Gallery"
     And widget 2 of the copied dashboard shows a view that belongs to the copied dashboard
-    And widget 2 of the copied dashboard is titled "Board"
+    And widget 2 of the copied dashboard is titled "Table"
+    And widget 3 of the copied dashboard shows the "Grid" view of "Projects"
+    # What the document shows, widget by widget.
+    And the document's dashboard has 3 widgets
+    And the document's dashboard is in View mode
+    And widget 1 of the document's dashboard is titled "Gallery"
+    And widget 1 of the document's dashboard renders a "Gallery" view
+    And widget 1 of the document's dashboard renders the gallery cards "Website launch, Mobile app, API cleanup"
+    And widget 2 of the document's dashboard is titled "Table"
+    And widget 2 of the document's dashboard renders a "Grid" view
+    And widget 2 of the document's dashboard shows the rows in order "Website launch, Mobile app, API cleanup"
+    And widget 3 of the document's dashboard is titled "Grid"
+    And widget 3 of the document's dashboard renders a "Grid" view
+    And widget 3 of the document's dashboard shows the rows in order "Website launch, Mobile app, API cleanup"

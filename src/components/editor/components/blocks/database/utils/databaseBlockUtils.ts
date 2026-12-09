@@ -90,6 +90,23 @@ export function isDatabaseDuplicatePlaceholder(data: DatabaseNodeData): boolean 
 }
 
 /**
+ * Data of a database block whose view is still being made: the block shows a
+ * loading placeholder until it gets its view. Desktop writes exactly this data
+ * for its own loading blocks, so each client shows the other's as loading. No
+ * `database_id`: the block would look for a view to recover.
+ */
+export function createLoadingDatabaseNodeData(parentId: string): DatabaseNodeData {
+  return {
+    parent_id: parentId,
+    is_loading: true,
+  };
+}
+
+export function isLoadingDatabaseBlock(data: DatabaseNodeData): boolean {
+  return data.is_loading === true;
+}
+
+/**
  * Add a view ID to existing database node data (returns new data object).
  */
 export function addViewId(data: DatabaseNodeData, viewId: string): DatabaseNodeData {

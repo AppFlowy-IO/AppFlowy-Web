@@ -344,6 +344,8 @@ export interface DatabaseNodeData extends BlockData {
   parent_id?: ViewId;
   database_id?: string;
   is_database_duplicate_placeholder?: boolean;
+  /** The block's view is still being made. Desktop writes and reads the same key. */
+  is_loading?: boolean;
 }
 
 export interface SubpageNodeData extends BlockData {
