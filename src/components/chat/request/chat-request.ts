@@ -4,6 +4,7 @@ import { AxiosInstance } from 'axios';
 import { readErrorIdentity } from '@/application/errors/error-message';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { handleAPIResponseError } from '@/application/services/js-services/http/core';
+import { cloudErrorHeadersForFetch } from '@/application/services/js-services/http/error-capability';
 import { captureTokenSession } from '@/application/session/token';
 import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import {
@@ -415,6 +416,7 @@ export class ChatRequest {
       method: 'POST',
       signal,
       headers: {
+        ...cloudErrorHeadersForFetch(url),
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
         'ai-model': payload.model_name || 'Auto',
