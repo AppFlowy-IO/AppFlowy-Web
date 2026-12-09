@@ -223,13 +223,14 @@ When('the server reports {string}', async ({ page }, status: string) => {
   await expect(page.locator('#messages-scroller').getByRole('log').getByText(status, { exact: true })).toBeVisible();
 });
 
-Then('the chat shows the reported steps and never promises an index completion', async ({ page }) => {
+Then('the chat shows the reported steps and never promises an index completion', async ({ page, $testInfo }) => {
   const progress = page.locator('#messages-scroller').getByRole('log');
 
   await expect(progress).toContainText('Reading pages for your question');
   await expect(progress).not.toContainText(/completed|finished|indexing now/i);
   await emitChatFrame(page, { [StreamType.PROGRESS]: 'Private wiki: unpublished page title' });
   await expect(progress).not.toContainText('unpublished page title');
+  await $testInfo.attach('active-source-lookup', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
 Then('quote verification and workspace index updates have not been reported', async ({ page }) => {
@@ -243,6 +244,38 @@ When('the server answers {string}', async ({ page }, text: string) => {
   expect((await (await saved).json()).code).toBe(0);
 });
 
+const lookupSteps = [
+  'Reading pages for your question', 'Search update queued', 'Listing attached documents',
+  'Searching workspace documents', 'Searching the web', 'Fetching web page',
+];
+
+When('the server streams several lookup steps and begins writing the answer', async ({ page }) => {
+  await page.evaluate(({ steps, progress, text }) => {
+    const stream = window.testChatProgress!;
+
+    for (const step of steps) stream.emit({ [progress]: step }, false);
+    stream.emit({ [text]: 'The experiment ' }, false);
+  }, { steps: lookupSteps, progress: StreamType.PROGRESS, text: StreamType.TEXT });
+});
+
+Then('the partial answer and all reported lookup steps are visible while the stream is open', async ({ page }) => {
+  const messages = page.locator('#messages-scroller');
+
+  await expect(messages.getByText('The experiment', { exact: true })).toBeVisible();
+  await expect(messages.getByRole('log').getByRole('listitem')).toHaveText(lookupSteps);
+  await expect(messages.getByRole('log').getByText('Reading pages for your question')).toBeVisible();
+});
+
+Then("I can expand the finished answer's activity to review the lookup steps", async ({ page, $testInfo }) => {
+  const activity = page.locator('#messages-scroller details').filter({ has: page.getByText('Answer activity', { exact: true }) });
+
+  await expect(activity.getByText(lookupSteps[0])).toBeHidden();
+  await activity.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(activity.getByRole('listitem')).toHaveText(lookupSteps);
+  await $testInfo.attach('review-answer-activity', { body: await page.screenshot(), contentType: 'image/png' });
+});
+
 Then('the saved answer {string} is visible after reopening without progress labels', async ({ page }, answer: string) => {
   const messages = page.locator('#messages-scroller');
 
@@ -250,6 +283,7 @@ Then('the saved answer {string} is visible after reopening without progress labe
   await page.reload();
   await expect(messages.getByText(answer, { exact: true })).toBeVisible();
   await expect(messages.getByRole('log')).toHaveCount(0);
+  await expect(messages.getByText('Answer activity', { exact: true })).toHaveCount(0);
   await expect(messages.getByText('Please check my question.', { exact: true })).toHaveCount(1);
 });
 
@@ -267,6 +301,8 @@ Then('the source error offers to retry inside the conversation', async ({ page }
 
   await expect(error).toContainText(sourceError);
   await expect(error.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  await page.getByText('Answer activity', { exact: true }).click();
+  await expect(page.locator('#messages-scroller details')).toContainText('Reading pages for your question');
 });
 
 When('I retry that same saved question', async ({ page }) => {

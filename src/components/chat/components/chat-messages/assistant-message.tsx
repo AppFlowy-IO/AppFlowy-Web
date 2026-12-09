@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { ReactComponent as Error } from '@/assets/icons/error.svg';
 import { useIsOfficialHosted } from '@/components/app/app.hooks';
 import { Alert, AlertDescription } from '@/components/chat/components/ui/alert';
-import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
@@ -17,26 +16,12 @@ import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
 import { AnswerMd } from '../chat-messages/answer-md';
+import { AnswerActivity, publicProgressText } from './answer-activity';
 import { MessageActions } from '../chat-messages/message-actions';
 import { ResolvedMessageSources, useResolvedMessageSources } from '../chat-messages/message-sources';
 import { MessageSuggestions } from '../chat-messages/message-suggestions';
 
 import MessageCheckbox from './message-checkbox';
-
-const MAX_PROGRESS_STEPS = 5;
-const PUBLIC_PROGRESS = new Set([
-  'Reading pages for your question', 'Search update queued', 'Search update pending',
-  'Searching the web', 'Web search is temporarily unavailable', 'Web search found no results',
-  'Verifying public quote', 'Searching workspace documents', 'Listing attached documents', 'Fetching web page',
-]);
-
-function publicProgressText(step: string) {
-  if (PUBLIC_PROGRESS.has(step)) return step;
-  // Older servers include the query or destination in tool progress.
-  if (step.startsWith('Searching the web for ')) return 'Searching the web';
-  if (step.startsWith('Searching workspace documents for ')) return 'Searching workspace documents';
-  if (step.startsWith('Fetching http')) return 'Fetching web page';
-}
 
 export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boolean }) {
   const isOfficialHosted = useIsOfficialHosted();
@@ -57,8 +42,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
   const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<string>('');
   const [done, setDone] = useState<boolean>(false);
-  const [progressSteps, setProgressSteps] = useState<{ id: number; text: string }[]>([]);
-  const stepIdRef = useRef(0);
+  const [progressSteps, setProgressSteps] = useState<string[]>([]);
 
   const { t } = useTranslation();
 
@@ -66,14 +50,8 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
     const text = publicProgressText(step);
 
     if (!text) return;
-    const id = ++stepIdRef.current;
-
-    setProgressSteps((prev) => {
-      if (prev[prev.length - 1]?.text === text) return prev;
-      const next = [...prev, { id, text }];
-
-      return next.length > MAX_PROGRESS_STEPS ? next.slice(-MAX_PROGRESS_STEPS) : next;
-    });
+    // The public vocabulary bounds this list even if a provider repeats a tool call.
+    setProgressSteps((previous) => previous.includes(text) ? previous : [...previous, text]);
   }, []);
 
   const requestRef = useRef({ fetchAnswerStream, responseMode, responseFormat, handleProgress, t });
@@ -92,7 +70,6 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
     setContent('');
     setDone(false);
     setProgressSteps([]);
-    stepIdRef.current = 0;
     void (async () => {
       try {
         await request.fetchAnswerStream(
@@ -139,6 +116,9 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
   return (
     <div className={'assistant-message relative flex w-full transform flex-col gap-1 transition-transform'}>
+      {(loading || progressSteps.length > 0) && (
+        <AnswerActivity steps={progressSteps} finished={done || Boolean(error)} />
+      )}
       {error ? (
         <div className={`flex w-full items-center justify-center`}>
           <div className='max-w-[480px]'>
@@ -156,27 +136,6 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
               </AlertDescription>
             </Alert>
           </div>
-        </div>
-      ) : loading ? (
-        <div role='log' aria-live='polite' aria-relevant='additions text' className={'flex flex-col gap-1 overflow-hidden pl-0.5'}>
-          {progressSteps.length > 0 ? (
-            <>
-              {progressSteps.map((step, i) => (
-                <div
-                  key={step.id}
-                  className={`flex items-center gap-2 ${i === progressSteps.length - 1 ? 'opacity-100' : 'opacity-50'}`}
-                >
-                  <span className={'text-sm text-foreground'}>{step.text}</span>
-                </div>
-              ))}
-              <LoadingDots />
-            </>
-          ) : (
-            <div className={'flex items-center gap-2'}>
-              <span className={'text-sm text-foreground opacity-60'}>{t('chat.generating')}</span>
-              <LoadingDots />
-            </div>
-          )}
         </div>
       ) : (
         content && (

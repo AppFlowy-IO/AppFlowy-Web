@@ -366,6 +366,7 @@
   "newCalendarText": "New calendar",
   "newBoardText": "New board",
   "chat": {
+    "answerActivity": "Answer activity",
     "sourceReferences": {
       "textOnly": "You can send this question with the current sources.",
       "suggestedTitle": "Use these suggested pages?",
