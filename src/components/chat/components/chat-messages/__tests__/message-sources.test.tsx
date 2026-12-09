@@ -172,6 +172,20 @@ describe('message sources', () => {
     expect(screen.getByRole('button', { name: other })).toBeTruthy();
   });
 
+  it('labels a legacy row citation when its owning view has no readable title', async () => {
+    mockGetView.mockResolvedValue(undefined);
+    render(<MessageSources sources={[{
+      id: 'row', source: 'appflowy', name: 'database_row', citation_id: 'R4',
+      database_view_id: 'view', database_row_id: 'row',
+    }]} />);
+    const row = await screen.findByRole('button', { name: 'Row R4' });
+
+    fireEvent.click(row);
+    expect(mockGetView).toHaveBeenCalledWith('view', false, 'silent');
+    expect(mockOpenView).toHaveBeenCalledWith('view', 'row');
+    expect(screen.queryByText('database_row')).toBeNull();
+  });
+
   it('opens cited database rows through their owning database view', async () => {
     const source = {
       id: 'row-document-id',

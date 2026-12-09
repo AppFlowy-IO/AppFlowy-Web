@@ -318,8 +318,14 @@ Then('the answer cites the task row and reports it unfinished without exposing i
   expect(reportsUncheckedTask(finalText), finalText).toBe(true);
   const reply = page.locator(`#messages-scroller [data-message-id="${answerReceived(state).answerId}"]`);
 
-  await expect(reply).toContainText(/\b(?:barge|north pier|noon|midday)\b/i);
+  const answerText = reply.locator('[data-slate-editor="true"]');
+
+  await expect(answerText).toBeVisible();
+  await expect(answerText).toContainText(/\b(?:barge|north pier|noon|midday)\b/i, { useInnerText: true });
   await expect(reply.getByRole('button', { name: /dispatch tasks|database.row|grid/i })).toBeVisible();
+  if (process.env.PLAYWRIGHT_VIDEO === 'on') {
+    await page.screenshot({ path: $testInfo.outputPath('shared-starter-answer.png') });
+  }
 });
 
 Then('the answer includes the radio code and the task with a citation for each', async ({ page }) => {
@@ -360,15 +366,16 @@ Then('another reader opens the chat and sees the saved user message and answer',
   const readerPage = await context.newPage();
 
   try {
-    await signInWithPasswordViaUi(readerPage, reader.email, reader.password, 0, '/app/trash');
-    await readerPage.goto(`/app/${workspace}/${chat}`);
+    await signInWithPasswordViaUi(readerPage, reader.email, reader.password, 0, `/app/${workspace}/${chat}`);
     const transcript = readerPage.locator('#messages-scroller');
 
     await expect(transcript.locator(`[data-message-id="${turn.questionId}"]`).getByText(selected, { exact: true })).toBeVisible();
     const reply = transcript.locator(`[data-message-id="${turn.answerId}"]`);
 
     await expect(reply).toContainText(/\b(?:barge|north pier|noon|midday)\b/i);
+    await expect(reply).not.toContainText(/database[_＿]row/);
     await expect(transcript.locator('[data-message-id]')).toHaveCount(2);
+    await expect(readerPage.getByText('Request failed with status code 403', { exact: true })).toHaveCount(0, { timeout: 500 });
   } finally {
     await context.close();
     const video = readerPage.video();

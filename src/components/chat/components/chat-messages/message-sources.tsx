@@ -81,7 +81,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
 
     void Promise.all(
       appflowySourceIds.map(async (sourceId) => {
-        const view = await getView(sourceId, false);
+        const view = await getView(sourceId, false, 'silent');
 
         return [sourceId, view?.name || ''] as const;
       })
@@ -101,10 +101,15 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
       sourceList.map((metadata) => {
         const appflowyTarget = isAppFlowySource(metadata) ? getAppFlowySourceTarget(metadata) : undefined;
         const viewName = appflowyTarget && viewNames[appflowyTarget.viewId]?.trim();
-        // Older aggregate citations store the evidence kind in the name field.
-        const fallback = appflowyTarget && metadata.name === 'database_view_count'
-          ? t('importPanel.database')
-          : getMessageSourceLabel(metadata);
+        // Older database citations store the evidence kind in the name field.
+        let fallback = getMessageSourceLabel(metadata);
+
+        if (appflowyTarget && metadata.name === 'database_view_count') {
+          fallback = t('importPanel.database');
+        } else if (appflowyTarget?.rowId && metadata.name === 'database_row') {
+          fallback = t('grid.formula.untitledRow', { index: metadata.citation_id || '' }).trim();
+        }
+
         const label = metadata.title?.trim() || viewName || fallback;
 
         return { metadata, label, viewName };
