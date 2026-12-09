@@ -50,23 +50,29 @@ Given('a saved chat answer cites the {string} database view and one of its rows'
   // Store a deterministic answer through the chat API so reopening it exercises actual saved metadata.
   const saved = await apiPost<{ meta_data: { citation_id: string }[] }>(request, token, messages + '/answer', {
     question_message_id: question.message_id,
-    content: 'The navigation report is open. [Q1] [R1]',
+    content: 'The navigation report is open. [Q1] [R1] [R2]',
     metadata: [
       { ...target, id: view, name: 'database_view_count', citation_id: 'Q1' },
       { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R1' },
+      { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R2' },
     ],
   });
-  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1']);
+
+  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1', 'R2']);
   const chatPath = `/app/${f.workspace}/${chat}`;
 
   answers.set(page, { chatPath, viewName, row, closedRow, titleField: f.titleField, embedded });
   await signInWithPasswordViaUi(page, email, password, 0, '/app/trash');
   await page.goto(chatPath);
+  await expect(page.getByRole('button', { name: '1 source found', exact: true })).toBeVisible();
+  await expect(sourceChip(page)).toHaveCount(1);
   await expect(sourceChip(page)).toBeVisible();
 });
 
 When('I select "View database" from that answer\'s database source', async ({ page }) => {
   await sourceChip(page).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(2);
+  await expect(page.getByRole('menuitem', { name: 'Row R1', exact: true })).toBeVisible();
   await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
 });
 

@@ -263,6 +263,8 @@ Then('quote verification and workspace index updates have not been reported', as
 When('the server answers {string}', async ({ page }, text: string) => {
   const saved = page.waitForResponse((r) => new URL(r.url()).pathname === state(page).path + '/message/answer');
 
+  // Let the recorder capture the pending stream before this controlled provider finishes it.
+  if (process.env.PLAYWRIGHT_VIDEO === 'on') await page.waitForTimeout(900);
   await emitChatFrame(page, { [StreamType.TEXT]: text }, true);
   expect((await (await saved).json()).code).toBe(0);
 });
