@@ -163,6 +163,7 @@
   "newCalendarText": "新增日曆",
   "newBoardText": "新增看板",
   "chat": {
+    "sendSelected": "傳送所選內容",
     "sourceReferences": {
       "textOnly": "你可以使用目前的來源傳送這個問題。",
       "suggestedTitle": "要使用這些建議頁面嗎？",

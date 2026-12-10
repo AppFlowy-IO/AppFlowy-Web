@@ -228,6 +228,7 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "sendSelected": "发送所选内容",
     "sourceReferences": {
       "textOnly": "你可以使用当前来源发送这个问题。",
       "suggestedTitle": "要使用这些建议页面吗？",

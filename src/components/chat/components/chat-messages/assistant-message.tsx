@@ -144,7 +144,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
         content && (
           <div className={'flex w-full gap-2 overflow-hidden py-1 pl-0.5'}>
             <MessageCheckbox id={id} />
-            <AnswerMd id={id} mdContent={content} sources={resolvedSources} />
+            <AnswerMd id={id} mdContent={content} sources={resolvedSources} finished={!streaming} />
           </div>
         )
       )}

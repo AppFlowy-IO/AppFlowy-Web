@@ -369,6 +369,7 @@
     "answerActivity": "Answer activity",
     "readingPages": "Reading pages for your question",
     "sendUnavailable": "Chat is temporarily unavailable. Try sending your message again.",
+    "sendSelected": "Send selected",
     "retryAnswer": "Retry answer",
     "sourceReferences": {
       "textOnly": "You can send this question with the current sources.",

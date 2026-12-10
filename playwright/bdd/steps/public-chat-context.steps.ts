@@ -367,6 +367,66 @@ Then('the saved summary preserves the status table and checklist after reopening
   await expect(page.locator('#messages-scroller [data-block-type="todo_list"][data-checked="false"]')).toHaveText('Review inactive records');
 });
 
+When('the server answers with a choice of next steps', async ({ page }, table: DataTable) => {
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === state(page).path + '/message/answer');
+  const steps = table.raw().map(([step]) => `- [ ] ${step}`);
+
+  await emitChatFrame(page, { [StreamType.TEXT]: ['Next steps — pick one:', ...steps, '', 'Which would you like?'].join('\n') }, true);
+  expect((await (await saved).json()).code).toBe(0);
+});
+
+When('I tick {string} in the answer', async ({ page }, step: string) => {
+  const messages = page.locator('#messages-scroller');
+
+  await messages.getByRole('checkbox', { name: step, exact: true }).check();
+  await expect(messages.getByRole('button', { name: 'Send selected', exact: true })).toBeInViewport({ ratio: 1 });
+});
+
+Then('ticking has not sent a question', async ({ page, request }) => {
+  const { path, token, questionId } = state(page);
+  const { messages } = await apiGet<{ messages: ChatMessage[] }>(request, token, path + '/message');
+  const questions = messages.filter(({ author }) => author.author_type === AuthorType.Human);
+
+  expect(questions.map(({ message_id }) => message_id)).toEqual([questionId]);
+});
+
+When('I send what I ticked', async ({ page }) => {
+  const current = state(page);
+  const messages = page.locator('#messages-scroller');
+  const [saved] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === current.path + '/message/question'),
+    messages.getByRole('button', { name: 'Send selected', exact: true }).click(),
+  ]);
+
+  current.questionId = (await saved.json()).data.message_id;
+  await expect(messages.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  // A reopened chat is answered without a controlled stream.
+  if (await page.evaluate(() => Boolean(window.testChatProgress))) {
+    await expect.poll(() => page.evaluate(() => window.testChatProgress!.requests.at(-1))).toBe(current.questionId);
+  }
+});
+
+Then('it is saved and shown as my question', async ({ page, request }, question: string) => {
+  const { path, token, questionId } = state(page);
+  const { messages } = await apiGet<{ messages: ChatMessage[] }>(request, token, path + '/message');
+
+  expect(messages.find(({ message_id }) => message_id === questionId)?.content).toBe(question);
+  // innerText has the line breaks that the reader sees.
+  await expect.poll(() => page.locator(`[data-message-id="${questionId}"]`).innerText()).toContain(question);
+});
+
+When('I reopen the chat and tick every next step with the keyboard', async ({ page }) => {
+  const steps = page.locator('#messages-scroller').getByRole('checkbox');
+
+  await page.reload();
+  await expect(steps).toHaveCount(2);
+  for (const step of await steps.all()) {
+    await step.focus();
+    await page.keyboard.press('Space');
+    await expect(step).toBeChecked();
+  }
+});
+
 Then('the chat waits without claiming it read or indexed any pages', async ({ page }) => {
   const progress = page.locator('#messages-scroller').getByRole('log');
 

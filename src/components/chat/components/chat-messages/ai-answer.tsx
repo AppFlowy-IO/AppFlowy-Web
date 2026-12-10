@@ -23,7 +23,7 @@ export function AIAnswer({
     <div className={`chat-message flex flex-col w-full pl-0.5 relative`}>
       <div className={'flex gap-2 w-full overflow-hidden py-1'}>
         <MessageCheckbox id={id} />
-        <AnswerMd id={id} mdContent={content} sources={resolvedSources} />
+        <AnswerMd id={id} mdContent={content} sources={resolvedSources} finished />
       </div>
       {resolvedSources.length > 0 ? <ResolvedMessageSources sources={resolvedSources} /> : null}
       <MessageActions id={id} isHovered={isHovered} />

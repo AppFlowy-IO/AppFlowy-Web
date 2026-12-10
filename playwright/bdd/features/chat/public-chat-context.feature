@@ -15,6 +15,27 @@ Feature: Ask general and public questions in a workspace chat
     When the server finishes the summary with a next-step checklist
     Then the saved summary preserves the status table and checklist after reopening
 
+  Scenario: Tick the next steps that an answer offers and send them
+    When I send a question with a controlled answer stream
+    And the server answers with a choice of next steps
+      | Search the workspace for Department |
+      | Break the rows down by project      |
+    And I tick "Break the rows down by project" in the answer
+    Then ticking has not sent a question
+    When I send what I ticked
+    Then it is saved and shown as my question
+      """
+      Break the rows down by project
+      """
+    When the server answers "Project Tracker has nine rows."
+    And I reopen the chat and tick every next step with the keyboard
+    And I send what I ticked
+    Then it is saved and shown as my question
+      """
+      - Search the workspace for Department
+      - Break the rows down by project
+      """
+
   Scenario: Switch between all four composer layouts in one conversation
     When I choose these layouts for successive questions
       | layout        | question                       |

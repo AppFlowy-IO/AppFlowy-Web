@@ -156,3 +156,13 @@ export function resolveCitationMarkdown(markdown: string, sources: ResolvedMessa
     })
   );
 }
+
+/** Removes the source names that resolveCitationMarkdown adds to an answer. */
+export function removeCitationLabels(text: string, sources: ResolvedMessageSource[]): string {
+  return sources
+    .flatMap(({ label, viewName, metadata }) => [label || metadata.citation_id, viewName])
+    .reduce<string>(
+      (rest, name) => (name ? rest.replace(new RegExp(`\\s*${escapeRegExp(formatCitationLabel(name))}`, 'g'), '') : rest),
+      text
+    );
+}
