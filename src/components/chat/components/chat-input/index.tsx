@@ -114,6 +114,8 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // This Enter accepts text from an input method.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSubmit();

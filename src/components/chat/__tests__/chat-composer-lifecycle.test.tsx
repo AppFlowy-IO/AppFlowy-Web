@@ -151,6 +151,21 @@ describe('a question that is not sent', () => {
   });
 });
 
+it('sends on Enter, but not on the Enter that accepts text from an input method', () => {
+  const composer = renderComposer();
+
+  mockSubmit.mockReturnValue(new Promise(() => undefined));
+  type(composer, '港口几点开门');
+  fireEvent.keyDown(composer, { key: 'Enter', isComposing: true });
+  // Safari ends the composition before this key arrives.
+  fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 });
+  fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true });
+  expect(mockSubmit).not.toHaveBeenCalled();
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(mockSubmit.mock.calls[0][0]).toBe('港口几点开门');
+});
+
 it('keeps the mounted composer on remote token rotation and clears it on an account change', () => {
   const composer = renderComposer();
 
