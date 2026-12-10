@@ -10,7 +10,7 @@ import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-help
 import { closedIssue, editFixtureParagraph, meetingDecision, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
 import {
   createStarterActor as actor, createStarterView as createView, createStarterWorkspace as workspace,
-  expectSharedStarterHistory, getRecordedRequests, readRecordedPrompt, sendSharedQuestion, waitForSharedStarterQuestions,
+  expectSharedStarterHistory, getRecordedRequests, idForModel, readRecordedPrompt, sendSharedQuestion, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { TestConfig } from '../../support/test-config';
@@ -228,8 +228,10 @@ test('selecting a starter feeds both readable children of Page A to the model an
   const sources = prompt.evidence.sources;
 
   expect(sources).toEqual(expect.arrayContaining([
-    expect.objectContaining({ kind: 'document', view_id: child, text: expect.stringContaining(docFact) }),
-    expect.objectContaining({ kind: 'database_row', view_id: f.externalTab, object_id: f.openRow, text: expect.stringContaining(visibleRow) }),
+    expect.objectContaining({ kind: 'document', page: idForModel(child), text: expect.stringContaining(docFact) }),
+    expect.objectContaining({
+      kind: 'database_row', page: idForModel(f.externalTab), row: idForModel(f.openRow), text: expect.stringContaining(visibleRow),
+    }),
   ]));
   expect(JSON.stringify(requests)).not.toContain(previousFact);
   expect(JSON.stringify(requests)).not.toContain(hiddenRow);
@@ -248,7 +250,7 @@ test('selecting a starter feeds both readable children of Page A to the model an
 
   await writeFile(proof, JSON.stringify({
     question, workspace: id, parent, chat, childDocument: child, databaseView: f.externalTab, visibleRow: f.openRow,
-    input: sources.map(({ alias, kind, object_id, view_id, text }) => ({ alias, kind, object_id, view_id, text })),
+    input: sources,
     citations, answer: finalText, questionId: turn.questionId, answerId: turn.answerId,
   }, null, 2));
   await testInfo.attach('starter-model-evidence', { path: proof, contentType: 'application/json' });

@@ -9,9 +9,10 @@ import { AuthorType, type ChatMessage } from '../../../src/components/chat/types
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPatch, apiPost } from '../../support/dashboard-shared-helpers';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
+import { readDocumentTextBlock } from '../../support/page-context-manifest';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, expectSharedStarterHistory, getRecordedRequests,
-  readRecordedPrompt, selectFixtureChatModel, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
+  idForModel, readRecordedPrompt, selectFixtureChatModel, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
@@ -656,14 +657,12 @@ Then('the AI received the briefing and only the selected database row', async ({
   const document = prompt.evidence.sources.find((s) => s.kind === 'document')!;
   const row = prompt.evidence.sources.find((s) => s.kind === 'database_row')!;
 
-  expect(document).toMatchObject({
-    object_id: state.document, view_id: state.document, text: state.briefing, block_id: expect.any(String),
-  });
-  expect(row).toMatchObject({ object_id: state.row, database_id: state.grid.database, view_id: state.grid.tab });
+  expect(document).toMatchObject({ page: idForModel(state.document), text: state.briefing });
+  expect(row).toMatchObject({ page: idForModel(state.grid.tab), row: idForModel(state.row) });
   const serialized = JSON.stringify(prompt);
 
   for (const blankRowId of state.grid.initialRowIds) {
-    expect(serialized).not.toContain(blankRowId);
+    expect(serialized).not.toContain(idForModel(blankRowId));
   }
 
   // Read the generated field IDs from the database API independently of the captured model request.
@@ -672,10 +671,14 @@ Then('the AI received the briefing and only the selected database row', async ({
   const expected: Record<string, string | boolean | null> = { Name: task, Done: false, Type: null };
 
   expect(fields.map((field) => field.name).sort()).toEqual(Object.keys(expected).sort());
-  expect(row.field_ids).toBeUndefined();
+  for (const field of fields) expect(serialized).not.toContain(field.id);
   expect(JSON.parse(row.text)).toEqual(expected);
+  const { blockId } = await readDocumentTextBlock(
+    request, state.owner.token, state.workspace, state.document, 'paragraph', state.briefing,
+  );
+
   expect(citations).toEqual(expect.arrayContaining([
-    expect.objectContaining({ citation_id: document.alias, block_id: document.block_id, view_id: state.document }),
+    expect.objectContaining({ citation_id: document.alias, block_id: blockId, view_id: state.document }),
     expect.objectContaining({
       citation_id: row.alias, database_row_id: state.row, view_id: state.grid.tab,
       field_ids: expect.arrayContaining(fields.map((field) => field.id)),

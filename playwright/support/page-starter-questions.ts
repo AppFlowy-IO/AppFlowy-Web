@@ -105,15 +105,18 @@ interface AnswerCitation {
   database_row_id?: string;
 }
 
+/** A passage or row as the model reads it. */
 interface ProviderSource {
   alias: string;
   kind: string;
-  object_id: string;
-  block_id?: string;
-  database_id?: string;
-  field_ids?: string[];
-  view_id: string;
+  page: string;
+  row?: string;
   text: string;
+}
+
+/** The model reads only the first digits of a page or row ID. */
+export function idForModel(id: string) {
+  return id.slice(0, 8);
 }
 
 export async function getRecordedRequests(request: APIRequestContext, recordsUrl: URL, marker: string) {
