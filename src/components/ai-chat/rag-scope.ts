@@ -1,4 +1,4 @@
-import { isSpaceView } from '@/application/view-utils';
+import { isDatabaseLayout, isSpaceView } from '@/application/view-utils';
 import { type ChatSourceMode, ViewLayout } from '@/components/chat/types/request';
 
 export { isSpaceView };
@@ -57,11 +57,23 @@ function visitViews(views: RagScopeView[], visit: (view: RagScopeView) => void) 
   }
 }
 
-/**
- * Return the document IDs that can be selected as RAG sources within a chat's
- * parent subtree. Spaces are containers rather than sources, and a
- * non-document node ends the selectable document branch.
- */
+/** Layouts that chat can read as Folder sources. Databases use the mounted view ID. */
+export function isChatSourceLayout(layout: number): boolean {
+  return layout === ViewLayout.Document || isDatabaseLayout(layout);
+}
+
+/** Direct sources in sidebar order for a chat created under this page. */
+export function inheritedChatSourceIds(parent: RagScopeView): string[] {
+  if (isSpaceView(parent)) return [];
+
+  const ids = parent.children
+    .filter((child) => child.view_id !== parent.view_id && !isSpaceView(child) && isChatSourceLayout(child.layout))
+    .map((child) => child.view_id);
+
+  return Array.from(new Set(ids));
+}
+
+/** A mounted database is one source. Documents and spaces can contain more selectable pages. */
 export function collectScopedRagIds(views: RagScopeView[]): string[] {
   const ids: string[] = [];
   const stack = [...views].reverse();
@@ -69,11 +81,13 @@ export function collectScopedRagIds(views: RagScopeView[]): string[] {
   while (stack.length > 0) {
     const view = stack.pop();
 
-    if (!view || view.layout !== ViewLayout.Document) continue;
+    if (!view || !isChatSourceLayout(view.layout)) continue;
 
     if (!isSpaceView(view)) {
       ids.push(view.view_id);
     }
+
+    if (view.layout !== ViewLayout.Document) continue;
 
     for (let index = view.children.length - 1; index >= 0; index -= 1) {
       stack.push(view.children[index]);
@@ -141,6 +155,13 @@ export function resolveScopedRagState(
   settings: { source_mode?: ChatSourceMode; full_workspace?: boolean; rag_ids?: string[]; metadata?: Record<string, unknown> } | null,
   knownOutsideViewIds: ReadonlySet<string> = new Set()
 ): ScopedRagState {
+  if (settings?.source_mode === 'inherited_parent') {
+    const allowed = new Set(settings.rag_ids);
+    const inherited = views.flatMap(inheritedChatSourceIds).filter((id) => allowed.has(id));
+
+    return { selectedRagIds: inherited, preservedRagIds: [], ragIds: inherited, sourceOwners: {} };
+  }
+
   const hasSelectedSources = settings?.source_mode ? settings.source_mode === 'selected' : !settings?.full_workspace;
 
   if (!settings || !hasSelectedSources) {
@@ -168,7 +189,7 @@ export function resolveScopedRagState(
     }
 
     // A known view inside the raw tree is non-selectable (for example, a
-    // database view). Known out-of-scope view IDs are supplied by navigation
+    // chat page). Known out-of-scope view IDs are supplied by navigation
     // lookups. Unknown IDs are opaque legacy sources and must not be erased.
     if (!scopedOwnerIds.has(id) && !knownOutsideViewIds.has(id)) {
       preservedRagIds.push(id);

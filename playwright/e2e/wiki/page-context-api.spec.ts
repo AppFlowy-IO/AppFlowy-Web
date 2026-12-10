@@ -6,7 +6,7 @@ import { type APIRequestContext, expect, test } from '@playwright/test';
 import { ViewLayout } from '../../../src/application/types';
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from '../../support/auth-utils';
 import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-helpers';
-import { expectPageContextEvidence, expectWikiChecklist, selectWikiPage } from '../../support/page-context-evidence';
+import { expectPageContextEvidence, expectWikiChecklist, seedWikiPage } from '../../support/page-context-evidence';
 import {
   checklistItem, closedIssue, editFixtureParagraph, meetingDecision, milestoneTitle, openIssue, putIssueRow, readFixtureFolder,
   seedPageContextSources, setIssueFilter,
@@ -84,7 +84,7 @@ test(`${accountLabel} edit a linked document and database row and read current P
   expect((await folder(fixture.mountedTab)).parent_view_id).toBe(fixture.meeting);
   expect((await folder(fixture.external)).parent_view_id).toBe(fixture.space);
 
-  await selectWikiPage(request, owner.token, fixture.workspace, fixture.root);
+  seedWikiPage(fixture.workspace, fixture.space, fixture.root);
   await expectWikiChecklist(request, reader.token, fixture.workspace, fixture.checklist, true);
   await setIssueFilter(request, owner.token, fixture, 'issue-open');
   const initialRows = await readRows(request, reader.token, fixture);
@@ -192,7 +192,7 @@ test('a root-only workspace wiki query follows live children and a filtered exte
     visibleRow: { id: fixture.openRow, title: openIssue },
   };
 
-  await selectWikiPage(request, owner.token, fixture.workspace, fixture.root);
+  seedWikiPage(fixture.workspace, fixture.space, fixture.root);
   await shareFixturePage(request, owner.token, fixture.workspace, fixture.root, reader.email);
   await shareFixturePage(request, owner.token, fixture.workspace, fixture.external, reader.email);
   await setIssueFilter(request, owner.token, fixture, 'issue-open');

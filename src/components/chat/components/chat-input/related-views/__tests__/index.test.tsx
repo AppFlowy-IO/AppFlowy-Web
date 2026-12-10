@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { RelatedViews } from '@/components/chat/components/chat-input/related-views';
-import { ChatSourceMode, ViewLayout } from '@/components/chat/types';
+import { ChatSourceMode, View, ViewLayout } from '@/components/chat/types';
 
 import type { ReactNode } from 'react';
 
@@ -28,7 +28,7 @@ const mockMessagesContext = {
       icon: null,
       layout: ViewLayout.Document,
       extra: { is_space: false },
-      children: [],
+      children: [] as View[],
       is_private: false,
     },
     scopedSettings: null,
@@ -104,6 +104,7 @@ describe('RelatedViews persistence', () => {
     jest.useFakeTimers();
     mockMessagesContext.questionSending = false;
     mockMessagesContext.chatSettings.source_mode = undefined;
+    mockMessagesContext.ragScopeState.parentView.children = [];
     mockMessagesContext.chatSettings.rag_ids = ['row-id'];
     mockMessagesContext.chatSettings.full_workspace = false;
   });
@@ -150,7 +151,21 @@ describe('RelatedViews persistence', () => {
     expect(screen.queryByText('chat.sourceReferences.searchWorkspace')).toBeNull();
   });
 
-  it('shows zero for an inherited scope and persists only an explicitly chosen document', () => {
+  it('shows an inherited database sibling as one source without writing settings on open', () => {
+    const parent = mockMessagesContext.ragScopeState.parentView;
+
+    parent.children = [
+      { ...parent, children: [], view_id: 'relation', name: 'Project has employee relation', layout: ViewLayout.Grid },
+      { ...parent, children: [], view_id: 'chat', name: 'Chat', layout: ViewLayout.AIChat },
+    ];
+    mockMessagesContext.chatSettings.source_mode = 'inherited_parent';
+    mockMessagesContext.chatSettings.rag_ids = ['relation'];
+    render(<RelatedViews />);
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('1');
+    expect(updateChatSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows zero for a page without eligible siblings until a source is explicitly chosen', () => {
     mockMessagesContext.chatSettings.source_mode = 'inherited_parent';
     const { unmount } = render(<RelatedViews />);
 

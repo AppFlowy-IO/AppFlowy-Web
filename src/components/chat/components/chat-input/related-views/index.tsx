@@ -10,7 +10,7 @@ import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { useCheckboxTree } from '@/components/chat/hooks/use-checkbox-tree';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
-import { filterDocumentViews, searchViews } from '@/components/chat/lib/views';
+import { filterChatSourceViews, searchViewTree } from '@/components/chat/lib/views';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { View } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
@@ -37,7 +37,7 @@ export function RelatedViews() {
   const viewsLoading = ragScopeState.status === 'loading';
 
   const scopedRoots = useMemo(() => {
-    return parentView ? filterDocumentViews([parentView]) : [];
+    return parentView ? filterChatSourceViews([parentView]) : [];
   }, [parentView]);
 
   const selectableViewIds = useMemo(() => collectScopedRagIds(scopedRoots), [scopedRoots]);
@@ -56,7 +56,7 @@ export function RelatedViews() {
   }, [sourceMode, fullWorkspace, ragIds, selectableViewIds]);
 
   const filteredSpaces = useMemo(() => {
-    return searchViews(scopedRoots, searchValue);
+    return searchViewTree(scopedRoots, searchValue);
   }, [scopedRoots, searchValue]);
 
   const { selected, getCheckStatus, toggleNode, getInitialExpand } = useCheckboxTree(viewIds, scopedRoots);

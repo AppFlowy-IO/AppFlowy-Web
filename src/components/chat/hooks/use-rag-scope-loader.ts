@@ -6,6 +6,7 @@ import {
   areSameRagSourceOwners,
   collectScopedRagIds,
   getRagSourceOwners,
+  isChatSourceLayout,
   isSpaceView,
   RAG_SOURCE_OWNERS_METADATA_KEY,
   resolveScopedRagState,
@@ -88,7 +89,8 @@ async function findKnownOutsideViewIds(
         const isSelectablePath =
           parentIndex >= 0 &&
           !isSpaceView(target) &&
-          path.slice(parentIndex).every((view) => view.layout === ViewLayout.Document);
+          isChatSourceLayout(target.layout) &&
+          path.slice(parentIndex, -1).every((view) => view.layout === ViewLayout.Document);
 
         if (isSelectablePath) {
           // A complete parent subtree must contain every selectable descendant.

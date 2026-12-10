@@ -77,7 +77,7 @@ describe('AI chat RAG scope', () => {
     expect(areSameRagIds(['parent-id', 'parent-id'], ['parent-id', 'child-id'])).toBe(false);
   });
 
-  it('never turns inherited direct children and mounted databases into a checked document subtree', () => {
+  it('checks only inherited direct sources returned by the server', () => {
     const parent = view({
       view_id: 'parent',
       children: [
@@ -87,8 +87,11 @@ describe('AI chat RAG scope', () => {
     });
 
     expect(resolveScopedRagIds([parent], {
-      source_mode: 'inherited_parent', rag_ids: ['legacy-snapshot'],
-    })).toEqual([]);
+      source_mode: 'inherited_parent', rag_ids: ['mounted-tab', 'direct-document', 'parent', 'grandchild'],
+    })).toEqual(['direct-document', 'mounted-tab']);
+    expect(resolveScopedRagIds([parent], {
+      source_mode: 'inherited_parent', rag_ids: ['mounted-tab'],
+    })).toEqual(['mounted-tab']);
     expect(resolveScopedRagIds([parent], {
       source_mode: 'selected', rag_ids: ['direct-document'],
     })).toEqual(['direct-document']);
