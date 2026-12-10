@@ -26,7 +26,16 @@ const MAX_BUDGET_MS = 5 * 60 * 1000;
  */
 const PENDING_AFTER_MS = 10_000;
 
-function backoffSchedule(kind: CheckImageErrorKind | undefined): number[] {
+export interface UseImageWithRetryOptions {
+  /**
+   * Replaces the slow schedule for 404 responses. AI-generated images are
+   * written to storage after their chat answer ends, so a steady short cadence
+   * shows them seconds after they exist instead of after the next long backoff.
+   */
+  notFoundBackoffMs?: number[];
+}
+
+function backoffSchedule(kind: CheckImageErrorKind | undefined, options?: UseImageWithRetryOptions): number[] {
   switch (kind) {
     case 'not-ready':
     case 'no-auth':
@@ -35,6 +44,7 @@ function backoffSchedule(kind: CheckImageErrorKind | undefined): number[] {
     case 'forbidden':
       return []; // terminal — don't retry
     case 'not-found':
+      return options?.notFoundBackoffMs ?? SLOW_BACKOFF_MS;
     case 'server-error':
     case 'network':
     case 'format':
@@ -93,7 +103,11 @@ export interface UseImageWithRetryResult {
  *   - Unit-testable with React Testing Library + a `fetch` mock; the JSX
  *     stays focused on accessibility / styling.
  */
-export function useImageWithRetry(url: string, onReady?: () => void): UseImageWithRetryResult {
+export function useImageWithRetry(
+  url: string,
+  onReady?: () => void,
+  options?: UseImageWithRetryOptions
+): UseImageWithRetryResult {
   const [phase, setPhase] = useState<LoadPhase>('loading');
   const [src, setSrc] = useState('');
   const [lastError, setLastError] = useState<CheckImageResult | null>(null);
@@ -102,6 +116,7 @@ export function useImageWithRetry(url: string, onReady?: () => void): UseImageWi
   // subscribing — keeps `runCheck`'s identity stable so its useEffect
   // doesn't tear down on every parent render.
   const onReadyRef = useLatest(onReady);
+  const optionsRef = useLatest(options);
   const urlRef = useLatest(url);
   const phaseRef = useLatest(phase);
   const currentUrlRef = useRef('');
@@ -153,6 +168,9 @@ export function useImageWithRetry(url: string, onReady?: () => void): UseImageWi
 
       const startedAt = Date.now();
       let attempt = 0;
+      // Not-found and transient failures each spend their own schedule: a generated image is
+      // missing until it is written, and a 5xx or network error meanwhile must not end polling.
+      const scheduleAttempts = { notFound: 0, transient: 0 };
       // Tracks whether this run has completed (success or terminal failure).
       // The pending-promotion timer checks this so we don't briefly flash the
       // "still uploading…" UI between fetch success and <img> decode.
@@ -243,8 +261,9 @@ export function useImageWithRetry(url: string, onReady?: () => void): UseImageWi
         setLastError(result);
         latestResult = result;
 
-        const schedule = backoffSchedule(result.errorKind);
-        const exhausted = attempt >= schedule.length;
+        const schedule = backoffSchedule(result.errorKind, optionsRef.current);
+        const budget = result.errorKind === 'not-found' ? 'notFound' : 'transient';
+        const exhausted = scheduleAttempts[budget] >= schedule.length;
         const elapsed = Date.now() - startedAt;
 
         if (exhausted || elapsed > MAX_BUDGET_MS) {
@@ -261,11 +280,13 @@ export function useImageWithRetry(url: string, onReady?: () => void): UseImageWi
           setPhase((p) => (p === 'loading' ? 'pending' : p));
         }
 
-        await sleep(jitter(schedule[attempt]));
+        await sleep(jitter(schedule[scheduleAttempts[budget]]));
+        scheduleAttempts[budget] += 1;
         attempt += 1;
       }
     },
-    [cancelAllInflight, scheduleTimer]
+    // optionsRef is a stable ref; listing it satisfies the linter without re-creating runCheck.
+    [cancelAllInflight, scheduleTimer, optionsRef]
   );
 
   // Kick off (or restart) the check whenever the URL changes.
