@@ -4,9 +4,8 @@ import { ERROR_CODE } from '@/application/constants';
 import {
   areSameRagIds,
   areSameRagSourceOwners,
-  collectScopedRagIds,
+  collectScopedDocumentIds,
   getRagSourceOwners,
-  isChatSourceLayout,
   isSpaceView,
   RAG_SOURCE_OWNERS_METADATA_KEY,
   resolveScopedRagState,
@@ -67,6 +66,7 @@ function isMissingViewError(error: unknown): boolean {
   return value.code === ERROR_CODE.RECORD_NOT_FOUND || value.code === 404 || value.response?.status === 404;
 }
 
+/** For servers without source modes only. */
 async function findKnownOutsideViewIds(
   requestInstance: ChatRequest,
   parentView: View,
@@ -80,7 +80,7 @@ async function findKnownOutsideViewIds(
 
   if (opaqueIds.length === 0) return new Set();
 
-  const selectableIds = new Set(collectScopedRagIds([parentView]));
+  const selectableIds = new Set(collectScopedDocumentIds([parentView]));
   const knownOutsideIds = new Set<string>();
 
   await Promise.all(
@@ -96,8 +96,7 @@ async function findKnownOutsideViewIds(
         const isSelectablePath =
           parentIndex >= 0 &&
           !isSpaceView(target) &&
-          isChatSourceLayout(target.layout) &&
-          path.slice(parentIndex, -1).every((view) => view.layout === ViewLayout.Document);
+          path.slice(parentIndex).every((view) => view.layout === ViewLayout.Document);
 
         if (isSelectablePath) {
           // A complete parent subtree must contain every selectable descendant.

@@ -73,15 +73,20 @@ export function inheritedChatSourceIds(parent: RagScopeView): string[] {
   return Array.from(new Set(ids));
 }
 
+/** Document IDs only, for a server without source modes: it finds nothing in a database chosen by its view. */
+export function collectScopedDocumentIds(views: RagScopeView[]): string[] {
+  return collectScopedRagIds(views, (layout) => layout === ViewLayout.Document);
+}
+
 /** A mounted database is one source. Documents and spaces can contain more selectable pages. */
-export function collectScopedRagIds(views: RagScopeView[]): string[] {
+export function collectScopedRagIds(views: RagScopeView[], isSource = isChatSourceLayout): string[] {
   const ids: string[] = [];
   const stack = [...views].reverse();
 
   while (stack.length > 0) {
     const view = stack.pop();
 
-    if (!view || !isChatSourceLayout(view.layout)) continue;
+    if (!view || !isSource(view.layout)) continue;
 
     if (!isSpaceView(view)) {
       ids.push(view.view_id);
@@ -168,7 +173,7 @@ export function resolveScopedRagState(
     return { selectedRagIds: [], preservedRagIds: [], ragIds: [], sourceOwners: {} };
   }
 
-  const selectableIds = collectScopedRagIds(views);
+  const selectableIds = settings.source_mode ? collectScopedRagIds(views) : collectScopedDocumentIds(views);
 
   const savedIds = Array.from(new Set((settings.rag_ids || []).filter(Boolean)));
   const savedIdSet = new Set(savedIds);

@@ -10,7 +10,7 @@ import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { useCheckboxTree } from '@/components/chat/hooks/use-checkbox-tree';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
-import { filterChatSourceViews, searchViewTree } from '@/components/chat/lib/views';
+import { filterChatSourceViews, filterDocumentViews, searchViewTree } from '@/components/chat/lib/views';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { ChatSettings, View } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
@@ -44,8 +44,10 @@ export function RelatedViews() {
   };
 
   const scopedRoots = useMemo(() => {
-    return parentView ? filterChatSourceViews([parentView]) : [];
-  }, [parentView]);
+    if (!parentView) return [];
+    // A server without source modes finds nothing in a database chosen here.
+    return sourceMode ? filterChatSourceViews([parentView]) : filterDocumentViews([parentView]);
+  }, [parentView, sourceMode]);
 
   const selectableIds = useMemo(() => new Set(collectScopedRagIds(scopedRoots)), [scopedRoots]);
   const viewIds = useMemo(

@@ -97,6 +97,21 @@ describe('AI chat RAG scope', () => {
     })).toEqual(['direct-document']);
   });
 
+  it.each([
+    ['selected', ['parent', 'database-view']],
+    [undefined, ['parent']],
+  ] as const)('keeps a chosen database only for a server with source modes (%s)', (source_mode, ragIds) => {
+    const parent = view({
+      view_id: 'parent',
+      children: [view({ view_id: 'database-view', layout: ViewLayout.Grid })],
+    });
+
+    expect(resolveScopedRagState([parent], { source_mode, rag_ids: ['parent', 'database-view'] })).toMatchObject({
+      selectedRagIds: ragIds,
+      ragIds,
+    });
+  });
+
   it('preserves a database row source when its owner belongs to the parent scope', () => {
     const databaseScope = [
       view({

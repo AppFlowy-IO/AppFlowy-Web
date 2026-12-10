@@ -89,8 +89,11 @@ jest.mock('@/components/chat/components/ui/search-input', () => ({
 }));
 
 jest.mock('@/components/chat/components/chat-input/related-views/spaces', () => ({
-  Spaces: ({ spaces, onToggle }: { spaces: Array<{ name: string }>; onToggle: (view: unknown) => void }) => (
-    <button onClick={() => onToggle(spaces[0])}>Toggle source</button>
+  Spaces: ({ spaces, onToggle }: { spaces: View[]; onToggle: (view: View) => void }) => (
+    <>
+      <button onClick={() => onToggle(spaces[0])}>Toggle source</button>
+      {spaces[0].children.map(({ view_id, name }) => <span key={view_id}>{name}</span>)}
+    </>
   ),
 }));
 
@@ -136,11 +139,11 @@ describe('RelatedViews persistence', () => {
     });
   });
 
-  it('can clear confirmed sources outside the visible picker tree', () => {
+  it('can clear confirmed sources outside the visible picker tree', async () => {
     mockMessagesContext.chatSettings.source_mode = 'selected';
     mockMessagesContext.chatSettings.rag_ids = ['outside-page'];
     render(<RelatedViews />);
-    fireEvent.click(screen.getByText('chat.sourceReferences.searchWorkspace'));
+    await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.searchWorkspace')); });
     expect(updateChatSettings).toHaveBeenCalledWith({ rag_ids: [], full_workspace: true, source_mode: 'workspace' });
   });
 
@@ -163,6 +166,19 @@ describe('RelatedViews persistence', () => {
     render(<RelatedViews />);
     expect(screen.getByTestId('chat-input-related-views').textContent).toBe('1');
     expect(updateChatSettings).not.toHaveBeenCalled();
+  });
+
+  it.each(['selected', undefined] as const)('offers a database only on a server with source modes (%s)', (mode) => {
+    const parent = mockMessagesContext.ragScopeState.parentView;
+
+    parent.children = [
+      { ...parent, children: [], view_id: 'page', name: 'Notes' },
+      { ...parent, children: [], view_id: 'relation', name: 'Employees', layout: ViewLayout.Grid },
+    ];
+    mockMessagesContext.chatSettings.source_mode = mode;
+    render(<RelatedViews />);
+    expect(screen.queryByText('Notes')).not.toBeNull();
+    expect(screen.queryByText('Employees') !== null).toBe(mode === 'selected');
   });
 
   it('shows zero for a page without eligible siblings until a source is explicitly chosen', () => {
