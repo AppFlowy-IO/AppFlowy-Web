@@ -4,7 +4,7 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { MessageType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
-import { apiPost } from '../../support/dashboard-shared-helpers';
+import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
 import { createStarterActor, createStarterView } from '../../support/page-starter-questions';
 
@@ -33,13 +33,22 @@ Given('a saved chat answer cites the {string} database view and rows through two
   const embedded = source === 'embedded';
   const view = embedded ? f.mountedTab : f.externalTab;
   const viewName = embedded ? 'Open issues' : 'Harbor issues';
+  const rowsPath = `/api/workspace/${f.workspace}/database/${f.externalDatabase}/row`;
   const addRow = (title: string, status: string) =>
-    apiPost<string>(request, token, `/api/workspace/${f.workspace}/database/${f.externalDatabase}/row`, {
+    apiPost<string>(request, token, rowsPath, {
       cells: { [f.titleField]: title, [f.statusField]: [status] }, parse_link_as_link_preview: false,
     });
   const row = await addRow(reportTitle, 'issue-open');
   const otherRow = await addRow(otherReport, 'issue-open');
   const closedRow = await addRow('Archive the old signal box', 'issue-closed');
+
+  // The saved answer cites existing rows. Creation can return before the database publishes membership.
+  await expect.poll(async () => {
+    const rows = await apiGet<{ id: string }[]>(request, token, rowsPath);
+
+    return rows.map(({ id }) => id);
+  }, { timeout: 30_000, message: 'The database should list the fixture rows before they are cited' })
+    .toEqual(expect.arrayContaining([row, otherRow, closedRow]));
 
   // The same database has two projections. Only the embedded view filters out the closed issue.
   await setIssueFilter(request, token, f, 'issue-open');
