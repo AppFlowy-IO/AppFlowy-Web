@@ -39,6 +39,8 @@ export type UpdateChatSettingsParams = Partial<ChatSettings>;
 
 const COMPLETE_VIEW_DEPTH = 50;
 const COMPLETE_VIEW_BATCH_SIZE = 50;
+// A question waits for this check. The server gives up on it after 10 seconds.
+const SOURCE_CHECK_TIMEOUT_MS = 12_000;
 
 const completeViewRequests = new WeakMap<AxiosInstance, Map<string, Promise<View>>>();
 
@@ -366,7 +368,7 @@ export class ChatRequest {
       message: string;
     }>(url, payload, {
       signal, authSessionWitness: captureTokenSession(),
-      ...(!payload.confirm && { params: interactionParams }),
+      ...(!payload.confirm && { params: interactionParams, timeout: SOURCE_CHECK_TIMEOUT_MS }),
     });
 
     if (data.code !== 0) throw data;

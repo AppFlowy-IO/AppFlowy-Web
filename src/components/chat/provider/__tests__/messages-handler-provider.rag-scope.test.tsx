@@ -419,29 +419,66 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(insertMessage).not.toHaveBeenCalled();
   });
 
-  it.each(['preview', 'confirmation'])('leaves Send available after a transient %s error', async (stage) => {
-    const failure = { code: 1054, message: 'Source topology changed' };
+  it('keeps the question unsent and Send available when saving the chosen sources fails', async () => {
+    const { submission } = await openSourceConfirmation();
 
-    if (stage === 'confirmation') {
-      const { submission } = await openSourceConfirmation();
-
-      requestInstance.resolveSourceReferences.mockRejectedValueOnce(failure);
-      await act(async () => {
-        fireEvent.click(screen.getByText('chat.sourceReferences.add'));
-        await expect(submission).rejects.toThrow('chat.sourceReferences.retry');
-      });
-    } else {
-      requestInstance.resolveSourceReferences.mockRejectedValueOnce(failure);
-      waitUntilReady.mockResolvedValue(true);
-      render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
-      await act(async () => {
-        await expect(messagesContext.submitQuestion(linkedQuestion)).rejects.toThrow('chat.sourceReferences.retry');
-      });
-    }
+    requestInstance.resolveSourceReferences.mockRejectedValueOnce({ code: 1054, message: 'Source topology changed' });
+    await act(async () => {
+      fireEvent.click(screen.getByText('chat.sourceReferences.add'));
+      await expect(submission).rejects.toThrow('chat.sourceReferences.retry');
+    });
 
     expect(messagesContext.questionSending).toBe(false);
     expect(toastError).toHaveBeenCalledWith('chat.sourceReferences.retry');
     expect(insertMessage).not.toHaveBeenCalled();
+    expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['this Cloud does not have the check', { code: 404, message: 'Not found' }],
+    ['Cloud is busy', { code: 1054, message: 'Source topology changed' }],
+    ['the network is down', new Error('Network Error')],
+    ['the check takes too long', Object.assign(new Error('timeout of 12000ms exceeded'), { code: 'ECONNABORTED' })],
+  ])('sends the question with the current sources when %s', async (_reason, failure) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockRejectedValue(failure);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+
+    try {
+      // One names a page outside the sources, the other is checked against the wiki.
+      for (const question of [linkedQuestion, 'What is due?']) {
+        await act(async () => { expect(await messagesContext.submitQuestion(question)).toBe(true); });
+        expect(requestInstance.submitQuestion).toHaveBeenLastCalledWith(expect.objectContaining({ content: question }));
+      }
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(requestInstance.resolveSourceReferences.mock.calls.map(([payload]) => payload.confirm)).toEqual([false, false]);
+    expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(2);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(messagesContext.sourceChoice).toBeNull();
+    expect(messagesContext.questionSending).toBe(false);
+  });
+
+  it('does not send a question from the previous account when its check fails', async () => {
+    let fail!: (error: Error) => void;
+
+    signIn('original-reader');
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    await act(async () => { submission = messagesContext.submitQuestion(linkedQuestion); });
+    await act(async () => {
+      signIn('next-reader');
+      fail(new Error('Request aborted'));
+      expect(await submission).toBe(false);
+    });
     expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
   });
 

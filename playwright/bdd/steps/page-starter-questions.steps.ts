@@ -673,27 +673,21 @@ async function previewQuestion(
 
   state.sourceQuestion = question;
   state.discoveryQuestion = expected.question;
+  // While Cloud is busy, the chat sends a question without offering sources. Wait until this
+  // read-only check has an answer before the one real send.
+  await expect(async () => {
+    await apiPost(page.request, state.owner.token, endpoint, expected);
+  }).toPass({ timeout: 30_000 });
   await page.locator('textarea').fill(question);
-  const send = async () => {
-    const [preview] = await Promise.all([
-      page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
-      page.getByTestId('chat-input-send').click(),
-    ]);
+  const [preview] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
+    page.getByTestId('chat-input-send').click(),
+  ]);
 
-    expect(new URL(preview.url()).searchParams.get('interaction_version')).toBe('1');
-    expect(preview.request().postDataJSON()).toEqual(expected);
-    expect(preview.status()).toBe(200);
-    return await preview.json();
-  };
-
-  let result = await send();
-
-  if (result.code === 1054) {
-    await expect(page.getByText('Couldn’t verify the chat sources. Try sending your message again.')).toBeVisible();
-    await expect(page.locator('textarea')).toHaveValue(question);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    result = await send();
-  }
+  expect(new URL(preview.url()).searchParams.get('interaction_version')).toBe('1');
+  expect(preview.request().postDataJSON()).toEqual(expected);
+  expect(preview.status()).toBe(200);
+  const result = await preview.json();
 
   expect(result.code).toBe(0);
   expect(result.data.references.map((ref: { view_id: string }) => ref.view_id).sort()).toEqual([...expectedIds].sort());

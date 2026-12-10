@@ -100,6 +100,18 @@ describe('ChatRequest', () => {
       if (confirm) expect(mockAxiosInstance.post.mock.calls[0][2]?.params).toBeUndefined();
     });
 
+    it('stops waiting for a check, but lets the chosen sources finish saving', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs } } });
+      await chatRequest.resolveSourceReferences(payload);
+      await chatRequest.resolveSourceReferences({ ...payload, confirm: true });
+      const [check, save] = mockAxiosInstance.post.mock.calls.map(([, , config]) => config);
+
+      // Cloud answers within 10 seconds, so this is later than that.
+      expect(check?.timeout).toBeGreaterThan(10_000);
+      expect(check?.timeout).toBeLessThanOrEqual(15_000);
+      expect(save?.timeout).toBeUndefined();
+    });
+
     it('decodes V1 source selection using the authorized references from the preview', async () => {
       const message = { interaction: { version: 1, kind: 'select_sources' }, content: 'Use an additional page?' };
 

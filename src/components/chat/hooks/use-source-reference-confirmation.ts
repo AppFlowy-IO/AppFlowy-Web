@@ -57,11 +57,17 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
     signal.addEventListener('abort', clearPending);
     window.addEventListener('storage', invalidateSession);
     try {
-      const { references, fallbackText } = await requestInstance.resolveSourceReferences(
+      // The check only offers more sources. Without its answer, the question uses the current ones.
+      const preview = await requestInstance.resolveSourceReferences(
         { view_ids: ids, confirm: false, ...(suggested && { question: message }) }, signal
-      );
+      ).catch((error) => {
+        if (isCurrent()) console.warn('Could not check for more chat sources', error);
+      });
 
       if (!isCurrent()) return false;
+      if (!preview) return true;
+      const { references, fallbackText } = preview;
+
       if (!references.length && fallbackText === undefined) return true;
       const choice = await new Promise<SourceChoice>((resolve) => {
         let answered = false;
