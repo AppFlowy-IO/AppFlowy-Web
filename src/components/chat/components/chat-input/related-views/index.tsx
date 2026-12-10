@@ -12,7 +12,7 @@ import { useCheckboxTree } from '@/components/chat/hooks/use-checkbox-tree';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
 import { filterChatSourceViews, searchViewTree } from '@/components/chat/lib/views';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
-import { View } from '@/components/chat/types';
+import { ChatSettings, View } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
@@ -23,6 +23,8 @@ export function RelatedViews() {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const [open, setOpen] = useState(false);
+  // The latest choice until its own save ends. The save of an earlier choice must not undo it.
+  const [unsavedChoice, setUnsavedChoice] = useState<Partial<ChatSettings> | null>(null);
   const openGenerationRef = useRef(0);
 
   const {
@@ -36,24 +38,25 @@ export function RelatedViews() {
   const parentView = ragScopeState.parentView;
   const viewsLoading = ragScopeState.status === 'loading';
 
+  const { rag_ids: ragIds, full_workspace: fullWorkspace, source_mode: sourceMode }: Partial<ChatSettings> = {
+    ...chatSettings,
+    ...unsavedChoice,
+  };
+
   const scopedRoots = useMemo(() => {
     return parentView ? filterChatSourceViews([parentView]) : [];
   }, [parentView]);
 
-  const selectableViewIds = useMemo(() => collectScopedRagIds(scopedRoots), [scopedRoots]);
-  const ragIds = chatSettings?.rag_ids;
-  const fullWorkspace = chatSettings?.full_workspace;
-  const sourceMode = chatSettings?.source_mode;
+  const selectableIds = useMemo(() => new Set(collectScopedRagIds(scopedRoots)), [scopedRoots]);
   const viewIds = useMemo(
     () => resolveScopedRagIds(scopedRoots, { source_mode: sourceMode, full_workspace: fullWorkspace, rag_ids: ragIds }),
     [sourceMode, fullWorkspace, ragIds, scopedRoots]
   );
   const preservedRagIds = useMemo(() => {
     if (sourceMode ? sourceMode !== 'selected' : fullWorkspace) return [];
-    const selectableIds = new Set(selectableViewIds);
 
     return Array.from(new Set(ragIds || [])).filter((id) => !selectableIds.has(id));
-  }, [sourceMode, fullWorkspace, ragIds, selectableViewIds]);
+  }, [sourceMode, fullWorkspace, ragIds, selectableIds]);
 
   const filteredSpaces = useMemo(() => {
     return searchViewTree(scopedRoots, searchValue);
@@ -63,23 +66,29 @@ export function RelatedViews() {
 
   const sourceCount = selected.size + preservedRagIds.length;
 
-  const handleToggle = useMemo(() => {
-    const scopedIds = new Set(selectableViewIds);
+  const saveChoice = useMemo(
+    () =>
+      debounce(async (choice: Partial<ChatSettings>) => {
+        await updateChatSettings(choice);
+        setUnsavedChoice((latest) => (latest === choice ? null : latest));
+      }, 500),
+    [updateChatSettings]
+  );
 
-    return debounce(async (ids: string[], clearSaved = false) => {
-      const sources = clearSaved ? [] : [...ids.filter((id) => scopedIds.has(id)), ...preservedRagIds];
+  const chooseSources = (sources: string[]) => {
+    const choice: Partial<ChatSettings> = {
+      rag_ids: sources,
+      ...(sourceMode && { source_mode: sources.length ? 'selected' : 'workspace' }),
+      full_workspace: sources.length === 0,
+    };
 
-      await updateChatSettings({
-        rag_ids: sources,
-        ...(sourceMode && { source_mode: sources.length ? 'selected' : 'workspace' }),
-        full_workspace: sources.length === 0,
-      });
-    }, 500);
-  }, [preservedRagIds, selectableViewIds, sourceMode, updateChatSettings]);
+    setUnsavedChoice(choice);
+    void saveChoice(choice);
+  };
 
   const flushPendingToggle = useCallback(async () => {
-    await handleToggle.flush();
-  }, [handleToggle]);
+    await saveChoice.flush();
+  }, [saveChoice]);
 
   useEffect(() => {
     return () => {
@@ -93,9 +102,9 @@ export function RelatedViews() {
     return () => {
       unregister();
       void flushPendingToggle();
-      handleToggle.cancel();
+      saveChoice.cancel();
     };
-  }, [flushPendingToggle, handleToggle, registerChatSettingsFlush]);
+  }, [flushPendingToggle, saveChoice, registerChatSettingsFlush]);
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -151,7 +160,7 @@ export function RelatedViews() {
               disabled={viewsLoading || questionSending}
               className='m-1 justify-start'
               onClick={() => {
-                void handleToggle([], true);
+                chooseSources([]);
                 handleOpenChange(false);
               }}
             >
@@ -167,9 +176,9 @@ export function RelatedViews() {
               onToggle={(view: View) => {
                 if (questionSending) return;
 
-                const ids = toggleNode(view);
+                const ids = Array.from(toggleNode(view)).filter((id) => selectableIds.has(id));
 
-                void handleToggle(Array.from(ids));
+                chooseSources([...ids, ...preservedRagIds]);
               }}
             />
           </div>
