@@ -1,9 +1,6 @@
-import { execFileSync } from 'node:child_process';
-
 import { type APIRequestContext, expect } from '@playwright/test';
 
 import { apiGet, apiHeaders } from './dashboard-shared-helpers';
-import { requireLocalPageContextServices } from './page-context-manifest';
 
 interface Source {
   kind: string;
@@ -15,32 +12,7 @@ interface Source {
   text: string;
 }
 
-/** Seed a stored selection for a direct child of the disposable fixture's space. */
-export function seedWikiPage(workspace: string, space: string, page: string) {
-  requireLocalPageContextServices();
-  const container = process.env.APPFLOWY_TEST_POSTGRES_CONTAINER;
-
-  if (!container) throw new Error('Set APPFLOWY_TEST_POSTGRES_CONTAINER to the local fixture database');
-  const inserted = execFileSync('docker', [
-    'exec', '-i', container, 'sh', '-c',
-    'exec psql -XqAt -U "${POSTGRES_USER:-postgres}" -d "${1:-${POSTGRES_DB:-postgres}}" -v ON_ERROR_STOP=1 -v ws="$2" -v space="$3" -v page="$4"',
-    'psql', process.env.APPFLOWY_TEST_POSTGRES_DATABASE ?? '', workspace, space, page,
-  ], {
-    encoding: 'utf8', timeout: 15_000,
-    input: `WITH anchor AS (
-      INSERT INTO af_wiki_selection (workspace_id, anchor_id, space_id, generation)
-      SELECT workspace_id, view_id, parent_view_id, gen_random_uuid() FROM af_folder_view
-      WHERE workspace_id=:'ws' AND view_id=:'page' AND parent_view_id=:'space' AND layout=0 AND NOT is_space
-      RETURNING workspace_id, anchor_id, generation
-    )
-    INSERT INTO af_wiki_selection_page (workspace_id, anchor_id, generation, page_id)
-    SELECT workspace_id, anchor_id, generation, anchor_id FROM anchor RETURNING page_id;`,
-  });
-
-  expect(inserted.trim()).toBe(page);
-}
-
-/** An exact wiki read rechecks current selection and trash before releasing page metadata. */
+/** An exact wiki read checks that the page is still shared and not in the trash. */
 export async function expectWikiChecklist(
   request: APIRequestContext,
   token: string,

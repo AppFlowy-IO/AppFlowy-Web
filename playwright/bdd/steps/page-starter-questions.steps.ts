@@ -8,7 +8,6 @@ import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPatch, apiPost } from '../../support/dashboard-shared-helpers';
-import { seedWikiPage } from '../../support/page-context-evidence';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, expectSharedStarterHistory, getRecordedRequests,
@@ -737,10 +736,9 @@ When('I ask about a link to the dispatch database', async ({ page }) => {
   await previewQuestion(page, state, dispatchLinkQuestion(page, state), { confirm: false, view_ids: [state.grid.tab] });
 });
 
-Given('Page ABC is designated as a workspace wiki source', async ({ request, page }) => {
+Given('the workspace wiki finds the dispatch database', async ({ request, page }) => {
   const state = scenario(page);
 
-  seedWikiPage(state.workspace, state.space, state.parent);
   // This new folder and its index can advance separately. Wait for consecutive read-only
   // previews to agree before exercising the single real send.
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;

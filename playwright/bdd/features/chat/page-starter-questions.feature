@@ -103,7 +103,7 @@ Feature: Start a chat using the contents of its parent page
   @page-source-boundary @page-wiki-discovery
   Scenario Outline: Consider a related workspace wiki page before sending a plain-language question
     Given the radio briefing is the chat's only selected source
-    And Page ABC is designated as a workspace wiki source
+    And the workspace wiki finds the dispatch database
     When I ask about Dispatch tasks in plain language
     Then the chat asks to add the dispatch database before sending my question
     When I choose to <action>

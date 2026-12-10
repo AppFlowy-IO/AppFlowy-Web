@@ -24,20 +24,31 @@ async function seedPersonalSource(request: APIRequestContext) {
   const reader = await createStarterActor(request);
   const { id: workspace, space } = await createStarterWorkspace(request, sender.token);
   const parent = await createStarterView(request, sender.token, workspace, space, ViewLayout.Document, 'Harbor dispatch');
-  const doc = (token: string, name: string, content: string) =>
-    createStarterView(request, token, workspace, parent, ViewLayout.Document, name, content);
+  const doc = (name: string, content: string) =>
+    createStarterView(request, sender.token, workspace, parent, ViewLayout.Document, name, content);
   const selected = [
-    await doc(sender.token, 'Maintenance kit', 'The kit contains three yellow life vests.'),
-    await doc(sender.token, 'Crew roster', 'Nia covers the morning watch.'),
+    await doc('Maintenance kit', 'The kit contains three yellow life vests.'),
+    await doc('Crew roster', 'Nia covers the morning watch.'),
   ];
   const chat = await createStarterView(request, sender.token, workspace, parent, ViewLayout.AIChat, 'Dispatch questions');
 
-  await shareFixturePage(request, sender.token, workspace, parent, author.email, AccessLevel.ReadAndWrite);
-  await shareFixturePage(request, sender.token, workspace, parent, reader.email);
+  // Every reader of the chat can open this folder, but it is not part of the workspace wiki.
+  const drafts = randomUUID();
+
+  await apiPost(request, sender.token, `/api/workspace/${workspace}/space`, {
+    view_id: drafts, name: 'Drafts', space_permission: 1, space_icon: '', space_icon_color: '',
+  });
+  const folder = await createStarterView(request, sender.token, workspace, drafts, ViewLayout.Document, 'Night handover');
+
+  for (const page of [parent, folder]) {
+    await shareFixturePage(request, sender.token, workspace, page, author.email, AccessLevel.ReadAndWrite);
+    await shareFixturePage(request, sender.token, workspace, page, reader.email);
+  }
+
   // A different author keeps the original out of the sender's activity until the explicit favorite.
   const code = `Beacon-${randomUUID().slice(0, 8)}`;
   const fact = `The radio code for the Aurora handover is ${code}.`;
-  const card = await doc(author.token, title, fact);
+  const card = await createStarterView(request, author.token, workspace, folder, ViewLayout.Document, title, fact);
   const path = `/api/chat/${workspace}/${chat}`;
   const offer = (token: string) => apiPost<{ references: { view_id: string; title: string }[] }>(
     request, token, path + '/source-references', preview
