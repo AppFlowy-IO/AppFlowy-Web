@@ -186,6 +186,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - Reading the sources again keeps the last scope on screen. Without it, opening the source picker hid the starter questions.
 - A tick in the source picker is saved after half a second, and the saved sources change only once the server has answered. Keep the reader's latest choice on screen until its own save ends (`unsavedChoice`). The save of an earlier tick unticked a newer page, and the next tick then saved without it. Coverage: `unsaved-sources.test.tsx`.
 - A server without source modes finds nothing in a database chosen as a source. There, the picker offers pages only, and a saved database no longer counts.
+- A sent question leaves the message box as soon as the chat shows it, so the words typed next start a new question. It used to stay until the server had saved it, and those words joined it. If it is not saved, it returns to the box, above anything typed since. Enter that accepts an input method's text does not send. Coverage: `chat-composer-lifecycle.test.tsx` and `chat-input.spec.ts`.
 
 ## CI regression history
 
