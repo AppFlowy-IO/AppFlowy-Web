@@ -66,7 +66,6 @@ interface MessagesHandlerContextTypes {
   setSelectedModelName?: (modelName: string, explicit?: boolean) => void;
   chatSettings: ChatSettings | null;
   updateChatSettings: (payload: Partial<ChatSettings>) => Promise<void>;
-  resolveSavedChatSettings: () => Promise<ChatSettings>;
   registerChatSettingsFlush: (flush: () => Promise<void>) => () => void;
   ragScopeState: RagScopeLoadState;
   refreshRagScope: () => void;
@@ -288,19 +287,11 @@ function useMessagesHandler() {
     [createAssistantMessage, getMessage, removeMessages, setResponseFormatWithId]
   );
 
-  const waitForSourceEdits = useCallback(async (requireParent = true) => {
+  const waitForSourceEdits = useCallback(async (requireParent: boolean) => {
     if (requireParent && !(await waitUntilRagScopeReady())) throw new Error('Unable to validate the AI chat context');
     await flushChatSettings();
     if (!(await waitForPendingChatSettings())) throw new Error('Unable to save the AI chat context');
   }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
-
-  const resolveSavedChatSettings = useCallback(async () => {
-    await waitForSourceEdits();
-    const saved = await fetchChatSettings();
-
-    if (!saved?.source_mode || streamScope.disposed) throw new Error('Unable to load the saved AI chat context');
-    return saved;
-  }, [waitForSourceEdits, fetchChatSettings, streamScope]);
 
   const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
     async (message, starter) => {
@@ -681,7 +672,6 @@ function useMessagesHandler() {
       chatSettings,
       updateChatSettings,
       registerChatSettingsFlush,
-      resolveSavedChatSettings,
       ragScopeState,
       refreshRagScope,
     }),
@@ -703,7 +693,6 @@ function useMessagesHandler() {
       chatSettings,
       updateChatSettings,
       registerChatSettingsFlush,
-      resolveSavedChatSettings,
       ragScopeState,
       refreshRagScope,
     ]

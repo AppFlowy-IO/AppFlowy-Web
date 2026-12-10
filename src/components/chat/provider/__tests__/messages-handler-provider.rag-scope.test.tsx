@@ -725,18 +725,6 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(mockUpdateSettings).not.toHaveBeenCalled();
   });
 
-  it('blocks private scope resolution when an earlier saved picker change fails', async () => {
-    waitUntilReady.mockResolvedValue(true);
-    waitForPendingChatSettings.mockResolvedValue(false);
-    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
-    const flushPicker = jest.fn().mockResolvedValue(undefined);
-
-    messagesContext.registerChatSettingsFlush(flushPicker);
-    await expect(messagesContext.resolveSavedChatSettings()).rejects.toThrow('Unable to save');
-    expect(flushPicker).toHaveBeenCalledTimes(1);
-    expect(waitForPendingChatSettings).toHaveBeenCalledTimes(1);
-  });
-
   it.each([
     null,
     { source_mode: 'selected', rag_ids: ['selected-page'] },
