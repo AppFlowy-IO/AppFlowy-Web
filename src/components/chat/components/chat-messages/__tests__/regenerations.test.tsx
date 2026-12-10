@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import { Regenerations } from '@/components/chat/components/chat-messages/regenerations';
 import { ChatMessagesProvider, useChatMessagesContext } from '@/components/chat/provider/messages-provider';
@@ -52,17 +52,18 @@ it('enables regeneration once the page with the linked human question arrives', 
   expect(mockRegenerate).toHaveBeenCalledWith(54);
 });
 
-it.each(['Earlier', 'Earlier starter'])('offers only formats supported by the saved question (%s)', (label) => {
+it.each(['Earlier', 'Earlier starter'])('offers layouts, but no images for now (%s)', (label) => {
   render(<ChatMessagesProvider><History /></ChatMessagesProvider>);
   fireEvent.click(screen.getByText('Latest'));
   fireEvent.click(screen.getByText(label));
   fireEvent.click(screen.getByRole('button', { name: 'chat.button.changeFormat' }));
 
-  for (const format of ['chat.input.button.imageOnly', 'chat.input.button.textWithImage']) {
-    expect(screen.getByRole('button', { name: format }).hasAttribute('disabled')).toBe(label === 'Earlier starter');
-  }
+  const formats = within(screen.getByTestId('chat-format-group')).getAllByRole('button');
 
-  expect(screen.getByRole('button', { name: 'chat.input.button.text' }).hasAttribute('disabled')).toBe(false);
+  expect(formats.map((format) => format.getAttribute('aria-label'))).toEqual([
+    'chat.input.button.paragraph', 'chat.input.button.bulletList', 'chat.input.button.numberedList', 'chat.input.button.table',
+  ]);
+  expect(formats.some((format) => format.hasAttribute('disabled'))).toBe(false);
 });
 
 it('regenerates a reopened answer as a table with one layout selection', () => {
