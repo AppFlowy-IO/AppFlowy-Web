@@ -119,22 +119,40 @@ function replaceOutsideCodeBlocks(markdown: string, replaceText: (text: string) 
 export function resolveCitationMarkdown(markdown: string, sources: ResolvedMessageSource[]): string {
   if (!markdown || sources.length === 0) return markdown;
 
-  const labelByCitationId = new Map<string, string>();
+  const byId = new Map<string, ResolvedMessageSource>();
 
-  sources.forEach(({ metadata, label }) => {
-    const citationId = metadata.citation_id?.trim();
+  sources.forEach((source) => {
+    const citationId = source.metadata.citation_id?.trim();
 
-    if (citationId && !labelByCitationId.has(citationId)) {
-      labelByCitationId.set(citationId, formatCitationLabel(label || citationId));
+    if (citationId && !byId.has(citationId)) {
+      byId.set(citationId, source);
     }
   });
 
-  if (labelByCitationId.size === 0) return markdown;
+  if (byId.size === 0) return markdown;
 
-  const citationIds = Array.from(labelByCitationId.keys()).sort((left, right) => right.length - left.length);
-  const citationPattern = new RegExp(`\\[\\[?(${citationIds.map(escapeRegExp).join('|')})\\]\\]?`, 'g');
+  const ids = Array.from(byId.keys()).sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  const marker = `\\[\\[?(?:${ids})(?:[ \\t]*,[ \\t]*(?:${ids}))*\\]\\]?`;
+  const citations = new RegExp(`(?:${marker})+`, 'g');
+  const citationIds = new RegExp(ids, 'g');
 
   return replaceOutsideCodeBlocks(markdown, (text) =>
-    text.replace(citationPattern, (marker, citationId: string) => labelByCitationId.get(citationId) || marker)
+    text.replace(citations, (match: string, offset: number) => {
+      if (isEscaped(text, offset) || text[offset + match.length] === '(') return match;
+
+      const aliases = match.match(citationIds) || [];
+      const labels = new Map<string, string>();
+
+      for (const alias of aliases) {
+        const source = byId.get(alias)!;
+        // The source menu keeps each cited row's route, including rows reached through another tab.
+        const view = aliases.length > 1 && source.viewName && source.metadata.database_view_id;
+        const key = view ? source.databaseId || source.metadata.database_id || view : `alias:${alias}`;
+
+        labels.set(key, formatCitationLabel((view && source.viewName) || source.label || alias));
+      }
+
+      return Array.from(labels.values()).join('');
+    })
   );
 }

@@ -345,6 +345,54 @@ describe('message sources', () => {
     expect(mockGetView).toHaveBeenCalledTimes(1);
   });
 
+  it('combines employee rows across tabs, preserves their routes and keeps same-named databases separate', async () => {
+    mockGetView.mockImplementation(async (id: string) => id === 'directory'
+      ? { name: 'Employees', extra: { is_database_container: true, database_id: 'staff' } }
+      : { name: id, parent_view_id: 'directory', extra: { database_id: 'staff' } });
+    const row = (id: string, view: string, title: string, citation: string) => ({
+      id, source: 'appflowy', name: 'database_row', title, citation_id: citation,
+      database_id: 'staff', database_row_id: id, database_view_id: view,
+    });
+    const sources = [
+      row('a', 'grid', 'First employee', 'R1'), row('a', 'linked', 'First employee', 'R2'),
+      row('b', 'linked', 'Second employee', 'R3'),
+      { ...row('c', 'other-view', 'Employees', 'R4'), database_id: 'contractors' },
+    ];
+
+    render(<MessageSources sources={sources} />);
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Employees' })).toHaveLength(2));
+    expect(screen.getByRole('button', { name: '2 sources found' })).toBeTruthy();
+    const directory = screen.getAllByRole('button', { name: 'Employees' }).find((chip) => chip.hasAttribute('aria-haspopup'))!;
+
+    for (const [label, route] of [
+      ['View database', ['grid']], ['First employee', ['grid', 'a']], ['Second employee', ['linked', 'b']],
+    ] as const) {
+      fireEvent.keyDown(directory, { key: 'ArrowDown' });
+      expect(screen.getAllByRole('menuitem')).toHaveLength(3);
+      fireEvent.click(screen.getByRole('menuitem', { name: label }));
+      expect(mockOpenView).toHaveBeenLastCalledWith(...route);
+    }
+  });
+
+  it('keeps each explicitly cited filtered view available inside its database source', async () => {
+    mockGetView.mockImplementation(async (id: string) => id === 'directory'
+      ? { name: 'Employees', extra: { is_database_container: true, database_id: 'staff' } }
+      : { name: id, parent_view_id: 'directory', extra: { database_id: 'staff' } });
+    const views = ['Active employees', 'All employees'].map((id) => ({
+      id, database_id: 'staff', database_view_id: id, source: 'appflowy', name: 'database_view_count',
+    }));
+
+    render(<MessageSources sources={views} />);
+    const menu = await screen.findByRole('button', { name: 'Employees' });
+
+    for (const { id } of views) {
+      fireEvent.keyDown(menu, { key: 'ArrowDown' });
+      fireEvent.click(screen.getByRole('menuitem', { name: id }));
+      expect(mockOpenView).toHaveBeenLastCalledWith(id);
+    }
+  });
+
   it('groups equivalent web URLs and retains distinct fragments, local files and AppFlowy targets', () => {
     const url = 'https://example.test';
     const web = { id: url, name: 'Article', title: 'Article', source: 'web' };

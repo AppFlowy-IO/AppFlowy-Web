@@ -10,6 +10,7 @@ import { createStarterActor, createStarterView } from '../../support/page-starte
 
 const { Given, When, Then } = createBdd();
 const reportTitle = 'Inspect the harbor signal box';
+const otherReport = 'Check the harbor tide gauge';
 const draft = 'What should we do next?';
 const answers = new WeakMap<Page, {
   chatPath: string; viewName: string; row: string; closedRow: string; titleField: string; embedded: boolean;
@@ -26,7 +27,7 @@ function sourceChip(page: Page) {
   return page.locator('#messages-scroller').getByRole('button', { name: answer(page).viewName, exact: true });
 }
 
-Given('a saved chat answer cites the {string} database view and one of its rows', async ({ page, request }, source: string) => {
+Given('a saved chat answer cites the {string} database view and rows through two views', async ({ page, request }, source: string) => {
   const { token, email, password } = await createStarterActor(request);
   const f = await seedPageContextSources(request, token);
   const embedded = source === 'embedded';
@@ -37,6 +38,7 @@ Given('a saved chat answer cites the {string} database view and one of its rows'
       cells: { [f.titleField]: title, [f.statusField]: [status] }, parse_link_as_link_preview: false,
     });
   const row = await addRow(reportTitle, 'issue-open');
+  const otherRow = await addRow(otherReport, 'issue-open');
   const closedRow = await addRow('Archive the old signal box', 'issue-closed');
 
   // The same database has two projections. Only the embedded view filters out the closed issue.
@@ -51,16 +53,19 @@ Given('a saved chat answer cites the {string} database view and one of its rows'
   // Store a deterministic answer through the chat API so reopening it exercises actual saved metadata.
   const saved = await apiPost<{ meta_data: { citation_id: string }[] }>(request, token, messages + '/answer', {
     question_message_id: question.message_id,
-    content: 'The navigation report is open. [Q1] [R1] [R2] [M1]',
+    content: 'The navigation reports are open. [Q1] [R1,R2,R3] [M1]',
     metadata: [
       { ...target, id: view, name: 'database_view_count', citation_id: 'Q1' },
       { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R1' },
-      { ...target, id: row, name: 'database_row', database_row_id: row, citation_id: 'R2' },
+      { ...target, database_view_id: embedded ? f.externalTab : f.mountedTab,
+        id: row, name: 'database_row', database_row_id: row, citation_id: 'R2' },
+      { ...target, database_view_id: embedded ? f.externalTab : f.mountedTab,
+        id: otherRow, name: 'database_row', database_row_id: otherRow, title: otherReport, citation_id: 'R3' },
       { id: f.root, source: 'appflowy', name: 'document', title: 'Release plan', citation_id: 'M1' },
     ],
   });
 
-  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1', 'R2', 'M1']);
+  expect(saved.meta_data.map((citation) => citation.citation_id)).toEqual(['Q1', 'R1', 'R2', 'R3', 'M1']);
   const chatPath = `/app/${f.workspace}/${chat}`;
 
   answers.set(page, { chatPath, viewName, row, closedRow, titleField: f.titleField, embedded });
@@ -76,7 +81,7 @@ Given('a saved chat answer cites the {string} database view and one of its rows'
 
 When('I select "View database" from that answer\'s database source', async ({ page }) => {
   await sourceChip(page).click();
-  await expect(page.getByRole('menuitem')).toHaveCount(2);
+  await expect(page.getByRole('menuitem')).toHaveCount(3);
   await expect(page.getByRole('menuitem', { name: 'Row R1', exact: true })).toBeVisible();
   await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
 });
@@ -107,6 +112,17 @@ Then('the open row shows the report title', async ({ page }) => {
 
   await expect(title).toBeVisible();
   await expect(title).toHaveText(reportTitle);
+  expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
+});
+
+When('I open the row cited through the other view from the same source', async ({ page }) => {
+  await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
+  await sourceChip(page).click();
+  await page.getByRole('menuitem', { name: otherReport, exact: true }).click();
+});
+
+Then('the side panel shows that row in the current conversation', async ({ page }) => {
+  await expect(page.getByTestId('chat-source-panel').getByTestId('row-title-input')).toHaveText(otherReport);
   expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
 });
 

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { Regenerations } from '@/components/chat/components/chat-messages/regenerations';
 import { ChatMessagesProvider, useChatMessagesContext } from '@/components/chat/provider/messages-provider';
-import { AuthorType } from '@/components/chat/types';
+import { AuthorType, OutputContent, OutputLayout } from '@/components/chat/types';
 
 const mockRegenerate = jest.fn();
 
@@ -63,4 +63,15 @@ it.each(['Earlier', 'Earlier starter'])('offers only formats supported by the sa
   }
 
   expect(screen.getByRole('button', { name: 'chat.input.button.text' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('regenerates a reopened answer as a table with one layout selection', () => {
+  render(<ChatMessagesProvider><History /></ChatMessagesProvider>);
+  fireEvent.click(screen.getByText('Latest'));
+  fireEvent.click(screen.getByText('Earlier'));
+  fireEvent.click(screen.getByRole('button', { name: 'chat.button.changeFormat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'chat.input.button.table' }));
+  fireEvent.click(screen.getByRole('button', { name: 'chat.button.regenerateWithNewFormat' }));
+
+  expect(mockRegenerate).toHaveBeenCalledWith(54, { output_layout: OutputLayout.SimpleTable, output_content: OutputContent.TEXT });
 });

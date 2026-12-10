@@ -78,6 +78,12 @@ export interface ResponseFormat {
   output_content_metadata?: any;
 }
 
+/** Let ordinary chat choose the document blocks that fit the answer. */
+export const DEFAULT_CHAT_RESPONSE_FORMAT: ResponseFormat = {
+  output_layout: OutputLayout.Flex,
+  output_content: OutputContent.TEXT,
+};
+
 export enum MessageType {
   System = 0,
   User = 1,

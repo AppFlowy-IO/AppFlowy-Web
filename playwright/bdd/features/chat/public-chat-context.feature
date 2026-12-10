@@ -8,6 +8,22 @@ Feature: Ask general and public questions in a workspace chat
     When I ask "what is llm" in the workspace chat
     Then I can send the suggested follow-up about how language models learn
 
+  Scenario: Read an employee summary as document blocks during streaming and after reopening
+    When I ask for an employee status summary with the default layout
+    And the server starts a status summary with a table
+    Then the editor shows the status heading and table while the answer is streaming
+    When the server finishes the summary with a next-step checklist
+    Then the saved summary preserves the status table and checklist after reopening
+
+  Scenario: Switch between all four composer layouts in one conversation
+    When I choose these layouts for successive questions
+      | layout        | question                       |
+      | Paragraph     | Summarize employee status.     |
+      | Bullet list   | Which projects are running?    |
+      | Numbered list | What are the onboarding steps? |
+      | Table         | Compare the departments.       |
+    Then all four answers reopen in the requested layouts
+
   Scenario: Send a typed workspace question while the parent source picker is unavailable
     Given the parent source picker cannot load its page tree
     When I ask "what is llm" in the workspace chat

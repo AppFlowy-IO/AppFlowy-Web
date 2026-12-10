@@ -33,7 +33,7 @@ export function AnswerMd({ mdContent, id, sources = EMPTY_RESOLVED_SOURCES }: An
   // instance when citation names arrive, while preserving it across streamed text chunks.
   const citationLabels = useMemo(() => JSON.stringify(sources
     .filter(({ metadata }) => metadata.citation_id)
-    .map(({ metadata, label }) => [metadata.citation_id, label])), [sources]);
+    .map(({ metadata, label, viewName, databaseId }) => [metadata.citation_id, label, viewName, databaseId])), [sources]);
 
   return (
     <EditorProvider key={citationLabels}>

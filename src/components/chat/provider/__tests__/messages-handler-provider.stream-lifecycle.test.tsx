@@ -13,6 +13,7 @@ import type { ChatMessageMetadata } from '@/components/chat/types/request';
 const mockToastError = jest.fn();
 const mockSaveMessageContent = jest.fn();
 const mockSetResponseFormat = jest.fn();
+const mockGetResponseFormat = jest.fn();
 const mockStartFetchSuggestions = jest.fn();
 const mockRemoveMessages = jest.fn(() => []);
 const mockInsertMessage = jest.fn();
@@ -70,7 +71,7 @@ jest.mock('@/components/chat/provider/prompt-modal-provider', () => ({
   usePromptModal: () => ({ currentPromptId: null }),
 }));
 jest.mock('@/components/chat/provider/response-format-provider', () => ({
-  useResponseFormatContext: () => ({ setResponseFormatWithId: mockSetResponseFormat }),
+  useResponseFormatContext: () => ({ getMessageResponseFormat: mockGetResponseFormat, setResponseFormatWithId: mockSetResponseFormat }),
 }));
 jest.mock('@/components/chat/provider/suggestions-provider', () => ({
   useSuggestionsContext: () => ({
@@ -142,6 +143,7 @@ async function startStream(onMessage = jest.fn(), onProgress = jest.fn(), format
 describe('MessagesHandlerProvider answer stream ownership', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGetResponseFormat.mockReset();
     mockStarterPageId = undefined;
     mockChatId = 'chat-A';
     mockWorkspaceId = 'workspace-A';
@@ -200,6 +202,25 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
     expect(mockInsertMessage).toHaveBeenCalledWith(expect.objectContaining({ message_id: 12 }), 0);
     expect(mockInsertMessage).not.toHaveBeenCalledWith(expect.objectContaining({ message_id: -11 }), 0);
     expect(messagesContext.resumableQuestionId).toBeUndefined();
+  });
+
+  it.each([
+    [undefined, undefined, OutputLayout.Flex],
+    [OutputLayout.SimpleTable, undefined, OutputLayout.SimpleTable],
+    [OutputLayout.NumberedList, OutputLayout.BulletList, OutputLayout.NumberedList],
+  ])('keeps the question layout %s when the composer layout is %s', async (saved, composer, expected) => {
+    const stream = createStream();
+    const format = (layout?: OutputLayout) => layout === undefined ? undefined : { output_layout: layout, output_content: OutputContent.TEXT };
+
+    mockGetResponseFormat.mockReturnValue(format(saved));
+    renderHandler();
+    const { pending } = await startStream(undefined, undefined, format(composer));
+
+    expect(mockRequest.fetchAnswerStream.mock.calls[0][0].format).toEqual(format(expected));
+    await act(async () => {
+      stream.completion.resolve(undefined);
+      await pending;
+    });
   });
 
   it('streams a saved starter as text even if the format changed after posting', async () => {

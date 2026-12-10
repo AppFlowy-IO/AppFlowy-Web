@@ -88,6 +88,7 @@ export function FormatGroup({
             }}
             disabled={textOnly && !isLayout && key !== OutputContent.TEXT}
             aria-label={title}
+            aria-pressed={isLayout ? outputLayout === key : outputContent === key}
             variant={'ghost'}
             size={'icon'}
             onClick={onClick}

@@ -23,13 +23,14 @@ import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
+  ChatInputMode,
   ChatMessage,
   ChatMessageMetadata,
   ChatSettings,
+  DEFAULT_CHAT_RESPONSE_FORMAT,
   GetChatMessagesPayload,
   MessageType,
   OutputContent,
-  OutputLayout,
   RepeatedChatMessage,
   ResponseFormat,
 } from '@/components/chat/types';
@@ -49,7 +50,7 @@ interface MessagesHandlerContextTypes {
   sourceChoice: PendingSourceChoice | null;
   resumeUnansweredQuestion: () => Promise<void>;
   resumableQuestionId?: number;
-  regenerateAnswer: (questionId: number) => Promise<void>;
+  regenerateAnswer: (questionId: number, format?: ResponseFormat) => Promise<void>;
   fetchAnswerStream: (
     questionId: number,
     format?: ResponseFormat,
@@ -148,7 +149,7 @@ function useMessagesHandler() {
 
   messageIdsRef.current = messageIds;
 
-  const { setResponseFormatWithId } = useResponseFormatContext();
+  const { responseFormat, responseMode, getMessageResponseFormat, setResponseFormatWithId } = useResponseFormatContext();
 
   const { currentPromptId } = usePromptModal();
 
@@ -271,10 +272,11 @@ function useMessagesHandler() {
   }, [resumableQuestionId, streamScope, requestInstance, createAssistantMessage, removeMessages, insertMessage]);
 
   const regenerateAnswer = useCallback(
-    async (questionId: number) => {
+    async (questionId: number, format?: ResponseFormat) => {
       const question = getMessage(questionId);
       const answerId = question?.reply_message_id ?? -questionId;
 
+      if (format) setResponseFormatWithId(questionId, format);
       const newMessages = removeMessages([answerId]);
 
       setTimeout(() => {
@@ -283,7 +285,7 @@ function useMessagesHandler() {
         createAssistantMessage(questionId, answerId, index);
       }, 200);
     },
-    [createAssistantMessage, getMessage, removeMessages]
+    [createAssistantMessage, getMessage, removeMessages, setResponseFormatWithId]
   );
 
   const waitForSourceEdits = useCallback(async (requireParent = true) => {
@@ -365,6 +367,8 @@ function useMessagesHandler() {
           (senderSession.userId !== null && captureTokenSession().userId === senderSession.userId));
 
         if (!ownsSavedTurn()) return true;
+        setResponseFormatWithId(question.message_id,
+          responseMode === ChatInputMode.FormatResponse ? responseFormat : DEFAULT_CHAT_RESPONSE_FORMAT);
         const answerId = question.reply_message_id ?? -question.message_id;
 
         // remove fake message
@@ -435,6 +439,9 @@ function useMessagesHandler() {
       confirmSources,
       readCurrentSettings,
       waitForSourceEdits,
+      responseFormat,
+      responseMode,
+      setResponseFormatWithId,
       streamScope,
     ]
   );
@@ -527,13 +534,12 @@ function useMessagesHandler() {
       // Database message IDs are allocated across all chats. The server assigns the reply ID on save.
       const answerId = question?.reply_message_id ?? -questionId;
 
-      const format = requestedFormat && requestedFormat.output_content !== OutputContent.TEXT && question?.author.meta?.starter_page_context_id
-        ? { output_layout: requestedFormat.output_layout, output_content: OutputContent.TEXT }
-        : requestedFormat;
+      const selectedFormat = getMessageResponseFormat(questionId) ?? requestedFormat ?? DEFAULT_CHAT_RESPONSE_FORMAT;
+      const format = selectedFormat.output_content !== OutputContent.TEXT && question?.author.meta?.starter_page_context_id
+        ? { output_layout: selectedFormat.output_layout, output_content: OutputContent.TEXT }
+        : selectedFormat;
 
-      if (format) {
-        setResponseFormatWithId(questionId, format);
-      }
+      setResponseFormatWithId(questionId, format);
 
       const handleMessageProgress = (message: string, metadata: ChatMessageMetadata[], done?: boolean) => {
         if (!isCurrent() || stream.completed || (stream.stopRequested && !done)) return;
@@ -572,10 +578,7 @@ function useMessagesHandler() {
         const { cancel, streamPromise } = await requestInstance.fetchAnswerStream(
           {
             question_id: questionId,
-            format: format || {
-              output_layout: OutputLayout.Paragraph,
-              output_content: OutputContent.TEXT,
-            },
+            format,
             model_name: selectedModelNameRef.current,
           },
           handleMessageProgress,
@@ -625,6 +628,7 @@ function useMessagesHandler() {
     },
     [
       getMessage,
+      getMessageResponseFormat,
       setResponseFormatWithId,
       saveAnswer,
       startFetchSuggestions,

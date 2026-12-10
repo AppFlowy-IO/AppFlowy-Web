@@ -1,7 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 
+import type { ResponseFormat } from '../../src/components/chat/types/request';
+
 interface ChatProgressStream {
   requests: number[];
+  formats: ResponseFormat[];
   emit: (frame: Record<string, unknown>, close: boolean) => void;
 }
 
@@ -18,6 +21,7 @@ export async function installChatProgressStream(page: Page, path: string) {
     const nativeFetch = window.fetch.bind(window);
     const fixture: ChatProgressStream = {
       requests: [],
+      formats: [],
       emit: () => { throw new Error('No chat answer stream is open'); },
     };
 
@@ -31,7 +35,10 @@ export async function installChatProgressStream(page: Page, path: string) {
       if (!headers.get('Accept')?.includes('application/x-ndjson; chat-progress=1')) {
         throw new Error('Incremental chat progress was not negotiated');
       }
-      fixture.requests.push(JSON.parse(String(init?.body)).question_id as number);
+      const request = JSON.parse(String(init?.body)) as { question_id: number; format: ResponseFormat };
+
+      fixture.requests.push(request.question_id);
+      fixture.formats.push(request.format);
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
           fixture.emit = (frame, close) => {

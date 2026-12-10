@@ -1,10 +1,10 @@
 import { createRequire } from 'node:module';
 
 import { expect, type Page } from '@playwright/test';
-import { createBdd } from 'playwright-bdd';
+import { createBdd, type DataTable } from 'playwright-bdd';
 
 import { ViewLayout } from '../../../src/application/types';
-import { AuthorType, type ChatMessage, type ChatMessageMetadata, StreamType } from '../../../src/components/chat/types/request';
+import { AuthorType, type ChatMessage, type ChatMessageMetadata, OutputContent, OutputLayout, StreamType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { emitChatFrame, expectStreamRequests, installChatProgressStream } from '../../support/chat-progress-stream';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
@@ -269,16 +269,102 @@ Given('the experiment document is selected for this chat', async ({ page, reques
   await expect(page.getByTestId('chat-input-send')).toBeVisible();
 });
 
-When('I send a question with a controlled answer stream', async ({ page }) => {
+async function sendWithControlledStream(page: Page, question: string, previous: number[] = []) {
   const current = state(page);
 
-  await installChatProgressStream(page, current.path);
-  await page.locator('textarea').fill('Please check my question.');
+  if (!previous.length) await installChatProgressStream(page, current.path);
+  await page.locator('textarea').fill(question);
   const saved = page.waitForResponse((r) => new URL(r.url()).pathname === current.path + '/message/question');
 
   await page.getByTestId('chat-input-send').click();
   current.questionId = (await (await saved).json()).data.message_id;
-  await expectStreamRequests(page, [current.questionId!]);
+  await expectStreamRequests(page, [...previous, current.questionId!]);
+}
+
+When('I send a question with a controlled answer stream', async ({ page }) => {
+  await sendWithControlledStream(page, 'Please check my question.');
+});
+
+When('I ask for an employee status summary with the default layout', async ({ page }) => {
+  await sendWithControlledStream(page, 'Summarize my employees status');
+  expect(await page.evaluate(() => window.testChatProgress?.formats)).toEqual([
+    { output_layout: OutputLayout.Flex, output_content: OutputContent.TEXT },
+  ]);
+});
+
+When('I choose these layouts for successive questions', async ({ page, request }, table: DataTable) => {
+  const toolbar = page.getByTestId('chat-format-group');
+  const layouts: Record<string, [OutputLayout, string]> = {
+    Paragraph: [OutputLayout.Paragraph, 'All teams have checked in.'],
+    'Bullet list': [OutputLayout.BulletList, '- Harbor pilot'],
+    'Numbered list': [OutputLayout.NumberedList, '1. Set up your account'],
+    Table: [OutputLayout.SimpleTable, '| Department | Staff |\n| --- | --- |\n| Support | 4 |'],
+  };
+  const current = state(page);
+  const sent: number[] = [];
+
+  for (const { layout, question } of table.hashes()) {
+    const button = toolbar.getByRole('button', { name: layout, exact: true });
+    const [expected, markdown] = layouts[layout];
+
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await sendWithControlledStream(page, question, sent);
+    sent.push(current.questionId!);
+    expect(await page.evaluate(() => window.testChatProgress?.formats.at(-1))).toEqual({
+      output_layout: expected, output_content: OutputContent.TEXT,
+    });
+    const { messages } = await apiGet<{ messages: ChatMessage[] }>(request, current.token, current.path + '/message');
+
+    expect(messages.find((message) => message.message_id === current.questionId)?.content).toBe(question);
+    const saved = page.waitForResponse((r) => new URL(r.url()).pathname === current.path + '/message/answer');
+
+    await emitChatFrame(page, { [StreamType.TEXT]: markdown }, true);
+    await saved;
+    await expect(page.getByRole('button', { name: 'Stop generating' })).toHaveCount(0);
+  }
+});
+
+Then('all four answers reopen in the requested layouts', async ({ page }) => {
+  await page.reload();
+  const messages = page.locator('#messages-scroller');
+
+  await expect(messages.locator('[data-block-type="paragraph"]').getByText('All teams have checked in.', { exact: true })).toBeVisible();
+  await expect(messages.locator('[data-block-type="bulleted_list"]')).toHaveText('Harbor pilot');
+  await expect(messages.locator('[data-block-type="numbered_list"]')).toHaveText(/^1\.\s*Set up your account$/);
+  await expect(messages.getByRole('table').getByRole('row').last().getByRole('cell')).toHaveText(['Support', '4']);
+});
+
+When('the server starts a status summary with a table', async ({ page }) => {
+  await emitChatFrame(page, { [StreamType.TEXT]: '## Employee status\n\nOf **12 sampled employees**, 3 are active.\n\n| Status | Sample |\n' });
+  await emitChatFrame(page, { [StreamType.TEXT]: '| --- | --- |\n| Active | 3 |\n| Inactive | 9 |' });
+});
+
+async function expectEmployeeSummary(page: Page) {
+  const messages = page.locator('#messages-scroller');
+
+  await expect(messages.locator('[data-block-type="heading"][data-level="2"]')).toHaveText('Employee status');
+  await expect(messages.locator('strong')).toHaveText('12 sampled employees');
+  await expect(messages.getByRole('row')).toHaveCount(3);
+  await expect(messages.getByRole('table').getByRole('row').nth(1).getByRole('cell')).toHaveText(['Active', '3']);
+}
+
+Then('the editor shows the status heading and table while the answer is streaming', async ({ page }) => {
+  await expectEmployeeSummary(page);
+  await expect(page.getByRole('button', { name: 'Stop generating' })).toBeVisible();
+});
+
+When('the server finishes the summary with a next-step checklist', async ({ page }) => {
+  const saved = page.waitForResponse((r) => new URL(r.url()).pathname === state(page).path + '/message/answer');
+
+  await emitChatFrame(page, { [StreamType.TEXT]: '\n\n- [ ] Review inactive records' }, true);
+  expect((await (await saved).json()).code).toBe(0);
+});
+
+Then('the saved summary preserves the status table and checklist after reopening', async ({ page }) => {
+  await page.reload();
+  await expectEmployeeSummary(page);
+  await expect(page.locator('#messages-scroller [data-block-type="todo_list"][data-checked="false"]')).toHaveText('Review inactive records');
 });
 
 Then('the chat waits without claiming it read or indexed any pages', async ({ page }) => {
