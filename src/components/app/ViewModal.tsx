@@ -39,6 +39,8 @@ import {
 import DatabaseView from '@/components/app/DatabaseView';
 import { PAGE_PREVIEW_WIDTH, type PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import MoreActions from '@/components/app/header/MoreActions';
+import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import { type SetPanelSearch, usePanelSearch } from '@/components/app/hooks/usePanelSearch';
 import {
   INITIAL_VIEW_OBJECT_CAPABILITIES,
   useViewObjectPermission,
@@ -58,6 +60,7 @@ import {
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { usePresentationEntryEnabled } from '@/components/presentation/feature-flags';
 import PresentEntry from '@/components/presentation/PresentEntry';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
 
 import ShareButton from 'src/components/app/share/ShareButton';
@@ -320,7 +323,9 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
   const ref = useRef<HTMLDivElement | null>(null);
   const [movePageOpen, setMovePageOpen] = useState(false);
   const sidePanel = previewOptions?.placement === 'side';
+  const [panelSearch, setPanelSearch] = usePanelSearch(previewOptions);
 
+  // New options are another opening, so choosing the same source again returns the keyboard to it.
   useEffect(() => {
     if (!open || !sidePanel) return;
     const trigger = document.activeElement;
@@ -331,7 +336,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       if (trigger instanceof HTMLElement && trigger.isConnected &&
         (panel?.contains(document.activeElement) || document.activeElement === document.body)) trigger.focus();
     };
-  }, [open, sidePanel, viewId]);
+  }, [open, previewOptions, sidePanel, viewId]);
 
   const renderModalTitle = useCallback(() => {
     if (!effectiveViewId) return null;
@@ -344,7 +349,10 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
             <IconButton
               size={'small'}
               onClick={async () => {
-                await toView(effectiveViewId, previewOptions?.rowId);
+                await toView(
+                  panelSearch.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) || effectiveViewId,
+                  panelSearch.get('r') || undefined
+                );
                 handleClose();
               }}
             >
@@ -405,7 +413,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
         </div>
       </div>
     );
-  }, [effectiveViewId, handleClose, movePageOpen, outline, presentationEntryEnabled, previewOptions?.rowId, resolvedView, t, toView]);
+  }, [effectiveViewId, handleClose, movePageOpen, outline, panelSearch, presentationEntryEnabled, resolvedView, t, toView]);
 
   // Check if view is in shareWithMe and determine readonly status.
   // `resolvedView` includes the server-fetched fallback, so locked pages opened
@@ -446,7 +454,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       default:
         return null;
     }
-  }, [layout]) as React.FC<ViewComponentProps & { previewOptions?: PagePreviewOptions }>;
+  }, [layout]) as React.FC<ViewComponentProps & { panelSearch?: URLSearchParams; setPanelSearch?: SetPanelSearch }>;
 
   const viewDom = useMemo(() => {
     // A visibility-triggered re-probe temporarily removes the permission entry.
@@ -456,7 +464,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
     return (
       <View
         key={previewOptions?.rowId}
-        {...(View === DatabaseView && { previewOptions })}
+        {...(sidePanel && View === DatabaseView && { panelSearch, setPanelSearch })}
         requestInstance={requestInstance}
         workspaceId={workspaceId || ''}
         doc={doc.doc}
@@ -504,7 +512,10 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
     );
   }, [
     doc,
-    previewOptions,
+    previewOptions?.rowId,
+    sidePanel,
+    panelSearch,
+    setPanelSearch,
     open,
     canReadEffectiveView,
     probedObjectPermission?.can_read,
@@ -570,6 +581,8 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
         data-testid='chat-source-panel'
         tabIndex={-1}
         onKeyDown={(event) => {
+          // This Escape cancels the text an input method is composing.
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           if (event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
             handleClose();
           }
@@ -577,7 +590,8 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
         style={{ width: PAGE_PREVIEW_WIDTH }}
         className='appflowy-scroll-container appflowy-scroller fixed inset-y-0 right-0 z-40 flex flex-col overflow-auto border-l border-line-border bg-background-primary outline-none max-sm:!w-full'
       >
-        {content}
+        {/* The reader is still in the chat, so typing must not rename the source. */}
+        <TitleAutoFocusContext.Provider value={false}>{content}</TitleAutoFocusContext.Provider>
       </div>
     );
   }

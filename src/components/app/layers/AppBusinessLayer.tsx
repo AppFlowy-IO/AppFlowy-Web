@@ -975,7 +975,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, []);
 
   const openPageModal = useCallback((viewId: string, options?: PagePreviewOptions) => {
-    setOpenModalEffectiveViewId(undefined);
+    // Opening the view that is already open keeps its mounted child and that child's permission.
+    if (openModalViewIdRef.current !== viewId) setOpenModalEffectiveViewId(undefined);
     setPagePreview({ viewId, options });
   }, []);
 

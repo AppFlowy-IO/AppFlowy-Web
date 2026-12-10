@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInstance } from 'i18next';
+import { useEffect, useRef, useState } from 'react';
 
 import en from '@/@types/translations/en.json';
 import fr from '@/@types/translations/fr-FR.json';
@@ -39,6 +40,7 @@ describe('message sources', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockOpenView.mockReset();
     await mockI18n.changeLanguage('en');
   });
 
@@ -318,10 +320,13 @@ describe('message sources', () => {
     expect(screen.getByRole('button', { name: '2 sources found' })).not.toBeNull();
     const menu = await screen.findByRole('button', { name: 'employees' });
 
-    for (const label of ['Row R1', 'Budget approval', 'View database']) {
+    for (const [label, route] of [
+      ['Row R1', ['grid', 'a']], ['Budget approval', ['grid', 'b']], ['View database', ['grid']],
+    ] as const) {
       fireEvent.keyDown(menu, { key: 'ArrowDown' });
       expect(screen.getAllByRole('menuitem')).toHaveLength(3);
       fireEvent.click(screen.getByRole('menuitem', { name: label }));
+      await waitFor(() => expect(mockOpenView).toHaveBeenLastCalledWith(...route));
     }
 
     fireEvent.click(screen.getByRole('button', { name: 'Linked grid' }));
@@ -371,7 +376,7 @@ describe('message sources', () => {
       fireEvent.keyDown(directory, { key: 'ArrowDown' });
       expect(screen.getAllByRole('menuitem')).toHaveLength(3);
       fireEvent.click(screen.getByRole('menuitem', { name: label }));
-      expect(mockOpenView).toHaveBeenLastCalledWith(...route);
+      await waitFor(() => expect(mockOpenView).toHaveBeenLastCalledWith(...route));
     }
   });
 
@@ -389,8 +394,60 @@ describe('message sources', () => {
     for (const { id } of views) {
       fireEvent.keyDown(menu, { key: 'ArrowDown' });
       fireEvent.click(screen.getByRole('menuitem', { name: id }));
-      expect(mockOpenView).toHaveBeenLastCalledWith(id);
+      await waitFor(() => expect(mockOpenView).toHaveBeenLastCalledWith(id));
     }
+  });
+
+  it.each(['View database', 'First employee'])('leaves the keyboard with the source opened by %s', async (label) => {
+    const row = { name: 'database_row', source: 'appflowy', database_id: 'staff', database_view_id: 'grid' };
+    const sources = [
+      { ...row, id: 'a', database_row_id: 'a', title: 'First employee' },
+      { ...row, id: 'b', database_row_id: 'b', title: 'Second employee' },
+    ];
+
+    function SourcePanel() {
+      const ref = useRef<HTMLDivElement>(null);
+
+      useEffect(() => ref.current?.focus(), []);
+      return <div ref={ref} tabIndex={-1} data-testid='source-panel' />;
+    }
+
+    function Chat() {
+      const [open, setOpen] = useState(false);
+
+      mockOpenView.mockImplementation(() => setOpen(true));
+      return <><MessageSources sources={sources} />{open && <SourcePanel />}</>;
+    }
+
+    mockGetView.mockResolvedValue({ name: 'Employees', extra: { database_id: 'staff' } });
+    render(<Chat />);
+    const menu = await screen.findByRole('button', { name: 'Employees' });
+
+    menu.focus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+    const panel = await screen.findByTestId('source-panel');
+
+    // Let the menu finish closing: it returns the keyboard to its button.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it('leaves the keyboard with the source button when its menu is dismissed', async () => {
+    const row = { name: 'database_row', source: 'appflowy', database_id: 'staff', database_view_id: 'grid' };
+
+    mockGetView.mockResolvedValue({ name: 'Employees', extra: { database_id: 'staff' } });
+    render(<MessageSources sources={[
+      { ...row, id: 'a', database_row_id: 'a', title: 'First employee' },
+      { ...row, id: 'b', database_row_id: 'b', title: 'Second employee' },
+    ]} />);
+    const menu = await screen.findByRole('button', { name: 'Employees' });
+
+    menu.focus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    expect(mockOpenView).not.toHaveBeenCalled();
   });
 
   it('groups equivalent web URLs and retains distinct fragments, local files and AppFlowy targets', () => {

@@ -1,10 +1,11 @@
-import React, { lazy, Suspense, useCallback, useEffect } from 'react';
+import React, { lazy, Suspense, useCallback, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { CoverType, ViewIconType, ViewLayout, ViewMetaCover, ViewMetaIcon, ViewMetaProps } from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import TitleEditable from '@/components/view-meta/TitleEditable';
 import ViewCover from '@/components/view-meta/ViewCover';
 import { ColorEnum } from '@/utils/color';
@@ -40,6 +41,7 @@ export function ViewMetaPreview({
   const [cover, setCover] = React.useState<ViewMetaCover | null>(normalizeCover(coverProp));
   const [icon, setIcon] = React.useState<ViewMetaIcon | null>(iconProp || null);
   const [focusedTitleViewId, setFocusedTitleViewId] = React.useState<string>();
+  const autoFocusTitle = useContext(TitleAutoFocusContext);
 
   const handleTitleFocus = useCallback(() => {
     setFocusedTitleViewId(viewId);
@@ -248,7 +250,7 @@ export function ViewMetaPreview({
                 <TitleEditable
                   // Permission revalidation temporarily mounts the read-only
                   // title. Restoring edit access must not steal focus or scroll.
-                  autoFocus={focusedTitleViewId !== viewId}
+                  autoFocus={autoFocusTitle && focusedTitleViewId !== viewId}
                   onFocus={handleTitleFocus}
                   viewId={viewId}
                   name={name || ''}

@@ -30,7 +30,7 @@ import {
   useRefreshOutline,
 } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
-import type { PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
+import type { SetPanelSearch } from '@/components/app/hooks/usePanelSearch';
 import { useUnlistedDatabaseTabReadOnly } from '@/components/app/hooks/useUnlistedDatabaseTabReadOnly';
 import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
@@ -42,7 +42,9 @@ import { Log } from '@/utils/log';
 import ViewMetaPreview from 'src/components/view-meta/ViewMetaPreview';
 
 type DatabaseViewProps = ViewComponentProps & {
-  previewOptions?: PagePreviewOptions;
+  /** The tab and row to show while the URL belongs to the page beside this one. */
+  panelSearch?: URLSearchParams;
+  setPanelSearch?: SetPanelSearch;
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
@@ -80,26 +82,14 @@ async function upgradeDatabaseContainerWithRetry(workspaceId: string, databasePa
 }
 
 function DatabaseView(props: DatabaseViewProps) {
-  const { viewMeta, uploadFile } = props;
+  const { viewMeta, uploadFile, panelSearch, setPanelSearch } = props;
   const { t } = useTranslation();
   const [routeSearch, setRouteSearch] = useSearchParams();
-  // A citation owns its tab and row selection while the URL still belongs to the chat.
-  const [panelSearch, setPanelSearch] = useState(() => {
-    const params = new URLSearchParams();
-
-    if (props.previewOptions) {
-      if (viewMeta.viewId) params.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, viewMeta.viewId);
-      if (props.previewOptions.rowId) params.set('r', props.previewOptions.rowId);
-    }
-
-    return params;
-  });
-  const inPanel = props.previewOptions?.placement === 'side';
-  const search = inPanel ? panelSearch : routeSearch;
+  const search = panelSearch ?? routeSearch;
   const setSearch = useCallback((update: (previous: URLSearchParams) => URLSearchParams, options?: { replace: boolean }) => {
-    if (inPanel) setPanelSearch((previous) => update(new URLSearchParams(previous)));
+    if (setPanelSearch) setPanelSearch(update);
     else setRouteSearch(update, options);
-  }, [inPanel, setRouteSearch]);
+  }, [setPanelSearch, setRouteSearch]);
   const outline = useAppOutline();
 
   /**
@@ -249,9 +239,9 @@ function DatabaseView(props: DatabaseViewProps) {
    * The currently active/selected view tab ID (Grid, Board, or Calendar).
    * Comes from URL param 'v', defaults to the route id for direct child-view
    * routes, or the first visible child when the route points at a database
-   * container.
+   * container. A panel defaults to the view it was opened for.
    */
-  const tabViewId = search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM);
+  const tabViewId = search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) ?? (panelSearch ? databasePageId : null);
   // A just-created tab can be in Yjs before folder metadata or the throttled
   // observer catches up. Keep that valid selection during restore reconciliation.
   const activeViewId = hasRestoreGeneration && tabViewId && databaseViews?.has(tabViewId)
@@ -280,7 +270,7 @@ function DatabaseView(props: DatabaseViewProps) {
   }, [props.isRouteView, props.workspaceId, databasePageId, tabViewId, activeViewId]);
 
   useLayoutEffect(() => {
-    if (!hasRestoreGeneration || !activeViewId || search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) === activeViewId) return;
+    if (!hasRestoreGeneration || !activeViewId || tabViewId === activeViewId) return;
     // Render the surviving selection with the replacement root, then reconcile
     // the route before paint so closing history never reveals a missing layout.
     setSearch((previous) => {
@@ -289,7 +279,7 @@ function DatabaseView(props: DatabaseViewProps) {
       next.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, activeViewId);
       return next;
     }, { replace: true });
-  }, [activeViewId, hasRestoreGeneration, search, setSearch]);
+  }, [activeViewId, hasRestoreGeneration, setSearch, tabViewId]);
 
   const handleChangeView = useCallback(
     (viewId: string) => {

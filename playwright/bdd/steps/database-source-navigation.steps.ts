@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
 import { ViewLayout } from '../../../src/application/types';
@@ -11,6 +11,7 @@ import { createStarterActor, createStarterView } from '../../support/page-starte
 const { Given, When, Then } = createBdd();
 const reportTitle = 'Inspect the harbor signal box';
 const otherReport = 'Check the harbor tide gauge';
+const releasePlan = 'A · Release plan';
 const draft = 'What should we do next?';
 const answers = new WeakMap<Page, {
   chatPath: string; viewName: string; row: string; closedRow: string; titleField: string; embedded: boolean;
@@ -25,6 +26,32 @@ function answer(page: Page) {
 
 function sourceChip(page: Page) {
   return page.locator('#messages-scroller').getByRole('button', { name: answer(page).viewName, exact: true });
+}
+
+function releasePlanChip(page: Page) {
+  return page.locator('#messages-scroller').getByRole('button', { name: 'Release plan', exact: true });
+}
+
+function pageTitle(page: Page) {
+  return page.getByTestId('chat-source-panel').getByTestId('page-title-input');
+}
+
+function rowTitle(page: Page) {
+  return page.getByTestId('chat-source-panel').getByTestId('row-title-input');
+}
+
+/** Types as soon as a source's title is on screen, the way a reader continues a question. */
+async function typeIntoOpenedSource(page: Page, title: Locator, name: string) {
+  await expect(title).toHaveText(name);
+  await expect(page.getByTestId('chat-source-panel')).toBeFocused();
+  await page.keyboard.type('Typed by mistake');
+}
+
+async function expectEscapeReturnsTo(page: Page, source: Locator) {
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('chat-source-panel')).toHaveCount(0);
+  await expect(source).toBeFocused();
+  await expect(page.locator('textarea')).toHaveValue(draft);
 }
 
 Given('a saved chat answer cites the {string} database view and rows through two views', async ({ page, request }, source: string) => {
@@ -136,7 +163,7 @@ Then('the side panel shows that row in the current conversation', async ({ page 
 });
 
 When('I switch from the cited row to the release plan source', async ({ page }) => {
-  await page.locator('#messages-scroller').getByRole('button', { name: 'Release plan', exact: true }).click();
+  await releasePlanChip(page).click();
 });
 
 Then('the side panel shows the cited document and closing it preserves my draft', async ({ page }) => {
@@ -148,4 +175,31 @@ Then('the side panel shows the cited document and closing it preserves my draft'
   await expect(panel).toHaveCount(0);
   await expect(page.locator('textarea')).toHaveValue(draft);
   expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
+});
+
+When('I open the release plan source and type', async ({ page }) => {
+  await releasePlanChip(page).click();
+  await typeIntoOpenedSource(page, pageTitle(page), releasePlan);
+});
+
+Then('the release plan keeps its name', async ({ page }) => {
+  await expect(pageTitle(page)).toHaveText(releasePlan);
+});
+
+Then('Escape closes the panel and returns me to the release plan source', async ({ page }) => {
+  await expectEscapeReturnsTo(page, releasePlanChip(page));
+});
+
+When('I open the report row from the database source and type', async ({ page }) => {
+  await sourceChip(page).click();
+  await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
+  await typeIntoOpenedSource(page, rowTitle(page), reportTitle);
+});
+
+Then('the report row keeps its name', async ({ page }) => {
+  await expect(rowTitle(page)).toHaveText(reportTitle);
+});
+
+Then('Escape closes the panel and returns me to the database source', async ({ page }) => {
+  await expectEscapeReturnsTo(page, sourceChip(page));
 });

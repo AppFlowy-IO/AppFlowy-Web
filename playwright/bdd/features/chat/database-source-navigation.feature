@@ -16,3 +16,12 @@ Feature: Open a cited database from a saved chat answer
       | source   |
       | primary  |
       | embedded |
+
+  Scenario: Read cited sources from the keyboard without renaming them
+    Given a saved chat answer cites the "primary" database view and rows through two views
+    When I open the release plan source and type
+    Then the release plan keeps its name
+    And Escape closes the panel and returns me to the release plan source
+    When I open the report row from the database source and type
+    Then the report row keeps its name
+    And Escape closes the panel and returns me to the database source

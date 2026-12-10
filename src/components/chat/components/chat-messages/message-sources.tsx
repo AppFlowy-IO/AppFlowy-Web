@@ -1,5 +1,5 @@
 import { ChevronDown, ExternalLink } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isDatabaseLayout } from '@/application/view-utils';
@@ -196,6 +196,7 @@ function groupSources(sources: ResolvedMessageSource[]) {
 function DatabaseSourceMenu({ destinations }: { destinations: Map<string, ResolvedMessageSource> }) {
   const { t } = useTranslation();
   const { onOpenView } = useChatContext();
+  const selected = useRef<[viewId: string, rowId?: string]>();
   const targets = Array.from(destinations.values());
   const views = targets.filter(({ metadata }) => !metadata.database_row_id);
   const rows = targets.filter(({ metadata }) => metadata.database_row_id);
@@ -211,12 +212,26 @@ function DatabaseSourceMenu({ destinations }: { destinations: Map<string, Resolv
           <ChevronDown className={'h-4 w-4 shrink-0'} />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={'start'}>
+      <DropdownMenuContent
+        align={'start'}
+        // The menu hands the keyboard back to its button as it closes. A source opened from here takes it next.
+        onCloseAutoFocus={() => {
+          const target = selected.current;
+
+          selected.current = undefined;
+          if (target) onOpenView?.(...target);
+        }}
+      >
         {(views.length ? views : [first]).map(({ metadata, tabName }) => {
           const { viewId } = getAppFlowySourceTarget(metadata);
 
           return (
-            <DropdownMenuItem key={viewId} onSelect={() => onOpenView?.(viewId)}>
+            <DropdownMenuItem
+              key={viewId}
+              onSelect={() => {
+                selected.current = [viewId];
+              }}
+            >
               {views.length > 1 ? tabName || metadata.title || t('tooltip.viewDataBase') : t('tooltip.viewDataBase')}
             </DropdownMenuItem>
           );
@@ -228,7 +243,9 @@ function DatabaseSourceMenu({ destinations }: { destinations: Map<string, Resolv
           return (
             <DropdownMenuItem
               key={rowId}
-              onSelect={() => onOpenView?.(viewId, rowId)}
+              onSelect={() => {
+                selected.current = [viewId, rowId];
+              }}
             >
               {rowName || t('grid.formula.untitledRow', { index: metadata.citation_id || index + 1 })}
             </DropdownMenuItem>
