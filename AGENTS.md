@@ -184,6 +184,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - The check that offers more sources must not hold up a question. When it fails or takes 12 seconds, the question is sent with the current sources. A server without the check answers 404. Only a failed save of newly chosen sources stops the question.
 - Applying Markdown to an answer replaces its text without redrawing it, so redraw in the same layout effect. Keying the editor by citation names rebuilt every cited answer and made the page jump.
 - Reading the sources again keeps the last scope on screen. Without it, opening the source picker hid the starter questions.
+- A tick in the source picker is saved after half a second, and the saved sources change only once the server has answered. Keep the reader's latest choice on screen until its own save ends (`unsavedChoice`). The save of an earlier tick unticked a newer page, and the next tick then saved without it. Coverage: `unsaved-sources.test.tsx`.
+- A server without source modes finds nothing in a database chosen as a source. There, the picker offers pages only, and a saved database no longer counts.
 
 ## CI regression history
 
