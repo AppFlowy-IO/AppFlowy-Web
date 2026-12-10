@@ -44,7 +44,10 @@ import { useSuggestionsContext } from './suggestions-provider';
 
 interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
-  submitQuestion: (message: string, starter?: { pageContextId: string; session: TokenSessionWitness }) => Promise<boolean>;
+  /** Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it. */
+  submitQuestion: (
+    message: string, starter?: { pageContextId: string; session: TokenSessionWitness }, onShown?: () => void
+  ) => Promise<boolean>;
   submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
   failedInitialPrompt: string | null;
   sourceChoice: PendingSourceChoice | null;
@@ -294,7 +297,7 @@ function useMessagesHandler() {
   }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
 
   const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
-    async (message, starter) => {
+    async (message, starter, onShown) => {
       if (questionSendingRef.current) {
         const error = new Error('A question is already being sent');
 
@@ -341,6 +344,7 @@ function useMessagesHandler() {
           0
         );
         registerAnimation(fakeMessageId);
+        onShown?.();
 
         const promptId = currentPromptId || undefined;
 

@@ -232,5 +232,28 @@ test.describe('Chat Input Tests', () => {
 
     await page.waitForTimeout(2000);
     await expect(textarea).toHaveValue('');
+
+    // Test 8: Typing on after sending starts the next question
+    let saveQuestion = () => {};
+    const saving = new Promise<void>((resolve) => {
+      saveQuestion = resolve;
+    });
+
+    await page.route('**/api/chat/**/message/question{,?**}', async (route) => {
+      await saving;
+      await route.fallback();
+    });
+    await expect(sendButton).toBeVisible();
+    await textarea.fill('When does the harbor open?');
+    await textarea.press('Enter');
+    await textarea.pressSequentially('And when does it close?');
+    await expect(textarea).toHaveValue('And when does it close?');
+
+    const questionSaved = page.waitForResponse('**/api/chat/**/message/question{,?**}');
+
+    saveQuestion();
+    await questionSaved;
+    await page.waitForTimeout(2000);
+    await expect(textarea).toHaveValue('And when does it close?');
   });
 });

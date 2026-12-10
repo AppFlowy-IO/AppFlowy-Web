@@ -320,6 +320,41 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     expect(requestInstance.submitQuestion).toHaveBeenCalledWith(expect.objectContaining({ content: linkedQuestion }));
   });
 
+  it('tells the sender when the question joins the chat, before the server has saved it', async () => {
+    const saved = deferred<unknown>();
+    const onShown = jest.fn();
+
+    readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+    waitUntilReady.mockResolvedValue(true);
+    requestInstance.resolveSourceReferences.mockResolvedValueOnce({ references: [reference] });
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    let submission!: Promise<boolean>;
+
+    await act(async () => { submission = messagesContext.submitQuestion(linkedQuestion, undefined, onShown); });
+    expect(messagesContext.sourceChoice).not.toBeNull();
+    expect(onShown).not.toHaveBeenCalled();
+    requestInstance.submitQuestion.mockReturnValueOnce(saved.promise);
+    await act(async () => { fireEvent.click(screen.getByText('chat.sourceReferences.keep')); });
+    expect(onShown).toHaveBeenCalledTimes(1);
+    expect(insertMessage.mock.invocationCallOrder[0]).toBeLessThan(onShown.mock.invocationCallOrder[0]);
+    await act(async () => {
+      saved.resolve({ message_id: 10, content: linkedQuestion, author: { author_type: AuthorType.Human, author_uuid: 'user-id' } });
+      expect(await submission).toBe(true);
+    });
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not say a refused question joined the chat', async () => {
+    const onShown = jest.fn();
+
+    waitUntilReady.mockResolvedValue(false);
+    render(<MessagesHandlerProvider><ContextProbe /></MessagesHandlerProvider>);
+    await act(async () => {
+      await expect(messagesContext.submitQuestion('Unsafe question', undefined, onShown)).rejects.toThrow('Unable to validate');
+    });
+    expect(onShown).not.toHaveBeenCalled();
+  });
+
   it('clears the reply immediately if the account changes during source confirmation', async () => {
     signIn('original-user');
     const { submission } = await openSourceConfirmation();

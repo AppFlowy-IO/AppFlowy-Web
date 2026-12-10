@@ -52,30 +52,103 @@ beforeEach(() => {
   saveGoTrueAuth(auth('ada', 'first-token'));
 });
 
-it('retains a rejected draft, preserves text edited while posting, and clears confirmed text', async () => {
+/** Sends what is in the box. The returned steps decide what becomes of that question. */
+function send() {
+  let showInChat!: () => void;
+  let resolve!: (saved: boolean) => void;
+  let reject!: (error: Error) => void;
+
+  mockSubmit.mockImplementationOnce((_question: string, _starter: undefined, onShown: () => void) => {
+    showInChat = onShown;
+    return new Promise<boolean>((accept, refuse) => {
+      resolve = accept;
+      reject = refuse;
+    });
+  });
+  fireEvent.click(screen.getByTestId('chat-input-send'));
+  return {
+    show: () => act(() => showInChat()),
+    finish: (saved: boolean) => act(async () => resolve(saved)),
+    fail: () => act(async () => reject(new Error('network unavailable'))),
+  };
+}
+
+function type(composer: HTMLTextAreaElement, text: string) {
+  fireEvent.change(composer, { target: { value: composer.value + text } });
+}
+
+it('moves a question to the chat, so what is typed next starts a new one', async () => {
   const composer = renderComposer();
-  const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
-  try {
-    fireEvent.change(composer, { target: { value: 'first question' } });
-    mockSubmit.mockRejectedValueOnce(new Error('network unavailable'));
-    await act(async () => { fireEvent.click(screen.getByTestId('chat-input-send')); });
-    expect(composer.value).toBe('first question');
+  type(composer, 'When does it open?');
+  const question = send();
 
-    let accept!: (ok: boolean) => void;
+  expect(composer.value).toBe('When does it open?');
+  question.show();
+  expect(composer.value).toBe('');
+  type(composer, 'And when does it close?');
+  await question.finish(true);
+  expect(composer.value).toBe('And when does it close?');
+});
 
-    mockSubmit.mockImplementationOnce(() => new Promise<boolean>((resolve) => { accept = resolve; }));
-    fireEvent.click(screen.getByTestId('chat-input-send'));
-    fireEvent.change(composer, { target: { value: 'next question' } });
-    await act(async () => { accept(true); });
-    expect(composer.value).toBe('next question');
+it('keeps what was typed after a question while its sources were being checked', async () => {
+  const composer = renderComposer();
 
-    mockSubmit.mockResolvedValueOnce(true);
-    await act(async () => { fireEvent.click(screen.getByTestId('chat-input-send')); });
-    expect(composer.value).toBe('');
-  } finally {
-    errorLog.mockRestore();
-  }
+  type(composer, 'When does it open?');
+  const question = send();
+
+  type(composer, 'And when does it close?');
+  question.show();
+  expect(composer.value).toBe('And when does it close?');
+  await question.finish(true);
+  expect(composer.value).toBe('And when does it close?');
+});
+
+describe('a question that is not sent', () => {
+  let errorLog: jest.SpyInstance;
+
+  beforeEach(() => { errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined); });
+  afterEach(() => errorLog.mockRestore());
+
+  it('stays in the box when the chat never showed it', async () => {
+    const composer = renderComposer();
+
+    type(composer, 'When does it open?');
+    await send().fail();
+    expect(composer.value).toBe('When does it open?');
+  });
+
+  it('stays in the box once when the reader edited it before it was refused', async () => {
+    const composer = renderComposer();
+
+    type(composer, 'When does it open?');
+    const question = send();
+
+    fireEvent.change(composer, { target: { value: 'When does the harbor open?' } });
+    await question.fail();
+    expect(composer.value).toBe('When does the harbor open?');
+  });
+
+  it.each([
+    ['the server refuses it', (question: ReturnType<typeof send>) => question.fail()],
+    ['another tab changes the sign-in', (question: ReturnType<typeof send>) => question.finish(false)],
+  ])('returns to the box, above anything typed since, when %s', async (_reason, end) => {
+    const composer = renderComposer();
+
+    type(composer, 'When does it open?');
+    const first = send();
+
+    first.show();
+    await end(first);
+    expect(composer.value).toBe('When does it open?');
+
+    const second = send();
+
+    second.show();
+    type(composer, 'And when does it close?');
+    await end(second);
+    expect(composer.value).toBe('When does it open?\nAnd when does it close?');
+  });
 });
 
 it('keeps the mounted composer on remote token rotation and clears it on an account change', () => {

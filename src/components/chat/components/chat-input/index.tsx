@@ -131,13 +131,24 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       return;
     }
 
+    let shown = false;
+    let sent = false;
+
     try {
-      if (await submitQuestion(message)) {
-        setMessage((draft) => draft === message ? '' : draft);
-        updateCurrentPromptId(null);
-      }
+      sent = await submitQuestion(message, undefined, () => {
+        shown = true;
+        // The question is in the chat now. Leave only what was typed after it.
+        setMessage((draft) => (draft.startsWith(message) ? draft.slice(message.length) : draft));
+      });
     } catch (e) {
       console.error(e);
+    }
+
+    if (sent) {
+      updateCurrentPromptId(null);
+    } else if (shown) {
+      // The chat dropped the question again, so give it back.
+      setMessage((draft) => (draft ? `${message}\n${draft}` : message));
     }
   };
 
@@ -156,9 +167,12 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     responseMode === ChatInputMode.FormatResponse ? t('chat.input.button.auto') : t('chat.input.button.format');
   const FormatIcon = responseMode === ChatInputMode.FormatResponse ? AutoTextIcon : ImageTextIcon;
 
+  // While its pages are being chosen, a question shows in the chat instead of the box.
+  const text = sourceChoice?.message === message ? '' : message;
+
   useEffect(() => {
     adjustHeight();
-  }, [adjustHeight, currentPromptId, message]);
+  }, [adjustHeight, currentPromptId, text]);
 
   const handleUsePrompt = useCallback(
     (prompt: AiPrompt) => {
@@ -203,7 +217,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
         )}
         <Textarea
           autoFocus
-          value={sourceChoice?.message === message ? '' : message}
+          value={text}
           readOnly={Boolean(sourceChoice)}
           onChange={handleChange}
           onInput={handleInput}
