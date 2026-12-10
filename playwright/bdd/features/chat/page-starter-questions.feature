@@ -45,7 +45,7 @@ Feature: Start a chat using the contents of its parent page
     And Employees and 5000_employees both appear in workspace title search
     When I type the database question "how many empplyees?"
     Then the chat gives the verified roster count with one database source
-    When I type the database question "How many spectrometers?"
+    When I type the database question "How many spectrometers do we have?"
     Then the chat asks which database to count with no sources or retry action
     When I type the database question "Employees"
     Then the chat gives the verified roster count with one database source
