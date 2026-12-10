@@ -13,6 +13,7 @@ import {
   resolveDashboardViewOwner,
 } from '@/application/database-yjs/dashboard-owned-view-ops';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import { readDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
 import { DASHBOARD_LAYOUT_KEY } from '@/application/database-yjs/dashboard.type';
 import {
@@ -26,6 +27,7 @@ import {
 } from '@/application/database-yjs/database-view-doc-ops';
 import { executeDatabaseOperations, getOrCreateDatabaseHistoryManager, runDatabaseAction } from '@/application/database-yjs/history';
 import { toPlainValue } from '@/application/database-yjs/layout-codec';
+import { readErrorIdentity } from '@/application/errors/error-message';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
   CreateDatabaseViewPayload,
@@ -39,6 +41,7 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
+import { isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { normalizeNumbers, setParityValue } from './dashboard-parity-helpers';
@@ -957,6 +960,46 @@ describe('duplicateDashboardOwnedWidgets', () => {
     expect(workspace.folder.has(firstCopy)).toBe(false);
     expect(readDashboardLayoutSetting(getDatabase(hostDoc), 'v:dash-copy').rows[0].widgets[1].viewId).toBe('v:board');
     expect(workspace.scheduleDeferredCleanup).toHaveBeenCalledWith(foreignDoc.guid);
+  });
+
+  it('says which widget could not be copied, and reads like the error that stopped it', async () => {
+    const { workspace, hostDoc, foreignDoc } = setup();
+
+    seedOwnedDashboard(workspace, hostDoc, foreignDoc);
+    const create = workspace.createDatabaseView.getMockImplementation()!;
+    const refusal = {
+      code: 1008,
+      sourceDomain: 'appflowy.server',
+      message: "This request isn't valid.",
+      diagnosticMessage: 'A stable view_id or request_id is required for limited operations.',
+      requestId: 'request-1',
+    };
+
+    workspace.createDatabaseView.mockImplementationOnce(create).mockRejectedValueOnce(refusal);
+    const error = await duplicateDashboardOwnedWidgets(workspace.deps(hostDoc), {
+      sourceDashboardViewId: 'v:dash',
+      targetDashboardViewId: 'v:dash-copy',
+    }).catch((reason) => reason);
+
+    expect(error).toBeInstanceOf(DashboardWidgetCopyError);
+    expect(error.widgetName).toBe('Tasks Grid');
+    expect(error.message).toBe("This request isn't valid.");
+    expect(readErrorIdentity(error)).toEqual(readErrorIdentity(refusal));
+    expect(isAPIErrorCode(error, 1008)).toBe(true);
+  });
+
+  it('says which widget it was when its database cannot be opened', async () => {
+    const { workspace, hostDoc, foreignDoc } = setup();
+
+    seedOwnedDashboard(workspace, hostDoc, foreignDoc);
+    const deps = workspace.deps(hostDoc);
+
+    await expect(
+      duplicateDashboardOwnedWidgets(
+        { ...deps, loadView: jest.fn().mockRejectedValue({ code: 1012, message: 'No access' }) },
+        { sourceDashboardViewId: 'v:dash', targetDashboardViewId: 'v:dash-copy' }
+      )
+    ).rejects.toMatchObject({ widgetName: 'Tasks Grid', code: 1012 });
   });
 
   it('issues the folder markers of every copy together, not one copy after another', async () => {

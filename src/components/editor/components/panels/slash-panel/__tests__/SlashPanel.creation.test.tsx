@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ReactNode, StrictMode } from 'react';
 import { createEditor, Editor } from 'slate';
+import { toast } from 'sonner';
 
+import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import type { WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { ViewLayout } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
@@ -49,6 +51,7 @@ jest.mock('slate-react', () => ({
 jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => false }));
 jest.mock('@/components/chat', () => ({ useAIWriter: () => ({}) }));
 jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn() } }));
+jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock('@/components/_shared/popover', () => ({
   Popover: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
   calculateOptimalOrigins: () => ({ transformOrigin: { vertical: 'top', horizontal: 'left' } }),
@@ -420,6 +423,26 @@ describe('linking an existing dashboard from the slash menu', () => {
     await waitFor(() =>
       expect(notify.error).toHaveBeenCalledWith('Database creation target is no longer editable')
     );
+  });
+
+  it('reports which widget stopped a dashboard from being copied, with a way to see why', async () => {
+    const refusal = { code: 1008, message: "This request isn't valid.", diagnosticMessage: 'A stable view_id is required' };
+
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockCreateLinkedView.mockRejectedValue(new DashboardWidgetCopyError('Chart', refusal));
+    await openPicker();
+    fireEvent.click(screen.getByText('Team dashboard'));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'dashboard.widget.copyFailed',
+        expect.objectContaining({
+          description: 'error.requestRefused',
+          action: expect.objectContaining({ label: 'error.copyDetails' }),
+        })
+      )
+    );
+    expect(notify.error).not.toHaveBeenCalled();
   });
 
   it('starts an empty dashboard when the database itself is picked', async () => {
