@@ -174,6 +174,17 @@ Review findings, fixed at the user's request. Coverage: `workflow-server.test.ts
   - Still limited by the server. It does not say which page a deck was made from, so the notice cannot name or link that page, and it reports expired web results and a changed page under one reason (`SOURCE_REVISION_CONFLICT`). Ask for the server to expose both before making the client guess further.
 - A studio opened for slides skips the saved-map read, so that a missing map cannot fail a slides open. “No map loaded” is then not “no saved map”: before the default map action may generate a paid AI map and repoint the session, the saved map is read (`loadSavedMap`), and a failed read is an error, not “none”. No production path shows the mind map in such a studio today.
 
+## Chat answers and their sources (PR #773 review, 2026-12-10)
+
+Review findings, fixed at the user's request. Coverage: `database-source-navigation.feature` (typing and Escape in the source panel) and the Jest tests beside the files.
+
+- A page or row opened from an answer put the cursor in its title, so the reader's next words renamed it. No title in the side panel takes the cursor by itself (`TitleAutoFocusContext`). The panel takes the keyboard focus, and Escape closes it and returns to the source. An Escape that cancels an input method's text leaves the panel open.
+- One panel on the right at a time. "Add to page" closes the source panel, and opening a source closes that drawer. A page in the source panel offers no comments, because they open in the same place; "Open as page" has them.
+- The panel has its own tab and row (`usePanelSearch`), and the URL stays the chat's. "Open as page" opens what the panel shows. Choosing the same source again returns to what it cites.
+- The check that offers more sources must not hold up a question. When it fails or takes 12 seconds, the question is sent with the current sources. A server without the check answers 404. Only a failed save of newly chosen sources stops the question.
+- Applying Markdown to an answer replaces its text without redrawing it, so redraw in the same layout effect. Keying the editor by citation names rebuilt every cited answer and made the page jump.
+- Reading the sources again keeps the last scope on screen. Without it, opening the source picker hid the starter questions.
+
 ## CI regression history
 
 - PR #776. The Video replacement test pressed Replace while the menu was growing and released over Turn into. Wait for the menu paper to finish its entrance before clicking a row through either trigger. The replacement regression exercises a delayed transition with a held pointer click in both themes.
