@@ -184,6 +184,31 @@ describe('useRagScopeLoader', () => {
     expect(refreshedReady).toBe(true);
   });
 
+  it('keeps the loaded scope on screen while it is read again, and drops it for another chat', async () => {
+    const parent = view();
+    const pending = deferredValue<View>();
+    const requestInstance = {
+      fetchCurrentChatParentScope: jest.fn().mockResolvedValueOnce(parent).mockReturnValue(pending.promise),
+      getViewNavigation: jest.fn(),
+    } as unknown as ChatRequest;
+    const fetchChatSettings = jest.fn().mockResolvedValue(settings({ rag_ids: ['parent-id'] }));
+    const persistChatSettings = jest.fn();
+    const { result, rerender } = renderHook(
+      ({ chatId }) => useRagScopeLoader({ chatId, requestInstance, fetchChatSettings, persistChatSettings }),
+      { initialProps: { chatId: 'chat-id' } }
+    );
+
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    const { parentView, scopedSettings } = result.current.state;
+
+    expect(parentView).toBe(parent);
+    act(() => result.current.refresh());
+    expect(result.current.state).toMatchObject({ status: 'loading', parentView, scopedSettings });
+
+    rerender({ chatId: 'another-chat' });
+    expect(result.current.state).toEqual({ status: 'loading', parentView: null, scopedSettings: null });
+  });
+
   it('fails closed when the authoritative parent scope cannot be loaded', async () => {
     const requestInstance = {
       fetchCurrentChatParentScope: jest.fn().mockRejectedValue(new Error('scope unavailable')),

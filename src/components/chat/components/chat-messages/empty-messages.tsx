@@ -20,7 +20,7 @@ export function EmptyMessages({ currentUser }: { currentUser?: User }) {
   const initialPrompt = typeof metadata?.initial_prompt === 'string' && metadata.initial_prompt_consumed !== true
     ? metadata.initial_prompt.trim()
     : '';
-  const parentId = ragScopeState.status === 'ready' ? ragScopeState.parentView?.view_id : undefined;
+  const parentId = ragScopeState.parentView?.view_id;
   const canSendInitialPrompt = ragScopeState.status === 'ready' || usesAutomaticWorkspaceScope(chatSettings);
 
   const sourceKey = JSON.stringify([chatSettings?.source_mode, chatSettings?.full_workspace, chatSettings?.rag_ids]);

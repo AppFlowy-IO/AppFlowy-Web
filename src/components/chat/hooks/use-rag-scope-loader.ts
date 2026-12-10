@@ -24,6 +24,13 @@ export interface RagScopeLoadState {
   error?: unknown;
 }
 
+const INITIAL_STATE: RagScopeLoadState = { status: 'loading', parentView: null, scopedSettings: null };
+
+/** Reading the scope again keeps the one on screen until its replacement arrives. */
+function reloading(current: RagScopeLoadState): RagScopeLoadState {
+  return { ...current, status: 'loading', error: undefined };
+}
+
 interface ReadinessBarrier {
   promise: Promise<boolean>;
   resolve: (ready: boolean) => void;
@@ -146,13 +153,10 @@ export function useRagScopeLoader({
   persistChatSettings: (payload: Partial<ChatSettings>) => Promise<void>;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<RagScopeLoadState>({
-    status: 'loading',
-    parentView: null,
-    scopedSettings: null,
-  });
+  const [state, setState] = useState(INITIAL_STATE);
   const [initialBarrier] = useState(createReadinessBarrier);
   const attemptRef = useRef(0);
+  const loadedChatId = useRef<string>();
   const barrierRef = useRef({ attempt: 0, barrier: initialBarrier });
 
   useEffect(() => {
@@ -169,7 +173,8 @@ export function useRagScopeLoader({
 
     const { barrier } = barrierEntry;
 
-    setState({ status: 'loading', parentView: null, scopedSettings: null });
+    setState(loadedChatId.current === chatId ? reloading : INITIAL_STATE);
+    loadedChatId.current = chatId;
 
     void (async () => {
       try {
@@ -215,7 +220,7 @@ export function useRagScopeLoader({
     attemptRef.current = nextAttempt;
     barrierRef.current.barrier.resolve(false);
     barrierRef.current = { attempt: nextAttempt, barrier: createReadinessBarrier() };
-    setState({ status: 'loading', parentView: null, scopedSettings: null });
+    setState(reloading);
     setAttempt(nextAttempt);
   }, []);
 

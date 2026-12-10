@@ -63,9 +63,13 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   }), []);
 
   const webSearchEnabled = chatSettings?.web_search_enabled ?? false;
+  const [webSearchSaving, setWebSearchSaving] = useState(false);
 
-  const handleToggleWebSearch = useCallback(() => {
-    void updateChatSettings({ web_search_enabled: !webSearchEnabled });
+  // The button shows the saved choice, so a click made before the save ends would send the same choice again.
+  const handleToggleWebSearch = useCallback(async () => {
+    setWebSearchSaving(true);
+    await updateChatSettings({ web_search_enabled: !webSearchEnabled });
+    setWebSearchSaving(false);
   }, [webSearchEnabled, updateChatSettings]);
 
   const disabled = questionSending || (ragScopeState.status !== 'ready' && !usesAutomaticWorkspaceScope(chatSettings));
@@ -252,6 +256,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
                   variant={'ghost'}
                   size={'icon'}
                   disabled={disabled || answerApplying}
+                  loading={webSearchSaving}
                   aria-pressed={webSearchEnabled}
                   data-testid='chat-input-web-search-toggle'
                   onClick={handleToggleWebSearch}

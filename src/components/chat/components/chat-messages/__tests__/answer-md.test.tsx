@@ -4,16 +4,22 @@ import { AnswerMd } from '@/components/chat/components/chat-messages/answer-md';
 import type { ResolvedMessageSource } from '@/components/chat/components/chat-messages/message-sources';
 
 const mockApplyMarkdown = jest.fn();
+const mockEditor = { applyMarkdown: mockApplyMarkdown };
+let mockText = '';
 
+// Like the real editor, this one keeps its instance and shows new Markdown only once it is drawn again.
 jest.mock('@appflowyinc/editor', () => ({
   EditorProvider: ({ children }: { children: React.ReactNode }) => children,
-  Editor: () => <div data-testid='answer-editor' />,
-  useEditor: () => ({ applyMarkdown: mockApplyMarkdown }),
+  Editor: () => <div data-testid='answer-editor'>{mockText}</div>,
+  useEditor: () => mockEditor,
 }));
 
 describe('AnswerMd', () => {
   beforeEach(() => {
-    mockApplyMarkdown.mockClear();
+    mockText = '';
+    mockApplyMarkdown.mockReset().mockImplementation((markdown: string) => {
+      mockText = markdown;
+    });
   });
 
   it('applies citation-resolved markdown to the editor', async () => {
@@ -35,15 +41,17 @@ describe('AnswerMd', () => {
     await waitFor(() => expect(mockApplyMarkdown).toHaveBeenCalledWith('Use a pull system 【Kanban Guide】.'));
   });
 
-  it('refreshes a resolved citation title while keeping the editor mounted for streaming text', () => {
+  it('shows streamed text and a newly resolved citation title in the editor already on screen', () => {
     const metadata = { citation_id: 'Q1', id: 'view', name: 'database_view_count', source: 'appflowy' };
     const { rerender } = render(<AnswerMd mdContent='3 [Q1]' sources={[{ metadata, label: 'Database' }]} />);
-    const initialEditor = screen.getByTestId('answer-editor');
+    const editor = screen.getByTestId('answer-editor');
 
+    expect(editor.textContent).toBe('3 【Database】');
     rerender(<AnswerMd mdContent='3 employees [Q1]' sources={[{ metadata, label: 'Database' }]} />);
-    expect(screen.getByTestId('answer-editor')).toBe(initialEditor);
+    expect(editor.textContent).toBe('3 employees 【Database】');
+    // A name that loads after the answer must not blank the answer or move the page.
     rerender(<AnswerMd mdContent='3 employees [Q1]' sources={[{ metadata, label: 'Employees' }]} />);
-    expect(screen.getByTestId('answer-editor')).not.toBe(initialEditor);
-    expect(mockApplyMarkdown).toHaveBeenLastCalledWith('3 employees 【Employees】');
+    expect(editor.textContent).toBe('3 employees 【Employees】');
+    expect(screen.getByTestId('answer-editor')).toBe(editor);
   });
 });

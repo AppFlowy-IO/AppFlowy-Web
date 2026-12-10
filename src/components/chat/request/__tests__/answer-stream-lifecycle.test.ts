@@ -221,6 +221,22 @@ describe('answer stream transport lifetime', () => {
     expect(onMessage).toHaveBeenLastCalledWith('Hello', [], true);
   });
 
+  it('skips a malformed part and keeps streaming the rest of the answer', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { source } = openStream();
+    const onMessage = jest.fn();
+    const { streamPromise } = await new ChatRequest('workspace', 'chat').fetchAnswerStream(payload, onMessage);
+    const text = (value: string) => JSON.stringify({ [StreamType.TEXT]: value });
+
+    source.enqueue(new TextEncoder().encode(`${text('Hello ')}\n{"1": broken}\n${text('there')}\n`));
+    source.enqueue(new TextEncoder().encode(`${text('!')}\n`));
+    source.close();
+    await streamPromise;
+
+    expect(onMessage).toHaveBeenLastCalledWith('Hello there!', [], true);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     [{ code: 1054, message: 'Evidence changed', error: 'Evidence changed' }, 'Evidence changed'],
     [{ error: 'Invalid citation' }, 'Invalid citation'],

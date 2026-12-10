@@ -199,6 +199,8 @@ export class ChatRequest {
 
   private folder: View | undefined;
 
+  private readonly viewRequests = new Map<string, Promise<View>>();
+
   constructor(workspaceId?: string, chatId?: string, axiosInstance?: AxiosInstance) {
     this.workspaceId = workspaceId;
     this.chatId = chatId;
@@ -469,7 +471,17 @@ export class ChatRequest {
 
             if (!extracted) break;
 
-            const data = JSON.parse(extracted.jsonStr);
+            buffer = buffer.slice(extracted.nextIndex);
+            let data;
+
+            try {
+              data = JSON.parse(extracted.jsonStr);
+            } catch (error) {
+              // The rest of the answer is still readable.
+              console.error('Skipped a malformed part of an answer:', error);
+              continue;
+            }
+
             const failure = getAIStreamError(data);
 
             if (failure) throw failure;
@@ -495,8 +507,6 @@ export class ChatRequest {
             });
 
             onMessage(text, [], false);
-
-            buffer = buffer.slice(extracted.nextIndex);
           }
         }
 
@@ -695,6 +705,23 @@ export class ChatRequest {
       return oldView;
     }
 
+    const pending = this.viewRequests.get(viewId);
+
+    // The answers of a chat often cite the same pages and look them up together.
+    if (!forceRefresh && pending) return pending;
+
+    const request = this.fetchView(viewId);
+
+    this.viewRequests.set(viewId, request);
+
+    try {
+      return await request;
+    } finally {
+      if (this.viewRequests.get(viewId) === request) this.viewRequests.delete(viewId);
+    }
+  }
+
+  private async fetchView(viewId: string) {
     const url = `/api/workspace/${this.workspaceId}/view/${viewId}?depth=1`;
 
     const res = await this.axiosInstance.get<{

@@ -94,6 +94,7 @@ describe('EmptyMessages', () => {
 
   it('submits the displayed choice as a user message with its resolved parent page', async () => {
     mockScopeStatus = 'loading';
+    mockParent = null;
     const selected = 'What did the review decide?';
 
     getStarterQuestions.mockResolvedValue(['Which launch tasks are overdue?', selected]);
@@ -101,6 +102,7 @@ describe('EmptyMessages', () => {
 
     expect(getStarterQuestions).not.toHaveBeenCalled();
     mockScopeStatus = 'ready';
+    mockParent = 'meeting-page';
     rerender(chat());
 
     const choice = await screen.findByRole('button', { name: selected });
@@ -143,6 +145,20 @@ describe('EmptyMessages', () => {
     rerender(chat());
     expect(screen.getByTestId('chat-starter-questions')).toBe(list);
     expect(screen.getByRole('button', { name: 'When does the barge leave?' })).toBe(question);
+    expect(getStarterQuestions).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the starters on screen while opening the source picker reads the scope again', async () => {
+    getStarterQuestions.mockResolvedValue(['When does the barge leave?']);
+    const { rerender } = render(chat());
+    const question = await screen.findByRole('button', { name: 'When does the barge leave?' });
+
+    for (const status of ['loading', 'ready'] as const) {
+      mockScopeStatus = status;
+      await act(async () => rerender(chat()));
+      expect(screen.getByRole('button', { name: 'When does the barge leave?' })).toBe(question);
+    }
+
     expect(getStarterQuestions).toHaveBeenCalledTimes(1);
   });
 

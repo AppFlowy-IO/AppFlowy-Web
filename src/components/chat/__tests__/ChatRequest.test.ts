@@ -755,6 +755,41 @@ describe('ChatRequest', () => {
         expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/workspace/${workspaceId}/view/view-1?depth=1`);
         expect(result).toEqual(mockView);
       });
+
+      it('shares one request between answers that name the same page', async () => {
+        mockAxiosInstance.get.mockImplementation(async (url) => ({ data: { code: 0, data: { name: url } } }));
+        const read = () => Promise.all(
+          ['view-1', 'view-2', 'view-1', 'view-1'].map((id) => chatRequest.getView(id, false))
+        );
+
+        const names = (await read()).map(({ name }) => name);
+
+        expect(new Set(names).size).toBe(2);
+        expect(names[2]).toBe(names[0]);
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(2);
+
+        // A later answer reads the pages again, since a page can be renamed meanwhile.
+        await read();
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(4);
+      });
+
+      it('reads a page again after a failed or a forced read', async () => {
+        const page = (name: string) => ({ data: { code: 0, data: { name } } });
+
+        mockAxiosInstance.get.mockRejectedValueOnce(new Error('Network Error'));
+        const failed = [chatRequest.getView('view-1', false), chatRequest.getView('view-1', false)];
+
+        for (const read of await Promise.allSettled(failed)) expect(read.status).toBe('rejected');
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
+
+        mockAxiosInstance.get.mockResolvedValueOnce(page('Before')).mockResolvedValueOnce(page('After'));
+        const shared = chatRequest.getView('view-1', false);
+        const forced = chatRequest.getView('view-1');
+
+        expect((await shared).name).toBe('Before');
+        expect((await forced).name).toBe('After');
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(3);
+      });
     });
 
     describe('fetchCompleteView', () => {

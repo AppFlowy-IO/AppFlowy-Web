@@ -1,5 +1,5 @@
 import { AppFlowyEditor, Editor, EditorProvider, useEditor } from '@appflowyinc/editor';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { Alert, AlertDescription } from '@/components/chat/components/ui/alert';
@@ -29,14 +29,9 @@ interface AnswerMdProps {
 
 export function AnswerMd({ mdContent, id, sources = EMPTY_RESOLVED_SOURCES }: AnswerMdProps) {
   const renderedContent = useMemo(() => resolveCitationMarkdown(mdContent, sources), [mdContent, sources]);
-  // The read-only editor keeps its first Slate text on label-only changes. Refresh its
-  // instance when citation names arrive, while preserving it across streamed text chunks.
-  const citationLabels = useMemo(() => JSON.stringify(sources
-    .filter(({ metadata }) => metadata.citation_id)
-    .map(({ metadata, label, viewName, databaseId }) => [metadata.citation_id, label, viewName, databaseId])), [sources]);
 
   return (
-    <EditorProvider key={citationLabels}>
+    <EditorProvider>
       <AnswerEditor renderedContent={renderedContent} id={id} />
     </EditorProvider>
   );
@@ -44,12 +39,16 @@ export function AnswerMd({ mdContent, id, sources = EMPTY_RESOLVED_SOURCES }: An
 
 function AnswerEditor({ renderedContent, id }: { renderedContent: string; id?: number }) {
   const editor = useEditor();
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
 
-  useEffect(() => {
+  // Applying Markdown replaces the editor's text without redrawing it. Redraw before the browser
+  // paints, so new text and citation names appear in place instead of on some later render.
+  useLayoutEffect(() => {
     if (!renderedContent) return;
 
     try {
       editor.applyMarkdown(renderedContent);
+      redraw();
     } catch (error) {
       console.error('Failed to apply markdown', error);
     }

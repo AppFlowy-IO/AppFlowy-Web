@@ -7,6 +7,8 @@ import type { ChatRequest } from '@/components/chat/request/chat-request';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 const mockSubmit = jest.fn();
+const mockUpdateSettings = jest.fn<Promise<void>, [{ web_search_enabled: boolean }]>();
+let mockWebSearch = false;
 const mockTranslate = (key: string) => key;
 const request = {} as ChatRequest;
 
@@ -26,6 +28,8 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
   useMessagesHandlerContext: () => ({
     submitQuestion: mockSubmit,
+    chatSettings: { web_search_enabled: mockWebSearch },
+    updateChatSettings: mockUpdateSettings,
     ragScopeState: { status: 'ready' },
   }),
 }));
@@ -43,6 +47,8 @@ function renderComposer() {
 
 beforeEach(() => {
   mockSubmit.mockReset();
+  mockUpdateSettings.mockReset();
+  mockWebSearch = false;
   saveGoTrueAuth(auth('ada', 'first-token'));
 });
 
@@ -102,4 +108,26 @@ it('returns a suggested question to the composer for editing and preserves a new
   fireEvent.click(edit);
   expect(composer.value).toBe('My newer draft');
   expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it('shows that a web search change is saving and sends it once', async () => {
+  let saved!: () => void;
+
+  mockUpdateSettings.mockImplementation(() => new Promise<void>((resolve) => { saved = resolve; }));
+  renderComposer();
+  const toggle = screen.getByTestId<HTMLButtonElement>('chat-input-web-search-toggle');
+
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-busy')).toBe('true');
+  expect(toggle.disabled).toBe(true);
+  fireEvent.click(toggle);
+  expect(mockUpdateSettings.mock.calls).toEqual([[{ web_search_enabled: true }]]);
+
+  mockWebSearch = true;
+  await act(async () => saved());
+  expect(toggle.hasAttribute('aria-busy')).toBe(false);
+  expect(toggle.disabled).toBe(false);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(toggle);
+  expect(mockUpdateSettings).toHaveBeenLastCalledWith({ web_search_enabled: false });
 });
