@@ -8,7 +8,7 @@ import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { apiGet, apiPatch, apiPost } from '../../support/dashboard-shared-helpers';
-import { selectWikiPage } from '../../support/page-context-evidence';
+import { seedWikiPage } from '../../support/page-context-evidence';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import {
   createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, expectSharedStarterHistory, getRecordedRequests,
@@ -59,6 +59,7 @@ async function createDispatch(request: APIRequestContext) {
   const row = await apiPost<string>(request, owner.token, databasePath + '/row', {
     cells: { [name.id]: task, [done.id]: false }, parse_link_as_link_preview: false,
   });
+
   await expect.poll(() => apiGet<{ id: string; cells: Record<string, unknown> }[]>(
     request, owner.token, databasePath + `/row/detail?with_doc=false&ids=${row}`
   ), { timeout: 30_000, message: 'The newly created dispatch row should be readable' })
@@ -158,6 +159,42 @@ When('I create and open a chat under Page ABC', async ({ page, request, $testInf
   await selectFixtureChatModel(page, request, owner.token, workspace, chat);
 });
 
+Then('its sources are the direct briefing and dispatch database', async ({ page, request }) => {
+  const state = scenario(page);
+  const path = `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`;
+  const settings = await apiGet<{ source_mode: string; rag_ids: string[] }>(request, state.owner.token, path);
+
+  expect(settings.source_mode).toBe('inherited_parent');
+  expect([...settings.rag_ids].sort()).toEqual([state.document, state.grid.container].sort());
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('2');
+});
+
+Given('a nested briefing also contains a harbor radio code', async ({ page, request }) => {
+  const state = scenario(page);
+
+  await createStarterView(request, state.owner.token, state.workspace, state.document, ViewLayout.Document,
+    'Nested radio briefing', 'The harbor radio code is Beacon-deadbeef.');
+});
+
+Then('the answer cites the direct briefing and stays within the inherited sources', async ({ page }) => {
+  const state = scenario(page);
+  const { finalText, citations } = answerReceived(state);
+
+  expect(finalText).toContain(state.marker);
+  expect(finalText).not.toContain('Beacon-deadbeef');
+  expect(citations).toContainEqual(expect.objectContaining({ view_id: state.document }));
+  expect(citations.every((source) => source.view_id === state.document || source.view_id === state.grid.tab)).toBe(true);
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('2');
+});
+
+async function chooseWorkspaceSources(page: Page, request: APIRequestContext, state: Scenario) {
+  const path = `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`;
+
+  await apiPost(request, state.owner.token, path, { source_mode: 'workspace', full_workspace: true, rag_ids: [] });
+  await page.reload();
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+}
+
 Then('the chat offers questions about the radio code and the cobalt barge task', async ({ page }) => {
   const state = scenario(page);
   const { questions, selected } = openedChat(state);
@@ -224,11 +261,12 @@ Given('a shared Employees database sits beside Page ABC and the chat has zero se
     return details.map((row) => row.cells.Name).sort();
   }, { timeout: 30_000, message: 'The Employees view should contain the saved names' }).toEqual([...employees].sort());
   await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
+  await chooseWorkspaceSources(page, request, state);
   const saved = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, owner.token, `/api/chat/${workspace}/${openedChat(state).chat}/settings`
   );
 
-  expect(saved.source_mode).toBe('inherited_parent');
+  expect(saved.source_mode).toBe('workspace');
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
   state.employees = { grid, nameField: name.id, saved };
 });
@@ -315,6 +353,7 @@ Given('a shared Departments database has annual budgets and zero pages are selec
   }
 
   await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
+  if (!state.employees) await chooseWorkspaceSources(page, request, state);
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
   state.departments = grid;
 });
@@ -349,7 +388,7 @@ Then('the chat gives the verified roster count with one database source', async 
   const { answerId, finalText, citations } = answerReceived(state);
 
   if (!state.employees) throw new Error('The employee directory was not created');
-  expect(finalText.trim()).toBe('- 3');
+  expect(finalText.trim()).toBe('3');
   expect(citations).toEqual([expect.objectContaining({
     source_kind: 'database_view_count', view_id: state.employees.grid.tab, database_id: state.employees.grid.database,
   })]);
@@ -386,9 +425,7 @@ Then('the answer gives the exact headcount and cites the Employees database with
     databaseId: grid.database, viewId: grid.tab, answer: finalText, citations,
   }, null, 2));
   await $testInfo.attach('employee-headcount', { path: proof, contentType: 'application/json' });
-  // The default Web answer layout is a bullet list. Its single count links through the
-  // native source chip, whose metadata is also saved when the shared chat is reopened.
-  expect(finalText.trim()).toBe('- 3');
+  expect(finalText.trim()).toBe('3');
   expect(citations).toEqual([expect.objectContaining({
     source_kind: 'database_view_count', view_id: grid.tab, database_id: grid.database,
   })]);
@@ -703,7 +740,7 @@ When('I ask about a link to the dispatch database', async ({ page }) => {
 Given('Page ABC is designated as a workspace wiki source', async ({ request, page }) => {
   const state = scenario(page);
 
-  await selectWikiPage(request, state.owner.token, state.workspace, state.parent);
+  seedWikiPage(state.workspace, state.space, state.parent);
   // This new folder and its index can advance separately. Wait for consecutive read-only
   // previews to agree before exercising the single real send.
   const endpoint = `/api/chat/${state.workspace}/${openedChat(state).chat}/source-references`;

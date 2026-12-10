@@ -1,8 +1,9 @@
-import { View, ViewLayout } from '@/application/types';
+import { View } from '@/application/types';
 import {
   AIChatRagSource,
   collectScopedOwnerIds,
   createRagSourceOwners,
+  inheritedChatSourceIds,
   isRagSourceOwnerInScope,
   isSpaceView,
   RagScopeView,
@@ -25,12 +26,6 @@ export function buildInitialAIChatSettings({
   sourceIds?: string[];
   sources?: AIChatRagSource[];
 }): Partial<Pick<ChatSettings, 'rag_ids' | 'metadata' | 'full_workspace' | 'source_mode'>> {
-  const defaultRagIds =
-    parent && !isSpaceView(parent)
-      ? parent.children
-          .filter((child) => child.layout === ViewLayout.Document && !isSpaceView(child))
-          .map((child) => child.view_id)
-      : [];
   const requestedSources: AIChatRagSource[] | null = sources?.length
     ? sources
     : sourceIds?.length
@@ -47,15 +42,14 @@ export function buildInitialAIChatSettings({
     : [];
   const ragIds = requestedSources
     ? Array.from(new Set(validSources.map((source) => source.ragId).filter(Boolean)))
-    : defaultRagIds;
+    : parent ? inheritedChatSourceIds(parent) : [];
   const sourceOwners = createRagSourceOwners(validSources.filter((source) => source.ragId !== source.ownerViewId));
   const metadata = {
     ...(query ? { initial_prompt: query } : {}),
     ...(Object.keys(sourceOwners).length > 0 ? { [RAG_SOURCE_OWNERS_METADATA_KEY]: sourceOwners } : {}),
   };
 
-  // Older servers read the document snapshot. Modern servers use the parent for starters
-  // and search the authorized workspace for ordinary questions with no explicit selection.
+  // Modern servers resolve inherited sources. Older servers need the view IDs on creation.
   const sourceMode = requestedSources ? (ragIds.length ? 'selected' : 'none') : 'inherited_parent';
 
   return {

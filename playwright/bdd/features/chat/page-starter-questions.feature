@@ -4,7 +4,8 @@ Feature: Start a chat using the contents of its parent page
   Background:
     Given Page ABC has a radio briefing and a dispatch database with a cobalt barge task
     When I create and open a chat under Page ABC
-    Then the chat offers questions about the radio code and the cobalt barge task
+    Then its sources are the direct briefing and dispatch database
+    And the chat offers questions about the radio code and the cobalt barge task
     And the shared chat composer has no private question controls
 
   @page-starter-live
@@ -23,6 +24,12 @@ Feature: Start a chat using the contents of its parent page
     Then the conversation shows my selected question exactly once as a user message
     And the answer includes the radio code and the task with a citation for each
     And the AI received the briefing and only the selected database row
+
+  @page-starter-recording @typed-inherited-sources
+  Scenario: A typed question uses only the direct sources inherited from Page ABC
+    Given a nested briefing also contains a harbor radio code
+    When I type the database question "What is the harbor radio code from Radio briefing?"
+    Then the answer cites the direct briefing and stays within the inherited sources
 
   @page-starter-live @zero-selected-employees
   Scenario: A typed headcount question finds the Employees database outside the chat parent
