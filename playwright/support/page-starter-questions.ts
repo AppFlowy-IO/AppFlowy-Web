@@ -119,19 +119,28 @@ export function idForModel(id: string) {
   return id.slice(0, 8);
 }
 
+/** What the model was sent. The recorder names the kind of a request that is not for an answer. */
+interface RecordedRequest {
+  messages: ProviderMessage[];
+  fixture_kind?: string;
+}
+
 export async function getRecordedRequests(request: APIRequestContext, recordsUrl: URL, marker: string) {
   expect(['127.0.0.1', 'localhost', '[::1]']).toContain(recordsUrl.hostname);
   const recorded = await request.get(recordsUrl.href, { params: { marker } });
 
   expect(recorded.status()).toBe(200);
-  const { requests } = await recorded.json() as { requests: { messages: ProviderMessage[] }[] };
+  const { requests } = await recorded.json() as { requests: RecordedRequest[] };
 
   return requests;
 }
 
-export function readRecordedPrompt(requests: { messages: ProviderMessage[] }[]) {
-  expect(requests).toHaveLength(1);
-  const content = requests[0].messages.filter((message) => message.role === 'user').pop()?.content;
+export function readRecordedPrompt(requests: RecordedRequest[]) {
+  // The request for suggested next messages quotes the question too, and can come before this.
+  const answers = requests.filter((recorded) => recorded.fixture_kind !== 'related_questions');
+
+  expect(answers).toHaveLength(1);
+  const content = answers[0].messages.filter((message) => message.role === 'user').pop()?.content;
   const text = Array.isArray(content) ? content.map((part) => part.text || '').join('') : content;
 
   return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[]; row_query?: unknown } };
