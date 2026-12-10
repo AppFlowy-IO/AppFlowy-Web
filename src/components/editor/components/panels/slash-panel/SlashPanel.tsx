@@ -114,6 +114,7 @@ import { createSubpage } from '@/components/editor/subpage/create-subpage';
 import { captureBlockCreationTarget, captureExistingDatabaseBlock } from '@/components/editor/utils/block-creation-target';
 import { insertDatabaseBlockWithLoading } from '@/components/editor/utils/loading-database-block';
 import { insertInlineEquation } from '@/components/editor/utils/math-equation';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { Button as OutlineButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -853,10 +854,8 @@ export function SlashPanel({
           },
         });
 
-      } catch (e) {
-        const error = e as Error;
-
-        notify.error(error.message);
+      } catch (error) {
+        notifyViewCreationError(error, t, (error as Error).message);
       } finally {
         // A picker that a loading block took over from may be open again, for another link.
         if (!pickerClosed) closePicker();

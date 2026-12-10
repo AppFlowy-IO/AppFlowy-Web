@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
 import { DatabaseContextState } from '@/application/database-yjs/context';
+import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import { useDuplicateDatabaseView, useUpdateDatabaseView } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, UIVariant, View, ViewLayout, YDatabase, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { DatabaseTabs } from '@/components/database/components/tabs/DatabaseTabs';
@@ -316,6 +317,56 @@ describe('DatabaseTabs', () => {
 
     await waitFor(() => expect(duplicateView).toHaveBeenCalledWith(databaseView.view_id, 'Timeline (Copy)'));
     expect(toast.error).toHaveBeenCalledWith('An upgrade is required for this action.');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(onBeforeViewAddedToDatabase).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onAfterViewAddedToDatabase).toHaveBeenCalledTimes(1));
+  });
+
+  it('names the widget that stopped a dashboard from being duplicated', async () => {
+    const refusal = { code: 1008, message: "This request isn't valid.", diagnosticMessage: 'A stable view_id is required' };
+    const duplicateView = jest.fn().mockRejectedValue(new DashboardWidgetCopyError('Chart', refusal));
+    const onBeforeViewAddedToDatabase = jest.fn();
+    const onAfterViewAddedToDatabase = jest.fn();
+    const sourceYjsView = {
+      get: jest.fn((key: YjsDatabaseKey) => {
+        if (key === YjsDatabaseKey.name) return 'Team dashboard';
+        if (key === YjsDatabaseKey.layout) return DatabaseViewLayout.Dashboard;
+        return undefined;
+      }),
+    };
+    const views = new Map([[databaseView.view_id, sourceYjsView]]);
+    const context = {
+      workspaceId: 'workspace',
+      canWrite: true,
+      isDocumentBlock: true,
+      loadViewMeta: jest.fn(async () => databaseContainer),
+      readOnly: false,
+      showActions: true,
+    } as unknown as DatabaseContextState;
+    const props = {
+      databasePageId: databaseView.view_id,
+      selectedViewId: databaseView.view_id,
+      viewIds: [databaseView.view_id],
+      onBeforeViewAddedToDatabase,
+      onAfterViewAddedToDatabase,
+    };
+
+    (useDatabase as jest.Mock).mockReturnValue({ get: () => views });
+    (useDuplicateDatabaseView as jest.Mock).mockReturnValue(duplicateView);
+    (useDatabaseContext as jest.Mock).mockReturnValue(context);
+
+    render(<DatabaseTabs {...props} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+
+    await waitFor(() => expect(duplicateView).toHaveBeenCalledWith(databaseView.view_id, 'Team dashboard (Copy)'));
+    expect(toast.error).toHaveBeenCalledWith(
+      'dashboard.widget.copyFailed',
+      expect.objectContaining({
+        description: 'error.requestRefused',
+        action: expect.objectContaining({ label: 'error.copyDetails' }),
+      })
+    );
     expect(toast.success).not.toHaveBeenCalled();
     expect(onBeforeViewAddedToDatabase).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(onAfterViewAddedToDatabase).toHaveBeenCalledTimes(1));

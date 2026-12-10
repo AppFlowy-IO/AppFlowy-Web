@@ -62,6 +62,7 @@ import {
   captureBlockCreationTarget,
   captureExistingDatabaseBlock,
 } from '@/components/editor/utils/block-creation-target';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { copyTextToClipboard } from '@/utils/copy';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -875,7 +876,11 @@ function ControlsMenu({
                 e.preventDefault();
                 onClose();
                 Promise.resolve(option.onClick()).catch((error) => {
-                  notify.error(getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage')));
+                  notifyViewCreationError(
+                    error,
+                    t,
+                    getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
+                  );
                 });
               }}
             >
