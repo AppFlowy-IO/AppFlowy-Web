@@ -579,6 +579,8 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
   it.each([
     { source_mode: 'workspace', rag_ids: [] },
     { source_mode: 'inherited_parent', rag_ids: ['legacy-child-snapshot'] },
+    // A server without source modes.
+    { full_workspace: true, rag_ids: [] },
   ])('sends typed questions using the saved %j scope while the parent is unavailable', async (scope) => {
     readCurrentSettings.mockReturnValue(scope);
     waitUntilReady.mockResolvedValue(false);
@@ -766,6 +768,8 @@ describe('MessagesHandlerProvider RAG scope readiness', () => {
     { source_mode: 'selected', rag_ids: [] },
     { source_mode: 'none', rag_ids: [] },
     { rag_ids: ['chat-id'] },
+    { full_workspace: false, rag_ids: ['selected-page'] },
+    { source_mode: 'selected', full_workspace: true, rag_ids: ['selected-page'] },
   ])('preserves the scope validation barrier for saved settings %j', async (scope) => {
     readCurrentSettings.mockReturnValue(scope);
     waitUntilReady.mockResolvedValue(false);

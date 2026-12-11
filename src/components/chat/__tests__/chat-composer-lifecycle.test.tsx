@@ -9,6 +9,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 const mockSubmit = jest.fn();
 const mockUpdateSettings = jest.fn<Promise<void>, [{ web_search_enabled: boolean }]>();
 let mockWebSearch = false;
+let mockScope: { status: string; settings: Record<string, unknown> } = { status: 'ready', settings: {} };
 const mockTranslate = (key: string) => key;
 const request = {} as ChatRequest;
 
@@ -28,9 +29,9 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
   useMessagesHandlerContext: () => ({
     submitQuestion: mockSubmit,
-    chatSettings: { web_search_enabled: mockWebSearch },
+    chatSettings: { web_search_enabled: mockWebSearch, ...mockScope.settings },
     updateChatSettings: mockUpdateSettings,
-    ragScopeState: { status: 'ready' },
+    ragScopeState: { status: mockScope.status },
   }),
 }));
 
@@ -49,6 +50,7 @@ beforeEach(() => {
   mockSubmit.mockReset();
   mockUpdateSettings.mockReset();
   mockWebSearch = false;
+  mockScope = { status: 'ready', settings: {} };
   saveGoTrueAuth(auth('ada', 'first-token'));
 });
 
@@ -218,4 +220,22 @@ it('shows that a web search change is saving and sends it once', async () => {
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(toggle);
   expect(mockUpdateSettings).toHaveBeenLastCalledWith({ web_search_enabled: false });
+});
+
+// The parent's page tree is only needed to send a question that is limited to chosen pages.
+it.each([
+  ['loading', { source_mode: 'workspace', full_workspace: true }, true],
+  ['error', { source_mode: 'inherited_parent', full_workspace: false }, true],
+  // A server without source modes sends full_workspace alone.
+  ['loading', { full_workspace: true }, true],
+  ['error', { full_workspace: true }, true],
+  ['error', { full_workspace: false }, false],
+  ['error', { source_mode: 'selected', full_workspace: true }, false],
+  ['error', { source_mode: 'none', full_workspace: false }, false],
+])('with the page tree %s, a chat saved as %j can send: %s', (status, settings, canSend) => {
+  mockScope = { status, settings };
+  const composer = renderComposer();
+
+  type(composer, 'what is llm');
+  expect(screen.getByTestId<HTMLButtonElement>('chat-input-send').disabled).toBe(!canSend);
 });

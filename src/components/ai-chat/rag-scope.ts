@@ -37,9 +37,15 @@ export interface ScopedRagState {
   sourceOwners: RagSourceOwners;
 }
 
-/** The server resolves ordinary questions in these chats without the parent's picker tree. */
-export function usesAutomaticWorkspaceScope(settings: { source_mode?: ChatSourceMode } | null): boolean {
-  return settings?.source_mode === 'workspace' || settings?.source_mode === 'inherited_parent';
+/**
+ * The server resolves ordinary questions in these chats without the parent's picker tree.
+ * A server without source modes says "the whole workspace" with full_workspace, which is false unless chosen.
+ */
+export function usesAutomaticWorkspaceScope(
+  settings: { source_mode?: ChatSourceMode; full_workspace?: boolean } | null
+): boolean {
+  if (!settings?.source_mode) return settings?.full_workspace === true;
+  return settings.source_mode === 'workspace' || settings.source_mode === 'inherited_parent';
 }
 
 function visitViews(views: RagScopeView[], visit: (view: RagScopeView) => void) {
