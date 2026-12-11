@@ -1,13 +1,16 @@
 import { motion } from 'framer-motion';
 import { ArrowDown } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import InfiniteScroll from 'react-infinite-scroll-component';
 
+import { savedPublicErrorMessage } from '@/application/errors/error-message';
 import { useChatContext } from '@/components/chat/chat/context';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { useUserLoader } from '@/components/chat/hooks/use-user-loader';
 import { ANIMATION_PRESETS } from '@/components/chat/lib/animations';
-import { User } from '@/components/chat/types';
+import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
+import { AuthorType, User } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -15,16 +18,23 @@ import { EmptyMessages } from '../chat-messages/empty-messages';
 import { Message } from '../chat-messages/message';
 import { useChatMessages } from '../chat-messages/use-chat-messages';
 
+import HumanQuestion from './human-question';
+import { hasRecordedSyncFailure, SourceFailureMessage } from './source-failure-message';
+import { SourceReferenceMessage } from './source-reference-message';
+
 const LoadingIndicator = () => (
   <div className="flex items-center justify-center w-full h-[48px]">
     <LoadingDots />
   </div>
 );
 
-export function ChatMessages({ currentUser }: {
+export function ChatMessages({ currentUser, onEditQuestion }: {
   currentUser?: User;
+  onEditQuestion: (question: string) => void;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
+  const { sourceChoice, resumableQuestionId, resumeUnansweredQuestion } = useMessagesHandlerContext();
   const isFirstLoadRef = useRef(true);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -36,12 +46,26 @@ export function ChatMessages({ currentUser }: {
   } = useChatContext();
 
   const {
-    messageIds,
+    messageIds, getMessage,
     hasMore,
     isLoading,
     fetchInitialMessages,
     loadMoreMessages,
   } = useChatMessages();
+
+  // A provisional reply takes over its question's saved failure as soon as a retry starts.
+  const questionsWithReplies = useMemo(() => {
+    const replied = new Set<number>();
+
+    for (const id of messageIds) {
+      const message = getMessage(id);
+
+      if ((message?.author.author_type === AuthorType.AI || message?.author.author_type === AuthorType.Assistant) &&
+        typeof message.reply_message_id === 'number') replied.add(message.reply_message_id);
+    }
+
+    return replied;
+  }, [messageIds, getMessage]);
 
   const scrollToBottom = useCallback((immediate = false) => {
     const container = scrollContainerRef.current;
@@ -58,6 +82,12 @@ export function ChatMessages({ currentUser }: {
       behavior: 'smooth',
     });
   }, []);
+
+  const waitingForSources = Boolean(sourceChoice);
+
+  useEffect(() => {
+    if (waitingForSources) scrollToBottom(true);
+  }, [waitingForSources, scrollToBottom]);
 
   const checkScrollPosition = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -119,6 +149,12 @@ export function ChatMessages({ currentUser }: {
           selectionMode ? 'pb-9' : 'pb-2',
         )}
       >
+        {sourceChoice && (
+          <div data-testid='chat-pending-turn' className='message mb-4 flex shrink-0 flex-col gap-6'>
+            <HumanQuestion content={sourceChoice.message} userId={currentUser?.uuid ?? ''} fetchMember={fetchMember} />
+            <SourceReferenceMessage {...sourceChoice} onEdit={() => onEditQuestion(sourceChoice.message)} />
+          </div>
+        )}
         <InfiniteScroll
           dataLength={messageIds.length}
           next={loadMoreMessages}
@@ -130,23 +166,42 @@ export function ChatMessages({ currentUser }: {
           className="flex flex-col-reverse"
           scrollThreshold="200px"
         >
-          {messageIds.map((id) => (
-            <div
-              onMouseMove={() => setHoveredId(id)}
-              key={id}
-              className={'overflow-x-hidden'}
-            >
-              <Message
-                id={id}
-                isHovered={hoveredId === id}
-                fetchMember={fetchMember}
-              />
-            </div>
+          {messageIds.map((id) => {
+            const message = getMessage(id);
+            // Keep the streaming component mounted when its provisional ID becomes the saved reply ID.
+            const key = message?.author.author_type === AuthorType.Assistant && message.reply_message_id ? `answer-${message.reply_message_id}` : id;
+            const failure = hasRecordedSyncFailure(message, questionsWithReplies);
+            const canRetry = id === resumableQuestionId && !selectionMode;
 
-          ))}
+            return (
+              <div
+                onMouseMove={() => setHoveredId(id)}
+                key={key}
+                className={'overflow-x-hidden'}
+              >
+                <Message
+                  id={id}
+                  isHovered={hoveredId === id}
+                  fetchMember={fetchMember}
+                />
+                {failure ? (
+                  <div className='mb-9'>
+                    <SourceFailureMessage
+                      message={savedPublicErrorMessage('CHAT_WORKSPACE_SYNC_REQUIRED', { t })}
+                      onRetry={canRetry ? () => void resumeUnansweredQuestion() : undefined}
+                    />
+                  </div>
+                ) : canRetry && (
+                  <Button variant='outline' size='sm' className='mb-4' onClick={() => void resumeUnansweredQuestion()}>
+                    {t('chat.retryAnswer')}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
 
         </InfiniteScroll>
-        {messageIds.length === 0 && !isLoading &&
+        {messageIds.length === 0 && !isLoading && !sourceChoice &&
           <div className={'absolute top-0 left-0 w-full h-full'}>
             <EmptyMessages currentUser={currentUser} />
           </div>}

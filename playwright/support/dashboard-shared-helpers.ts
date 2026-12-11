@@ -119,20 +119,24 @@ const API_BUSY_ATTEMPTS = 6;
 /** The server's storage write queue is full: the same request succeeds shortly. */
 const API_QUEUE_FULL = /write queue is full\. Retry shortly/;
 
-function isBusy(body: ApiEnvelope<unknown> | null | undefined) {
+function isBusy(body: ApiEnvelope<unknown> | null | undefined, atomicDatabaseCreation: boolean) {
   // Legacy view creation can commit its folder mapping before publication
   // returns RetryLater. Repeating that request would create another view.
+  if (atomicDatabaseCreation && body?.code === -5 && body.message === 'creation authorization changed; retry the same request') {
+    return true;
+  }
+
   return body?.code === API_BUSY_CODE || API_QUEUE_FULL.test(body?.message ?? '');
 }
 
 /** Send a request, again after a short pause while the server answers "busy". */
-async function sendUntilNotBusy<T>(send: () => Promise<APIResponse>) {
+async function sendUntilNotBusy<T>(send: () => Promise<APIResponse>, atomicDatabaseCreation = false) {
   for (let attempt = 1; ; attempt += 1) {
     const response = await send();
     const text = await response.text();
     const body = parseJson<ApiEnvelope<T>>(text);
 
-    if (!isBusy(body) || attempt >= API_BUSY_ATTEMPTS) return { response, text, body };
+    if (!isBusy(body, atomicDatabaseCreation) || attempt >= API_BUSY_ATTEMPTS) return { response, text, body };
     await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
   }
 }
@@ -153,12 +157,15 @@ export async function apiGet<T>(request: APIRequestContext, token: string, path:
 }
 
 export async function apiPost<T>(request: APIRequestContext, token: string, path: string, data: unknown): Promise<T> {
+  const atomicDatabaseCreation = path.endsWith('/v2/page-view/database/default') &&
+    typeof data === 'object' && data !== null && 'request_id' in data && typeof data.request_id === 'string';
+  const payload = typeof data === 'string' ? data : JSON.stringify(data);
   const { response, text, body } = await sendUntilNotBusy<T>(() =>
     request.post(`${TestConfig.apiUrl}${path}`, {
       headers: apiHeaders(token),
-      data: typeof data === 'string' ? data : JSON.stringify(data),
+      data: payload,
       failOnStatusCode: false,
-    })
+    }), atomicDatabaseCreation
   );
 
   if (!response.ok() || body?.code !== 0) {

@@ -14,6 +14,7 @@ import {
 } from '@/application/database-yjs/fields/text/rich-text';
 import { MentionType, View, YDatabaseCell, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import * as selectionToolbarUtils from '@/components/editor/components/toolbar/selection-toolbar/utils';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 
 import { clearPageNameCache, setCachedPageName } from '../page-name-cache';
 import { richTextToSlateValue, slateValueToRichText } from '../rich-text-slate';
@@ -1055,6 +1056,27 @@ describe('RichTextCellEditor', () => {
 
       expect(editable.getAttribute('aria-multiline')).toBe('false');
     });
+  });
+
+  it.each([
+    ['title', true, 1],
+    // A row opened in a panel beside other work leaves the cursor where the user is.
+    ['title', false, 0],
+    ['cell', false, 1],
+  ] as const)('a %s takes the cursor as it opens where titles may (%s): %s', async (variant, allowed, times) => {
+    const focus = jest.spyOn(ReactEditor, 'focus');
+
+    try {
+      render(
+        <TitleAutoFocusContext.Provider value={allowed}>
+          <RichTextCellEditor rowId='row-1' fieldId='field-1' value='Hello' variant={variant} onExit={jest.fn()} />
+        </TitleAutoFocusContext.Provider>
+      );
+      await flush();
+      expect(focus).toHaveBeenCalledTimes(times);
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   describe('title notification bursts', () => {

@@ -1,6 +1,10 @@
-import axios, { InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosHeaders, InternalAxiosRequestConfig } from 'axios';
+import i18next from 'i18next';
 
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getServerInfoSnapshot } from '@/utils/server-info';
+
+import { resolveLocalApiBaseURL } from './local-dev-origins';
 
 const USER_ERROR_SCHEMA_HEADER = 'X-AppFlowy-Error-Schema';
 const USER_ERROR_MEDIA_RANGE = 'application/json; appflowy-error-schema=1';
@@ -38,6 +42,9 @@ export function applyErrorCapability(
   configuredBaseURL: string,
   effectiveBaseURL: string
 ): void {
+  const locale = i18next.language || i18next.resolvedLanguage;
+
+  if (locale) request.headers.set('Accept-Language', locale.replace(/_/g, '-'));
   request.headers.delete?.(USER_ERROR_SCHEMA_HEADER);
   const originalAccept = request.headers.get?.('Accept');
   const accept = typeof originalAccept === 'string' ? withoutErrorSchemaOffer(originalAccept) : '';
@@ -71,4 +78,13 @@ export function applyErrorCapability(
     if (accept) request.headers.set('Accept', accept);
     else request.headers.delete?.('Accept');
   }
+}
+
+/** Native streams bypass the Axios interceptor but negotiate the same Cloud error contract. */
+export function cloudErrorHeadersForFetch(url: string, accept: string): Record<string, string> {
+  const baseURL = getCloudBaseURL();
+  const headers = new AxiosHeaders({ Accept: accept });
+
+  applyErrorCapability({ headers, url }, baseURL, resolveLocalApiBaseURL(baseURL));
+  return Object.fromEntries(Array.from(headers, ([name, value]) => [name, String(value)]));
 }

@@ -33,7 +33,7 @@ function HumanQuestion({
   return (
     <div className={`flex w-full gap-2`}>
       <div className={'flex flex-1 items-center justify-end'}>
-        <div className={'w-fit max-w-[83%] rounded-[16px] bg-muted px-4 py-2'}>{content}</div>
+        <div className={'w-fit max-w-[83%] whitespace-pre-wrap break-words rounded-[16px] bg-muted px-4 py-2'}>{content}</div>
       </div>
       <Avatar className={'h-9 w-9 border border-border'}>
         <AvatarFallback

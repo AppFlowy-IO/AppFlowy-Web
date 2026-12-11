@@ -1,5 +1,5 @@
 import { expect, describe, it, beforeEach, afterEach } from '@jest/globals';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
 // Mock axios
 jest.mock('axios');
@@ -82,6 +82,90 @@ describe('ChatRequest', () => {
 
       const request = new ChatRequest('ws', 'chat', customAxios);
       expect(request).toBeDefined();
+    });
+  });
+
+  describe('resolveSourceReferences', () => {
+    const id = '22222222-2222-4222-8222-222222222222';
+    const refs = [{ view_id: id, title: 'Dispatch schedule' }];
+    const path = '/api/chat/workspace-123/chat-456/source-references';
+    const signal = new AbortController().signal;
+    const payload = { view_ids: [id], confirm: false };
+
+    it.each([false, true])('keeps legacy references and negotiates only previews (confirm=%s)', async (confirm) => {
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs } } });
+      await expect(chatRequest.resolveSourceReferences({ ...payload, confirm }, signal)).resolves.toEqual({ references: refs });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(path, { ...payload, confirm },
+        expect.objectContaining(confirm ? { signal } : { signal, params: { interaction_version: 1 } }));
+      if (confirm) expect(mockAxiosInstance.post.mock.calls[0][2]?.params).toBeUndefined();
+    });
+
+    it('stops waiting for a check, but lets the chosen sources finish saving', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs } } });
+      await chatRequest.resolveSourceReferences(payload);
+      await chatRequest.resolveSourceReferences({ ...payload, confirm: true });
+      const [check, save] = mockAxiosInstance.post.mock.calls.map(([, , config]) => config);
+
+      // Cloud answers within 10 seconds, so this is later than that.
+      expect(check?.timeout).toBeGreaterThan(10_000);
+      expect(check?.timeout).toBeLessThanOrEqual(15_000);
+      expect(save?.timeout).toBeUndefined();
+    });
+
+    it('decodes V1 source selection using the authorized references from the preview', async () => {
+      const message = { interaction: { version: 1, kind: 'select_sources' }, content: 'Use an additional page?' };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { message, references: refs } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual({ references: refs });
+    });
+
+    it.each([
+      { version: 2, kind: 'select_sources' },
+      { version: 1, kind: 'quick_replies' },
+      { version: '1', kind: 'select_sources' },
+      null,
+    ])('keeps readable text and disables unrecognized source controls %j', async (interaction) => {
+      const fallback = 'Read Dispatch schedule for details.';
+      const message = { interaction, content: fallback };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs, message } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual({ references: [], fallbackText: fallback });
+    });
+
+    it.each([
+      { view_id: 'not-a-page-id', title: 'Broken source' },
+      { view_id: id, title: null },
+    ])('disables a V1 source selection that mixes a valid and malformed option', async (badOption) => {
+      const fallbackText = 'The source list could not be displayed.';
+      const message = { interaction: { version: 1, kind: 'select_sources' }, content: fallbackText };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { message, references: [...refs, badOption] } } });
+      await expect(chatRequest.resolveSourceReferences(payload)).resolves.toEqual({ references: [], fallbackText });
+    });
+
+    it('uses readable original titles as text when a newer instruction lacks fallback content', async () => {
+      const message = { interaction: { version: 3, kind: 'select_sources' } };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: refs, message } } });
+      const result = await chatRequest.resolveSourceReferences(payload);
+
+      expect(result.references).toEqual([]);
+      expect(result.fallbackText).toContain('Dispatch schedule');
+      expect(result.fallbackText).not.toContain(id);
+    });
+
+    it('previews a natural-language question without posting a turn', async () => {
+      const draft = { view_ids: [], question: 'When is dispatch scheduled?', confirm: false };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: { references: [] } } });
+      await expect(chatRequest.resolveSourceReferences(draft)).resolves.toEqual({ references: [] });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(path, draft, expect.objectContaining({ params: { interaction_version: 1 } }));
+    });
+
+    it('propagates a rejected source addition', async () => {
+      const failure = { code: 403, message: 'Unable to add the referenced source' };
+      mockAxiosInstance.post.mockResolvedValue({ data: failure });
+      await expect(chatRequest.resolveSourceReferences({ view_ids: ['view-abc'], confirm: true })).rejects.toEqual(failure);
     });
   });
 
@@ -207,8 +291,34 @@ describe('ChatRequest', () => {
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/message/question`, {
         content: 'Test question',
         message_type: 1,
-      });
+      }, { authSessionWitness: expect.objectContaining({ generation: expect.any(Number) }) });
       expect(result).toEqual(mockResponse);
+    });
+
+    it('posts a selected starter to the chat question endpoint with its parent page context', async () => {
+      const question = {
+        content: 'When is the launch?', message_type: 1, starter_page_context_id: 'parent-page',
+      };
+      const stored = { message_id: 123, content: question.content };
+
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0, data: stored } });
+
+      await expect(chatRequest.submitQuestion(question)).resolves.toEqual(stored);
+      expect(mockAxiosInstance.post).toHaveBeenCalledTimes(1);
+      expect(mockAxiosInstance.post.mock.calls[0].slice(0, 2)).toEqual([
+        `/api/chat/${workspaceId}/${chatId}/message/question`, question,
+      ]);
+    });
+
+    it('refuses a send from a previous login in the standalone chat request interceptor', () => {
+      const { captureTokenSession } = jest.requireActual<typeof import('@/application/session/token')>('@/application/session/token');
+      const { requestInterceptor } = jest.requireActual<typeof import('@/components/chat/lib/requets')>('@/components/chat/lib/requets');
+      const session = captureTokenSession();
+      const config = {
+        headers: {}, authSessionWitness: { ...session, generation: session.generation - 1 },
+      } as InternalAxiosRequestConfig;
+
+      expect(() => requestInterceptor(config)).toThrow('Request session changed');
     });
 
     it('should reject when API returns error', async () => {
@@ -244,18 +354,18 @@ describe('ChatRequest', () => {
       const result = await chatRequest.saveAnswer({
         question_message_id: 123,
         content: 'AI response',
-        meta_data: [],
+        metadata: [],
       });
 
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/message/answer`, {
         question_message_id: 123,
         content: 'AI response',
-        meta_data: [],
+        metadata: [],
       });
       expect(result).toEqual(mockSavedAnswer);
     });
 
-    it('should handle metadata in answer', async () => {
+    it('sends citations under the canonical answer request field', async () => {
       const metadata = [{ id: '1', source: 'doc1', name: 'Document 1' }];
 
       mockAxiosInstance.post.mockResolvedValue({
@@ -265,12 +375,12 @@ describe('ChatRequest', () => {
       await chatRequest.saveAnswer({
         question_message_id: 123,
         content: 'Response with sources',
-        meta_data: metadata,
+        metadata,
       });
 
       expect(mockAxiosInstance.post).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ meta_data: metadata })
+        { question_message_id: 123, content: 'Response with sources', metadata }
       );
     });
   });
@@ -307,21 +417,117 @@ describe('ChatRequest', () => {
     });
   });
 
-  describe('getSuggestions', () => {
-    it('should fetch suggestions successfully', async () => {
-      const mockSuggestions = {
-        message_id: '123',
-        items: ['Question 1?', 'Question 2?'],
-      };
+  describe('getStarterQuestions', () => {
+    it('requests questions for the chat parent without a message ID', async () => {
+      const { signal } = new AbortController();
 
-      mockAxiosInstance.get.mockResolvedValue({
-        data: { code: 0, data: mockSuggestions },
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { questions: ['Which issues are open?'], shared: true } } });
+      await expect(chatRequest.getStarterQuestions('parent', signal)).resolves.toEqual(['Which issues are open?']);
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/suggested-questions`, {
+        params: { page_context_id: 'parent', shared: true }, signal,
       });
+    });
+
+    it.each([undefined, false])('ignores starters without explicit shared-audience support (%s)', async (shared) => {
+      const { signal } = new AbortController();
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { questions: ['Private fact?'], shared } } });
+      await expect(chatRequest.getStarterQuestions('parent', signal)).resolves.toEqual([]);
+    });
+
+    it('recovers when the Folder projection is temporarily unavailable', async () => {
+      const transient = { code: 1054 };
+
+      mockAxiosInstance.get.mockResolvedValueOnce({ data: transient })
+        .mockRejectedValueOnce({ response: { data: transient, status: 503 } })
+        .mockResolvedValueOnce({ data: { code: 0, data: { questions: ['Which tasks are open?'], shared: true } } });
+
+      await expect(chatRequest.getStarterQuestions('parent', new AbortController().signal))
+        .resolves.toEqual(['Which tasks are open?']);
+      expect(mockAxiosInstance.get).toHaveBeenCalledTimes(3);
+    });
+
+    it('cancels a pending retry when leaving the chat', async () => {
+      const controller = new AbortController();
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 1054 } });
+      const lookup = chatRequest.getStarterQuestions('parent', controller.signal);
+
+      await Promise.resolve();
+      controller.abort();
+      await expect(lookup).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops retrying after the bounded projection wait', async () => {
+      jest.useFakeTimers();
+      try {
+        const transient = { code: 1054 };
+
+        mockAxiosInstance.get.mockResolvedValue({ data: transient });
+        const done = expect(chatRequest.getStarterQuestions('parent', new AbortController().signal)).rejects.toEqual(transient);
+
+        await jest.runAllTimersAsync();
+        await done;
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(7);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('rejects an unsuccessful application response', async () => {
+      const response = { code: 1012, message: 'Unavailable' };
+
+      mockAxiosInstance.get.mockResolvedValue({ data: response });
+      await expect(chatRequest.getStarterQuestions('parent', new AbortController().signal)).rejects.toEqual(response);
+    });
+  });
+
+  describe('getSuggestions', () => {
+    const path = `/api/chat/${workspaceId}/${chatId}/123/related_question`;
+    const choices = [{ content: 'Who opens the pier?' }, { content: 'When is the next sailing?' }];
+
+    it.each([
+      { message_id: 123, items: choices, message: { interaction: { version: 1, kind: 'quick_replies' }, content: 'Next questions' } },
+      { message_id: '123', items: choices },
+      { message_id: '123', items: choices.map(({ content }) => content) },
+    ])('reads V1 and legacy related questions as plain user sends', async (data) => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data } });
+
+      await expect(chatRequest.getSuggestions(123)).resolves.toEqual({ message_id: '123', items: choices });
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(path, { params: { interaction_version: 1 } });
+    });
+
+    it.each([{ version: 2, kind: 'quick_replies' }, { version: 1, kind: 'select_sources' }, {}])(
+      'falls back to noninteractive content when the related controls are unknown %j', async (interaction) => {
+        const fallbackText = 'More information about the next sailing is available.';
+
+        mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: {
+          message_id: 123, items: choices, message: { interaction, content: fallbackText },
+        } } });
+        await expect(chatRequest.getSuggestions(123)).resolves.toEqual({ message_id: '123', items: [], fallbackText });
+      }
+    );
+
+    it('keeps V1 related questions as text if any offered action lacks a valid label', async () => {
+      const fallbackText = 'See the tide report for more information.';
+
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: {
+        message_id: 123, items: [...choices, { content: null }],
+        message: { interaction: { version: 1, kind: 'quick_replies' }, content: fallbackText },
+      } } });
+      await expect(chatRequest.getSuggestions(123)).resolves.toEqual({ message_id: '123', items: [], fallbackText });
+    });
+
+    it('keeps legible related-question labels as text when a future response lacks readable content', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: {
+        message_id: 123, items: choices, message: { interaction: { version: 9, kind: 'actions' } },
+      } } });
 
       const result = await chatRequest.getSuggestions(123);
 
-      expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/chat/${workspaceId}/${chatId}/123/related_question`);
-      expect(result).toEqual(mockSuggestions);
+      expect(result.items).toEqual([]);
+      for (const { content } of choices) expect(result.fallbackText).toContain(content);
     });
 
     it('should return empty suggestions', async () => {
@@ -449,6 +655,28 @@ describe('ChatRequest', () => {
     });
   });
 
+  describe('initial source selection', () => {
+    it('keeps a concurrent reader selection when initializing a new folder chat', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { source_mode: 'none', rag_ids: [chatId] } } });
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0 } });
+      const params = { source_mode: 'inherited_parent' as const, rag_ids: ['doc'] };
+
+      await chatRequest.initializeChatSettings(params);
+      expect(mockAxiosInstance.post).not.toHaveBeenCalled();
+      await chatRequest.initializeChatSettings({ ...params, metadata: { initial_prompt: 'Compare deadlines' } });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(expect.any(String), { metadata: { initial_prompt: 'Compare deadlines' } });
+    });
+
+    it('still sends the legacy RAG snapshot to a server without source modes', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: { code: 0, data: { rag_ids: [] } } });
+      mockAxiosInstance.post.mockResolvedValue({ data: { code: 0 } });
+      await chatRequest.initializeChatSettings({ source_mode: 'inherited_parent', full_workspace: false, rag_ids: [] });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(expect.any(String), {
+        source_mode: 'inherited_parent', full_workspace: false, rag_ids: [chatId],
+      });
+    });
+  });
+
   describe('getModelList', () => {
     it('should fetch model list successfully', async () => {
       const mockModels = {
@@ -526,6 +754,41 @@ describe('ChatRequest', () => {
 
         expect(mockAxiosInstance.get).toHaveBeenCalledWith(`/api/workspace/${workspaceId}/view/view-1?depth=1`);
         expect(result).toEqual(mockView);
+      });
+
+      it('shares one request between answers that name the same page', async () => {
+        mockAxiosInstance.get.mockImplementation(async (url) => ({ data: { code: 0, data: { name: url } } }));
+        const read = () => Promise.all(
+          ['view-1', 'view-2', 'view-1', 'view-1'].map((id) => chatRequest.getView(id, false))
+        );
+
+        const names = (await read()).map(({ name }) => name);
+
+        expect(new Set(names).size).toBe(2);
+        expect(names[2]).toBe(names[0]);
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(2);
+
+        // A later answer reads the pages again, since a page can be renamed meanwhile.
+        await read();
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(4);
+      });
+
+      it('reads a page again after a failed or a forced read', async () => {
+        const page = (name: string) => ({ data: { code: 0, data: { name } } });
+
+        mockAxiosInstance.get.mockRejectedValueOnce(new Error('Network Error'));
+        const failed = [chatRequest.getView('view-1', false), chatRequest.getView('view-1', false)];
+
+        for (const read of await Promise.allSettled(failed)) expect(read.status).toBe('rejected');
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
+
+        mockAxiosInstance.get.mockResolvedValueOnce(page('Before')).mockResolvedValueOnce(page('After'));
+        const shared = chatRequest.getView('view-1', false);
+        const forced = chatRequest.getView('view-1');
+
+        expect((await shared).name).toBe('Before');
+        expect((await forced).name).toBe('After');
+        expect(mockAxiosInstance.get).toHaveBeenCalledTimes(3);
       });
     });
 
