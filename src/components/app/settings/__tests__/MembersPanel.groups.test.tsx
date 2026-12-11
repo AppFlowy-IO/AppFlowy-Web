@@ -350,6 +350,33 @@ describe('MembersPanel workspace group parity', () => {
     expect(mockRemoveWorkspaceGroupMember).not.toHaveBeenCalled();
   });
 
+  it.each(['Entra', 'Okta'])('opens the correct Engineering roster from %s', async (directory) => {
+    const directories = ['Entra', 'Okta'];
+    const groups: WorkspaceGroup[] = directories.map((name) => ({
+      ...group,
+      group_id: name.toLowerCase(),
+      name: `Engineering (${name})`,
+      source: 'scim',
+    }));
+
+    mockGetWorkspaceGroups.mockResolvedValueOnce({ groups });
+    mockGetWorkspaceGroupMembers.mockResolvedValueOnce({ members: [] });
+    await renderGroupsPanel();
+
+    const selected = groups.find((item) => item.name === `Engineering (${directory})`)!;
+
+    for (const item of groups) {
+      const row = screen.getByTestId(`group-row-${item.group_id}`);
+
+      expect(within(row).getByText(item.name)).toBeTruthy();
+    }
+
+    fireEvent.click(screen.getByTestId(`group-edit-${selected.group_id}`));
+    await waitFor(() => expect(mockGetWorkspaceGroupMembers).toHaveBeenCalledWith('workspace-1', selected.group_id));
+    expect(mockGetWorkspaceGroupMembers).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('group-detail-delete-button')).toBeNull();
+  });
+
   it('places Create Group beside the name and closes without creating by default', async () => {
     await renderGroupsPanel();
 
