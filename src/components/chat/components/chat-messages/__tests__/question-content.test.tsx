@@ -1,5 +1,5 @@
 import { act, render, screen, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { ChatContext } from '@/components/chat/chat/context';
 import { MessageAnimationProvider } from '@/components/chat/provider/message-animation-provider';
@@ -286,6 +286,52 @@ describe('a question in the chat', () => {
 
     expect(pills()).toEqual([]);
     expect(row(10)?.textContent).toContain(content);
+  });
+});
+
+describe('the questions of a chat that is drawn again', () => {
+  // The chat asks for a member once, by a function that stays the same (`useUserLoader`).
+  const fetchMember = (uuid: string) => requestInstance.getMember(uuid);
+  let hover!: (id: number) => void;
+
+  /** The questions as the chat lists them: it draws every message again when the pointer moves to another. */
+  function HoveredThread() {
+    const [hoveredId, setHoveredId] = useState<number>();
+
+    messages = useChatMessagesContext();
+    hover = setHoveredId;
+    return (
+      <>
+        {messages.messageIds.map((id) => (
+          <Message key={id} id={id} isHovered={hoveredId === id} fetchMember={fetchMember} />
+        ))}
+      </>
+    );
+  }
+
+  it('do not draw their mentions again as the pointer moves from one message to another', async () => {
+    render(
+      chat(
+        <ChatMessagesProvider>
+          <MessageAnimationProvider>
+            <SelectionModeContext.Provider value={{ messages: [], toggleMessage: jest.fn() }}>
+              <HoveredThread />
+            </SelectionModeContext.Provider>
+          </MessageAnimationProvider>
+        </ChatMessagesProvider>
+      )
+    );
+    await act(async () => {
+      messages.insertMessage(question(10, { mentions }), 0);
+      messages.insertMessage(question(11, { mentions }), 0);
+    });
+    renderQuestionMention.mockClear();
+
+    act(() => hover(10));
+    act(() => hover(11));
+
+    expect(renderQuestionMention).not.toHaveBeenCalled();
+    expect(pillIds(10)).toEqual([`page:${PAGE}`, `person:${PERSON}`]);
   });
 });
 

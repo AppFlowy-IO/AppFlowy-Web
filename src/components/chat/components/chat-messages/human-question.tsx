@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatContext } from '@/components/chat/chat/context';
@@ -88,4 +88,6 @@ function HumanQuestion({
   );
 }
 
-export default HumanQuestion;
+// The chat draws every message again as the pointer moves from one to another. A question is drawn
+// again only when it changes: a question with mentions draws a pill for each.
+export default memo(HumanQuestion);
