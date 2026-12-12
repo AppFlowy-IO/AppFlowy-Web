@@ -1,5 +1,6 @@
 import {
   carriedPageIds,
+  chatMentionCapability,
   chatNameFromQuestion,
   type ComposerSegment,
   findChatMentionProblem,
@@ -12,6 +13,7 @@ import {
 } from '@/components/chat/lib/mentions';
 import {
   type ChatMention,
+  type ChatMentionCapability,
   MAX_CHAT_MENTION_PAGES,
   MAX_CHAT_MENTION_PEOPLE,
   MAX_CHAT_MENTION_SPAN_UTF16,
@@ -112,6 +114,39 @@ describe('reading the mentions stored with a question', () => {
     }
 
     expect(readQuestionMentions({ author: { author_type: AuthorType.Human, author_uuid: annie } })).toEqual([]);
+  });
+});
+
+describe('the @ menu a chat may show', () => {
+  type Settings = Parameters<typeof chatMentionCapability>[0];
+
+  it.each<[string, Settings]>([
+    ['settings that are not read yet', null],
+    ['no settings', undefined],
+    ['a server without chat mentions', {}],
+  ])('offers nothing with %s', (_name, settings) => {
+    expect(chatMentionCapability(settings)).toEqual({ pages: false, people: false });
+  });
+
+  it.each<ChatMentionCapability>([
+    { pages: true, people: true },
+    { pages: false, people: true },
+    { pages: true, people: false },
+    { pages: false, people: false },
+  ])('offers what the server allows: %p', (mentions) => {
+    expect(chatMentionCapability({ mentions })).toEqual(mentions);
+  });
+
+  it.each<{ mentions: unknown }>([
+    { mentions: null },
+    { mentions: 'yes' },
+    { mentions: true },
+    { mentions: 7 },
+    { mentions: [true, true] },
+    { mentions: { pages: 'true', people: 1 } },
+    { mentions: { people: null } },
+  ])('offers nothing for a capability it cannot read: $mentions', (settings) => {
+    expect(chatMentionCapability(settings as Settings)).toEqual({ pages: false, people: false });
   });
 });
 

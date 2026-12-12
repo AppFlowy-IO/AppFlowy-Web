@@ -1,4 +1,4 @@
-import { ChatMention } from './mention';
+import { ChatMention, ChatMentionCapability } from './mention';
 
 export interface User {
   uuid: string;
@@ -147,6 +147,8 @@ export interface ChatSettings {
   metadata: Record<string, unknown>;
   full_workspace?: boolean;
   web_search_enabled: boolean;
+  /** What the @ menu may offer this reader. Older servers leave it out: read it with `chatMentionCapability`. */
+  mentions?: ChatMentionCapability;
 }
 
 export enum SpacePermission {

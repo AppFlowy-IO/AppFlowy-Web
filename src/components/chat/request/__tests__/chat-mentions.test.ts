@@ -1,6 +1,7 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 
 import { readErrorIdentity } from '@/application/errors/error-message';
+import { chatMentionCapability } from '@/components/chat/lib/mentions';
 import { type ChatMention } from '@/components/chat/types/mention';
 import { MessageType, type SendQuestionPayload } from '@/components/chat/types/request';
 import { getErrorMessage } from '@/utils/errors';
@@ -268,5 +269,44 @@ describe('a question the server refuses for its mentions', () => {
     const client = axios.create({ adapter: () => Promise.reject(offline) });
 
     await expect(new ChatRequest('workspace', 'chat', client).submitQuestion(question)).rejects.toBe(offline);
+  });
+});
+
+describe('the mentions a chat allows, from its settings', () => {
+  const settings = { name: 'Chat', rag_ids: [], metadata: {}, web_search_enabled: false };
+  const readCapability = async (data: unknown) => {
+    const { chat } = chatAnswering({ status: 200, data: { code: 0, data } });
+
+    return chatMentionCapability(await chat.getChatSettings());
+  };
+
+  it('offers no mentions on a server that does not say it has them', async () => {
+    await expect(readCapability(settings)).resolves.toEqual({ pages: false, people: false });
+    await expect(readCapability({ ...settings, source_mode: 'workspace' })).resolves.toEqual({
+      pages: false,
+      people: false,
+    });
+  });
+
+  it.each([[{ pages: true, people: true }], [{ pages: false, people: true }], [{ pages: true, people: false }]])(
+    'offers what the server allows this reader: %p',
+    async (capability) => {
+      await expect(readCapability({ ...settings, source_mode: 'selected', mentions: capability })).resolves.toEqual(
+        capability
+      );
+    }
+  );
+
+  it('keeps the capability of a chat with an empty source list', async () => {
+    // The request reads the chat's own id in `rag_ids` as "no sources" and rebuilds the settings.
+    const capability = { pages: true, people: true };
+
+    await expect(readCapability({ ...settings, rag_ids: ['chat'], mentions: capability })).resolves.toEqual(capability);
+  });
+
+  it('returns the settings of an older server unchanged', async () => {
+    const { chat } = chatAnswering({ status: 200, data: { code: 0, data: settings } });
+
+    await expect(chat.getChatSettings()).resolves.toStrictEqual(settings);
   });
 });

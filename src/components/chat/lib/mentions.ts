@@ -1,5 +1,6 @@
 import {
   type ChatMention,
+  type ChatMentionCapability,
   type ChatPageMention,
   MAX_CHAT_MENTION_PAGES,
   MAX_CHAT_MENTION_PEOPLE,
@@ -7,7 +8,7 @@ import {
   MAX_CHAT_MENTIONS,
   MIN_CHAT_MENTION_SPAN_UTF16,
 } from '@/components/chat/types/mention';
-import type { ChatMessage, ChatSourceMode } from '@/components/chat/types/request';
+import type { ChatMessage, ChatSettings, ChatSourceMode } from '@/components/chat/types/request';
 import { normalizeAppRouteId } from '@/utils/url';
 
 const LINE_BREAK = /[\r\n]/;
@@ -113,6 +114,18 @@ export function readQuestionMentions(message: Pick<ChatMessage, 'author'>): Chat
   }
 
   return mentions;
+}
+
+/**
+ * What the @ menu may offer in a chat. A server without chat mentions sends no capability, and
+ * settings that are not read yet have none: both offer nothing.
+ */
+export function chatMentionCapability(
+  settings: Pick<ChatSettings, 'mentions'> | null | undefined
+): ChatMentionCapability {
+  const flags: Partial<Record<keyof ChatMentionCapability, unknown>> = settings?.mentions ?? {};
+
+  return { pages: flags.pages === true, people: flags.people === true };
 }
 
 /** A piece of a sent question, in reading order. */
