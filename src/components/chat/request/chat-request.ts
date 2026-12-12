@@ -1,5 +1,5 @@
 import { EditorData } from '@appflowyinc/editor';
-import { AxiosInstance } from 'axios';
+import { AxiosInstance, AxiosResponse } from 'axios';
 
 import { readErrorIdentity } from '@/application/errors/error-message';
 import { serverErrorCodes } from '@/application/errors/shared-error-codes';
@@ -33,6 +33,7 @@ import {
 import { ModelList } from '@/components/chat/types/ai-model';
 
 import { interactionParams, readRelatedQuestions, readSourcePreview } from './interactive-replies';
+import { readChatMentionRejection } from './mention-rejection';
 import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
@@ -380,17 +381,19 @@ export class ChatRequest {
   async submitQuestion(payload: SendQuestionPayload) {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/message/question`;
     const { mentions = [], ...question } = payload;
+    let res: AxiosResponse<{ code: number; data: ChatMessage; message: string }>;
 
-    const res = await this.axiosInstance.post<{
-      code: number;
-      data: ChatMessage;
-      message: string;
-    }>(
-      url,
-      // Without mentions, the request is what it was before they existed.
-      mentions.length > 0 ? { ...question, mentions } : question,
-      { authSessionWitness: captureTokenSession() }
-    );
+    try {
+      res = await this.axiosInstance.post(
+        url,
+        // Without mentions, the request is what it was before they existed.
+        mentions.length > 0 ? { ...question, mentions } : question,
+        { authSessionWitness: captureTokenSession() }
+      );
+    } catch (error) {
+      // The server names the mentions it refused. Any other failure keeps its own error.
+      throw readChatMentionRejection(error, mentions.length) ?? error;
+    }
 
     if (res?.data.code === 0) {
       return res.data.data;
