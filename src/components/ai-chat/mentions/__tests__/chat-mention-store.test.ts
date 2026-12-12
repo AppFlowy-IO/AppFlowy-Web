@@ -4,7 +4,7 @@ import { APP_EVENTS } from '@/application/constants';
 import { ViewMetadataError } from '@/application/errors/view-metadata-error';
 import { type MentionablePerson, MentionPersonRole, type View, ViewLayout } from '@/application/types';
 
-import { createChatMentionStore, MENTION_FAILURE_TTL_MS } from '../chat-mention-store';
+import { type ChatMentionReader, createChatMentionStore, MENTION_FAILURE_TTL_MS } from '../chat-mention-store';
 
 const WORKSPACE = 'workspace';
 const PLAN = '11111111-1111-4111-8111-111111111111';
@@ -71,11 +71,11 @@ const getMentionUser = jest.fn<Promise<MentionablePerson | undefined>, [string]>
 let outline: View[] | undefined;
 let clock = 0;
 
-function createStore({ guest = false }: { guest?: boolean } = {}) {
+function createStore(reader: ChatMentionReader = 'member') {
   const emitter = new EventEmitter();
   const store = createChatMentionStore({
     workspaceId: WORKSPACE,
-    guest,
+    reader,
     readOutline: () => outline,
     loadViewMeta,
     getMentionUser,
@@ -261,7 +261,7 @@ describe("a member's pages outside the outline", () => {
 
 describe("a guest's pages", () => {
   it('come from the outline alone: a page outside it is one the guest has no access to', async () => {
-    const { store, emitter } = createStore({ guest: true });
+    const { store, emitter } = createStore('guest');
     const listener = jest.fn();
 
     expect(store.pageState(PLAN)).toEqual({ status: 'available', view: plan });
@@ -285,7 +285,7 @@ describe("a guest's pages", () => {
 
   it('wait for the outline before they are called closed to the guest', async () => {
     outline = [];
-    const { store, emitter } = createStore({ guest: true });
+    const { store, emitter } = createStore('guest');
     const listener = jest.fn();
 
     store.watchPage(PLAN, listener);
@@ -304,7 +304,7 @@ describe("a guest's pages", () => {
   });
 
   it('are closed to the guest as soon as the outline no longer lists them', () => {
-    const { store, emitter } = createStore({ guest: true });
+    const { store, emitter } = createStore('guest');
 
     store.watchPage(PLAN, jest.fn());
     outline = outlineWith();
@@ -314,7 +314,7 @@ describe("a guest's pages", () => {
   });
 
   it('are open again once access is given back and the outline lists them', () => {
-    const { store, emitter } = createStore({ guest: true });
+    const { store, emitter } = createStore('guest');
 
     store.watchPage(PLAN, jest.fn());
     emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: PLAN });
@@ -327,12 +327,35 @@ describe("a guest's pages", () => {
   });
 });
 
+describe('the pages of a reader the app has not placed in the workspace yet', () => {
+  it('come from the outline, and are neither asked for nor called closed', async () => {
+    const { store, emitter } = createStore('unknown');
+    const listener = jest.fn();
+
+    store.watchPage(PLAN, listener);
+    store.watchPage(BUDGET, listener);
+    await settle();
+    clock += 10 * MENTION_FAILURE_TTL_MS;
+    store.watchPage(BUDGET, jest.fn());
+    store.retryPage(BUDGET);
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: BUDGET });
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+
+    expect(store.pageState(PLAN)).toEqual({ status: 'available', view: plan });
+    // A guest would have no access to it, and a member's would be looked up. Which it is will be known.
+    expect(store.pageState(BUDGET)).toEqual({ status: 'resolving' });
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe('what the app tells the store', () => {
   it('is heard by one listener for each event, however many pills there are', () => {
     const emitter = new EventEmitter();
     const store = createChatMentionStore({
       workspaceId: WORKSPACE,
-      guest: false,
+      reader: 'member',
       readOutline: () => outline,
       loadViewMeta,
       getMentionUser,
@@ -722,7 +745,7 @@ describe('a person', () => {
 
   it('is read for a guest as for a member', async () => {
     getMentionUser.mockResolvedValue(person({ role: MentionPersonRole.Guest }));
-    const { store } = createStore({ guest: true });
+    const { store } = createStore('guest');
 
     store.watchPerson(ANNIE, jest.fn());
     await settle();

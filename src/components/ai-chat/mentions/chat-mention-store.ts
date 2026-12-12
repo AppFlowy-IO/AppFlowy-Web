@@ -12,6 +12,7 @@
  *   asked for again for `MENTION_FAILURE_TTL_MS`;
  * - a guest's other pages are not looked up at all: the server answers no page lookup of a guest,
  *   so a page outside the guest's outline is one they have no access to;
+ * - while the app has not said what the reader is to the workspace, nothing is looked up either;
  * - people come from the workspace roster the app caches (`getMentionUser`);
  * - the app's events are listened to once (`connect`), however many pills there are.
  *
@@ -57,10 +58,19 @@ export type PersonMentionState =
   | { status: 'left' }
   | { status: 'unknown' };
 
+/**
+ * What the reader is to the workspace of the chat:
+ * - `member`: a member or the owner. Pages outside the outline are looked up.
+ * - `guest`: the server answers no page lookup of a guest, so none is sent, and a page outside
+ *   the outline is one the guest has no access to.
+ * - `unknown`: the app has not said yet, as when a shared link opens a workspace that is not the
+ *   reader's own. Nothing is looked up, and no page is called closed.
+ */
+export type ChatMentionReader = 'member' | 'guest' | 'unknown';
+
 export interface ChatMentionStoreOptions {
   workspaceId: string;
-  /** The reader is a guest of the workspace. No page is looked up for a guest. */
-  guest: boolean;
+  reader: ChatMentionReader;
   /** The outline the app holds at the time of the call. */
   readOutline: () => View[] | undefined;
   /** The app's lookup of one page. It knows the trash and asks the server. It must not change. */
@@ -156,7 +166,7 @@ function listedViews(outline: readonly View[], wanted: ReadonlyMap<string, unkno
 
 export function createChatMentionStore({
   workspaceId,
-  guest,
+  reader,
   readOutline,
   loadViewMeta,
   getMentionUser,
@@ -204,18 +214,22 @@ export function createChatMentionStore({
     );
   };
 
-  /**
-   * Settles a page the outline does not answer for. A guest has no access to it, once there is an
-   * outline to tell by. A member's is looked up, once a pill shows it.
-   */
+  /** Settles a page the outline does not answer for. */
   const resolveOffOutline = (viewId: string, entry: PageEntry) => {
-    if (guest) {
-      setPage(entry, revoked.has(viewId) || outlineKnown() ? UNAVAILABLE.denied : RESOLVING);
-      return;
+    switch (reader) {
+      case 'guest':
+        // The outline is all a guest has, once there is one to tell by.
+        setPage(entry, revoked.has(viewId) || outlineKnown() ? UNAVAILABLE.denied : RESOLVING);
+        break;
+      case 'unknown':
+        setPage(entry, RESOLVING);
+        break;
+      case 'member':
+        setPage(entry, RESOLVING);
+        // Asked for once a pill shows the page.
+        if (entry.listeners.size > 0) lookUp(viewId, entry, false);
+        break;
     }
-
-    setPage(entry, RESOLVING);
-    if (entry.listeners.size > 0) lookUp(viewId, entry, false);
   };
 
   /** Settles a page from the start: from the outline if it can answer, else without it. */
@@ -248,7 +262,9 @@ export function createChatMentionStore({
 
       if (view) setPage(entry, { status: 'available', view }, true);
       // The outline took the page back, or a guest's page waited for an outline that does not list it.
-      else if (entry.fromOutline || (guest && entry.state.status === 'resolving')) resolveOffOutline(viewId, entry);
+      else if (entry.fromOutline || (reader === 'guest' && entry.state.status === 'resolving')) {
+        resolveOffOutline(viewId, entry);
+      }
     }
   };
 
@@ -276,8 +292,8 @@ export function createChatMentionStore({
     if (!viewId) return;
     const entry = pages.get(viewId);
 
-    if (guest) {
-      // A guest's pages are never looked up. The outline lists the page again once it is reloaded.
+    if (reader !== 'member') {
+      // Only a member's pages are looked up. The outline lists the page again once it is reloaded.
       revoked.delete(viewId);
       if (entry) resolvePage(viewId, entry);
       return;
@@ -340,7 +356,7 @@ export function createChatMentionStore({
       const entry = pages.get(viewId);
 
       if (!entry || entry.lookup) return;
-      if (guest) {
+      if (reader !== 'member') {
         resolvePage(viewId, entry);
         return;
       }
