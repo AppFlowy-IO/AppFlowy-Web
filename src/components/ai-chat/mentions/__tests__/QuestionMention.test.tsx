@@ -1,0 +1,110 @@
+import { screen } from '@testing-library/react';
+
+import type { View } from '@/application/types';
+import { QuestionContent } from '@/components/chat/components/chat-messages/question-content';
+import type { ChatMention } from '@/components/chat/types/mention';
+
+import { renderQuestionMention } from '../QuestionMention';
+
+import { ANNIE, app, BUDGET, PLAN, type Reader, renderForReader, resetApp, ROADMAP, settle, view, WORKSPACE } from './mention-fixtures';
+
+// The server's batched read of several pages.
+const mockGetMultiple = jest.fn<Promise<View[]>, [string, string[], number]>();
+
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
+  useTranslation: () => ({ t: jest.requireActual('./english').inEnglish }),
+}));
+jest.mock('@/application/services/domains', () => ({
+  ViewService: {
+    getMultiple: (...args: [string, string[], number]) => mockGetMultiple(...args),
+    getCachedMetadata: () => undefined,
+    getCached: () => undefined,
+  },
+}));
+
+// The questions of one chat, as they were sent. "Q3 Plan" is in the reader's outline. The other pages are not.
+const questions: { content: string; mentions: ChatMention[] }[] = [
+  {
+    content: '@Budget and @Roadmap',
+    mentions: [
+      { type: 'page', view_id: BUDGET, start: 0, end: 7 },
+      { type: 'page', view_id: ROADMAP, start: 12, end: 20 },
+    ],
+  },
+  {
+    content: '@Q3 Plan against @Budget',
+    mentions: [
+      { type: 'page', view_id: PLAN, start: 0, end: 8 },
+      { type: 'page', view_id: BUDGET, start: 17, end: 24 },
+    ],
+  },
+  {
+    content: 'Is @Roadmap still right, @Annie Lee?',
+    mentions: [
+      { type: 'page', view_id: ROADMAP, start: 3, end: 11 },
+      { type: 'person', person_id: ANNIE, start: 25, end: 35 },
+    ],
+  },
+];
+
+/** The chat's own question bubbles, with the AI chat's renderer of mentions. */
+async function renderChat(reader?: Reader) {
+  renderForReader(
+    questions.map((question) => (
+      <p key={question.content} data-testid='bubble'>
+        <QuestionContent content={question.content} mentions={question.mentions} />
+      </p>
+    )),
+    reader,
+    renderQuestionMention
+  );
+  await settle();
+}
+
+const bubbles = () => screen.getAllByTestId('bubble').map((bubble) => bubble.textContent);
+
+beforeEach(() => {
+  resetApp();
+  mockGetMultiple.mockResolvedValue([view(BUDGET, 'Budget 2027'), view(ROADMAP, 'Roadmap')]);
+});
+
+describe('the questions of a chat, drawn for one reader', () => {
+  it('show each page and person where the sender put it, by the name the reader may see now', async () => {
+    await renderChat();
+
+    expect(bubbles()).toEqual([
+      'Budget 2027 and Roadmap',
+      'Q3 Plan (final) against Budget 2027',
+      'Is Roadmap still right, @Annie Lee-Smith?',
+    ]);
+    expect(screen.getAllByTestId('chat-question-mention').map((pill) => pill.dataset.mentionKind)).toEqual([
+      'page',
+      'page',
+      'page',
+      'page',
+      'page',
+      'person',
+    ]);
+  });
+
+  it('ask for the pages outside the outline in one request, and for nobody twice', async () => {
+    await renderChat();
+
+    expect(mockGetMultiple.mock.calls).toEqual([[WORKSPACE, [BUDGET, ROADMAP], 1]]);
+    expect(app.loadViewMeta).not.toHaveBeenCalled();
+    expect(app.getMentionUser.mock.calls).toEqual([[ANNIE]]);
+  });
+
+  it('ask the server for no page at all when the reader is a guest', async () => {
+    await renderChat({ reader: 'guest' });
+
+    expect(mockGetMultiple).not.toHaveBeenCalled();
+    expect(app.loadViewMeta).not.toHaveBeenCalled();
+    expect(bubbles()).toEqual([
+      'No access and No access',
+      'Q3 Plan (final) against No access',
+      'Is No access still right, @Annie Lee-Smith?',
+    ]);
+  });
+});

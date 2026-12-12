@@ -12,6 +12,9 @@ jest.mock('@/components/app/app.hooks', () => ({
   useAppOperations: () => ({}),
   useOpenPageModal: () => mockOpenPagePreview,
   useCurrentWorkspaceId: () => 'workspace',
+  useEventEmitterOptional: () => undefined,
+  useGetMentionUser: () => undefined,
+  useUserWorkspaceInfo: () => undefined,
 }));
 jest.mock('@/components/app/useWorkspaceMemberProfile', () => ({ useCurrentUserWorkspaceAvatar: () => undefined }));
 jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => undefined }));
