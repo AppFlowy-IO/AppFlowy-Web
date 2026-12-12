@@ -9,7 +9,7 @@ import type { ChatProps } from '@/components/chat/types';
 import type { ChatMentionTarget } from '@/components/chat/types/mention';
 import { Separator } from '@/components/ui/separator';
 
-const HEADING = 'px-3.5 pb-1 pt-2.5 text-xs font-medium text-text-tertiary';
+const HEADING = 'px-3.5 pb-1 pt-2.5 text-xs font-medium text-text-secondary';
 
 interface MessageMentionsProps {
   /** The pages and people of the message that is being written. At least one. */
@@ -66,7 +66,7 @@ export function MessageMentions({ mentions, onRemove, onLeave }: MessageMentions
                 label={label}
                 onRemove={() => onRemove(target)}
               />
-              {carried && <span className='text-xs text-text-tertiary'>{t('chat.mentions.fromLastQuestion')}</span>}
+              {carried && <span className='text-xs text-text-secondary'>{t('chat.mentions.fromLastQuestion')}</span>}
             </li>
           ))}
         </ul>

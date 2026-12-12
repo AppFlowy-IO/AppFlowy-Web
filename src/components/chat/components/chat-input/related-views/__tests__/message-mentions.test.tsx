@@ -147,6 +147,11 @@ describe('the sources popover of a chat whose message mentions pages and people'
 
     expect(popover()?.firstElementChild?.textContent).toBe('This message');
     expect(order(group(), screen.getByText('This chat'))).toBe(true);
+    // The tertiary grey does not reach 4.5:1 on the popover.
+    for (const heading of ['This message', 'This chat']) {
+      expect(screen.getByText(heading).className).toContain('text-text-secondary');
+    }
+
     expect(order(screen.getByText('This chat'), screen.getByRole('textbox'))).toBe(true);
     expect(order(screen.getByRole('textbox'), savedSources)).toBe(true);
     // The saved sources are where they were, and none of them is in the group.
@@ -167,6 +172,7 @@ describe('the sources popover of a chat whose message mentions pages and people'
       true,
       false,
     ]);
+    expect(screen.getByText('From your last question').className).toContain('text-text-secondary');
   });
 
   it('lists people without counting them on the chip', () => {

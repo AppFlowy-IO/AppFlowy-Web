@@ -123,6 +123,8 @@ describe('a page in a sent question', () => {
     expect(pill().dataset.status).toBe(status);
     expect(pill().textContent).toBe(label);
     expect(pill().className).not.toContain('bg-fill-info-light');
+    // On its grey, secondary text does not reach 4.5:1.
+    expect(pill().className).toContain('text-text-primary');
     expect(screen.getByRole('button', { name: `Page: ${label}` })).toBe(pill());
   });
 
@@ -216,6 +218,7 @@ describe('the card of a page', () => {
     expect(shown.getByTestId('chat-mention-page-layout').textContent).toBe('Document');
     // The page is in a private space, and locked.
     expect(shown.getByTestId('chat-mention-page-private').textContent).toBe('Private');
+    expect(shown.getByTestId('chat-mention-page-private').className).toContain('text-text-secondary');
     expect(shown.getByTestId('chat-mention-page-locked').textContent).toBe('Locked');
     expect(card()?.className).toContain('w-[280px]');
     expect(pageRequests()).toEqual({ batched: 0, alone: 0 });

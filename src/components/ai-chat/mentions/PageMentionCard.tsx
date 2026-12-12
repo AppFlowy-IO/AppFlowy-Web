@@ -63,7 +63,10 @@ export function PageMentionCard({ viewId, view, onOpen }: { viewId: string; view
           <div className='flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-text-secondary'>
             {layout && <span data-testid='chat-mention-page-layout'>{t(layout)}</span>}
             {isPrivate && (
-              <span data-testid='chat-mention-page-private' className='inline-flex items-center gap-1 text-text-tertiary'>
+              <span
+                data-testid='chat-mention-page-private'
+                className='inline-flex items-center gap-1 text-text-secondary'
+              >
                 <PrivateIcon aria-hidden='true' className='h-4 w-4 text-icon-tertiary' />
                 {t('private')}
               </span>

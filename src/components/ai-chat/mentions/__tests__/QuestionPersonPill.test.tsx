@@ -66,11 +66,16 @@ describe('a person in a sent question', () => {
 
     expect(pill().textContent).toBe('@Annie Lee');
     expect(pill().dataset.status).toBe('left');
-    expect(pill().className).toContain('text-text-tertiary');
+    // On grey, in text that is read as easily as the question's (WCAG AA); the card says why.
+    expect(pill().className).toContain('bg-fill-content-visible');
+    expect(pill().className).toContain('text-text-primary');
     expect(pill().className).not.toContain('bg-fill-info-light');
     expect(screen.getByRole('button', { name: 'Person: Annie Lee, no longer in this workspace' })).toBe(pill());
 
-    expect(hover(pill()).textContent).toBe('Annie LeeNo longer in this workspace');
+    const shown = hover(pill());
+
+    expect(shown.textContent).toBe('Annie LeeNo longer in this workspace');
+    expect(shown.querySelector('.text-text-tertiary')).toBeNull();
   });
 
   it('keeps the text that was sent when the roster cannot be read, and draws no pill for it', async () => {
@@ -166,6 +171,8 @@ describe('the card of a person', () => {
     const shown = await personCard({ invited: true });
 
     expect(shown.getByTestId('chat-mention-person-invited').textContent).toBe('Invited');
+    // The tertiary grey does not reach 4.5:1 on a card.
+    expect(shown.getByTestId('chat-mention-person-invited').className).toContain('text-text-secondary');
   });
 
   it('draws an emoji avatar as the emoji', async () => {

@@ -78,7 +78,7 @@ export function PersonMentionCard({ person }: { person: MentionablePerson }) {
           {person.invited && (
             <span
               data-testid='chat-mention-person-invited'
-              className={cn(BADGE, 'border border-border-primary text-text-tertiary')}
+              className={cn(BADGE, 'border border-border-primary text-text-secondary')}
             >
               {t('chat.mentions.invited')}
             </span>
@@ -103,7 +103,7 @@ export function FormerPersonCard({ name }: { name: string }) {
 
   return (
     <div data-testid='chat-mention-former-person-card' className='flex flex-col gap-1 p-3'>
-      <div className='truncate font-medium text-text-tertiary'>{name}</div>
+      <div className='truncate font-medium text-text-secondary'>{name}</div>
       <div className='text-xs text-text-secondary'>{t('chat.mentions.noLongerInWorkspace')}</div>
     </div>
   );

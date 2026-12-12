@@ -15,13 +15,16 @@ export type MentionKind = 'page' | 'person';
 
 const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-theme-thick';
 
+// Grey, with text as easy to read as the question's: lighter text on it misses WCAG AA's 4.5:1.
+const MUTED = 'bg-fill-content-visible text-text-primary hover:bg-fill-content-visible-hover';
+
 const TONES = {
   /** A page or person the reader can look at. */
   mention: 'bg-fill-info-light text-text-primary hover:bg-fill-info-light-hover',
   /** A page the reader cannot open: a label in its place, and nothing that looks like a title. */
-  unavailable: 'bg-fill-content-visible text-text-secondary hover:bg-fill-content-visible-hover',
-  /** Someone who has left: the name as it was sent, greyed, with no highlight. */
-  former: 'text-text-tertiary',
+  unavailable: MUTED,
+  /** Someone who has left: the name as it was sent, greyed and without a highlight. Their card says so. */
+  former: MUTED,
 } as const;
 
 /**
