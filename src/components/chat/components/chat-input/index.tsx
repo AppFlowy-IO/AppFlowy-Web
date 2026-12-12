@@ -203,6 +203,9 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     }
   };
 
+  // Only the box with the @ menu holds mentions that the sender picked for this chat.
+  const ownQuestion = (question: SerializedQuestion) => (Composer ? question : textQuestion(question.content));
+
   const handleSubmit = async (question: SerializedQuestion) => {
     if (!question.content.trim()) {
       toast.error(`${t('chat.errors.emptyMessage')}`);
@@ -214,8 +217,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       return;
     }
 
-    // Only the box with the @ menu holds mentions that the sender picked for this chat.
-    const sent = Composer ? question : textQuestion(question.content);
+    const sent = ownQuestion(question);
     const ownProblem = findChatMentionProblem(sent.content, sent.mentions);
     // The pages of the last question go with this one, and count towards what one question may mention.
     const problem = ownProblem ?? findChatMentionProblem(sent.content, withCarriedPages(sent.mentions, carriedPages));
@@ -264,6 +266,12 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     focusBox();
   };
 
+  // From the sources popover: the page or person leaves the message altogether.
+  const handleRemoveMention = (target: ChatMentionTarget) => {
+    setDraft((current) => questionWithoutMention(current, target));
+    if (target.type === 'page') stopCarryingPage(target.view_id);
+  };
+
   const handleFocus = () => {
     boxFocusRef.current = true;
     setFocused(true);
@@ -296,6 +304,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   // While its pages are being chosen, a question shows in the chat instead of the box.
   const boxValue = sourceChoice?.message === message ? EMPTY_QUESTION : draft;
   const text = boxValue.content;
+  const written = ownQuestion(boxValue);
 
   useEffect(() => {
     adjustHeight();
@@ -467,7 +476,11 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
           </div>
 
           <div className={'flex items-center gap-2'}>
-            <RelatedViews />
+            <RelatedViews
+              // The message as it would be sent now: with the pages it takes along from the last question.
+              message={{ content: written.content, mentions: withCarriedPages(written.mentions, carriedPages) }}
+              onRemoveMention={handleRemoveMention}
+            />
             {answerApplying ? (
               <Button
                 onClick={cancelAnswerStream}

@@ -7,7 +7,7 @@ import type { SerializedQuestion } from '@/components/chat/lib/mentions';
 import type { ChatRequest } from '@/components/chat/request/chat-request';
 import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import type { ChatMentionComposerProps } from '@/components/chat/types/composer';
-import type { ChatMention } from '@/components/chat/types/mention';
+import type { ChatMention, ChatMentionTarget } from '@/components/chat/types/mention';
 import type { QuestionMentionProps } from '@/components/chat/types/question-mention';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
@@ -40,6 +40,8 @@ let mockBoxFails = false;
 // The pages the next question carries from the reader's last one, and whether a question is on its way.
 let mockCarried: string[] = [];
 let mockSending = false;
+// What the chat last told its sources chip of the message that is being written.
+let mockSources: { message: SerializedQuestion; onRemoveMention: (target: ChatMentionTarget) => void } | undefined;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args) } }));
@@ -69,7 +71,12 @@ jest.mock('@/components/chat/components/chat-input/prompt-modal', () => ({
     </button>
   ),
 }));
-jest.mock('@/components/chat/components/chat-input/related-views', () => ({ RelatedViews: () => null }));
+jest.mock('@/components/chat/components/chat-input/related-views', () => ({
+  RelatedViews: (props: typeof mockSources) => {
+    mockSources = props;
+    return null;
+  },
+}));
 jest.mock('@/components/chat/components/ui/format-group', () => ({ FormatGroup: () => null }));
 jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
@@ -151,6 +158,7 @@ beforeEach(() => {
   mockBoxFails = false;
   mockCarried = [];
   mockSending = false;
+  mockSources = undefined;
   saveGoTrueAuth(
     JSON.stringify({ access_token: 'token', refresh_token: 'refresh', expires_at: 2000000000, user: { id: 'ada' } })
   );
@@ -513,6 +521,83 @@ describe('the pages the next question carries from the last one', () => {
 
     expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooManyPages');
     expect(mockSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the chat tells its sources chip of the message that is being written', () => {
+  const carried: ChatMention = { type: 'page', view_id: OTHER_PAGE };
+
+  it('is the box as it would be sent: its mentions, then the pages it carries', () => {
+    mockCarried = [OTHER_PAGE];
+    render(chat());
+    expect(mockSources?.message).toEqual({ content: '', mentions: [carried] });
+
+    act(() => mockBox?.onChange(question));
+    expect(mockSources?.message).toEqual({ content: question.content, mentions: [...question.mentions, carried] });
+  });
+
+  it('names a carried page once when the box mentions it too', () => {
+    mockCarried = [PAGE, OTHER_PAGE];
+    render(chat());
+    act(() => mockBox?.onChange(question));
+
+    expect(mockSources?.message.mentions).toEqual([...question.mentions, carried]);
+  });
+
+  it('is text that mentions nothing itself, for the plain box', () => {
+    mockCarried = [OTHER_PAGE];
+    render(chat(null));
+    fireEvent.change(plainBox() as HTMLTextAreaElement, { target: { value: '@Q3 Plan what is new?' } });
+
+    expect(mockSources?.message).toEqual({ content: '@Q3 Plan what is new?', mentions: [carried] });
+  });
+
+  it('is empty of text while the question waits in the chat for its sources', () => {
+    mockCarried = [OTHER_PAGE];
+    const view = render(chat());
+
+    act(() => mockBox?.onChange(question));
+    mockSourceChoice = { message: question.content };
+    view.rerender(chat());
+
+    expect(mockSources?.message).toEqual({ content: '', mentions: [carried] });
+  });
+
+  it('takes a page out of the box, and out of what the next question carries, when the popover asks', () => {
+    mockCarried = [PAGE, OTHER_PAGE];
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    act(() => mockSources?.onRemoveMention({ type: 'page', view_id: PAGE }));
+
+    expect(mockBox?.value).toEqual({
+      content: 'what did @Annie Lee commit to?',
+      mentions: [{ type: 'person', person_id: PERSON, start: 9, end: 19 }],
+    });
+    expect(mockStopCarrying.mock.calls).toEqual([[PAGE]]);
+    // The popover stays open, so the box is not given the focus.
+    expect(mockFocus).not.toHaveBeenCalled();
+  });
+
+  it('takes a person out of the box when the popover asks', () => {
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    act(() => mockSources?.onRemoveMention({ type: 'person', person_id: PERSON }));
+
+    expect(mockBox?.value).toEqual({
+      content: '@Q3 Plan what did commit to?',
+      mentions: [{ type: 'page', view_id: PAGE, start: 0, end: 8 }],
+    });
+    expect(mockStopCarrying).not.toHaveBeenCalled();
+  });
+
+  it('stops carrying a page that the box does not mention', () => {
+    mockCarried = [OTHER_PAGE];
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    act(() => mockSources?.onRemoveMention(carried));
+
+    expect(mockBox?.value).toEqual(question);
+    expect(mockStopCarrying.mock.calls).toEqual([[OTHER_PAGE]]);
   });
 });
 

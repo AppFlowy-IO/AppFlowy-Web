@@ -17,23 +17,30 @@ import {
   sourcesChipCounts,
   sourcesChipLabel,
 } from '@/components/chat/lib/mentions';
-import { EMPTY_QUESTION } from '@/components/chat/lib/question-draft';
+import { EMPTY_QUESTION, messageMentions } from '@/components/chat/lib/question-draft';
 import { filterChatSourceViews, filterDocumentViews, searchViewTree } from '@/components/chat/lib/views';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { ChatSettings, ChatSourceMode, View } from '@/components/chat/types';
+import type { ChatMentionTarget } from '@/components/chat/types/mention';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 
+import { MessageMentions } from './message-mentions';
 import { Spaces } from './spaces';
 
-interface RelatedViewsProps {
-  /**
-   * The message that is being written, as it would be sent: with the pages and people it mentions,
-   * and the pages it carries from the last question. A chat without mentions passes none.
-   */
-  message?: SerializedQuestion;
-}
+/** A chat without mentions passes nothing. One with mentions passes the message and how to change it. */
+type RelatedViewsProps =
+  | { message?: undefined; onRemoveMention?: undefined }
+  | {
+      /**
+       * The message that is being written, as it would be sent: with the pages and people it
+       * mentions, and the pages it carries from the last question.
+       */
+      message: SerializedQuestion;
+      /** Takes a page or person out of that message: its pills in the box, and a page it carries. */
+      onRemoveMention: (target: ChatMentionTarget) => void;
+    };
 
 /** What a screen reader calls the sources that the chat reads as saved. */
 function savedSourcesName(mode: ChatSourceMode, saved: number, t: TFunction): string {
@@ -57,13 +64,15 @@ function sourcesChipName(mode: ChatSourceMode, { saved, mentioned }: SourcesChip
   return t('chat.sourcesChip.withMentionedPages', { sources, count: mentioned, interpolation: { escapeValue: false } });
 }
 
-export function RelatedViews({ message = EMPTY_QUESTION }: RelatedViewsProps) {
+export function RelatedViews({ message = EMPTY_QUESTION, onRemoveMention }: RelatedViewsProps) {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const [open, setOpen] = useState(false);
   // The latest choice until its own save ends. The save of an earlier choice must not undo it.
   const [unsavedChoice, setUnsavedChoice] = useState<Partial<ChatSettings> | null>(null);
   const openGenerationRef = useRef(0);
+  // What is to happen once the popover is closed and has handed the keyboard back to the chip.
+  const afterCloseRef = useRef<() => void>();
 
   const {
     chatSettings,
@@ -111,6 +120,7 @@ export function RelatedViews({ message = EMPTY_QUESTION }: RelatedViewsProps) {
     ...chip,
     words: { all: t('chat.sourcesChip.all'), off: t('chat.sourcesChip.off') },
   });
+  const mentioned = messageMentions(message);
 
   const saveChoice = useMemo(
     () =>
@@ -174,6 +184,14 @@ export function RelatedViews({ message = EMPTY_QUESTION }: RelatedViewsProps) {
     [flushPendingToggle, ragScopeState.status, refreshRagScope]
   );
 
+  const closeThen = useCallback(
+    (action: () => void) => {
+      afterCloseRef.current = action;
+      handleOpenChange(false);
+    },
+    [handleOpenChange]
+  );
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange} modal>
       <PopoverTrigger asChild={true}>
@@ -190,7 +208,15 @@ export function RelatedViews({ message = EMPTY_QUESTION }: RelatedViewsProps) {
           {viewsLoading ? <LoadingDots size={12} /> : <ChevronDown className='h-5 w-3' />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent asChild>
+      <PopoverContent
+        asChild
+        onCloseAutoFocus={() => {
+          const action = afterCloseRef.current;
+
+          afterCloseRef.current = undefined;
+          action?.();
+        }}
+      >
         <motion.div
           variants={MESSAGE_VARIANTS.getSelectorVariants()}
           initial='hidden'
@@ -198,6 +224,9 @@ export function RelatedViews({ message = EMPTY_QUESTION }: RelatedViewsProps) {
           className={'flex h-fit max-h-[360px] min-h-[200px] w-[300px] flex-col'}
           data-testid='chat-related-views-popover'
         >
+          {onRemoveMention && mentioned.length > 0 && (
+            <MessageMentions mentions={mentioned} onRemove={onRemoveMention} onLeave={closeThen} />
+          )}
           <SearchInput className='m-2' value={searchValue} onChange={setSearchValue} />
           <Separator />
           {preservedRagIds.length > 0 && (

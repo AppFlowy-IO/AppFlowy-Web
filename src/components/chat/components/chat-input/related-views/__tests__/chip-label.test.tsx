@@ -59,7 +59,7 @@ function chipFor(mentions: ChatMention[] = []) {
   // The chip counts ids. Where they stand in the text is nothing to it.
   const { unmount } = render(
     <I18nextProvider i18n={i18n}>
-      <RelatedViews message={{ content: '', mentions }} />
+      <RelatedViews message={{ content: '', mentions }} onRemoveMention={jest.fn()} />
     </I18nextProvider>
   );
   const chip = screen.getByTestId('chat-input-related-views');
