@@ -361,7 +361,7 @@ describe('DatabaseTabs', () => {
 
     await waitFor(() => expect(duplicateView).toHaveBeenCalledWith(databaseView.view_id, 'Team dashboard (Copy)'));
     expect(toast.error).toHaveBeenCalledWith(
-      'dashboard.widget.copyFailed',
+      'error.widgetCopyFailed',
       expect.objectContaining({
         description: 'error.requestRefused',
         action: expect.objectContaining({ label: 'error.copyDetails' }),

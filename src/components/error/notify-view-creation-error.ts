@@ -42,7 +42,7 @@ export function notifyViewCreationError(error: unknown, t: TFunction, message = 
   const title =
     widgetName === undefined
       ? reason
-      : t('dashboard.widget.copyFailed', { name: widgetName, interpolation: { escapeValue: false } });
+      : t('error.widgetCopyFailed', { name: widgetName, interpolation: { escapeValue: false } });
 
   Log.error(title, error);
   toast.error(title, {
