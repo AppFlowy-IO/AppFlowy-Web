@@ -241,6 +241,14 @@
       "add": "添加并发送"
     },
     "mentions": {
+      "refused": {
+        "notShared": "并非此工作空间中的所有人都能打开此页面",
+        "unavailable": "你无法打开此页面，或者它已不存在",
+        "notMember": "此人不是此工作空间的成员",
+        "unsupported": "此聊天中无法提及页面"
+      },
+      "remove": "移除",
+      "removeNamed": "移除对 {{name}} 的提及",
       "tooMany": "一条消息最多可包含 {{max}} 个提及",
       "tooManyPages": "一条消息最多可提及 {{max}} 个不同的页面",
       "tooManyPeople": "一条消息最多可提及 {{max}} 位不同的成员",

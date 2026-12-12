@@ -383,6 +383,14 @@
       "add": "Add and send"
     },
     "mentions": {
+      "refused": {
+        "notShared": "Not everyone in this workspace can open this page",
+        "unavailable": "You can’t open this page, or it no longer exists",
+        "notMember": "This person isn’t a member of this workspace",
+        "unsupported": "Pages can’t be mentioned in this chat"
+      },
+      "remove": "Remove",
+      "removeNamed": "Remove the mention of {{name}}",
       "tooMany": "A message can have up to {{max}} mentions",
       "tooManyPages": "A message can mention up to {{max}} different pages",
       "tooManyPeople": "A message can mention up to {{max}} different people",

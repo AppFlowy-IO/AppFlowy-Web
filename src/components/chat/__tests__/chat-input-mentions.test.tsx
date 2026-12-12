@@ -5,6 +5,7 @@ import { saveGoTrueAuth } from '@/application/session/token';
 import Main from '@/components/chat/chat/main';
 import type { SerializedQuestion } from '@/components/chat/lib/mentions';
 import type { ChatRequest } from '@/components/chat/request/chat-request';
+import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import type { ChatMentionComposerProps } from '@/components/chat/types/composer';
 import type { ChatMention } from '@/components/chat/types/mention';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -123,6 +124,10 @@ function send(by: 'button' | 'Enter' = 'button') {
   };
 }
 
+function refusal(...rejections: ChatMentionRejectedError['rejections']) {
+  return new ChatMentionRejectedError({ code: 1002, message: 'This request isn’t valid.' }, rejections);
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockSettings = { mentions: { pages: true, people: true } };
@@ -170,6 +175,7 @@ describe('which message box a chat has', () => {
         chatId: 'chat',
         capability,
         value: EMPTY,
+        refusals: [],
         placeholder: 'chat.input.placeholder',
         readOnly: false,
         autoFocus: true,
@@ -299,6 +305,8 @@ describe('a question with mentions', () => {
       content: `${question.content}\nask @Annie Lee`,
       mentions: [...question.mentions, { type: 'person', person_id: PERSON, start: 44, end: 54 }],
     });
+    expect(mockBox?.refusals).toEqual([]);
+    expect(screen.queryByTestId('chat-input-mention-refusals')).toBeNull();
     errorLog.mockRestore();
   });
 
@@ -318,6 +326,86 @@ describe('a question with mentions', () => {
     expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooManyPages');
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(mockBox?.value.content).toBe(content);
+  });
+});
+
+describe('a question the server refuses for what it mentions', () => {
+  async function refuse(...rejections: ChatMentionRejectedError['rejections']) {
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    const sent = send();
+
+    sent.show();
+    await sent.refuse(refusal(...rejections));
+    // The refusal is shown in the box. It is no failure to log.
+    expect(errorLog).not.toHaveBeenCalled();
+    errorLog.mockRestore();
+  }
+
+  it('returns to the box, where the refused pills are marked and the reason is given', async () => {
+    await refuse({ index: 0, reason: 'not_shared' });
+
+    expect(mockBox?.value).toEqual(question);
+    expect(mockBox?.refusals).toEqual([{ target: { type: 'page', view_id: PAGE }, reason: 'not_shared' }]);
+    const reasons = screen.getByRole('alert');
+
+    expect(reasons.querySelectorAll('li')).toHaveLength(1);
+    expect(reasons.textContent).toContain('@Q3 Plan');
+    expect(reasons.textContent).toContain('chat.mentions.refused.notShared');
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unavailable', 0, '@Q3 Plan', 'chat.mentions.refused.unavailable'],
+    ['unsupported', 0, '@Q3 Plan', 'chat.mentions.refused.unsupported'],
+    ['not_member', 1, '@Annie Lee', 'chat.mentions.refused.notMember'],
+  ] as const)('says why for %s', async (reason, index, label, words) => {
+    await refuse({ index, reason });
+
+    expect(screen.getByRole('alert').textContent).toBe(`${label} ${words}chat.mentions.remove`);
+  });
+
+  it('takes a refused mention out of the box when the sender removes it', async () => {
+    await refuse({ index: 0, reason: 'not_shared' }, { index: 1, reason: 'not_member' });
+
+    expect(screen.getByRole('alert').querySelectorAll('li')).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: 'chat.mentions.removeNamed' })[0]);
+
+    expect(mockBox?.value).toEqual({
+      content: 'what did @Annie Lee commit to?',
+      mentions: [{ type: 'person', person_id: PERSON, start: 9, end: 19 }],
+    });
+    expect(screen.getByRole('alert').querySelectorAll('li')).toHaveLength(1);
+    expect(mockFocus).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'chat.mentions.removeNamed' }));
+    expect(mockBox?.value).toEqual({ content: 'what did commit to?', mentions: [] });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the mark while the sender edits around it, and drops it with the next send', async () => {
+    await refuse({ index: 0, reason: 'not_shared' });
+
+    act(() =>
+      mockBox?.onChange({
+        content: `please read ${question.content}`,
+        mentions: question.mentions.map((mention) => ({
+          ...mention,
+          start: (mention.start ?? 0) + 12,
+          end: (mention.end ?? 0) + 12,
+        })),
+      })
+    );
+    expect(screen.getByRole('alert').textContent).toContain('@Q3 Plan');
+
+    const again = send();
+
+    expect(mockBox?.refusals).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    again.show();
+    await again.finish(true);
+    expect(mockBox?.value).toEqual(EMPTY);
   });
 });
 

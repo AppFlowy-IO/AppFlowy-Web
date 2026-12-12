@@ -2,7 +2,7 @@ import type { ComponentType, Ref } from 'react';
 
 import type { SerializedQuestion } from '@/components/chat/lib/mentions';
 
-import type { ChatMentionCapability } from './mention';
+import type { ChatMentionCapability, ChatMentionRefusal } from './mention';
 
 /** The test id of the chat's message box, whichever input it is drawn with. */
 export const CHAT_INPUT_TEST_ID = 'chat-input-message';
@@ -35,6 +35,8 @@ export interface ChatMentionComposerProps {
   onChange: (value: SerializedQuestion) => void;
   /** Enter was pressed. `value` is the box at that moment, which `onChange` may not have reported yet. */
   onSubmit: (value: SerializedQuestion) => void;
+  /** The pages and people the server refused when the question was last sent. Their pills say so. */
+  refusals: readonly ChatMentionRefusal[];
   placeholder: string;
   /** The box shows its content and takes no typing. */
   readOnly: boolean;

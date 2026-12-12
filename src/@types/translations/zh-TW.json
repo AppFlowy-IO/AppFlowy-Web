@@ -176,6 +176,14 @@
       "add": "新增並傳送"
     },
     "mentions": {
+      "refused": {
+        "notShared": "並非此工作區中的所有人都能開啟此頁面",
+        "unavailable": "你無法開啟此頁面，或者它已不存在",
+        "notMember": "此人不是此工作區的成員",
+        "unsupported": "此聊天中無法提及頁面"
+      },
+      "remove": "移除",
+      "removeNamed": "移除對 {{name}} 的提及",
       "tooMany": "一則訊息最多可包含 {{max}} 個提及",
       "tooManyPages": "一則訊息最多可提及 {{max}} 個不同的頁面",
       "tooManyPeople": "一則訊息最多可提及 {{max}} 位不同的成員",

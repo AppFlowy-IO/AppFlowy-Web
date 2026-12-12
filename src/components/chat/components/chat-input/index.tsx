@@ -16,6 +16,7 @@ import { FormatGroup } from '@/components/chat/components/ui/format-group';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { Textarea } from '@/components/chat/components/ui/textarea';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
+import { chatMentionRefusals } from '@/components/chat/lib/mention-refusals';
 import {
   type ChatMentionProblem,
   chatMentionCapability,
@@ -27,15 +28,20 @@ import {
   EMPTY_QUESTION,
   questionAfterSent,
   questionGivenBack,
+  questionWithoutMention,
+  refusedQuestionMentions,
   textQuestion,
 } from '@/components/chat/lib/question-draft';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { usePromptModal } from '@/components/chat/provider/prompt-modal-provider';
 import { useResponseFormatContext } from '@/components/chat/provider/response-format-provider';
+import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import { ChatInputMode } from '@/components/chat/types';
 import { CHAT_INPUT_TEST_ID, type ChatMentionComposerHandle } from '@/components/chat/types/composer';
 import {
   type ChatMention,
+  type ChatMentionRefusal,
+  type ChatMentionTarget,
   MAX_CHAT_MENTION_PAGES,
   MAX_CHAT_MENTION_PEOPLE,
   MAX_CHAT_MENTIONS,
@@ -45,11 +51,13 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Log } from '@/utils/log';
 
+import { MentionRefusals } from './mention-refusals';
 import { ModelSelector } from './model-selector';
 import { PromptModal } from './prompt-modal';
 import { RelatedViews } from './related-views';
 
 const MAX_HEIGHT = 200;
+const NO_REFUSALS: readonly ChatMentionRefusal[] = [];
 
 export interface ChatInputHandle {
   /** Gives a question back to the box, with the mentions that sit in its text, unless the box holds something newer. */
@@ -77,6 +85,8 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<SerializedQuestion>(EMPTY_QUESTION);
+  // The pages and people the server refused when the question was last sent.
+  const [refusals, setRefusals] = useState(NO_REFUSALS);
   const [composing, setComposing] = useState(false);
   const [composerFailed, setComposerFailed] = useState(false);
 
@@ -134,6 +144,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   useEffect(() => {
     return () => {
       setDraft(EMPTY_QUESTION);
+      setRefusals(NO_REFUSALS);
     };
   }, [chatId]);
 
@@ -206,6 +217,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     let shown = false;
     let saved = false;
 
+    setRefusals(NO_REFUSALS);
     try {
       saved = await submitQuestion(
         sent.content,
@@ -218,7 +230,9 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
         sent.mentions
       );
     } catch (e) {
-      console.error(e);
+      // The server names the mentions it refuses. They are marked in the box once the question is back in it.
+      if (e instanceof ChatMentionRejectedError) setRefusals(chatMentionRefusals(sent.mentions, e.rejections));
+      else console.error(e);
     }
 
     if (saved) {
@@ -227,6 +241,11 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       // The chat dropped the question again, so give it back.
       setDraft((current) => questionGivenBack(sent, current));
     }
+  };
+
+  const handleRemoveRefused = (target: ChatMentionTarget) => {
+    setDraft((current) => questionWithoutMention(current, target));
+    focusBox();
   };
 
   const handleFocus = () => {
@@ -322,6 +341,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
               value={boxValue}
               onChange={setDraft}
               onSubmit={(question) => void handleSubmit(question)}
+              refusals={refusals}
               placeholder={t('chat.input.placeholder')}
               readOnly={Boolean(sourceChoice)}
               autoFocus={boxFocusRef.current}
@@ -329,6 +349,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
               onBlur={handleBlur}
               handle={composerRef}
             />
+            <MentionRefusals refused={refusedQuestionMentions(boxValue, refusals)} onRemove={handleRemoveRefused} />
           </ErrorBoundary>
         ) : (
           <Textarea
