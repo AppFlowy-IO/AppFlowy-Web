@@ -10,6 +10,7 @@ import {
   serializeComposerSegments,
   sourcesChipLabel,
   splitQuestionContent,
+  withCarriedPages,
 } from '@/components/chat/lib/mentions';
 import {
   type ChatMention,
@@ -422,32 +423,6 @@ describe('turning the message box into the question that is sent', () => {
     expect(serializeComposerSegments([])).toStrictEqual({ content: '', mentions: [] });
   });
 
-  it('adds the carried pages without a range, each once, after the mentions of the text', () => {
-    const segments = [text('Compare '), pagePill(plan, 'Plan'), text(' again')];
-
-    expect(serializeComposerSegments(segments, [roadmap, notes, roadmap])).toStrictEqual({
-      content: 'Compare @Plan again',
-      mentions: [page(plan, 8, 13), page(roadmap), page(notes)],
-    });
-  });
-
-  it('does not carry a page that the text mentions itself', () => {
-    const segments = [pagePill(plan, 'Plan'), text(' and '), personPill(annie, 'Annie')];
-
-    expect(serializeComposerSegments(segments, [plan, roadmap]).mentions).toStrictEqual([
-      page(plan, 0, 5),
-      person(annie, 10, 16),
-      page(roadmap),
-    ]);
-  });
-
-  it('carries pages for a question without pills', () => {
-    expect(serializeComposerSegments([text('And hiring?')], [plan])).toStrictEqual({
-      content: 'And hiring?',
-      mentions: [page(plan)],
-    });
-  });
-
   it('puts a label with line breaks on one line', () => {
     const { content, mentions } = serializeComposerSegments([pagePill(plan, 'Q3\r\nPlan\n\n2026\rfinal'), text('?')]);
 
@@ -485,7 +460,8 @@ describe('turning the message box into the question that is sent', () => {
 
   it('gives back the same pills and text when the sent question is cut again', () => {
     const segments = [text('😀 '), pagePill(plan, 'Plan 🚀'), text('\nand '), personPill(annie, '𠮷野'), text(' ✅')];
-    const { content, mentions } = serializeComposerSegments(segments, [notes]);
+    const { content, mentions: inText } = serializeComposerSegments(segments);
+    const mentions = withCarriedPages(inText, [notes]);
     const runs = splitQuestionContent(content, mentions) ?? [];
     const restored = runs.map((run): ComposerSegment => {
       if (run.kind === 'text') return text(run.text);
@@ -501,16 +477,61 @@ describe('turning the message box into the question that is sent', () => {
   });
 });
 
+describe('the pages a question carries from the one before it', () => {
+  it('follow the mentions of the text without a range, each once', () => {
+    const { content, mentions } = serializeComposerSegments([text('Compare '), pagePill(plan, 'Plan'), text(' again')]);
+
+    expect(content).toBe('Compare @Plan again');
+    expect(withCarriedPages(mentions, [roadmap, notes, roadmap])).toStrictEqual([
+      page(plan, 8, 13),
+      page(roadmap),
+      page(notes),
+    ]);
+  });
+
+  it('leave out a page that the text mentions itself', () => {
+    const { mentions } = serializeComposerSegments([pagePill(plan, 'Plan'), text(' and '), personPill(annie, 'Annie')]);
+
+    expect(withCarriedPages(mentions, [plan, roadmap])).toStrictEqual([
+      page(plan, 0, 5),
+      person(annie, 10, 16),
+      page(roadmap),
+    ]);
+  });
+
+  it('leave out a page that the question already carries', () => {
+    expect(withCarriedPages([page(plan)], [plan, roadmap])).toStrictEqual([page(plan), page(roadmap)]);
+  });
+
+  it('go with a question that mentions nothing itself', () => {
+    expect(withCarriedPages([], [plan])).toStrictEqual([page(plan)]);
+  });
+
+  it('leave a question as it is when there are none', () => {
+    expect(withCarriedPages(questionMentions, [])).toStrictEqual(questionMentions);
+    expect(withCarriedPages([], [])).toStrictEqual([]);
+  });
+
+  it('change neither list they are made from', () => {
+    const own = [page(plan, 0, 5)];
+    const carried = [roadmap];
+
+    expect(withCarriedPages(own, carried)).not.toBe(own);
+    expect(own).toStrictEqual([page(plan, 0, 5)]);
+    expect(carried).toStrictEqual([roadmap]);
+  });
+});
+
 describe('checking mentions before a question is sent', () => {
   const numbers = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
   const pagePills = (ids: string[]) => ids.map((id, index) => pagePill(id, `Page ${index}`));
   const personPills = (ids: string[]) => ids.map((id, index) => personPill(id, `Person ${index}`));
-  /** The question of a message box that holds these pills, with a space after each. */
-  const send = (pills: ComposerSegment[], carried: string[] = []) =>
-    serializeComposerSegments(
-      pills.flatMap((pill) => [pill, text(' ')]),
-      carried
-    );
+  /** The question of a message box that holds these pills, with a space after each, as it is sent with `carried`. */
+  const send = (pills: ComposerSegment[], carried: string[] = []) => {
+    const { content, mentions } = serializeComposerSegments(pills.flatMap((pill) => [pill, text(' ')]));
+
+    return { content, mentions: withCarriedPages(mentions, carried) };
+  };
   const check = ({ content, mentions }: { content: string; mentions: ChatMention[] }) =>
     findChatMentionProblem(content, mentions);
   const pages = numbers(MAX_CHAT_MENTION_PAGES).map(pageId);

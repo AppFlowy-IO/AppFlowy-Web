@@ -268,13 +268,8 @@ function sentLabel(label: string): string {
 /**
  * Turns the message box into the question that is sent: the text with every pill written as
  * '@label', and one mention for each pill with the UTF-16 range of that '@label' in the text.
- * `carriedViewIds` are the pages kept from the last question. Each one follows without a range,
- * unless the text mentions the page itself.
  */
-export function serializeComposerSegments(
-  segments: readonly ComposerSegment[],
-  carriedViewIds: readonly string[] = []
-): SerializedQuestion {
+export function serializeComposerSegments(segments: readonly ComposerSegment[]): SerializedQuestion {
   const mentions: ChatMention[] = [];
   let content = '';
 
@@ -296,13 +291,19 @@ export function serializeComposerSegments(
     );
   }
 
-  const inText = new Set(mentionedPageIds(mentions));
-
-  for (const viewId of distinct(carriedViewIds)) {
-    if (!inText.has(viewId)) mentions.push({ type: 'page', view_id: viewId });
-  }
-
   return { content, mentions };
+}
+
+/**
+ * The mentions of a question as it is sent: its own, then the pages it carries from the question
+ * before it. A carried page has no place in the text, so it follows without a range, once. A page
+ * that the question mentions itself is not carried as well.
+ */
+export function withCarriedPages(mentions: readonly ChatMention[], carriedViewIds: readonly string[]): ChatMention[] {
+  const own = new Set(mentionedPageIds(mentions));
+  const carried = distinct(carriedViewIds).filter((viewId) => !own.has(viewId));
+
+  return [...mentions, ...carried.map((viewId): ChatMention => ({ type: 'page', view_id: viewId }))];
 }
 
 /**
