@@ -10,6 +10,7 @@ import {
   createStarterActor, createStarterView, createStarterWorkspace, expectPendingSourceQuestion, selectFixtureChatModel, sourceReferenceReply,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
+import { ChatSelectors } from '../../support/selectors';
 
 import type { ChatMessage } from '../../../src/components/chat/types/request';
 
@@ -106,7 +107,7 @@ When('I favorite the handover card and ask the chat for its radio code', async (
   await page.goto(`/app/${data.workspace}/${data.chat}`);
   await expect(page.getByTestId('chat-input-related-views')).toHaveText('2');
   await selectFixtureChatModel(page, request, data.sender.token, data.workspace, data.chat);
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   const [response] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === data.path + '/source-references' && r.request().method() === 'POST'),
     page.getByTestId('chat-input-send').click(),

@@ -8,6 +8,7 @@ import { AuthorType, MessageType, StreamType, type ChatMessage } from '../../src
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from './auth-utils';
 import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { requireLocalPageContextServices, signInPageContextActor } from './page-context-manifest';
+import { ChatSelectors } from './selectors';
 import { TestConfig } from './test-config';
 
 export function sourceReferenceReply(page: Page) {
@@ -214,7 +215,7 @@ export async function sendSharedQuestion(
     posted('/message/answer'),
     starterParent
       ? page.getByRole('button', { name: question, exact: true }).click()
-      : page.locator('textarea').fill(question).then(() => page.getByTestId('chat-input-send').click()),
+      : ChatSelectors.messageBox(page).fill(question).then(() => page.getByTestId('chat-input-send').click()),
   ]);
 
   expect(stream.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });

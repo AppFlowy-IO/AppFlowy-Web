@@ -7,6 +7,7 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { expectChatMessageBoxText } from '../../support/chat-message-box';
 import { apiGet, apiPatch, apiPost } from '../../support/dashboard-shared-helpers';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import { readDocumentTextBlock } from '../../support/page-context-manifest';
@@ -15,6 +16,7 @@ import {
   idForModel, readRecordedPrompt, selectFixtureChatModel, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
+import { ChatSelectors } from '../../support/selectors';
 import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
 
 const { Before, Given, When, Then } = createBdd();
@@ -717,7 +719,7 @@ async function previewQuestion(
   await expect(async () => {
     await apiPost(page.request, state.owner.token, endpoint, expected);
   }).toPass({ timeout: 30_000 });
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   const [preview] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
     page.getByTestId('chat-input-send').click(),
@@ -797,7 +799,7 @@ When('I edit the pending question and send the revised draft again', async ({ pa
   const state = scenario(page);
   const question = dispatchLinkQuestion(page, state);
 
-  await expect(page.locator('textarea')).toHaveValue(question);
+  await expectChatMessageBoxText(page, question);
   const revised = question.replace('Which task', 'Which unfinished task');
 
   await previewQuestion(page, state, revised, { confirm: false, view_ids: [state.grid.tab] });
@@ -872,7 +874,7 @@ When('I send a linked question and the server returns a future interaction type'
     } } });
   });
   state.sourceQuestion = question;
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   await page.getByTestId('chat-input-send').click();
 });
 
