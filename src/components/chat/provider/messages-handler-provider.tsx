@@ -20,6 +20,7 @@ import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
 import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
+import { chatNameFromQuestion } from '@/components/chat/lib/mentions';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
@@ -34,6 +35,7 @@ import {
   RepeatedChatMessage,
   ResponseFormat,
 } from '@/components/chat/types';
+import type { ChatMention } from '@/components/chat/types/mention';
 import { getErrorMessage } from '@/utils/errors';
 
 import { useMessageAnimation } from './message-animation-provider';
@@ -44,9 +46,15 @@ import { useSuggestionsContext } from './suggestions-provider';
 
 interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
-  /** Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it. */
+  /**
+   * Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it.
+   * `mentions` are the pages and people picked from the @ menu, with their ranges in `message`.
+   */
   submitQuestion: (
-    message: string, starter?: { pageContextId: string; session: TokenSessionWitness }, onShown?: () => void
+    message: string,
+    starter?: { pageContextId: string; session: TokenSessionWitness },
+    onShown?: () => void,
+    mentions?: readonly ChatMention[]
   ) => Promise<boolean>;
   submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
   failedInitialPrompt: string | null;
@@ -75,6 +83,8 @@ interface MessagesHandlerContextTypes {
 }
 
 export const MessagesHandlerContext = createContext<MessagesHandlerContextTypes | undefined>(undefined);
+
+const NO_MENTIONS: readonly ChatMention[] = [];
 
 interface AnswerStreamRequest {
   scope: { disposed: boolean };
@@ -297,7 +307,7 @@ function useMessagesHandler() {
   }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
 
   const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
-    async (message, starter, onShown) => {
+    async (message, starter, onShown, mentions = NO_MENTIONS) => {
       if (questionSendingRef.current) {
         const error = new Error('A question is already being sent');
 
@@ -339,7 +349,9 @@ function useMessagesHandler() {
           {
             message_id: fakeMessageId,
             content: message,
-            author,
+            // The mentions show at once. They go on an author of this message's own: `author` is also
+            // laid over the saved question below, where it must leave the server's `meta` as it is.
+            author: mentions.length > 0 ? { ...author, meta: { mentions } } : author,
           },
           0
         );
@@ -354,6 +366,7 @@ function useMessagesHandler() {
           ...(starter && { starter_page_context_id: starter.pageContextId }),
           prompt_id: promptId,
           model_name: selectedModelNameRef.current,
+          ...(mentions.length > 0 && { mentions: [...mentions] }),
         });
 
         // The question now belongs to shared history. A token refresh in another tab may
@@ -391,7 +404,8 @@ function useMessagesHandler() {
             const view = await requestInstance.getCurrentView();
 
             if (ownsSavedTurn() && isFirstMessage && view) {
-              await requestInstance.updateViewName(view, message);
+              // A page is named in plain words: "Q3 Plan summary", not "@Q3 Plan summary".
+              await requestInstance.updateViewName(view, chatNameFromQuestion(message, mentions));
             }
             // eslint-disable-next-line
           } catch (e: any) {
