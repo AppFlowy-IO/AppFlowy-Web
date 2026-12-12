@@ -36,6 +36,8 @@ export interface ChatMessage {
     meta?: {
       starter_page_context_id?: string;
       answer_failure?: { reason: string; activity?: string[] };
+      /** The pages and people a question mentions, as the server stored them. Read it with `readQuestionMentions`. */
+      mentions?: unknown;
     };
   };
   content: string;
