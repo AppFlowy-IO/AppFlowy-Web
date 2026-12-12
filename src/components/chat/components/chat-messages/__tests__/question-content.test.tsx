@@ -247,12 +247,35 @@ describe('a question in the chat', () => {
     expect(row(10)?.textContent).toContain(content);
   });
 
-  it('shows a question that was saved without mentions as its text', async () => {
+  it('shows a question that was saved without mentions as its text, in a bubble that holds nothing else', async () => {
     renderThread();
     await act(async () => messages.insertMessage(question(10, { starter_page_context_id: PAGE }), 0));
 
+    // The bubble keeps white space as it is written, so it must hold the question and not a space more.
+    const bubbleOfQuestion = row(10)?.querySelector('.whitespace-pre-wrap');
+
     expect(pills()).toEqual([]);
-    expect(row(10)?.textContent).toContain(content);
+    expect(bubbleOfQuestion?.childNodes).toHaveLength(1);
+    expect(bubbleOfQuestion?.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(bubbleOfQuestion?.textContent).toBe(content);
+  });
+
+  it('keeps the line breaks of a question with mentions in its bubble', async () => {
+    const multiline = '@Q3 Plan\n\n  what changed?\n';
+
+    renderThread();
+    await act(async () =>
+      messages.insertMessage(
+        {
+          ...question(10, { mentions: [{ type: 'page', view_id: PAGE, start: 0, end: 8 }] }),
+          content: multiline,
+        },
+        0
+      )
+    );
+
+    expect(pillIds(10)).toEqual([`page:${PAGE}`]);
+    expect(row(10)?.querySelector('.whitespace-pre-wrap')?.textContent).toBe(multiline);
   });
 
   it('shows a question as its text when what was stored with it cannot be read', async () => {
