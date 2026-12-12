@@ -559,7 +559,9 @@ Then('Q3 Plan opens in the side panel, and the chat stays open', async ({ page }
 
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAccessibleName(PLAN);
-  await expect(panel.getByText(state.texts.plan)).toBeVisible();
+  // The editor's code loads when a page is first opened in a browser, and a dev server sends it
+  // as some 600 modules: 13 s on a loaded machine, while the page's own requests take one.
+  await expect(panel.getByText(state.texts.plan)).toBeVisible({ timeout: 60_000 });
   await expect(mentionCard(page)).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe(`/app/${state.workspace}/${state.chat}`);
   await expect(questionRow(page, savedQuestionId(state))).toBeVisible();
