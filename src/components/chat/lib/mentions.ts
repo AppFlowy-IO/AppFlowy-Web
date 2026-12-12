@@ -7,7 +7,7 @@ import {
   MAX_CHAT_MENTIONS,
   MIN_CHAT_MENTION_SPAN_UTF16,
 } from '@/components/chat/types/mention';
-import type { ChatMessage } from '@/components/chat/types/request';
+import type { ChatMessage, ChatSourceMode } from '@/components/chat/types/request';
 import { normalizeAppRouteId } from '@/utils/url';
 
 const LINE_BREAK = /[\r\n]/;
@@ -176,6 +176,50 @@ export function chatNameFromQuestion(content: string, mentions: readonly ChatMen
 
   if (!runs) return content;
   return runs.map((run) => (run.kind === 'mention' ? run.text.slice(1) : run.text)).join('');
+}
+
+export interface SourcesChipLabelOptions {
+  /** How the chat finds its sources, as saved. */
+  mode: ChatSourceMode;
+  /** The saved sources that the chip counts. Only a Selected or Inherited chat has them. */
+  savedSourceIds: Iterable<string>;
+  /** The mentions of the message that is being written. */
+  mentions: readonly ChatMention[];
+  /** The translated words for "the whole workspace" and "no sources". */
+  words: { all: string; off: string };
+}
+
+interface SavedSources {
+  /** What the chip shows for them. */
+  text: string;
+  /** The pages they already hold, which a mention does not add again. */
+  ids: ReadonlySet<string>;
+}
+
+function savedSources({ mode, savedSourceIds, words }: SourcesChipLabelOptions): SavedSources {
+  switch (mode) {
+    case 'workspace':
+      return { text: words.all, ids: new Set() };
+    case 'none':
+      return { text: words.off, ids: new Set() };
+    case 'selected':
+    case 'inherited_parent': {
+      const ids = new Set(savedSourceIds);
+
+      return { text: String(ids.size), ids };
+    }
+  }
+}
+
+/**
+ * The text of the sources chip beside Send: what the chat reads as saved, then ' + n' for the n
+ * pages that only this message adds by mentioning them. People are never counted.
+ */
+export function sourcesChipLabel(options: SourcesChipLabelOptions): string {
+  const saved = savedSources(options);
+  const added = mentionedPageIds(options.mentions).filter((id) => !saved.ids.has(id)).length;
+
+  return added > 0 ? `${saved.text} + ${added}` : saved.text;
 }
 
 /**

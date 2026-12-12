@@ -7,6 +7,7 @@ import {
   mentionedPersonIds,
   readQuestionMentions,
   serializeComposerSegments,
+  sourcesChipLabel,
   splitQuestionContent,
 } from '@/components/chat/lib/mentions';
 import {
@@ -16,7 +17,7 @@ import {
   MAX_CHAT_MENTION_SPAN_UTF16,
   MAX_CHAT_MENTIONS,
 } from '@/components/chat/types/mention';
-import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
+import { AuthorType, type ChatMessage, type ChatSourceMode } from '@/components/chat/types/request';
 
 const uuid = (kind: number, n: number) => `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const pageId = (n: number) => uuid(1, n);
@@ -250,6 +251,76 @@ describe('the name a chat takes from its first question', () => {
 
   it('keeps the question as it is when a range is bad', () => {
     expect(chatNameFromQuestion(question, [page(plan, 0, 8), person(annie, 17, 28)])).toBe(question);
+  });
+});
+
+describe('the sources chip beside Send', () => {
+  const words = { all: 'All', off: 'Off' };
+  const saved = [pageId(11), pageId(12), pageId(13)];
+  const twoPages = [page(plan, 0, 5), page(roadmap, 6, 14)];
+
+  it.each<[string, ChatSourceMode, string, string[], ChatMention[]]>([
+    ['3', 'selected', 'no mentions', saved, []],
+    ['3 + 2', 'selected', 'two pages outside the sources', saved, twoPages],
+    ['3 + 1', 'selected', 'a saved page and another page', saved, [page(saved[0], 0, 5), page(plan, 6, 11)]],
+    ['3', 'selected', 'pages the sources already hold', saved, [page(saved[0], 0, 5), page(saved[2])]],
+    ['0', 'selected', 'no sources and no mentions', [], []],
+    ['0 + 1', 'selected', 'no sources and a carried page', [], [page(plan)]],
+    ['2', 'inherited_parent', 'no mentions', saved.slice(0, 2), []],
+    ['2 + 2', 'inherited_parent', 'two pages outside the sources', saved.slice(0, 2), twoPages],
+    ['2', 'inherited_parent', 'a page the sources already hold', saved.slice(0, 2), [page(saved[1], 0, 5)]],
+    ['All', 'workspace', 'no mentions', [], []],
+    ['All + 2', 'workspace', 'two pages', [], twoPages],
+    ['Off', 'none', 'no mentions', [], []],
+    ['Off + 2', 'none', 'two pages', [], twoPages],
+  ])('shows %s in %s mode with %s', (label, mode, _mentioned, savedSourceIds, mentions) => {
+    expect(sourcesChipLabel({ mode, savedSourceIds, mentions, words })).toBe(label);
+  });
+
+  it.each<[string, ChatSourceMode, string[]]>([
+    ['3', 'selected', saved],
+    ['All', 'workspace', []],
+    ['Off', 'none', []],
+  ])('never counts people: %s in %s mode', (label, mode, savedSourceIds) => {
+    const mentions = [person(annie, 0, 6), person(eva, 7, 11)];
+
+    expect(sourcesChipLabel({ mode, savedSourceIds, mentions, words })).toBe(label);
+  });
+
+  it('counts a page once, however often the message mentions it', () => {
+    const mentions = [page(plan, 0, 5), page(plan, 6, 11), page(roadmap), page(roadmap, 12, 20), person(annie, 21, 27)];
+
+    expect(sourcesChipLabel({ mode: 'workspace', savedSourceIds: [], mentions, words })).toBe('All + 2');
+    expect(sourcesChipLabel({ mode: 'selected', savedSourceIds: saved, mentions, words })).toBe('3 + 2');
+  });
+
+  it('counts carried pages like pages mentioned in the text', () => {
+    expect(sourcesChipLabel({ mode: 'none', savedSourceIds: [], mentions: [page(plan), page(notes)], words })).toBe(
+      'Off + 2'
+    );
+  });
+
+  it('counts each saved source once, from a list or a set', () => {
+    const mentions = [page(plan)];
+
+    expect(sourcesChipLabel({ mode: 'selected', savedSourceIds: [...saved, saved[0]], mentions, words })).toBe('3 + 1');
+    expect(sourcesChipLabel({ mode: 'selected', savedSourceIds: new Set(saved), mentions, words })).toBe('3 + 1');
+  });
+
+  it('ignores source ids left over in a chat that reads the whole workspace or nothing', () => {
+    expect(sourcesChipLabel({ mode: 'workspace', savedSourceIds: [plan], mentions: [page(plan)], words })).toBe(
+      'All + 1'
+    );
+    expect(sourcesChipLabel({ mode: 'none', savedSourceIds: [plan], mentions: [page(plan)], words })).toBe('Off + 1');
+  });
+
+  it('uses the words it is given', () => {
+    const french = { all: 'Tout', off: 'Aucune' };
+
+    expect(sourcesChipLabel({ mode: 'workspace', savedSourceIds: [], mentions: twoPages, words: french })).toBe(
+      'Tout + 2'
+    );
+    expect(sourcesChipLabel({ mode: 'none', savedSourceIds: [], mentions: [], words: french })).toBe('Aucune');
   });
 });
 
