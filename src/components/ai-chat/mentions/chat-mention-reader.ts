@@ -32,7 +32,9 @@ export function chatMentionReader(
 
   if (!workspace) return { reader: 'unknown', seesContactDetails: false, ownerUid: undefined };
   const ownerUid = workspace.owner?.uid;
-  const owns = workspace.role === Role.Owner || isSameUserUid(ownerUid, readerUid);
+  // The role decides. The owner's uid stands in only for a role that the entry leaves out: it comes
+  // as a number, which cannot tell every two uids apart, and must never make a guest the owner.
+  const owns = workspace.role === Role.Owner || (workspace.role === undefined && isSameUserUid(ownerUid, readerUid));
 
   return {
     // A workspace entry without a role is a member's, as it is everywhere else in the app.

@@ -48,6 +48,19 @@ describe('what the reader of a chat is to its workspace', () => {
     });
   });
 
+  it("is the guest that the workspace says, whose uid a number cannot tell from the owner's", () => {
+    // Two uids made in the same millisecond. As a number, which is how the owner's arrives, they are one.
+    const owner = Number(READER_UID);
+    const guest = '626259007224418305';
+
+    expect(Number(guest)).toBe(owner);
+    expect(chatMentionReader(info(workspace('team', Role.Guest, owner)), 'team', guest)).toEqual({
+      reader: 'guest',
+      seesContactDetails: false,
+      ownerUid: owner,
+    });
+  });
+
   it('is not known while the app has no list of workspaces', () => {
     expect(chatMentionReader(undefined, 'team', READER_UID)).toEqual({
       reader: 'unknown',
