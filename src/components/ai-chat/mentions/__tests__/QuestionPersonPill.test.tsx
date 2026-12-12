@@ -1,0 +1,173 @@
+import { fireEvent, screen, within } from '@testing-library/react';
+
+import { type MentionablePerson, MentionPersonRole } from '@/application/types';
+
+import { QuestionPersonPill } from '../QuestionPersonPill';
+
+import { ANNIE, app, card, hover, OWNER_UID, person, pills, type Reader, renderForReader, resetApp, settle } from './mention-fixtures';
+
+// The repository's lodash mock runs a debounced function at once. The pause before a card is part of what is tested.
+jest.unmock('lodash-es');
+
+jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
+  useTranslation: () => ({ t: jest.requireActual('./english').inEnglish }),
+}));
+jest.mock('@/application/services/domains', () => ({ ViewService: {} }));
+
+/** A question whose sender saw the person as "Annie Lee". The roster has her as "Annie Lee-Smith" now. */
+async function renderPill(reader?: Reader) {
+  renderForReader(
+    <p data-testid='bubble'>
+      What did <QuestionPersonPill personId={ANNIE} label='@Annie Lee' /> commit to?
+    </p>,
+    reader
+  );
+  await settle();
+}
+
+const pill = () => pills()[0];
+const bubble = () => screen.getByTestId('bubble').textContent;
+
+beforeEach(() => {
+  resetApp();
+  // The roster answers in a microtask, which must run as it does in a browser.
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+});
+
+afterEach(() => {
+  jest.runOnlyPendingTimers();
+  jest.useRealTimers();
+});
+
+describe('a person in a sent question', () => {
+  it('shows @ and the name the workspace has for them now, not the one the sender saw', async () => {
+    await renderPill();
+
+    expect(pill().textContent).toBe('@Annie Lee-Smith');
+    expect(pill().dataset).toMatchObject({ mentionKind: 'person', status: 'member' });
+    expect(pill().className).toContain('bg-fill-info-light');
+    expect(within(pill()).getByText('@').className).toContain('text-text-info-on-fill');
+    expect(screen.getByRole('button', { name: 'Person: Annie Lee-Smith' })).toBe(pill());
+    expect(bubble()).toBe('What did @Annie Lee-Smith commit to?');
+  });
+
+  it('is a placeholder while the roster is read, with nothing of what the sender saw', async () => {
+    app.getMentionUser.mockReturnValue(new Promise(() => undefined));
+    await renderPill();
+
+    expect(pill().dataset.status).toBe('resolving');
+    expect(bubble()).toBe('What did Loading... commit to?');
+  });
+
+  it('shows someone who left by the name that was sent, greyed, and says that they are gone', async () => {
+    app.getMentionUser.mockResolvedValue(undefined);
+    await renderPill();
+
+    expect(pill().textContent).toBe('@Annie Lee');
+    expect(pill().dataset.status).toBe('left');
+    expect(pill().className).toContain('text-text-tertiary');
+    expect(pill().className).not.toContain('bg-fill-info-light');
+    expect(screen.getByRole('button', { name: 'Person: Annie Lee, no longer in this workspace' })).toBe(pill());
+
+    expect(hover(pill()).textContent).toBe('Annie LeeNo longer in this workspace');
+  });
+
+  it('keeps the text that was sent when the roster cannot be read, and draws no pill for it', async () => {
+    app.getMentionUser.mockRejectedValue(new Error('Network Error'));
+    await renderPill();
+
+    expect(screen.queryByTestId('chat-question-mention')).toBeNull();
+    expect(bubble()).toBe('What did @Annie Lee commit to?');
+  });
+
+  it('shows its card on a click and opens no page', async () => {
+    await renderPill();
+
+    fireEvent.click(pill());
+
+    expect(card()?.getAttribute('aria-label')).toBe('Person: Annie Lee-Smith');
+    expect(within(card() as HTMLElement).getByTestId('chat-mention-person-name').textContent).toBe('Annie Lee-Smith');
+    expect(app.onOpenView).not.toHaveBeenCalled();
+  });
+
+  it('calls someone the roster has no name for Anonymous', async () => {
+    app.getMentionUser.mockResolvedValue(person({ name: '  ' }));
+    await renderPill();
+
+    expect(pill().textContent).toBe('@Anonymous');
+  });
+});
+
+describe('the card of a person', () => {
+  async function personCard(roster: Partial<MentionablePerson> = {}, reader?: Reader) {
+    app.getMentionUser.mockResolvedValue(person(roster));
+    await renderPill(reader);
+    return within(hover(pill()));
+  }
+
+  it('shows a member who they are, how to reach them and what they say of themselves', async () => {
+    const shown = await personCard();
+
+    expect(shown.getByTestId('chat-mention-person-name').textContent).toBe('Annie Lee-Smith');
+    expect(shown.getByTestId('chat-mention-person-role').textContent).toBe('Member');
+    expect(shown.getByTestId('chat-mention-person-email').textContent).toBe('annie@example.com');
+    expect(shown.getByTestId('chat-mention-person-description').textContent).toBe('Leads planning for the product team');
+    expect(shown.getByTestId('chat-mention-person-description').querySelector('strong')?.textContent).toBe('planning');
+    expect(shown.queryByTestId('chat-mention-person-invited')).toBeNull();
+  });
+
+  it('shows a guest the name and the role, and neither the e-mail address nor the description', async () => {
+    const shown = await personCard({}, { reader: 'guest' });
+
+    expect(shown.getByTestId('chat-mention-person-name').textContent).toBe('Annie Lee-Smith');
+    expect(shown.getByTestId('chat-mention-person-role').textContent).toBe('Member');
+    expect(shown.queryByTestId('chat-mention-person-email')).toBeNull();
+    expect(shown.queryByTestId('chat-mention-person-description')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('annie@example.com');
+    expect(document.body.innerHTML).not.toContain('planning');
+  });
+
+  it('shows neither to a reader the app has not placed in the workspace yet', async () => {
+    const shown = await personCard({}, { reader: 'unknown' });
+
+    expect(shown.queryByTestId('chat-mention-person-email')).toBeNull();
+    expect(shown.queryByTestId('chat-mention-person-description')).toBeNull();
+  });
+
+  it.each<[string, Partial<MentionablePerson>, string | null]>([
+    ['the owner of the workspace', { uid: OWNER_UID }, 'Owner'],
+    ['a member', { uid: '7' }, 'Member'],
+    ['a guest', { role: MentionPersonRole.Guest }, 'Guest'],
+    ['someone who is neither', { role: MentionPersonRole.Contact }, null],
+  ])('says what %s is', async (_case, roster, role) => {
+    const shown = await personCard(roster);
+
+    expect(shown.queryByTestId('chat-mention-person-role')?.textContent ?? null).toBe(role);
+  });
+
+  it('says that someone was invited and has not joined yet', async () => {
+    const shown = await personCard({ invited: true });
+
+    expect(shown.getByTestId('chat-mention-person-invited').textContent).toBe('Invited');
+  });
+
+  it('draws an emoji avatar as the emoji', async () => {
+    const shown = await personCard({ avatar_url: '🦊' });
+
+    expect(shown.getByText('🦊')).toBeTruthy();
+  });
+
+  it('draws the initial of someone who has no avatar', async () => {
+    const shown = await personCard({ avatar_url: null });
+
+    expect(shown.getByText('A')).toBeTruthy();
+  });
+
+  it('has nothing to press: mentioning someone in a chat notifies no one', async () => {
+    const shown = await personCard();
+
+    expect(shown.queryByRole('button')).toBeNull();
+    expect(shown.queryByRole('link')).toBeNull();
+  });
+});
