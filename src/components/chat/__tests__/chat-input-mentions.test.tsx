@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { type ReactNode, useImperativeHandle } from 'react';
 
 import { saveGoTrueAuth } from '@/application/session/token';
@@ -375,9 +375,12 @@ describe('a question the server refuses for what it mentions', () => {
     expect(mockBox?.refusals).toEqual([{ target: { type: 'page', view_id: PAGE }, reason: 'not_shared' }]);
     const reasons = screen.getByRole('alert');
 
-    expect(reasons.querySelectorAll('li')).toHaveLength(1);
+    // A list of reasons, read as one: the alert holds the list and leaves it a list.
+    expect(within(within(reasons).getByRole('list')).getAllByRole('listitem')).toHaveLength(1);
     expect(reasons.textContent).toContain('@Q3 Plan');
     expect(reasons.textContent).toContain('chat.mentions.refused.notShared');
+    // The warning sign says nothing that the words do not.
+    expect(reasons.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
