@@ -317,12 +317,20 @@ async function holdNextQuestion(page: Page, path: string): Promise<HeldQuestion>
   const request = new Promise<Request>((resolve) => {
     arrived = resolve;
   });
+  let taken = false;
 
   await page.route((url) => url.pathname === path, async (route) => {
+    // Only the first question is held. A CORS preflight to the same route goes on as it is.
+    if (taken || route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+
+    taken = true;
     arrived(route.request());
     await released;
     await route.continue();
-  }, { times: 1 });
+  });
   return { request, release };
 }
 
