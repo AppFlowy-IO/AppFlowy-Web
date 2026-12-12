@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import type { TFunction } from 'i18next';
 import debounce from 'lodash-es/debounce';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,16 +11,53 @@ import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { useCheckboxTree } from '@/components/chat/hooks/use-checkbox-tree';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
+import {
+  type SerializedQuestion,
+  type SourcesChipCounts,
+  sourcesChipCounts,
+  sourcesChipLabel,
+} from '@/components/chat/lib/mentions';
+import { EMPTY_QUESTION } from '@/components/chat/lib/question-draft';
 import { filterChatSourceViews, filterDocumentViews, searchViewTree } from '@/components/chat/lib/views';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
-import { ChatSettings, View } from '@/components/chat/types';
+import { ChatSettings, ChatSourceMode, View } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 
 import { Spaces } from './spaces';
 
-export function RelatedViews() {
+interface RelatedViewsProps {
+  /**
+   * The message that is being written, as it would be sent: with the pages and people it mentions,
+   * and the pages it carries from the last question. A chat without mentions passes none.
+   */
+  message?: SerializedQuestion;
+}
+
+/** What a screen reader calls the sources that the chat reads as saved. */
+function savedSourcesName(mode: ChatSourceMode, saved: number, t: TFunction): string {
+  switch (mode) {
+    case 'workspace':
+      return t('chat.sourcesChip.wholeWorkspace');
+    case 'none':
+      return t('chat.sourcesChip.noSources');
+    case 'selected':
+    case 'inherited_parent':
+      return t('chat.sourcesChip.sources', { count: saved });
+  }
+}
+
+/** The chip in words, as "3 sources and 2 mentioned pages". Its text, "3 + 2", says too little read aloud. */
+function sourcesChipName(mode: ChatSourceMode, { saved, mentioned }: SourcesChipCounts, t: TFunction): string {
+  const sources = savedSourcesName(mode, saved, t);
+
+  if (mentioned === 0) return sources;
+  // `sources` is translated text already. Escaped a second time, an apostrophe in it would read "&#39;".
+  return t('chat.sourcesChip.withMentionedPages', { sources, count: mentioned, interpolation: { escapeValue: false } });
+}
+
+export function RelatedViews({ message = EMPTY_QUESTION }: RelatedViewsProps) {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const [open, setOpen] = useState(false);
@@ -66,7 +104,13 @@ export function RelatedViews() {
 
   const { selected, getCheckStatus, toggleNode, getInitialExpand } = useCheckboxTree(viewIds, scopedRoots);
 
-  const sourceCount = selected.size + preservedRagIds.length;
+  // A server without source modes says "the whole workspace" with full_workspace.
+  const mode: ChatSourceMode = sourceMode ?? (fullWorkspace ? 'workspace' : 'selected');
+  const chip = { mode, savedSourceIds: [...selected, ...preservedRagIds], mentions: message.mentions };
+  const chipLabel = sourcesChipLabel({
+    ...chip,
+    words: { all: t('chat.sourcesChip.all'), off: t('chat.sourcesChip.off') },
+  });
 
   const saveChoice = useMemo(
     () =>
@@ -139,9 +183,10 @@ export function RelatedViews() {
           className='gap-0.5 px-1.5 text-sm text-text-secondary'
           variant={'ghost'}
           data-testid='chat-input-related-views'
+          aria-label={sourcesChipName(mode, sourcesChipCounts(chip), t)}
         >
           <DocIcon className='h-5 w-5 text-icon-secondary' />
-          {sourceCount}
+          {chipLabel}
           {viewsLoading ? <LoadingDots size={12} /> : <ChevronDown className='h-5 w-3' />}
         </Button>
       </PopoverTrigger>
