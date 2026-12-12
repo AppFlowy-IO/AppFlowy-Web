@@ -179,6 +179,22 @@ describe('the pages and people of a message in the sources popover, drawn by the
     expect(onRemove.mock.calls).toEqual([[{ type: 'person', person_id: ANNIE }]]);
   });
 
+  it.each<[string, string, string, () => HTMLElement]>([
+    // The popover keeps the keyboard inside itself. The card is a layer of its own, which it lets in.
+    ['a page, on ArrowDown', 'Page: Q3 Plan (final)', 'ArrowDown', () => screen.getByRole('button', { name: 'Open' })],
+    // A person's card has nothing to press, so it takes the focus itself.
+    ['a person, on Enter', 'Person: Annie Lee-Smith', 'Enter', () => screen.getByTestId('chat-question-mention-card')],
+  ])('give the keyboard to the card of %s', async (_case, name, key, focused) => {
+    const list = await openSources();
+    const pill = within(list).getByRole('button', { name });
+
+    act(() => pill.focus());
+    fireEvent.keyDown(pill, { key });
+
+    expect(pill.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(focused());
+  });
+
   it('close the popover before a page opens beside the chat, where the popover would keep the keyboard', async () => {
     const list = await openSources();
 

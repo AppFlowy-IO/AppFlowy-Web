@@ -13,6 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
  */
 export function useHoverCard(showDelay: number, hideDelay: number) {
   const [mode, setMode] = useState<'hover' | 'keyboard'>();
+  const [panel, panelRef] = useState<HTMLElement | null>(null);
   const pendingKeyboardFocus = useRef(false);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const show = useMemo(() => debounce(() => setMode((current) => current ?? 'hover'), showDelay), [showDelay]);
@@ -32,12 +33,14 @@ export function useHoverCard(showDelay: number, hideDelay: number) {
     restoreFocus.current = null;
   }, [mode]);
 
-  const panelRef = useCallback((panel: HTMLElement | null) => {
-    if (panel && mode === 'keyboard' && pendingKeyboardFocus.current) {
-      pendingKeyboardFocus.current = false;
-      (panel.querySelector<HTMLElement>('button, summary') ?? panel).focus({ preventScroll: true });
-    }
-  }, [mode]);
+  // After the card is drawn, not while it is attached. Inside a modal popover or dialog, a card is
+  // let into that layer's focus trap once its own focus scope is set up, in an effect of the card.
+  // The card is drawn inside the caller, so its effects run before this one.
+  useEffect(() => {
+    if (!panel || mode !== 'keyboard' || !pendingKeyboardFocus.current) return;
+    pendingKeyboardFocus.current = false;
+    (panel.querySelector<HTMLElement>('button, summary') ?? panel).focus({ preventScroll: true });
+  }, [mode, panel]);
 
   const openFromKeyboard = useCallback(() => {
     show.cancel();
