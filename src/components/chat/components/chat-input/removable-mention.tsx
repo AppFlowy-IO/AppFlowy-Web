@@ -54,7 +54,11 @@ export function RemovableMention({ target, label, disabled, onRemove, className 
         disabled={disabled}
         aria-label={t('chat.mentions.remove')}
         aria-labelledby={`${buttonId} ${nameId}`}
-        className='h-5 w-5 shrink-0 !rounded-100 text-icon-secondary hover:text-icon-primary [&_svg]:h-3.5 [&_svg]:w-3.5'
+        className={cn(
+          'h-5 w-5 shrink-0 !rounded-100 text-icon-secondary hover:text-icon-primary [&_svg]:h-3.5 [&_svg]:w-3.5',
+          // The app's button draws no ring of its own, and this one is reached with Tab.
+          'focus-visible:ring-1 focus-visible:ring-border-theme-thick'
+        )}
         // A press takes no focus: the caret stays in the message box, and a list keeps its place.
         onMouseDown={(event) => event.preventDefault()}
         onClick={onRemove}
