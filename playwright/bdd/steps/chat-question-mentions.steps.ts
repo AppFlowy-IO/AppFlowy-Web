@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import {
-  expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type Request, type Response,
+  expect, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type Request,
+  type Response,
 } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
@@ -336,7 +337,9 @@ async function holdNextQuestion(page: Page, path: string): Promise<HeldQuestion>
 
 /** Signs `actor` in to a browser of their own, and opens the chat there. */
 async function openChatAs(browser: Browser, page: Page, state: MentionChat, actor: Actor) {
-  const context = await browser.newContext({ baseURL: new URL(page.url()).origin, viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({
+    baseURL: new URL(page.url()).origin, viewport: { width: 1440, height: 900 },
+  });
   const readerPage = await context.newPage();
 
   // Kept before the sign-in, so that the context is closed after the scenario whatever happens.
@@ -685,8 +688,8 @@ Then('the question is back in the message box, and the chat saved nothing', asyn
 });
 
 Then('both page pills are marked {string}', async ({ page }, reason: string) => {
-  const pages = ChatSelectors.messageBox(page).locator('[data-testid="chat-input-mention"][data-mention-kind="page"]');
-  const person = ChatSelectors.messageBox(page).locator('[data-testid="chat-input-mention"][data-mention-kind="person"]');
+  const pages = boxPills(page).and(page.locator('[data-mention-kind="page"]'));
+  const person = boxPills(page).and(page.locator('[data-mention-kind="person"]'));
   const refusals = page.getByTestId('chat-input-mention-refusals').getByRole('listitem');
 
   await expect(pages).toHaveCount(2);
