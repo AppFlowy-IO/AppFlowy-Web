@@ -1,8 +1,18 @@
-import { type ChatMention, type ChatPageMention } from '@/components/chat/types/mention';
+import {
+  type ChatMention,
+  type ChatPageMention,
+  MAX_CHAT_MENTION_PAGES,
+  MAX_CHAT_MENTION_PEOPLE,
+  MAX_CHAT_MENTION_SPAN_UTF16,
+  MAX_CHAT_MENTIONS,
+  MIN_CHAT_MENTION_SPAN_UTF16,
+} from '@/components/chat/types/mention';
 import type { ChatMessage } from '@/components/chat/types/request';
 import { normalizeAppRouteId } from '@/utils/url';
 
 const LINE_BREAK = /[\r\n]/;
+// What is left of a span for the label, after its '@'.
+const MAX_LABEL_UTF16 = MAX_CHAT_MENTION_SPAN_UTF16 - 1;
 
 /**
  * Where a mention sits in its question: at a span of the text, carried (a page that is context
@@ -166,4 +176,117 @@ export function chatNameFromQuestion(content: string, mentions: readonly ChatMen
 
   if (!runs) return content;
   return runs.map((run) => (run.kind === 'mention' ? run.text.slice(1) : run.text)).join('');
+}
+
+/**
+ * One piece of the message box, in reading order: typed text, or a pill picked from the @ menu.
+ * `label` is the title or name on the pill, without the '@'. A pill with an empty label cannot be
+ * sent: `findChatMentionProblem` reports it.
+ */
+export type ComposerSegment =
+  | { kind: 'text'; text: string }
+  | { kind: 'page'; viewId: string; label: string }
+  | { kind: 'person'; personId: string; label: string };
+
+export interface SerializedQuestion {
+  /** The exact string to send. Changing it afterwards, even by trimming, moves the ranges. */
+  content: string;
+  mentions: ChatMention[];
+}
+
+/**
+ * The label as it is sent. The server keeps a span on one line and within its length limit, and
+ * the id decides what a mention means, so a long or multi-line title is shortened, not refused.
+ */
+function sentLabel(label: string): string {
+  const oneLine = label.replace(/[\r\n]+/g, ' ');
+
+  if (oneLine.length <= MAX_LABEL_UTF16) return oneLine;
+  // One unit is kept for the ellipsis.
+  const cut = MAX_LABEL_UTF16 - 1;
+
+  return `${oneLine.slice(0, splitsSurrogatePair(oneLine, cut) ? cut - 1 : cut)}…`;
+}
+
+/**
+ * Turns the message box into the question that is sent: the text with every pill written as
+ * '@label', and one mention for each pill with the UTF-16 range of that '@label' in the text.
+ * `carriedViewIds` are the pages kept from the last question. Each one follows without a range,
+ * unless the text mentions the page itself.
+ */
+export function serializeComposerSegments(
+  segments: readonly ComposerSegment[],
+  carriedViewIds: readonly string[] = []
+): SerializedQuestion {
+  const mentions: ChatMention[] = [];
+  let content = '';
+
+  for (const segment of segments) {
+    if (segment.kind === 'text') {
+      content += segment.text;
+      continue;
+    }
+
+    const start = content.length;
+
+    content += `@${sentLabel(segment.label)}`;
+    const range = { start, end: content.length };
+
+    mentions.push(
+      segment.kind === 'page'
+        ? { type: 'page', view_id: segment.viewId, ...range }
+        : { type: 'person', person_id: segment.personId, ...range }
+    );
+  }
+
+  const inText = new Set(mentionedPageIds(mentions));
+
+  for (const viewId of distinct(carriedViewIds)) {
+    if (!inText.has(viewId)) mentions.push({ type: 'page', view_id: viewId });
+  }
+
+  return { content, mentions };
+}
+
+/**
+ * Why the server would refuse a question for its mentions. `index` is a position in the list.
+ * - `too_many_mentions`, `too_many_pages`, `too_many_people`: over `MAX_CHAT_MENTIONS` entries,
+ *   `MAX_CHAT_MENTION_PAGES` different pages or `MAX_CHAT_MENTION_PEOPLE` different people;
+ * - `label_empty`: the mention is an '@' with no label;
+ * - `label_too_long`: the '@label' is longer than `MAX_CHAT_MENTION_SPAN_UTF16`;
+ * - `label_line_break`: the label runs over a line break;
+ * - `invalid_range`: the range does not mark an '@label' of the content, follows no order, or is
+ *   missing where a mention needs one.
+ */
+export type ChatMentionProblem =
+  | { kind: 'too_many_mentions' | 'too_many_pages' | 'too_many_people' }
+  | { kind: 'label_empty' | 'label_too_long' | 'label_line_break' | 'invalid_range'; index: number };
+
+/**
+ * The first reason the server would refuse `mentions` for a question with this `content`, or `null`
+ * when it would take them. It repeats the server's limits, so that a question which cannot be sent
+ * is stopped in the message box, where the reason can be shown beside what caused it.
+ */
+export function findChatMentionProblem(content: string, mentions: readonly ChatMention[]): ChatMentionProblem | null {
+  if (mentions.length > MAX_CHAT_MENTIONS) return { kind: 'too_many_mentions' };
+  if (mentionedPageIds(mentions).length > MAX_CHAT_MENTION_PAGES) return { kind: 'too_many_pages' };
+  if (mentionedPersonIds(mentions).length > MAX_CHAT_MENTION_PEOPLE) return { kind: 'too_many_people' };
+  let cursor = 0;
+
+  for (const [index, mention] of mentions.entries()) {
+    const place = placeOf(mention);
+
+    if (place.kind === 'carried') continue;
+    if (place.kind === 'invalid' || place.start < cursor) return { kind: 'invalid_range', index };
+    const fault = spanFault(content, place.start, place.end);
+    const length = place.end - place.start;
+
+    if (fault === 'range') return { kind: 'invalid_range', index };
+    if (length < MIN_CHAT_MENTION_SPAN_UTF16) return { kind: 'label_empty', index };
+    if (length > MAX_CHAT_MENTION_SPAN_UTF16) return { kind: 'label_too_long', index };
+    if (fault === 'line_break') return { kind: 'label_line_break', index };
+    cursor = place.end;
+  }
+
+  return null;
 }

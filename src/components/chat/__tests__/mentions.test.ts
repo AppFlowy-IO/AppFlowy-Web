@@ -1,12 +1,21 @@
 import {
   carriedPageIds,
   chatNameFromQuestion,
+  type ComposerSegment,
+  findChatMentionProblem,
   mentionedPageIds,
   mentionedPersonIds,
   readQuestionMentions,
+  serializeComposerSegments,
   splitQuestionContent,
 } from '@/components/chat/lib/mentions';
-import { type ChatMention } from '@/components/chat/types/mention';
+import {
+  type ChatMention,
+  MAX_CHAT_MENTION_PAGES,
+  MAX_CHAT_MENTION_PEOPLE,
+  MAX_CHAT_MENTION_SPAN_UTF16,
+  MAX_CHAT_MENTIONS,
+} from '@/components/chat/types/mention';
 import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
 
 const uuid = (kind: number, n: number) => `${kind}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -19,6 +28,10 @@ const page = (viewId: string, start?: number, end?: number): ChatMention =>
   start === undefined ? { type: 'page', view_id: viewId } : { type: 'page', view_id: viewId, start, end };
 const person = (id: string, start?: number, end?: number): ChatMention =>
   start === undefined ? { type: 'person', person_id: id } : { type: 'person', person_id: id, start, end };
+
+const text = (value: string): ComposerSegment => ({ kind: 'text', text: value });
+const pagePill = (viewId: string, label: string): ComposerSegment => ({ kind: 'page', viewId, label });
+const personPill = (id: string, label: string): ComposerSegment => ({ kind: 'person', personId: id, label });
 
 // The example of the wire contract: two mentions and the text around them.
 const question = '@Q3 Plan what did @Annie Lee commit to?';
@@ -237,5 +250,250 @@ describe('the name a chat takes from its first question', () => {
 
   it('keeps the question as it is when a range is bad', () => {
     expect(chatNameFromQuestion(question, [page(plan, 0, 8), person(annie, 17, 28)])).toBe(question);
+  });
+});
+
+describe('turning the message box into the question that is sent', () => {
+  it('writes each pill as @label and gives its range in the text', () => {
+    const segments = [
+      pagePill(plan, 'Q3 Plan'),
+      text(' what did '),
+      personPill(annie, 'Annie Lee'),
+      text(' commit to?'),
+    ];
+
+    expect(serializeComposerSegments(segments)).toStrictEqual({ content: question, mentions: questionMentions });
+  });
+
+  it('counts emoji and other characters outside the basic plane before and inside a label', () => {
+    const segments = [
+      text('😀👍🏽 see '),
+      pagePill(plan, '🚀 Launch 𠮷'),
+      text(' with '),
+      personPill(annie, '李雷 😀'),
+      text('\n👩‍👩‍👧 thanks'),
+    ];
+    const { content, mentions } = serializeComposerSegments(segments);
+
+    expect(content).toBe('😀👍🏽 see @🚀 Launch 𠮷 with @李雷 😀\n👩‍👩‍👧 thanks');
+    expect(mentions).toStrictEqual([page(plan, 11, 24), person(annie, 30, 36)]);
+    // The ranges are indexes of the JavaScript string that is sent.
+    expect(content.slice(11, 24)).toBe('@🚀 Launch 𠮷');
+    expect(content.slice(30, 36)).toBe('@李雷 😀');
+    expect(content.indexOf('@')).toBe(11);
+    expect(content.lastIndexOf('@')).toBe(30);
+  });
+
+  it('sends the text as it was typed, with its spaces and line breaks', () => {
+    const segments = [text('  \nLook at '), pagePill(plan, 'Plan'), text('\r\n\n and reply  \n')];
+    const { content, mentions } = serializeComposerSegments(segments);
+
+    expect(content).toBe('  \nLook at @Plan\r\n\n and reply  \n');
+    expect(mentions).toStrictEqual([page(plan, 11, 16)]);
+  });
+
+  it('gives one mention for each pill, in order, also for a page or person picked twice', () => {
+    const segments = [
+      pagePill(plan, 'Plan'),
+      personPill(annie, 'Annie'),
+      text(' '),
+      pagePill(plan, 'Plan'),
+      text(''),
+      personPill(annie, 'Annie'),
+    ];
+
+    expect(serializeComposerSegments(segments)).toStrictEqual({
+      content: '@Plan@Annie @Plan@Annie',
+      mentions: [page(plan, 0, 5), person(annie, 5, 11), page(plan, 12, 17), person(annie, 17, 23)],
+    });
+  });
+
+  it('sends typed text without any mention', () => {
+    expect(serializeComposerSegments([text('mail me @ noon')])).toStrictEqual({
+      content: 'mail me @ noon',
+      mentions: [],
+    });
+    expect(serializeComposerSegments([])).toStrictEqual({ content: '', mentions: [] });
+  });
+
+  it('adds the carried pages without a range, each once, after the mentions of the text', () => {
+    const segments = [text('Compare '), pagePill(plan, 'Plan'), text(' again')];
+
+    expect(serializeComposerSegments(segments, [roadmap, notes, roadmap])).toStrictEqual({
+      content: 'Compare @Plan again',
+      mentions: [page(plan, 8, 13), page(roadmap), page(notes)],
+    });
+  });
+
+  it('does not carry a page that the text mentions itself', () => {
+    const segments = [pagePill(plan, 'Plan'), text(' and '), personPill(annie, 'Annie')];
+
+    expect(serializeComposerSegments(segments, [plan, roadmap]).mentions).toStrictEqual([
+      page(plan, 0, 5),
+      person(annie, 10, 16),
+      page(roadmap),
+    ]);
+  });
+
+  it('carries pages for a question without pills', () => {
+    expect(serializeComposerSegments([text('And hiring?')], [plan])).toStrictEqual({
+      content: 'And hiring?',
+      mentions: [page(plan)],
+    });
+  });
+
+  it('puts a label with line breaks on one line', () => {
+    const { content, mentions } = serializeComposerSegments([pagePill(plan, 'Q3\r\nPlan\n\n2026\rfinal'), text('?')]);
+
+    expect(content).toBe('@Q3 Plan 2026 final?');
+    expect(mentions).toStrictEqual([page(plan, 0, 19)]);
+    expect(findChatMentionProblem(content, mentions)).toBeNull();
+  });
+
+  it('shortens a label that is too long for a mention', () => {
+    const { content, mentions } = serializeComposerSegments([pagePill(plan, 'a'.repeat(300)), text(' end')]);
+
+    expect(content).toBe(`@${'a'.repeat(255)}… end`);
+    expect(mentions).toStrictEqual([page(plan, 0, MAX_CHAT_MENTION_SPAN_UTF16)]);
+    expect(findChatMentionProblem(content, mentions)).toBeNull();
+  });
+
+  it('keeps a label that is exactly as long as a mention may be', () => {
+    const label = 'a'.repeat(MAX_CHAT_MENTION_SPAN_UTF16 - 1);
+
+    expect(serializeComposerSegments([pagePill(plan, label)]).content).toBe(`@${label}`);
+  });
+
+  it('never cuts an emoji in half when it shortens a label', () => {
+    // A cut after 255 units would fall between the two units of the 128th emoji.
+    const { content, mentions } = serializeComposerSegments([personPill(annie, '😀'.repeat(200)), text('😀')]);
+
+    expect(content).toBe(`@${'😀'.repeat(127)}…😀`);
+    expect(mentions).toStrictEqual([person(annie, 0, 256)]);
+    expect(findChatMentionProblem(content, mentions)).toBeNull();
+    expect(splitQuestionContent(content, mentions)).toEqual([
+      { kind: 'mention', text: `@${'😀'.repeat(127)}…`, mention: mentions[0], index: 0 },
+      { kind: 'text', text: '😀' },
+    ]);
+  });
+
+  it('gives back the same pills and text when the sent question is cut again', () => {
+    const segments = [text('😀 '), pagePill(plan, 'Plan 🚀'), text('\nand '), personPill(annie, '𠮷野'), text(' ✅')];
+    const { content, mentions } = serializeComposerSegments(segments, [notes]);
+    const runs = splitQuestionContent(content, mentions) ?? [];
+    const restored = runs.map((run): ComposerSegment => {
+      if (run.kind === 'text') return text(run.text);
+      const label = run.text.slice(1);
+
+      return run.mention.type === 'page'
+        ? pagePill(run.mention.view_id, label)
+        : personPill(run.mention.person_id, label);
+    });
+
+    expect(restored).toEqual(segments);
+    expect(carriedPageIds(mentions)).toEqual([notes]);
+  });
+});
+
+describe('checking mentions before a question is sent', () => {
+  const numbers = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
+  const pagePills = (ids: string[]) => ids.map((id, index) => pagePill(id, `Page ${index}`));
+  const personPills = (ids: string[]) => ids.map((id, index) => personPill(id, `Person ${index}`));
+  /** The question of a message box that holds these pills, with a space after each. */
+  const send = (pills: ComposerSegment[], carried: string[] = []) =>
+    serializeComposerSegments(
+      pills.flatMap((pill) => [pill, text(' ')]),
+      carried
+    );
+  const check = ({ content, mentions }: { content: string; mentions: ChatMention[] }) =>
+    findChatMentionProblem(content, mentions);
+  const pages = numbers(MAX_CHAT_MENTION_PAGES).map(pageId);
+  const people = numbers(MAX_CHAT_MENTION_PEOPLE).map(personId);
+
+  it('accepts the example of the wire contract', () => {
+    expect(findChatMentionProblem(question, questionMentions)).toBeNull();
+    expect(findChatMentionProblem('No mentions', [])).toBeNull();
+  });
+
+  it('accepts a question at every limit', () => {
+    // Every page and every person twice: twenty mentions of five pages and five people.
+    const sent = send([...pagePills(pages), ...personPills(people), ...pagePills(pages), ...personPills(people)]);
+
+    expect(sent.mentions).toHaveLength(MAX_CHAT_MENTIONS);
+    expect(mentionedPageIds(sent.mentions)).toHaveLength(MAX_CHAT_MENTION_PAGES);
+    expect(mentionedPersonIds(sent.mentions)).toHaveLength(MAX_CHAT_MENTION_PEOPLE);
+    expect(check(sent)).toBeNull();
+  });
+
+  it('refuses more mentions than the server takes, repeated ones included', () => {
+    const pills = numbers(MAX_CHAT_MENTIONS + 1).map((n) =>
+      n % 2 ? pagePill(plan, 'Plan') : personPill(annie, 'Annie')
+    );
+
+    expect(check(send(pills.slice(1)))).toBeNull();
+    expect(check(send(pills))).toEqual({ kind: 'too_many_mentions' });
+  });
+
+  it('counts carried pages towards the number of mentions', () => {
+    const sent = send(pagePills(Array<string>(MAX_CHAT_MENTIONS).fill(plan)), [roadmap]);
+
+    expect(sent.mentions).toHaveLength(MAX_CHAT_MENTIONS + 1);
+    expect(check(sent)).toEqual({ kind: 'too_many_mentions' });
+  });
+
+  it('refuses more different pages than the server takes, carried ones included', () => {
+    const another = pageId(99);
+
+    expect(check(send(pagePills([...pages, ...pages])))).toBeNull();
+    expect(check(send(pagePills(pages.slice(1)), [pages[0]]))).toBeNull();
+    expect(check(send(pagePills([...pages, another])))).toEqual({ kind: 'too_many_pages' });
+    expect(check(send(pagePills(pages), [another]))).toEqual({ kind: 'too_many_pages' });
+    expect(check(send([], [...pages, another]))).toEqual({ kind: 'too_many_pages' });
+  });
+
+  it('refuses more different people than the server takes', () => {
+    expect(check(send(personPills([...people, ...people])))).toBeNull();
+    expect(check(send(personPills([...people, personId(99)])))).toEqual({ kind: 'too_many_people' });
+  });
+
+  it('refuses a pill without a label', () => {
+    const { content, mentions } = serializeComposerSegments([
+      text('See '),
+      pagePill(plan, 'Plan'),
+      pagePill(roadmap, ''),
+    ]);
+
+    expect(content).toBe('See @Plan@');
+    expect(findChatMentionProblem(content, mentions)).toEqual({ kind: 'label_empty', index: 1 });
+  });
+
+  it('refuses a label longer than the server takes', () => {
+    const longest = `@${'a'.repeat(MAX_CHAT_MENTION_SPAN_UTF16 - 1)}`;
+
+    expect(findChatMentionProblem(longest, [page(plan, 0, MAX_CHAT_MENTION_SPAN_UTF16)])).toBeNull();
+    expect(findChatMentionProblem(`${longest}a`, [page(plan, 0, MAX_CHAT_MENTION_SPAN_UTF16 + 1)])).toEqual({
+      kind: 'label_too_long',
+      index: 0,
+    });
+  });
+
+  it.each(['\n', '\r'])('refuses a label that runs over a line break: %j', (lineBreak) => {
+    const content = `Hi @Annie${lineBreak}Lee`;
+
+    expect(findChatMentionProblem(content, [person(annie, 3, 13)])).toEqual({ kind: 'label_line_break', index: 0 });
+    expect(findChatMentionProblem(content, [person(annie, 3, 9)])).toBeNull();
+  });
+
+  it.each<[string, string, ChatMention[], number]>([
+    ['a range past the end', '@Plan', [page(plan, 0, 6)], 0],
+    ['an empty range', '@Plan', [page(plan, 0, 0)], 0],
+    ['a range that does not start at an @', 'See @Plan', [page(roadmap), page(plan, 3, 9)], 1],
+    ['ranges out of order', '@A and @B', [page(plan, 7, 9), page(roadmap, 0, 2)], 1],
+    ['ranges that overlap', '@Annie Lee', [person(annie, 0, 6), person(eva, 5, 10)], 1],
+    ['an end between the two units of an emoji', '@a😀', [page(plan, 0, 3)], 0],
+    ['half a range', '@Plan', [{ type: 'page', view_id: plan, end: 5 }], 0],
+    ['a person without a range', '@Plan @Annie', [page(plan, 0, 5), person(annie)], 1],
+  ])('refuses %s', (_name, content, mentions, index) => {
+    expect(findChatMentionProblem(content, mentions)).toEqual({ kind: 'invalid_range', index });
   });
 });
