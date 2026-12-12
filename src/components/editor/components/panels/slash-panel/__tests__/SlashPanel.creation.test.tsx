@@ -435,7 +435,7 @@ describe('linking an existing dashboard from the slash menu', () => {
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        'dashboard.widget.copyFailed',
+        'error.widgetCopyFailed',
         expect.objectContaining({
           description: 'error.requestRefused',
           action: expect.objectContaining({ label: 'error.copyDetails' }),

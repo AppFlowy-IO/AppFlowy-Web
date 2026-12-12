@@ -2196,6 +2196,7 @@
       "drag": "Drag to move",
       "deleteRowPrompt_one": "Are you sure you want to delete {{count}} row? This action cannot be undone.",
       "deleteRowPrompt_many": "Are you sure you want to delete {{count}} rows? This action cannot be undone.",
+      "deleteRowPrompt_other": "Are you sure you want to delete {{count}} rows? This action cannot be undone.",
       "deleteCardPrompt": "Are you sure you want to delete this card? This action cannot be undone.",
       "dragAndClick": "Drag to move, click to open menu",
       "insertRecordAbove": "Insert record above",
@@ -3678,6 +3679,7 @@
     "weAreSorry": "We're sorry",
     "copyDetails": "Copy error details",
     "requestRefused": "The server refused the request (error {{code}}).",
+    "widgetCopyFailed": "Could not copy the \"{{name}}\" widget",
     "generalError": "Something went wrong. Please try again later",
     "loadingViewError": "We're having trouble loading this view. Please check your internet connection, refresh the app, and do not hesitate to reach out to the team if the issue continues.",
     "syncError": "Data is not synced from another device",
@@ -4401,7 +4403,7 @@
     "isNewTemplate": "PIN to New template",
     "featured": "PIN to Featured",
     "relatedTemplates": "Related Templates",
-    "requiredField": "{field} is required",
+    "requiredField": "{{field}} is required",
     "addCategory": "Add \"{{category}}\"",
     "addNewCategory": "Add new category",
     "addNewCreator": "Add new creator",
@@ -5329,7 +5331,6 @@
       "close": "Close",
       "offline": "Available when you're back online",
       "openFailed": "Could not open the view",
-      "copyFailed": "Could not copy the \"{{name}}\" widget",
       "viewNameHint": "Renames this view"
     },
     "picker": {
