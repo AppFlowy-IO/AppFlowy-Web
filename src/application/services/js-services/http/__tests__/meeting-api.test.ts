@@ -139,7 +139,7 @@ describe('Flutter meeting HTTP contract', () => {
   });
 
   it('submits Flutter’s JSON model request and exact duration without a second billing call', async () => {
-    const body = { audio_url: 'https://cdn.example.com/file', speaker_labels: true, speech_models: ['universal-3-pro', 'universal-2'], language_detection: true };
+    const body = { audio_url: 'https://cdn.example.com/file', speaker_labels: true, speech_models: ['assemblyai-stt-3-7', 'universal-2'], language_detection: true };
 
     http.onPost(matchCloudPath('/api/meeting/workspace/v2/transcribe-audio')).reply((request) => {
       expect(JSON.parse(request.data)).toEqual(body);
@@ -176,7 +176,7 @@ describe('Flutter meeting HTTP contract', () => {
         message: 'Allowance resets tomorrow',
       },
     });
-    await expect(submitMeetingTranscript('workspace', { audio_url: 'https://example.com/a.mp3', speaker_labels: true, speech_models: ['universal-3-pro'] }, 0))
+    await expect(submitMeetingTranscript('workspace', { audio_url: 'https://example.com/a.mp3', speaker_labels: true, speech_models: ['assemblyai-stt-3-7'] }, 0))
       .rejects.toMatchObject({ code: 1129, message: 'Allowance resets tomorrow', diagnosticMessage: 'Internal quota diagnostic' });
   });
 

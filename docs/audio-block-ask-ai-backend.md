@@ -38,7 +38,7 @@ AppFlowy API calls use the authenticated workspace. Ordinary API responses use t
 
 Transcription results expose `id`, `status`, optional `text`, `audio_duration` in seconds, `language_code`, `words`, and `error`. Word/paragraph `start` and `end` timestamps are in milliseconds; normalized Web segments use seconds. Preserve speaker and timing metadata even though the audio composer currently sends only plain transcript text to the writer.
 
-The client currently requests `['universal-3-pro', 'universal-2']` for automatic language detection and `['universal-3-pro']` for an explicit source language. These are observed client values, not verified provider capabilities. It may make a second, language-specific submission after detection for English, Spanish, French, German, Italian, or Portuguese; backend quota and billing behavior must account for this flow.
+The client requests `['assemblyai-stt-3-7', 'universal-2']` for automatic language detection and `['assemblyai-stt-3-7']` for an explicit source language such as Japanese (`ja`). Auto may make a second, language-specific submission after detecting English, Spanish, French, German, Italian, Portuguese, or Japanese. Account for this flow in quota and billing.
 
 Current writer payload, simplified to the fields relevant here:
 

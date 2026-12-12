@@ -1488,6 +1488,23 @@
   },
   "document": {
     "menuName": "ドキュメント",
+    "aiMeeting": {
+      "import": {
+        "language": "文字起こしの言語",
+        "languageSupportMessage": "日本語、英語、スペイン語、フランス語、ドイツ語、イタリア語、ポルトガル語から選択できます。「自動」を選ぶと、話されている言語を検出します。",
+        "dismissLanguageBanner": "対応言語の案内を閉じる",
+        "languages": {
+          "auto": "自動",
+          "en": "英語",
+          "es": "スペイン語",
+          "fr": "フランス語",
+          "de": "ドイツ語",
+          "it": "イタリア語",
+          "pt": "ポルトガル語",
+          "ja": "日本語"
+        }
+      }
+    },
     "date": {
       "timeHintTextInTwelveHour": "01:00 PM",
       "timeHintTextInTwentyFourHour": "13:00"

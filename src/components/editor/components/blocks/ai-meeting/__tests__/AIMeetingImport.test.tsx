@@ -30,7 +30,7 @@ describe('Flutter welcome actions and Figma banners', () => {
     const onUpload = jest.fn();
     const onPasteUrl = jest.fn();
 
-    render(<AIMeetingWelcome disabled={false} onUpload={onUpload} onPasteUrl={onPasteUrl} />);
+    render(<AIMeetingWelcome language='auto' onLanguageChange={jest.fn()} disabled={false} onUpload={onUpload} onPasteUrl={onPasteUrl} />);
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Transcribe audio file', 'Paste YouTube URL']);
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe audio file' }));
     fireEvent.click(screen.getByRole('button', { name: 'Paste YouTube URL' }));
@@ -43,7 +43,7 @@ describe('Flutter welcome actions and Figma banners', () => {
     const onUpload = jest.fn();
     const onPasteUrl = jest.fn();
 
-    render(<AIMeetingWelcome disabled onUpload={onUpload} onPasteUrl={onPasteUrl} />);
+    render(<AIMeetingWelcome language='auto' onLanguageChange={jest.fn()} disabled onUpload={onUpload} onPasteUrl={onPasteUrl} />);
     screen.getAllByRole('button').forEach((button) => expect((button as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Transcribe audio file' }));
     expect(onUpload).not.toHaveBeenCalled();
@@ -119,9 +119,9 @@ describe('Flutter welcome actions and Figma banners', () => {
 
     render(<AIMeetingTranscriptLanguage value='en' disabled={false} onChange={onChange} />);
     expect(screen.getByText('EN')).toBeTruthy();
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Auto', 'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese']);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Transcript language' }), { target: { value: 'fr' } });
-    expect(onChange).toHaveBeenCalledWith('fr');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Auto', 'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese', 'Japanese']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Transcript language' }), { target: { value: 'ja' } });
+    expect(onChange).toHaveBeenCalledWith('ja');
   });
 
   it('keeps unsupported saved language codes readable without selecting a different language', () => {

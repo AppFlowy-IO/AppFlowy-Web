@@ -2487,7 +2487,7 @@
           "craftingSummary": "Crafting your summary"
         },
         "language": "Transcript language",
-        "languageSupportMessage": "We currently support audio transcription in six languages: English, Spanish, French, German, Italian, and Portuguese.",
+        "languageSupportMessage": "Use Auto to detect the spoken language, or choose English, Spanish, French, German, Italian, Portuguese, or Japanese.",
         "dismissLanguageBanner": "Dismiss language support message",
         "languages": {
           "auto": "Auto",
@@ -2496,7 +2496,8 @@
           "fr": "French",
           "de": "German",
           "it": "Italian",
-          "pt": "Portuguese"
+          "pt": "Portuguese",
+          "ja": "Japanese"
         },
         "clickTo": "Click to",
         "retry": "Retry",
