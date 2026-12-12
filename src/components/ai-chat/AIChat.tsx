@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getAxiosInstance } from '@/application/services/js-services/http';
 import { getUserIconUrl } from '@/application/user-metadata';
 import { useAIChatContext } from '@/components/ai-chat/AIChatProvider';
+import { ChatMentionComposer } from '@/components/ai-chat/mentions/ChatMentionComposer';
 import { useAppOperations, useCurrentWorkspaceId, useOpenPageModal } from '@/components/app/app.hooks';
 import { useCurrentUserWorkspaceAvatar } from '@/components/app/useWorkspaceMemberProfile';
 import { Chat } from '@/components/chat/chat';
@@ -122,6 +123,7 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
           onOpenView={handleOpenSource}
           loadDatabasePrompts={loadDatabasePrompts}
           testDatabasePromptConfig={testDatabasePromptConfig}
+          mentionComposer={ChatMentionComposer}
         />
       </div>
 
