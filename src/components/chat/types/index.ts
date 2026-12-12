@@ -42,8 +42,9 @@ export interface ChatProps {
    */
   mentionComposer?: ChatMentionComposer;
   /**
-   * Draws a page or person that a sent question mentions. Without it, every question is shown as
-   * the text it was sent as.
+   * Draws a page or person that a question mentions: in a sent question, and where the chat shows
+   * what the next one takes along. Without it, every question is shown as the text it was sent as,
+   * and no page is carried from one question to the next.
    */
   renderQuestionMention?: RenderQuestionMention;
 }
