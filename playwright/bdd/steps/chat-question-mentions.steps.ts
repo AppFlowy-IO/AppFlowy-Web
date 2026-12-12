@@ -21,6 +21,7 @@ import {
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
 import { ChatSelectors } from '../../support/selectors';
+import { grantWorkspaceProSubscription } from '../../support/subscription-test-helpers';
 
 const { After, Before, Given, When, Then } = createBdd();
 
@@ -182,6 +183,10 @@ async function createActor(request: APIRequestContext, name: string): Promise<Ac
 /** `member` joins the workspace through an invite code, as a member and not as a guest. */
 async function joinWorkspace(request: APIRequestContext, owner: Actor, member: Actor, workspace: string) {
   const path = `/api/workspace/${workspace}/invite-code`;
+
+  // A hosted server, which CI's backend is, lets a Free workspace hold one member: its owner.
+  grantWorkspaceProSubscription(workspace);
+
   const created = await apiPost<{ code: string | null }>(request, owner.token, path, { validity_period_hours: 24 });
   const code = created.code ?? (await apiGet<{ code: string | null }>(request, owner.token, path)).code;
 
