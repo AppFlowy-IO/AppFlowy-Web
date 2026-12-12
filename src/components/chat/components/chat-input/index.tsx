@@ -22,6 +22,7 @@ import {
   chatMentionCapability,
   findChatMentionProblem,
   type SerializedQuestion,
+  withCarriedPages,
 } from '@/components/chat/lib/mentions';
 import {
   boxQuestion,
@@ -51,6 +52,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Log } from '@/utils/log';
 
+import { CarriedPages } from './carried-pages';
 import { MentionRefusals } from './mention-refusals';
 import { ModelSelector } from './model-selector';
 import { PromptModal } from './prompt-modal';
@@ -64,13 +66,18 @@ export interface ChatInputHandle {
   editQuestion: (question: string, mentions?: readonly ChatMention[]) => void;
 }
 
-/** Why the server would not take the mentions of a question, in words for the sender. */
-function mentionProblemMessage(problem: ChatMentionProblem, t: TFunction): string {
+/**
+ * Why the server would not take the mentions of a question, in words for the sender. `carried`
+ * says that the question would pass without the pages it carries from the last one.
+ */
+function mentionProblemMessage(problem: ChatMentionProblem, carried: boolean, t: TFunction): string {
   switch (problem.kind) {
     case 'too_many_mentions':
       return t('chat.mentions.tooMany', { max: MAX_CHAT_MENTIONS });
     case 'too_many_pages':
-      return t('chat.mentions.tooManyPages', { max: MAX_CHAT_MENTION_PAGES });
+      return t(carried ? 'chat.mentions.tooManyPagesWithCarried' : 'chat.mentions.tooManyPages', {
+        max: MAX_CHAT_MENTION_PAGES,
+      });
     case 'too_many_people':
       return t('chat.mentions.tooManyPeople', { max: MAX_CHAT_MENTION_PEOPLE });
     case 'label_empty':
@@ -106,6 +113,8 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     chatSettings,
     updateChatSettings,
     ragScopeState,
+    carriedPages,
+    stopCarryingPage,
   } = useMessagesHandlerContext();
   const { responseFormat, responseMode, setResponseFormat, setResponseMode } = useResponseFormatContext();
   const { openModal, currentPromptId, updateCurrentPromptId, reloadDatabasePrompts } = usePromptModal();
@@ -207,10 +216,12 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
 
     // Only the box with the @ menu holds mentions that the sender picked for this chat.
     const sent = Composer ? question : textQuestion(question.content);
-    const problem = findChatMentionProblem(sent.content, sent.mentions);
+    const ownProblem = findChatMentionProblem(sent.content, sent.mentions);
+    // The pages of the last question go with this one, and count towards what one question may mention.
+    const problem = ownProblem ?? findChatMentionProblem(sent.content, withCarriedPages(sent.mentions, carriedPages));
 
     if (problem) {
-      toast.error(mentionProblemMessage(problem, t));
+      toast.error(mentionProblemMessage(problem, !ownProblem, t));
       return;
     }
 
@@ -245,6 +256,11 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
 
   const handleRemoveRefused = (target: ChatMentionTarget) => {
     setDraft((current) => questionWithoutMention(current, target));
+    focusBox();
+  };
+
+  const handleStopCarrying = (viewId: string) => {
+    stopCarryingPage(viewId);
     focusBox();
   };
 
@@ -302,6 +318,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       exit='hidden'
       className={'w-full'}
     >
+      <CarriedPages viewIds={carriedPages} disabled={questionSending} onRemove={handleStopCarrying} />
       <div
         ref={containerRef}
         className={`relative flex flex-col justify-between gap-1 border ${

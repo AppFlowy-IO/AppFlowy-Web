@@ -8,6 +8,7 @@ import type { ChatRequest } from '@/components/chat/request/chat-request';
 import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import type { ChatMentionComposerProps } from '@/components/chat/types/composer';
 import type { ChatMention } from '@/components/chat/types/mention';
+import type { QuestionMentionProps } from '@/components/chat/types/question-mention';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 const PAGE = '11111111-1111-4111-8111-111111111111';
@@ -27,6 +28,7 @@ const question: SerializedQuestion = {
 const mockSubmit = jest.fn();
 const mockToastError = jest.fn();
 const mockFocus = jest.fn();
+const mockStopCarrying = jest.fn();
 const mockTranslate = (key: string) => key;
 const request = {} as ChatRequest;
 let mockSettings: Record<string, unknown> = {};
@@ -35,6 +37,9 @@ let mockEdit: { question: string; mentions?: ChatMention[] } = { question: '' };
 // What the chat last gave its message box, when that box is the one with the @ menu.
 let mockBox: ChatMentionComposerProps | undefined;
 let mockBoxFails = false;
+// The pages the next question carries from the reader's last one, and whether a question is on its way.
+let mockCarried: string[] = [];
+let mockSending = false;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args) } }));
@@ -70,10 +75,13 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
   useMessagesHandlerContext: () => ({
     submitQuestion: mockSubmit,
+    questionSending: mockSending,
     sourceChoice: mockSourceChoice,
     chatSettings: { web_search_enabled: false, source_mode: 'workspace', ...mockSettings },
     updateChatSettings: jest.fn(),
     ragScopeState: { status: 'ready' },
+    carriedPages: mockCarried,
+    stopCarryingPage: mockStopCarrying,
   }),
 }));
 
@@ -82,6 +90,11 @@ function MentionBox(props: ChatMentionComposerProps) {
   useImperativeHandle(props.handle, () => ({ focus: mockFocus }));
   if (mockBoxFails) throw new Error('the editor could not draw');
   return <div data-testid='mention-box'>{props.value.content}</div>;
+}
+
+/** What the app around the chat draws for a mention. Here: the id of the page or person, marked as a pill. */
+function renderQuestionMention({ mention }: QuestionMentionProps) {
+  return <span data-testid='pill'>{mention.type === 'page' ? mention.view_id : mention.person_id}</span>;
 }
 
 /** The chat, in an app that supplies a message box with an @ menu, or (`null`) in one that does not. */
@@ -93,6 +106,7 @@ function chat(mentionComposer: typeof MentionBox | null = MentionBox) {
         chatId='chat'
         requestInstance={request}
         mentionComposer={mentionComposer ?? undefined}
+        renderQuestionMention={renderQuestionMention}
       />
     </TooltipProvider>
   );
@@ -135,6 +149,8 @@ beforeEach(() => {
   mockEdit = { question: '' };
   mockBox = undefined;
   mockBoxFails = false;
+  mockCarried = [];
+  mockSending = false;
   saveGoTrueAuth(
     JSON.stringify({ access_token: 'token', refresh_token: 'refresh', expires_at: 2000000000, user: { id: 'ada' } })
   );
@@ -406,6 +422,97 @@ describe('a question the server refuses for what it mentions', () => {
     again.show();
     await again.finish(true);
     expect(mockBox?.value).toEqual(EMPTY);
+  });
+});
+
+describe('the pages the next question carries from the last one', () => {
+  const pages = ['1', '2', '3', '4', '5', '6'].map((digit) => PAGE.replace(/1/g, digit));
+  const carriedRow = () => screen.queryByTestId('chat-input-carried-pages');
+  /** A box that holds one pill for each of these pages. */
+  const typed = (viewIds: string[]): SerializedQuestion => ({
+    content: viewIds.map(() => '@P').join(' '),
+    mentions: viewIds.map((view_id, index) => ({ type: 'page', view_id, start: index * 3, end: index * 3 + 2 })),
+  });
+
+  it('take no room above the box when there are none', () => {
+    render(chat());
+
+    expect(carriedRow()).toBeNull();
+  });
+
+  it('are shown above the box, drawn by the app, each with a button that stops carrying it', () => {
+    mockCarried = [PAGE, OTHER_PAGE];
+    render(chat());
+
+    expect(carriedRow()?.textContent).toContain('chat.mentions.fromLastQuestion');
+    expect(screen.getAllByTestId('pill').map((pill) => pill.textContent)).toEqual([PAGE, OTHER_PAGE]);
+    // The row is no part of the box: it stands above the frame that holds the box.
+    expect(carriedRow()?.contains(screen.getByTestId('mention-box'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: `chat.mentions.remove ${OTHER_PAGE}` }));
+    expect(mockStopCarrying.mock.calls).toEqual([[OTHER_PAGE]]);
+    // The sender goes on typing.
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('are shown with the plain box as well, which mentions nothing itself', () => {
+    mockCarried = [PAGE];
+    render(chat(null));
+
+    expect(plainBox()).not.toBeNull();
+    expect(screen.getAllByTestId('pill').map((pill) => pill.textContent)).toEqual([PAGE]);
+  });
+
+  it('cannot be taken out while a question is being sent', () => {
+    mockCarried = [PAGE];
+    mockSending = true;
+    render(chat());
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: `chat.mentions.remove ${PAGE}` }).disabled).toBe(true);
+  });
+
+  it('are added by the chat when the question is sent: the box passes on what it holds itself', () => {
+    mockCarried = [OTHER_PAGE];
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    mockSubmit.mockResolvedValue(true);
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), question.mentions);
+  });
+
+  it('count towards the pages that one question may mention', () => {
+    mockCarried = pages.slice(0, 3);
+    render(chat());
+    act(() => mockBox?.onChange(typed(pages.slice(3))));
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    // Three pages in the box are fine by themselves. With the three it carries, the question has six.
+    expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooManyPagesWithCarried');
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(mockBox?.value).toEqual(typed(pages.slice(3)));
+  });
+
+  it('count once when the box mentions the same page again', () => {
+    mockCarried = pages.slice(0, 3);
+    render(chat());
+    // Two of the three carried pages are typed again, with two new ones: five pages in all.
+    act(() => mockBox?.onChange(typed([pages[0], pages[1], pages[3], pages[4]])));
+    mockSubmit.mockResolvedValue(true);
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('are not blamed for a box that mentions too many pages by itself', () => {
+    mockCarried = [pages[0]];
+    render(chat());
+    act(() => mockBox?.onChange(typed(pages)));
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooManyPages');
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 });
 
