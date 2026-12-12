@@ -183,8 +183,19 @@ export function flattenViews (views: View[]): View[] {
   return result;
 }
 
-export function getOutlineExpands () {
-  const expandView = localStorage.getItem('outline_expanded');
+const LEGACY_EXPAND_KEY = 'outline_expanded';
+
+const expandStorageKey = (workspaceId?: string) =>
+  workspaceId ? `${LEGACY_EXPAND_KEY}_${workspaceId}` : LEGACY_EXPAND_KEY;
+
+export function getOutlineExpands (workspaceId?: string) {
+  // Expand state is scoped per workspace: a single global entry meant that opening one
+  // workspace validated (and pruned) the restored ids of every other workspace, so a
+  // switch always collapsed the target workspace's spaces. Fall back to the legacy global
+  // entry so existing users keep their state; the next write migrates it to the scoped key.
+  const expandView =
+    localStorage.getItem(expandStorageKey(workspaceId)) ??
+    (workspaceId ? localStorage.getItem(LEGACY_EXPAND_KEY) : null);
 
   try {
     return JSON.parse(expandView || '{}');
@@ -193,8 +204,8 @@ export function getOutlineExpands () {
   }
 }
 
-export function setOutlineExpands (viewId: string, isExpanded: boolean) {
-  const expands = getOutlineExpands();
+export function setOutlineExpands (viewId: string, isExpanded: boolean, workspaceId?: string) {
+  const expands = getOutlineExpands(workspaceId);
 
   if (isExpanded) {
     expands[viewId] = true;
@@ -202,7 +213,7 @@ export function setOutlineExpands (viewId: string, isExpanded: boolean) {
     delete expands[viewId];
   }
 
-  localStorage.setItem('outline_expanded', JSON.stringify(expands));
+  localStorage.setItem(expandStorageKey(workspaceId), JSON.stringify(expands));
 }
 
 export function findShareWithMeSpace (views: View[]): View | null {

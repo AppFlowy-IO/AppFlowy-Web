@@ -670,6 +670,7 @@
     "formulaField": "Compute a value from other properties with a formula"
   },
   "sideBar": {
+    "spacePages": "Pages in {{name}}",
     "closeSidebar": "Close sidebar",
     "openSidebar": "Open sidebar",
     "expandSidebar": "Expand as full page",

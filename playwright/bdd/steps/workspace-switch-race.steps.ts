@@ -18,6 +18,7 @@ type WorkspaceSwitchRaceState = {
   originalWorkspaceId?: string;
   source?: TestWorkspace;
   target?: TestWorkspace;
+  notesId?: string;
   delayArmed: boolean;
   delayedRequestHandled: boolean;
   delayedRequestStarted?: Promise<void>;
@@ -153,12 +154,92 @@ When('I switch to the target workspace', async ({ page }) => {
   const target = requireTarget(state);
 
   await installSidebarMismatchObserver(page, target.name, source.spaceName);
+  await switchToWorkspace(page, target);
+});
+
+async function switchToWorkspace(page: Page, target: TestWorkspace) {
   await WorkspaceSelectors.dropdownTrigger(page).click();
   await expect(WorkspaceSelectors.dropdownContent(page)).toBeVisible({ timeout: 15000 });
   await workspaceItemByName(page, target.name).click();
 
   await expect(page).toHaveURL(new RegExp(`/app/${target.id}(?:/|$)`), { timeout: 30000 });
   await expect(page.getByTestId('current-workspace-name')).toHaveText(target.name, { timeout: 30000 });
+}
+
+Given("I have visited Sprint notes inside the target workspace's Projects space", async ({ page, request }) => {
+  const state = requireState(page);
+  const source = requireSource(state);
+  const target = requireTarget(state);
+  const token = state.token!;
+  const addDocument = async (workspaceId: string, parentId: string, name: string) => {
+    const doc = await apiRequest<{ view_id: string }>(request, token, 'post', `/api/workspace/${workspaceId}/page-view`, {
+      parent_view_id: parentId,
+      layout: 0,
+      name,
+    });
+
+    return doc.view_id;
+  };
+
+  const reference = await createSpace(request, token, source.id, 'Reference');
+  await addDocument(source.id, reference, 'Release checklist');
+  const projects = await createSpace(request, token, target.id, 'Projects');
+  const roadmap = await addDocument(target.id, projects, 'Roadmap');
+  state.notesId = await addDocument(target.id, roadmap, 'Sprint notes');
+
+  // Open the document normally so the app remembers it as this workspace's last page.
+  await page.goto(`/app/${target.id}/${state.notesId}`);
+  await expect(page.locator(`#editor-${state.notesId}`)).toBeVisible({ timeout: 30000 });
+  const row = page.getByTestId(`space-${projects}`);
+
+  await expect(row).toBeVisible();
+  if ((await row.getAttribute('data-expanded')) === 'true') {
+    await row.getByTestId('space-name').click();
+  }
+  await expect(row).toHaveAttribute('data-expanded', 'false');
+});
+
+When('I switch to the source workspace', async ({ page }) => {
+  await switchToWorkspace(page, requireSource(requireState(page)));
+});
+
+When('I expand the Reference space to see its Release checklist', async ({ page }) => {
+  await spaceName(page, 'Reference').click();
+  await expect(SpaceSelectors.itemByName(page, 'Reference').getByText('Release checklist', { exact: true })).toBeVisible();
+});
+
+Then('Sprint notes is selected and visible under Projects without reloading', async ({ page }) => {
+  const state = requireState(page);
+  await expect(page).toHaveURL(new RegExp(`/app/${requireTarget(state).id}/${state.notesId}$`));
+  await expect(page.locator(`#editor-${state.notesId}`)).toBeVisible();
+  const projects = SpaceSelectors.itemByName(page, 'Projects');
+  await expect(projects.getByText('Roadmap', { exact: true })).toBeVisible();
+  await expect(projects.getByTestId(`page-${state.notesId}`)).toHaveAttribute('data-selected', 'true');
+  await expect(projects.getByText('Sprint notes', { exact: true })).toBeVisible();
+});
+
+Then('I can collapse and expand Projects while the empty space has no disclosure', async ({ page }) => {
+  const projects = SpaceSelectors.itemByName(page, 'Projects');
+  const toggle = projects.getByRole('button', { name: 'Pages in Projects', exact: true });
+  const emptyName = requireTarget(requireState(page)).spaceName;
+  const empty = SpaceSelectors.itemByName(page, emptyName);
+
+  await expect(empty.getByTestId('space-name')).toBeVisible();
+  await expect(empty.getByRole('button', { name: `Pages in ${emptyName}` })).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(projects.getByText('Roadmap', { exact: true })).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.press('Enter');
+  await expect(projects.getByText('Roadmap', { exact: true })).toBeVisible();
+});
+
+Then('the Release checklist is still visible in Reference', async ({ page }) => {
+  await expect(SpaceSelectors.itemByName(page, 'Reference').getByText('Release checklist', { exact: true })).toBeVisible();
+});
+
+When('I reload the source workspace', async ({ page }) => {
+  await page.reload();
 });
 
 Then('the target workspace outline is visible', async ({ page }) => {
@@ -212,13 +293,14 @@ async function createWorkspace(request: APIRequestContext, token: string, name: 
   return data.workspace_id;
 }
 
-async function createSpace(request: APIRequestContext, token: string, workspaceId: string, name: string): Promise<void> {
-  await apiRequest<{ view_id: string }>(request, token, 'post', `/api/workspace/${workspaceId}/space`, {
+async function createSpace(request: APIRequestContext, token: string, workspaceId: string, name: string): Promise<string> {
+  const space = await apiRequest<{ view_id: string }>(request, token, 'post', `/api/workspace/${workspaceId}/space`, {
     name,
     space_icon: '',
     space_icon_color: '#00BCF0',
     space_permission: 0,
   });
+  return space.view_id;
 }
 
 async function openWorkspace(request: APIRequestContext, token: string, workspaceId: string): Promise<void> {
