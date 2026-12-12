@@ -732,6 +732,8 @@ export function MentionPanel({
   notifyOnInsert = true,
   onPersonPicked,
   canCreatePages = true,
+  include,
+  hideNotificationToggle = false,
 }: {
   notifyOnInsert?: boolean;
   onPersonPicked?: (personId: string, requireNotification: boolean) => void;
@@ -741,6 +743,14 @@ export function MentionPanel({
    * does. The local fallback keeps its own rule.
    */
   canCreatePages?: boolean;
+  /**
+   * The kinds the host can take, out of those the panel's trigger offers. Unset, the trigger
+   * decides alone, as in a document. The AI chat's message box lists people, pages and databases,
+   * so its menu has no dates, reminders, links or database rows. An empty list offers nothing.
+   */
+  include?: readonly MentionTargetKind[];
+  /** Leaves out the "Send notification" switch, where a mention notifies no one. */
+  hideNotificationToggle?: boolean;
 } = {}) {
   const {
     isPanelOpen,
@@ -868,9 +878,20 @@ export function MentionPanel({
   // The query an arrow key took the highlight at: it stays on its item until the next keystroke.
   const selectionLockRef = useRef<string | undefined>(undefined);
   const hasMentionSearchQuery = Boolean(searchText?.trim());
-  const mentionInclude = activePanel === PanelType.PageReference
+  const triggerMentionInclude = activePanel === PanelType.PageReference
     ? PAGE_REFERENCE_INCLUDE
     : enableReminderMentions === false ? MENTION_INCLUDE_WITHOUT_REMINDERS : DEFAULT_MENTION_INCLUDE;
+  // The host's kinds as one value, so that a list a host builds on every render changes nothing.
+  const hostIncludeKey = include?.join(',');
+  const mentionInclude = useMemo(() => {
+    if (hostIncludeKey === undefined) return triggerMentionInclude;
+
+    const hostKinds = hostIncludeKey.split(',');
+
+    return triggerMentionInclude.filter((kind) => hostKinds.includes(kind));
+  }, [hostIncludeKey, triggerMentionInclude]);
+  // A server reads a request that names no kind as one for every kind, so none is sent.
+  const offersNoKind = mentionInclude.length === 0;
   // The picker's request for `query`, with the opt-ins its lane carries: only what the server
   // advertises, so a server that advertises nothing gets today's request. Every request and cache
   // key the picker builds for a query comes from it, so a bare `@` answer is found again by its key.
@@ -933,10 +954,12 @@ export function MentionPanel({
     if (!useLocalMentionFallback) return [];
 
     const query = searchText?.trim().toLowerCase() ?? '';
-    const includeDates = activePanel === PanelType.Mention;
-    const pageItems = mentionableFallbackViews
-      .filter((view) => !query || (view.name ?? '').toLowerCase().includes(query))
-      .map(viewToPageMentionItem);
+    const includeDates = activePanel === PanelType.Mention && mentionInclude.includes(MentionTargetKind.Date);
+    const pageItems = mentionInclude.includes(MentionTargetKind.Page)
+      ? mentionableFallbackViews
+          .filter((view) => !query || (view.name ?? '').toLowerCase().includes(query))
+          .map(viewToPageMentionItem)
+      : [];
     const dateItems = includeDates ? getDateMentionItems(t, query) : [];
     const sections: MentionSearchSection[] = [];
 
@@ -961,7 +984,7 @@ export function MentionPanel({
     }
 
     return sections;
-  }, [activePanel, mentionableFallbackViews, searchText, t, useLocalMentionFallback]);
+  }, [activePanel, mentionInclude, mentionableFallbackViews, searchText, t, useLocalMentionFallback]);
   // Pick memory (MEN-WEB-10), off by default: what this user inserted after typing what, read from
   // the device once per opening. It orders the answer to a typed search once that answer is on
   // screen (a pending one shows the loading state as before), and brings a picked target the
@@ -1397,14 +1420,22 @@ export function MentionPanel({
   // fallback titles its own ("Recent pages"). An item a Suggested section lists shows there alone
   // (MEN-X-10), and Suggested comes first, as every layout keeps it.
   const pickerMentionSections = useMemo(() => {
+    // A host that lists its kinds shows no other, whatever a server or this tab answers with.
+    const offeredSections =
+      hostIncludeKey === undefined
+        ? sourceMentionSections
+        : sourceMentionSections.map((section) => ({
+            ...section,
+            items: section.items.filter((item) => mentionInclude.includes(item.kind)),
+          }));
     const sections = layoutMentionSectionsForPicker(
       withSuggestedItemsOnce(
         enableReminderMentions === false
-          ? sourceMentionSections.map((section) => ({
+          ? offeredSections.map((section) => ({
               ...section,
               items: section.items.filter((item) => item.kind !== MentionTargetKind.Reminder),
             }))
-          : sourceMentionSections
+          : offeredSections
       ),
       sectionLayout,
       pagesSectionTitle
@@ -1417,7 +1448,16 @@ export function MentionPanel({
 
       return title === section.title ? section : { ...section, title };
     });
-  }, [enableReminderMentions, pagesSectionTitle, sectionLayout, sourceMentionSections, t, useLocalMentionFallback]);
+  }, [
+    enableReminderMentions,
+    hostIncludeKey,
+    mentionInclude,
+    pagesSectionTitle,
+    sectionLayout,
+    sourceMentionSections,
+    t,
+    useLocalMentionFallback,
+  ]);
 
   useEffect(() => {
     if (!open) {
@@ -1465,7 +1505,7 @@ export function MentionPanel({
   useEffect(() => () => mentionSearchScheduler?.close(), [mentionSearchScheduler]);
 
   useEffect(() => {
-    if (!open || !searchMentions || !mentionRequestLanes || !mentionSearchScheduler) {
+    if (!open || !searchMentions || !mentionRequestLanes || !mentionSearchScheduler || offersNoKind) {
       if (useLocalMentionFallback) return;
 
       shownItemsKeyRef.current = undefined;
@@ -1811,6 +1851,7 @@ export function MentionPanel({
     mentionSearchCacheScope,
     mentionSearchRequests,
     mentionSearchScheduler,
+    offersNoKind,
     open,
     retryNonce,
     searchMentions,
@@ -2088,10 +2129,12 @@ export function MentionPanel({
     hasMentionPanelSource && searchStatus === 'loading' && rawMentionSearchResults.length === 0;
   const showMentionSearchProgress = typeaheadV2 && searchStatus === 'loading' && rawMentionSearchResults.length > 0;
   // The "Send notification" switch heads the first section that lists a person: People, or Suggested
-  // when it lists one (MEN-X-10), so it shows once.
-  const notificationSectionKey = mentionResultSections.find(({ options }) =>
-    options.some((option) => option.kind === 'result' && option.result.mention.type === MentionType.Person)
-  )?.key;
+  // when it lists one (MEN-X-10), so it shows once. A host where a mention notifies no one has none.
+  const notificationSectionKey = hideNotificationToggle
+    ? undefined
+    : mentionResultSections.find(({ options }) =>
+        options.some((option) => option.kind === 'result' && option.result.mention.type === MentionType.Person)
+      )?.key;
   const busySeconds = busyUntil === undefined ? 0 : Math.max(0, Math.ceil((busyUntil - busyClock) / 1000));
   const selectedOptionKey = selection?.key;
   const selectedOptionIndex =
