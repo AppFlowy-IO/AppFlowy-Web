@@ -153,7 +153,12 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
       >
         {sourceChoice && (
           <div data-testid='chat-pending-turn' className='message mb-4 flex shrink-0 flex-col gap-6'>
-            <HumanQuestion content={sourceChoice.message} userId={currentUser?.uuid ?? ''} fetchMember={fetchMember} />
+            <HumanQuestion
+              content={sourceChoice.message}
+              mentions={sourceChoice.mentions}
+              userId={currentUser?.uuid ?? ''}
+              fetchMember={fetchMember}
+            />
             <SourceReferenceMessage
               {...sourceChoice}
               onEdit={() => onEditQuestion(sourceChoice.message, sourceChoice.mentions)}

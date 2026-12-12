@@ -86,6 +86,7 @@ function Main(props: ChatProps) {
     loadDatabasePrompts,
     testDatabasePromptConfig,
     mentionComposer,
+    renderQuestionMention,
   } = props;
   const chatContextValue = useMemo<ChatProps>(
     () => ({
@@ -102,6 +103,7 @@ function Main(props: ChatProps) {
       loadDatabasePrompts,
       testDatabasePromptConfig,
       mentionComposer,
+      renderQuestionMention,
     }),
     [
       workspaceId,
@@ -117,6 +119,7 @@ function Main(props: ChatProps) {
       loadDatabasePrompts,
       testDatabasePromptConfig,
       mentionComposer,
+      renderQuestionMention,
     ]
   );
   const getView = useCallback(
