@@ -474,6 +474,51 @@ describe('what the app tells the store', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again for a page that could not be loaded, once the outline loads 30 seconds later', async () => {
+    outline = outlineWith();
+    loadViewMeta.mockRejectedValue(new Error('Network Error'));
+    const { store, emitter } = createStore();
+
+    store.watchPage(BUDGET, jest.fn());
+    await settle();
+    expect(store.pageState(BUDGET)).toEqual({ status: 'unavailable', reason: 'load_failed' });
+
+    // The outline loads when the app is in touch with the server again. Too soon, nothing is asked.
+    clock += MENTION_FAILURE_TTL_MS - 1;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+    expect(loadViewMeta).toHaveBeenCalledTimes(1);
+
+    clock += 1;
+    loadViewMeta.mockResolvedValue(view(BUDGET, 'Budget'));
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+
+    expect(loadViewMeta).toHaveBeenCalledTimes(2);
+    expect(store.pageState(BUDGET)).toEqual({ status: 'available', view: view(BUDGET, 'Budget') });
+  });
+
+  it('does not ask again, when the outline loads, for a page no pill shows or one the server refused', async () => {
+    outline = outlineWith();
+    loadViewMeta.mockImplementation((id) => Promise.reject(id === BUDGET ? { code: 403 } : new Error('Network Error')));
+    const { store, emitter } = createStore();
+
+    store.watchPage(BUDGET, jest.fn());
+    // The pill of the second page went away with its question.
+    store.watchPage(NOTES, jest.fn())();
+    await settle();
+    expect(store.pageState(BUDGET)).toEqual({ status: 'unavailable', reason: 'denied' });
+    expect(store.pageState(NOTES)).toEqual({ status: 'unavailable', reason: 'load_failed' });
+    loadViewMeta.mockClear();
+    mockGetMultiple.mockClear();
+
+    clock += 10 * MENTION_FAILURE_TTL_MS;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+  });
+
   it('leaves a page alone that it looked up, when the outline does not list it', async () => {
     outline = outlineWith();
     loadViewMeta.mockResolvedValue(view(BUDGET, 'Budget'));
@@ -741,6 +786,47 @@ describe('a person', () => {
     expect(getMentionUser).toHaveBeenCalledTimes(2);
     expect(store.personState(ANNIE)).toEqual({ status: 'member', person: person() });
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('is read again once the outline loads, 30 seconds after the roster could not be loaded', async () => {
+    getMentionUser.mockRejectedValue(new Error('Network Error'));
+    const { store, emitter } = createStore();
+    const listener = jest.fn();
+
+    store.watchPerson(ANNIE, listener);
+    await settle();
+    expect(store.personState(ANNIE)).toEqual({ status: 'unknown' });
+
+    clock += MENTION_FAILURE_TTL_MS - 1;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+    expect(getMentionUser).toHaveBeenCalledTimes(1);
+
+    clock += 1;
+    getMentionUser.mockResolvedValue(person());
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+
+    expect(getMentionUser).toHaveBeenCalledTimes(2);
+    expect(store.personState(ANNIE)).toEqual({ status: 'member', person: person() });
+  });
+
+  it('is not read again for someone who left, or for someone no pill shows', async () => {
+    getMentionUser.mockImplementation((id) => (id === ANNIE ? Promise.resolve(undefined) : Promise.reject(new Error('down'))));
+    const { store, emitter } = createStore();
+
+    store.watchPerson(ANNIE, jest.fn());
+    store.watchPerson('someone-else', jest.fn())();
+    await settle();
+    getMentionUser.mockClear();
+
+    clock += 10 * MENTION_FAILURE_TTL_MS;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+
+    expect(getMentionUser).not.toHaveBeenCalled();
+    expect(store.personState(ANNIE)).toEqual({ status: 'left' });
   });
 
   it('is read for a guest as for a member', async () => {

@@ -14,7 +14,9 @@
  *   so a page outside the guest's outline is one they have no access to;
  * - while the app has not said what the reader is to the workspace, nothing is looked up either;
  * - people come from the workspace roster the app caches (`getMentionUser`);
- * - the app's events are listened to once (`connect`), however many pills there are.
+ * - the app's events are listened to once (`connect`), however many pills there are;
+ * - a page or a roster that could not be loaded is tried again when the outline next loads, which
+ *   is when the app is in touch with the server again, and not sooner than the same 30 seconds.
  *
  * No React here: the pills read the store through `useSyncExternalStore`.
  */
@@ -182,6 +184,9 @@ export function createChatMentionStore({
 
   const isOld = (failedAt: number | undefined) => failedAt === undefined || now() - failedAt >= MENTION_FAILURE_TTL_MS;
 
+  /** Whether a pill still shows what failed long enough ago to be asked for again. */
+  const isDue = (entry: PageEntry | PersonEntry) => entry.listeners.size > 0 && isOld(entry.failedAt);
+
   /** Whether the app has an outline to judge a guest's pages by. */
   const outlineKnown = () => outlineLoaded || (readOutline()?.length ?? 0) > 0;
 
@@ -252,10 +257,38 @@ export function createChatMentionStore({
     return entry;
   };
 
+  const setPerson = (entry: PersonEntry, state: PersonMentionState) => {
+    entry.loading = false;
+    entry.failedAt = state === UNKNOWN ? now() : undefined;
+    if (entry.state === state) return;
+    entry.state = state;
+    entry.listeners.forEach((listener) => listener());
+  };
+
+  const loadPerson = (personId: string, entry: PersonEntry) => {
+    if (entry.loading) return;
+    entry.loading = true;
+    getMentionUser(personId).then(
+      (person) => setPerson(entry, person ? { status: 'member', person } : LEFT),
+      () => setPerson(entry, UNKNOWN)
+    );
+  };
+
+  const personEntry = (personId: string): PersonEntry => {
+    let entry = people.get(personId);
+
+    if (!entry) {
+      entry = { state: RESOLVING, loading: false, listeners: new Set() };
+      people.set(personId, entry);
+    }
+
+    return entry;
+  };
+
   const handleOutlineLoaded = (outline: View[]) => {
     outlineLoaded = true;
-    if (pages.size === 0) return;
-    const listed = listedViews(outline, pages);
+    // A chat that mentions no page has no reason to walk the outline.
+    const listed = pages.size > 0 ? listedViews(outline, pages) : new Map<string, View>();
 
     for (const [viewId, entry] of pages) {
       const view = revoked.has(viewId) ? undefined : listed.get(viewId);
@@ -265,6 +298,13 @@ export function createChatMentionStore({
       else if (entry.fromOutline || (reader === 'guest' && entry.state.status === 'resolving')) {
         resolveOffOutline(viewId, entry);
       }
+      // The app is in touch with the server again: a page that could not be loaded gets another try.
+      else if (entry.state === UNAVAILABLE.load_failed && isDue(entry)) resolveOffOutline(viewId, entry);
+    }
+
+    // And so does a roster that could not be read.
+    for (const [personId, entry] of people) {
+      if (entry.state === UNKNOWN && isDue(entry)) loadPerson(personId, entry);
     }
   };
 
@@ -316,25 +356,6 @@ export function createChatMentionStore({
     }
   };
 
-  const setPerson = (entry: PersonEntry, state: PersonMentionState) => {
-    entry.loading = false;
-    entry.failedAt = state === UNKNOWN ? now() : undefined;
-    if (entry.state === state) return;
-    entry.state = state;
-    entry.listeners.forEach((listener) => listener());
-  };
-
-  const personEntry = (personId: string): PersonEntry => {
-    let entry = people.get(personId);
-
-    if (!entry) {
-      entry = { state: RESOLVING, loading: false, listeners: new Set() };
-      people.set(personId, entry);
-    }
-
-    return entry;
-  };
-
   return {
     pageState: (viewId) => pageEntry(viewId).state,
 
@@ -380,13 +401,7 @@ export function createChatMentionStore({
       const { state } = entry;
 
       entry.listeners.add(listener);
-      if (!entry.loading && (state === RESOLVING || (state === UNKNOWN && isOld(entry.failedAt)))) {
-        entry.loading = true;
-        getMentionUser(personId).then(
-          (person) => setPerson(entry, person ? { status: 'member', person } : LEFT),
-          () => setPerson(entry, UNKNOWN)
-        );
-      }
+      if (state === RESOLVING || (state === UNKNOWN && isOld(entry.failedAt))) loadPerson(personId, entry);
 
       return () => {
         entry.listeners.delete(listener);
