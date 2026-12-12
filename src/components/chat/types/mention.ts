@@ -61,3 +61,18 @@ export interface ChatMentionRejection {
   index: number;
   reason: ChatMentionRejectionReason;
 }
+
+/** What a mention names: a page or a person. Every `ChatMention` is one. */
+export type ChatMentionTarget =
+  | Pick<ChatPageMention, 'type' | 'view_id'>
+  | Pick<ChatPersonMention, 'type' | 'person_id'>;
+
+/**
+ * A page or person the server refused when a question was sent. It is kept by what was refused,
+ * not by where it stood in the question, so that it marks every pill that names it while the
+ * question is edited.
+ */
+export interface ChatMentionRefusal {
+  target: ChatMentionTarget;
+  reason: ChatMentionRejectionReason;
+}
