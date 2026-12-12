@@ -5,6 +5,7 @@ import {
   MessagesHandlerProvider,
   useMessagesHandlerContext,
 } from '@/components/chat/provider/messages-handler-provider';
+import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import { AuthorType, MessageType } from '@/components/chat/types';
 import type { ChatMention } from '@/components/chat/types/mention';
 
@@ -107,6 +108,10 @@ function savedQuestion(meta?: Record<string, unknown>) {
     content,
     author: { author_type: AuthorType.Human, author_uuid: 'user-id', ...(meta && { meta }) },
   };
+}
+
+function refusal(...rejections: ChatMentionRejectedError['rejections']) {
+  return new ChatMentionRejectedError({ code: 1002, message: 'This request isn’t valid.' }, rejections);
 }
 
 describe('MessagesHandlerProvider and the mentions of a question', () => {
@@ -226,6 +231,53 @@ describe('MessagesHandlerProvider and the mentions of a question', () => {
     });
 
     expect(requestInstance.updateViewName).toHaveBeenCalledWith(view, 'mail @ noon?');
+  });
+
+  describe('when the server refuses a mention', () => {
+    it('hands the refusal to the sender of the question, says nothing itself, and takes the question out of the chat', async () => {
+      const refused = refusal({ index: 0, reason: 'not_shared' });
+      const onShown = jest.fn();
+
+      requestInstance.submitQuestion.mockRejectedValue(refused);
+      renderProvider();
+      await act(async () => {
+        await expect(messagesContext.submitQuestion(content, undefined, onShown, mentions)).rejects.toBe(refused);
+      });
+
+      const [shown] = insertMessage.mock.calls[0];
+
+      expect(onShown).toHaveBeenCalledTimes(1);
+      expect(insertMessage).toHaveBeenCalledTimes(1);
+      expect(removeMessages).toHaveBeenCalledWith([shown.message_id]);
+      expect(toastError).not.toHaveBeenCalled();
+      expect(fetchChatSettings).not.toHaveBeenCalled();
+      expect(messagesContext.questionSending).toBe(false);
+    });
+
+    it('reads again what this chat allows when pages cannot be mentioned in it after all', async () => {
+      requestInstance.submitQuestion.mockRejectedValue(refusal({ index: 0, reason: 'unsupported' }));
+      renderProvider();
+      await act(async () => {
+        await expect(messagesContext.submitQuestion(content, undefined, undefined, mentions)).rejects.toBeInstanceOf(
+          ChatMentionRejectedError
+        );
+      });
+
+      expect(fetchChatSettings).toHaveBeenCalledTimes(1);
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it('still reports any other failure of a question with mentions', async () => {
+      requestInstance.submitQuestion.mockRejectedValue(new Error('network unavailable'));
+      renderProvider();
+      await act(async () => {
+        await expect(messagesContext.submitQuestion(content, undefined, undefined, mentions)).rejects.toThrow(
+          'network unavailable'
+        );
+      });
+
+      expect(toastError).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('in a chat that reads chosen pages only', () => {

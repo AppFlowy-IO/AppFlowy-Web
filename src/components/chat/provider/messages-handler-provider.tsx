@@ -21,6 +21,7 @@ import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/us
 import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import { chatNameFromQuestion } from '@/components/chat/lib/mentions';
+import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
@@ -48,7 +49,9 @@ interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
   /**
    * Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it.
-   * `mentions` are the pages and people picked from the @ menu, with their ranges in `message`.
+   * `mentions` are the pages and people picked from the @ menu, with their ranges in `message`. When the server
+   * refuses some, the promise rejects with a `ChatMentionRejectedError` and nothing is reported here: the caller
+   * shows the refusal where the mentions were written.
    */
   submitQuestion: (
     message: string,
@@ -417,6 +420,13 @@ function useMessagesHandler() {
         // eslint-disable-next-line
       } catch (e: any) {
         if (!isCurrent()) return false;
+        if (e instanceof ChatMentionRejectedError) {
+          // The settings this chat was opened with offered pages. Read whether they still are.
+          if (e.rejections.some(({ reason }) => reason === 'unsupported')) void fetchChatSettings();
+          // The message box names refused mentions beside what the sender wrote, so no toast repeats it.
+          return Promise.reject(e);
+        }
+
         if (optimisticId === undefined) {
           toast.error(e.message);
         } else {
@@ -446,6 +456,7 @@ function useMessagesHandler() {
       registerFetchSuggestions,
       createAssistantMessage,
       confirmSources,
+      fetchChatSettings,
       readCurrentSettings,
       waitForSourceEdits,
       responseFormat,
