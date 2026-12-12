@@ -245,6 +245,40 @@ describe('a chat whose reader mentions a page and asks on', () => {
   });
 });
 
+describe('the sources popover of a chat whose message mentions pages', () => {
+  const group = () => screen.getByRole('list', { name: 'This message' });
+  const listed = () => within(group()).getAllByTestId('pill').map((pill) => pill.textContent);
+
+  it('lists what the message would be sent with, and takes a page out of the box or out of what is carried', async () => {
+    await openChat();
+    await ask('@Q3 Plan summarize', [page(PLAN, 0, 8)]);
+    // The next message mentions the roadmap itself and carries the plan.
+    act(() => mockBox?.onChange({ content: 'Compare with @Roadmap', mentions: [page(ROADMAP, 13, 21)] }));
+    fireEvent.click(screen.getByTestId('chat-input-related-views'));
+    // The popover reads the pages of the chat again as it opens.
+    await waitFor(() => expect(server.fetchCurrentChatParentScope).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('chat-input-related-views').disabled).toBe(false));
+
+    expect(listed()).toEqual(['Roadmap', 'Q3 Plan']);
+    expect(within(group()).getAllByText('From your last question')).toHaveLength(1);
+
+    // The carried page: its chip above the box goes too.
+    fireEvent.click(within(group()).getByRole('button', { name: 'Remove Q3 Plan' }));
+    expect(listed()).toEqual(['Roadmap']);
+    expect(carriedRow()).toBeNull();
+    expect(mockBox?.value.content).toBe('Compare with @Roadmap');
+    expect(sourcesChip()).toBe('All + 1');
+
+    // The page of the text: its pill leaves the box, and with it the group.
+    fireEvent.click(within(group()).getByRole('button', { name: 'Remove Roadmap' }));
+    expect(mockBox?.value).toEqual({ content: 'Compare with ', mentions: [] });
+    expect(screen.queryByText('This message')).toBeNull();
+    expect(sourcesChip()).toBe('All');
+    // The saved sources of the chat were never touched.
+    expect(server.updateChatSettings).not.toHaveBeenCalled();
+  });
+});
+
 describe('a chat that is opened again', () => {
   it("shows the pages of the reader's last question above the message box, and sends them with the next one", async () => {
     history = [
