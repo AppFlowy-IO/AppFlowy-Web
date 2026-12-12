@@ -159,6 +159,12 @@ beforeAll(() => {
   });
 });
 
+// The box loads its @ menu, and with it much of the editor, when it first appears. Loaded here,
+// that is not timed as part of the first test, which a busy machine made fail.
+beforeAll(async () => {
+  await import('../ChatComposerMentionMenu');
+}, 60_000);
+
 afterAll(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'isContentEditable');
 });
