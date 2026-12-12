@@ -74,6 +74,7 @@ Feature: Mention pages and people in an AI chat question
   Scenario: The AI reads the mentioned pages that are not among the chat's sources
     When I write a question that mentions Annie Lee, Q3 Plan and Hiring plan, picking each from the @ menu
     And I send the question and wait for the answer
-    Then the AI received the question with an alias in place of each mention
+    Then the answer gives the harbor radio code from Q3 Plan
+    And the AI received the question with an alias in place of each mention
     And the AI read both mentioned pages and was told who Annie Lee is
     And the chat's saved sources are unchanged

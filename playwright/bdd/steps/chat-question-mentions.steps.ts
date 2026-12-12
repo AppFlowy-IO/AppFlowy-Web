@@ -79,6 +79,10 @@ interface MentionChat {
   path: string;
   /** Text that only the body of each mentioned page holds. The model recorder is searched by it. */
   markers: { plan: string; hiring: string };
+  /** The body of each mentioned page. */
+  texts: { plan: string; hiring: string };
+  /** The answer the chat saved, as the model gave it. */
+  answer?: string;
   /** The question the chat shows once the server has saved it. */
   questionId?: number;
   /** The id the chat gave the question while the server held it. */
@@ -212,17 +216,23 @@ async function seedMentionChat(request: APIRequestContext): Promise<MentionChat>
   const view = (parent: string, layout: ViewLayout, name: string, text?: string) =>
     createStarterView(request, owner.token, workspace, parent, layout, name, text);
   const parent = await view(space, ViewLayout.Document, 'Harbor briefings');
-  const briefing = await view(parent, ViewLayout.Document, 'Radio briefing', 'The harbor radio code is Beacon-7.');
-  const markers = { plan: `Plan-${randomUUID().slice(0, 8)}`, hiring: `Hiring-${randomUUID().slice(0, 8)}` };
-  const plan = await view(space, ViewLayout.Document, PLAN, `The Q3 plan ships the harbor app (${markers.plan}).`);
-  const hiring = await view(space, ViewLayout.Document, HIRING, `Two engineers join in October (${markers.hiring}).`);
+  const briefing = await view(parent, ViewLayout.Document, 'Radio briefing', 'The tugboat leaves the harbor at dawn.');
+  const markers = { plan: `Beacon-${randomUUID().slice(0, 8)}`, hiring: `Hiring-${randomUUID().slice(0, 8)}` };
+  const texts = {
+    // The model recorder answers with a document that gives the harbor radio code. Only this page
+    // gives one, so an answer shows that the page reached the model.
+    plan: `The Q3 plan ships the harbor app. The harbor radio code is ${markers.plan}.`,
+    hiring: `Two engineers join in October (${markers.hiring}).`,
+  };
+  const plan = await view(space, ViewLayout.Document, PLAN, texts.plan);
+  const hiring = await view(space, ViewLayout.Document, HIRING, texts.hiring);
   const chat = await view(parent, ViewLayout.AIChat, 'Planning chat');
   const path = `/api/chat/${workspace}/${chat}`;
 
   await apiPost(request, owner.token, path + '/settings', {
     source_mode: 'selected', full_workspace: false, rag_ids: [briefing],
   });
-  return { owner, member, workspace, parent, briefing, plan, hiring, chat, path, markers, answered: [] };
+  return { owner, member, workspace, parent, briefing, plan, hiring, chat, path, markers, texts, answered: [] };
 }
 
 function isPost(response: Response, path: string) {
@@ -542,7 +552,7 @@ Then('Q3 Plan opens in the side panel, and the chat stays open', async ({ page }
 
   await expect(panel).toBeVisible();
   await expect(panel).toHaveAccessibleName(PLAN);
-  await expect(panel.getByText(`The Q3 plan ships the harbor app (${state.markers.plan}).`)).toBeVisible();
+  await expect(panel.getByText(state.texts.plan)).toBeVisible();
   await expect(mentionCard(page)).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe(`/app/${state.workspace}/${state.chat}`);
   await expect(questionRow(page, savedQuestionId(state))).toBeVisible();
@@ -738,7 +748,18 @@ When('I send the question and wait for the answer', async ({ page }) => {
   await ChatSelectors.sendButton(page).click();
   await recordSent(state, await question);
   expect(sentQuestion(state).status).toBe(200);
-  expect((await answer).ok()).toBe(true);
+  const saved = await answer;
+
+  expect(saved.ok()).toBe(true);
+  state.answer = (saved.request().postDataJSON() as { content: string }).content;
+});
+
+Then('the answer gives the harbor radio code from Q3 Plan', async ({ page }) => {
+  const state = scenario(page);
+
+  // The recorder answers only from a source that gives the code, and only Q3 Plan does.
+  expect(state.answer).toContain(state.markers.plan);
+  await expect(transcript(page).getByText(state.markers.plan).first()).toBeVisible();
 });
 
 Then('the AI received the question with an alias in place of each mention', async ({ page, request }) => {
