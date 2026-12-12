@@ -46,8 +46,7 @@ export function newestQuestionOf(
  * The pages that the question after `question` carries: every page that `question` mentions, in
  * its text or carried itself, each once, without the ones released since.
  */
-export function pagesCarriedFrom(question: ChatMessage | undefined, released: ReleasedPages | undefined): string[] {
-  if (!question) return [];
+export function pagesCarriedFrom(question: ChatMessage, released: ReleasedPages | undefined): string[] {
   // The server takes no more pages than this with one question.
   const pages = mentionedPageIds(readQuestionMentions(question)).slice(0, MAX_CHAT_MENTION_PAGES);
 
