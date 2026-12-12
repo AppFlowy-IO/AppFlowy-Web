@@ -414,6 +414,52 @@ describe('the pages a question carries, when the question is not sent', () => {
   });
 });
 
+describe('the pages a question carries, in a chat that reads chosen pages only', () => {
+  const discovery = 'What does the onboarding wiki say about laptops?';
+
+  beforeEach(() => {
+    mockSettings = { source_mode: 'selected', rag_ids: [NOTES], mentions: { pages: true, people: true } };
+    requestInstance.resolveSourceReferences.mockResolvedValue({ references: [] });
+  });
+
+  it('leave the check for more sources to a question that mentions no page itself', async () => {
+    await open(answer(7), question(6, [page(PLAN, 0, 8)]));
+    await ask(discovery);
+
+    // Every later question carries the page. It must not keep the chat from offering its wiki pages.
+    expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith(
+      { view_ids: [], confirm: false, question: discovery },
+      expect.any(AbortSignal)
+    );
+    expect(sentPayload().mentions).toStrictEqual([{ type: 'page', view_id: PLAN }]);
+  });
+
+  it('go with the question that waits for a choice of sources, and are sent with it', async () => {
+    requestInstance.resolveSourceReferences.mockResolvedValue({ references: [{ view_id: ROADMAP, title: 'Wiki' }] });
+    await open(answer(7), question(6, [page(PLAN, 0, 8)]));
+    let sending!: Promise<boolean>;
+
+    await act(async () => {
+      sending = chat.submitQuestion(discovery);
+    });
+    expect(chat.sourceChoice).toMatchObject({ message: discovery, mentions: [{ type: 'page', view_id: PLAN }] });
+
+    await act(async () => {
+      chat.sourceChoice?.onChoose('keep');
+      expect(await sending).toBe(true);
+    });
+    expect(sentPayload().mentions).toStrictEqual([{ type: 'page', view_id: PLAN }]);
+  });
+
+  it('do not bring the check back to a question that mentions a page itself', async () => {
+    await open(answer(7), question(6, [page(PLAN, 0, 8)]));
+    await ask('Is @Roadmap done?', [page(ROADMAP, 3, 11)]);
+
+    expect(requestInstance.resolveSourceReferences).not.toHaveBeenCalled();
+    expect(sentPayload().mentions).toStrictEqual([page(ROADMAP, 3, 11), { type: 'page', view_id: PLAN }]);
+  });
+});
+
 describe('a chat that carries no pages', () => {
   const history = [answer(7), question(6, [page(PLAN, 0, 8)])];
 

@@ -27,7 +27,12 @@ import {
   releasePages,
 } from '@/components/chat/lib/carried-pages';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
-import { chatMentionCapability, chatNameFromQuestion, withCarriedPages } from '@/components/chat/lib/mentions';
+import {
+  chatMentionCapability,
+  chatNameFromQuestion,
+  mentionedPageIds,
+  withCarriedPages,
+} from '@/components/chat/lib/mentions';
 import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
@@ -379,7 +384,11 @@ function useMessagesHandler() {
         if (!isCurrent()) return false;
 
         const saved = readCurrentSettings();
-        const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0;
+        // A page the question mentions is read for it alone, and discovery would offer it as a saved
+        // source. A page it only carries does not count: it goes with every later question as well,
+        // and would turn discovery off for the rest of the chat.
+        const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0 &&
+          mentionedPageIds(mentions).length === 0;
 
         if (!(await confirmSources(message, senderSession, discoverWikiSources, sent)) || !isCurrent()) return false;
 

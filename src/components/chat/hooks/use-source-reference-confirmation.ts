@@ -6,7 +6,6 @@ import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { EventType, on } from '@/application/session/event';
 import { isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
-import { mentionedPageIds } from '@/components/chat/lib/mentions';
 import { extractChatReferenceIds, isWikiDiscoveryQuestion } from '@/components/chat/lib/source-references';
 import type { ChatSourceReference } from '@/components/chat/types';
 import type { ChatMention } from '@/components/chat/types/mention';
@@ -16,7 +15,7 @@ export type SourceChoice = 'keep' | 'cancel' | { add: string[] };
 export interface PendingSourceChoice {
   workspaceId: string;
   message: string;
-  /** The pages and people the waiting question mentions. */
+  /** The pages and people the waiting question is sent with: those it mentions, and the pages it carries. */
   mentions: readonly ChatMention[];
   busy: boolean;
   fallbackText?: string;
@@ -40,10 +39,8 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
     mentions: readonly ChatMention[] = []
   ): Promise<boolean> => {
     const ids = extractChatReferenceIds(message, workspaceId, window.location.origin);
-    // A mentioned page is read for this question alone. Discovery would offer it as a saved source.
-    const mentionsPage = mentionedPageIds(mentions).length > 0;
 
-    const suggested = !ids.length && discoverWikiSources && !mentionsPage && isWikiDiscoveryQuestion(message);
+    const suggested = !ids.length && discoverWikiSources && isWikiDiscoveryQuestion(message);
 
     if (!ids.length && !suggested) return true;
     const controller = new AbortController();
