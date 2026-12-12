@@ -1,8 +1,11 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
+import { useState } from 'react';
 
 import type { View } from '@/application/types';
 import { QuestionContent } from '@/components/chat/components/chat-messages/question-content';
+import { readQuestionMentions } from '@/components/chat/lib/mentions';
 import type { ChatMention } from '@/components/chat/types/mention';
+import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
 
 import { renderQuestionMention } from '../QuestionMention';
 
@@ -93,6 +96,50 @@ describe('the questions of a chat, drawn for one reader', () => {
 
     expect(mockGetMultiple.mock.calls).toEqual([[WORKSPACE, [BUDGET, ROADMAP], 1]]);
     expect(app.loadViewMeta).not.toHaveBeenCalled();
+    expect(app.getMentionUser.mock.calls).toEqual([[ANNIE]]);
+  });
+
+  it('show a question as it is sent and again as the server saved it, and ask for nothing twice', async () => {
+    const { content, mentions } = questions[2];
+    const author = { author_type: AuthorType.Human, author_uuid: 'sender' };
+    // What the sender sees at once: the list the message box made, on a message with a made-up id.
+    const sent: ChatMessage = { message_id: 1765500000000, content, author: { ...author, meta: { mentions } } };
+    // What every reader gets: the server's copy, among what else it stores with a question.
+    const saved: ChatMessage = {
+      message_id: 10,
+      content,
+      author: { ...author, meta: JSON.parse(JSON.stringify({ user_text: true, mentions })) },
+    };
+    let showSaved!: () => void;
+
+    // One page alone is asked for through the app's own lookup.
+    app.loadViewMeta.mockResolvedValue(view(ROADMAP, 'Roadmap'));
+
+    /** The chat shows the question it sent until the saved one takes its place. */
+    function Thread() {
+      const [message, setMessage] = useState(sent);
+
+      showSaved = () => setMessage(saved);
+      return (
+        <p key={message.message_id} data-testid='bubble' data-message-id={message.message_id}>
+          <QuestionContent content={message.content} mentions={readQuestionMentions(message)} />
+        </p>
+      );
+    }
+
+    renderForReader(<Thread />, undefined, renderQuestionMention);
+    await settle();
+    expect(bubbles()).toEqual(['Is Roadmap still right, @Annie Lee-Smith?']);
+    const pillsOfSent = screen.getAllByTestId('chat-question-mention');
+
+    act(() => showSaved());
+    await settle();
+
+    expect(screen.getByTestId('bubble').dataset.messageId).toBe('10');
+    expect(bubbles()).toEqual(['Is Roadmap still right, @Annie Lee-Smith?']);
+    // The saved question is drawn anew, from what the store learnt for the one that was sent.
+    expect(screen.getAllByTestId('chat-question-mention')[0]).not.toBe(pillsOfSent[0]);
+    expect(app.loadViewMeta.mock.calls).toEqual([[ROADMAP]]);
     expect(app.getMentionUser.mock.calls).toEqual([[ANNIE]]);
   });
 
