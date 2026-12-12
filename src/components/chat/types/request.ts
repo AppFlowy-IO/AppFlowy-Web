@@ -1,3 +1,5 @@
+import { ChatMention } from './mention';
+
 export interface User {
   uuid: string;
   name: string;
@@ -115,6 +117,8 @@ export interface SendQuestionPayload {
   message_type: MessageType;
   prompt_id?: string;
   model_name?: string;
+  /** The pages and people picked from the @ menu. An empty list is left out of the request. */
+  mentions?: ChatMention[];
 }
 
 export enum ChatInputMode {

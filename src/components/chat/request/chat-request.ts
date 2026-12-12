@@ -379,12 +379,18 @@ export class ChatRequest {
 
   async submitQuestion(payload: SendQuestionPayload) {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/message/question`;
+    const { mentions = [], ...question } = payload;
 
     const res = await this.axiosInstance.post<{
       code: number;
       data: ChatMessage;
       message: string;
-    }>(url, payload, { authSessionWitness: captureTokenSession() });
+    }>(
+      url,
+      // Without mentions, the request is what it was before they existed.
+      mentions.length > 0 ? { ...question, mentions } : question,
+      { authSessionWitness: captureTokenSession() }
+    );
 
     if (res?.data.code === 0) {
       return res.data.data;
