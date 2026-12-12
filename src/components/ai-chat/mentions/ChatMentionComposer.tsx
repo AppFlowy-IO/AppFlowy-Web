@@ -54,16 +54,9 @@ const isRedoHotkey = createHotkey(HOT_KEY_NAME.REDO);
 /** The mentions the server refused, for the pills that name them. */
 const RefusalsContext = createContext(NO_REFUSALS);
 
-const MENU = '[data-testid="mention-panel"]';
-
 /** Whether the open @ menu has a highlighted item, which Enter then inserts. */
 function menuHasHighlight() {
-  return Boolean(document.querySelector(`${MENU} [data-option-index][data-selected="true"]`));
-}
-
-/** Whether the open @ menu lists a page or person to pick, or is still looking for some. */
-function menuOffersItems() {
-  return Boolean(document.querySelector(`${MENU} [data-option-kind], ${MENU} [aria-busy="true"]`));
+  return Boolean(document.querySelector('[data-testid="mention-panel"] [data-option-index][data-selected="true"]'));
 }
 
 /**
@@ -263,16 +256,13 @@ function ComposerBox({
           return false;
         }
 
-        // The @ menu owns Enter, Escape and the arrows while it is open. With nothing highlighted
-        // in it, Enter closes it, so an '@' typed as text is no trap.
+        // The @ menu owns Escape and the arrows while it is open, and Enter while an item is
+        // highlighted in it, which Enter then picks.
         if (!enter || menuHasHighlight()) return true;
-        const offered = menuOffersItems();
-
+        // With nothing highlighted, the same Enter closes the menu and does what it does without
+        // one, as in a database Text cell: it sends the question, and Shift+Enter breaks the line.
+        // Whether the menu lists anything or is still looking makes no difference.
         closePanel();
-        // A menu with nothing to pick was only in the way: this Enter also does what it does without
-        // one. A menu that offered something is closed and no more, because many people press
-        // Enter to take a suggestion, and a question that is sent cannot be taken back.
-        if (offered) return true;
       } else if (event.defaultPrevented) {
         // The menu has just inserted its highlighted item with this key.
         return true;

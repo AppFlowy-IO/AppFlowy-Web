@@ -405,12 +405,13 @@ describe('the keys of the message box', () => {
   it.each([
     ['lists something to pick', false],
     ['is still looking', true],
-  ])('only closes a menu that %s on Enter, and sends on the next one', async (_state, looking) => {
+  ])('closes a menu that %s and has nothing highlighted, and sends with the same Enter', async (_state, looking) => {
     const { editor, editable } = await renderBox();
 
     if (looking) mockSearch.mockReturnValue(new Promise(() => undefined));
     await type(editor, 'ask ');
     await type(editor, '@');
+    await type(editor, 'ann');
     if (looking) expect((await screen.findByTestId('mention-panel')).querySelector('[aria-busy="true"]')).toBeTruthy();
     else expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
     await act(async () => {
@@ -418,25 +419,28 @@ describe('the keys of the message box', () => {
     });
 
     expect(screen.queryByTestId('mention-panel')).toBeNull();
-    expect(onSubmit).not.toHaveBeenCalled();
     expect(pills()).toHaveLength(0);
-    await act(async () => {
-      fireEvent.keyDown(editable, { key: 'Enter' });
-    });
-    expect(onSubmit.mock.calls).toEqual([[{ content: 'ask @', mentions: [] }]]);
+    expect(onSubmit.mock.calls).toEqual([[{ content: 'ask @ann', mentions: [] }]]);
   });
 
-  it('keeps Shift+Enter from breaking the line under a menu that lists something to pick', async () => {
+  it('closes a menu that has nothing highlighted on Shift+Enter, and breaks the line', async () => {
     const { editor, editable } = await renderBox();
 
     await type(editor, '@');
+    await type(editor, 'ann');
     expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
     await act(async () => {
       fireEvent.keyDown(editable, { key: 'Enter', shiftKey: true });
     });
 
     expect(screen.queryByTestId('mention-panel')).toBeNull();
-    expect(lastChange()).toEqual({ content: '@', mentions: [] });
+    expect(lastChange()).toEqual({ content: '@ann\n', mentions: [] });
+    // The next words go on the new line, as text.
+    await type(editor, 'next');
+    await flush();
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(lastChange()).toEqual({ content: '@ann\nnext', mentions: [] });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('inserts the highlighted item on Enter and does not send', async () => {
