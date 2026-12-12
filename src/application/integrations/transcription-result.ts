@@ -1,6 +1,6 @@
 import { MeetingParagraph, MeetingTranscript, MeetingWord } from '@/application/services/js-services/http/meeting-api';
 
-export const TRANSCRIPT_LANGUAGES = ['auto', 'en', 'es', 'fr', 'de', 'it', 'pt'] as const;
+export const TRANSCRIPT_LANGUAGES = ['auto', 'en', 'es', 'fr', 'de', 'it', 'pt', 'ja'] as const;
 
 export function defaultTranscriptLanguage(workspaceId: string) {
   try {
@@ -59,10 +59,31 @@ export function convertMeetingTranscript(
   paragraphs: MeetingParagraph[] = []
 ): AudioTranscriptResult {
   const segments: TranscriptSegment[] = [];
-  const appendWords = (words: MeetingWord[]) => {
+  const appendWords = (words: MeetingWord[], source: string) => {
     let turn: MeetingWord[] = [];
+    let cursor = 0;
+
+    // Timed words mark speaker changes. The formatted text tells us where
+    // spaces belong, particularly in mixed Japanese and English.
+    const turnText = () => {
+      const start = cursor;
+
+      for (const word of turn) {
+        while (cursor < source.length && !source[cursor].trim()) cursor++;
+        if (!source.startsWith(word.text, cursor)) {
+          // Missing or mismatched source text. Keep every remaining timed word.
+          cursor = source.length;
+          return turn.map((item) => item.text).join(' ');
+        }
+
+        cursor += word.text.length;
+      }
+
+      return source.slice(start, cursor).trim();
+    };
+
     const flush = () => {
-      const text = turn.map((word) => word.text).join(' ');
+      const text = turnText();
 
       if (turn.length && text.trim())
         segments.push({
@@ -83,7 +104,7 @@ export function convertMeetingTranscript(
 
   if (paragraphs.length) {
     paragraphs.forEach((paragraph) => {
-      if (paragraph.words?.length) appendWords(paragraph.words);
+      if (paragraph.words?.length) appendWords(paragraph.words, paragraph.text);
       else if (paragraph.text.trim())
         segments.push({
           text: paragraph.text,
@@ -93,7 +114,7 @@ export function convertMeetingTranscript(
         });
     });
   } else {
-    appendWords(transcript.words ?? []);
+    appendWords(transcript.words ?? [], transcript.text ?? '');
   }
 
   return {

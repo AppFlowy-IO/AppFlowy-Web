@@ -127,7 +127,8 @@ export class AudioFileTranscription {
     const request: MeetingTranscriptRequest = {
       audio_url: audioUrl,
       speaker_labels: true,
-      speech_models: language ? ['universal-3-pro'] : ['universal-3-pro', 'universal-2'],
+      // Auto needs an explicit fallback for languages outside STT 3.7.
+      speech_models: language ? ['assemblyai-stt-3-7'] : ['assemblyai-stt-3-7', 'universal-2'],
       ...(language ? { language_code: language } : { language_detection: true }),
     };
 

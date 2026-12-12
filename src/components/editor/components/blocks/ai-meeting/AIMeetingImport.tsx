@@ -34,7 +34,7 @@ export function AIMeetingTranscriptLanguage({
   const { t } = useTranslation();
 
   return (
-    <div className='relative inline-flex h-8 min-w-16 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium leading-5 text-text-secondary focus-within:ring-1 focus-within:ring-border-theme-thick'>
+    <span className='relative inline-flex h-8 min-w-16 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium leading-5 text-text-secondary focus-within:ring-1 focus-within:ring-border-theme-thick'>
       <span aria-hidden='true'>{transcriptLanguageDisplayCode(value)}</span>
       <TriangleDownIcon className='h-5 w-3' aria-hidden='true' />
       <select
@@ -53,18 +53,22 @@ export function AIMeetingTranscriptLanguage({
           </option>
         ))}
       </select>
-    </div>
+    </span>
   );
 }
 
 export function AIMeetingWelcome({
   disabled,
+  language,
+  onLanguageChange,
   uploadDisabled = false,
   disabledReason,
   onPasteUrl,
   onUpload,
 }: {
   disabled: boolean;
+  language: string;
+  onLanguageChange: (language: string) => void;
   uploadDisabled?: boolean;
   disabledReason?: string;
   onPasteUrl: () => void;
@@ -75,6 +79,12 @@ export function AIMeetingWelcome({
   return (
     <div className='ai-meeting-welcome flex flex-col items-center gap-4 px-4 py-5 text-center' contentEditable={false}>
       <p className='text-base font-semibold leading-[22px]'>{t('document.aiMeeting.import.welcome')}</p>
+      {!disabled && (
+        <label className='flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary'>
+          {t('document.aiMeeting.import.language')}
+          <AIMeetingTranscriptLanguage value={language} disabled={false} onChange={onLanguageChange} />
+        </label>
+      )}
       <MeetingActionHint reason={disabledReason}>
         <div className='flex max-w-full flex-col items-center gap-2'>
           <Button
@@ -313,6 +323,8 @@ export function AIMeetingImportActions({ state, showWelcome, disabledReason }: {
       {showWelcome && (
         <AIMeetingWelcome
           disabled={!state.available || state.busy || Boolean(disabledReason)}
+          language={state.language}
+          onLanguageChange={state.setLanguage}
           disabledReason={disabledReason}
           uploadDisabled={state.quotaExceeded}
           onUpload={() => input.current?.click()}

@@ -138,6 +138,20 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it.each([
+    [' JA ', '["ja"]'],
+    ['fr', '["fr"]'],
+    ['auto', null],
+    ['unsupported', null],
+  ])('uses STT 3.7 Realtime with the selected language (%s)', async (language, expected) => {
+    await session.start('microphone', 0, language);
+    const query = new URL(FakeSocket.last.url).searchParams;
+
+    expect(query.get('speech_model')).toBe('assemblyai-stt-3-7-realtime');
+    expect(query.get('language_detection')).toBe('true');
+    expect(query.get('language_codes')).toBe(expected);
+  });
+
   it('rejects a shared source without audio and releases every track', async () => {
     display = stream(false);
     getDisplayMedia.mockResolvedValue(display);

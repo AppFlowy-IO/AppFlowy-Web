@@ -1,6 +1,7 @@
 import { getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
 
 import audioWorkletUrl from './meeting-audio-worklet?worker&url';
+import { detectedTranscriptLanguage } from './transcription-result';
 import { acquireTranscription, hasActiveTranscription, releaseTranscription } from './transcription-session';
 
 export type MeetingAudioSource = 'microphone' | 'meeting';
@@ -45,7 +46,7 @@ export class MeetingTranscription {
     }
   ) {}
 
-  async start(source: MeetingAudioSource, pendingDuration = 0) {
+  async start(source: MeetingAudioSource, pendingDuration = 0, language?: string) {
     if (MeetingTranscription.activeSession || hasActiveTranscription()) throw new MeetingRecordingError('alreadyRecording');
     if (
       !navigator.mediaDevices?.getUserMedia ||
@@ -92,13 +93,15 @@ export class MeetingTranscription {
         channelCountMode: 'explicit',
       });
       const url = new URL('wss://streaming.assemblyai.com/v3/ws');
+      const code = detectedTranscriptLanguage(language);
 
       url.search = new URLSearchParams({
         token,
         sample_rate: String(sampleRate),
-        speech_model: 'u3-rt-pro',
+        speech_model: 'assemblyai-stt-3-7-realtime',
         encoding: 'pcm_s16le',
         language_detection: 'true',
+        ...(code && { language_codes: JSON.stringify([code]) }),
       }).toString();
       await this.connect(url.toString());
       this.assertOpen();

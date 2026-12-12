@@ -32,6 +32,7 @@ export function AIMeetingRecording({
   blockId,
   transcriptBlockId,
   pendingDuration = 0,
+  language,
   onFinished,
   hideStartButton = false,
 }: {
@@ -40,6 +41,7 @@ export function AIMeetingRecording({
   blockId: string;
   transcriptBlockId?: string;
   pendingDuration?: number;
+  language?: string;
   onFinished: () => void;
   hideStartButton?: boolean;
 }) {
@@ -201,7 +203,7 @@ export function AIMeetingRecording({
 
     session.current = recording;
     try {
-      await recording.start(source, pendingDuration);
+      await recording.start(source, pendingDuration, language);
     } catch (failure) {
       // A cancelled permission/token request may settle after another start.
       if (!isCurrent()) return;

@@ -427,6 +427,7 @@ export const AIMeetingBlock = memo(
                 blockId={node.blockId}
                 transcriptBlockId={(sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId}
                 pendingDuration={data.pending_billing_duration}
+                language={importer.language}
                 hideStartButton
                 onFinished={() => {
                   void regenerate.handleTranscriptReady();
