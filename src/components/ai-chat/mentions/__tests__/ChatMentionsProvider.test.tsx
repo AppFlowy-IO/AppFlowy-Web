@@ -333,13 +333,16 @@ describe('the reader of a chat', () => {
     await settle();
     expect(bubble()).toContain('Budget 2027');
 
-    // Another account signs in, in the same tab, as a guest.
+    // Another member signs in, in the same tab. The server lets them open one of the two pages.
     mockUser = { uuid: 'another-reader', uid: '43' };
-    mockWorkspaceInfo = workspaceInfo(Role.Guest);
+    mockGetMultiple.mockResolvedValue([view(ROADMAP, 'Roadmap')]);
+    mockLoadViewMeta.mockRejectedValue({ code: 403 });
     rerender(<Host />);
     await settle();
 
-    expect(bubble()).toBe('Q3 Plan (final), No access and No access: what did @Annie Lee-Smith commit to?');
+    expect(bubble()).toBe('Q3 Plan (final), No access and Roadmap: what did @Annie Lee-Smith commit to?');
+    expect(mockGetMultiple).toHaveBeenCalledTimes(2);
+    expect(mockGetMentionUser).toHaveBeenCalledTimes(2);
   });
 });
 
