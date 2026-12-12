@@ -195,6 +195,8 @@ export function MentionPill(props: MentionPillProps) {
             data-status='resolving'
             className={cn(
               'inline-block h-[1em] w-16 animate-pulse rounded-100 bg-fill-content-visible align-middle',
+              // A pill may wait a long time: the pulse goes on until it is known.
+              'motion-reduce:animate-none',
               FOCUS_RING
             )}
           >

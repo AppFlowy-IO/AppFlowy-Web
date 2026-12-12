@@ -472,6 +472,14 @@ describe('a pill of which nothing is known yet', () => {
     expect(onActivate).not.toHaveBeenCalled();
   });
 
+  it('pulses only for a reader who has not asked for less motion', () => {
+    // A pill can wait a long time, as for a reader the app has not placed in the workspace yet.
+    render(<Line pending />);
+
+    expect(pill().classList).toContain('animate-pulse');
+    expect(pill().classList).toContain('motion-reduce:animate-none');
+  });
+
   it('keeps the focus it had, and has it still when the pill is known again', () => {
     const { rerender } = render(<Line />);
     const element = pill();
