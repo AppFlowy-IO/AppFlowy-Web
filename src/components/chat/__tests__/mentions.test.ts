@@ -8,6 +8,7 @@ import {
   mentionedPersonIds,
   readQuestionMentions,
   serializeComposerSegments,
+  sourcesChipCounts,
   sourcesChipLabel,
   splitQuestionContent,
   withCarriedPages,
@@ -348,6 +349,18 @@ describe('the sources chip beside Send', () => {
       'All + 1'
     );
     expect(sourcesChipLabel({ mode: 'none', savedSourceIds: [plan], mentions: [page(plan)], words })).toBe('Off + 1');
+  });
+
+  it.each<[ChatSourceMode, number, number]>([
+    ['selected', 3, 1],
+    ['inherited_parent', 3, 1],
+    ['workspace', 0, 2],
+    ['none', 0, 2],
+  ])('gives the numbers behind the text in %s mode: %i saved and %i mentioned', (mode, savedCount, mentioned) => {
+    // One mentioned page is a saved source, the other is not. The person is never counted.
+    const mentions = [page(saved[0], 0, 5), page(plan), person(annie, 6, 12)];
+
+    expect(sourcesChipCounts({ mode, savedSourceIds: saved, mentions })).toStrictEqual({ saved: savedCount, mentioned });
   });
 
   it('uses the words it is given', () => {

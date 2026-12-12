@@ -202,25 +202,48 @@ export interface SourcesChipLabelOptions {
   words: { all: string; off: string };
 }
 
-interface SavedSources {
-  /** What the chip shows for them. */
-  text: string;
-  /** The pages they already hold, which a mention does not add again. */
-  ids: ReadonlySet<string>;
+/** The two numbers behind the sources chip. */
+export interface SourcesChipCounts {
+  /** The saved sources, each once. A chat that reads the whole workspace or nothing counts none. */
+  saved: number;
+  /** The pages that only this message adds, by mentioning them. */
+  mentioned: number;
 }
 
-function savedSources({ mode, savedSourceIds, words }: SourcesChipLabelOptions): SavedSources {
+/** The saved sources that a mention does not add again. */
+function countedSources({ mode, savedSourceIds }: Pick<SourcesChipLabelOptions, 'mode' | 'savedSourceIds'>): Set<string> {
   switch (mode) {
     case 'workspace':
-      return { text: words.all, ids: new Set() };
     case 'none':
-      return { text: words.off, ids: new Set() };
+      return new Set();
     case 'selected':
-    case 'inherited_parent': {
-      const ids = new Set(savedSourceIds);
+    case 'inherited_parent':
+      return new Set(savedSourceIds);
+  }
+}
 
-      return { text: String(ids.size), ids };
-    }
+/**
+ * What the sources chip counts: the sources the chat reads as saved, and the pages that only this
+ * message adds by mentioning them, in its text or carried. People are never counted.
+ */
+export function sourcesChipCounts(options: Omit<SourcesChipLabelOptions, 'words'>): SourcesChipCounts {
+  const saved = countedSources(options);
+
+  return {
+    saved: saved.size,
+    mentioned: mentionedPageIds(options.mentions).filter((id) => !saved.has(id)).length,
+  };
+}
+
+function savedSourcesText({ mode, words }: SourcesChipLabelOptions, saved: number): string {
+  switch (mode) {
+    case 'workspace':
+      return words.all;
+    case 'none':
+      return words.off;
+    case 'selected':
+    case 'inherited_parent':
+      return String(saved);
   }
 }
 
@@ -229,10 +252,10 @@ function savedSources({ mode, savedSourceIds, words }: SourcesChipLabelOptions):
  * pages that only this message adds by mentioning them. People are never counted.
  */
 export function sourcesChipLabel(options: SourcesChipLabelOptions): string {
-  const saved = savedSources(options);
-  const added = mentionedPageIds(options.mentions).filter((id) => !saved.ids.has(id)).length;
+  const { saved, mentioned } = sourcesChipCounts(options);
+  const text = savedSourcesText(options, saved);
 
-  return added > 0 ? `${saved.text} + ${added}` : saved.text;
+  return mentioned > 0 ? `${text} + ${mentioned}` : text;
 }
 
 /**
