@@ -91,6 +91,22 @@ describe('a person in a sent question', () => {
     expect(app.onOpenView).not.toHaveBeenCalled();
   });
 
+  it('writes a name with its own characters in what a screen reader hears', async () => {
+    app.getMentionUser.mockResolvedValue(person({ name: "Séan O'Brien <R&D>" }));
+    await renderPill();
+
+    expect(pill().getAttribute('aria-label')).toBe("Person: Séan O'Brien <R&D>");
+    expect(pill().textContent).toBe("@Séan O'Brien <R&D>");
+  });
+
+  it('writes the name of someone who left with its own characters, too', async () => {
+    app.getMentionUser.mockResolvedValue(undefined);
+    renderForReader(<QuestionPersonPill personId={ANNIE} label="@Séan O'Brien <R&D>" />);
+    await settle();
+
+    expect(pill().getAttribute('aria-label')).toBe("Person: Séan O'Brien <R&D>, no longer in this workspace");
+  });
+
   it('calls someone the roster has no name for Anonymous', async () => {
     app.getMentionUser.mockResolvedValue(person({ name: '  ' }));
     await renderPill();
