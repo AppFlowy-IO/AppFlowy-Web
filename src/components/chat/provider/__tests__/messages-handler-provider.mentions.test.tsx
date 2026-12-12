@@ -11,6 +11,7 @@ import type { ChatMention } from '@/components/chat/types/mention';
 const workspaceId = '11111111-1111-4111-8111-111111111111';
 const PAGE = '44444444-4444-4444-8444-444444444444';
 const PERSON = '22222222-2222-4222-8222-222222222222';
+const LINKED = '33333333-3333-4333-8333-333333333333';
 
 // The example of the wire contract.
 const content = '@Q3 Plan what did @Annie Lee commit to?';
@@ -18,6 +19,7 @@ const mentions: ChatMention[] = [
   { type: 'page', view_id: PAGE, start: 0, end: 8 },
   { type: 'person', person_id: PERSON, start: 18, end: 28 },
 ];
+const personOnly: ChatMention[] = [{ type: 'person', person_id: PERSON, start: 18, end: 28 }];
 // What the server stores with the question, which is more than the list it was sent.
 const savedMeta = { workspace_evidence_used: false, user_text: true, mentions: [...mentions] };
 
@@ -224,5 +226,60 @@ describe('MessagesHandlerProvider and the mentions of a question', () => {
     });
 
     expect(requestInstance.updateViewName).toHaveBeenCalledWith(view, 'mail @ noon?');
+  });
+
+  describe('in a chat that reads chosen pages only', () => {
+    beforeEach(() => {
+      readCurrentSettings.mockReturnValue({ source_mode: 'selected', rag_ids: ['inside'] });
+      requestInstance.resolveSourceReferences.mockResolvedValue({ references: [] });
+    });
+
+    it('does not look for pages to add when the question mentions a page', async () => {
+      renderProvider();
+      await act(async () => {
+        expect(await messagesContext.submitQuestion(content, undefined, undefined, mentions)).toBe(true);
+      });
+
+      expect(requestInstance.resolveSourceReferences).not.toHaveBeenCalled();
+      expect(requestInstance.submitQuestion).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, ChatMention[] | undefined]>([
+      ['mentions people only', personOnly],
+      ['mentions nothing', undefined],
+    ])('still looks for them when the question %s', async (_case, list) => {
+      renderProvider();
+      await act(async () => {
+        expect(await messagesContext.submitQuestion(content, undefined, undefined, list)).toBe(true);
+      });
+
+      expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith(
+        { view_ids: [], confirm: false, question: content },
+        expect.any(AbortSignal)
+      );
+    });
+
+    it('still asks about a linked page, and keeps the mentions with the question that waits', async () => {
+      const linked = `${content} ${window.location.origin}/app/${workspaceId}/${LINKED}`;
+
+      requestInstance.resolveSourceReferences.mockResolvedValue({ references: [{ view_id: LINKED, title: 'Roadmap' }] });
+      renderProvider();
+      let submission!: Promise<boolean>;
+
+      await act(async () => {
+        submission = messagesContext.submitQuestion(linked, undefined, undefined, mentions);
+      });
+
+      expect(requestInstance.resolveSourceReferences).toHaveBeenCalledWith(
+        { view_ids: [LINKED], confirm: false },
+        expect.any(AbortSignal)
+      );
+      expect(messagesContext.sourceChoice).toMatchObject({ message: linked, mentions });
+      await act(async () => {
+        messagesContext.sourceChoice?.onChoose('cancel');
+        expect(await submission).toBe(false);
+      });
+      expect(requestInstance.submitQuestion).not.toHaveBeenCalled();
+    });
   });
 });

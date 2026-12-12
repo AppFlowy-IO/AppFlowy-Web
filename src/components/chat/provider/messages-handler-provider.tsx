@@ -330,7 +330,7 @@ function useMessagesHandler() {
         const saved = readCurrentSettings();
         const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0;
 
-        if (!(await confirmSources(message, senderSession, discoverWikiSources)) || !isCurrent()) return false;
+        if (!(await confirmSources(message, senderSession, discoverWikiSources, mentions)) || !isCurrent()) return false;
 
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.

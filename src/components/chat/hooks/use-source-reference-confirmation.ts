@@ -6,14 +6,18 @@ import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 import { EventType, on } from '@/application/session/event';
 import { isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { useChatContext } from '@/components/chat/chat/context';
+import { mentionedPageIds } from '@/components/chat/lib/mentions';
 import { extractChatReferenceIds, isWikiDiscoveryQuestion } from '@/components/chat/lib/source-references';
 import type { ChatSourceReference } from '@/components/chat/types';
+import type { ChatMention } from '@/components/chat/types/mention';
 
 export type SourceChoice = 'keep' | 'cancel' | { add: string[] };
 
 export interface PendingSourceChoice {
   workspaceId: string;
   message: string;
+  /** The pages and people the waiting question mentions. */
+  mentions: readonly ChatMention[];
   busy: boolean;
   fallbackText?: string;
   suggested: boolean;
@@ -32,11 +36,14 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
   }, [chatId, workspaceId, currentUser?.uuid, requestInstance]);
 
   const confirmSources = useCallback(async (
-    message: string, session: TokenSessionWitness, discoverWikiSources: boolean
+    message: string, session: TokenSessionWitness, discoverWikiSources: boolean,
+    mentions: readonly ChatMention[] = []
   ): Promise<boolean> => {
     const ids = extractChatReferenceIds(message, workspaceId, window.location.origin);
+    // A mentioned page is read for this question alone. Discovery would offer it as a saved source.
+    const mentionsPage = mentionedPageIds(mentions).length > 0;
 
-    const suggested = !ids.length && discoverWikiSources && isWikiDiscoveryQuestion(message);
+    const suggested = !ids.length && discoverWikiSources && !mentionsPage && isWikiDiscoveryQuestion(message);
 
     if (!ids.length && !suggested) return true;
     const controller = new AbortController();
@@ -84,7 +91,9 @@ export function useSourceReferenceConfirmation(refreshSettings: () => Promise<un
         };
 
         signal.addEventListener('abort', dismiss, { once: true });
-        setPending({ workspaceId, message, busy: false, references, suggested, fallbackText, onChoose: choose });
+        setPending({
+          workspaceId, message, mentions, busy: false, references, suggested, fallbackText, onChoose: choose,
+        });
       });
 
       if (choice === 'cancel' || !isCurrent()) return false;
