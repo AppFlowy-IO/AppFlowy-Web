@@ -8,6 +8,8 @@ import type { ChatMentionComposerHandle, ChatMentionComposerProps } from '@/comp
 import { clearMentionSearchCacheForTests } from '@/components/editor/components/panels/mention-panel/mentionSearchCache';
 import * as selectionToolbarUtils from '@/components/editor/components/toolbar/selection-toolbar/utils';
 
+import { createChatMentionStore } from '../chat-mention-store';
+import { ChatMentionsContext } from '../chat-mentions-context';
 import { ChatMentionComposer } from '../ChatMentionComposer';
 import type { ChatComposerEditor } from '../composer-model';
 
@@ -21,6 +23,8 @@ jest.mock('@/application/services/domains', () => ({
     searchMentions: (...args: unknown[]) => mockSearch(...args),
     updatePageMention: (...args: unknown[]) => mockUpdatePageMention(...args),
   },
+  // The store of the chat's pills, which nothing here asks to look a page up.
+  ViewService: { getMultiple: jest.fn() },
 }));
 jest.mock('@/components/app/app.hooks', () => ({ useEventEmitterOptional: () => undefined }));
 jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ uuid: 'me', uid: '1' }) }));
@@ -71,31 +75,49 @@ const onFocus = jest.fn();
 const onBlur = jest.fn();
 let setValue: (value: SerializedQuestion) => void;
 
+// What the AI chat knows of its reader. The box's own tests need nothing of it.
+const mentionStore = createChatMentionStore({
+  workspaceId: 'workspace',
+  reader: 'member',
+  readOutline: () => [],
+  loadViewMeta: jest.fn(),
+  getMentionUser: jest.fn(),
+});
+
+type ChatHarnessProps = Partial<ChatMentionComposerProps> & {
+  initial?: SerializedQuestion;
+  /** Whether the reader of the chat is a member or the owner. Unset, the box is drawn outside the AI chat. */
+  member?: boolean;
+};
+
 /** Stands in for the chat's message box: it keeps what the composer reports and hands it back. */
-function Chat({ initial = EMPTY, ...props }: Partial<ChatMentionComposerProps> & { initial?: SerializedQuestion }) {
+function Chat({ initial = EMPTY, member, ...props }: ChatHarnessProps) {
   const [value, set] = useState(initial);
+  const reader = { store: mentionStore, readerSeesContactDetails: member ?? false, ownerUid: undefined };
 
   setValue = set;
   return (
-    <ChatMentionComposer
-      workspaceId='workspace'
-      chatId='chat'
-      capability={{ pages: true, people: true }}
-      value={value}
-      onChange={(next) => {
-        onChange(next);
-        set(next);
-      }}
-      onSubmit={onSubmit}
-      refusals={[]}
-      placeholder='Ask AppFlowy AI'
-      readOnly={false}
-      autoFocus
-      onFocus={onFocus}
-      onBlur={onBlur}
-      handle={createRef()}
-      {...props}
-    />
+    <ChatMentionsContext.Provider value={member === undefined ? null : reader}>
+      <ChatMentionComposer
+        workspaceId='workspace'
+        chatId='chat'
+        capability={{ pages: true, people: true }}
+        value={value}
+        onChange={(next) => {
+          onChange(next);
+          set(next);
+        }}
+        onSubmit={onSubmit}
+        refusals={[]}
+        placeholder='Ask AppFlowy AI'
+        readOnly={false}
+        autoFocus
+        onFocus={onFocus}
+        onBlur={onBlur}
+        handle={createRef()}
+        {...props}
+      />
+    </ChatMentionsContext.Provider>
   );
 }
 
@@ -271,7 +293,8 @@ describe('the @ menu of the message box', () => {
     };
 
     mockSearch.mockResolvedValue({ sections: [{ kind: 'people', title: 'People', items: [nameless] }] });
-    const { editor } = await renderBox();
+    // A member's menu shows the address.
+    const { editor } = await renderBox({ member: true });
 
     await type(editor, 'ask ');
     await type(editor, '@');
@@ -283,6 +306,34 @@ describe('the @ menu of the message box', () => {
       content: 'ask @signIn.anonymous',
       mentions: [{ type: 'person', person_id: PERSON, start: 4, end: 21 }],
     });
+  });
+
+  it.each([
+    ['a guest', false],
+    ['a reader the app has not placed yet', undefined],
+  ])('shows %s no e-mail address of anyone it lists', async (_reader, member) => {
+    const address = 'eva.private@example.com';
+    const nameless = { ...annie, object_id: 'eva', title: address, subtitle: address };
+
+    mockSearch.mockResolvedValue({ sections: [{ kind: 'people', title: 'People', items: [annie, nameless] }] });
+    const { editor } = await renderBox({ member });
+
+    await type(editor, '@');
+    const panel = await screen.findByTestId('mention-panel');
+
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    // A person without a name is listed as a sent question shows them, and not by their address.
+    expect(screen.getByRole('button', { name: /signIn\.anonymous/ })).toBeTruthy();
+    expect(panel.textContent).not.toContain('@example.com');
+    expect(panel.innerHTML).not.toContain('@example.com');
+  });
+
+  it("shows a member each person's e-mail address, as a document's menu does", async () => {
+    const { editor } = await renderBox({ member: true });
+
+    await type(editor, '@');
+
+    expect((await screen.findByRole('button', { name: /Annie Lee/ })).textContent).toContain('annie@example.com');
   });
 
   it('reports the question as it is sent, with the range of each pill', async () => {

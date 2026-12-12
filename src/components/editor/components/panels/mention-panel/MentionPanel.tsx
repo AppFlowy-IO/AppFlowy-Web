@@ -142,6 +142,7 @@ import {
   mentionSectionCollapses,
   MentionSectionLayout,
   mentionSectionTitle,
+  mentionServerItemText,
   reconcileMentionOptionSelection,
   withSuggestedItemsOnce,
 } from './mentionUtils';
@@ -447,6 +448,7 @@ function MentionResultButton({
   selected,
   fresh,
   details,
+  hidePersonAddress = false,
   onClick,
 }: {
   result: MentionPanelSearchResult;
@@ -457,17 +459,24 @@ function MentionResultButton({
   fresh?: boolean;
   /** Breadcrumb, avatar, icon and chip (MEN-WEB-13); unset while the item details are off. */
   details?: MentionItemDetails;
+  /** Shows a person by name alone, never by their e-mail address. */
+  hidePersonAddress?: boolean;
   onClick: () => void;
 }) {
   const { t } = useTranslation();
   const { item } = result;
+  const hidesAddress = hidePersonAddress && item.kind === MentionTargetKind.Person;
   const subtitle =
+    hidesAddress ||
     item.kind === MentionTargetKind.Page ||
     item.kind === MentionTargetKind.Database ||
     item.kind === MentionTargetKind.DatabaseRow
       ? undefined
       : item.subtitle;
-  const title = getMentionSearchResultDisplayTitle(item, t('menuAppHeader.defaultNewPageName'));
+  // A person whose name is blank is titled by their address, which is then no name at all.
+  const title = hidesAddress
+    ? mentionServerItemText(item)[0].trim() || t('signIn.anonymous')
+    : getMentionSearchResultDisplayTitle(item, t('menuAppHeader.defaultNewPageName'));
   const icon = <MentionResultIcon item={item} title={title} />;
 
   return (
@@ -492,7 +501,13 @@ function MentionResultButton({
       onClick={onClick}
     >
       {details ? (
-        <MentionResultDetailsLabel item={item} navKey={result.navKey} title={title} details={details} />
+        <MentionResultDetailsLabel
+          item={item}
+          navKey={result.navKey}
+          title={title}
+          details={details}
+          hideAddress={hidesAddress}
+        />
       ) : (
         <span className={'flex min-w-0 flex-col items-start'}>
           <span className={'max-w-[280px] truncate'}>{title}</span>
@@ -734,6 +749,7 @@ export function MentionPanel({
   canCreatePages = true,
   include,
   hideNotificationToggle = false,
+  hidePersonAddresses = false,
 }: {
   notifyOnInsert?: boolean;
   onPersonPicked?: (personId: string, requireNotification: boolean) => void;
@@ -751,6 +767,12 @@ export function MentionPanel({
   include?: readonly MentionTargetKind[];
   /** Leaves out the "Send notification" switch, where a mention notifies no one. */
   hideNotificationToggle?: boolean;
+  /**
+   * Lists people by name alone: no e-mail address under a name, and none for a blank name. The AI
+   * chat's menu is shown to every guest of a chat, and hides the addresses from a reader who is not
+   * a member, as its person cards do.
+   */
+  hidePersonAddresses?: boolean;
 } = {}) {
   const {
     isPanelOpen,
@@ -2512,6 +2534,7 @@ export function MentionPanel({
                         selected={selected}
                         fresh={mentionV2View?.freshKeys?.has(option.navKey)}
                         details={itemDetailsView}
+                        hidePersonAddress={hidePersonAddresses}
                         onClick={() => handleSelectedSearchResult(option.result)}
                       />
                     );
