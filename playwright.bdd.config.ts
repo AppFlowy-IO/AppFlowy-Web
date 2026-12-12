@@ -38,7 +38,10 @@ function optInSuites(): RegExp | undefined {
     // space gives them). Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_OWN_REMOVAL ? [] : ['@cloud-own-removal']),
     ...(process.env.RUN_PAGE_STARTER_LOCAL === '1' ? [] : ['@page-starter-live', '@page-source-boundary']),
-    ...(process.env.APPFLOWY_E2E_MODEL_RECORDER_URL ? [] : ['@page-starter-recording']),
+    // Needs a Cloud whose AI service and Search take chat mentions, which no released image has yet.
+    // Remove once CI's Cloud image includes them.
+    ...(process.env.RUN_CHAT_QUESTION_MENTIONS === '1' ? [] : ['@chat-question-mentions']),
+    ...(process.env.APPFLOWY_E2E_MODEL_RECORDER_URL ? [] : ['@page-starter-recording', '@chat-mentions-recording']),
   ];
 
   return skipped.length > 0 ? new RegExp(skipped.join('|')) : undefined;

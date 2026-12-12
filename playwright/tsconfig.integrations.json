@@ -9,6 +9,7 @@
     "bdd/steps/database-source-navigation.steps.ts",
     "bdd/steps/public-chat-context.steps.ts",
     "bdd/steps/personal-wiki-source.steps.ts",
+    "bdd/steps/chat-question-mentions.steps.ts",
     "e2e/search/recent-overviews.spec.ts",
     "e2e/wiki/page-context-sources.spec.ts",
     "e2e/wiki/page-context-api.spec.ts",
