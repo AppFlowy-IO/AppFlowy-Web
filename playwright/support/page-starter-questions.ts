@@ -8,6 +8,7 @@ import { AuthorType, MessageType, StreamType, type ChatMessage } from '../../src
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from './auth-utils';
 import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { requireLocalPageContextServices, signInPageContextActor } from './page-context-manifest';
+import { parseRecordedPrompt } from './recorded-prompt';
 import { ChatSelectors } from './selectors';
 import { TestConfig } from './test-config';
 
@@ -158,10 +159,9 @@ export function readRecordedPrompt(requests: RecordedRequest[]) {
   const content = answers[0].messages.filter((message) => message.role === 'user').pop()?.content;
   const text = Array.isArray(content) ? content.map((part) => part.text || '').join('') : content;
 
-  return JSON.parse(text || '{}') as {
-    question: string;
-    evidence: { sources: ProviderSource[]; row_query?: unknown; mentions?: ProviderMention[] };
-  };
+  return parseRecordedPrompt<{ sources: ProviderSource[]; row_query?: unknown; mentions?: ProviderMention[] }>(
+    text ?? ''
+  );
 }
 
 /** Chromium can discard the completed NDJSON body from its debugging protocol. Clone this one
