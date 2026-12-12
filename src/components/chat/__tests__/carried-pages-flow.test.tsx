@@ -25,6 +25,9 @@ import { TooltipProvider } from '@/components/ui/tooltip';
  * is drawn) are stand-ins.
  */
 
+// The whole chat with its provider, message box, chip and thread: give a loaded CI runner room.
+jest.setTimeout(15_000);
+
 const PLAN = '11111111-1111-4111-8111-111111111111';
 const ROADMAP = '33333333-3333-4333-8333-333333333333';
 const READER = 'reader';

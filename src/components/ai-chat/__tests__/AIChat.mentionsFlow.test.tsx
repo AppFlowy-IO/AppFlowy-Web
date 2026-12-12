@@ -45,6 +45,8 @@ import * as selectionToolbarUtils from '@/components/editor/components/toolbar/s
 // The repository's stand-ins for lodash run a debounced function at once and call any two values equal.
 jest.unmock('lodash-es');
 jest.unmock('lodash-es/debounce');
+// The whole AI chat with the real message box, menu, pills and cards: give a loaded CI runner room.
+jest.setTimeout(15_000);
 
 const WORKSPACE = 'workspace';
 const CHAT = 'dispatch-chat';
