@@ -405,6 +405,8 @@
       "context": "Context:",
       "carriedRefused_one": "A page from your last question can no longer be used in this chat, so it was removed. Send your message again.",
       "carriedRefused_other": "{{count}} pages from your last question can no longer be used in this chat, so they were removed. Send your message again.",
+      "carriedRemoved_one": "A page from your last question can no longer be used in this chat, so it was removed.",
+      "carriedRemoved_other": "{{count}} pages from your last question can no longer be used in this chat, so they were removed.",
       "tooManyPagesWithCarried": "A message can mention up to {{max}} different pages, counting the ones from your last question. Remove one and send again."
     },
     "sourcesChip": {

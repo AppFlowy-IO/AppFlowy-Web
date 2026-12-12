@@ -79,3 +79,34 @@ export function refusedCarriedPages(
 
   return carried.filter((viewId) => chatMentionRefusalReason(refusals, { type: 'page', view_id: viewId }) !== undefined);
 }
+
+/**
+ * What the reader is told of the refused carried pages, which the next question no longer carries:
+ * how many there are, and whether the question can be sent again as it is (`send_again`) or the
+ * message box marks a refused mention of its own, which the sender has to change first (`edit_first`).
+ */
+export interface CarriedRefusalNotice {
+  kind: 'send_again' | 'edit_first';
+  count: number;
+}
+
+/**
+ * The notice of the carried pages `refused`, for a question whose message box mentioned `own`, or
+ * `null` when there is nothing to tell. The box marks a refused page that it mentions, with the
+ * reason, so only the other pages are counted.
+ */
+export function carriedRefusalNotice(
+  refused: readonly string[],
+  own: readonly ChatMention[],
+  rejections: readonly ChatMentionRejection[]
+): CarriedRefusalNotice | null {
+  const inBox = new Set(mentionedPageIds(own));
+  const count = refused.filter((viewId) => !inBox.has(viewId)).length;
+
+  if (count === 0) return null;
+  // As the box reads the refusal: its own mentions come first in the list that was sent.
+  const boxRefusals = chatMentionRefusals(own, rejections);
+  const editFirst = own.some((mention) => chatMentionRefusalReason(boxRefusals, mention) !== undefined);
+
+  return { kind: editFirst ? 'edit_first' : 'send_again', count };
+}

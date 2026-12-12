@@ -399,6 +399,42 @@ describe('the pages a question carries, when the question is not sent', () => {
     expect(chat.carriedPages).toEqual([PLAN]);
   });
 
+  it('lose a page that the question mentions as well, which the message box marks, with no word of their own', async () => {
+    const refused = refusal({ index: 0, reason: 'not_shared' });
+
+    renderChat();
+    await ask('@Q3 Plan summarize', [page(PLAN, 0, 8)]);
+    requestInstance.submitQuestion.mockRejectedValueOnce(refused);
+
+    await act(async () => {
+      // The page is typed again, so it is sent once, in the text.
+      await expect(chat.submitQuestion('@Q3 Plan again', undefined, undefined, [page(PLAN, 0, 8)])).rejects.toBe(
+        refused
+      );
+    });
+
+    // The pill in the box says why. Sending again would be refused again while it is there.
+    expect(toastError).not.toHaveBeenCalled();
+    expect(chat.carriedPages).toEqual([]);
+  });
+
+  it('tell of a carried page they lost without asking to send again, when the message box marks a refusal too', async () => {
+    renderChat();
+    await ask('@Q3 Plan summarize', [page(PLAN, 0, 8)]);
+    requestInstance.submitQuestion.mockRejectedValueOnce(
+      refusal({ index: 0, reason: 'unsupported' }, { index: 1, reason: 'unsupported' })
+    );
+
+    await act(async () => {
+      await expect(
+        chat.submitQuestion('Is @Roadmap done?', undefined, undefined, [page(ROADMAP, 3, 11)])
+      ).rejects.toBeInstanceOf(ChatMentionRejectedError);
+    });
+
+    expect(toastError.mock.calls).toEqual([['chat.mentions.carriedRemoved']]);
+    expect(chat.carriedPages).toEqual([]);
+  });
+
   it('lose every page once the server says that this chat takes no page mention', async () => {
     renderChat();
     await ask('@Q3 Plan against @Roadmap', [page(PLAN, 0, 8), page(ROADMAP, 17, 25)]);

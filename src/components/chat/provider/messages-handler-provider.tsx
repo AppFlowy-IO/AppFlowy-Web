@@ -20,6 +20,8 @@ import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
 import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import {
+  carriedRefusalNotice,
+  type CarriedRefusalNotice,
   newestQuestionOf,
   pagesCarriedFrom,
   refusedCarriedPages,
@@ -119,6 +121,12 @@ interface CarriedPages {
 }
 
 const NOTHING_CARRIED: CarriedPages = { pages: [] };
+
+/** The words that tell the sender of carried pages that the server refused. */
+const CARRIED_REFUSAL_TEXT = {
+  send_again: 'chat.mentions.carriedRefused',
+  edit_first: 'chat.mentions.carriedRemoved',
+} as const satisfies Record<CarriedRefusalNotice['kind'], string>;
 
 interface AnswerStreamRequest {
   scope: { disposed: boolean };
@@ -480,17 +488,20 @@ function useMessagesHandler() {
         if (e instanceof ChatMentionRejectedError) {
           // The settings this chat was opened with offered pages. Read whether they still are.
           if (e.rejections.some(({ reason }) => reason === 'unsupported')) void fetchChatSettings();
-          // Nothing in the message box names a carried page, so one that the server refuses is taken out here.
+          // The next question no longer carries a page that the server refused.
           const refused = refusedCarriedPages(carriedAlong.pages, sent, e.rejections);
 
           if (carriedAlong.from && refused.length > 0) {
             const questionId = carriedAlong.from.message_id;
 
             setReleasedPages((released) => releasePages(released, questionId, refused));
-            toast.error(t('chat.mentions.carriedRefused', { count: refused.length }));
           }
 
-          // The message box names refused mentions beside what the sender wrote, so no toast repeats it.
+          // The message box names refused mentions beside what the sender wrote, so no toast repeats
+          // them. Only a carried page that the box does not mention is told of here.
+          const notice = carriedRefusalNotice(refused, mentions, e.rejections);
+
+          if (notice) toast.error(t(CARRIED_REFUSAL_TEXT[notice.kind], { count: notice.count }));
           return Promise.reject(e);
         }
 

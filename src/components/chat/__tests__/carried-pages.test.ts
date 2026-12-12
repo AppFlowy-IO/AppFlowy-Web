@@ -1,4 +1,5 @@
 import {
+  carriedRefusalNotice,
   newestQuestionOf,
   pagesCarriedFrom,
   refusedCarriedPages,
@@ -188,5 +189,50 @@ describe('the carried pages that the server refused', () => {
 
     expect(refusedCarriedPages(carried, withPerson, [{ index: 3, reason: 'not_member' }])).toEqual([]);
     expect(refusedCarriedPages([], [page(plan, 0, 8)], [{ index: 0, reason: 'unavailable' }])).toEqual([]);
+  });
+});
+
+describe('what the reader is told of the carried pages that the server refused', () => {
+  const carried = [roadmap, notes];
+
+  it('counts them and asks to send the question again, when the message box marks nothing', () => {
+    const own = [page(plan, 0, 8)];
+    const rejections = [
+      { index: 1, reason: 'not_shared' },
+      { index: 2, reason: 'unavailable' },
+    ] as const;
+
+    expect(withCarriedPages(own, carried)).toEqual([page(plan, 0, 8), page(roadmap), page(notes)]);
+    expect(carriedRefusalNotice([roadmap, notes], own, rejections)).toEqual({ kind: 'send_again', count: 2 });
+    expect(carriedRefusalNotice([notes], [], [{ index: 1, reason: 'unavailable' }])).toEqual({
+      kind: 'send_again',
+      count: 1,
+    });
+  });
+
+  it('is nothing when the message box marks each of them, because the question mentions it too', () => {
+    // The roadmap is typed again, so it is sent once, in the text, and its pill says why.
+    expect(carriedRefusalNotice([roadmap], [page(roadmap, 0, 8)], [{ index: 0, reason: 'not_shared' }])).toBeNull();
+    expect(carriedRefusalNotice([], [page(plan, 0, 8)], [{ index: 0, reason: 'unavailable' }])).toBeNull();
+  });
+
+  it('counts only the others, and does not ask to send again, when the message box marks a refusal of its own', () => {
+    // This chat takes no page mention: every page of the question is refused, the typed one first.
+    const unsupported = [0, 1, 2].map((index) => ({ index, reason: 'unsupported' }) as const);
+
+    expect(carriedRefusalNotice([roadmap, notes], [page(plan, 0, 8)], unsupported)).toEqual({
+      kind: 'edit_first',
+      count: 2,
+    });
+    expect(
+      carriedRefusalNotice(
+        [notes],
+        [{ type: 'person', person_id: annie, start: 0, end: 10 }],
+        [
+          { index: 0, reason: 'not_member' },
+          { index: 1, reason: 'unavailable' },
+        ]
+      )
+    ).toEqual({ kind: 'edit_first', count: 1 });
   });
 });
