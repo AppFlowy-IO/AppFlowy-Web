@@ -441,7 +441,9 @@ Then('the message box holds the question with a pill for each mention', async ({
 
 Then('the sources chip adds the two pages to the saved source and leaves the person out', async ({ page }) => {
   await expect(ChatSelectors.relatedViewsButton(page)).toHaveText('1 + 2');
-  await expect(ChatSelectors.relatedViewsButton(page)).toHaveAccessibleName('1 source and 2 mentioned pages');
+  // Named by what it shows, which a voice user says to press it, and described in words.
+  await expect(ChatSelectors.relatedViewsButton(page)).toHaveAccessibleName('1 + 2');
+  await expect(ChatSelectors.relatedViewsButton(page)).toHaveAccessibleDescription('1 source and 2 mentioned pages');
 });
 
 When('I send the question while the server holds it', async ({ page }) => {

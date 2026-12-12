@@ -174,7 +174,14 @@ describe('the sources popover of a chat whose message mentions pages and people'
 
     expect(rows()).toHaveLength(3);
     expect(chip().textContent).toBe('All + 2');
-    expect(chip().getAttribute('aria-label')).toBe('All workspace sources and 2 mentioned pages');
+    // The open popover hides the rest of the page from a screen reader, the chip included.
+    expect(
+      screen.getByRole('button', {
+        hidden: true,
+        name: 'All + 2',
+        description: 'All workspace sources and 2 mentioned pages',
+      })
+    ).toBe(chip());
   });
 
   it.each<[string, string, ChatMention]>([

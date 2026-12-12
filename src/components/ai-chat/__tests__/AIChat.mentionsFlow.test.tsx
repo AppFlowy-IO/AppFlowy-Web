@@ -420,7 +420,9 @@ describe('a question that mentions a person and a page', () => {
       ['page', '@Q3 Plan'],
     ]);
     expect(sourcesChip().textContent).toBe('All + 1');
-    expect(sourcesChip().getAttribute('aria-label')).toBe('All workspace sources and 1 mentioned page');
+    expect(screen.getByRole('button', { name: 'All + 1', description: 'All workspace sources and 1 mentioned page' })).toBe(
+      sourcesChip()
+    );
 
     await pressEnter();
     expect(mockServer.submitQuestion).toHaveBeenCalledTimes(1);

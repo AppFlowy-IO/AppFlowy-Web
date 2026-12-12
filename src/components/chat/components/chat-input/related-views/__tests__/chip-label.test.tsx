@@ -54,7 +54,11 @@ const person = (personId: string, start: number): ChatMention => ({
   end: start + 5,
 });
 
-/** What the chip of the chat shows, and is called, while a message with `mentions` is being written. */
+/**
+ * What the chip of the chat shows, and the words that describe it to a screen reader, while a
+ * message with `mentions` is being written. The chip is named by what it shows, so that a voice
+ * user can press it by saying that.
+ */
 function chipFor(mentions: ChatMention[] = []) {
   // The chip counts ids. Where they stand in the text is nothing to it.
   const { unmount } = render(
@@ -63,10 +67,12 @@ function chipFor(mentions: ChatMention[] = []) {
     </I18nextProvider>
   );
   const chip = screen.getByTestId('chat-input-related-views');
-  const shown = { text: chip.textContent, name: chip.getAttribute('aria-label') };
+  const text = chip.textContent ?? '';
+  const description = document.getElementById(chip.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
 
+  expect(screen.getByRole('button', { name: text, description })).toBe(chip);
   unmount();
-  return shown;
+  return { text, description };
 }
 
 beforeAll(async () => {
@@ -87,13 +93,13 @@ describe('the sources chip of a chat that reads chosen pages', () => {
   beforeEach(() => chat({ source_mode: 'selected', rag_ids: ['notes', 'brief', 'outside'] }));
 
   it('shows how many sources are saved', () => {
-    expect(chipFor()).toEqual({ text: '3', name: '3 sources' });
+    expect(chipFor()).toEqual({ text: '3', description: '3 sources' });
   });
 
   it('adds the pages that the message mentions beside them', () => {
     expect(chipFor([page(PLAN, 0), page(ROADMAP, 6)])).toEqual({
       text: '3 + 2',
-      name: '3 sources and 2 mentioned pages',
+      description: '3 sources and 2 mentioned pages',
     });
   });
 
@@ -101,7 +107,7 @@ describe('the sources chip of a chat that reads chosen pages', () => {
     // One ticked in the picker, one saved from outside it, and one new page.
     expect(chipFor([page('notes', 0), page('outside', 6), page(PLAN, 12)])).toEqual({
       text: '3 + 1',
-      name: '3 sources and 1 mentioned page',
+      description: '3 sources and 1 mentioned page',
     });
     expect(chipFor([page('brief', 0)]).text).toBe('3');
   });
@@ -111,14 +117,14 @@ describe('the sources chip of a chat that reads chosen pages', () => {
   });
 
   it('never counts people', () => {
-    expect(chipFor([person(ANNIE, 0), person(EVA, 6)])).toEqual({ text: '3', name: '3 sources' });
+    expect(chipFor([person(ANNIE, 0), person(EVA, 6)])).toEqual({ text: '3', description: '3 sources' });
     expect(chipFor([person(ANNIE, 0), page(PLAN, 6)]).text).toBe('3 + 1');
   });
 
   it('says one source in the singular', () => {
     chat({ source_mode: 'selected', rag_ids: ['notes'] });
 
-    expect(chipFor()).toEqual({ text: '1', name: '1 source' });
+    expect(chipFor()).toEqual({ text: '1', description: '1 source' });
   });
 });
 
@@ -126,10 +132,10 @@ describe('the sources chip of a chat that reads the pages beside it', () => {
   beforeEach(() => chat({ source_mode: 'inherited_parent', rag_ids: ['notes', 'brief', 'tasks'] }));
 
   it('shows how many there are, and adds the mentioned pages that are not among them', () => {
-    expect(chipFor()).toEqual({ text: '3', name: '3 sources' });
+    expect(chipFor()).toEqual({ text: '3', description: '3 sources' });
     expect(chipFor([page('tasks', 0), page(PLAN, 6)])).toEqual({
       text: '3 + 1',
-      name: '3 sources and 1 mentioned page',
+      description: '3 sources and 1 mentioned page',
     });
   });
 
@@ -137,7 +143,7 @@ describe('the sources chip of a chat that reads the pages beside it', () => {
     mockParent = view('parent', ViewLayout.Document, [view('chat', ViewLayout.AIChat)]);
     chat({ source_mode: 'inherited_parent', rag_ids: [] });
 
-    expect(chipFor()).toEqual({ text: '0', name: '0 sources' });
+    expect(chipFor()).toEqual({ text: '0', description: '0 sources' });
   });
 });
 
@@ -145,13 +151,13 @@ describe('the sources chip of a chat that reads the whole workspace', () => {
   beforeEach(() => chat({ source_mode: 'workspace', full_workspace: true }));
 
   it('says "All", where it used to show zero', () => {
-    expect(chipFor()).toEqual({ text: 'All', name: 'All workspace sources' });
+    expect(chipFor()).toEqual({ text: 'All', description: 'All workspace sources' });
   });
 
   it('adds every page that the message mentions', () => {
     expect(chipFor([page(PLAN, 0), page('notes', 6)])).toEqual({
       text: 'All + 2',
-      name: 'All workspace sources and 2 mentioned pages',
+      description: 'All workspace sources and 2 mentioned pages',
     });
   });
 
@@ -164,13 +170,13 @@ describe('the sources chip of a chat that reads no sources', () => {
   beforeEach(() => chat({ source_mode: 'none' }));
 
   it('says "Off"', () => {
-    expect(chipFor()).toEqual({ text: 'Off', name: 'No sources' });
+    expect(chipFor()).toEqual({ text: 'Off', description: 'No sources' });
   });
 
   it('adds the pages that the message mentions, which are all it reads', () => {
     expect(chipFor([page(PLAN, 0), page(ROADMAP)])).toEqual({
       text: 'Off + 2',
-      name: 'No sources and 2 mentioned pages',
+      description: 'No sources and 2 mentioned pages',
     });
   });
 });
@@ -179,10 +185,10 @@ describe('the sources chip on a server without source modes', () => {
   it.each<[string, Partial<ChatSettings>, string, string]>([
     ['the whole workspace', { full_workspace: true, rag_ids: ['left-over'] }, 'All', 'All workspace sources'],
     ['chosen pages', { full_workspace: false, rag_ids: ['notes', 'outside'] }, '2', '2 sources'],
-  ])('shows what a chat that reads %s is saved with', (_scope, settings, text, name) => {
+  ])('shows what a chat that reads %s is saved with', (_scope, settings, text, description) => {
     chat(settings);
 
-    expect(chipFor()).toEqual({ text, name });
+    expect(chipFor()).toEqual({ text, description });
   });
 });
 

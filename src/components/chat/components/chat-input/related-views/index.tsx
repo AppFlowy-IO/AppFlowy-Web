@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import type { TFunction } from 'i18next';
 import debounce from 'lodash-es/debounce';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as DocIcon } from '@/assets/icons/page.svg';
@@ -56,7 +56,7 @@ function savedSourcesName(mode: ChatSourceMode, saved: number, t: TFunction): st
 }
 
 /** The chip in words, as "3 sources and 2 mentioned pages". Its text, "3 + 2", says too little read aloud. */
-function sourcesChipName(mode: ChatSourceMode, { saved, mentioned }: SourcesChipCounts, t: TFunction): string {
+function sourcesChipWords(mode: ChatSourceMode, { saved, mentioned }: SourcesChipCounts, t: TFunction): string {
   const sources = savedSourcesName(mode, saved, t);
 
   if (mentioned === 0) return sources;
@@ -68,6 +68,7 @@ export function RelatedViews({ message = EMPTY_QUESTION, onRemoveMention }: Rela
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const [open, setOpen] = useState(false);
+  const chipWordsId = useId();
   // The latest choice until its own save ends. The save of an earlier choice must not undo it.
   const [unsavedChoice, setUnsavedChoice] = useState<Partial<ChatSettings> | null>(null);
   const openGenerationRef = useRef(0);
@@ -201,13 +202,17 @@ export function RelatedViews({ message = EMPTY_QUESTION, onRemoveMention }: Rela
           className='gap-0.5 px-1.5 text-sm text-text-secondary'
           variant={'ghost'}
           data-testid='chat-input-related-views'
-          aria-label={sourcesChipName(mode, sourcesChipCounts(chip), t)}
+          aria-describedby={chipWordsId}
         >
           <DocIcon className='h-5 w-5 text-icon-secondary' />
           {chipLabel}
           {viewsLoading ? <LoadingDots size={12} /> : <ChevronDown className='h-5 w-3' />}
         </Button>
       </PopoverTrigger>
+      {/* The chip is named by the text it shows, which is what a voice user says to press it. */}
+      <span id={chipWordsId} hidden>
+        {sourcesChipWords(mode, sourcesChipCounts(chip), t)}
+      </span>
       <PopoverContent
         asChild
         onCloseAutoFocus={() => {
