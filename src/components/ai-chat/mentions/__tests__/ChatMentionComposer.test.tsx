@@ -1,0 +1,519 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef, type ReactNode, useState } from 'react';
+import { Editor, Transforms } from 'slate';
+
+import { MentionSearchRequest, MentionTargetKind } from '@/application/types';
+import type { SerializedQuestion } from '@/components/chat/lib/mentions';
+import type { ChatMentionComposerHandle, ChatMentionComposerProps } from '@/components/chat/types/composer';
+import { clearMentionSearchCacheForTests } from '@/components/editor/components/panels/mention-panel/mentionSearchCache';
+import * as selectionToolbarUtils from '@/components/editor/components/toolbar/selection-toolbar/utils';
+
+import { ChatMentionComposer } from '../ChatMentionComposer';
+import type { ChatComposerEditor } from '../composer-model';
+
+const mockSearch = jest.fn();
+const mockUpdatePageMention = jest.fn();
+const mockEditors: ChatComposerEditor[] = [];
+
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/application/services/domains', () => ({
+  WorkspaceService: {
+    searchMentions: (...args: unknown[]) => mockSearch(...args),
+    updatePageMention: (...args: unknown[]) => mockUpdatePageMention(...args),
+  },
+}));
+jest.mock('@/components/app/app.hooks', () => ({ useEventEmitterOptional: () => undefined }));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ uuid: 'me', uid: '1' }) }));
+jest.mock('@/components/_shared/popover', () => ({
+  Popover: ({ open, children }: { open: boolean; children: ReactNode }) =>
+    open ? <div data-testid='mention-panel'>{children}</div> : null,
+  calculateOptimalOrigins: () => ({ transformOrigin: { vertical: 'top', horizontal: 'left' } }),
+}));
+jest.mock('../composer-model', () => {
+  const actual = jest.requireActual('../composer-model');
+
+  return {
+    ...actual,
+    withChatComposer: (...args: Parameters<typeof actual.withChatComposer>) => {
+      const editor = actual.withChatComposer(...args);
+
+      mockEditors.push(editor);
+      return editor;
+    },
+  };
+});
+
+const PAGE = '11111111-1111-4111-8111-111111111111';
+const PERSON = '22222222-2222-4222-8222-222222222222';
+const EMPTY: SerializedQuestion = { content: '', mentions: [] };
+
+const annie = {
+  kind: 'person',
+  object_id: PERSON,
+  title: 'Annie Lee',
+  subtitle: 'annie@example.com',
+  mention: { type: 'person', person_id: PERSON, person_name: 'Annie Lee', page_id: 'chat' },
+};
+const plan = { kind: 'page', object_id: PAGE, title: 'Q3 Plan', mention: { type: 'page', page_id: PAGE } };
+
+// The example of the wire contract.
+const question: SerializedQuestion = {
+  content: '@Q3 Plan what did @Annie Lee commit to?',
+  mentions: [
+    { type: 'page', view_id: PAGE, start: 0, end: 8 },
+    { type: 'person', person_id: PERSON, start: 18, end: 28 },
+  ],
+};
+
+const onChange = jest.fn<void, [SerializedQuestion]>();
+const onSubmit = jest.fn<void, [SerializedQuestion]>();
+const onFocus = jest.fn();
+const onBlur = jest.fn();
+let setValue: (value: SerializedQuestion) => void;
+
+/** Stands in for the chat's message box: it keeps what the composer reports and hands it back. */
+function Chat({ initial = EMPTY, ...props }: Partial<ChatMentionComposerProps> & { initial?: SerializedQuestion }) {
+  const [value, set] = useState(initial);
+
+  setValue = set;
+  return (
+    <ChatMentionComposer
+      workspaceId='workspace'
+      chatId='chat'
+      capability={{ pages: true, people: true }}
+      value={value}
+      onChange={(next) => {
+        onChange(next);
+        set(next);
+      }}
+      onSubmit={onSubmit}
+      refusals={[]}
+      placeholder='Ask AppFlowy AI'
+      readOnly={false}
+      autoFocus
+      onFocus={onFocus}
+      onBlur={onBlur}
+      handle={createRef()}
+      {...props}
+    />
+  );
+}
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function renderBox(props: Parameters<typeof Chat>[0] = {}) {
+  const view = render(<Chat {...props} />);
+  const editor = mockEditors[mockEditors.length - 1];
+  const editable = screen.getByTestId('chat-input-message');
+
+  // The box takes the focus as it appears, and its @ menu loads after it.
+  await flush();
+  return { ...view, editor, editable };
+}
+
+async function type(editor: ChatComposerEditor, text: string) {
+  await act(async () => {
+    editor.insertText(text);
+  });
+}
+
+function pills() {
+  return screen.queryAllByTestId('chat-input-mention');
+}
+
+/** What an element reads as, without the zero-width characters Slate holds the caret's places with. */
+function shownText(element: Element) {
+  return (element.textContent ?? '').split(String.fromCharCode(0xfeff)).join('');
+}
+
+async function pick(name: RegExp) {
+  const item = await screen.findByRole('button', { name });
+
+  await act(async () => {
+    fireEvent.mouseDown(item);
+    fireEvent.click(item);
+  });
+  // A notification of a document's mention leaves after the insertion.
+  await flush();
+}
+
+function lastChange() {
+  return onChange.mock.calls[onChange.mock.calls.length - 1]?.[0];
+}
+
+beforeAll(() => {
+  jest
+    .spyOn(selectionToolbarUtils, 'getRangeRect')
+    .mockReturnValue({ top: 10, left: 10, width: 1, height: 10 } as DOMRect);
+  // jsdom has no `isContentEditable`, which Slate reads before it takes a key or the focus.
+  Object.defineProperty(HTMLElement.prototype, 'isContentEditable', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.closest('[contenteditable]')?.getAttribute('contenteditable') === 'true';
+    },
+  });
+});
+
+afterAll(() => {
+  Reflect.deleteProperty(HTMLElement.prototype, 'isContentEditable');
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  localStorage.clear();
+  clearMentionSearchCacheForTests();
+  mockEditors.length = 0;
+  mockSearch.mockImplementation(async (_workspaceId: string, request: MentionSearchRequest) => ({
+    sections: [
+      ...(request.include?.includes(MentionTargetKind.Person)
+        ? [{ kind: 'people', title: 'People', items: [annie] }]
+        : []),
+      ...(request.include?.includes(MentionTargetKind.Page) ? [{ kind: 'pages', title: 'Pages', items: [plan] }] : []),
+    ],
+  }));
+});
+
+afterEach(cleanup);
+
+describe('the @ menu of the message box', () => {
+  it('offers people and pages of the workspace, and nothing that notifies or creates', async () => {
+    const { editor } = await renderBox();
+
+    await type(editor, '@');
+
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Q3 Plan' })).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(document.querySelector('[data-option-key^="createPage:"]')).toBeNull();
+    expect(mockSearch.mock.calls.length).toBeGreaterThan(0);
+    for (const [workspaceId, request] of mockSearch.mock.calls) {
+      expect(workspaceId).toBe('workspace');
+      expect(request.include).toEqual([MentionTargetKind.Person, MentionTargetKind.Page, MentionTargetKind.Database]);
+      expect(request.context).toEqual({ view_id: 'chat' });
+    }
+  });
+
+  it.each([
+    [{ pages: false, people: true }, [MentionTargetKind.Person], /Annie Lee/, 'Q3 Plan'],
+    [{ pages: true, people: false }, [MentionTargetKind.Page, MentionTargetKind.Database], 'Q3 Plan', /Annie Lee/],
+  ])('shows only the sections a chat with %j allows', async (capability, include, offered, withheld) => {
+    const { editor } = await renderBox({ capability });
+
+    await type(editor, '@');
+
+    expect(await screen.findByRole('button', { name: offered })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: withheld })).toBeNull();
+    for (const [, request] of mockSearch.mock.calls) expect(request.include).toEqual(include);
+  });
+
+  it('opens after a price on the same line, which a document reads as an equation', async () => {
+    const { editor } = await renderBox();
+
+    await type(editor, 'is $5 enough for ');
+    await type(editor, '@');
+
+    expect(await screen.findByTestId('mention-panel')).toBeTruthy();
+  });
+
+  it.each(['/', '+', '[['])(
+    'opens no menu for "%s" as a document does, and still opens its own after it',
+    async (trigger) => {
+      const { editor } = await renderBox();
+
+      for (const character of trigger) await type(editor, character);
+      await flush();
+      expect(screen.queryByTestId('mention-panel')).toBeNull();
+      expect(mockSearch).not.toHaveBeenCalled();
+
+      // A menu that opened unseen would keep this one closed.
+      await type(editor, '@');
+      expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+      expect(lastChange()).toEqual({ content: `${trigger}@`, mentions: [] });
+    }
+  );
+
+  it('turns a picked person into a pill and notifies no one', async () => {
+    const { editor } = await renderBox();
+
+    await type(editor, '@');
+    await type(editor, 'ann');
+    await pick(/Annie Lee/);
+
+    expect(pills().map(shownText)).toEqual(['@Annie Lee']);
+    expect(pills()[0].getAttribute('data-mention-kind')).toBe('person');
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(lastChange()).toEqual({
+      content: '@Annie Lee',
+      mentions: [{ type: 'person', person_id: PERSON, start: 0, end: 10 }],
+    });
+    expect(mockUpdatePageMention).not.toHaveBeenCalled();
+  });
+
+  it('reports the question as it is sent, with the range of each pill', async () => {
+    const { editor } = await renderBox();
+
+    await type(editor, '@');
+    await pick(/Q3 Plan/);
+    await type(editor, ' what did ');
+    await type(editor, '@');
+    await pick(/Annie Lee/);
+    await type(editor, ' commit to?');
+
+    expect(lastChange()).toEqual(question);
+    expect(mockUpdatePageMention).not.toHaveBeenCalled();
+  });
+});
+
+describe('the keys of the message box', () => {
+  it('sends on Enter what the box holds, untrimmed, and breaks the line on Shift+Enter', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, ' first');
+    fireEvent.keyDown(editable, { key: 'Enter', shiftKey: true });
+    await type(editor, 'second ');
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(editable, { key: 'Enter' });
+
+    expect(onSubmit.mock.calls).toEqual([[{ content: ' first\nsecond ', mentions: [] }]]);
+  });
+
+  it('leaves the Enter that accepts text from an input method alone', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '港口几点开门');
+    fireEvent.keyDown(editable, { key: 'Enter', isComposing: true });
+    // Safari ends the composition before this key arrives.
+    fireEvent.keyDown(editable, { key: 'Enter', keyCode: 229 });
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(lastChange()).toEqual({ content: '港口几点开门', mentions: [] });
+  });
+
+  it('closes a menu that has nothing to pick on Enter, and sends the text as typed', async () => {
+    const { editor, editable } = await renderBox();
+
+    mockSearch.mockResolvedValue({ sections: [] });
+    await type(editor, 'mail ann');
+    await type(editor, '@');
+    await type(editor, 'example.com');
+    expect(await screen.findByText('findAndReplace.noResult')).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter' });
+    });
+
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(onSubmit.mock.calls).toEqual([[{ content: 'mail ann@example.com', mentions: [] }]]);
+  });
+
+  it.each([
+    ['lists something to pick', false],
+    ['is still looking', true],
+  ])('only closes a menu that %s on Enter, and sends on the next one', async (_state, looking) => {
+    const { editor, editable } = await renderBox();
+
+    if (looking) mockSearch.mockReturnValue(new Promise(() => undefined));
+    await type(editor, 'ask ');
+    await type(editor, '@');
+    if (looking) expect((await screen.findByTestId('mention-panel')).querySelector('[aria-busy="true"]')).toBeTruthy();
+    else expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter' });
+    });
+
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(pills()).toHaveLength(0);
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter' });
+    });
+    expect(onSubmit.mock.calls).toEqual([[{ content: 'ask @', mentions: [] }]]);
+  });
+
+  it('keeps Shift+Enter from breaking the line under a menu that lists something to pick', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter', shiftKey: true });
+    });
+
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(lastChange()).toEqual({ content: '@', mentions: [] });
+  });
+
+  it('inserts the highlighted item on Enter and does not send', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    const item = await screen.findByRole('button', { name: /Annie Lee/ });
+
+    Object.defineProperty(item, 'scrollIntoView', { value: jest.fn() });
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'ArrowDown' });
+    });
+    expect(item.getAttribute('data-selected')).toBe('true');
+    // An input method's Enter is not the menu's either.
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter', keyCode: 229 });
+    });
+    expect(pills()).toHaveLength(0);
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter' });
+    });
+
+    expect(pills()).toHaveLength(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(mockUpdatePageMention).not.toHaveBeenCalled();
+  });
+
+  it('undoes and redoes with the app shortcuts', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, 'draft');
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'z', keyCode: 90, which: 90, ctrlKey: true });
+    });
+    expect(lastChange()).toEqual(EMPTY);
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'z', keyCode: 90, which: 90, ctrlKey: true, shiftKey: true });
+    });
+    expect(lastChange()).toEqual({ content: 'draft', mentions: [] });
+  });
+});
+
+describe('what the chat puts in the message box', () => {
+  it('is shown with its pills, and replaced without being reported back', async () => {
+    const { editable } = await renderBox({ initial: question });
+
+    expect(shownText(editable)).toBe(question.content);
+    expect(pills()).toHaveLength(2);
+    await act(async () => setValue({ content: 'a prompt', mentions: [] }));
+    expect(shownText(editable)).toBe('a prompt');
+    await act(async () => setValue(EMPTY));
+    await flush();
+
+    expect(shownText(editable)).toBe('');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('continues after it at the caret', async () => {
+    const { editor } = await renderBox();
+
+    await act(async () => setValue({ content: 'given back', mentions: [] }));
+    await type(editor, '!');
+
+    expect(lastChange()).toEqual({ content: 'given back!', mentions: [] });
+  });
+
+  it('closes a menu that was open for the text it replaces', async () => {
+    const { editor } = await renderBox({ initial: { content: 'ask', mentions: [] } });
+
+    await type(editor, ' ');
+    await type(editor, '@');
+    expect(await screen.findByTestId('mention-panel')).toBeTruthy();
+    // A question that comes back is longer than what was typed since, so the caret stays behind the '@'.
+    await act(async () => setValue({ content: 'the question that came back\nask @', mentions: [] }));
+    await flush();
+
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    await type(editor, '@');
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    expect(lastChange()).toEqual({ content: 'the question that came back\nask @@', mentions: [] });
+  });
+
+  it('tells the chat when it holds the value in another form', async () => {
+    await renderBox({
+      initial: { content: 'one\r\ntwo', mentions: [{ type: 'page', view_id: PAGE, start: 0, end: 3 }] },
+    });
+
+    expect(onChange.mock.calls).toEqual([[{ content: 'one\ntwo', mentions: [] }]]);
+  });
+
+  it('draws its placeholder beside an empty box only, and never as text', async () => {
+    const { editor, editable } = await renderBox();
+
+    expect(editable.getAttribute('data-placeholder')).toBe('Ask AppFlowy AI');
+    expect(editable.getAttribute('aria-label')).toBe('Ask AppFlowy AI');
+    expect(editable.className).toContain('before:content-');
+    expect(shownText(editable)).toBe('');
+    await type(editor, 'x');
+    expect(editable.className).not.toContain('before:content-');
+  });
+
+  it('does not let a pill be dragged, which would leave its text without what it names', async () => {
+    await renderBox({ initial: question });
+    const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+
+    act(() => {
+      pills()[0].dispatchEvent(drag);
+    });
+
+    expect(drag.defaultPrevented).toBe(true);
+    expect(lastChange()).toBeUndefined();
+  });
+
+  it('marks the pills of a refused page with the reason', async () => {
+    await renderBox({
+      initial: question,
+      refusals: [{ target: { type: 'page', view_id: PAGE }, reason: 'not_shared' }],
+    });
+    const [page, person] = pills();
+
+    expect(page.getAttribute('data-refused')).toBe('not_shared');
+    expect(page.getAttribute('title')).toBe('chat.mentions.refused.notShared');
+    expect(person.hasAttribute('data-refused')).toBe(false);
+    expect(person.hasAttribute('title')).toBe(false);
+  });
+});
+
+describe('the focus of the message box', () => {
+  it('is taken as the box appears, with the caret after its text', async () => {
+    const { editor, editable } = await renderBox({ initial: { content: 'typed before', mentions: [] } });
+
+    expect(document.activeElement).toBe(editable);
+    expect(onFocus).toHaveBeenCalled();
+    expect(editor.selection?.anchor).toEqual(Editor.end(editor, []));
+  });
+
+  it('is left where it is when the box is not asked to take it', async () => {
+    const { editable } = await renderBox({ autoFocus: false });
+
+    expect(document.activeElement).not.toBe(editable);
+  });
+
+  it('is given by the chat, once the box takes typing again', async () => {
+    const handle = createRef<ChatMentionComposerHandle>();
+    const { editable, rerender } = await renderBox({ autoFocus: false, readOnly: true, handle });
+
+    expect(editable.getAttribute('contenteditable')).toBe('false');
+    act(() => handle.current?.focus());
+    expect(document.activeElement).not.toBe(editable);
+    rerender(<Chat autoFocus={false} readOnly={false} handle={handle} />);
+    await flush();
+
+    expect(document.activeElement).toBe(editable);
+  });
+
+  it('keeps the caret where the reader left it', async () => {
+    const handle = createRef<ChatMentionComposerHandle>();
+    const { editor, editable } = await renderBox({ initial: { content: 'one two', mentions: [] }, handle });
+    const middle = { path: [0, 0], offset: 3 };
+
+    await act(async () => {
+      Transforms.select(editor, middle);
+    });
+    act(() => editable.blur());
+    expect(onBlur).toHaveBeenCalled();
+    act(() => handle.current?.focus());
+    await flush();
+
+    expect(document.activeElement).toBe(editable);
+    expect(editor.selection?.anchor).toEqual(middle);
+  });
+});
