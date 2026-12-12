@@ -400,7 +400,24 @@
       "formerPersonLabel": "Person: {{name}}, no longer in this workspace",
       "noLongerInWorkspace": "No longer in this workspace",
       "openPage": "Open",
-      "invited": "Invited"
+      "invited": "Invited",
+      "fromLastQuestion": "From your last question",
+      "context": "Context:",
+      "carriedRefused_one": "A page from your last question can no longer be used in this chat, so it was removed. Send your message again.",
+      "carriedRefused_other": "{{count}} pages from your last question can no longer be used in this chat, so they were removed. Send your message again.",
+      "tooManyPagesWithCarried": "A message can mention up to {{max}} different pages, counting the ones from your last question. Remove one and send again."
+    },
+    "sourcesChip": {
+      "all": "All",
+      "off": "Off",
+      "sources_one": "{{count}} source",
+      "sources_other": "{{count}} sources",
+      "wholeWorkspace": "All workspace sources",
+      "noSources": "No sources",
+      "withMentionedPages_one": "{{sources}} and {{count}} mentioned page",
+      "withMentionedPages_other": "{{sources}} and {{count}} mentioned pages",
+      "thisMessage": "This message",
+      "thisChat": "This chat"
     },
     "newChat": "AI Chat",
     "inputMessageHint": "Ask @:appName AI",
