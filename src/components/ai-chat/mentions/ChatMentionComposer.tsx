@@ -19,6 +19,7 @@ import { Editable, ReactEditor, type RenderElementProps, Slate, useFocused, useS
 
 import { WorkspaceService } from '@/application/services/domains';
 import type { MentionSearchContext, SearchMentions } from '@/application/types';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useEventEmitterOptional } from '@/components/app/app.hooks';
 import { CHAT_MENTION_REFUSAL_TEXT, chatMentionRefusalReason } from '@/components/chat/lib/mention-refusals';
 import { sameQuestion } from '@/components/chat/lib/question-draft';
@@ -33,6 +34,7 @@ import { createHotkey, HOT_KEY_NAME, isMac } from '@/utils/hotkeys';
 import { ComposerMentionMenu } from './composer-menu';
 import {
   type ChatComposerEditor,
+  type ComposerFallbackLabels,
   type ComposerPill,
   composerPill,
   composerPillTarget,
@@ -313,11 +315,12 @@ function ComposerBox({
 export function ChatMentionComposer({ workspaceId, chatId, ...box }: ChatMentionComposerProps) {
   const { t } = useTranslation();
   const eventEmitter = useEventEmitterOptional();
-  const untitledRef = useRef('');
-
-  untitledRef.current = t('menuAppHeader.defaultNewPageName');
+  const fallbackLabels = useLatest<ComposerFallbackLabels>({
+    untitled: t('menuAppHeader.defaultNewPageName'),
+    anonymous: t('signIn.anonymous'),
+  });
   const [editor] = useState(() =>
-    withChatComposer(withReact(withHistory(createEditor())), { untitledLabel: () => untitledRef.current })
+    withChatComposer(withReact(withHistory(createEditor())), { fallbackLabels: () => fallbackLabels.current })
   );
   const [initialValue] = useState(() => composerValue(box.value));
   const changeRef = useRef<() => void>();

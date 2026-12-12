@@ -38,8 +38,10 @@ const personPick: Mention = {
   data: { title: 'Annie Lee' },
 };
 
+const LABELS = { untitled: 'Untitled', anonymous: 'Anonymous' };
+
 function box(value: SerializedQuestion = { content: '', mentions: [] }) {
-  const editor = withChatComposer(withReact(withHistory(createEditor())), { untitledLabel: () => 'Untitled' });
+  const editor = withChatComposer(withReact(withHistory(createEditor())), { fallbackLabels: () => LABELS });
 
   editor.children = composerValue(value);
   Transforms.select(editor, Editor.end(editor, []));
@@ -189,6 +191,12 @@ describe('an item picked in the @ menu', () => {
     ],
     ['a person', personPick, { kind: 'person', personId: PERSON, label: 'Annie Lee' }],
     [
+      'a person named in the title alone',
+      { type: MentionType.Person, person_id: PERSON, data: { title: 'Annie Lee', subtitle: 'annie@example.com' } },
+      { kind: 'person', personId: PERSON, label: 'Annie Lee' },
+    ],
+    // Every reader of the chat sees the label, guests included: an address is never one.
+    [
       'a person known by an address',
       {
         type: MentionType.Person,
@@ -196,14 +204,24 @@ describe('an item picked in the @ menu', () => {
         person_name: '',
         data: { title: '', subtitle: 'annie@example.com' },
       },
-      { kind: 'person', personId: PERSON, label: 'annie@example.com' },
+      { kind: 'person', personId: PERSON, label: 'Anonymous' },
+    ],
+    [
+      'a person without a name, whom the menu titles and names by their address',
+      {
+        type: MentionType.Person,
+        person_id: PERSON,
+        person_name: 'annie@example.com',
+        data: { title: 'annie@example.com', subtitle: 'annie@example.com' },
+      },
+      { kind: 'person', personId: PERSON, label: 'Anonymous' },
     ],
     ['a person without an id', { type: MentionType.Person, person_name: 'Annie Lee' }, undefined],
     ['a date', { type: MentionType.Date, date: '2026-10-05' }, undefined],
     ['a link', { type: MentionType.externalLink, url: 'https://appflowy.com' }, undefined],
     ['a page made from the menu', { type: MentionType.childPage, page_id: PAGE }, undefined],
   ])('reads %s', (_name, mention, pill) => {
-    expect(pillFromPick(mention, 'Untitled')).toEqual(pill);
+    expect(pillFromPick(mention, LABELS)).toEqual(pill);
   });
 
   it('leaves the "@" as text when the box cannot hold the item', () => {

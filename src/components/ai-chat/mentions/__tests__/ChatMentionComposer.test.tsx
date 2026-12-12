@@ -260,6 +260,31 @@ describe('the @ menu of the message box', () => {
     expect(mockUpdatePageMention).not.toHaveBeenCalled();
   });
 
+  it('never writes the address of a person without a name into the question', async () => {
+    // Cloud titles such a person by their address, and names them by it in the mention too.
+    const address = 'annie.private@example.com';
+    const nameless = {
+      ...annie,
+      title: address,
+      subtitle: address,
+      mention: { ...annie.mention, person_name: address },
+    };
+
+    mockSearch.mockResolvedValue({ sections: [{ kind: 'people', title: 'People', items: [nameless] }] });
+    const { editor } = await renderBox();
+
+    await type(editor, 'ask ');
+    await type(editor, '@');
+    await pick(new RegExp(address));
+
+    // Every reader of the chat sees the question, guests included. The pill says what a sent question shows.
+    expect(pills().map(shownText)).toEqual(['@signIn.anonymous']);
+    expect(lastChange()).toEqual({
+      content: 'ask @signIn.anonymous',
+      mentions: [{ type: 'person', person_id: PERSON, start: 4, end: 21 }],
+    });
+  });
+
   it('reports the question as it is sent, with the range of each pill', async () => {
     const { editor } = await renderBox();
 

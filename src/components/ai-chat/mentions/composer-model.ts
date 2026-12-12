@@ -85,26 +85,43 @@ function displayText(mention: Mention, field: 'title' | 'subtitle'): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** What a pill says, in the reader's language, for a page without a title or a person without a name. */
+export interface ComposerFallbackLabels {
+  untitled: string;
+  anonymous: string;
+}
+
+/**
+ * The name on the pill of a picked person. Cloud names a person whose name is blank by their
+ * e-mail address, in the item's title and in the mention, and gives the address as the subtitle.
+ * The label is written into the question, which every reader of the chat sees, guests included,
+ * so an address is never one: such a person is `anonymous`, as a sent question shows them.
+ */
+function personLabel(mention: Mention, anonymous: string): string {
+  const address = displayText(mention, 'subtitle');
+  const names = [mention.person_name?.trim() ?? '', displayText(mention, 'title')];
+
+  return names.find((name) => name !== '' && name !== address) ?? anonymous;
+}
+
 /**
  * The pill for an item picked in the @ menu, which hands it over as a document mention. An item
- * that is no page or person gives none. `untitled` stands in for a page without a title, because
- * a pill needs a label to be sent.
+ * that is no page or person gives none. A pill needs a label to be sent, so `labels` stand in
+ * for a missing title or name.
  */
-export function pillFromPick(mention: Mention, untitled: string): ComposerPill | undefined {
+export function pillFromPick(mention: Mention, labels: ComposerFallbackLabels): ComposerPill | undefined {
   switch (mention.type) {
-    case MentionType.Person: {
-      const label =
-        mention.person_name?.trim() || displayText(mention, 'title') || displayText(mention, 'subtitle') || untitled;
-
-      return mention.person_id ? { kind: 'person', personId: mention.person_id, label } : undefined;
-    }
+    case MentionType.Person:
+      return mention.person_id
+        ? { kind: 'person', personId: mention.person_id, label: personLabel(mention, labels.anonymous) }
+        : undefined;
 
     case MentionType.PageRef: {
       // A row is no page of its own to a chat. A database is named by the view that shows it.
       if (mention.row_id || mention.database_row_id) return undefined;
       const viewId = mention.database_id ? mention.database_view_id : mention.page_id;
 
-      return viewId ? { kind: 'page', viewId, label: displayText(mention, 'title') || untitled } : undefined;
+      return viewId ? { kind: 'page', viewId, label: displayText(mention, 'title') || labels.untitled } : undefined;
     }
 
     case MentionType.Date:
@@ -192,14 +209,14 @@ function leavePill(editor: Editor) {
 }
 
 export interface ChatComposerOptions {
-  /** The label of a page without a title, in the reader's language. */
-  untitledLabel: () => string;
+  /** The labels of a page without a title and a person without a name, read as an item is picked. */
+  fallbackLabels: () => ComposerFallbackLabels;
 }
 
 /** Makes `editor` the message box of the AI chat. */
 export function withChatComposer<T extends ReactEditor & HistoryEditor>(
   editor: T,
-  { untitledLabel }: ChatComposerOptions
+  { fallbackLabels }: ChatComposerOptions
 ): T & ChatComposerEditor {
   const composer = editor as T & ChatComposerEditor;
   const { isInline, isVoid, insertText } = composer;
@@ -243,7 +260,7 @@ export function withChatComposer<T extends ReactEditor & HistoryEditor>(
     const { selection } = composer;
 
     if (key !== EditorMarkFormat.Mention || !isMention(value) || !selection || Range.isCollapsed(selection)) return;
-    const pill = pillFromPick(value, untitledLabel());
+    const pill = pillFromPick(value, fallbackLabels());
 
     // An item the box cannot hold leaves the '@' as text.
     if (!pill) return;
