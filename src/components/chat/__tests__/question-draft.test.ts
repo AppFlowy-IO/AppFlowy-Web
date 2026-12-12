@@ -2,12 +2,14 @@ import {
   chatMentionRefusalReason,
   chatMentionRefusals,
   chatMentionTarget,
+  chatMentionTargetKey,
   sameChatMentionTarget,
 } from '@/components/chat/lib/mention-refusals';
-import type { SerializedQuestion } from '@/components/chat/lib/mentions';
+import { type SerializedQuestion, withCarriedPages } from '@/components/chat/lib/mentions';
 import {
   boxQuestion,
   EMPTY_QUESTION,
+  messageMentions,
   questionAfterSent,
   questionGivenBack,
   questionWithoutMention,
@@ -234,5 +236,69 @@ describe('the refused mentions of a box', () => {
 
     expect(questionWithoutMention(other, { type: 'page', view_id: PLAN })).toEqual(other);
     expect(questionWithoutMention(broken, { type: 'page', view_id: PLAN })).toBe(broken);
+  });
+});
+
+describe('the pages and people that a message lists as its own', () => {
+  const NOTES = '55555555-5555-4555-8555-555555555555';
+  const page = (viewId: string) => ({ type: 'page', view_id: viewId }) as const;
+  const person = { type: 'person', person_id: ANNIE } as const;
+
+  it('are the pages of its text, the pages it carries, then the people, with the label the box shows', () => {
+    // '@Annie Lee' is 0 to 10, '@Roadmap' is 14 to 22 and '@Q3 Plan' is 26 to 34.
+    const box: SerializedQuestion = {
+      content: '@Annie Lee is @Roadmap or @Q3 Plan right?',
+      mentions: [annie(0), roadmap(14), plan(26)],
+    };
+    const message = { content: box.content, mentions: withCarriedPages(box.mentions, [NOTES]) };
+
+    expect(messageMentions(message)).toEqual([
+      { target: page(ROADMAP), label: '@Roadmap', carried: false },
+      { target: page(PLAN), label: '@Q3 Plan', carried: false },
+      { target: page(NOTES), label: '', carried: true },
+      { target: person, label: '@Annie Lee', carried: false },
+    ]);
+  });
+
+  it('are each listed once, however often the message mentions them', () => {
+    const message: SerializedQuestion = {
+      content: '@Q3 Plan @Annie Lee @Q3 Plan @Annie Lee',
+      mentions: [plan(0), annie(9), plan(20), annie(29), page(NOTES), page(NOTES)],
+    };
+
+    expect(messageMentions(message).map(({ target }) => chatMentionTargetKey(target))).toEqual([
+      `page:${PLAN}`,
+      `page:${NOTES}`,
+      `person:${ANNIE}`,
+    ]);
+  });
+
+  it('list a page in the text alone when a message has it there and carries it too', () => {
+    // A list that was not made for sending: the carried entry comes first.
+    const message: SerializedQuestion = { content: 'read @Q3 Plan', mentions: [page(PLAN), plan(5)] };
+
+    expect(messageMentions(message)).toEqual([{ target: page(PLAN), label: '@Q3 Plan', carried: false }]);
+  });
+
+  it('are the carried pages alone for a message whose text mentions nothing', () => {
+    expect(messageMentions({ content: 'What about hiring?', mentions: withCarriedPages([], [PLAN, NOTES]) })).toEqual([
+      { target: page(PLAN), label: '', carried: true },
+      { target: page(NOTES), label: '', carried: true },
+    ]);
+    expect(messageMentions(EMPTY_QUESTION)).toEqual([]);
+    expect(messageMentions(textQuestion('mail @ noon'))).toEqual([]);
+  });
+
+  it('leave out a person without a place in the text, whom no message can carry', () => {
+    expect(messageMentions({ content: 'hello', mentions: [{ type: 'person', person_id: ANNIE }] })).toEqual([]);
+  });
+});
+
+describe('the key of what a mention names', () => {
+  it('is the same for every mention of one page or person, and tells a page from a person', () => {
+    expect(chatMentionTargetKey(plan(0))).toBe(chatMentionTargetKey({ type: 'page', view_id: PLAN }));
+    expect(chatMentionTargetKey(plan(0))).not.toBe(chatMentionTargetKey(roadmap(0)));
+    // A page and a person could have the same id. They are told apart all the same.
+    expect(chatMentionTargetKey({ type: 'page', view_id: ANNIE })).not.toBe(chatMentionTargetKey(annie(0)));
   });
 });

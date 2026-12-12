@@ -152,3 +152,39 @@ export function refusedQuestionMentions(
 
   return refused;
 }
+
+/** A page or person that the message being written mentions, as the sources popover lists it. */
+export interface MessageMention {
+  target: ChatMentionTarget;
+  /** What the message box shows for it: the label with its '@'. A page that is only carried has none. */
+  label: string;
+  /** The message has the page from the reader's last question, and does not mention it in its text. */
+  carried: boolean;
+}
+
+/**
+ * The pages and people of a message as it would be sent, each once: the pages its text mentions,
+ * then the pages it carries, then the people. The pages come first because the sources chip counts
+ * them, and only them.
+ */
+export function messageMentions({ content, mentions }: SerializedQuestion): MessageMention[] {
+  const pages: MessageMention[] = [];
+  const carried: MessageMention[] = [];
+  const people: MessageMention[] = [];
+  const lists = (list: readonly MessageMention[], target: ChatMentionTarget) =>
+    list.some((listed) => sameChatMentionTarget(listed.target, target));
+
+  for (const mention of mentions) {
+    const target = chatMentionTarget(mention);
+
+    if (isInText(mention)) {
+      const list = target.type === 'page' ? pages : people;
+
+      if (!lists(list, target)) list.push({ target, label: content.slice(mention.start, mention.end), carried: false });
+    } else if (target.type === 'page' && !lists(carried, target)) {
+      carried.push({ target, label: '', carried: true });
+    }
+  }
+
+  return [...pages, ...carried.filter(({ target }) => !lists(pages, target)), ...people];
+}

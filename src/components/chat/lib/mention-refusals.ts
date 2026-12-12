@@ -26,6 +26,11 @@ export function sameChatMentionTarget(a: ChatMentionTarget, b: ChatMentionTarget
   return b.type === 'person' && a.person_id === b.person_id;
 }
 
+/** A key that two mentions share when they name the same page or person, for a list that shows each once. */
+export function chatMentionTargetKey(target: ChatMentionTarget): string {
+  return target.type === 'page' ? `page:${target.view_id}` : `person:${target.person_id}`;
+}
+
 /**
  * What the server refused, from the positions it named in the list that was `sent`. Each page or
  * person is listed once, with the first reason given for it.

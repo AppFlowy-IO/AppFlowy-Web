@@ -1,14 +1,10 @@
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as WarningIcon } from '@/assets/icons/warning.svg';
-import { CHAT_MENTION_REFUSAL_TEXT } from '@/components/chat/lib/mention-refusals';
+import { CHAT_MENTION_REFUSAL_TEXT, chatMentionTargetKey } from '@/components/chat/lib/mention-refusals';
 import type { RefusedQuestionMention } from '@/components/chat/lib/question-draft';
 import type { ChatMentionTarget } from '@/components/chat/types/mention';
 import { Button } from '@/components/ui/button';
-
-function targetKey(target: ChatMentionTarget) {
-  return target.type === 'page' ? `page:${target.view_id}` : `person:${target.person_id}`;
-}
 
 /**
  * Says, under the message box, why the server did not take a question: one line for each page or
@@ -28,7 +24,7 @@ export function MentionRefusals({
   return (
     <ul role='alert' data-testid='chat-input-mention-refusals' className='flex flex-col gap-1 px-1.5 pb-1 text-xs'>
       {refused.map(({ target, label, reason }) => (
-        <li key={targetKey(target)} data-reason={reason} className='flex items-center gap-1.5 text-text-secondary'>
+        <li key={chatMentionTargetKey(target)} data-reason={reason} className='flex items-center gap-1.5 text-text-secondary'>
           <WarningIcon className='h-4 w-4 shrink-0 text-icon-warning-thick' />
           <span className='min-w-0 flex-1 break-words'>
             <span className='font-medium text-text-primary'>@{label}</span> {t(CHAT_MENTION_REFUSAL_TEXT[reason])}
