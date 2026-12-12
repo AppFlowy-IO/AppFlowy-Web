@@ -1,3 +1,7 @@
+// The box hears the text a browser types through `beforeinput`, which slate-react listens to only
+// where the browser has `getTargetRanges`. jsdom lacks it, so this comes before slate-react loads.
+import '@/components/database/components/property/formula/__tests__/before-input-support';
+
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef, type ReactNode, useState } from 'react';
 import { Editor, Transforms } from 'slate';
@@ -151,6 +155,34 @@ async function type(editor: ChatComposerEditor, text: string) {
 async function pressSpace(editor: ChatComposerEditor, editable: HTMLElement) {
   await act(async () => {
     if (fireEvent.keyDown(editable, { key: ' ', code: 'Space' })) editor.insertText(' ');
+  });
+}
+
+/** An input method starts to write its text, as a Korean one does for each syllable. */
+async function startComposing(editable: HTMLElement) {
+  await act(async () => {
+    fireEvent.compositionStart(editable);
+    fireEvent.compositionUpdate(editable);
+  });
+}
+
+async function endComposing(editable: HTMLElement) {
+  await act(async () => {
+    fireEvent.compositionEnd(editable);
+  });
+}
+
+/**
+ * Text that the browser types, as it reports it: `beforeinput`, which the box hears first, then
+ * `input` unless that was cancelled. Slate takes a character the browser draws itself on `input`.
+ */
+async function browserTypes(editable: HTMLElement, data: string, init: Pick<InputEventInit, 'isComposing'> = {}) {
+  const typed = { inputType: 'insertText', data, ...init };
+
+  await act(async () => {
+    const before = new InputEvent('beforeinput', { bubbles: true, cancelable: true, ...typed });
+
+    if (editable.dispatchEvent(before)) fireEvent.input(editable, typed);
   });
 }
 
@@ -502,10 +534,11 @@ describe('the keys of the message box', () => {
   });
 
   it.each([
-    ['Ctrl', { ctrlKey: true }],
-    ['Cmd', { metaKey: true }],
-    ['Alt', { altKey: true }],
-  ])('keeps the menu open on %s+Space', async (_modifier, modifier) => {
+    ['Ctrl', { ctrlKey: true }, ''],
+    ['Cmd', { metaKey: true }, ''],
+    // Option+Space on a Mac types a no-break space.
+    ['Alt', { altKey: true }, '\u00a0'],
+  ])('keeps the menu open on %s+Space', async (_modifier, modifier, typed) => {
     const { editor, editable } = await renderBox();
 
     await type(editor, '@');
@@ -514,10 +547,11 @@ describe('the keys of the message box', () => {
     await act(async () => {
       fireEvent.keyDown(editable, { key: ' ', code: 'Space', ...modifier });
     });
+    if (typed) await browserTypes(editable, typed);
     await flush();
 
     expect(screen.getByRole('button', { name: /Annie Lee/ })).toBeTruthy();
-    expect(lastChange()).toEqual({ content: '@ann', mentions: [] });
+    expect(lastChange()).toEqual({ content: `@ann${typed}`, mentions: [] });
   });
 
   it("keeps the menu open on the Space that picks an input method's candidate", async () => {
@@ -532,12 +566,78 @@ describe('the keys of the message box', () => {
     await act(async () => {
       fireEvent.keyDown(editable, { key: ' ', code: 'Space', keyCode: 229 });
     });
-    // The text the input method gives, which the menu goes on looking for.
-    await type(editor, '安妮');
+    // The candidate the input method types, which the menu goes on looking for.
+    await browserTypes(editable, '安妮');
     await flush();
 
     expect(screen.getByTestId('mention-panel')).toBeTruthy();
     expect(lastChange()).toEqual({ content: '@安妮', mentions: [] });
+  });
+
+  it.each([
+    // Chrome sends the key while the syllable is still being written, and ends the syllable after it.
+    ['Chrome on macOS', { key: ' ', isComposing: true }, 'after'],
+    ['Chrome on Windows', { key: 'Process', isComposing: true }, 'after'],
+    // Safari ends the syllable before it sends the key.
+    ['Safari', { key: ' ', isComposing: false }, 'before'],
+  ])(
+    'closes the menu on the space that a Korean input method types as Space ends a syllable, in %s',
+    async (_browser, key, syllableEnds) => {
+      const { editor, editable } = await renderBox();
+
+      await type(editor, '@');
+      expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+      await startComposing(editable);
+      await type(editor, '민수');
+      if (syllableEnds === 'before') await endComposing(editable);
+      // The input method takes the key, so the key does not say that it is a Space.
+      await act(async () => {
+        fireEvent.keyDown(editable, { code: 'Space', keyCode: 229, ...key });
+      });
+      if (syllableEnds === 'after') await endComposing(editable);
+      // The same key then types a space.
+      await browserTypes(editable, ' ');
+
+      expect(screen.queryByTestId('mention-panel')).toBeNull();
+      expect(lastChange()).toEqual({ content: '@민수 ', mentions: [] });
+      // What follows is text, with no menu.
+      await type(editor, '오늘');
+      await flush();
+      expect(screen.queryByTestId('mention-panel')).toBeNull();
+      expect(shownText(editable)).toBe('@민수 오늘');
+      expect(lastChange()).toEqual({ content: '@민수 오늘', mentions: [] });
+      expect(onSubmit).not.toHaveBeenCalled();
+    }
+  );
+
+  it('closes the menu on the full-width space that a Chinese or Japanese input method types for Space', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    await type(editor, '田中');
+    expect(await screen.findByTestId('mention-panel')).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Process', code: 'Space', keyCode: 229 });
+    });
+    await browserTypes(editable, '\u3000');
+
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(lastChange()).toEqual({ content: '@田中\u3000', mentions: [] });
+  });
+
+  it.each([
+    ['that the browser marks as part of the text being written', false, { isComposing: true }],
+    ['that comes while the input method is still writing', true, {}],
+  ])('keeps the menu open on a space %s', async (_space, composing, init) => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    if (composing) await startComposing(editable);
+    await browserTypes(editable, ' ', init);
+    await flush();
+
+    expect(screen.getByTestId('mention-panel')).toBeTruthy();
   });
 
   it('opens a new menu for an @ typed after a Space', async () => {

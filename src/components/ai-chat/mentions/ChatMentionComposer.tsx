@@ -72,6 +72,12 @@ function isPlainSpace(event: KeyboardEvent) {
   return event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
 
+/**
+ * Text of spaces alone, as Space types it: the ASCII space, or the full-width space of a Chinese or
+ * Japanese input method. Option+Space on a Mac types a no-break space, another character.
+ */
+const TYPED_SPACES = /^[ \u3000]+$/;
+
 function stopDrag(event: ReactDragEvent) {
   event.preventDefault();
   event.stopPropagation();
@@ -152,6 +158,7 @@ function ComposerBox({
   handle,
 }: ComposerBoxProps) {
   const { activePanel, closePanel } = usePanelContext();
+  const activePanelRef = useLatest(activePanel);
   const [empty, setEmpty] = useState(value.content === '');
   // What the chat and the box both know the box to hold.
   const knownRef = useRef(value);
@@ -244,7 +251,7 @@ function ComposerBox({
 
       // A key that an input method takes is left to it: its Enter accepts its text, and its Space
       // picks a candidate in many Chinese and Japanese input methods. Neither sends nor closes the
-      // @ menu.
+      // @ menu. A space that such a key types closes the menu (`handleDOMBeforeInput`).
       if (isInputMethodKey(key)) return true;
       const enter = key.key === 'Enter';
 
@@ -285,6 +292,21 @@ function ComposerBox({
     [activePanel, closePanel, editor, onSubmit]
   );
 
+  // A space that is typed closes the @ menu as a plain Space does, also when an input method took
+  // the key, which `handleKeyDown` leaves alone: a Korean one ends a syllable with Space, and that
+  // key types a space too. A space typed while the input method still writes belongs to its text,
+  // and the Space that picks a Chinese or Japanese candidate types the candidate. Slate types the
+  // space after this. Kept stable: Slate attaches its `beforeinput` listener again, and drops a
+  // pending selection update, whenever this changes.
+  const handleDOMBeforeInput = useCallback(
+    (event: InputEvent) => {
+      if (activePanelRef.current === undefined || event.inputType !== 'insertText') return;
+      if (event.isComposing || ReactEditor.isComposing(editor)) return;
+      if (TYPED_SPACES.test(event.data ?? '')) closePanel();
+    },
+    [activePanelRef, closePanel, editor]
+  );
+
   return (
     <RefusalsContext.Provider value={refusals}>
       {/* Slate passes the focus on only while the box takes typing. The chat hears of it either way. */}
@@ -310,6 +332,7 @@ function ComposerBox({
           renderElement={renderElement}
           onKeyDownCapture={handleKeyDownCapture}
           onKeyDown={handleKeyDown}
+          onDOMBeforeInput={handleDOMBeforeInput}
         />
       </div>
       <ComposerMentionMenu pages={capability.pages} people={capability.people} />
