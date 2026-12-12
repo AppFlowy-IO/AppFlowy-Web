@@ -1,7 +1,8 @@
-import { debounce } from 'lodash-es';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { Range } from 'slate';
 import { ReactEditor } from 'slate-react';
+
+import { useHoverCard } from '@/components/_shared/hooks/useHoverCard';
 
 const openLinkMenus = new WeakMap<HTMLElement, () => void>();
 
@@ -20,41 +21,15 @@ export function openLinkPreviewAtCaret(editor: ReactEditor): boolean {
   return true;
 }
 
+/**
+ * The hover card of a link in a document. Besides opening on hover and from the keyboard while the
+ * link has the focus (`useHoverCard`), it opens from the editing caret (`openLinkPreviewAtCaret`):
+ * `triggerRef` goes on the link, which is how the caret finds the card to open.
+ */
 export function useLinkPreviewPopover(showDelay: number, hideDelay: number) {
-  const [mode, setMode] = useState<'hover' | 'keyboard'>();
-  const pendingKeyboardFocus = useRef(false);
+  const card = useHoverCard(showDelay, hideDelay);
   const trigger = useRef<HTMLSpanElement | null>(null);
-  const restoreFocus = useRef<HTMLElement | null>(null);
-  const show = useMemo(() => debounce(() => setMode((current) => current ?? 'hover'), showDelay), [showDelay]);
-  const hide = useMemo(
-    () => debounce(() => setMode((current) => current === 'hover' ? undefined : current), hideDelay),
-    [hideDelay]
-  );
-
-  useEffect(() => () => {
-    show.cancel();
-    hide.cancel();
-  }, [show, hide]);
-
-  useLayoutEffect(() => {
-    if (mode || !restoreFocus.current) return;
-    restoreFocus.current.focus({ preventScroll: true });
-    restoreFocus.current = null;
-  }, [mode]);
-
-  const panelRef = useCallback((panel: HTMLElement | null) => {
-    if (panel && mode === 'keyboard' && pendingKeyboardFocus.current) {
-      pendingKeyboardFocus.current = false;
-      (panel.querySelector<HTMLElement>('button, summary') ?? panel).focus({ preventScroll: true });
-    }
-  }, [mode]);
-
-  const openFromKeyboard = useCallback(() => {
-    show.cancel();
-    hide.cancel();
-    pendingKeyboardFocus.current = true;
-    setMode('keyboard');
-  }, [hide, show]);
+  const { openFromKeyboard } = card;
 
   const triggerRef = useCallback((element: HTMLSpanElement | null) => {
     if (trigger.current) openLinkMenus.delete(trigger.current);
@@ -62,18 +37,5 @@ export function useLinkPreviewPopover(showDelay: number, hideDelay: number) {
     if (element) openLinkMenus.set(element, openFromKeyboard);
   }, [openFromKeyboard]);
 
-  const close = (trigger?: HTMLElement | null) => {
-    show.cancel();
-    hide.cancel();
-    pendingKeyboardFocus.current = false;
-    restoreFocus.current = trigger ?? null;
-    setMode(undefined);
-  };
-
-  return {
-    open: !!mode,
-    keyboard: mode === 'keyboard',
-    show, hide, openFromKeyboard, close,
-    panelRef, trigger, triggerRef,
-  };
+  return { ...card, trigger, triggerRef };
 }
