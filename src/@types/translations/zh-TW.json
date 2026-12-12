@@ -187,7 +187,13 @@
       "tooMany": "一則訊息最多可包含 {{max}} 個提及",
       "tooManyPages": "一則訊息最多可提及 {{max}} 個不同的頁面",
       "tooManyPeople": "一則訊息最多可提及 {{max}} 位不同的成員",
-      "cannotSend": "此訊息中有一個提及無法傳送。請將其移除後再試一次。"
+      "cannotSend": "此訊息中有一個提及無法傳送。請將其移除後再試一次。",
+      "pageLabel": "頁面：{{name}}",
+      "personLabel": "成員：{{name}}",
+      "formerPersonLabel": "成員：{{name}}，已不在此工作區",
+      "noLongerInWorkspace": "已不在此工作區",
+      "openPage": "開啟",
+      "invited": "已邀請"
     },
     "newChat": "AI 聊天",
     "inputMessageHint": "詢問 @:appName AI",

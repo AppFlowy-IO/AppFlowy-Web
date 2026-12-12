@@ -394,7 +394,13 @@
       "tooMany": "A message can have up to {{max}} mentions",
       "tooManyPages": "A message can mention up to {{max}} different pages",
       "tooManyPeople": "A message can mention up to {{max}} different people",
-      "cannotSend": "A mention in this message can’t be sent. Remove it and try again."
+      "cannotSend": "A mention in this message can’t be sent. Remove it and try again.",
+      "pageLabel": "Page: {{name}}",
+      "personLabel": "Person: {{name}}",
+      "formerPersonLabel": "Person: {{name}}, no longer in this workspace",
+      "noLongerInWorkspace": "No longer in this workspace",
+      "openPage": "Open",
+      "invited": "Invited"
     },
     "newChat": "AI Chat",
     "inputMessageHint": "Ask @:appName AI",

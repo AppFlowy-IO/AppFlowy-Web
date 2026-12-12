@@ -252,7 +252,13 @@
       "tooMany": "一条消息最多可包含 {{max}} 个提及",
       "tooManyPages": "一条消息最多可提及 {{max}} 个不同的页面",
       "tooManyPeople": "一条消息最多可提及 {{max}} 位不同的成员",
-      "cannotSend": "此消息中有一个提及无法发送。请将其移除后重试。"
+      "cannotSend": "此消息中有一个提及无法发送。请将其移除后重试。",
+      "pageLabel": "页面：{{name}}",
+      "personLabel": "成员：{{name}}",
+      "formerPersonLabel": "成员：{{name}}，已不在此工作空间",
+      "noLongerInWorkspace": "已不在此工作空间",
+      "openPage": "打开",
+      "invited": "已邀请"
     },
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",
