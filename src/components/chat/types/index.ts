@@ -6,6 +6,7 @@ import { User } from './request';
 
 export * from './ai-model';
 export * from './checkbox';
+export * from './mention';
 export * from './prompt';
 export * from './request';
 export * from './writer';
