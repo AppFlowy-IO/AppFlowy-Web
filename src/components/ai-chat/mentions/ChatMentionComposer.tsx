@@ -74,6 +74,11 @@ function isInputMethodKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
+/** A Space that types a space. With Ctrl, Cmd or Alt it is a shortcut, or types another character. */
+function isPlainSpace(event: KeyboardEvent) {
+  return event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
 function stopDrag(event: ReactDragEvent) {
   event.preventDefault();
   event.stopPropagation();
@@ -244,10 +249,20 @@ function ComposerBox({
     (event: ReactKeyboardEvent<HTMLDivElement>): boolean => {
       const key = event.nativeEvent;
 
+      // A key that an input method takes is left to it: its Enter accepts its text, and its Space
+      // picks a candidate in many Chinese and Japanese input methods. Neither sends nor closes the
+      // @ menu.
       if (isInputMethodKey(key)) return true;
       const enter = key.key === 'Enter';
 
       if (activePanel !== undefined) {
+        // A space ends what was typed after the '@': the menu closes, and the space is typed as any
+        // space is. The '@' and that text stay as text, and the next '@' opens a new menu.
+        if (isPlainSpace(key)) {
+          closePanel();
+          return false;
+        }
+
         // The @ menu owns Enter, Escape and the arrows while it is open. With nothing highlighted
         // in it, Enter closes it, so an '@' typed as text is no trap.
         if (!enter || menuHasHighlight()) return true;

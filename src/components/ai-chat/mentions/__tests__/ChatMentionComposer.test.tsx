@@ -144,6 +144,16 @@ async function type(editor: ChatComposerEditor, text: string) {
   });
 }
 
+/**
+ * Presses Space as a browser does: the box hears the key first, and the space is then typed unless
+ * a handler prevented that.
+ */
+async function pressSpace(editor: ChatComposerEditor, editable: HTMLElement) {
+  await act(async () => {
+    if (fireEvent.keyDown(editable, { key: ' ', code: 'Space' })) editor.insertText(' ');
+  });
+}
+
 function pills() {
   return screen.queryAllByTestId('chat-input-mention');
 }
@@ -452,6 +462,97 @@ describe('the keys of the message box', () => {
     expect(pills()).toHaveLength(1);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(mockUpdatePageMention).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['nothing', false],
+    ['an item', true],
+  ])('closes the menu on Space with %s highlighted, and types the space', async (_highlighted, highlight) => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, 'ask ');
+    await type(editor, '@');
+    await type(editor, 'ann');
+    const item = await screen.findByRole('button', { name: /Annie Lee/ });
+
+    if (highlight) {
+      Object.defineProperty(item, 'scrollIntoView', { value: jest.fn() });
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: 'ArrowDown' });
+      });
+      expect(item.getAttribute('data-selected')).toBe('true');
+    }
+
+    await pressSpace(editor, editable);
+
+    // Nothing is picked or sent: the '@' and what was typed after it stay as text, and so does what follows.
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(shownText(editable)).toBe('ask @ann ');
+    expect(lastChange()).toEqual({ content: 'ask @ann ', mentions: [] });
+    await type(editor, 'lee');
+    await flush();
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(pills()).toHaveLength(0);
+    expect(lastChange()).toEqual({ content: 'ask @ann lee', mentions: [] });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Ctrl', { ctrlKey: true }],
+    ['Cmd', { metaKey: true }],
+    ['Alt', { altKey: true }],
+  ])('keeps the menu open on %s+Space', async (_modifier, modifier) => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    await type(editor, 'ann');
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: ' ', code: 'Space', ...modifier });
+    });
+    await flush();
+
+    expect(screen.getByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    expect(lastChange()).toEqual({ content: '@ann', mentions: [] });
+  });
+
+  it("keeps the menu open on the Space that picks an input method's candidate", async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: ' ', code: 'Space', isComposing: true });
+    });
+    // An input method that takes the key before its text has started.
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: ' ', code: 'Space', keyCode: 229 });
+    });
+    // The text the input method gives, which the menu goes on looking for.
+    await type(editor, '安妮');
+    await flush();
+
+    expect(screen.getByTestId('mention-panel')).toBeTruthy();
+    expect(lastChange()).toEqual({ content: '@安妮', mentions: [] });
+  });
+
+  it('opens a new menu for an @ typed after a Space', async () => {
+    const { editor, editable } = await renderBox();
+
+    await type(editor, '@');
+    await type(editor, 'ann');
+    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    await pressSpace(editor, editable);
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+
+    await type(editor, '@');
+    await pick(/Annie Lee/);
+
+    expect(pills().map(shownText)).toEqual(['@Annie Lee']);
+    expect(lastChange()).toEqual({
+      content: '@ann @Annie Lee',
+      mentions: [{ type: 'person', person_id: PERSON, start: 5, end: 15 }],
+    });
   });
 
   it('undoes and redoes with the app shortcuts', async () => {
