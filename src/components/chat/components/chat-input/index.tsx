@@ -73,7 +73,7 @@ export interface ChatInputHandle {
 function mentionProblemMessage(problem: ChatMentionProblem, carried: boolean, t: TFunction): string {
   switch (problem.kind) {
     case 'too_many_mentions':
-      return t('chat.mentions.tooMany', { max: MAX_CHAT_MENTIONS });
+      return t(carried ? 'chat.mentions.tooManyWithCarried' : 'chat.mentions.tooMany', { max: MAX_CHAT_MENTIONS });
     case 'too_many_pages':
       return t(carried ? 'chat.mentions.tooManyPagesWithCarried' : 'chat.mentions.tooManyPages', {
         max: MAX_CHAT_MENTION_PAGES,

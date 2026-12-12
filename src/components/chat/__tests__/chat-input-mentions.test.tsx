@@ -501,6 +501,27 @@ describe('the pages the next question carries from the last one', () => {
     expect(mockBox?.value).toEqual(typed(pages.slice(3)));
   });
 
+  it('count towards the mentions that one question may have', () => {
+    mockCarried = pages.slice(1, 4);
+    render(chat());
+    // Eighteen pills of one page are fine by themselves. With the three pages it carries, the question has 21.
+    act(() => mockBox?.onChange(typed(Array<string>(18).fill(pages[0]))));
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooManyWithCarried');
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('are not blamed for a box that has too many mentions by itself', () => {
+    mockCarried = [pages[1]];
+    render(chat());
+    act(() => mockBox?.onChange(typed(Array<string>(21).fill(pages[0]))));
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooMany');
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
   it('count once when the box mentions the same page again', () => {
     mockCarried = pages.slice(0, 3);
     render(chat());
