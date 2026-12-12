@@ -382,6 +382,12 @@
       "keep": "Send with current sources",
       "add": "Add and send"
     },
+    "mentions": {
+      "tooMany": "A message can have up to {{max}} mentions",
+      "tooManyPages": "A message can mention up to {{max}} different pages",
+      "tooManyPeople": "A message can mention up to {{max}} different people",
+      "cannotSend": "A mention in this message can’t be sent. Remove it and try again."
+    },
     "newChat": "AI Chat",
     "inputMessageHint": "Ask @:appName AI",
     "inputLocalAIMessageHint": "Ask @:appName Local AI",

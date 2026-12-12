@@ -1,5 +1,7 @@
 import { motion } from 'framer-motion';
+import type { TFunction } from 'i18next';
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -14,13 +16,34 @@ import { FormatGroup } from '@/components/chat/components/ui/format-group';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { Textarea } from '@/components/chat/components/ui/textarea';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
+import {
+  type ChatMentionProblem,
+  chatMentionCapability,
+  findChatMentionProblem,
+  type SerializedQuestion,
+} from '@/components/chat/lib/mentions';
+import {
+  boxQuestion,
+  EMPTY_QUESTION,
+  questionAfterSent,
+  questionGivenBack,
+  textQuestion,
+} from '@/components/chat/lib/question-draft';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { usePromptModal } from '@/components/chat/provider/prompt-modal-provider';
 import { useResponseFormatContext } from '@/components/chat/provider/response-format-provider';
 import { ChatInputMode } from '@/components/chat/types';
+import { CHAT_INPUT_TEST_ID, type ChatMentionComposerHandle } from '@/components/chat/types/composer';
+import {
+  type ChatMention,
+  MAX_CHAT_MENTION_PAGES,
+  MAX_CHAT_MENTION_PEOPLE,
+  MAX_CHAT_MENTIONS,
+} from '@/components/chat/types/mention';
 import { AiPrompt } from '@/components/chat/types/prompt';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Log } from '@/utils/log';
 
 import { ModelSelector } from './model-selector';
 import { PromptModal } from './prompt-modal';
@@ -29,16 +52,40 @@ import { RelatedViews } from './related-views';
 const MAX_HEIGHT = 200;
 
 export interface ChatInputHandle {
-  editQuestion: (question: string) => void;
+  /** Gives a question back to the box, with the mentions that sit in its text, unless the box holds something newer. */
+  editQuestion: (question: string, mentions?: readonly ChatMention[]) => void;
+}
+
+/** Why the server would not take the mentions of a question, in words for the sender. */
+function mentionProblemMessage(problem: ChatMentionProblem, t: TFunction): string {
+  switch (problem.kind) {
+    case 'too_many_mentions':
+      return t('chat.mentions.tooMany', { max: MAX_CHAT_MENTIONS });
+    case 'too_many_pages':
+      return t('chat.mentions.tooManyPages', { max: MAX_CHAT_MENTION_PAGES });
+    case 'too_many_people':
+      return t('chat.mentions.tooManyPeople', { max: MAX_CHAT_MENTION_PEOPLE });
+    case 'label_empty':
+    case 'label_too_long':
+    case 'label_line_break':
+    case 'invalid_range':
+      return t('chat.mentions.cannotSend');
+  }
 }
 
 export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
-  const [message, setMessage] = useState('');
+  const [draft, setDraft] = useState<SerializedQuestion>(EMPTY_QUESTION);
+  const [composing, setComposing] = useState(false);
+  const [composerFailed, setComposerFailed] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<ChatMentionComposerHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Whether the box has the keyboard focus, or takes it as it first appears. A box that replaces
+  // another takes over its focus.
+  const boxFocusRef = useRef(true);
 
   const {
     submitQuestion,
@@ -52,15 +99,25 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   } = useMessagesHandlerContext();
   const { responseFormat, responseMode, setResponseFormat, setResponseMode } = useResponseFormatContext();
   const { openModal, currentPromptId, updateCurrentPromptId, reloadDatabasePrompts } = usePromptModal();
-  const { chatId } = useChatContext();
+  const { chatId, workspaceId, mentionComposer } = useChatContext();
+  const capability = chatMentionCapability(chatSettings);
+  const offeredComposer = capability.pages || capability.people ? mentionComposer : undefined;
+  // An input method that is composing in the plain box ends there: replacing the box would drop
+  // its text. A box with an @ menu that failed to draw gives way to the plain one.
+  const Composer = composing || composerFailed ? undefined : offeredComposer;
+
+  const focusBox = useCallback(() => {
+    textareaRef.current?.focus();
+    composerRef.current?.focus();
+  }, []);
 
   useImperativeHandle(inputHandle, () => ({
-    editQuestion(question: string) {
+    editQuestion(question: string, mentions: readonly ChatMention[] = []) {
       // Keep any newer draft the user typed while the sources were being checked.
-      setMessage((draft) => draft || question);
-      textareaRef.current?.focus();
+      setDraft((current) => (current.content ? current : boxQuestion(question, mentions)));
+      focusBox();
     },
-  }), []);
+  }), [focusBox]);
 
   const webSearchEnabled = chatSettings?.web_search_enabled ?? false;
   const [webSearchSaving, setWebSearchSaving] = useState(false);
@@ -76,14 +133,18 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
 
   useEffect(() => {
     return () => {
-      setMessage('');
+      setDraft(EMPTY_QUESTION);
     };
   }, [chatId]);
 
   const adjustHeight = useCallback(() => {
     const textarea = textareaRef.current;
 
-    if (!textarea) return;
+    if (!textarea) {
+      // The box with an @ menu grows by itself, so the height set for the plain box goes.
+      containerRef.current?.style.removeProperty('height');
+      return;
+    }
 
     // reset height
     textarea.style.height = 'auto';
@@ -109,7 +170,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setMessage(e.target.value);
+    setDraft(textQuestion(e.target.value));
     adjustHeight();
   };
 
@@ -118,12 +179,12 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      void handleSubmit();
+      void handleSubmit(draft);
     }
   };
 
-  const handleSubmit = async () => {
-    if (!message.trim()) {
+  const handleSubmit = async (question: SerializedQuestion) => {
+    if (!question.content.trim()) {
       toast.error(`${t('chat.errors.emptyMessage')}`);
       return;
     }
@@ -133,26 +194,54 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       return;
     }
 
+    // Only the box with the @ menu holds mentions that the sender picked for this chat.
+    const sent = Composer ? question : textQuestion(question.content);
+    const problem = findChatMentionProblem(sent.content, sent.mentions);
+
+    if (problem) {
+      toast.error(mentionProblemMessage(problem, t));
+      return;
+    }
+
     let shown = false;
-    let sent = false;
+    let saved = false;
 
     try {
-      sent = await submitQuestion(message, undefined, () => {
-        shown = true;
-        // The question is in the chat now. Leave only what was typed after it.
-        setMessage((draft) => (draft.startsWith(message) ? draft.slice(message.length) : draft));
-      });
+      saved = await submitQuestion(
+        sent.content,
+        undefined,
+        () => {
+          shown = true;
+          // The question is in the chat now. Leave only what was typed after it.
+          setDraft((current) => questionAfterSent(current, sent));
+        },
+        sent.mentions
+      );
     } catch (e) {
       console.error(e);
     }
 
-    if (sent) {
+    if (saved) {
       updateCurrentPromptId(null);
     } else if (shown) {
       // The chat dropped the question again, so give it back.
-      setMessage((draft) => (draft ? `${message}\n${draft}` : message));
+      setDraft((current) => questionGivenBack(sent, current));
     }
   };
+
+  const handleFocus = () => {
+    boxFocusRef.current = true;
+    setFocused(true);
+  };
+
+  const handleBlur = () => {
+    boxFocusRef.current = false;
+    setFocused(false);
+    // An input method ends its text when the box loses the focus.
+    setComposing(false);
+  };
+
+  const message = draft.content;
 
   useEffect(() => {
     const handleResize = () => {
@@ -170,17 +259,18 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
   const FormatIcon = responseMode === ChatInputMode.FormatResponse ? AutoTextIcon : ImageTextIcon;
 
   // While its pages are being chosen, a question shows in the chat instead of the box.
-  const text = sourceChoice?.message === message ? '' : message;
+  const boxValue = sourceChoice?.message === message ? EMPTY_QUESTION : draft;
+  const text = boxValue.content;
 
   useEffect(() => {
     adjustHeight();
-  }, [adjustHeight, currentPromptId, text]);
+  }, [adjustHeight, currentPromptId, text, Composer]);
 
   const handleUsePrompt = useCallback(
     (prompt: AiPrompt) => {
       updateCurrentPromptId(prompt.id);
       setResponseMode(ChatInputMode.Auto);
-      setMessage(prompt.content);
+      setDraft(textQuestion(prompt.content));
     },
     [setResponseMode, updateCurrentPromptId]
   );
@@ -217,26 +307,50 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
             outputLayout={responseFormat.output_layout}
           />
         )}
-        <Textarea
-          autoFocus
-          value={text}
-          readOnly={Boolean(sourceChoice)}
-          onChange={handleChange}
-          onInput={handleInput}
-          onKeyDown={handleKeyDown}
-          ref={textareaRef}
-          onFocus={() => {
-            setFocused(true);
-          }}
-          placeholder={t('chat.input.placeholder')}
-          onBlur={() => {
-            setFocused(false);
-          }}
-          rows={1}
-          className={
-            'h-full min-h-[32px] w-full resize-none !border-none !px-1.5 !py-1 !text-sm caret-primary !shadow-none !outline-none !ring-0'
-          }
-        />
+        {Composer ? (
+          <ErrorBoundary
+            fallback={null}
+            onError={(error) => {
+              Log.error('[ChatInput] the message box with the @ menu failed, so the plain one takes over', error);
+              setComposerFailed(true);
+            }}
+          >
+            <Composer
+              workspaceId={workspaceId}
+              chatId={chatId}
+              capability={capability}
+              value={boxValue}
+              onChange={setDraft}
+              onSubmit={(question) => void handleSubmit(question)}
+              placeholder={t('chat.input.placeholder')}
+              readOnly={Boolean(sourceChoice)}
+              autoFocus={boxFocusRef.current}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+              handle={composerRef}
+            />
+          </ErrorBoundary>
+        ) : (
+          <Textarea
+            autoFocus
+            data-testid={CHAT_INPUT_TEST_ID}
+            value={text}
+            readOnly={Boolean(sourceChoice)}
+            onChange={handleChange}
+            onInput={handleInput}
+            onKeyDown={handleKeyDown}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            ref={textareaRef}
+            onFocus={handleFocus}
+            placeholder={t('chat.input.placeholder')}
+            onBlur={handleBlur}
+            rows={1}
+            className={
+              'h-full min-h-[32px] w-full resize-none !border-none !px-1.5 !py-1 !text-sm caret-primary !shadow-none !outline-none !ring-0'
+            }
+          />
+        )}
 
         <div className={'flex items-center justify-between gap-4'}>
           <div className={'flex items-center gap-1'}>
@@ -309,9 +423,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
               onUsePrompt={handleUsePrompt}
               returnFocus={() => {
                 setFocused(true);
-                setTimeout(() => {
-                  textareaRef.current?.focus();
-                }, 200);
+                setTimeout(focusBox, 200);
               }}
             />
           </div>
@@ -330,7 +442,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
               </Button>
             ) : (
               <Button
-                onClick={handleSubmit}
+                onClick={() => void handleSubmit(draft)}
                 size={'icon'}
                 variant={'link'}
                 className={'p-0 text-fill-theme-thick'}

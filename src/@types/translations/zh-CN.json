@@ -240,6 +240,12 @@
       "keep": "使用当前来源发送",
       "add": "添加并发送"
     },
+    "mentions": {
+      "tooMany": "一条消息最多可包含 {{max}} 个提及",
+      "tooManyPages": "一条消息最多可提及 {{max}} 个不同的页面",
+      "tooManyPeople": "一条消息最多可提及 {{max}} 位不同的成员",
+      "cannotSend": "此消息中有一个提及无法发送。请将其移除后重试。"
+    },
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",
     "inputLocalAIMessageHint": "问 @:appName 本地 AI",

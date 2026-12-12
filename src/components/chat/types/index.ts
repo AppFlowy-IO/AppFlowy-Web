@@ -1,11 +1,13 @@
 import { PromptDatabaseConfiguration } from '@/components/chat/provider/prompt-modal-provider';
 import { ChatRequest } from '@/components/chat/request/chat-request';
 
+import type { ChatMentionComposer } from './composer';
 import { RawPromptData, PromptDatabaseField } from './prompt';
 import { User } from './request';
 
 export * from './ai-model';
 export * from './checkbox';
+export * from './composer';
 export * from './mention';
 export * from './prompt';
 export * from './request';
@@ -32,4 +34,9 @@ export interface ChatProps {
     config: PromptDatabaseConfiguration;
     fields: PromptDatabaseField[];
   }>;
+  /**
+   * The message box with the @ menu for People and Pages. It is used once the chat's settings say
+   * that this reader may mention something. Without it, or without that, the box is plain text.
+   */
+  mentionComposer?: ChatMentionComposer;
 }

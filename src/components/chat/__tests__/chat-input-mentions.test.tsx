@@ -1,0 +1,385 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { type ReactNode, useImperativeHandle } from 'react';
+
+import { saveGoTrueAuth } from '@/application/session/token';
+import Main from '@/components/chat/chat/main';
+import type { SerializedQuestion } from '@/components/chat/lib/mentions';
+import type { ChatRequest } from '@/components/chat/request/chat-request';
+import type { ChatMentionComposerProps } from '@/components/chat/types/composer';
+import type { ChatMention } from '@/components/chat/types/mention';
+import { TooltipProvider } from '@/components/ui/tooltip';
+
+const PAGE = '11111111-1111-4111-8111-111111111111';
+const OTHER_PAGE = '33333333-3333-4333-8333-333333333333';
+const PERSON = '22222222-2222-4222-8222-222222222222';
+const EMPTY: SerializedQuestion = { content: '', mentions: [] };
+
+// The example of the wire contract.
+const question: SerializedQuestion = {
+  content: '@Q3 Plan what did @Annie Lee commit to?',
+  mentions: [
+    { type: 'page', view_id: PAGE, start: 0, end: 8 },
+    { type: 'person', person_id: PERSON, start: 18, end: 28 },
+  ],
+};
+
+const mockSubmit = jest.fn();
+const mockToastError = jest.fn();
+const mockFocus = jest.fn();
+const mockTranslate = (key: string) => key;
+const request = {} as ChatRequest;
+let mockSettings: Record<string, unknown> = {};
+let mockSourceChoice: { message: string } | null = null;
+let mockEdit: { question: string; mentions?: ChatMention[] } = { question: '' };
+// What the chat last gave its message box, when that box is the one with the @ menu.
+let mockBox: ChatMentionComposerProps | undefined;
+let mockBoxFails = false;
+
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
+jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args) } }));
+jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
+jest.mock('@/components/chat/types', () => jest.requireActual('@/components/chat/types/request'));
+jest.mock('@/components/chat/components/chat-messages', () => ({
+  ChatMessages: ({ onEditQuestion }: { onEditQuestion: (question: string, mentions?: ChatMention[]) => void }) => (
+    <button onClick={() => onEditQuestion(mockEdit.question, mockEdit.mentions)}>Edit message</button>
+  ),
+}));
+jest.mock('@/components/chat/components/chat-input/model-selector', () => ({ ModelSelector: () => null }));
+jest.mock('@/components/chat/components/chat-input/prompt-modal', () => ({
+  PromptModal: ({
+    onUsePrompt,
+    returnFocus,
+  }: {
+    onUsePrompt: (prompt: { id: string; content: string }) => void;
+    returnFocus: () => void;
+  }) => (
+    <button
+      onClick={() => {
+        onUsePrompt({ id: 'prompt', content: 'Summarize this page' });
+        returnFocus();
+      }}
+    >
+      Use prompt
+    </button>
+  ),
+}));
+jest.mock('@/components/chat/components/chat-input/related-views', () => ({ RelatedViews: () => null }));
+jest.mock('@/components/chat/components/ui/format-group', () => ({ FormatGroup: () => null }));
+jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
+  MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
+  useMessagesHandlerContext: () => ({
+    submitQuestion: mockSubmit,
+    sourceChoice: mockSourceChoice,
+    chatSettings: { web_search_enabled: false, source_mode: 'workspace', ...mockSettings },
+    updateChatSettings: jest.fn(),
+    ragScopeState: { status: 'ready' },
+  }),
+}));
+
+function MentionBox(props: ChatMentionComposerProps) {
+  mockBox = props;
+  useImperativeHandle(props.handle, () => ({ focus: mockFocus }));
+  if (mockBoxFails) throw new Error('the editor could not draw');
+  return <div data-testid='mention-box'>{props.value.content}</div>;
+}
+
+/** The chat, in an app that supplies a message box with an @ menu, or (`null`) in one that does not. */
+function chat(mentionComposer: typeof MentionBox | null = MentionBox) {
+  return (
+    <TooltipProvider>
+      <Main
+        workspaceId='workspace'
+        chatId='chat'
+        requestInstance={request}
+        mentionComposer={mentionComposer ?? undefined}
+      />
+    </TooltipProvider>
+  );
+}
+
+function plainBox() {
+  return screen.queryByRole<HTMLTextAreaElement>('textbox');
+}
+
+/** Sends what the box holds. The returned steps decide what becomes of that question. */
+function send(by: 'button' | 'Enter' = 'button') {
+  let showInChat!: () => void;
+  let resolve!: (saved: boolean) => void;
+  let reject!: (error: unknown) => void;
+
+  mockSubmit.mockImplementationOnce((_content: string, _starter: undefined, onShown: () => void) => {
+    showInChat = onShown;
+    return new Promise<boolean>((accept, refuse) => {
+      resolve = accept;
+      reject = refuse;
+    });
+  });
+  if (by === 'button') fireEvent.click(screen.getByTestId('chat-input-send'));
+  else act(() => mockBox?.onSubmit(mockBox.value));
+  return {
+    show: () => act(() => showInChat()),
+    finish: (saved: boolean) => act(async () => resolve(saved)),
+    refuse: (error: unknown) => act(async () => reject(error)),
+  };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockSettings = { mentions: { pages: true, people: true } };
+  mockSourceChoice = null;
+  mockEdit = { question: '' };
+  mockBox = undefined;
+  mockBoxFails = false;
+  saveGoTrueAuth(
+    JSON.stringify({ access_token: 'token', refresh_token: 'refresh', expires_at: 2000000000, user: { id: 'ada' } })
+  );
+});
+
+describe('which message box a chat has', () => {
+  it.each<[string, Record<string, unknown>, typeof MentionBox | null]>([
+    ['its server knows no mentions', {}, MentionBox],
+    ['this reader may mention nothing', { mentions: { pages: false, people: false } }, MentionBox],
+    ['its settings carry something else in the place of the flags', { mentions: 'yes' }, MentionBox],
+    ['the app around it supplies none with an @ menu', { mentions: { pages: true, people: true } }, null],
+  ])('is the plain one when %s', (_reason, settings, composer) => {
+    mockSettings = settings;
+    render(chat(composer));
+    const box = plainBox();
+
+    expect(box?.tagName).toBe('TEXTAREA');
+    expect(box?.getAttribute('data-testid')).toBe('chat-input-message');
+    expect(document.activeElement).toBe(box);
+    expect(screen.queryByTestId('mention-box')).toBeNull();
+
+    // And it sends as it always did: the text, and no mention of anything.
+    fireEvent.change(box as HTMLTextAreaElement, { target: { value: '@Q3 Plan what is new?' } });
+    mockSubmit.mockResolvedValue(true);
+    fireEvent.keyDown(box as HTMLTextAreaElement, { key: 'Enter' });
+    expect(mockSubmit).toHaveBeenCalledWith('@Q3 Plan what is new?', undefined, expect.any(Function), []);
+  });
+
+  it.each([[{ pages: true, people: true }], [{ pages: false, people: true }], [{ pages: true, people: false }]])(
+    'is the one with the @ menu when the chat allows %j',
+    (capability) => {
+      mockSettings = { mentions: capability };
+      render(chat());
+
+      expect(plainBox()).toBeNull();
+      expect(mockBox).toMatchObject({
+        workspaceId: 'workspace',
+        chatId: 'chat',
+        capability,
+        value: EMPTY,
+        placeholder: 'chat.input.placeholder',
+        readOnly: false,
+        autoFocus: true,
+      });
+    }
+  );
+
+  it('changes once the settings arrive, with what was typed and the focus', () => {
+    mockSettings = {};
+    const view = render(chat());
+
+    fireEvent.change(plainBox() as HTMLTextAreaElement, { target: { value: 'typed early' } });
+    mockSettings = { mentions: { pages: true, people: true } };
+    view.rerender(chat());
+
+    expect(plainBox()).toBeNull();
+    expect(mockBox?.value).toEqual({ content: 'typed early', mentions: [] });
+    expect(mockBox?.autoFocus).toBe(true);
+  });
+
+  it('leaves the focus where the reader moved it', () => {
+    mockSettings = {};
+    const view = render(chat());
+
+    fireEvent.blur(plainBox() as HTMLTextAreaElement);
+    mockSettings = { mentions: { pages: true, people: true } };
+    view.rerender(chat());
+
+    expect(mockBox?.autoFocus).toBe(false);
+  });
+
+  it('waits for an input method to end its text before it changes', () => {
+    mockSettings = {};
+    const view = render(chat());
+    const box = plainBox() as HTMLTextAreaElement;
+
+    fireEvent.compositionStart(box);
+    mockSettings = { mentions: { pages: true, people: true } };
+    view.rerender(chat());
+    expect(plainBox()).toBe(box);
+    fireEvent.change(box, { target: { value: '港口' } });
+    fireEvent.compositionEnd(box);
+
+    expect(plainBox()).toBeNull();
+    expect(mockBox?.value).toEqual({ content: '港口', mentions: [] });
+  });
+
+  it('falls back to the plain one, with the draft, when the one with the @ menu cannot be drawn', () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const view = render(chat());
+
+    act(() => mockBox?.onChange(question));
+    mockBoxFails = true;
+    view.rerender(chat());
+
+    expect(plainBox()?.value).toBe(question.content);
+    // The plain box holds text: what reads like a mention in it names nothing.
+    mockSubmit.mockResolvedValue(true);
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+    expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), []);
+    errorLog.mockRestore();
+  });
+});
+
+describe('a question with mentions', () => {
+  it.each(['button', 'Enter'] as const)(
+    'is sent with them by %s, and leaves the box once the chat shows it',
+    async (by) => {
+      render(chat());
+      act(() => mockBox?.onChange(question));
+      const sent = send(by);
+
+      expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), question.mentions);
+      expect(mockBox?.value).toEqual(question);
+      sent.show();
+      expect(mockBox?.value).toEqual(EMPTY);
+      await sent.finish(true);
+      expect(mockBox?.value).toEqual(EMPTY);
+    }
+  );
+
+  it('is sent as Enter found it, before the box reported its last change', () => {
+    render(chat());
+    mockSubmit.mockResolvedValue(true);
+    act(() => mockBox?.onSubmit(question));
+
+    expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), question.mentions);
+  });
+
+  it('leaves what was typed after it, with the pills of that text in their new places', async () => {
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    const sent = send();
+
+    act(() =>
+      mockBox?.onChange({
+        content: `${question.content} and @Q3 Plan?`,
+        mentions: [...question.mentions, { type: 'page', view_id: PAGE, start: 44, end: 52 }],
+      })
+    );
+    sent.show();
+
+    expect(mockBox?.value).toEqual({
+      content: ' and @Q3 Plan?',
+      mentions: [{ type: 'page', view_id: PAGE, start: 5, end: 13 }],
+    });
+    await sent.finish(true);
+  });
+
+  it('returns to the box with its pills, above anything typed since, when it is not saved', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    const sent = send();
+
+    sent.show();
+    act(() =>
+      mockBox?.onChange({
+        content: 'ask @Annie Lee',
+        mentions: [{ type: 'person', person_id: PERSON, start: 4, end: 14 }],
+      })
+    );
+    await sent.refuse(new Error('network unavailable'));
+
+    expect(mockBox?.value).toEqual({
+      content: `${question.content}\nask @Annie Lee`,
+      mentions: [...question.mentions, { type: 'person', person_id: PERSON, start: 44, end: 54 }],
+    });
+    errorLog.mockRestore();
+  });
+
+  it('is not sent with more pages than a question may mention', () => {
+    const pages = ['1', '2', '3', '4', '5', '6'].map((digit) => PAGE.replace(/1/g, digit));
+    const content = pages.map(() => '@P').join(' ');
+
+    render(chat());
+    act(() =>
+      mockBox?.onChange({
+        content,
+        mentions: pages.map((view_id, index) => ({ type: 'page', view_id, start: index * 3, end: index * 3 + 2 })),
+      })
+    );
+    fireEvent.click(screen.getByTestId('chat-input-send'));
+
+    expect(mockToastError).toHaveBeenCalledWith('chat.mentions.tooManyPages');
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(mockBox?.value.content).toBe(content);
+  });
+});
+
+describe('what else the chat does with the box', () => {
+  it('hides a question while its sources are chosen, and shows it again with its pills', () => {
+    const view = render(chat());
+
+    act(() => mockBox?.onChange(question));
+    mockSourceChoice = { message: question.content };
+    view.rerender(chat());
+    expect(mockBox).toMatchObject({ value: EMPTY, readOnly: true });
+
+    mockSourceChoice = null;
+    view.rerender(chat());
+    expect(mockBox).toMatchObject({ value: question, readOnly: false });
+  });
+
+  it('takes back a question for editing with the mentions in its text, unless it holds a newer draft', () => {
+    mockEdit = { question: question.content, mentions: [...question.mentions, { type: 'page', view_id: OTHER_PAGE }] };
+    render(chat());
+    const edit = screen.getByRole('button', { name: 'Edit message' });
+
+    fireEvent.click(edit);
+    // A page that the question only carried has no place in its text.
+    expect(mockBox?.value).toEqual(question);
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+
+    act(() => mockBox?.onChange({ content: 'a newer draft', mentions: [] }));
+    fireEvent.click(edit);
+    expect(mockBox?.value).toEqual({ content: 'a newer draft', mentions: [] });
+  });
+
+  it('takes back a question as text when its mentions do not fit it', () => {
+    mockEdit = { question: 'what is new?', mentions: [{ type: 'page', view_id: PAGE, start: 0, end: 4 }] };
+    render(chat());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+
+    expect(mockBox?.value).toEqual({ content: 'what is new?', mentions: [] });
+  });
+
+  it('puts a chosen prompt in place of the draft and gives the box the focus', () => {
+    jest.useFakeTimers();
+    render(chat());
+    act(() => mockBox?.onChange(question));
+    fireEvent.click(screen.getByRole('button', { name: 'Use prompt' }));
+
+    expect(mockBox?.value).toEqual({ content: 'Summarize this page', mentions: [] });
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(mockFocus).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('disables Send for a box without words, and enables it for a pill alone', () => {
+    render(chat());
+    const sendButton = screen.getByTestId<HTMLButtonElement>('chat-input-send');
+
+    expect(sendButton.disabled).toBe(true);
+    act(() => mockBox?.onChange({ content: '  \n', mentions: [] }));
+    expect(sendButton.disabled).toBe(true);
+    act(() => mockBox?.onChange({ content: '@Q3 Plan', mentions: [{ type: 'page', view_id: PAGE, start: 0, end: 8 }] }));
+    expect(sendButton.disabled).toBe(false);
+  });
+});

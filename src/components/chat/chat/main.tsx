@@ -58,7 +58,10 @@ function ChatContentWithModelSync({ currentUser, selectionMode }: { currentUser?
   return (
     <ModelSelectorContext.Provider value={modelSelectorValue}>
       <div className={'relative flex h-full w-full flex-col'}>
-        <ChatMessages currentUser={currentUser} onEditQuestion={(question) => input.current?.editQuestion(question)} />
+        <ChatMessages
+          currentUser={currentUser}
+          onEditQuestion={(question, mentions) => input.current?.editQuestion(question, mentions)}
+        />
         <motion.div layout className={cn('relative flex w-full justify-center pb-6 max-sm:hidden')}>
           <AnimatePresence mode='wait'>{!selectionMode && <ChatInput inputHandle={input} />}</AnimatePresence>
         </motion.div>
@@ -82,6 +85,7 @@ function Main(props: ChatProps) {
     onCloseSelectionMode,
     loadDatabasePrompts,
     testDatabasePromptConfig,
+    mentionComposer,
   } = props;
   const chatContextValue = useMemo<ChatProps>(
     () => ({
@@ -97,6 +101,7 @@ function Main(props: ChatProps) {
       onCloseSelectionMode,
       loadDatabasePrompts,
       testDatabasePromptConfig,
+      mentionComposer,
     }),
     [
       workspaceId,
@@ -111,6 +116,7 @@ function Main(props: ChatProps) {
       onCloseSelectionMode,
       loadDatabasePrompts,
       testDatabasePromptConfig,
+      mentionComposer,
     ]
   );
   const getView = useCallback(

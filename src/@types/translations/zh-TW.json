@@ -175,6 +175,12 @@
       "keep": "使用目前的來源傳送",
       "add": "新增並傳送"
     },
+    "mentions": {
+      "tooMany": "一則訊息最多可包含 {{max}} 個提及",
+      "tooManyPages": "一則訊息最多可提及 {{max}} 個不同的頁面",
+      "tooManyPeople": "一則訊息最多可提及 {{max}} 位不同的成員",
+      "cannotSend": "此訊息中有一個提及無法傳送。請將其移除後再試一次。"
+    },
     "newChat": "AI 聊天",
     "inputMessageHint": "詢問 @:appName AI",
     "inputLocalAIMessageHint": "詢問 @:appName 本機 AI",
