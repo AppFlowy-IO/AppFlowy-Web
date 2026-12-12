@@ -184,12 +184,12 @@ Given('the parent source picker cannot load its page tree', async ({ page }) => 
     page.reload(),
   ]);
 
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
 });
 
 Then('the answer appears with zero selected pages', async ({ page }) => {
   await expect(page.locator('#messages-scroller').getByText(explanation, { exact: true })).toBeVisible();
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
 });
 
 Given('the public search cannot verify the price', async ({ page }) => {
