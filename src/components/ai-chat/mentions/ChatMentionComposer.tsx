@@ -286,6 +286,11 @@ function ComposerBox({
       <div onFocus={() => onFocus()} onBlur={() => onBlur()}>
         <Editable
           data-testid={CHAT_INPUT_TEST_ID}
+          // Slate drops the role of a box that takes no typing, and with it the name. The text area
+          // that stands in for this box stays a text box when it is read-only, and so does this one.
+          role='textbox'
+          aria-multiline
+          aria-readonly={readOnly || undefined}
           aria-label={placeholder}
           aria-placeholder={placeholder}
           // The placeholder is drawn with CSS, so it is never part of the text of the box.

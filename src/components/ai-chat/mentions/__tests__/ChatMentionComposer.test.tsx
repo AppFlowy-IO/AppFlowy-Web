@@ -477,6 +477,18 @@ describe('what the chat puts in the message box', () => {
     expect(editable.className).not.toContain('before:content-');
   });
 
+  it.each([
+    ['takes typing', false],
+    ['shows a question that waits for its sources, and takes no typing', true],
+  ])('is a text box named by its placeholder while it %s', async (_state, readOnly) => {
+    const { editable } = await renderBox({ initial: question, readOnly, autoFocus: false });
+
+    // As the plain box is: a read-only text area stays a text box, with its name.
+    expect(screen.getByRole('textbox', { name: 'Ask AppFlowy AI' })).toBe(editable);
+    expect(editable.getAttribute('aria-multiline')).toBe('true');
+    expect(editable.getAttribute('aria-readonly')).toBe(readOnly ? 'true' : null);
+  });
+
   it('does not let a pill be dragged, which would leave its text without what it names', async () => {
     await renderBox({ initial: question });
     const drag = new Event('dragstart', { bubbles: true, cancelable: true });
