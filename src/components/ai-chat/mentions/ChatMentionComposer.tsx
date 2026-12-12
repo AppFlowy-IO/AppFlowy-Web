@@ -267,8 +267,9 @@ function ComposerBox({
         // highlighted in it, which Enter then picks.
         if (!enter || menuHasHighlight()) return true;
         // With nothing highlighted, the same Enter closes the menu and does what it does without
-        // one, as in a database Text cell: it sends the question, and Shift+Enter breaks the line.
-        // Whether the menu lists anything or is still looking makes no difference.
+        // one, as Enter does in a database Text cell: here it sends the question. Shift+Enter also
+        // closes the menu and breaks the line, which a Text cell does not do: its menu stays open
+        // on Shift+Enter. Whether the menu lists anything or is still looking makes no difference.
         closePanel();
       } else if (event.defaultPrevented) {
         // The menu has just inserted its highlighted item with this key.
