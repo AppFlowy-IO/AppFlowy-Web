@@ -180,6 +180,19 @@ describe('the card of a person', () => {
     expect(shown.getByText('A')).toBeTruthy();
   });
 
+  it('takes the focus when the keyboard opens it, and gives it back to the pill on Escape', async () => {
+    await renderPill();
+    pill().focus();
+
+    fireEvent.keyDown(pill(), { key: 'F10', shiftKey: true });
+    // The card has nothing to press, so the card itself has the focus and is what a screen reader reads.
+    expect(document.activeElement).toBe(card());
+
+    fireEvent.keyDown(card() as HTMLElement, { key: 'Escape' });
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(pill());
+  });
+
   it('has nothing to press: mentioning someone in a chat notifies no one', async () => {
     const shown = await personCard();
 
