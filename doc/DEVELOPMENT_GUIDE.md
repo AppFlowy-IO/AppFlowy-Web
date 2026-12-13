@@ -5,6 +5,27 @@ AppFlowy Web requires AppFlowy Cloud as its backend. You can set up this pair in
 - **🛠️ Development Mode** (`dev.env`) - For local development and testing
 - **🚀 Production Mode** (`deploy.env`) - For production deployments with Docker
 
+## Browser configuration and public contributions
+
+The browser receives only the settings listed in
+[`public-build-settings.json`](../src/config/public-build-settings.json) plus the Web release
+version. The file maps each existing runtime name to its preferred build-time name.
+For example, use `APPFLOWY_PUBLIC_BASE_URL=https://cloud.example.com` when building Web.
+The corresponding legacy `APPFLOWY_BASE_URL` still works. An explicitly empty public value
+suppresses the legacy build value. Docker deployments continue to inject their existing URL
+settings at startup, which take priority over the build. An empty runtime MCP override lets
+Cloud advertise the MCP origin.
+
+Treat every value in this list as public. Use only browser credentials intended for the
+configured sites and APIs. Keep server credentials, internal service addresses, operational
+runbooks and incident evidence out of this repository. Document client behavior, public
+contracts and self-hosting requirements here. Use synthetic fixtures for tests and examples.
+The backend checks access independently of the UI and its feature flags.
+
+Use `pnpm build` for distribution. It checks the emitted files, including copied static
+assets, for source maps and the bundle report. `pnpm analyze` writes the report to
+`coverage/bundle/stats.html`, outside the deployment directory.
+
 ## 📋 Prerequisites
 
 Before you begin, ensure you have:

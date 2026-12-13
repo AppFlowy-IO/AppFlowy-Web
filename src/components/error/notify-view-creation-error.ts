@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 
 import { ERROR_CODE } from '@/application/constants';
 import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
-import { readErrorIdentity, supportedPublicError } from '@/application/errors/error-message';
+import { readErrorIdentity, supportedPublicError, userErrorSupportDetails } from '@/application/errors/error-message';
 import { notify } from '@/components/_shared/notify';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
@@ -24,10 +24,8 @@ function isUnexplainedRefusal(error: unknown): boolean {
 }
 
 /**
- * Say why a view could not be created, or a dashboard copied: which widget stopped it, and
- * what the server answered. The toast must not show the server's own words (see
- * `application/errors/README.md`), so it offers to copy them. `message` is the public wording
- * of `error`, shown alone when it says enough.
+ * Name the affected widget in the toast. Keep the widget name and server diagnostic
+ * out of browser logs and the details a user might share with support.
  */
 export function notifyViewCreationError(error: unknown, t: TFunction, message = getErrorMessage(error)): void {
   const widgetName = error instanceof DashboardWidgetCopyError ? error.widgetName : undefined;
@@ -44,7 +42,7 @@ export function notifyViewCreationError(error: unknown, t: TFunction, message = 
       ? reason
       : t('error.widgetCopyFailed', { name: widgetName, interpolation: { escapeValue: false } });
 
-  Log.error(title, error);
+  Log.error('View creation failed', userErrorSupportDetails(error));
   toast.error(title, {
     description: widgetName === undefined ? undefined : reason,
     duration: DETAILED_TOAST_MS,

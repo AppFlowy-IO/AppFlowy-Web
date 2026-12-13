@@ -5528,6 +5528,7 @@
     "ACTION_PROBLEM": "Something went wrong. Contact support if this keeps happening.",
     "CONTENT_UNAVAILABLE": "We couldn't find this content.",
     "ROW_DOCUMENT_CONTENT_UNAVAILABLE": "This row's document is unavailable. Try syncing your other devices before creating an empty page.",
+    "CLIENT_UPDATE_REQUIRED": "This workspace needs a newer version of AppFlowy. Update the app, or reload the page, to open it.",
     "ALREADY_EXISTS": "This item already exists. Check it before creating another.",
     "CONTENT_DELETED": "This content was deleted.",
     "SERVICE_BUSY": "Please try again later.",
@@ -5679,6 +5680,8 @@
     "SIGN_UP_DISABLED": "Sign-ups are disabled. Contact your administrator to request access.",
     "SIGN_UP_RESTRICTED": "Sign-up is not allowed for this email address. Contact your administrator to request access.",
     "ACCOUNT_SUSPENDED": "Your account is suspended. Contact support for help.",
+    "SAML_PROVISIONING_REQUIRED": "Your account has not been provisioned for this sign-in method. Contact your administrator.",
+    "SAML_IDENTITY_CONFLICT": "Your sign-in identity does not match the provisioned account. Contact your administrator.",
     "CURRENT_PASSWORD_INCORRECT": "Your current password is incorrect. Try again."
   },
   "userErrorDetail": {

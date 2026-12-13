@@ -2202,7 +2202,6 @@ export interface View {
   last_viewed_at?: string;
   created_at?: string;
   database_relations?: DatabaseRelations;
-  publisher_email?: string;
   publish_name?: string;
   publish_timestamp?: string;
   parent_view_id?: string;
@@ -2978,7 +2977,12 @@ export interface ShareAccessDetails {
     type: string;
     page_id?: string;
   };
-  current_user_permission?: ObjectPermission | null;
+  current_user_permission?: (ObjectPermission & Partial<Pick<CollabObjectPermission, 'can_read' | 'can_share'>>) | null;
+  /** Additional page controls returned by newer Cloud access-details responses. */
+  share_capabilities?: {
+    can_manage_full_access: boolean;
+    can_manage_group_access: boolean;
+  };
   shared_with: IPeopleWithAccessType[];
   groups?: WorkspaceGroupViewPermission[];
 }

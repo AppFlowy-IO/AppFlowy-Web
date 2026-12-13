@@ -587,17 +587,6 @@ export function usePageOperations({
         // reconnecting).
         void flushAllSync?.();
 
-        const slug =
-          view.name
-            .replace(/[^a-zA-Z0-9-]/g, '-')
-            .replace(/-+/g, '-')
-            .replace(/^-|-$/g, '')
-            .slice(0, 40) || 'untitled';
-
-        const name = publishName || `${slug}-${viewId.slice(0, 8)}`;
-
-        Log.debug('[publish] gathering database data client-side', { viewId, name });
-
         // Always resolve all sibling views from the database container so every
         // tab (Grid, Board, Calendar, etc.) appears on the published page.
         let resolvedVisibleViewIds = visibleViewIds;
@@ -642,7 +631,10 @@ export function usePageOperations({
 
         const meta: PublishCollabMetadata = {
           view_id: viewId,
-          publish_name: name,
+          // Older servers require a usable address. Cloud preserves the saved link
+          // or assigns a new one unless the user explicitly chose a name.
+          publish_name: publishName || view.publish_name || viewId,
+          use_default_publish_name: publishName ? undefined : true,
           config,
           metadata: {
             view: toPublishViewInfo(view),

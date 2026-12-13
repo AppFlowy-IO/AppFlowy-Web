@@ -125,4 +125,4 @@ Feature: Link an existing dashboard into a document
     And an error says that the "Chart" widget could not be copied, because "The server refused the request (error 1008)."
     And the document has no dashboard
     When the user copies the details of the error
-    Then the clipboard holds what the server said
+    Then the clipboard holds the error code without the server diagnostic

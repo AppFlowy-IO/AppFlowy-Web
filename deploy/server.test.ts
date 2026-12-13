@@ -454,13 +454,14 @@ describe('deploy/server', () => {
     const payload = extractPublishError(html);
 
     expect(payload?.code).toBe('FETCH_ERROR');
-    expect(payload?.detail).toContain('HTTP error');
+    expect(payload).not.toHaveProperty('detail');
+    expect(html).not.toContain('HTTP error');
   });
 
   it('injects publish view lookup errors when metadata request fails validation', async () => {
     mockBunFetch.mockResolvedValue(Response.json({
       code: 404,
-      data: { message: 'not found' },
+      data: { message: 'upstream-only fixture' },
     }));
 
     const response = await createServer(makeRequest('/team/home'));
@@ -472,6 +473,8 @@ describe('deploy/server', () => {
       namespace: 'team',
       publishName: 'home',
     });
+    expect(payload).not.toHaveProperty('response');
+    expect(html).not.toContain('upstream-only fixture');
   });
 
   it('marks fallback renders when metadata payload is empty', async () => {
@@ -499,7 +502,8 @@ describe('deploy/server', () => {
     const payload = extractPublishError(html);
 
     expect(payload?.code).toBe('FETCH_ERROR');
-    expect(payload?.detail).toContain('network down');
+    expect(payload).not.toHaveProperty('detail');
+    expect(html).not.toContain('network down');
   });
 
   it('returns 405 for non-GET methods', async () => {

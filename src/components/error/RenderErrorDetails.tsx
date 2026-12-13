@@ -1,9 +1,11 @@
 import i18n from 'i18next';
 
+import { reactErrorCode } from '@/application/errors/error-message';
+
 import { copyErrorDetails } from './copy-error-details';
 
 export function RenderErrorDetails({ error }: { error: unknown }) {
-  const reactCode = error instanceof Error && /^Minified React error #([1-9]\d{0,4});/.exec(error.message)?.[1];
+  const reactCode = reactErrorCode(error);
 
   return (
     <div className='mt-2 flex items-center gap-3'>

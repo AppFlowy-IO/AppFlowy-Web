@@ -52,7 +52,7 @@ function HomePageSetting({
     });
   }, [setSearch, isOwner, isHosted]);
 
-  // Don't show homepage setting when namespace is not editable (e.g., UUID namespace)
+  // Cloud distinguishes the original namespace from a custom one, even for UUID-shaped names.
   if (!canEdit) {
     return null;
   }

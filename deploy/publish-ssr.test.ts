@@ -207,6 +207,23 @@ describe('published page SSR', () => {
       expect($('title').text()).toBe('Doc | AppFlowy');
     });
 
+    it('only inlines the public document fields and keeps the editor data intact', async () => {
+      const snapshot = publishedRichDocumentPayload;
+      const data = { page_id: 'published', blocks: {}, meta: {} };
+      const extra = { diagnostic: 'upstream-only fixture' };
+
+      mockUpstream({ snapshot: snapshotOk({
+        ...snapshot, ...extra,
+        view: { ...snapshot.view, ...extra },
+        document: { ...snapshot.document, ...extra, raw: { data, ...extra } },
+      }) });
+
+      const html = await (await request('/docs/page')).text();
+
+      expect(html).not.toContain(extra.diagnostic);
+      expect(inlinedSnapshot(html)).toEqual({ ...snapshot, document: { ...snapshot.document, raw: { data } } });
+    });
+
     it('fetches the snapshot anonymously from the v2 published endpoint', async () => {
       mockUpstream();
 

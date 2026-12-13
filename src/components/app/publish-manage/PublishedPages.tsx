@@ -8,13 +8,13 @@ import PublishedPageItem from '@/components/app/publish-manage/PublishedPageItem
 function PublishedPages ({
   publishViews,
   onUnPublish,
-  onPublish,
+  access,
   onClose,
   namespace,
 }: {
   publishViews: View[];
   onUnPublish: (viewId: string) => Promise<void>;
-  onPublish: (view: View, publishName: string) => Promise<void>;
+  access?: Record<string, { can_manage: boolean }> | null;
   onClose?: () => void;
   namespace: string;
 }) {
@@ -29,7 +29,7 @@ function PublishedPages ({
             onClose={onClose}
             view={view}
             onUnPublish={onUnPublish}
-            onPublish={onPublish}
+            canManage={access === null ? null : access?.[view.view_id]?.can_manage === true}
           />
           {index !== publishViews.length - 1 && <Divider />}
 

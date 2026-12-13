@@ -982,6 +982,35 @@ describe('http_api client (unit)', () => {
     }, { skipSessionAuth: true });
   });
 
+  it('keeps failed response bodies, request data and query strings out of default logs', async () => {
+    const core = await import('../core');
+    core.initAPIService(baseConfig);
+    const debugSpy = jest.spyOn(console, 'debug').mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const config = { method: 'post', url: '/export?query=private-query', data: 'private-request' };
+
+    try {
+      mockAxiosInstance.post.mockResolvedValueOnce({
+        status: 200, config,
+        data: { code: 1073, message: 'private-diagnostic', data: 'private-data', request_id: 'export-1' },
+      });
+      await expect(core.executeAPIRequest(() => core.getAxios()?.post('/export'))).rejects.toMatchObject({
+        code: 1073, diagnosticMessage: 'private-diagnostic', requestId: 'export-1', httpStatus: 200,
+      });
+      expect(debugSpy).toHaveBeenCalledWith('[executeAPIRequest]', {
+        method: 'POST', url: '/export', response_code: 1073,
+      });
+
+      mockAxiosInstance.post.mockResolvedValueOnce({ status: 204, config, data: undefined });
+      await expect(core.executeAPIRequest(() => core.getAxios()?.post('/export'))).rejects.toMatchObject({ code: -1 });
+      expect(errorSpy).toHaveBeenCalledWith('[executeAPIRequest] No response data received', { method: 'POST', status: 204 });
+      expect(JSON.stringify([...debugSpy.mock.calls, ...errorSpy.mock.calls])).not.toContain('private-');
+    } finally {
+      debugSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
   it('does not log LDAP credentials when a response has no body', async () => {
     const module = await import('../http_api');
     const auth = await import('../auth-api');
@@ -1019,9 +1048,7 @@ describe('http_api client (unit)', () => {
     expect(serializedLogs).not.toContain(credentials.password);
     expect(errorSpy).toHaveBeenCalledWith('[executeAPIRequest] No response data received', {
       method: 'POST',
-      url: `${baseConfig.baseURL}/api/auth/ldap/login`,
       status: 204,
-      statusText: 'No Content',
     });
     expect(mockVerifyAndRefreshGoTrueToken).not.toHaveBeenCalled();
 

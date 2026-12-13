@@ -81,6 +81,10 @@ describe('HTTP authentication recovery', () => {
 
     await expect(getAxiosInstance()!.get('/api/workspace/ws/database')).rejects.toBeInstanceOf(AxiosError);
 
+    expect(console.warn).toHaveBeenCalledWith('[initAPIService][request] refresh token failed', {
+      code: typeof failure === 'number' ? failure : undefined,
+      httpStatus: typeof failure === 'number' ? failure : undefined,
+    });
     expect(getTokenParsed()).toEqual(stored);
     expect(sessionInvalid).not.toHaveBeenCalled();
     expect(purgeAllOutbox).not.toHaveBeenCalled();

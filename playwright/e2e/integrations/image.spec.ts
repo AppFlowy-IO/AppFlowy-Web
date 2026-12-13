@@ -875,17 +875,23 @@ test('Unsplash embeds the chosen image and unsafe source URLs remain disabled', 
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const source = new URL('/fixtures/unsplash.png', integrationsURL).href;
 
-  await page.route('https://api.unsplash.com/photos?*', (route) =>
+  await page.route('**/api/integrations/unsplash/download', (route) => route.fulfill({ json: { code: 0 } }));
+  await page.route('**/api/integrations/unsplash/photos', (route) =>
     route.fulfill({
-      headers: { 'x-total': '1', 'x-per-page': '18', 'access-control-expose-headers': 'x-total,x-per-page' },
-      json: [
-        {
-          id: 'ocean',
-          alt_description: 'Ocean sample',
-          urls: { thumb: source, full: source },
-          user: { name: 'Photographer', links: { html: 'https://example.com' } },
-        },
-      ],
+      json: {
+        code: 0,
+        data: [
+          {
+            id: 'ocean',
+            alt: 'Ocean sample',
+            thumb: source,
+            full: source,
+            author: 'Photographer',
+            username: 'photographer',
+            download_id: '00000000-0000-4000-8000-000000000001',
+          },
+        ],
+      },
     })
   );
   await insert(page);
