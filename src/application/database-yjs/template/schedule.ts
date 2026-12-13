@@ -1,0 +1,316 @@
+import dayjs from 'dayjs';
+import isEqual from 'lodash-es/isEqual';
+import * as Y from 'yjs';
+
+import { captureAtomicCreationOwner, type AtomicCreationOwner } from '@/application/atomic-creation/owner';
+import { captureDatabaseStorageFence, matchesDatabaseStorageFence } from '@/application/db';
+import { readCollabStates } from '@/application/services/js-services/http/collab-api';
+import { templateScheduleRequest } from '@/application/services/js-services/http/template-schedule-api';
+import { Types, YDatabase, YDoc, YjsDatabaseKey } from '@/application/types';
+
+import { LegacyTemplateSnapshots } from '../creation/legacy-template-snapshots';
+import { detachedDocument, parseArchive } from '../creation/row-template-graph-data';
+import { TemplateSources } from '../creation/row-template-graph-sources';
+import {
+  ORIGINAL_DATABASE_RESTORE_ID,
+  readPersistedDatabaseSource,
+  waitForDatabaseViewSource,
+} from '../creation/source-readiness';
+
+import { readTemplateDocumentEmptiness } from './document';
+import { NESTED_REPEAT_PREFIX } from './metadata';
+import { parseDatabaseRowTemplate } from './codec';
+import { readTemplateRecords } from './storage';
+import { DatabaseRowTemplateStore } from './store';
+
+import type { DatabaseRowTemplate } from './types';
+
+export const frequencies = ['daily', 'weekly', 'monthly', 'yearly'] as const;
+export interface RepeatRule {
+  frequency: (typeof frequencies)[number];
+  interval: number;
+  start: string;
+  timezone: string;
+}
+
+export function defaultRule(): RepeatRule {
+  return {
+    frequency: 'weekly',
+    start: dayjs().add(1, 'minute').format('YYYY-MM-DDTHH:mm'),
+    interval: 1,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  };
+}
+
+export function validRule(rule: RepeatRule) {
+  if (
+    !frequencies.includes(rule.frequency) ||
+    !Number.isInteger(rule.interval) ||
+    rule.interval < 1 ||
+    rule.interval > 365 ||
+    !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(rule.start) ||
+    rule.start < '1970' ||
+    rule.start >= '2201' ||
+    !rule.timezone
+  )
+    return false;
+  try {
+    // Validate the wall clock independently of the browser's DST transitions.
+    return (
+      new Date(rule.start + 'Z').toISOString().slice(0, 16) === rule.start &&
+      Boolean(new Intl.DateTimeFormat('en', { timeZone: rule.timezone }))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseRule(value: string): RepeatRule | null {
+  if (value === '') return null;
+  const rule = JSON.parse(value) as RepeatRule;
+
+  if (!validRule(rule)) throw new Error('Invalid stored repeat rule');
+  return rule;
+}
+
+export interface TemplateParent {
+  documentId: string;
+  databaseId: string;
+  depth: number;
+}
+export class LinkedTemplateError extends Error {}
+export class TemplateChangedError extends Error {}
+export class TemplateDepthError extends Error {}
+
+// Mirror Cloud's three levels, counting the outer template as level one.
+// Linked databases keep their own schedules. Repeated mounts of the same
+// owned database describe one backing and must only be traversed once.
+export function checkTemplateNesting(
+  template: DatabaseRowTemplate,
+  frequency: RepeatRule['frequency'] | undefined,
+  depth = 1
+) {
+  if (depth > 3) throw new TemplateDepthError();
+  const seen = new Set<string>();
+
+  for (const child of template.embeddedDatabases) {
+    if (child.isLinked || seen.has(child.sourceDatabaseId)) continue;
+    seen.add(child.sourceDatabaseId);
+    const archive = parseArchive(child.rawData, child.sourceDatabaseId);
+    const metadata = archive.row_templates_meta;
+
+    if (!metadata) continue;
+    const doc = new Y.Doc();
+
+    try {
+      const metas = doc.getMap('metas');
+
+      Object.entries(metadata).forEach(([key, value]) => metas.set(key, value));
+      for (const record of readTemplateRecords(metas)) {
+        if (frequency === 'daily' || depth === 3) throw new TemplateDepthError();
+        const item = parseDatabaseRowTemplate(record);
+
+        if (!item) throw new Error('Nested template is incomplete');
+        const rule = metadata[NESTED_REPEAT_PREFIX + item.templateId];
+        const schedule = typeof rule === 'string' ? parseRule(JSON.parse(rule).settings) : null;
+
+        checkTemplateNesting(item, schedule?.frequency, depth + 1);
+      }
+    } finally {
+      doc.destroy();
+    }
+  }
+}
+
+export interface TemplateScope {
+  workspaceId: string;
+  database: YDatabase;
+  databaseDoc: YDoc;
+  viewId: string;
+  assertCurrent: () => void;
+  load: (source: DatabaseRowTemplate) => Promise<Y.Doc | null | undefined>;
+}
+
+function sources(scope: TemplateScope, owner: AtomicCreationOwner, signal: AbortSignal, databaseId: string) {
+  const deadline = Date.now() + 30000;
+  const check = () => {
+    owner.assertCurrent();
+    if (signal.aborted || Date.now() > deadline) throw new Error('Template request expired');
+  };
+
+  const source = new TemplateSources(
+    {
+      owner,
+      signal,
+      deadline,
+      databaseId,
+      restoreId: scope.databaseDoc.databaseRestoreId ?? ORIGINAL_DATABASE_RESTORE_ID,
+    },
+    check
+  );
+
+  return { source, check };
+}
+
+// A Web template can still use a live row document. Freeze the same canonical
+// document and owned backings that the existing manual creation graph reads.
+export async function freezeTemplate(
+  scope: TemplateScope,
+  template: DatabaseRowTemplate,
+  signal: AbortSignal,
+  current?: Y.Doc
+): Promise<DatabaseRowTemplate> {
+  const owner = captureAtomicCreationOwner(scope.workspaceId, scope.assertCurrent);
+  const databaseId = scope.database.get(YjsDatabaseKey.id);
+  const { source, check } = sources(scope, owner, signal, databaseId);
+  const doc = current ?? (await scope.load(template));
+
+  check();
+  if (!doc || doc.store.pendingDs || doc.store.pendingStructs || readTemplateDocumentEmptiness(doc) === undefined)
+    throw new Error('Template document is unavailable');
+  const update = Y.encodeStateAsUpdate(doc);
+  const copy = detachedDocument(update, template.docViewId);
+
+  try {
+    const archive = await new LegacyTemplateSnapshots(source, check).freezeDocument(copy, databaseId);
+    const store = new DatabaseRowTemplateStore(scope.database);
+    const latest = store.read().templates.find((item) => item.templateId === template.templateId);
+
+    check();
+    if (
+      latest?.updatedAtMs !== template.updatedAtMs ||
+      latest?.docViewId !== template.docViewId ||
+      !isEqual(Y.encodeStateAsUpdate(doc), update)
+    )
+      throw new TemplateChangedError();
+    store.upsert({
+      ...template,
+      documentData: archive.doc_data,
+      isDocumentEmpty: readTemplateDocumentEmptiness(copy) === true,
+      embeddedDatabases: archive.embedded_databases.map((item) => ({
+        sourceDatabaseId: item.source_database_id,
+        sourceViewId: item.source_view_id,
+        isLinked: item.is_linked,
+        layoutType: item.layout_type,
+        rawData: item.raw_data,
+        name: item.name,
+      })),
+    });
+    return store.read().templates.find((item) => item.templateId === template.templateId)!;
+  } finally {
+    copy.destroy();
+  }
+}
+
+async function awaitTemplateSync(scope: TemplateScope, owner: AtomicCreationOwner, signal: AbortSignal) {
+  const { databaseDoc, database } = scope;
+  const databaseId = database.get(YjsDatabaseKey.id);
+
+  const deadline = Date.now() + 20000;
+  const fence = await captureDatabaseStorageFence(databaseId, { required: true });
+  const live = Y.encodeStateAsUpdate(databaseDoc);
+  const persisted = await readPersistedDatabaseSource(databaseDoc, signal, fence);
+
+  await waitForDatabaseViewSource(
+    {
+      databaseId,
+      restoreId: databaseDoc.databaseRestoreId ?? ORIGINAL_DATABASE_RESTORE_ID,
+      version: databaseDoc.version,
+      live,
+      persisted,
+    },
+    {
+      assertCurrent: owner.assertCurrent,
+      signal,
+      deadline,
+      read: async (_, timeoutMs) => {
+        const results = await readCollabStates(
+          owner.workspaceId,
+          [{ objectId: databaseId, collabType: Types.Database }],
+          { atomicCreationOwner: owner, signal, timeoutMs }
+        );
+
+        if (results.length !== 1) throw new Error('Missing template database');
+        return results[0];
+      },
+    }
+  );
+  if (!(await matchesDatabaseStorageFence(fence))) throw new TemplateChangedError();
+}
+
+export async function openTemplateSchedule(
+  scope: TemplateScope,
+  templateId: string,
+  parent: TemplateParent | null,
+  signal: AbortSignal
+) {
+  const owner = captureAtomicCreationOwner(scope.workspaceId, scope.assertCurrent);
+  const { viewId, database, databaseDoc } = scope;
+  const id = database.get(YjsDatabaseKey.id);
+  const store = new DatabaseRowTemplateStore(database);
+  const key = NESTED_REPEAT_PREFIX + templateId;
+  const version = databaseDoc.version;
+  const restore = databaseDoc.databaseRestoreId;
+  const current = () => {
+    owner.assertCurrent();
+    if (signal.aborted || databaseDoc.version !== version || databaseDoc.databaseRestoreId !== restore)
+      throw new TemplateChangedError();
+    const item = store.read().templates.find((entry) => entry.templateId === templateId);
+
+    if (!item) throw new TemplateChangedError();
+    return item;
+  };
+
+  if (parent) {
+    const { source } = sources(scope, owner, signal, parent.databaseId);
+    const mounts = await source.mounts(viewId, parent.documentId, id);
+
+    if (!mounts.some((item) => item.databaseId === id && item.viewId === viewId && !item.linked))
+      throw new LinkedTemplateError();
+  }
+
+  const metadata = () => database.get(YjsDatabaseKey.metas) as Y.Map<unknown>;
+  // A nested rule stays dormant in the owned backing until publication.
+  // A normal Cloud rule is never read from or written to the local metadata.
+  let raw = parent ? metadata().get(key) : undefined;
+  const settings = parent
+    ? raw === undefined
+      ? ''
+      : JSON.parse(String(raw)).settings
+    : await templateScheduleRequest(owner, id, templateId, signal);
+
+  current();
+  return {
+    rule: parseRule(settings),
+    async save(rule: RepeatRule | null) {
+      let item = current();
+
+      if (rule && !validRule(rule)) throw new Error('Invalid schedule');
+      if (rule && !item.documentData?.length && item.docViewId) item = await freezeTemplate(scope, item, signal);
+      if (rule) checkTemplateNesting(item, rule.frequency, (parent?.depth ?? 0) + 1);
+      const value = rule ? JSON.stringify(rule) : '';
+
+      if (parent) {
+        if (!isEqual(item, current()) || metadata().get(key) !== raw) throw new TemplateChangedError();
+        if (!rule) metadata().delete(key);
+        else
+          metadata().set(
+            key,
+            JSON.stringify({ settings: value, view_id: viewId, cursor: Math.floor(Date.now() / 1000) - 60 })
+          );
+        raw = metadata().get(key);
+        // Capture the child database only once its normal sync includes the
+        // dormant schedule. Retrying after a timeout keeps the same owner.
+        await awaitTemplateSync(scope, owner, signal);
+        if (!isEqual(item, current()) || metadata().get(key) !== raw) throw new TemplateChangedError();
+        return;
+      }
+
+      if (rule) await awaitTemplateSync(scope, owner, signal);
+      if (!isEqual(item, current())) throw new TemplateChangedError();
+      const saved = await templateScheduleRequest(owner, id, templateId, signal, { view_id: viewId, settings: value });
+
+      if (!isEqual(parseRule(saved), rule)) throw new Error('Schedule was not saved');
+    },
+  };
+}

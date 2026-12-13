@@ -43,7 +43,9 @@ export class LegacyTemplateSnapshots {
       Object.entries(archive.row_templates_meta).forEach(([key, value]) => metas.set(key, value));
       const records = readTemplateRecords(metas);
       const missing = records.filter(
-        (item) => item.is_document_empty === false && (!Array.isArray(item.doc_data) || !item.doc_data.length)
+        (item) =>
+          (item.is_document_empty === false || metas.has(`row_template_repeat:${item.template_id}`)) &&
+          (!Array.isArray(item.doc_data) || !item.doc_data.length)
       );
 
       if (!missing.length) return archive;
@@ -80,7 +82,7 @@ export class LegacyTemplateSnapshots {
     }
   }
 
-  private async freezeDocument(doc: Y.Doc, ownerDatabaseId: string, ancestors: Set<string>): Promise<Snapshot> {
+  async freezeDocument(doc: Y.Doc, ownerDatabaseId: string, ancestors = new Set<string>()): Promise<Snapshot> {
     this.check();
     const snapshots = new Map<string, PersistedTemplateEmbeddedDatabaseSnapshot>();
 

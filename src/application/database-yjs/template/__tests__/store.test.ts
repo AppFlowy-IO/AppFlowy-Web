@@ -42,6 +42,40 @@ function createDatabase() {
 }
 
 describe('DatabaseRowTemplateStore', () => {
+  it('distinguishes a view override, an explicit blank row and inherited defaults after reopening', () => {
+    const db = createDatabase();
+    const store = new DatabaseRowTemplateStore(db);
+    const get = (id: string) => readDatabaseRowTemplateState(db, getDatabaseRowTemplateSnapshot(db, id), id);
+
+    store.upsert(createTemplate('one'));
+    store.upsert(createTemplate('two'));
+    store.setDefault('one');
+    expect(store.setViewDefault('a', 'missing')).toBe(false);
+    expect(store.setViewDefault('a', 'two')).toBe(true);
+    expect(store.setViewDefault('b', '')).toBe(true);
+    expect(get('a')).toMatchObject({ defaultTemplateId: 'two', databaseDefaultId: 'one', viewDefaultId: 'two' });
+    expect(get('b')).toMatchObject({ defaultTemplateId: undefined, viewDefaultId: '' });
+    expect(get('c').defaultTemplateId).toBe('one');
+    const reopened = new Y.Doc();
+
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(db.doc!));
+    const copy = reopened.getMap('data').get('database') as YDatabase;
+
+    expect(readDatabaseRowTemplateState(copy, undefined, 'a').defaultTemplateId).toBe('two');
+    expect(readDatabaseRowTemplateState(copy, undefined, 'b').defaultTemplateId).toBeUndefined();
+    const metadata: Y.Map<unknown> = db.get(YjsDatabaseKey.metas);
+
+    metadata.set('row_template_repeat:two', 'dormant');
+    store.delete('two');
+    expect(metadata.has('row_template_repeat:two')).toBe(false);
+    expect(metadata.has('default_row_template_view:a')).toBe(false);
+    expect(get('a').defaultTemplateId).toBe('one');
+    expect(get('b').defaultTemplateId).toBeUndefined();
+    store.setViewDefault('b');
+    expect(get('b').defaultTemplateId).toBe('one');
+    reopened.destroy();
+  });
+
   it('uses the exact Desktop metadata keys', () => {
     expect(DATABASE_ROW_TEMPLATES_KEY).toBe('row_templates');
     expect(DATABASE_DEFAULT_ROW_TEMPLATE_KEY).toBe('default_row_template');

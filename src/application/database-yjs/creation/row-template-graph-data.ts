@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { restoreChartLayoutSettingIntegers } from '../chart-layout-setting';
 import { FieldType, FilterType } from '../database.type';
 import { RelationFilterCondition } from '../fields/relation/relation.type';
+import { NESTED_REPEAT_PREFIX, VIEW_DEFAULT_PREFIX } from '../template/metadata';
 import { readTemplateRecords, writeTemplateRecords } from '../template/storage';
 
 import type {
@@ -330,6 +331,38 @@ export function databaseDocument(
     });
 
     writeTemplateRecords(metas, remapped);
+    const templates = new Map(records.map((record, index) => [record.template_id, remapped[index].template_id]));
+    const copiedViews = new Set(views.map((view) => view.id));
+
+    for (const [key, value] of Object.entries(oldMetas)) {
+      if (typeof value !== 'string') continue;
+      if (key.startsWith(VIEW_DEFAULT_PREFIX)) {
+        const view = ids.get(key.slice(VIEW_DEFAULT_PREFIX.length));
+        const target = value === '' ? '' : templates.get(value);
+
+        if (view && copiedViews.has(view) && target !== undefined) metas.set(VIEW_DEFAULT_PREFIX + view, target);
+      }
+
+      if (key.startsWith(NESTED_REPEAT_PREFIX)) {
+        const target = templates.get(key.slice(NESTED_REPEAT_PREFIX.length));
+
+        if (!target) continue;
+        const rule = record(JSON.parse(value), 'nested repeat rule');
+        const view = ids.get(String(rule.view_id));
+
+        if (view && copiedViews.has(view)) {
+          metas.set(
+            NESTED_REPEAT_PREFIX + target,
+            JSON.stringify({
+              view_id: view,
+              settings: rule.settings,
+              cursor: Math.floor(Date.now() / 1000) - 60,
+            })
+          );
+        }
+      }
+    }
+
     if (oldMetas.default_row_template && records.some((item) => item.template_id === oldMetas.default_row_template)) {
       metas.set('default_row_template', uuidv5(`template:${String(oldMetas.default_row_template)}`, databaseId));
     }

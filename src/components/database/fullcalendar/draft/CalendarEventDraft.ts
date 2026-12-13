@@ -9,6 +9,8 @@ import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { generateRowMeta } from '@/application/database-yjs/row_meta';
+import { resolveTemplate, TemplateActor } from '@/application/database-yjs/template/variables';
+import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { readDatabaseRowTemplateState } from '@/application/database-yjs/template';
 import {
   YDatabase,
@@ -106,7 +108,8 @@ export class CalendarEventDraft {
     readonly source: DatabaseContextState,
     readonly dateFieldId: string,
     selection: CalendarDraftSelection,
-    prefillFilters?: YDatabaseFilters
+    prefillFilters?: YDatabaseFilters,
+    actor?: TemplateActor
   ) {
     const database = source.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
 
@@ -124,8 +127,9 @@ export class CalendarEventDraft {
 
     this.cells = row.get(YjsDatabaseKey.cells);
     this.meta = root.get(YjsEditorKey.meta) as Y.Map<unknown>;
-    const templates = readDatabaseRowTemplateState(database);
-    const template = templates.templates.find((item) => item.templateId === templates.defaultTemplateId);
+    const templates = readDatabaseRowTemplateState(database, undefined, source.activeViewId);
+    const selected = templates.templates.find((item) => item.templateId === templates.defaultTemplateId);
+    const template = selected ? resolveTemplate(selected, rowDocumentIdFromRowId(this.id), actor).template : undefined;
 
     this.templateId = template?.templateId;
     const start = selection.allDay ? dayjs(selection.start).startOf('day').toDate() : selection.start;

@@ -46,6 +46,9 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@/components/database/components/template/ApplyTemplate', () => ({ ApplyTemplate: () => null }));
+jest.mock('@/components/database/components/template/TemplateVariables', () => ({ TemplateVariables: () => null }));
+
 jest.mock('@/application/database-yjs', () => ({
   ...jest.requireActual('@/application/database-yjs'),
   useDatabase: jest.fn(),

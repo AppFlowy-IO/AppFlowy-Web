@@ -380,7 +380,13 @@ export function useUpdateAnyCellDispatch() {
   const actorUid = resolveUserAttributionUid(currentUser);
 
   return useCallback(
-    (rowId: string, fieldId: string, data: CellUpdateData, historyOptions?: CellHistoryOptions) => {
+    (
+      rowId: string,
+      fieldId: string,
+      data: CellUpdateData,
+      historyOptions?: CellHistoryOptions,
+      dateOpts?: DateCellOptions
+    ) => {
       return (async (): Promise<CellWriteStatus | undefined> => {
         const field = database?.get(YjsDatabaseKey.fields)?.get(fieldId);
 
@@ -413,6 +419,7 @@ export function useUpdateAnyCellDispatch() {
           rowId,
           data,
           historyOptions,
+          dateOpts,
           actorUid,
         });
 

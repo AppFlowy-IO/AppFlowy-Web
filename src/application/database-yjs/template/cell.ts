@@ -112,7 +112,16 @@ export function sanitizeTemplateCells(
       const raw = typedRaw ?? (string ? Number(string) : Number.NaN);
 
       if (Number.isSafeInteger(raw)) {
-        sanitized = fieldType === FieldType.DateTime ? { type: 'date_time', value: raw } : { type: 'time', value: raw };
+        sanitized =
+          fieldType === FieldType.DateTime
+            ? {
+                type: 'date_time',
+                value: raw,
+                ...(value.type === 'date_time' && value.includeTime !== undefined
+                  ? { includeTime: value.includeTime }
+                  : {}),
+              }
+            : { type: 'time', value: raw };
       }
     } else if (fieldType === FieldType.Checkbox) {
       if (value.type === 'checkbox') {
@@ -203,6 +212,10 @@ export function createTemplateCell(fieldId: string, fieldType: FieldType, value:
     cell.set(YjsDatabaseKey.data, data);
   } else {
     cell.set(YjsDatabaseKey.data, templateCellToRawData(value, fieldType));
+  }
+
+  if (value.type === 'date_time' && value.includeTime !== undefined) {
+    cell.set(YjsDatabaseKey.include_time, value.includeTime);
   }
 
   cell.set(YjsDatabaseKey.field_type, fieldType);

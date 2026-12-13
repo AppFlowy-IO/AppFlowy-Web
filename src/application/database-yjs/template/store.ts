@@ -4,6 +4,7 @@ import { YDatabase, YDatabaseMetas, YjsDatabaseKey } from '@/application/types';
 
 import { sanitizeTemplateCells } from './cell';
 import { parseDatabaseRowTemplate, parseDatabaseRowTemplateState, serializeDatabaseRowTemplate } from './codec';
+import { NESTED_REPEAT_PREFIX, VIEW_DEFAULT_PREFIX } from './metadata';
 import { readTemplateRecords, repairTemplateProjection, writeTemplateRecords } from './storage';
 import {
   DATABASE_DEFAULT_ROW_TEMPLATE_KEY,
@@ -44,11 +45,11 @@ function transact(database: YDatabase, operation: () => void) {
   }
 }
 
-function parseSnapshotState(snapshot: string): [unknown, unknown] | undefined {
+function parseSnapshotState(snapshot: string): [unknown, unknown, unknown] | undefined {
   try {
     const value: unknown = JSON.parse(snapshot);
 
-    if (Array.isArray(value)) return [value[0], value[1]];
+    if (Array.isArray(value)) return [value[0], value[1], value[3]];
   } catch {
     // Fall back to the live Yjs values if a caller supplies a stale or invalid snapshot.
   }
@@ -56,7 +57,11 @@ function parseSnapshotState(snapshot: string): [unknown, unknown] | undefined {
   return undefined;
 }
 
-export function readDatabaseRowTemplateState(database?: YDatabase | null, snapshot?: string): DatabaseRowTemplateState {
+export function readDatabaseRowTemplateState(
+  database?: YDatabase | null,
+  snapshot?: string,
+  viewId?: string
+): DatabaseRowTemplateState {
   const metas = database?.get(YjsDatabaseKey.metas);
   const snapshotState = snapshot === undefined ? undefined : parseSnapshotState(snapshot);
   const state = parseDatabaseRowTemplateState(
@@ -66,8 +71,25 @@ export function readDatabaseRowTemplateState(database?: YDatabase | null, snapsh
 
   if (!database) return state;
 
+  const override = viewId
+    ? snapshotState
+      ? snapshotState[2]
+      : (metas as Y.Map<unknown> | undefined)?.get(VIEW_DEFAULT_PREFIX + viewId)
+    : undefined;
+  const viewDefaultId =
+    typeof override === 'string' && (override === '' || state.templates.some((item) => item.templateId === override))
+      ? override
+      : undefined;
+
   return {
     ...state,
+    ...(viewId
+      ? {
+          databaseDefaultId: state.defaultTemplateId,
+          viewDefaultId,
+          defaultTemplateId: viewDefaultId === '' ? undefined : viewDefaultId ?? state.defaultTemplateId,
+        }
+      : {}),
     templates: state.templates.map((template) => ({
       ...template,
       embeddedDatabases: sanitizeEmbeddedDatabases(template.embeddedDatabases),
@@ -76,7 +98,7 @@ export function readDatabaseRowTemplateState(database?: YDatabase | null, snapsh
   };
 }
 
-export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null): string {
+export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null, viewId?: string): string {
   const metas = database?.get(YjsDatabaseKey.metas);
   const templates = JSON.stringify(readTemplateRecords(metas));
   const defaultId = metas?.get(DATABASE_DEFAULT_ROW_TEMPLATE_KEY);
@@ -97,6 +119,7 @@ export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null): str
     templates,
     typeof defaultId === 'string' ? defaultId : '',
     fieldSchema,
+    ...(viewId ? [(metas as Y.Map<unknown> | undefined)?.get(VIEW_DEFAULT_PREFIX + viewId)] : []),
   ]);
 }
 
@@ -194,7 +217,26 @@ export class DatabaseRowTemplateStore {
       const metas = ensureMetas(this.database);
 
       writeTemplateRecords(metas, records);
+      metas.delete(NESTED_REPEAT_PREFIX + templateId);
+      metas.forEach((value, key) => {
+        if (key.startsWith(VIEW_DEFAULT_PREFIX) && value === templateId) metas.delete(key);
+      });
       if (state.defaultTemplateId === templateId) metas.set(DATABASE_DEFAULT_ROW_TEMPLATE_KEY, '');
+    });
+
+    return true;
+  }
+
+  // Missing inherits the database default. An explicit empty ID starts a blank row.
+  setViewDefault(viewId: string, templateId?: string): boolean {
+    if (!viewId || (templateId && !this.read().templates.some((item) => item.templateId === templateId))) return false;
+
+    transact(this.database, () => {
+      const metas: Y.Map<unknown> = ensureMetas(this.database);
+      const key = VIEW_DEFAULT_PREFIX + viewId;
+
+      if (templateId === undefined) metas.delete(key);
+      else metas.set(key, templateId);
     });
 
     return true;

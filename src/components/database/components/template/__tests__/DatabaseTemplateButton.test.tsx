@@ -342,35 +342,40 @@ describe('DatabaseTemplateButton', () => {
     unobserveFields.mockRestore();
   });
 
-  it('flushes pending row metadata when the template editor unmounts', async () => {
-    const { Wrapper, database, rows } = setup();
-    const store = new DatabaseRowTemplateStore(database);
-    const template = store.upsert({
-      templateId: 'flush-on-unmount',
-      name: 'Original',
-      docViewId: rowDocumentIdFromRowId('flush-on-unmount'),
-      isDocumentEmpty: true,
-      embeddedDatabases: [],
-      defaultCells: { [nameFieldId]: { type: 'text', value: 'Original' } },
-      createdAtMs: 1,
-      updatedAtMs: 1,
-    });
-    const rendered = render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+  it.each([false, true])(
+    'flushes pending edits on unmount unless a collaborator deleted the template (deleted=%s)',
+    async (deleted) => {
+      const { Wrapper, database, rows } = setup();
+      const store = new DatabaseRowTemplateStore(database);
+      const template = store.upsert({
+        templateId: 'flush-on-unmount',
+        name: 'Original',
+        docViewId: rowDocumentIdFromRowId('flush-on-unmount'),
+        isDocumentEmpty: true,
+        embeddedDatabases: [],
+        defaultCells: { [nameFieldId]: { type: 'text', value: 'Original' } },
+        createdAtMs: 1,
+        updatedAtMs: 1,
+      });
+      const rendered = render(<DatabaseTemplateButton />, { wrapper: Wrapper });
 
-    await openTemplateActions(template.templateId);
-    fireEvent.click(await screen.findByText('Edit'));
-    await screen.findByTestId('database-template-editor');
+      await openTemplateActions(template.templateId);
+      fireEvent.click(await screen.findByText('Edit'));
+      await screen.findByTestId('database-template-editor');
 
-    const rowDoc = rows.get(getRowKey(databaseDocId, template.templateId)) as YDoc;
-    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+      const rowDoc = rows.get(getRowKey(databaseDocId, template.templateId)) as YDoc;
+      const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
 
-    act(() => {
-      row.get(YjsDatabaseKey.cells).get(nameFieldId)?.set(YjsDatabaseKey.data, 'Saved during cleanup');
-    });
-    rendered.unmount();
+      act(() => {
+        row.get(YjsDatabaseKey.cells).get(nameFieldId)?.set(YjsDatabaseKey.data, 'Saved during cleanup');
+        if (deleted) store.delete(template.templateId);
+      });
+      rendered.unmount();
 
-    expect(store.read().templates[0].name).toBe('Saved during cleanup');
-  });
+      if (deleted) expect(store.read().templates).toHaveLength(0);
+      else expect(store.read().templates[0].name).toBe('Saved during cleanup');
+    }
+  );
 
   it('flushes pending document metadata before taking the final template snapshot', async () => {
     const { Wrapper, database, rows } = setup();
@@ -678,7 +683,9 @@ describe('DatabaseTemplateButton', () => {
       .getByTestId(`database-template-edit-${first.templateId}`)
       .closest('[data-slot="dropdown-menu-sub-content"]') as HTMLElement;
 
-    expect(within(actionMenu).getAllByRole('menuitem')).toHaveLength(4);
+    expect(within(actionMenu).getAllByRole('menuitem')).toHaveLength(6);
+    expect(within(actionMenu).getByTestId('database-template-view-default-first')).toBeTruthy();
+    expect(within(actionMenu).getByTestId('database-template-repeat-first')).toBeTruthy();
     expect(within(actionMenu).getByTestId('database-template-edit-icon')).toBeTruthy();
     expect(within(actionMenu).getByTestId('database-template-duplicate-icon')).toBeTruthy();
     expect(within(actionMenu).getByTestId('database-template-default-icon').getAttribute('data-icon-style')).toBe(
@@ -688,7 +695,7 @@ describe('DatabaseTemplateButton', () => {
 
     expect(within(deleteAction).getByTestId('database-template-delete-icon')).toBeTruthy();
     expect(deleteAction.className).toContain('hover:text-text-error');
-    expect(actionMenu.className).toContain('max-w-[200px]');
+    expect(actionMenu.className).toContain('max-w-[240px]');
     expect(actionMenu.className).toContain('p-[6px]');
     fireEvent.click(await screen.findByText('Set as default'));
 
