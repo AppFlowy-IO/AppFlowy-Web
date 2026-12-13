@@ -149,6 +149,45 @@ describe('database names returned with a tab id', () => {
     expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
   });
 
+  it('rechecks a database through its tab only while its saved question is visible', async () => {
+    outline = outlineWith(database);
+    const { store, emitter } = createStore();
+    const stop = store.watchOutline(jest.fn(), [{ id: NOTES, title: 'projects' }]);
+    const hide = store.watchPage(PLAN, jest.fn());
+
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: PLAN });
+    hide();
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+    clock += MENTION_FAILURE_TTL_MS;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+    expect(loadViewMeta.mock.calls).toEqual([[PLAN, undefined, { authoritative: true }]]);
+    expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
+
+    stop();
+    clock += MENTION_FAILURE_TTL_MS;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: PLAN });
+    await settle();
+    expect(pageRequests()).toEqual({ batched: 0, alone: 1 });
+  });
+
+  it.each(['guest', 'unknown'] as const)('never checks the parent on the server for a %s reader', async (reader) => {
+    outline = outlineWith(database);
+    const { store, emitter } = createStore(reader);
+    const stop = store.watchOutline(jest.fn(), [{ id: NOTES, title: 'projects' }]);
+
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: PLAN });
+    clock += MENTION_FAILURE_TTL_MS;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: PLAN });
+    await settle();
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+    stop();
+  });
+
   it('leaves a tab alone when the container is in the trash', () => {
     outline = outlineWith(database);
     const { store, emitter } = createStore();

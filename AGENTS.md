@@ -217,6 +217,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 - Review follow-up (2026-12-13). Use Anonymous for address-like names in the guest menu, saved text, sent labels and cards, as on Desktop. Refresh affected mentions when the roster changes. A late roster response cannot undo a removal. Draft icons follow cached page changes without fetching metadata.
 - When settings disable only one mention kind, retry sends its label as text and keeps the other ranges. While a source choice locks a newer draft, close its open @ menu too. Exercise both transitions in `AIChat.mentionsFlow.test.tsx`.
+- Database mentions (2026-12-13). Search can finish before the outline. Keep the database ID in the draft until its matching parent can be checked. Loading the outline before Send must update the target without moving the caret or changing the range. For a saved database mention, the pill falls back to its tab while access to the parent is revoked. A visible question still needs the member's access check on restoration. Verify the outgoing ID for both cases, clean up on unmount, and keep guests and unknown readers free of metadata requests.
 
 ## CI regression history
 

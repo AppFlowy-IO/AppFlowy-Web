@@ -60,7 +60,7 @@ const mockToastError = jest.fn();
 const mockSearch = jest.fn();
 const mockUpdatePageMention = jest.fn();
 const mockOpenPagePreview = jest.fn();
-const mockLoadViewMeta = jest.fn(async () => null);
+const mockLoadViewMeta = jest.fn(async (): Promise<View | null> => null);
 const mockGetMentionUser = jest.fn<Promise<MentionablePerson | undefined>, [string]>();
 // The message boxes the chat has drawn. A test types into the last one.
 const mockEditors: ChatComposerEditor[] = [];
@@ -422,7 +422,10 @@ describe('a database whose first tab has a different name', () => {
     outline = [view('space', 'General', { extra: { is_space: true }, children: [database] })];
   });
 
-  it('sends the database selected in the menu and uses its title for the follow-up', async () => {
+  it.each([false, true])('sends the picked database for both questions (late outline: %s)', async (late) => {
+    const loaded = outline;
+
+    if (late) outline = [];
     mockSearch.mockResolvedValue({
       sections: [
         {
@@ -441,12 +444,44 @@ describe('a database whose first tab has a different name', () => {
     await type('summarize ');
     await type('@');
     await pick(/projects/);
+    if (late) {
+      outline = loaded;
+      await act(async () => {
+        mockEmitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+      });
+    }
+
     await pressEnter();
     expect(sentPayload().content).toBe('summarize @projects');
     expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: projects, start: 10, end: 19 }]);
     await serverAnswers();
     expect(thread()[0].text).toBe('summarize projects');
 
+    await type('How many?');
+    await pressEnter();
+    expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: projects }]);
+    await serverAnswers();
+  });
+
+  it('rechecks the container after the reader gets access again', async () => {
+    history = [
+      savedQuestion({
+        content: 'summarize @projects',
+        message_type: MessageType.User,
+        mentions: [{ type: 'page', view_id: completed, start: 10, end: 19 }],
+      }),
+    ];
+    await openChat();
+    expect(thread()[0].text).toBe('summarize projects');
+    act(() => void mockEmitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: projects }));
+    expect(thread()[0].text).toBe('summarize Completed Project');
+    mockLoadViewMeta.mockResolvedValueOnce(database);
+    await act(async () => {
+      mockEmitter.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: projects });
+      mockEmitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    });
+    expect(mockLoadViewMeta.mock.calls).toEqual([[projects, undefined, { authoritative: true }]]);
+    expect(thread()[0].text).toBe('summarize projects');
     await type('How many?');
     await pressEnter();
     expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: projects }]);

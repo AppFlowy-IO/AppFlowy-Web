@@ -16,7 +16,16 @@ import {
 import { useTranslation } from 'react-i18next';
 import { createEditor, Editor, Transforms } from 'slate';
 import { HistoryEditor, withHistory } from 'slate-history';
-import { Editable, ReactEditor, type RenderElementProps, Slate, useFocused, useSelected, withReact } from 'slate-react';
+import {
+  Editable,
+  ReactEditor,
+  type RenderElementProps,
+  Slate,
+  useFocused,
+  useSelected,
+  useSlateStatic,
+  withReact,
+} from 'slate-react';
 
 import { WorkspaceService } from '@/application/services/domains';
 import type { MentionSearchContext, SearchMentions } from '@/application/types';
@@ -104,8 +113,34 @@ function DraftPageIcon({ viewId }: { viewId: string }) {
   return <MentionPageIcon view={page?.status === 'available' ? page.view : undefined} />;
 }
 
-function ComposerMention({ attributes, children, pill }: RenderElementProps & { pill: ComposerPill }) {
+function ComposerMention({ attributes, children, element, pill }: RenderElementProps & { pill: ComposerPill }) {
   const { t } = useTranslation();
+  const editor = useSlateStatic();
+  const store = useContext(ChatMentionsContext)?.store;
+  const { pendingDatabaseId, label: title } = pill;
+  const tabId = pill.kind === 'page' ? pill.viewId : undefined;
+
+  // Search can finish before the outline. Follow only this unresolved pick, without
+  // changing the selection or adding an undo step. Undo can also bring a pick back.
+  useLayoutEffect(() => {
+    if (!store || !tabId || !pendingDatabaseId || !HistoryEditor.isHistoryEditor(editor)) return;
+    const resolve = () => {
+      const viewId = store.resolvePageId(tabId, title, pendingDatabaseId);
+
+      if (viewId === tabId) return;
+      HistoryEditor.withoutSaving(editor, () => {
+        Transforms.setNodes(
+          editor,
+          { data: { kind: 'page', viewId, label: title } },
+          { at: [], match: (node) => node === element, voids: true }
+        );
+      });
+    };
+
+    resolve();
+    return store.watchOutline(resolve);
+  }, [editor, element, pendingDatabaseId, store, tabId, title]);
+
   const selected = useSelected();
   const focused = useFocused();
   const reason = chatMentionRefusalReason(useContext(RefusalsContext), composerPillTarget(pill));
