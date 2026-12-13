@@ -648,15 +648,30 @@ test('terminal upload quota persists after reload and suppresses Retry', async (
   await expect(block(page).getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
 });
 
-test('Flutter paste URL can convert directly into an video embed', async ({ page, context }) => {
+test('Flutter paste URL can convert directly into a video embed before selectionchange', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const url = new URL('/fixtures/sample.mp4?download=1', page.url()).href;
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
   await page.evaluate((value) => navigator.clipboard.writeText(value), url);
+  // A paste can arrive before Slate has processed the first click's selection.
+  await page.evaluate(() => {
+    const hold = (event: Event) => event.stopImmediatePropagation();
+    document.addEventListener('selectionchange', hold, true);
+    document.addEventListener('paste', () => document.removeEventListener('selectionchange', hold, true), {
+      capture: true,
+      once: true,
+    });
+  });
   await page.getByTestId('editor-content').click();
   await page.keyboard.press('ControlOrMeta+v');
+  expect(errors).toEqual([]);
   await page.getByTestId('paste-as-embed').click();
   await expect(block(page).getByRole('slider', { name: 'Seek video', exact: true })).toBeEnabled();
   await expect(block(page).locator('.video-preview > video')).toHaveAttribute('aria-label', 'sample.mp4');
+  await expect(snapshot(page)).toContainText(url);
+  await page.reload();
+  await expect(block(page).getByRole('slider', { name: 'Seek video', exact: true })).toBeEnabled();
 });
 
 test('failed uploads retry the stored file after reload and keep multiple files ordered', async ({ page }) => {

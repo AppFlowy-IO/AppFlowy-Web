@@ -221,6 +221,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
+
 - PR #773 follow-up (2026-12-13). Both Jest failures reproduced on the tested `main` commit `82dd87776`. The mention metrics test now checks that the panel stays closed on keydown, opens when Slate inserts `+`, and reports one dismissed session. #789 moved #785's unlisted `dashboard.widget.copyFailed` to `error.widgetCopyFailed`.
 - Docker stopped before the Playwright tests in `rich-text-bdd` and then `editor` on successive runs of #773 because the host's port 443 was busy. The CI proxy publishes container port 443 on host port 8443. Keep the API and upload URLs and the regular and nightly health checks on the same HTTPS origin.
 
