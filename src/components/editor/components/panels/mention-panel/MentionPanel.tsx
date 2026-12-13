@@ -16,6 +16,7 @@ import { Editor as SlateEditor, Element as SlateElement, Transforms } from 'slat
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { APP_EVENTS } from '@/application/constants';
+import { mentionPersonName } from '@/application/mention-person-name';
 import { reportMentionPick } from '@/application/services/js-services/http/mention-pick-feedback';
 import type { MentionSessionSource } from '@/application/services/js-services/http/mention-presentation-metrics';
 import { YjsEditor } from '@/application/slate-yjs';
@@ -128,6 +129,7 @@ import {
   MentionSearchFlight,
   readMentionSchedulerSettings,
 } from './mentionSearchScheduler';
+import { MENTION_TYPEAHEAD_LEGACY, readMentionSectionsV2, readMentionTypeaheadSettings } from './mentionTypeaheadFlag';
 import {
   buildMentionSearchCacheScopeKey,
   buildMentionSearchRequests,
@@ -142,11 +144,9 @@ import {
   mentionSectionCollapses,
   MentionSectionLayout,
   mentionSectionTitle,
-  mentionServerItemText,
   reconcileMentionOptionSelection,
   withSuggestedItemsOnce,
 } from './mentionUtils';
-import { MENTION_TYPEAHEAD_LEGACY, readMentionSectionsV2, readMentionTypeaheadSettings } from './mentionTypeaheadFlag';
 import { useMentionLocalSnapshot } from './useMentionLocalSnapshot';
 import { useMentionPickerSession } from './useMentionPickerSession';
 import { useMentionRosterOnOpen } from './useMentionRosterOnOpen';
@@ -449,6 +449,7 @@ function MentionResultButton({
   fresh,
   details,
   hidePersonAddress = false,
+  compact,
   onClick,
 }: {
   result: MentionPanelSearchResult;
@@ -461,6 +462,7 @@ function MentionResultButton({
   details?: MentionItemDetails;
   /** Shows a person by name alone, never by their e-mail address. */
   hidePersonAddress?: boolean;
+  compact?: boolean;
   onClick: () => void;
 }) {
   const { t } = useTranslation();
@@ -475,7 +477,7 @@ function MentionResultButton({
       : item.subtitle;
   // A person whose name is blank is titled by their address, which is then no name at all.
   const title = hidesAddress
-    ? mentionServerItemText(item)[0].trim() || t('signIn.anonymous')
+    ? mentionPersonName(item.title, item.subtitle) || t('signIn.anonymous')
     : getMentionSearchResultDisplayTitle(item, t('menuAppHeader.defaultNewPageName'));
   const icon = <MentionResultIcon item={item} title={title} />;
 
@@ -495,9 +497,9 @@ function MentionResultButton({
           icon
         )
       }
-      className={`min-h-[40px] scroll-m-2 justify-start rounded-[8px] bg-fill-content px-3 text-text-primary hover:bg-fill-content-hover ${
-        selected ? 'bg-fill-content-hover' : ''
-      }`}
+      className={`scroll-m-2 justify-start bg-fill-content text-text-primary hover:bg-fill-content-hover ${
+        compact ? 'min-h-8 rounded-200 px-2 py-1.5 text-sm' : 'min-h-[40px] rounded-300 px-3'
+      } ${selected ? 'bg-fill-content-hover' : ''}`}
       onClick={onClick}
     >
       {details ? (
@@ -702,7 +704,7 @@ function MentionBusyRow({ seconds }: { seconds: number }) {
 
 function MentionSectionTitle({ section, trailing }: { section: MentionSearchSection; trailing?: ReactNode }) {
   return (
-    <div className={'flex min-h-7 items-center px-0 text-sm font-semibold text-text-tertiary'}>
+    <div className={'flex min-h-[30px] items-center px-2 text-xs font-medium text-text-tertiary'}>
       <span className={'truncate'}>{section.title}</span>
       {trailing}
     </div>
@@ -750,6 +752,7 @@ export function MentionPanel({
   include,
   hideNotificationToggle = false,
   hidePersonAddresses = false,
+  compact = false,
 }: {
   notifyOnInsert?: boolean;
   onPersonPicked?: (personId: string, requireNotification: boolean) => void;
@@ -773,6 +776,8 @@ export function MentionPanel({
    * a member, as its person cards do.
    */
   hidePersonAddresses?: boolean;
+  /** The shorter menu above a chat input keeps the conversation visible. */
+  compact?: boolean;
 } = {}) {
   const {
     isPanelOpen,
@@ -2469,17 +2474,18 @@ export function MentionPanel({
       PaperProps={{
         sx: {
           border: '1px solid var(--border-primary)',
-          backgroundColor: 'var(--surface-primary)',
-          boxShadow: '0px 4px 32px rgba(0, 0, 0, 0.48) !important',
+          backgroundColor: 'var(--surface-layer-04)',
+          borderRadius: 'var(--border-radius-border-radius-l)',
+          boxShadow: 'var(--custom-shadow-sm) !important',
         },
       }}
       onMouseDown={(e) => e.preventDefault()}
     >
       <div
         ref={ref}
-        className={
-          'appflowy-scroller relative flex max-h-[560px] w-[400px] flex-col overflow-y-auto bg-surface-primary py-1'
-        }
+        className={`appflowy-scroller relative flex w-[400px] max-w-full flex-col overflow-y-auto bg-surface-layer-04 py-1 ${
+          compact ? 'max-h-64' : 'max-h-[560px]'
+        }`}
         aria-busy={showMentionSearchLoadingState}
       >
         {showMentionSearchProgress && <MentionPanelProgressBar />}
@@ -2535,6 +2541,7 @@ export function MentionPanel({
                         fresh={mentionV2View?.freshKeys?.has(option.navKey)}
                         details={itemDetailsView}
                         hidePersonAddress={hidePersonAddresses}
+                        compact={compact}
                         onClick={() => handleSelectedSearchResult(option.result)}
                       />
                     );

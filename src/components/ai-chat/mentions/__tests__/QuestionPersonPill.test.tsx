@@ -1,5 +1,6 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
+import { APP_EVENTS } from '@/application/constants';
 import { type MentionablePerson, MentionPersonRole } from '@/application/types';
 
 import { QuestionPersonPill } from '../QuestionPersonPill';
@@ -16,10 +17,10 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/application/services/domains', () => ({ ViewService: {} }));
 
 /** A question whose sender saw the person as "Annie Lee". The roster has her as "Annie Lee-Smith" now. */
-async function renderPill(reader?: Reader) {
+async function renderPill(reader?: Reader, label = '@Annie Lee') {
   renderForReader(
     <p data-testid='bubble'>
-      What did <QuestionPersonPill personId={ANNIE} label='@Annie Lee' /> commit to?
+      What did <QuestionPersonPill personId={ANNIE} label={label} /> commit to?
     </p>,
     reader
   );
@@ -46,8 +47,9 @@ describe('a person in a sent question', () => {
 
     expect(pill().textContent).toBe('@Annie Lee-Smith');
     expect(pill().dataset).toMatchObject({ mentionKind: 'person', status: 'member' });
-    expect(pill().className).toContain('bg-fill-info-light');
-    expect(within(pill()).getByText('@').className).toContain('text-text-info-on-fill');
+    expect(pill().className).not.toContain('bg-fill-info-light');
+    expect(within(pill()).getByText('@').className).toContain('text-text-primary');
+    expect(pill().querySelector('.mention-person .text-text-primary:last-child')?.textContent).toBe('Annie Lee-Smith');
     expect(screen.getByRole('button', { name: 'Person: Annie Lee-Smith' })).toBe(pill());
     expect(bubble()).toBe('What did @Annie Lee-Smith commit to?');
   });
@@ -86,6 +88,25 @@ describe('a person in a sent question', () => {
     expect(bubble()).toBe('What did @Annie Lee commit to?');
   });
 
+  it.each(['left', 'unavailable'])('hides legacy address labels when the roster result is %s', async (result) => {
+    if (result === 'left') app.getMentionUser.mockResolvedValue(undefined);
+    else app.getMentionUser.mockRejectedValue(new Error('offline'));
+    await renderPill({ reader: 'guest' }, '@annie@example.com');
+    expect(bubble()).toBe('What did @Anonymous commit to?');
+    if (result === 'left') expect(hover(pill()).textContent).not.toContain('example.com');
+  });
+
+  it('replaces a current member and their open contact card when they leave', async () => {
+    await renderPill();
+    expect(hover(pill()).textContent).toContain('annie@example.com');
+    act(() => void app.emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { removedMember: { userUuid: ANNIE } }));
+    await settle();
+
+    expect(pill().dataset.status).toBe('left');
+    expect(pill().textContent).toBe('@Annie Lee');
+    expect(document.body.textContent).not.toContain('annie@example.com');
+  });
+
   it('shows its card on a click and opens no page', async () => {
     await renderPill();
 
@@ -112,12 +133,20 @@ describe('a person in a sent question', () => {
     expect(pill().getAttribute('aria-label')).toBe("Person: Séan O'Brien <R&D>, no longer in this workspace");
   });
 
-  it('calls someone the roster has no name for Anonymous', async () => {
-    app.getMentionUser.mockResolvedValue(person({ name: '  ' }));
-    await renderPill();
+  it.each(['  ', 'annie@example.com', ' ANNIE@example.com ', 'another@example.org'])(
+    'uses Anonymous for a blank or address-like roster name (%s) on the pill and guest card',
+    async (name) => {
+      app.getMentionUser.mockResolvedValue(person({ name }));
+      await renderPill({ reader: 'guest' });
 
-    expect(pill().textContent).toBe('@Anonymous');
-  });
+      expect(pill().textContent).toBe('@Anonymous');
+      expect(pill().getAttribute('aria-label')).toBe('Person: Anonymous');
+      const shown = hover(pill());
+
+      expect(shown.textContent).toContain('Anonymous');
+      expect(shown.textContent).not.toContain('@');
+    }
+  );
 });
 
 describe('the card of a person', () => {
@@ -172,7 +201,7 @@ describe('the card of a person', () => {
 
     expect(shown.getByTestId('chat-mention-person-invited').textContent).toBe('Invited');
     // The tertiary grey does not reach 4.5:1 on a card.
-    expect(shown.getByTestId('chat-mention-person-invited').className).toContain('text-text-secondary');
+    expect(shown.getByTestId('chat-mention-person-invited').className).toContain('text-text-primary');
   });
 
   it('draws an emoji avatar as the emoji', async () => {

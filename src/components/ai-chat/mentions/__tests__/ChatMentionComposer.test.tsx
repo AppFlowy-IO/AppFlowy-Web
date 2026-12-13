@@ -15,6 +15,7 @@ import * as selectionToolbarUtils from '@/components/editor/components/toolbar/s
 import { createChatMentionStore } from '../chat-mention-store';
 import { ChatMentionsContext } from '../chat-mentions-context';
 import { ChatMentionComposer } from '../ChatMentionComposer';
+
 import type { ChatComposerEditor } from '../composer-model';
 
 const mockSearch = jest.fn();
@@ -137,7 +138,7 @@ async function renderBox(props: Parameters<typeof Chat>[0] = {}) {
   const editor = mockEditors[mockEditors.length - 1];
   const editable = screen.getByTestId('chat-input-message');
 
-  // The box takes the focus as it appears, and its @ menu loads after it.
+  // The box takes the focus as it appears.
   await flush();
   return { ...view, editor, editable };
 }
@@ -223,8 +224,7 @@ beforeAll(() => {
   });
 });
 
-// The box loads its @ menu, and with it much of the editor, when it first appears. Loaded here,
-// that is not timed as part of the first test, which a busy machine made fail.
+// Keep the cost of loading the editor out of the first test that opens the menu.
 beforeAll(async () => {
   await import('../ChatComposerMentionMenu');
 }, 60_000);
@@ -370,6 +370,23 @@ describe('the @ menu of the message box', () => {
     expect(panel.innerHTML).not.toContain('@example.com');
   });
 
+  it('keeps address-like names out of the guest menu and the submitted question', async () => {
+    const title = 'ANNIE@example.com';
+    const item = { ...annie, title, mention: { ...annie.mention, person_name: title } };
+
+    mockSearch.mockResolvedValue({ sections: [{ kind: 'people', title: 'People', items: [item] }] });
+    const { editor } = await renderBox({ member: false });
+
+    await type(editor, '@');
+    await screen.findByRole('button', { name: /signIn\.anonymous/ });
+    expect(screen.getByTestId('mention-panel').innerHTML).not.toContain('@example.com');
+    await pick(/signIn\.anonymous/);
+    expect(lastChange()).toEqual({
+      content: '@signIn.anonymous',
+      mentions: [{ type: 'person', person_id: PERSON, start: 0, end: 17 }],
+    });
+  });
+
   it("shows a member each person's e-mail address, as a document's menu does", async () => {
     const { editor } = await renderBox({ member: true });
 
@@ -455,17 +472,32 @@ describe('the keys of the message box', () => {
     expect(onSubmit.mock.calls).toEqual([[{ content: 'ask @ann', mentions: [] }]]);
   });
 
-  it('closes a menu that has nothing highlighted on Shift+Enter, and breaks the line', async () => {
+  it.each([false, true])('breaks the line with Shift+Enter and closes the menu (highlighted: %s)', async (highlight) => {
     const { editor, editable } = await renderBox();
 
     await type(editor, '@');
     await type(editor, 'ann');
-    expect(await screen.findByRole('button', { name: /Annie Lee/ })).toBeTruthy();
+    const item = await screen.findByRole('button', { name: /Annie Lee/ });
+
+    if (highlight) {
+      Object.defineProperty(item, 'scrollIntoView', { value: jest.fn() });
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: 'ArrowDown' });
+      });
+      expect(item.getAttribute('data-selected')).toBe('true');
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: 'Enter', shiftKey: true, keyCode: 229 });
+      });
+      expect(item.getAttribute('data-selected')).toBe('true');
+      expect(lastChange()).toEqual({ content: '@ann', mentions: [] });
+    }
+
     await act(async () => {
       fireEvent.keyDown(editable, { key: 'Enter', shiftKey: true });
     });
 
     expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(pills()).toHaveLength(0);
     expect(lastChange()).toEqual({ content: '@ann\n', mentions: [] });
     // The next words go on the new line, as text.
     await type(editor, 'next');
@@ -678,7 +710,9 @@ describe('what the chat puts in the message box', () => {
   it('is shown with its pills, and replaced without being reported back', async () => {
     const { editable } = await renderBox({ initial: question });
 
-    expect(shownText(editable)).toBe(question.content);
+    expect(shownText(editable)).toBe('Q3 Plan what did @Annie Lee commit to?');
+    expect(pills()[0].querySelector('.mention-inline.underline .mention-icon')).not.toBeNull();
+    expect(pills()[1].querySelector('.mention-person')?.textContent).toBe('@Annie Lee');
     expect(pills()).toHaveLength(2);
     await act(async () => setValue({ content: 'a prompt', mentions: [] }));
     expect(shownText(editable)).toBe('a prompt');

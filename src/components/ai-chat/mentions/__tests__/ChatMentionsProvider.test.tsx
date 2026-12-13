@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { EventEmitter } from 'events';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { APP_EVENTS } from '@/application/constants';
 import { ViewMetadataError } from '@/application/errors/view-metadata-error';
@@ -12,7 +13,7 @@ import {
   ViewLayout,
   type Workspace,
 } from '@/application/types';
-import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
+import { AppOutlineContext, AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { ChatContext } from '@/components/chat/chat/context';
 import { QuestionContent } from '@/components/chat/components/chat-messages/question-content';
 import type { ChatRequest } from '@/components/chat/request/chat-request';
@@ -233,6 +234,20 @@ describe('the pills of a chat, for a member', () => {
     expect(hover(pill('Person: Annie Lee-Smith')).textContent).toContain('annie@example.com');
   });
 
+  it('respect the trash list the app loaded before the chat opened', async () => {
+    render(
+      <AppOutlineContext.Provider value={{ trashList: [view(PLAN, 'Q3 Plan')] }}>
+        <Host />
+      </AppOutlineContext.Provider>
+    );
+    await settle();
+    expect(bubble()).toContain('Page in Trash, Budget 2027');
+
+    act(() => void mockEmitter?.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: WORKSPACE, trashItems: [] }));
+    expect(bubble()).toContain('Q3 Plan (final), Budget 2027');
+    expect(mockGetMultiple).toHaveBeenCalledTimes(1);
+  });
+
   it('follow a rename that the app announces', async () => {
     render(<Host />);
     await settle();
@@ -353,6 +368,8 @@ describe('the store of a chat', () => {
     APP_EVENTS.TRASH_UPDATED,
     APP_EVENTS.VIEW_ACCESS_REVOKED,
     APP_EVENTS.VIEW_ACCESS_RESTORED,
+    APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED,
+    APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED,
   ];
   const listeners = () => events.map((event) => mockEmitter?.listenerCount(event));
 
@@ -361,10 +378,10 @@ describe('the store of a chat', () => {
 
     await settle();
     expect(screen.getAllByTestId('chat-question-mention')).toHaveLength(4);
-    expect(listeners()).toEqual([1, 1, 1, 1, 1]);
+    expect(listeners()).toEqual(events.map(() => 1));
 
     unmount();
-    expect(listeners()).toEqual([0, 0, 0, 0, 0]);
+    expect(listeners()).toEqual(events.map(() => 0));
   });
 
   it('is another one for another chat, and still listens once', async () => {
@@ -374,7 +391,7 @@ describe('the store of a chat', () => {
     rerender(<Host chatId='second' />);
     await settle();
 
-    expect(listeners()).toEqual([1, 1, 1, 1, 1]);
+    expect(listeners()).toEqual(events.map(() => 1));
     // The pages outside the outline are asked for again: the second chat starts with nothing.
     expect(mockGetMultiple).toHaveBeenCalledTimes(2);
   });

@@ -16,6 +16,7 @@ import {
   Role,
   type UserWorkspaceInfo,
   type View,
+  ViewIconType,
   ViewLayout,
   type Workspace,
 } from '@/application/types';
@@ -59,7 +60,7 @@ const mockToastError = jest.fn();
 const mockSearch = jest.fn();
 const mockUpdatePageMention = jest.fn();
 const mockOpenPagePreview = jest.fn();
-const mockLoadViewMeta = jest.fn();
+const mockLoadViewMeta = jest.fn(async () => null);
 const mockGetMentionUser = jest.fn<Promise<MentionablePerson | undefined>, [string]>();
 // The message boxes the chat has drawn. A test types into the last one.
 const mockEditors: ChatComposerEditor[] = [];
@@ -231,7 +232,7 @@ async function openChat() {
   await waitFor(() => expect(mockServer.getChatSettings).toHaveBeenCalled());
   await waitFor(() => expect(mockServer.getChatMessages).toHaveBeenCalled());
   await waitFor(() => expect(sourcesChip().disabled).toBe(false));
-  // The box takes the focus as it appears, and its @ menu loads after it.
+  // The box takes the focus as it appears.
   await flush();
 }
 
@@ -318,8 +319,7 @@ beforeAll(async () => {
   });
 });
 
-// The box loads its @ menu, and with it much of the editor, when it first appears. Loaded here,
-// that is not timed as part of the first test.
+// Keep the cost of loading the editor out of the first test that opens the menu.
 beforeAll(async () => {
   await import('@/components/ai-chat/mentions/ChatComposerMentionMenu');
 }, 60_000);
@@ -414,10 +414,10 @@ describe('a question that mentions a person and a page', () => {
 
     await writeQuestion();
     // The box holds the question as it will be sent, and the chip counts the page. A person is no source.
-    expect(shownText(messageBox())).toBe(QUESTION);
+    expect(shownText(messageBox())).toBe(QUESTION_SHOWN);
     expect(boxPills().map((pill) => [pill.dataset.mentionKind, shownText(pill)])).toEqual([
       ['person', '@Annie Lee'],
-      ['page', '@Q3 Plan'],
+      ['page', 'Q3 Plan'],
     ]);
     expect(sourcesChip().textContent).toBe('All + 1');
     expect(screen.getByRole('button', { name: 'All + 1', description: 'All workspace sources and 1 mentioned page' })).toBe(
@@ -517,6 +517,107 @@ describe('a question that mentions a person and a page', () => {
     expect(mockLoadViewMeta).not.toHaveBeenCalled();
   });
 
+  it('keeps the closed picker and an unchanged carried page out of ordinary text edits', async () => {
+    const panelModule = await import('@/components/editor/components/panels/mention-panel/MentionPanel');
+    const pageModule = await import('@/components/ai-chat/mentions/QuestionPagePill');
+    const panel = jest.spyOn(panelModule, 'MentionPanel');
+    const page = jest.spyOn(pageModule, 'QuestionPagePill');
+
+    try {
+      history = [sentBefore()];
+      await openChat();
+      expect(pillsIn(carriedRow())).toEqual([PLAN_PILL]);
+      expect(screen.queryByTestId('mention-panel')).toBeNull();
+      expect(panel).not.toHaveBeenCalled();
+      page.mockClear();
+      for (const letter of 'hello world!') await type(letter);
+      expect(shownText(messageBox())).toBe('hello world!');
+      expect(mockSearch).not.toHaveBeenCalled();
+      expect(panel).not.toHaveBeenCalled();
+      expect(page).not.toHaveBeenCalled();
+    } finally {
+      panel.mockRestore();
+      page.mockRestore();
+    }
+  });
+
+  it('updates an open page card when the page moves to a private space', async () => {
+    history = [sentBefore()];
+    await openChat();
+    const page = within(screen.getByTestId('chat-input-carried-pages')).getByTestId('chat-question-mention');
+
+    act(() => page.focus());
+    fireEvent.keyDown(page, { key: 'ArrowDown' });
+    expect(screen.getByTestId('chat-mention-page-path').textContent).toBe('General');
+    outline = [
+      view('space2', 'Finance', { extra: { is_space: true }, is_private: true, children: [view(PLAN, 'Q3 Plan')] }),
+    ];
+    act(() => void mockEmitter.emit(APP_EVENTS.OUTLINE_LOADED, outline));
+    await flush();
+    expect(screen.getByTestId('chat-mention-page-path').textContent).toBe('Finance');
+    expect(screen.getByTestId('chat-mention-page-private')).toBeTruthy();
+  });
+
+  it('updates just the draft icon as the page appears and leaves the outline, without looking it up', async () => {
+    outline = [];
+    await openChat();
+    await type('@');
+    await pick(/Q3 Plan/);
+    const pill = boxPills()[0];
+
+    outline = [view(PLAN, 'Renamed', { icon: { ty: ViewIconType.Emoji, value: '📊' } })];
+    act(() => void mockEmitter.emit(APP_EVENTS.OUTLINE_LOADED, outline));
+    expect(shownText(pill)).toBe('📊Q3 Plan');
+    outline = [];
+    act(() => void mockEmitter.emit(APP_EVENTS.OUTLINE_LOADED, outline));
+    await flush();
+    expect(shownText(pill)).toBe('Q3 Plan');
+    expect(mockLoadViewMeta).not.toHaveBeenCalled();
+  });
+
+  it('closes the open menu on a newer draft when source confirmation makes the box read-only', async () => {
+    settings = { ...settings, source_mode: 'selected', full_workspace: false, rag_ids: [PLAN] };
+    let answer!: (preview: { references: []; fallbackText: string }) => void;
+
+    mockServer.resolveSourceReferences.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    await openChat();
+    await type('question');
+    await pressEnter();
+    await waitFor(() => expect(mockServer.resolveSourceReferences).toHaveBeenCalled());
+    await type(' ');
+    await type('@');
+    await screen.findByRole('button', { name: /Annie Lee/ });
+    await act(async () => answer({ references: [], fallbackText: 'Choose sources' }));
+    await flush();
+
+    expect(messageBox().getAttribute('aria-readonly')).toBe('true');
+    expect(screen.queryByTestId('mention-panel')).toBeNull();
+    expect(shownText(messageBox())).toBe('question @');
+  });
+
+  it('retries with only the person after the server disables page mentions', async () => {
+    await openChat();
+    await writeQuestion();
+    await pressEnter();
+    await flush();
+    expect(sentPayload().mentions).toEqual(QUESTION_MENTIONS);
+
+    settings = { ...settings, mentions: { pages: false, people: true } };
+    await serverAnswers(
+      new ChatMentionRejectedError({ code: 1008, message: 'Invalid' }, [{ index: 1, reason: 'unsupported' }])
+    );
+    expect(screen.getByTestId('chat-input-mention-refusals')).toBeTruthy();
+    expect(sourcesChip().textContent).toBe('All');
+    await pressEnter();
+    await flush();
+    expect(sentPayload()).toMatchObject({ content: QUESTION, mentions: [QUESTION_MENTIONS[0]] });
+    expect(shownText(messageBox())).toBe('');
+  });
+
   it('comes back to the box when the server refuses the page, with the pill marked and the reason given', async () => {
     await openChat();
     await writeQuestion();
@@ -531,7 +632,7 @@ describe('a question that mentions a person and a page', () => {
     // Nothing was stored, so nothing stays in the chat and no page is carried.
     expect(thread()).toEqual([]);
     expect(carriedRow()).toBeNull();
-    expect(shownText(messageBox())).toBe(QUESTION);
+    expect(shownText(messageBox())).toBe(QUESTION_SHOWN);
     expect(boxPills().map((pill) => pill.dataset.refused)).toEqual([undefined, 'not_shared']);
     const refusals = within(screen.getByTestId('chat-input-mention-refusals'));
 
@@ -578,5 +679,29 @@ describe('a chat whose server knows no mentions', () => {
 
     expect(thread()).toEqual([{ id: 100, context: [], text: 'mail @annie about the plan', pills: [] }]);
     expect(carriedRow()).toBeNull();
+  });
+
+  it('explains a refusal when mentions become unsupported and clears a successful plain retry', async () => {
+    await openChat();
+    await writeQuestion();
+    await pressEnter();
+    await flush();
+    settings = { ...settings, mentions: undefined };
+    await serverAnswers(
+      new ChatMentionRejectedError({ code: 1008, message: 'Invalid request' }, [{ index: 1, reason: 'unsupported' }])
+    );
+    expect(messageBox().tagName).toBe('TEXTAREA');
+    expect((messageBox() as HTMLTextAreaElement).value).toBe(QUESTION);
+    expect(screen.getByRole('alert').textContent).toContain('@Q3 Plan Pages can’t be mentioned in this chat');
+    expect(mockToastError).not.toHaveBeenCalled();
+
+    await pressEnter();
+    await flush();
+    expect(sentPayload().mentions).toBeUndefined();
+    await serverAnswers();
+    expect(thread()).toHaveLength(1);
+    expect(thread()[0]).toMatchObject({ text: QUESTION, pills: [] });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((messageBox() as HTMLTextAreaElement).value).toBe('');
   });
 });

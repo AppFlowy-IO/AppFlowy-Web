@@ -247,20 +247,27 @@ describe('which message box a chat has', () => {
     expect(mockBox?.value).toEqual({ content: '港口', mentions: [] });
   });
 
-  it('falls back to the plain one, with the draft, when the one with the @ menu cannot be drawn', () => {
+  it.each(['editor failure', 'capability removal'])('clears sent text after %s', async (why) => {
     const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const view = render(chat());
 
-    act(() => mockBox?.onChange(question));
-    mockBoxFails = true;
-    view.rerender(chat());
+    try {
+      const view = render(chat());
 
-    expect(plainBox()?.value).toBe(question.content);
-    // The plain box holds text: what reads like a mention in it names nothing.
-    mockSubmit.mockResolvedValue(true);
-    fireEvent.click(screen.getByTestId('chat-input-send'));
-    expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), []);
-    errorLog.mockRestore();
+      act(() => mockBox?.onChange(question));
+      if (why === 'editor failure') mockBoxFails = true;
+      else mockSettings = {};
+      view.rerender(chat());
+      expect(plainBox()?.value).toBe(question.content);
+      const sent = send();
+
+      expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), []);
+      sent.show();
+      expect(plainBox()?.value).toBe('');
+      await sent.finish(true);
+      expect(plainBox()?.value).toBe('');
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 });
 
@@ -433,6 +440,69 @@ describe('a question the server refuses for what it mentions', () => {
     again.show();
     await again.finish(true);
     expect(mockBox?.value).toEqual(EMPTY);
+  });
+
+  it('does not duplicate a failed plain retry after unsupported mentions', async () => {
+    const view = render(chat());
+
+    act(() => mockBox?.onChange(question));
+    const first = send();
+
+    first.show();
+    await first.refuse(refusal({ index: 0, reason: 'unsupported' }));
+    mockSettings = {};
+    view.rerender(chat());
+    expect(plainBox()?.value).toBe(question.content);
+    expect(screen.getByRole('alert').textContent).toContain('chat.mentions.refused.unsupported');
+    const retry = send();
+
+    retry.show();
+    expect(plainBox()?.value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await retry.finish(false);
+    expect(plainBox()?.value).toBe(question.content);
+  });
+
+  it('keeps page ranges and newer text through a failed send after people mentions are disabled', async () => {
+    const view = render(chat());
+
+    act(() => mockBox?.onChange(question));
+    mockSettings = { mentions: { pages: true, people: false } };
+    view.rerender(chat());
+    const sent = send();
+    const mentions = [question.mentions[0]];
+
+    expect(mockSubmit).toHaveBeenCalledWith(question.content, undefined, expect.any(Function), mentions);
+    act(() => mockBox?.onChange({ content: question.content + 'next', mentions }));
+    sent.show();
+    expect(mockBox?.value).toEqual({ content: 'next', mentions: [] });
+    await sent.finish(false);
+    expect(mockBox?.value).toEqual({ content: question.content + '\nnext', mentions });
+  });
+
+  it('keeps new pills if the rich box returns while a plain send is pending', async () => {
+    const view = render(chat());
+
+    act(() => mockBox?.onChange(question));
+    mockSettings = {};
+    view.rerender(chat());
+    const sent = send();
+
+    mockSettings = { mentions: { pages: true } };
+    view.rerender(chat());
+    expect(mockBox?.value).toEqual({ content: question.content, mentions: [] });
+    act(() =>
+      mockBox?.onChange({
+        content: `${question.content} and @Q3 Plan?`,
+        mentions: [{ type: 'page', view_id: PAGE, start: 44, end: 52 }],
+      })
+    );
+    sent.show();
+    expect(mockBox?.value).toEqual({
+      content: ' and @Q3 Plan?',
+      mentions: [{ type: 'page', view_id: PAGE, start: 5, end: 13 }],
+    });
+    await sent.finish(true);
   });
 });
 

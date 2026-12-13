@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createEditor, Editor, Transforms } from 'slate';
@@ -25,12 +26,19 @@ import { CHAT_MENTION_REFUSAL_TEXT, chatMentionRefusalReason } from '@/component
 import { sameQuestion } from '@/components/chat/lib/question-draft';
 import { CHAT_INPUT_TEST_ID, type ChatMentionComposerProps } from '@/components/chat/types/composer';
 import type { ChatMentionRefusal } from '@/components/chat/types/mention';
+import {
+  MentionPageIcon,
+  pageMentionClassName,
+  PageMentionLabel,
+  PersonMentionLabel,
+} from '@/components/editor/components/leaf/mention/MentionLabel';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME, isMac } from '@/utils/hotkeys';
 
+import { ChatMentionsContext } from './chat-mentions-context';
 import { ComposerMentionMenu } from './composer-menu';
 import {
   type ChatComposerEditor,
@@ -83,16 +91,32 @@ function stopDrag(event: ReactDragEvent) {
   event.stopPropagation();
 }
 
+// Drafts keep their picked text and follow the icon known to this reader without requesting the page.
+function DraftPageIcon({ viewId }: { viewId: string }) {
+  const store = useContext(ChatMentionsContext)?.store;
+  const subscribe = useCallback(
+    (listener: () => void) => store?.watchCachedPage(viewId, listener) ?? (() => undefined),
+    [store, viewId]
+  );
+  const read = useCallback(() => store?.pageState(viewId), [store, viewId]);
+  const page = useSyncExternalStore(subscribe, read);
+
+  return <MentionPageIcon view={page?.status === 'available' ? page.view : undefined} />;
+}
+
 function ComposerMention({ attributes, children, pill }: RenderElementProps & { pill: ComposerPill }) {
   const { t } = useTranslation();
   const selected = useSelected();
   const focused = useFocused();
   const reason = chatMentionRefusalReason(useContext(RefusalsContext), composerPillTarget(pill));
-  const label = (
-    <>
-      <span className={reason ? undefined : 'text-text-info-on-fill'}>@</span>
-      {pill.label}
-    </>
+  const label = pill.kind === 'page' ? (
+    <span className={pageMentionClassName}>
+      <PageMentionLabel icon={<DraftPageIcon viewId={pill.viewId} />}>{pill.label}</PageMentionLabel>
+    </span>
+  ) : (
+    <span className='mention-person'>
+      <PersonMentionLabel tone={reason ? 'fill' : 'surface'}>{pill.label}</PersonMentionLabel>
+    </span>
   );
 
   return (
@@ -106,14 +130,14 @@ function ComposerMention({ attributes, children, pill }: RenderElementProps & { 
       // A pill that is dragged would arrive as its text, and no longer say whom or what it names.
       onDragStart={stopDrag}
       className={cn(
-        'mx-px inline-block max-w-[240px] truncate rounded-[4px] px-1 align-bottom',
-        reason ? 'bg-fill-warning-light text-text-warning-on-fill' : 'bg-fill-info-light text-text-primary',
+        'mx-px inline-block max-w-[240px] truncate rounded-100 align-bottom text-text-primary',
+        reason && 'bg-fill-warning-light ring-1 ring-border-warning-thick',
         selected && focused && 'ring-1 ring-border-theme-thick'
       )}
     >
       {/* Keeps Chromium from ending an input method's text as the caret leaves the pill. */}
       <span contentEditable={false}>
-        {/* macOS input methods need the caret's place before the label, the others after it (Slate #3490, #5360). */}
+        {/* macOS input methods need the caret's place before the label, the others after it (Slate issues 3490 and 5360). */}
         {isMac() ? (
           <>
             {children}
@@ -177,6 +201,11 @@ function ComposerBox({
 
   changeRef.current = reportChange;
 
+  // The source picker can lock an unchanged draft while its @ menu is open.
+  useLayoutEffect(() => {
+    if (readOnly && activePanel !== undefined) closePanel();
+  }, [activePanel, closePanel, readOnly]);
+
   // The chat changed what the box holds: a question came back, a prompt was chosen, a question was sent.
   useLayoutEffect(() => {
     if (sameQuestion(value, knownRef.current)) return;
@@ -238,11 +267,25 @@ function ComposerBox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Before the @ menu and the editor see it: the menu would insert its highlighted item with the
-  // Enter that accepts an input method's text.
-  const handleKeyDownCapture = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' && isInputMethodKey(event.nativeEvent)) event.stopPropagation();
-  }, []);
+  // The menu's native listener sees Enter before Slate and would pick its highlighted item.
+  // Leave an input method's Enter to it. In chat, Shift+Enter always breaks the line.
+  const handleKeyDownCapture = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Enter') return;
+      if (isInputMethodKey(event.nativeEvent)) {
+        event.stopPropagation();
+        return;
+      }
+
+      if (event.shiftKey && activePanel === PanelType.Mention && !readOnly) {
+        event.stopPropagation();
+        event.preventDefault();
+        closePanel();
+        editor.insertSoftBreak();
+      }
+    },
+    [activePanel, closePanel, editor, readOnly]
+  );
 
   // Returns whether the key was handled here. Slate handles the keys that return false.
   const handleKeyDown = useCallback(
@@ -267,9 +310,7 @@ function ComposerBox({
         // highlighted in it, which Enter then picks.
         if (!enter || menuHasHighlight()) return true;
         // With nothing highlighted, the same Enter closes the menu and does what it does without
-        // one, as Enter does in a database Text cell: here it sends the question. Shift+Enter also
-        // closes the menu and breaks the line, which a Text cell does not do: its menu stays open
-        // on Shift+Enter. Whether the menu lists anything or is still looking makes no difference.
+        // one, as Enter does in a database Text cell: here it sends the question.
         closePanel();
       } else if (event.defaultPrevented) {
         // The menu has just inserted its highlighted item with this key.
@@ -336,7 +377,9 @@ function ComposerBox({
           onDOMBeforeInput={handleDOMBeforeInput}
         />
       </div>
-      <ComposerMentionMenu pages={capability.pages} people={capability.people} />
+      {!readOnly && activePanel === PanelType.Mention && (
+        <ComposerMentionMenu pages={capability.pages} people={capability.people} />
+      )}
     </RefusalsContext.Provider>
   );
 }
@@ -371,7 +414,7 @@ export function ChatMentionComposer({ workspaceId, chatId, ...box }: ChatMention
     <EditorContextProvider
       workspaceId={workspaceId}
       viewId={chatId}
-      readOnly={false}
+      readOnly={box.readOnly}
       searchMentions={searchMentions}
       mentionContext={mentionContext}
       enableReminderMentions={false}

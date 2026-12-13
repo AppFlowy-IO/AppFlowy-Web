@@ -16,11 +16,11 @@ export type MentionKind = 'page' | 'person';
 const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-theme-thick';
 
 // Grey, with text as easy to read as the question's: lighter text on it misses WCAG AA's 4.5:1.
-const MUTED = 'bg-fill-content-visible text-text-primary hover:bg-fill-content-visible-hover';
+const MUTED = 'bg-fill-content-visible px-1 text-text-primary hover:bg-fill-content-visible-hover';
 
 const TONES = {
   /** A page or person the reader can look at. */
-  mention: 'bg-fill-info-light text-text-primary hover:bg-fill-info-light-hover',
+  mention: 'text-text-primary hover:bg-fill-content-hover',
   /** A page the reader cannot open: a label in its place, and nothing that looks like a title. */
   unavailable: MUTED,
   /** Someone who has left: the name as it was sent, greyed and without a highlight. Their card says so. */
@@ -173,7 +173,7 @@ export function MentionPill(props: MentionPillProps) {
             data-mention-kind={props.kind}
             data-status={content.status}
             className={cn(
-              'inline-flex max-w-[240px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-100 px-1 align-bottom',
+              'inline-flex max-w-[240px] cursor-pointer items-center whitespace-nowrap rounded-100 align-bottom',
               FOCUS_RING,
               TONES[content.tone]
             )}
@@ -217,7 +217,7 @@ export function MentionPill(props: MentionPillProps) {
           align='start'
           sideOffset={6}
           collisionPadding={8}
-          className='w-[280px] overflow-hidden p-0 text-sm text-text-primary'
+          className='w-[280px] overflow-hidden rounded-400 border border-border-primary bg-surface-layer-04 p-0 text-sm text-text-primary shadow-popover'
           // The card takes the focus only when the keyboard opened it, and the pill gets it back here.
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}

@@ -66,7 +66,9 @@ describe('a page in a sent question', () => {
     expect(pill().textContent).toBe('📈Q3 Plan (final)');
     expect(screen.getByRole('button', { name: 'Page: Q3 Plan (final)' })).toBe(pill());
     expect(pill().dataset).toMatchObject({ mentionKind: 'page', status: 'available' });
-    expect(pill().className).toContain('bg-fill-info-light');
+    expect(pill().className).not.toContain('bg-fill-info-light');
+    expect(pill().querySelector('.mention-inline.underline .mention-content')?.textContent).toBe('Q3 Plan (final)');
+    expect(pill().querySelector('.mention-icon')).not.toBeNull();
     expect(pill().className).toContain('max-w-[240px]');
     expect(bubble()).toBe('Summarize 📈Q3 Plan (final) pleaseelsewhere');
   });
@@ -218,7 +220,7 @@ describe('the card of a page', () => {
     expect(shown.getByTestId('chat-mention-page-layout').textContent).toBe('Document');
     // The page is in a private space, and locked.
     expect(shown.getByTestId('chat-mention-page-private').textContent).toBe('Private');
-    expect(shown.getByTestId('chat-mention-page-private').className).toContain('text-text-secondary');
+    expect(shown.getByTestId('chat-mention-page-private').className).toContain('text-text-primary');
     expect(shown.getByTestId('chat-mention-page-locked').textContent).toBe('Locked');
     expect(card()?.className).toContain('w-[280px]');
     expect(pageRequests()).toEqual({ batched: 0, alone: 0 });

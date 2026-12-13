@@ -7,7 +7,7 @@ import {
   useGetMentionUser,
   useUserWorkspaceInfo,
 } from '@/components/app/app.hooks';
-import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
+import { AppOutlineContext, AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { useCurrentUser } from '@/components/main/app.hooks';
 
 import { chatMentionReader } from './chat-mention-reader';
@@ -33,6 +33,7 @@ export function ChatMentionsProvider({
 }) {
   const eventEmitter = useEventEmitterOptional();
   const readOutline = useContext(AppOutlineReaderContext);
+  const initialTrash = useContext(AppOutlineContext)?.trashList;
   const getMentionUser = useGetMentionUser();
   const { loadViewMeta } = useAppOperations();
   const workspaceInfo = useUserWorkspaceInfo();
@@ -47,12 +48,13 @@ export function ChatMentionsProvider({
       createChatMentionStore({
         workspaceId,
         reader,
+        initialTrash,
         readOutline: () => readOutline?.(),
         loadViewMeta: (...lookup) => app.current.loadViewMeta(...lookup),
         getMentionUser: (personId) =>
           app.current.getMentionUser?.(personId) ?? Promise.reject(new Error('The app has no roster')),
       }),
-    // `chatId` and `readerId` are not read above. They are what the store belongs to.
+    // The store belongs to this chat and reader. After creation it follows TRASH_UPDATED itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [app, readOutline, workspaceId, chatId, readerId, reader]
   );

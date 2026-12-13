@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { View } from '@/application/types';
@@ -20,7 +21,7 @@ import type { PageMentionFailure } from './chat-mention-store';
 
 // The keyboard opens a card with the focus on its button, which the app's button does not mark.
 const BUTTON_FOCUS_RING =
-  'focus-visible:ring-2 focus-visible:ring-border-theme-thick focus-visible:ring-offset-2 focus-visible:ring-offset-surface-layer-03';
+  'focus-visible:ring-2 focus-visible:ring-border-theme-thick focus-visible:ring-offset-2 focus-visible:ring-offset-surface-layer-04';
 
 /**
  * The card of a mentioned page the reader can open: its cover, icon and title, where it is, what
@@ -33,8 +34,7 @@ export function PageMentionCard({ viewId, view, onOpen }: { viewId: string; view
   const { t } = useTranslation();
   const { store } = useChatMentions();
   const untitled = t('menuAppHeader.defaultNewPageName');
-  // Read when the card is drawn: the place of a page matters to an open card only.
-  const ancestors = store.pageAncestors(viewId);
+  const ancestors = useSyncExternalStore(store.watchOutline, () => store.pageAncestors(viewId));
   const crumbs = pathCrumbs(ancestors.map(({ name }) => name || untitled));
   const cover = resolveViewCover(view.extra?.cover);
   const layout = pageLayoutName(view.layout);
@@ -55,17 +55,21 @@ export function PageMentionCard({ viewId, view, onOpen }: { viewId: string; view
           </div>
         </div>
         {crumbs.length > 0 && (
-          <div data-testid='chat-mention-page-path' className='truncate text-xs text-text-secondary'>
+          <div data-testid='chat-mention-page-path' className='truncate text-xs text-text-primary opacity-80'>
             {crumbs.join(' / ')}
           </div>
         )}
         <div className='flex items-center gap-2'>
-          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-text-secondary'>
-            {layout && <span data-testid='chat-mention-page-layout'>{t(layout)}</span>}
+          <div className='flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs'>
+            {layout && (
+              <span data-testid='chat-mention-page-layout' className='text-text-primary opacity-80'>
+                {t(layout)}
+              </span>
+            )}
             {isPrivate && (
               <span
                 data-testid='chat-mention-page-private'
-                className='inline-flex items-center gap-1 text-text-secondary'
+                className='inline-flex items-center gap-1 text-text-primary opacity-80'
               >
                 <PrivateIcon aria-hidden='true' className='h-4 w-4 text-icon-tertiary' />
                 {t('private')}
@@ -102,7 +106,7 @@ export function PageMentionProblemCard({ reason, onRetry }: { reason: PageMentio
   return (
     <div data-testid='chat-mention-page-problem' className='flex flex-col gap-2 p-3'>
       <div className='font-medium'>{t(PAGE_PROBLEM_LABELS[reason])}</div>
-      <p className='text-xs text-text-secondary'>{t(PAGE_PROBLEM_DESCRIPTIONS[reason])}</p>
+      <p className='text-xs text-text-primary opacity-80'>{t(PAGE_PROBLEM_DESCRIPTIONS[reason])}</p>
       {reason === 'load_failed' && (
         <div>
           <Button size='sm' className={BUTTON_FOCUS_RING} onClick={onRetry}>

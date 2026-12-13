@@ -20,6 +20,7 @@ export function ChatComposerMentionMenu(capability: ChatMentionCapability) {
 
   return (
     <MentionPanel
+      compact
       include={composerMentionKinds(capability)}
       hideNotificationToggle
       notifyOnInsert={false}

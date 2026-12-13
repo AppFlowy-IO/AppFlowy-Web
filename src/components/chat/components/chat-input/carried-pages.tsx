@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RemovableMention } from './removable-mention';
@@ -18,7 +18,7 @@ interface CarriedPagesProps {
  * Everything that goes with a question is on screen here before it is sent. The server reads
  * these pages again for the next question, and keeps nothing of them itself.
  */
-export function CarriedPages({ viewIds, disabled, onRemove }: CarriedPagesProps) {
+export const CarriedPages = memo(function CarriedPages({ viewIds, disabled, onRemove }: CarriedPagesProps) {
   const { t } = useTranslation();
   const captionId = useId();
 
@@ -45,4 +45,4 @@ export function CarriedPages({ viewIds, disabled, onRemove }: CarriedPagesProps)
       ))}
     </div>
   );
-}
+});

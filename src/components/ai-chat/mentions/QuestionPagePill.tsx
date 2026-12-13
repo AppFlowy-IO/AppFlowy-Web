@@ -1,7 +1,11 @@
 import { useTranslation } from 'react-i18next';
 
-import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useChatContext } from '@/components/chat/chat/context';
+import {
+  MentionPageIcon,
+  pageMentionClassName,
+  PageMentionLabel,
+} from '@/components/editor/components/leaf/mention/MentionLabel';
 import { labels as PAGE_PROBLEM_LABELS } from '@/components/editor/components/leaf/mention/PageReferenceError';
 
 import { useChatMentions, usePageMention } from './chat-mentions-context';
@@ -54,8 +58,9 @@ export function QuestionPagePill({ viewId }: { viewId: string }) {
             />
           )}
         >
-          <PageIcon view={view} className='flex h-[1.25em] w-[1.25em] shrink-0 items-center justify-center' />
-          <span className='truncate'>{title}</span>
+          <span className={pageMentionClassName}>
+            <PageMentionLabel icon={<MentionPageIcon view={view} />}>{title}</PageMentionLabel>
+          </span>
         </MentionPill>
       );
     }

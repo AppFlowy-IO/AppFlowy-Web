@@ -2,6 +2,7 @@ import { Descendant, Editor, Element, Node, Range, Text, Transforms } from 'slat
 import { HistoryEditor } from 'slate-history';
 import { ReactEditor } from 'slate-react';
 
+import { mentionPersonName } from '@/application/mention-person-name';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { Mention, MentionTargetKind, MentionType } from '@/application/types';
 import {
@@ -99,9 +100,12 @@ export interface ComposerFallbackLabels {
  */
 function personLabel(mention: Mention, anonymous: string): string {
   const address = displayText(mention, 'subtitle');
-  const names = [mention.person_name?.trim() ?? '', displayText(mention, 'title')];
 
-  return names.find((name) => name !== '' && name !== address) ?? anonymous;
+  return (
+    mentionPersonName(mention.person_name, address) ||
+    mentionPersonName(displayText(mention, 'title'), address) ||
+    anonymous
+  );
 }
 
 /**

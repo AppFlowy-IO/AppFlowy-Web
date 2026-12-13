@@ -15,7 +15,7 @@ const ROLE_NAMES = {
   guest: 'settings.appearance.members.guest',
 } as const satisfies Record<PersonRole, string>;
 
-const BADGE = 'rounded-full px-2 py-px text-xs';
+const BADGE = 'rounded-200 px-2 py-px text-xs';
 
 /**
  * The card of a mentioned person: who they are in the workspace, and for a reader who is a member
@@ -25,10 +25,9 @@ const BADGE = 'rounded-full px-2 py-px text-xs';
  * It has nothing to press. A mention in a chat question tells the AI whom the question is about,
  * and notifies no one.
  */
-export function PersonMentionCard({ person }: { person: MentionablePerson }) {
+export function PersonMentionCard({ person, name }: { person: MentionablePerson; name: string }) {
   const { t } = useTranslation();
   const { readerSeesContactDetails, ownerUid } = useChatMentions();
-  const name = person.name.trim() || t('signIn.anonymous');
   const avatar = personAvatar(person.avatar_url);
   const role = personRole(person, ownerUid);
   const description = readerSeesContactDetails ? person.description?.trim() : undefined;
@@ -36,8 +35,8 @@ export function PersonMentionCard({ person }: { person: MentionablePerson }) {
 
   return (
     <div data-testid='chat-mention-person-card' className='flex flex-col gap-2 p-3'>
-      <div className='flex items-center gap-3'>
-        <Avatar className='h-10 w-10'>
+      <div className='flex items-center gap-2'>
+        <Avatar className='h-8 w-8'>
           <AvatarImage src={avatar.kind === 'image' ? avatar.src : undefined} alt='' />
           <AvatarFallback name={name}>
             {/* An element: of a string, the fallback keeps one UTF-16 unit, which is half of an emoji. */}
@@ -53,7 +52,7 @@ export function PersonMentionCard({ person }: { person: MentionablePerson }) {
             {name}
           </div>
           {readerSeesContactDetails && person.email && (
-            <div data-testid='chat-mention-person-email' className='truncate text-xs text-text-secondary'>
+            <div data-testid='chat-mention-person-email' className='truncate text-xs text-text-primary opacity-80'>
               {person.email}
             </div>
           )}
@@ -69,7 +68,7 @@ export function PersonMentionCard({ person }: { person: MentionablePerson }) {
                 BADGE,
                 role === 'guest'
                   ? 'bg-fill-warning-light text-text-warning-on-fill'
-                  : 'border border-border-primary text-text-secondary'
+                  : 'border border-border-primary text-text-primary opacity-80'
               )}
             >
               {t(ROLE_NAMES[role])}
@@ -78,7 +77,7 @@ export function PersonMentionCard({ person }: { person: MentionablePerson }) {
           {person.invited && (
             <span
               data-testid='chat-mention-person-invited'
-              className={cn(BADGE, 'border border-border-primary text-text-secondary')}
+              className={cn(BADGE, 'border border-border-primary text-text-primary opacity-80')}
             >
               {t('chat.mentions.invited')}
             </span>
@@ -103,8 +102,8 @@ export function FormerPersonCard({ name }: { name: string }) {
 
   return (
     <div data-testid='chat-mention-former-person-card' className='flex flex-col gap-1 p-3'>
-      <div className='truncate font-medium text-text-secondary'>{name}</div>
-      <div className='text-xs text-text-secondary'>{t('chat.mentions.noLongerInWorkspace')}</div>
+      <div className='truncate font-medium text-text-primary opacity-80'>{name}</div>
+      <div className='text-xs text-text-primary opacity-80'>{t('chat.mentions.noLongerInWorkspace')}</div>
     </div>
   );
 }

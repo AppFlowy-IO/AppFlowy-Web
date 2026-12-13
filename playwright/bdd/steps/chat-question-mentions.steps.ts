@@ -296,7 +296,14 @@ async function pickMention(page: Page, kind: 'person' | 'page', query: string, t
   await menu.locator(`[data-option-kind="${kind}"]`).filter({ hasText: title }).first().click();
   await expect(menu).toBeHidden();
   await expect(pills).toHaveCount(before + 1);
-  await expect(pills.nth(before)).toHaveText(`@${title}`);
+  const picked = pills.nth(before);
+
+  if (kind === 'page') {
+    await expect(picked.locator('.mention-inline.underline .mention-icon')).toBeVisible();
+    await expect(picked.locator('.mention-content')).toHaveText(title);
+  } else {
+    await expect(picked.locator('.mention-person')).toHaveText(`@${title}`);
+  }
 }
 
 /** Answers come from the test, so that the scenarios need no model. The stand-in lasts until a reload. */
@@ -437,8 +444,8 @@ When(
 );
 
 Then('the message box holds the question with a pill for each mention', async ({ page }) => {
-  await expectChatMessageBoxText(page, QUESTION);
-  await expect(boxPills(page)).toHaveText([`@${MEMBER_NAME}`, `@${PLAN}`, `@${HIRING}`]);
+  await expectChatMessageBoxText(page, `@${MEMBER_NAME} compare ${PLAN} with ${HIRING}?`);
+  await expect(boxPills(page)).toHaveText([`@${MEMBER_NAME}`, PLAN, HIRING]);
   for (const [index, kind] of ['person', 'page', 'page'].entries()) {
     await expect(boxPills(page).nth(index)).toHaveAttribute('data-mention-kind', kind);
   }
@@ -701,7 +708,7 @@ Then('the question is back in the message box, and the chat saved nothing', asyn
     { index: 1, reason: 'not_shared' },
     { index: 2, reason: 'not_shared' },
   ]));
-  await expectChatMessageBoxText(page, QUESTION);
+  await expectChatMessageBoxText(page, `@${MEMBER_NAME} compare ${PLAN} with ${HIRING}?`);
   await expect(transcript(page).locator('[data-message-id]')).toHaveCount(0);
   expect(await chatHistory(request, state)).toHaveLength(0);
 });

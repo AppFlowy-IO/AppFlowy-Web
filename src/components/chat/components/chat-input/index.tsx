@@ -1,5 +1,4 @@
 import { motion } from 'framer-motion';
-import type { TFunction } from 'i18next';
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
@@ -57,6 +56,8 @@ import { MentionRefusals } from './mention-refusals';
 import { ModelSelector } from './model-selector';
 import { PromptModal } from './prompt-modal';
 import { RelatedViews } from './related-views';
+
+import type { TFunction } from 'i18next';
 
 const MAX_HEIGHT = 200;
 const NO_REFUSALS: readonly ChatMentionRefusal[] = [];
@@ -162,7 +163,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
 
     if (!textarea) {
       // The box with an @ menu grows by itself, so the height set for the plain box goes.
-      containerRef.current?.style.removeProperty('height');
+      containerRef.current?.style.removeProperty('min-height');
       return;
     }
 
@@ -177,9 +178,9 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     // toggle overflowY
     textarea.style.overflowY = textarea.scrollHeight > MAX_HEIGHT ? 'auto' : 'hidden';
 
-    // adjust container height
+    // Leave room for a refusal that followed the question into the plain box.
     if (containerRef.current) {
-      containerRef.current.style.height = `${
+      containerRef.current.style.minHeight = `${
         newHeight + (responseMode === ChatInputMode.FormatResponse ? 54 + 20 : 30 + 16)
       }px`; // 32px padding
     }
@@ -203,8 +204,16 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     }
   };
 
-  // Only the box with the @ menu holds mentions that the sender picked for this chat.
-  const ownQuestion = (question: SerializedQuestion) => (Composer ? question : textQuestion(question.content));
+  // Settings can disable one kind while the other still has a picker. Keep disabled labels as text.
+  const ownQuestion = (question: SerializedQuestion) => {
+    if (!Composer) return textQuestion(question.content);
+    if (capability.pages && capability.people) return question;
+    const mentions = question.mentions.filter((mention) =>
+      mention.type === 'page' ? capability.pages : capability.people
+    );
+
+    return mentions.length === question.mentions.length ? question : { content: question.content, mentions };
+  };
 
   const handleSubmit = async (question: SerializedQuestion) => {
     if (!question.content.trim()) {
@@ -230,6 +239,8 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     let shown = false;
     let saved = false;
 
+    // Keep the draft and sent prefix in sync if more text arrives before the chat shows it.
+    if (sent.mentions.length !== question.mentions.length) setDraft(sent);
     setRefusals(NO_REFUSALS);
     try {
       saved = await submitQuestion(
@@ -261,10 +272,13 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     focusBox();
   };
 
-  const handleStopCarrying = (viewId: string) => {
-    stopCarryingPage(viewId);
-    focusBox();
-  };
+  const handleStopCarrying = useCallback(
+    (viewId: string) => {
+      stopCarryingPage(viewId);
+      focusBox();
+    },
+    [stopCarryingPage, focusBox]
+  );
 
   // From the sources popover: the page or person leaves the message altogether.
   const handleRemoveMention = (target: ChatMentionTarget) => {
@@ -375,7 +389,6 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
               onBlur={handleBlur}
               handle={composerRef}
             />
-            <MentionRefusals refused={refusedQuestionMentions(boxValue, refusals)} onRemove={handleRemoveRefused} />
           </ErrorBoundary>
         ) : (
           <Textarea
@@ -399,6 +412,7 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
           />
         )}
 
+        <MentionRefusals refused={refusedQuestionMentions(boxValue, refusals)} onRemove={handleRemoveRefused} />
         <div className={'flex items-center justify-between gap-4'}>
           <div className={'flex items-center gap-1'}>
             <Tooltip>

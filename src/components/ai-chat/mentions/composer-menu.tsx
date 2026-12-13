@@ -17,7 +17,7 @@ function loadMenu() {
 
 const Menu = lazy(() => loadMenu().then((module) => ({ default: module.ChatComposerMentionMenu })));
 
-/** The @ menu loads after the message box, which is typed in from the start. */
+/** Load the menu the first time the reader opens it. Typing can continue while it loads. */
 export function ComposerMentionMenu(capability: ChatMentionCapability) {
   return (
     <Suspense fallback={null}>

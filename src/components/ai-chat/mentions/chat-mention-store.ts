@@ -20,16 +20,17 @@
  *
  * No React here: the pills read the store through `useSyncExternalStore`.
  */
-import type { EventEmitter } from 'events';
 
 import { APP_EVENTS } from '@/application/constants';
 import type { LoadViewMeta, MentionablePerson, View } from '@/application/types';
-import { findAncestors, findView } from '@/components/_shared/outline/utils';
 import { createViewMetaBatcher } from '@/components/database/dashboard/hooks/viewMetaBatch';
 import {
   referenceError,
   type ReferenceError as PageMentionFailure,
 } from '@/components/editor/components/leaf/mention/usePageReferenceMetadata';
+import type { notification } from '@/proto/messages';
+
+import type { EventEmitter } from 'events';
 
 export type { PageMentionFailure };
 
@@ -75,6 +76,8 @@ export interface ChatMentionStoreOptions {
   reader: ChatMentionReader;
   /** The outline the app holds at the time of the call. */
   readOutline: () => View[] | undefined;
+  /** The workspace trash already loaded before this chat opened. */
+  initialTrash?: readonly View[];
   /** The app's lookup of one page. It knows the trash and asks the server. It must not change. */
   loadViewMeta: LoadViewMeta;
   /** The roster's entry for a person, `undefined` when it lists none. The app caches the roster. */
@@ -91,10 +94,14 @@ export interface ChatMentionStore {
    * is not known, or was unreadable long enough ago, is looked up. Returns how to stop.
    */
   watchPage: (viewId: string, listener: () => void) => () => void;
+  /** A draft follows cached metadata but never causes an off-outline lookup or retry. */
+  watchCachedPage: (viewId: string, listener: () => void) => () => void;
   /** The reader asks for a page again: the server answers, whatever is cached. */
   retryPage: (viewId: string) => void;
   /** The pages above a page in the outline, the topmost first. None for a page the outline does not hold. */
-  pageAncestors: (viewId: string) => View[];
+  pageAncestors: (viewId: string) => readonly View[];
+  /** Only open cards need to follow changes to a page's location. */
+  watchOutline: (listener: () => void) => () => void;
   /** What is known of a person now. It asks for nothing. The same object until the answer changes. */
   personState: (personId: string) => PersonMentionState;
   /** A pill shows the person: as `watchPage`, with the roster in place of a lookup. */
@@ -117,13 +124,14 @@ interface PageEntry {
   /** The lookup whose answer is awaited. Whatever settles the page first drops it. */
   lookup?: object;
   listeners: Set<Listener>;
+  cachedListeners?: Set<Listener>;
 }
 
 interface PersonEntry {
   state: PersonMentionState;
   /** When the roster could not be loaded for the person, by the store's clock. */
   failedAt?: number;
-  loading: boolean;
+  lookup?: object;
   listeners: Set<Listener>;
 }
 
@@ -151,16 +159,28 @@ function samePageState(a: PageMentionState, b: PageMentionState): boolean {
   return a.status === 'available' && b.status === 'available' && shownOf(a.view) === shownOf(b.view);
 }
 
-/** The views of `outline` whose ids are `wanted`, found in one walk. */
-function listedViews(outline: readonly View[], wanted: ReadonlyMap<string, unknown>): Map<string, View> {
-  const listed = new Map<string, View>();
-  const stack = [...outline];
+interface OutlinePage {
+  view: View;
+  parent?: OutlinePage;
+  ancestors?: View[];
+}
+
+const NO_ANCESTORS: readonly View[] = [];
+
+/** Keep the first path to each page, as findView and findAncestors do for shared pages. */
+function indexOutline(outline: View[]) {
+  const listed = new Map<string, OutlinePage>();
+  const stack: OutlinePage[] = outline.map((view) => ({ view })).reverse();
 
   while (stack.length > 0) {
-    const view = stack.pop() as View;
+    const page = stack.pop() as OutlinePage;
+    const { view_id: id, children } = page.view;
 
-    if (wanted.has(view.view_id)) listed.set(view.view_id, view);
-    if (view.children?.length) stack.push(...view.children);
+    if (!listed.has(id)) listed.set(id, page);
+    // A second occurrence may have children that were not loaded under the first.
+    for (let i = (children?.length ?? 0) - 1; i >= 0; i--) {
+      stack.push({ view: children[i], parent: page });
+    }
   }
 
   return listed;
@@ -170,6 +190,7 @@ export function createChatMentionStore({
   workspaceId,
   reader,
   readOutline,
+  initialTrash,
   loadViewMeta,
   getMentionUser,
   now = Date.now,
@@ -179,8 +200,23 @@ export function createChatMentionStore({
   // Pages the reader lost access to while the chat was open. An outline that was read before may
   // still list them, so for these the outline is no proof of access.
   const revoked = new Set<string>();
+  // The trash and outline load independently. Only a new trash list can take a page out.
+  let trashed = new Set(initialTrash?.map((view) => view.view_id));
   const batcher = createViewMetaBatcher({ workspaceId, loadViewMeta });
   let outlineLoaded = false;
+  const outlineListeners = new Set<Listener>();
+  let indexedOutline: View[] | undefined;
+  let listed = new Map<string, OutlinePage>();
+
+  // The app replaces the root array on each change. Build the index only when a page needs it.
+  const outlinePage = (viewId: string, outline = readOutline()) => {
+    if (outline !== indexedOutline) {
+      listed = indexOutline(outline ?? []);
+      indexedOutline = outline;
+    }
+
+    return listed.get(viewId);
+  };
 
   const isOld = (failedAt: number | undefined) => failedAt === undefined || now() - failedAt >= MENTION_FAILURE_TTL_MS;
 
@@ -197,6 +233,7 @@ export function createChatMentionStore({
     if (samePageState(entry.state, state)) return;
     entry.state = state;
     entry.listeners.forEach((listener) => listener());
+    entry.cachedListeners?.forEach((listener) => listener());
   };
 
   /** Asks for a member's page: with the other pages of this tick, or the server alone (`fromServer`). */
@@ -210,7 +247,7 @@ export function createChatMentionStore({
     load.then(
       (view) => {
         if (entry.lookup !== lookup) return;
-        revoked.delete(viewId);
+        if (view) revoked.delete(viewId);
         setPage(entry, view ? { status: 'available', view } : UNAVAILABLE.not_found);
       },
       (error: unknown) => {
@@ -239,7 +276,12 @@ export function createChatMentionStore({
 
   /** Settles a page from the start: from the outline if it can answer, else without it. */
   const resolvePage = (viewId: string, entry: PageEntry) => {
-    const view = revoked.has(viewId) ? null : findView(readOutline() ?? [], viewId);
+    if (trashed.has(viewId)) {
+      setPage(entry, UNAVAILABLE.in_trash);
+      return;
+    }
+
+    const view = revoked.has(viewId) ? undefined : outlinePage(viewId)?.view;
 
     if (view) setPage(entry, { status: 'available', view }, true);
     else resolveOffOutline(viewId, entry);
@@ -258,7 +300,7 @@ export function createChatMentionStore({
   };
 
   const setPerson = (entry: PersonEntry, state: PersonMentionState) => {
-    entry.loading = false;
+    entry.lookup = undefined;
     entry.failedAt = state === UNKNOWN ? now() : undefined;
     if (entry.state === state) return;
     entry.state = state;
@@ -266,11 +308,17 @@ export function createChatMentionStore({
   };
 
   const loadPerson = (personId: string, entry: PersonEntry) => {
-    if (entry.loading) return;
-    entry.loading = true;
+    if (entry.lookup) return;
+    const lookup = {};
+
+    entry.lookup = lookup;
     getMentionUser(personId).then(
-      (person) => setPerson(entry, person ? { status: 'member', person } : LEFT),
-      () => setPerson(entry, UNKNOWN)
+      (person) => {
+        if (entry.lookup === lookup) setPerson(entry, person ? { status: 'member', person } : LEFT);
+      },
+      () => {
+        if (entry.lookup === lookup) setPerson(entry, UNKNOWN);
+      }
     );
   };
 
@@ -278,20 +326,53 @@ export function createChatMentionStore({
     let entry = people.get(personId);
 
     if (!entry) {
-      entry = { state: RESOLVING, loading: false, listeners: new Set() };
+      entry = { state: RESOLVING, listeners: new Set() };
       people.set(personId, entry);
     }
 
     return entry;
   };
 
+  const refreshPerson = (id: string, entry: PersonEntry) => {
+    setPerson(entry, RESOLVING);
+    if (entry.listeners.size) loadPerson(id, entry);
+  };
+
+  const handleRosterChanged = (change?: notification.IMentionablePersonListChanged) => {
+    if (change?.pageMention) return;
+    const id = change?.removedMember?.userUuid || change?.newMember?.userUuid || change?.updateMemberRole?.userUuid;
+
+    if (!id) {
+      people.forEach((entry, personId) => refreshPerson(personId, entry));
+      return;
+    }
+
+    const entry = people.get(id);
+
+    if (!entry) return;
+    if (change?.removedMember) setPerson(entry, LEFT);
+    else refreshPerson(id, entry);
+  };
+
+  const handleProfileChanged = ({ userUuid }: notification.IWorkspaceMemberProfileChanged) => {
+    const entry = userUuid && people.get(userUuid);
+
+    if (userUuid && entry) refreshPerson(userUuid, entry);
+  };
+
   const handleOutlineLoaded = (outline: View[]) => {
     outlineLoaded = true;
-    // A chat that mentions no page has no reason to walk the outline.
-    const listed = pages.size > 0 ? listedViews(outline, pages) : new Map<string, View>();
 
     for (const [viewId, entry] of pages) {
-      const view = revoked.has(viewId) ? undefined : listed.get(viewId);
+      if (trashed.has(viewId)) continue;
+      // Access can return through a parent or group without a restore event for this page.
+      // A stale outline may list it too, so only the server can confirm the change.
+      if (revoked.has(viewId)) {
+        if (reader === 'member' && !entry.lookup && isDue(entry)) lookUp(viewId, entry, true);
+        continue;
+      }
+
+      const view = outlinePage(viewId, outline)?.view;
 
       if (view) setPage(entry, { status: 'available', view }, true);
       // The outline took the page back, or a guest's page waited for an outline that does not list it.
@@ -306,6 +387,8 @@ export function createChatMentionStore({
     for (const [personId, entry] of people) {
       if (entry.state === UNKNOWN && isDue(entry)) loadPerson(personId, entry);
     }
+
+    outlineListeners.forEach((listener) => listener());
   };
 
   const handleViewChanged = (view: View) => {
@@ -342,12 +425,12 @@ export function createChatMentionStore({
     if (!entry || (entry.state.status === 'available' && !revoked.has(viewId))) return;
     // The server says whether the page is the reader's again. An outline read before cannot.
     revoked.add(viewId);
-    resolveOffOutline(viewId, entry);
+    resolvePage(viewId, entry);
   };
 
   const handleTrashUpdated = (payload: { workspaceId?: string; trashItems?: View[] }) => {
     if (payload.workspaceId && payload.workspaceId !== workspaceId) return;
-    const trashed = new Set(payload.trashItems?.map((view) => view.view_id));
+    trashed = new Set(payload.trashItems?.map((view) => view.view_id));
 
     for (const [viewId, entry] of pages) {
       if (trashed.has(viewId)) setPage(entry, UNAVAILABLE.in_trash);
@@ -358,6 +441,16 @@ export function createChatMentionStore({
 
   return {
     pageState: (viewId) => pageEntry(viewId).state,
+
+    watchCachedPage: (viewId, listener) => {
+      const entry = pageEntry(viewId);
+      const listeners = (entry.cachedListeners ??= new Set<Listener>());
+
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
 
     watchPage: (viewId, listener) => {
       const entry = pageEntry(viewId);
@@ -376,7 +469,7 @@ export function createChatMentionStore({
     retryPage: (viewId) => {
       const entry = pages.get(viewId);
 
-      if (!entry || entry.lookup) return;
+      if (!entry || entry.lookup || trashed.has(viewId)) return;
       if (reader !== 'member') {
         resolvePage(viewId, entry);
         return;
@@ -387,11 +480,27 @@ export function createChatMentionStore({
     },
 
     pageAncestors: (viewId) => {
-      const path = findAncestors(readOutline() ?? [], viewId);
+      const page = outlinePage(viewId);
 
-      // The last of the path is the page itself. The space that holds what was shared with the
-      // reader is no place of the workspace, and the app shows it nowhere.
-      return path ? path.slice(0, -1).filter((view) => !view.extra?.is_hidden_space) : [];
+      if (!page?.parent) return NO_ANCESTORS;
+      if (!page.ancestors) {
+        const ancestors: View[] = [];
+
+        for (let parent: OutlinePage | undefined = page.parent; parent; parent = parent.parent) {
+          if (!parent.view.extra?.is_hidden_space) ancestors.push(parent.view);
+        }
+
+        page.ancestors = ancestors.reverse();
+      }
+
+      return page.ancestors;
+    },
+
+    watchOutline: (listener) => {
+      outlineListeners.add(listener);
+      return () => {
+        outlineListeners.delete(listener);
+      };
     },
 
     personState: (personId) => personEntry(personId).state,
@@ -414,6 +523,8 @@ export function createChatMentionStore({
       emitter.on(APP_EVENTS.TRASH_UPDATED, handleTrashUpdated);
       emitter.on(APP_EVENTS.VIEW_ACCESS_REVOKED, handleAccessRevoked);
       emitter.on(APP_EVENTS.VIEW_ACCESS_RESTORED, handleAccessRestored);
+      emitter.on(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, handleRosterChanged);
+      emitter.on(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, handleProfileChanged);
 
       return () => {
         emitter.off(APP_EVENTS.OUTLINE_LOADED, handleOutlineLoaded);
@@ -421,6 +532,8 @@ export function createChatMentionStore({
         emitter.off(APP_EVENTS.TRASH_UPDATED, handleTrashUpdated);
         emitter.off(APP_EVENTS.VIEW_ACCESS_REVOKED, handleAccessRevoked);
         emitter.off(APP_EVENTS.VIEW_ACCESS_RESTORED, handleAccessRestored);
+        emitter.off(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, handleRosterChanged);
+        emitter.off(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, handleProfileChanged);
       };
     },
   };

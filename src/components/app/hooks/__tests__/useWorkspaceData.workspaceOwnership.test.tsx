@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
+import { APP_EVENTS } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
 import { AccessService, ViewService, WorkspaceService } from '@/application/services/domains';
 import { Role, User, View, ViewLayout } from '@/application/types';
@@ -292,6 +293,33 @@ describe('useWorkspaceData workspace ownership', () => {
     await act(async () => { await result.current.loadRecentViews(); });
     await act(async () => { oldA.resolve([createView('old-A')]); await pendingA; });
     expect(result.current.recentViews?.map(view => view.view_id)).toEqual(['new-A']);
+  });
+
+  it('invalidates the roster and pending reads when membership or profiles change', async () => {
+    const emitter = new EventEmitter();
+    const before = createDeferred<{ person_id: string; name: string }[]>();
+    const person = { person_id: 'person', name: 'Old name' };
+    const renamed = { ...person, name: 'New name' };
+
+    (WorkspaceService.getMentionableUsers as jest.Mock)
+      .mockResolvedValueOnce([person])
+      .mockReturnValueOnce(before.promise)
+      .mockResolvedValueOnce([renamed])
+      .mockResolvedValueOnce([]);
+    const { result } = renderHook(() => useWorkspaceData(), { wrapper: createWrapper(emitter, () => 'A') });
+
+    expect(await result.current.getMentionUser('person')).toEqual(person);
+    const pending = result.current.loadMentionableUsers();
+
+    emitter.emit(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, { userUuid: 'person' });
+    expect(await result.current.getMentionUser('person')).toEqual(renamed);
+    before.resolve([person]);
+    await pending;
+    emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { pageMention: {} });
+    expect(await result.current.getMentionUser('person')).toEqual(renamed);
+    emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { removedMember: { userUuid: 'person' } });
+    expect(await result.current.getMentionUser('person')).toBeUndefined();
+    expect(WorkspaceService.getMentionableUsers).toHaveBeenCalledTimes(4);
   });
 
   it('does not return or cache a member response belonging to the old workspace', async () => {

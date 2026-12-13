@@ -100,6 +100,21 @@ beforeEach(() => {
 });
 
 describe('a page of the outline', () => {
+  it('alerts a draft to cached changes without scheduling a page lookup, even when the outline shrinks', async () => {
+    const { store, emitter } = createStore();
+    const listener = jest.fn();
+    const stop = store.watchCachedPage(BUDGET, listener);
+
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outlineWith(view(BUDGET, 'Budget')));
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+    emitter.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: WORKSPACE, trashItems: [view(BUDGET, 'Budget')] });
+    await settle();
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+  });
+
   it('is known at once, without a request', async () => {
     const { store } = createStore();
 
@@ -111,6 +126,35 @@ describe('a page of the outline', () => {
     await settle();
 
     expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+  });
+
+  it('indexes an unchanged outline only once for all the pills in the history', async () => {
+    let visited = 0;
+
+    outline = Array.from({ length: 5000 }, (_, i) => {
+      const entry = view('v' + i, 'Example');
+
+      Object.defineProperty(entry, 'view_id', {
+        get() {
+          visited++;
+          return 'v' + i;
+        },
+      });
+      return entry;
+    });
+    const { store } = createStore();
+
+    expect(visited).toBe(0);
+    // Model the initial snapshot and subscription for each distinct page in the history.
+    for (let i = 0; i < 25; i++) {
+      const id = 'absent' + i;
+
+      store.pageState(id);
+      store.watchPage(id, jest.fn());
+    }
+
+    await settle();
+    expect(visited).toBe(outline.length);
   });
 
   it('keeps one answer, so that a pill is not drawn again for nothing', () => {
@@ -366,6 +410,8 @@ describe('what the app tells the store', () => {
       APP_EVENTS.TRASH_UPDATED,
       APP_EVENTS.VIEW_ACCESS_REVOKED,
       APP_EVENTS.VIEW_ACCESS_RESTORED,
+      APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED,
+      APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED,
     ];
     const disconnect = store.connect(emitter);
 
@@ -374,7 +420,7 @@ describe('what the app tells the store', () => {
       store.watchPerson(ANNIE, jest.fn());
     }
 
-    expect(events.map((event) => emitter.listenerCount(event))).toEqual([1, 1, 1, 1, 1]);
+    for (const event of events) expect(emitter.listenerCount(event)).toBe(1);
     expect(emitter.eventNames()).toHaveLength(events.length);
 
     disconnect();
@@ -633,6 +679,60 @@ describe('what the app tells the store', () => {
     expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'denied' });
   });
 
+  it('rechecks with the server after access returns through a parent', async () => {
+    const { store, emitter } = createStore();
+
+    store.watchPage(PLAN, jest.fn());
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: PLAN });
+    outline = outlineWith();
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'denied' });
+    clock += MENTION_FAILURE_TTL_MS + 1;
+    loadViewMeta.mockResolvedValue(plan);
+    outline = outlineWith(plan);
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_RESTORED, { viewId: 'space' });
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+    expect(loadViewMeta).toHaveBeenCalledWith(PLAN, undefined, { authoritative: true });
+    expect(store.pageState(PLAN).status).toBe('available');
+  });
+
+  it('keeps a revoked page closed after an empty answer, and drops a late answer after a move to Trash', async () => {
+    const { store, emitter } = createStore();
+
+    store.watchPage(PLAN, jest.fn());
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: PLAN });
+    clock += MENTION_FAILURE_TTL_MS;
+    loadViewMeta.mockResolvedValueOnce(null);
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(loadViewMeta).toHaveBeenCalledTimes(1);
+    expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'denied' });
+    await settle();
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'not_found' });
+
+    clock += MENTION_FAILURE_TTL_MS;
+    loadViewMeta.mockResolvedValue(plan);
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(loadViewMeta).toHaveBeenCalledTimes(2);
+    emitter.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: WORKSPACE, trashItems: [plan] });
+    await settle();
+    expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'in_trash' });
+  });
+
+  it.each(['guest', 'unknown'] as const)('never probes revoked pages for a %s reader', async (reader) => {
+    const { store, emitter } = createStore(reader);
+
+    store.watchPage(PLAN, jest.fn());
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId: PLAN });
+    clock += MENTION_FAILURE_TTL_MS;
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    await settle();
+    expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'denied' });
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+  });
+
   it('asks nothing when access is given back to a page the reader has open', async () => {
     const { store, emitter } = createStore();
     const listener = jest.fn();
@@ -654,6 +754,13 @@ describe('what the app tells the store', () => {
     store.watchPage(PLAN, listener);
     emitter.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: WORKSPACE, trashItems: [view(PLAN, 'Q3 Plan')] });
     expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'in_trash' });
+
+    // A stale outline, a rename and a retry cannot override the current trash list.
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outlineWith(plan));
+    emitter.emit(APP_EVENTS.VIEW_META_CHANGED, plan);
+    store.retryPage(PLAN);
+    expect(store.pageState(PLAN)).toEqual({ status: 'unavailable', reason: 'in_trash' });
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
 
     // The trash of another workspace says nothing of this one.
     emitter.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: 'another-workspace', trashItems: [] });
@@ -706,6 +813,28 @@ describe('the place of a page', () => {
     expect(store.pageAncestors(PLAN).map(({ name }) => name)).toEqual(['General']);
   });
 
+  it('keeps the first matching path and follows a child loaded only under another occurrence', () => {
+    outline = [
+      view('space', 'General', { children: [view(PLAN, 'First')] }),
+      view('shared', 'Shared', { children: [plan] }),
+    ];
+    const { store, emitter } = createStore();
+    const listener = jest.fn();
+    const stop = store.watchOutline(listener);
+    const first = store.pageAncestors(PLAN);
+
+    expect(first.map(({ name }) => name)).toEqual(['General']);
+    expect(store.pageAncestors(PLAN)).toBe(first);
+    expect(store.pageState(PLAN)).toMatchObject({ view: { name: 'First' } });
+    expect(store.pageAncestors(NOTES).map(({ name }) => name)).toEqual(['Shared', 'Q3 Plan']);
+    outline = outlineWith(plan);
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(store.pageAncestors(NOTES).map(({ name }) => name)).toEqual(['General', 'Q3 Plan']);
+    stop();
+    emitter.emit(APP_EVENTS.OUTLINE_LOADED, outline);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('is unknown for a page the outline does not hold', () => {
     const { store } = createStore();
 
@@ -723,6 +852,56 @@ describe('the place of a page', () => {
 });
 
 describe('a person', () => {
+  it('drops a late roster result after removal and refreshes on rejoining or changing role', async () => {
+    const { store, emitter } = createStore();
+    let finish!: (result: MentionablePerson) => void;
+
+    const pending = new Promise<MentionablePerson>((resolve) => {
+      finish = resolve;
+    });
+
+    getMentionUser.mockReturnValueOnce(pending);
+    store.watchPerson(ANNIE, jest.fn());
+    store.watchPerson(ANNIE, jest.fn());
+    emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { removedMember: { userUuid: ANNIE } });
+    expect(store.personState(ANNIE)).toEqual({ status: 'left' });
+
+    const guest = person({ role: MentionPersonRole.Guest });
+
+    getMentionUser.mockResolvedValueOnce(guest);
+    emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { newMember: { userUuid: ANNIE } });
+    await settle();
+    finish(person());
+    await settle();
+    expect(store.personState(ANNIE)).toEqual({ status: 'member', person: guest });
+
+    emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { updateMemberRole: { userUuid: ANNIE } });
+    await settle();
+    expect(store.personState(ANNIE)).toEqual({ status: 'member', person: person() });
+    expect(getMentionUser).toHaveBeenCalledTimes(3);
+  });
+
+  it('refreshes only visible affected people and ignores page mention notifications', async () => {
+    const { store, emitter } = createStore();
+
+    store.watchPerson(ANNIE, jest.fn());
+    store.watchPerson('other', jest.fn())();
+    await settle();
+    getMentionUser.mockClear();
+    emitter.emit(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, { pageMention: {} });
+    emitter.emit(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, { userUuid: 'other' });
+    expect(getMentionUser).not.toHaveBeenCalled();
+    const renamed = person({ name: 'Updated name' });
+
+    getMentionUser.mockResolvedValueOnce(renamed);
+    emitter.emit(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, { userUuid: ANNIE });
+    await settle();
+    expect(store.personState(ANNIE)).toEqual({ status: 'member', person: renamed });
+    expect(getMentionUser.mock.calls).toEqual([[ANNIE]]);
+    store.watchPerson('other', jest.fn());
+    expect(getMentionUser).toHaveBeenCalledWith('other');
+  });
+
   it('is read from the roster once, however many pills name them', async () => {
     const { store } = createStore();
     const first = jest.fn();

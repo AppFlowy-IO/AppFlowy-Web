@@ -1,5 +1,8 @@
 import { useTranslation } from 'react-i18next';
 
+import { mentionPersonName } from '@/application/mention-person-name';
+import { PersonMentionLabel } from '@/components/editor/components/leaf/mention/MentionLabel';
+
 import { usePersonMention } from './chat-mentions-context';
 import { MentionPill } from './MentionPill';
 import { FormerPersonCard, PersonMentionCard } from './PersonMentionCard';
@@ -23,7 +26,7 @@ export function QuestionPersonPill({ personId, label }: { personId: string; labe
       return <MentionPill kind='person' pending />;
     case 'member': {
       const { person } = state;
-      const name = person.name.trim() || t('signIn.anonymous');
+      const name = mentionPersonName(person.name, person.email) || t('signIn.anonymous');
 
       return (
         <MentionPill
@@ -31,18 +34,20 @@ export function QuestionPersonPill({ personId, label }: { personId: string; labe
           status='member'
           tone='mention'
           name={t('chat.mentions.personLabel', { name, ...unescaped })}
-          card={() => <PersonMentionCard person={person} />}
+          card={() => <PersonMentionCard person={person} name={name} />}
         >
-          <span className='truncate'>
-            <span className='text-text-info-on-fill'>@</span>
-            {name}
+          <span className='mention-person truncate'>
+            <PersonMentionLabel tone='fill'>{name}</PersonMentionLabel>
           </span>
         </MentionPill>
       );
     }
 
+    case 'unknown':
     case 'left': {
-      const name = label.replace(/^@/, '');
+      const name = mentionPersonName(label.replace(/^@/, '')) || t('signIn.anonymous');
+
+      if (state.status === 'unknown') return <>@{name}</>;
 
       return (
         <MentionPill
@@ -52,12 +57,9 @@ export function QuestionPersonPill({ personId, label }: { personId: string; labe
           name={t('chat.mentions.formerPersonLabel', { name, ...unescaped })}
           card={() => <FormerPersonCard name={name} />}
         >
-          <span className='truncate'>{label}</span>
+          <span className='truncate'>@{name}</span>
         </MentionPill>
       );
     }
-
-    case 'unknown':
-      return <>{label}</>;
   }
 }
