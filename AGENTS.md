@@ -195,6 +195,9 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #773 follow-up (2026-12-13). Both Jest failures reproduced on the tested `main` commit `82dd87776`. The mention metrics test now checks that the panel stays closed on keydown, opens when Slate inserts `+`, and reports one dismissed session. #789 moved #785's unlisted `dashboard.widget.copyFailed` to `error.widgetCopyFailed`.
+- Docker stopped before the Playwright tests in `rich-text-bdd` and then `editor` on successive runs of #773 because the host's port 443 was busy. The CI proxy publishes container port 443 on host port 8443. Keep the API and upload URLs and the regular and nightly health checks on the same HTTPS origin.
+
 - PR #773 CI follow-up (2026-12-11). “Send a typed workspace question while the parent source picker is unavailable” failed in `database-bdd` on both tries: the send button stayed disabled. CI's Cloud has no source modes, so chat settings come without `source_mode`. Only `workspace` and `inherited_parent` let a question go out without the picker's page tree. A chat saved with `full_workspace: true` asks the whole workspace too: Cloud stores false unless someone chose the workspace (`usesAutomaticWorkspaceScope`). The local Cloud sends `source_mode`, so the scenario passed locally. Coverage: `chat-composer-lifecycle.test.tsx` and `messages-handler-provider.rag-scope.test.tsx`.
 - The `test` job's one Jest failure on that run, `mentionSessionMetrics.test.tsx`, has failed on `main` since #781. That PR opens a panel only after Slate inserts its trigger, and the test still expected the key to open it.
 
