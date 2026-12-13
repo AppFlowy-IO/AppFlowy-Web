@@ -3,7 +3,7 @@ Feature: Open a cited database from a saved chat answer
 
   Scenario Outline: Inspect the <source> database, its row and a document without leaving the conversation
     Given a saved chat answer cites the "<source>" database view and rows through two views
-    When I select "View database" from that answer's database source
+    When I select the cited tab from that answer's database source
     Then the cited database displays the report row in the intended view
     When I return to the answer and select the cited report row
     Then the open row shows the report title

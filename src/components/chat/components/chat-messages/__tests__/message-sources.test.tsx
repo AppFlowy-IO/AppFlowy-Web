@@ -147,6 +147,7 @@ describe('message sources', () => {
     ['database_field_values', 'en', 'Database', '1 source found', '2 sources found'],
     ['database_field_values', 'fr-FR', 'Base de données', '1 source trouvée', '2 sources trouvées'],
     ['database_field_sum', 'en', 'Database', '1 source found', '2 sources found'],
+    ['database_value_count', 'en', 'Database', '1 source found', '2 sources found'],
   ])('uses a readable %s citation and a localized count in %s', async (kind, language, fallback, one, other) => {
     await mockI18n.changeLanguage(language);
     let releaseTab!: () => void;
@@ -350,6 +351,71 @@ describe('message sources', () => {
     expect(mockGetView).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps linked views of one database separate when their parent is a document', async () => {
+    mockGetView.mockImplementation(async (id: string) => id === 'overview'
+      ? { name: 'Tech Stack Overview' }
+      : { name: id, parent_view_id: 'overview', extra: { database_id: 'projects' } });
+    const row = (view: string, id: string, alias: string) => ({
+      id, source: 'appflowy', name: 'database_row', database_id: 'projects',
+      database_view_id: view, database_row_id: id, citation_id: alias,
+    });
+    const sources = [row('Rust developers', 'pipeline', 'R1'), row('React developers', 'toolkit', 'R3')];
+
+    function Answer() {
+      const resolved = useResolvedMessageSources(sources);
+
+      return (
+        <>
+          <p>{resolveCitationMarkdown('Both [R1,R3]', resolved)}</p>
+          <ResolvedMessageSources sources={resolved} />
+        </>
+      );
+    }
+
+    render(<Answer />);
+    expect(await screen.findByText('Both 【Rust developers】【React developers】')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '2 sources found' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Rust developers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'React developers' }));
+    expect(mockOpenView.mock.calls).toEqual([['Rust developers', 'pipeline'], ['React developers', 'toolkit']]);
+    expect(mockGetView).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses a cited container title even when a linked view comes first', async () => {
+    mockGetView.mockImplementation(async (id: string) => {
+      if (id === 'directory') return { name: 'Projects', extra: { is_database_container: true, database_id: 'db' } };
+      if (id === 'overview') return { name: 'Tech Stack Overview' };
+      return { name: id, parent_view_id: id === 'Rust' ? 'overview' : 'directory', extra: { database_id: 'db' } };
+    });
+    const common = { source: 'appflowy', database_id: 'db' };
+
+    render(<MessageSources sources={[
+      { ...common, id: 'Rust', database_view_id: 'Rust', name: 'database_view_count', citation_id: 'Q1' },
+      { ...common, id: 'x', database_view_id: 'Completed', database_row_id: 'x', title: 'Email', name: 'database_row' },
+    ]} />);
+    const menu = await screen.findByRole('button', { name: 'Projects' });
+
+    expect(screen.getByRole('button', { name: '1 source found' })).toBeTruthy();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Completed · Email' }));
+    await waitFor(() => expect(mockOpenView).toHaveBeenCalledWith('Completed', 'x'));
+  });
+
+  it('distinguishes the same named row cited through two standalone linked views', async () => {
+    mockGetView.mockImplementation(async (id: string) => ({ name: id, extra: { database_id: 'projects' } }));
+    const common = {
+      id: 'x', source: 'appflowy', name: 'database_row', database_id: 'projects', database_row_id: 'x', title: 'Pipeline',
+    };
+
+    render(<MessageSources sources={[
+      { ...common, database_view_id: 'Rust', citation_id: 'R1' },
+      { ...common, database_view_id: 'React', citation_id: 'R2' },
+    ]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rust · Pipeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'React · Pipeline' }));
+    expect(mockOpenView.mock.calls).toEqual([['Rust', 'x'], ['React', 'x']]);
+  });
+
   it('combines employee rows across tabs, preserves their routes and keeps same-named databases separate', async () => {
     mockGetView.mockImplementation(async (id: string) => id === 'directory'
       ? { name: 'Employees', extra: { is_database_container: true, database_id: 'staff' } }
@@ -371,10 +437,11 @@ describe('message sources', () => {
     const directory = screen.getAllByRole('button', { name: 'Employees' }).find((chip) => chip.hasAttribute('aria-haspopup'))!;
 
     for (const [label, route] of [
-      ['View database', ['grid']], ['First employee', ['grid', 'a']], ['Second employee', ['linked', 'b']],
+      ['grid', ['grid']], ['grid · First employee', ['grid', 'a']],
+      ['linked · First employee', ['linked', 'a']], ['linked · Second employee', ['linked', 'b']],
     ] as const) {
       fireEvent.keyDown(directory, { key: 'ArrowDown' });
-      expect(screen.getAllByRole('menuitem')).toHaveLength(3);
+      expect(screen.getAllByRole('menuitem')).toHaveLength(4);
       fireEvent.click(screen.getByRole('menuitem', { name: label }));
       await waitFor(() => expect(mockOpenView).toHaveBeenLastCalledWith(...route));
     }
@@ -450,11 +517,12 @@ describe('message sources', () => {
     expect(mockOpenView).not.toHaveBeenCalled();
   });
 
-  it('groups equivalent web URLs and retains distinct fragments, local files and AppFlowy targets', () => {
+  it('groups equivalent web URLs and retains distinct fragments, local files and AppFlowy targets', async () => {
     const url = 'https://example.test';
     const web = { id: url, name: 'Article', title: 'Article', source: 'web' };
     const file = { id: url, name: 'Article', title: 'Article', source: 'local_file' };
 
+    mockGetView.mockResolvedValue({ name: 'Article', layout: 1 });
     render(
       <MessageSources
         sources={[
@@ -469,6 +537,7 @@ describe('message sources', () => {
       />
     );
 
+    expect(await screen.findByTestId('source-icon-database')).toBeTruthy();
     expect(screen.getByRole('button', { name: '5 sources found' })).not.toBeNull();
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([`${url}/`, `${url}/#notes`]);
     expect(

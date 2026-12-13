@@ -96,6 +96,51 @@ describe('tables in chat answers', () => {
     }
   });
 
+  it('keeps fragments legible when a broken divider and wrapped values make column alignment unknowable', async () => {
+    const answer = [
+      '| Employee Name | Job Title | Department & Office | Salary | Performance Score | Years of Experience | Key Skills |',
+      ' | :--- |  | --- | --- | --- | --- |:----|',
+      'Luke Miller | Engineering Manager | **Product**, New York ($140,000.00) | 2.2 | ',
+      'Flutter, SQL, Design, JavaScript (18 years)|',
+      'Abigail Bailey | Director of Product | Engineering, Berlin ($200,000.00) | ',
+      '**Engineering**| 4.7 | Flutter (12 years) [R1]| ',
+      '',
+      'Both employees are currently **Active**.',
+    ].join('\n');
+    const source = { metadata: { citation_id: 'R1', id: 'row', name: 'row', source: 'appflowy' }, label: 'Employees' };
+    const { container } = render(<AnswerMd mdContent={answer} sources={[source]} />);
+
+    await act(async () => undefined);
+    expect(cells(container)).toEqual([]);
+    expect(container.textContent).toContain('Department & Office · Salary · Performance Score');
+    expect(container.textContent).toContain('Luke Miller · Engineering Manager · Product, New York ($140,000.00) · 2.2');
+    expect(container.textContent).toContain('Flutter, SQL, Design, JavaScript (18 years)');
+    expect(container.textContent).toContain('Abigail Bailey · Director of Product · Engineering, Berlin ($200,000.00)');
+    expect(container.textContent).toContain('Engineering · 4.7 · Flutter (12 years) 【Employees】');
+    expect(container.textContent).toContain('Both employees are currently Active.');
+    expect(container.textContent).not.toMatch(/[|]|---/);
+  });
+
+  it('leaves valid dividers, code, links, prose and incomplete fragments alone', () => {
+    const divider = '| --- | | --- | --- |';
+    const values = ['Name | Role |', 'More | Details |'];
+    const example = [header[0], divider, ...values].join('\n');
+
+    for (const original of [
+      [...header, ...values].join('\n'),
+      ['```md', example, '```'].join('\n'),
+      ['~~~', example, '~~~'].join('\r\n'),
+      [header[0], divider, 'Name | Role |', 'Still being typed'].join('\n'),
+      [header[0], divider, 'Name | Role |', 'Use `a|b` |'].join('\n'),
+      [header[0], divider, 'Name | Role |', '[Example | link](url) |'].join('\n'),
+      [header[0], divider, 'Name | Role |', 'A \\| B |'].join('\n'),
+      [header[0], divider, first, ...values].join('\n'),
+      [header[0], divider, 'A sentence with a | symbol.', ...values].join('\n'),
+    ]) {
+      expect(normalizeAnswerTables(original)).toBe(original);
+    }
+  });
+
   it('leaves two tables apart and only removes padding inside the broken row', () => {
     const start = [...header, first, '', ...header].join('\n');
     const answer = start + '\n| &nbsp;Ship | Done | Today | $100 |\n\nOutside &nbsp;';

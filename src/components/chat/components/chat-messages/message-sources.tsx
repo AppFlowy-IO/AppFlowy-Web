@@ -13,14 +13,19 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const EMPTY_MESSAGE_SOURCES: ChatMessageMetadata[] = [];
-const DATABASE_MEASUREMENTS = new Set(['database_view_count', 'database_field_values', 'database_field_sum']);
+const DATABASE_MEASUREMENTS = new Set([
+  'database_view_count', 'database_value_count', 'database_field_values', 'database_field_sum',
+]);
+
+type SourceContainer = { id: string; name: string };
+type SourceView = { name?: string; container?: SourceContainer; isDatabase: boolean };
 
 export interface ResolvedMessageSource {
   metadata: ChatMessageMetadata;
   label: string;
   viewName?: string;
   tabName?: string;
-  databaseId?: string;
+  containerId?: string;
   isDatabase?: boolean;
 }
 
@@ -63,11 +68,11 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
   const sourceList = useMemo(() => Array.isArray(sources)
     ? sources.filter((source) => source && typeof source.id === 'string' && typeof source.name === 'string' && source.cited !== false)
     : EMPTY_MESSAGE_SOURCES, [sources]);
-  const [viewNames, setViewNames] = useState<Record<string, { name?: string; containerName?: string; databaseId?: string; isDatabase: boolean }>>({});
+  const [viewNames, setViewNames] = useState<Record<string, SourceView>>({});
 
   const viewsToLoad = useMemo(() => {
     const views = new Map<string, boolean>();
-    const firstRow = new Map<string, { viewId: string; rowId: string }>();
+    const firstTarget = new Map<string, { viewId: string; rowId?: string }>();
 
     for (const source of sourceList) {
       if (!isAppFlowySource(source)) continue;
@@ -75,15 +80,15 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
       const isDatabase = hasDatabaseMetadata(source);
       const legacyView = !isDatabase && !source.citation_id && source.cited === undefined;
       const owner = source.database_id || viewId;
-      const previous = firstRow.get(owner);
+      const previous = firstTarget.get(owner);
 
       // A database citation can have a saved tab title. Named rows retain their own titles.
       if (legacyView || (isDatabase && !rowId) || !source.title?.trim()) {
         views.set(viewId, isDatabase || views.get(viewId) === true);
       }
 
-      if (rowId && !previous) firstRow.set(owner, { viewId, rowId });
-      if (rowId && previous && (rowId !== previous.rowId || viewId !== previous.viewId)) {
+      if (isDatabase && !previous) firstTarget.set(owner, { viewId, rowId });
+      if (isDatabase && previous && (rowId !== previous.rowId || viewId !== previous.viewId)) {
         views.set(previous.viewId, true);
         views.set(viewId, true);
       }
@@ -113,20 +118,32 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
         const view = await loadView(id);
         const isDatabase = databaseHint || Boolean(view?.extra?.is_database_container || view?.extra?.database_id ||
           (view?.layout !== undefined && isDatabaseLayout(Number(view.layout))));
-        const container = isDatabase && view?.parent_view_id && !view.extra?.is_database_container
-          ? await loadView(view.parent_view_id)
-          : view;
+        const parentId = isDatabase && !view?.extra?.is_database_container ? view?.parent_view_id : undefined;
+        const container = parentId ? await loadView(parentId) : view;
         const databaseId = view?.extra?.database_id;
         const containerName = container?.extra?.is_database_container &&
           (!databaseId || !container.extra.database_id || container.extra.database_id === databaseId)
           ? container.name.trim() : undefined;
 
-        return [id, { name: view?.name?.trim(), containerName, databaseId, isDatabase }] as const;
+        return [id, {
+          name: view?.name?.trim(), isDatabase, databaseId,
+          container: containerName ? { id: parentId || id, name: containerName } : undefined,
+        }] as const;
       })
     ).then((entries) => {
-      if (!cancelled) {
-        setViewNames(Object.fromEntries(entries));
+      if (cancelled) return;
+
+      // A linked view's parent is a document. Only another cited tab can supply a readable
+      // container for the same database. Without one, keep the linked views separate.
+      const containers = new Map<string, SourceContainer>();
+
+      for (const [, { databaseId, container }] of entries) {
+        if (databaseId && container) containers.set(databaseId, container);
       }
+
+      setViewNames(Object.fromEntries(entries.map(([id, view]) => [id, {
+        ...view, container: view.container ?? (view.databaseId ? containers.get(view.databaseId) : undefined),
+      }])));
     });
 
     return () => {
@@ -139,7 +156,7 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
       sourceList.map((metadata) => {
         const appflowyTarget = isAppFlowySource(metadata) ? getAppFlowySourceTarget(metadata) : undefined;
         const names = appflowyTarget && viewNames[appflowyTarget.viewId];
-        const viewName = names?.containerName || names?.name;
+        const viewName = names?.container?.name || names?.name;
         // Older database citations store the evidence kind in the name field.
         let fallback = getMessageSourceLabel(metadata);
 
@@ -149,10 +166,14 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
           fallback = t('grid.formula.untitledRow', { index: metadata.citation_id || '' }).trim();
         }
 
-        const label = (!appflowyTarget?.rowId && names?.containerName) || metadata.title?.trim() || viewName || fallback;
+        const title = metadata.title?.trim();
+        const linkedRow = appflowyTarget?.rowId && title && viewName && !names?.container;
+        const label = linkedRow
+          ? `${viewName} · ${title}`
+          : (!appflowyTarget?.rowId && names?.container?.name) || title || viewName || fallback;
 
         return {
-          metadata, label, viewName, tabName: names?.name, databaseId: metadata.database_id || names?.databaseId,
+          metadata, label, viewName, tabName: names?.name, containerId: names?.container?.id,
           isDatabase: hasDatabaseMetadata(metadata) || Boolean(names?.isDatabase),
         };
       }),
@@ -163,13 +184,6 @@ export function useResolvedMessageSources(sources?: ChatMessage['meta_data']): R
 // Rows can be cited through several tabs of one database. Keep the cited route on each item.
 function groupSources(sources: ResolvedMessageSource[]) {
   const groups = new Map<string, Map<string, ResolvedMessageSource>>();
-  const databasesByView = new Map<string, string>();
-
-  for (const { metadata, databaseId } of sources) {
-    const id = databaseId || metadata.database_id;
-
-    if (id && isAppFlowySource(metadata)) databasesByView.set(getAppFlowySourceTarget(metadata).viewId, id);
-  }
 
   for (const source of sources) {
     const { metadata } = source;
@@ -178,10 +192,9 @@ function groupSources(sources: ResolvedMessageSource[]) {
 
     if (isAppFlowySource(metadata)) {
       const { viewId, rowId } = getAppFlowySourceTarget(metadata);
-      const databaseId = source.databaseId || metadata.database_id || databasesByView.get(viewId);
 
-      key = databaseId ? `database:${databaseId}` : `view:${viewId}`;
-      destination = rowId ? `row:${rowId}` : `view:${viewId}`;
+      key = `view:${source.containerId || viewId}`;
+      destination = rowId ? `row:${viewId}:${rowId}` : `view:${viewId}`;
     }
 
     const destinations = groups.get(key);
@@ -201,6 +214,8 @@ function DatabaseSourceMenu({ destinations }: { destinations: Map<string, Resolv
   const views = targets.filter(({ metadata }) => !metadata.database_row_id);
   const rows = targets.filter(({ metadata }) => metadata.database_row_id);
   const first = views[0] || targets[0];
+  const firstViewId = getAppFlowySourceTarget(first.metadata).viewId;
+  const multipleTabs = targets.some(({ metadata }) => getAppFlowySourceTarget(metadata).viewId !== firstViewId);
   const label = views[0]?.label || targets.find((target) => target.viewName)?.viewName || t('importPanel.database');
 
   return (
@@ -223,7 +238,8 @@ function DatabaseSourceMenu({ destinations }: { destinations: Map<string, Resolv
         }}
       >
         {(views.length ? views : [first]).map(({ metadata, tabName }) => {
-          const { viewId } = getAppFlowySourceTarget(metadata);
+          const { viewId, rowId } = getAppFlowySourceTarget(metadata);
+          const tab = tabName || (!rowId && metadata.title);
 
           return (
             <DropdownMenuItem
@@ -232,21 +248,22 @@ function DatabaseSourceMenu({ destinations }: { destinations: Map<string, Resolv
                 selected.current = [viewId];
               }}
             >
-              {views.length > 1 ? tabName || metadata.title || t('tooltip.viewDataBase') : t('tooltip.viewDataBase')}
+              {multipleTabs && tab ? tab : t('tooltip.viewDataBase')}
             </DropdownMenuItem>
           );
         })}
-        {rows.map(({ metadata }, index) => {
+        {rows.map(({ metadata, tabName }, index) => {
           const { viewId, rowId } = getAppFlowySourceTarget(metadata);
           const rowName = metadata.title?.trim() || (metadata.name !== 'database_row' && metadata.name.trim());
 
           return (
             <DropdownMenuItem
-              key={rowId}
+              key={`${viewId}:${rowId}`}
               onSelect={() => {
                 selected.current = [viewId, rowId];
               }}
             >
+              {multipleTabs && tabName && `${tabName} · `}
               {rowName || t('grid.formula.untitledRow', { index: metadata.citation_id || index + 1 })}
             </DropdownMenuItem>
           );

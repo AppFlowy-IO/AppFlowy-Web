@@ -86,7 +86,7 @@ export function resolveCitationMarkdown(markdown: string, sources: ResolvedMessa
   sources.forEach((source) => {
     const citationId = source.metadata.citation_id?.trim();
 
-    if (citationId && !byId.has(citationId)) {
+    if (citationId && source.metadata.cited !== false && !byId.has(citationId)) {
       byId.set(citationId, source);
     }
   });
@@ -95,21 +95,28 @@ export function resolveCitationMarkdown(markdown: string, sources: ResolvedMessa
 
   const ids = Array.from(byId.keys()).sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
   const marker = `\\[\\[?(?:${ids})(?:[ \\t]*,[ \\t]*(?:${ids}))*\\]\\]?`;
-  const citations = new RegExp(`(?:${marker})+`, 'g');
-  const citationIds = new RegExp(ids, 'g');
+  // Some saved answers repeat [M18] as [S:M18]. Only the full, known alias can
+  // take this alternate spelling. Keep unknown labels and reference links intact.
+  const citations = new RegExp(`(?:${marker}|\\[S:(?:${ids})\\])+`, 'g');
+  const citationIds = new RegExp(`(?:S:)?(${ids})`, 'g');
 
   const replaceCitations = (text: string) =>
     text.replace(citations, (match: string, offset: number) => {
-      if (isEscaped(text, offset) || text[offset + match.length] === '(') return match;
+      const next = text[offset + match.length];
 
-      const aliases = match.match(citationIds) || [];
+      if (isEscaped(text, offset) || next === '(') return match;
+      if (match.includes('[S:') && (
+        text[offset - 1] === ']' || next === '[' || (next === ':' && !text.slice(0, offset).trim())
+      )) return match;
+
+      const aliases = new Set(Array.from(match.matchAll(citationIds), ([, id]) => id));
       const labels = new Map<string, string>();
 
       for (const alias of aliases) {
         const source = byId.get(alias)!;
         // The source menu keeps each cited row's route, including rows reached through another tab.
-        const view = aliases.length > 1 && source.viewName && source.metadata.database_view_id;
-        const key = view ? source.databaseId || source.metadata.database_id || view : `alias:${alias}`;
+        const view = aliases.size > 1 && source.viewName && source.metadata.database_view_id;
+        const key = view ? source.containerId || view : `alias:${alias}`;
 
         labels.set(key, formatCitationLabel((view && source.viewName) || source.label || alias));
       }

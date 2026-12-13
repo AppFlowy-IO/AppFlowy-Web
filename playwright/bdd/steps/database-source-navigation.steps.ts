@@ -27,7 +27,13 @@ function answer(page: Page) {
 }
 
 function sourceChip(page: Page) {
-  return page.locator('#messages-scroller').getByRole('button', { name: answer(page).viewName, exact: true });
+  return page.locator('#messages-scroller').getByRole('button', { name: 'Harbor issues', exact: true });
+}
+
+function citedRow(page: Page, label: string, otherView = false) {
+  const linked = answer(page).embedded !== otherView;
+
+  return page.getByRole('menuitem', { name: `${linked ? 'Open issues' : 'Harbor issues'} · ${label}`, exact: true });
 }
 
 function releasePlanChip(page: Page) {
@@ -117,11 +123,12 @@ Given('a saved chat answer cites the {string} database view and rows through two
   await ChatSelectors.messageBox(page).fill(draft);
 });
 
-When('I select "View database" from that answer\'s database source', async ({ page }) => {
+When('I select the cited tab from that answer\'s database source', async ({ page }) => {
   await sourceChip(page).click();
-  await expect(page.getByRole('menuitem')).toHaveCount(3);
-  await expect(page.getByRole('menuitem', { name: 'Row R1', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(4);
+  await expect(citedRow(page, 'Row R1')).toBeVisible();
+  await expect(citedRow(page, 'Row R2', true)).toBeVisible();
+  await page.getByRole('menuitem', { name: answer(page).viewName, exact: true }).click();
 });
 
 Then('the cited database displays the report row in the intended view', async ({ page }) => {
@@ -142,7 +149,7 @@ When('I return to the answer and select the cited report row', async ({ page }) 
   await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
   await expectChatMessageBoxText(page, draft);
   await sourceChip(page).click();
-  await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
+  await citedRow(page, 'Row R1').click();
 });
 
 Then('the open row shows the report title', async ({ page }) => {
@@ -156,7 +163,7 @@ Then('the open row shows the report title', async ({ page }) => {
 When('I open the row cited through the other view from the same source', async ({ page }) => {
   await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
   await sourceChip(page).click();
-  await page.getByRole('menuitem', { name: otherReport, exact: true }).click();
+  await citedRow(page, otherReport, true).click();
 });
 
 Then('the side panel shows that row in the current conversation', async ({ page }) => {
@@ -194,7 +201,7 @@ Then('Escape closes the panel and returns me to the release plan source', async 
 
 When('I open the report row from the database source and type', async ({ page }) => {
   await sourceChip(page).click();
-  await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
+  await citedRow(page, 'Row R1').click();
   await typeIntoOpenedSource(page, rowTitle(page), reportTitle);
 });
 

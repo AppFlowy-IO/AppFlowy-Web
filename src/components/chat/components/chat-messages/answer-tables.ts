@@ -23,15 +23,59 @@ function headerWidth(header: string, separator: string) {
     : 0;
 }
 
+// With a missing divider cell the editor can put a score under Salary and lose
+// the rest of the row. Only flatten a run of short, pipe-terminated fragments.
+// A complete row, a link or an unfinished line leaves the whole block alone.
+function tableFragments(lines: readonly string[], index: number) {
+  const divider = lines[index + 1] || '';
+
+  if (!/\|[ \t]*\|/.test(divider)) return;
+  const rules = cells(divider);
+
+  if (rules.filter(Boolean).length < 2 || !rules.every((rule) => !rule || /^:?-+:?$/.test(rule))) return;
+  const titles = cells(lines[index]);
+
+  if (titles.length !== rules.length || titles.includes('') || /\]\(|\]\[/.test(lines[index])) return;
+  const parts = [titles.join(' · ')];
+  let end = index + 2;
+
+  while (lines[end]?.trim()) {
+    const line = lines[end];
+
+    if (/^(?: {4}|\t| {0,3}~~~)|[\\`│]|\]\(|\]\[/.test(line)) return;
+    const values = line.trim().split('|');
+
+    if (values.pop() !== '' || values.length >= titles.length || values.some((value) => !value.trim())) return;
+    parts.push(values.map((value) => value.trim()).join(' · '));
+    end++;
+  }
+
+  // Keep the headings and at least two fragments as separate paragraphs so
+  // inline formatting and citation resolution still apply on each line.
+  if (parts.length < 3) return;
+
+  return { end, text: parts.join(divider.endsWith('\r') ? '\r\n\r\n' : '\n\n') };
+}
+
 /** Recover malformed model tables for the read-only answer editor. The stored reply stays intact. */
 export function normalizeAnswerTables(markdown: string): string {
-  if (!markdown.includes('|') || !/│|└─|&nbsp;/.test(markdown)) return markdown;
+  if (!markdown.includes('|') || !/│|└─|&nbsp;|\|[ \t]*\|/.test(markdown)) return markdown;
 
   let width = 0;
   let lastRow = -2;
   let detail = -1;
+  let skipUntil = -1;
 
   return mapMarkdownLines(markdown, (line, index, lines) => {
+    if (index < skipUntil) return null;
+    const fragments = tableFragments(lines, index);
+
+    if (fragments) {
+      width = 0;
+      skipUntil = fragments.end;
+      return fragments.text;
+    }
+
     if (index === detail) {
       const text = line
         .split(/└─+[⋯…]?—?/)
