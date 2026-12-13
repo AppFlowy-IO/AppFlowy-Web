@@ -253,6 +253,32 @@ describe('GoTrue login token completion', () => {
     expect(createHash('sha256').update(verifier).digest('base64url')).toBe(signup.code_challenge);
   });
 
+  it('explains SAML enforcement when an older password form is already open', async () => {
+    mockGrantClient.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403, data: { error_code: 'saml_sso_required', msg: 'private diagnostic' } },
+    });
+
+    await expect(
+      signInWithPassword({ email: 'a@example.test', password: 'test', redirectTo: '/app' })
+    ).rejects.toMatchObject({
+      errorCode: 'saml_sso_required',
+      message: 'Your organization requires single sign-on. Sign in with SSO using your work email.',
+    });
+    expect(saveGoTrueAuth).not.toHaveBeenCalled();
+  });
+
+  it('sends an explicit provider instead of a domain while preserving PKCE', async () => {
+    mockGrantClient.post.mockResolvedValueOnce({ data: { url: 'http://localhost/' } });
+    await signInSaml(window.location.origin + '/auth/callback', 'example.test', 'provider-two');
+
+    const [path, body] = mockGrantClient.post.mock.calls[0];
+
+    expect(path).toBe('/sso');
+    expect(body).toMatchObject({ provider_id: 'provider-two', code_challenge_method: 's256', skip_http_redirect: true });
+    expect(body).not.toHaveProperty('domain');
+  });
+
   it.each(['magic', 'saml'])('binds the %s redirect to an S256 verifier', async (provider) => {
     mockGrantClient.post.mockResolvedValueOnce({ data: { url: 'http://localhost/' } });
     if (provider === 'magic') {
@@ -260,6 +286,8 @@ describe('GoTrue login token completion', () => {
       sessionStorage.clear(); // The link opened in a second tab.
     } else {
       await signInSaml(window.location.origin + '/auth/callback', 'example.test');
+      expect(mockGrantClient.post.mock.calls[0][1]).toMatchObject({ domain: 'example.test' });
+      expect(mockGrantClient.post.mock.calls[0][1]).not.toHaveProperty('provider_id');
     }
 
     const [, body, options] = mockGrantClient.post.mock.calls[0];

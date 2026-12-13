@@ -842,9 +842,13 @@ export async function signInDiscordWithRedirect(params: { redirectTo: string }) 
   return signInDiscord(getAuthCallbackUrl(params.redirectTo));
 }
 
-export async function signInSamlWithRedirect(params: { redirectTo: string; domain: string }): Promise<void> {
+export async function signInSamlWithRedirect(params: {
+  redirectTo: string;
+  domain: string;
+  providerId?: string;
+}): Promise<void> {
   saveRedirectTo(params.redirectTo);
-  return signInSaml(getAuthCallbackUrl(params.redirectTo), params.domain);
+  return signInSaml(getAuthCallbackUrl(params.redirectTo), params.domain, params.providerId);
 }
 
 export async function signInCustomProviderWithRedirect(params: {
