@@ -9,12 +9,14 @@ function PublishedPages ({
   publishViews,
   onUnPublish,
   access,
+  legacyOwner,
   onClose,
   namespace,
 }: {
   publishViews: View[];
   onUnPublish: (viewId: string) => Promise<void>;
   access?: Record<string, { can_manage: boolean }> | null;
+  legacyOwner: boolean;
   onClose?: () => void;
   namespace: string;
 }) {
@@ -29,6 +31,7 @@ function PublishedPages ({
             onClose={onClose}
             view={view}
             onUnPublish={onUnPublish}
+            legacyOwner={legacyOwner}
             canManage={access === null ? null : access?.[view.view_id]?.can_manage === true}
           />
           {index !== publishViews.length - 1 && <Divider />}

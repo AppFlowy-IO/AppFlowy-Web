@@ -29,9 +29,16 @@ inline those decisions in a public page or infer publisher identity from public 
 The server checks every write, validates the namespace and page address, and chooses the
 default address when the user has not specified one.
 
-Deploy Cloud before Web. An absent route on an older server enables the previous sharing and
-workspace hints. Managing individual publications then uses the authenticated settings read.
-An explicit denial or an unavailable permission response keeps the affected controls disabled.
+Deploy Cloud before Web. When `publish-access` is absent, Web uses sharing permissions for
+publishing and checks the private settings read for management. On Cloud 0.18.10 both routes
+are absent. Only a signed-in workspace owner then gets management controls, with settings
+saved through the batch PATCH.
+Both routes must return a plain HTTP 404 or 405 for that fallback. A Cloud denial or a failed
+connection keeps the affected controls disabled.
+
+Cloud 0.22.24 stores the supplied database address literally. Web sends the saved address when
+known, falling back to the previous title-and-ID address. Unless the user chose an address,
+Web also sends `use_default_publish_name: true` so newer servers can select the address.
 
 ## How a page's mode is decided
 

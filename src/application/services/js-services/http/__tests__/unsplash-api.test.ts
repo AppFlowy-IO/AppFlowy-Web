@@ -26,6 +26,7 @@ describe('Unsplash Cloud requests', () => {
       expect.objectContaining({ signal, skipTransportRetry: true, skipResponseCache: true })
     );
     expect(executeAPIRequest).toHaveBeenCalledWith(expect.any(Function), { suppressResponseDataLogging: true });
+    expect(post.mock.calls[0][2].skipAuthRefresh).not.toBe(true);
   });
 
   it('sends only the selection ID once, independent of the search signal', async () => {
@@ -37,7 +38,7 @@ describe('Unsplash Cloud requests', () => {
     expect(post).toHaveBeenCalledWith(
       '/api/integrations/unsplash/download',
       { download_id: id },
-      expect.objectContaining({ skipTransportRetry: true })
+      expect.objectContaining({ skipTransportRetry: true, skipAuthRefresh: true })
     );
     expect(post.mock.calls[0][2]).not.toHaveProperty('signal');
   });

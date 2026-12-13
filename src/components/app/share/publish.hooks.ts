@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 
+import { isLegacyPublicationOwner, isMissingPublicationRoute } from '@/application/publication-access';
 import { ViewService, PublishService } from '@/application/services/domains';
 import { clearPublishViewInfoCache } from '@/application/services/js-services/cached-api';
 import { PublishConfig, UpdatePublishConfigPayload, View } from '@/application/types';
@@ -67,6 +68,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
     publishConfig?: PublishConfig;
     canPublish: boolean | undefined;
     canManage: boolean;
+    useLegacySettings: boolean;
   }>();
   const publishInfoRequestSeqRef = React.useRef(0);
   const publishInfoMutationSeqRef = React.useRef(0);
@@ -84,7 +86,10 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
   const publishInfo = currentPublishState?.publishInfo;
   const publishConfig = currentPublishState?.publishConfig;
   const view = publishInfoViewId === fallbackViewId ? fallbackView : primaryView;
-  const canManage = currentPublishState?.canManage === true;
+  const useLegacySettings = currentPublishState?.useLegacySettings === true;
+  const canManage = useLegacySettings
+    ? isLegacyPublicationOwner(userWorkspaceInfo?.selectedWorkspace, currentUser?.uid)
+    : currentPublishState?.canManage === true;
 
   const fetchPublishInfo = useCallback(async () => {
     if (!workspaceId) return;
@@ -110,15 +115,24 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
       );
 
       const access = await accessRequest;
-      const stale =
-        publishInfoRequestSeqRef.current !== requestSeq ||
-        publishInfoMutationSeqRef.current !== mutationSeq ||
-        publishInfoMutationPendingRef.current > 0;
+      const superseded = publishInfoRequestSeqRef.current !== requestSeq;
+      const overlapsSave = publishInfoMutationSeqRef.current !== mutationSeq || publishInfoMutationPendingRef.current > 0;
 
-      if (stale) {
+      if (superseded || overlapsSave) {
         candidateViewIds.forEach((candidateViewId) => clearPublishViewInfoCache(candidateViewId));
-        return;
+        if (superseded) return;
       }
+
+      const permissionsFor = (index: number) => {
+        const permission = access?.views[candidateViewIds[index]];
+        const { config } = results[index];
+
+        return {
+          canPublish: access === null ? undefined : permission?.can_publish === true,
+          canManage: access === null ? config.status === 'fulfilled' : permission?.can_manage === true,
+          useLegacySettings: access === null && config.status === 'rejected' && isMissingPublicationRoute(config.reason),
+        };
+      };
 
       const publishedIndex = results.findIndex((result) => result.info.status === 'fulfilled');
       // An unpublished database can still have saved config under its legacy
@@ -127,7 +141,6 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
       const selectedIndex = publishedIndex >= 0 ? publishedIndex : savedIndex >= 0 ? savedIndex : 0;
       const selected = results[selectedIndex];
       const selectedId = candidateViewIds[selectedIndex];
-      const permission = access?.views[selectedId];
       const info = selected.info.status === 'fulfilled' ? selected.info.value : undefined;
       const config =
         selected.config.status === 'fulfilled'
@@ -136,14 +149,20 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
           ? { comments_enabled: info.commentEnabled, duplicate_enabled: info.duplicateEnabled }
           : undefined;
 
-      setPublishState({
-        requestKey,
-        viewId: selectedId,
-        // Older servers authorize the private settings read and supply can_share separately.
-        canManage: access === null ? selected.config.status === 'fulfilled' : permission?.can_manage === true,
-        canPublish: access === null ? undefined : permission?.can_publish === true,
-        publishInfo: info,
-        publishConfig: config,
+      setPublishState((previous) => {
+        // A save can invalidate the returned name and settings, but the access
+        // decision still applies to the publication currently being edited.
+        if (overlapsSave && previous?.requestKey === requestKey) {
+          return { ...previous, ...permissionsFor(candidateViewIds.indexOf(previous.viewId)) };
+        }
+
+        return {
+          requestKey,
+          viewId: selectedId,
+          ...permissionsFor(selectedIndex),
+          publishInfo: info,
+          publishConfig: config,
+        };
       });
     } finally {
       if (publishInfoRequestSeqRef.current === requestSeq) {
@@ -188,7 +207,8 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
           const { view_id: targetViewId, publish_name: publishName, ...configPatch } = payload;
           let savedConfig: PublishConfig | undefined;
 
-          if (publishName !== undefined) {
+          // Before the config route, the batch PATCH also handled comments and duplication.
+          if (publishName !== undefined || useLegacySettings) {
             await PublishService.updateConfig(workspaceId, payload);
           } else {
             savedConfig = await PublishService.updateSettings(workspaceId, targetViewId, configPatch);
@@ -232,7 +252,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
       publishInfoMutationQueueRef.current = mutation.then(() => undefined);
       return mutation;
     },
-    [canManage, publishInfoViewId, requestKey, workspaceId]
+    [canManage, publishInfoViewId, requestKey, useLegacySettings, workspaceId]
   );
 
   const url = useMemo(() => {
