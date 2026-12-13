@@ -56,6 +56,12 @@ describe('citation markdown', () => {
     );
   });
 
+  it('resolves citations after a Windows code fence and keeps the example and line endings intact', () => {
+    const example = '~~~text\r\n[A1]\r\n~~~\r\n';
+
+    expect(resolveCitationMarkdown(example + '[A1]', [source('A1', 'Guide')])).toBe(example + '【Guide】');
+  });
+
   it('neutralizes markdown control characters in untrusted source titles', () => {
     const label = 'Guide [draft](url) *one* _two_ `code` {x}|y\\z';
 
