@@ -104,7 +104,7 @@ export interface ChatMentionStore {
   /** The pages above a page in the outline, the topmost first. None for a page the outline does not hold. */
   pageAncestors: (viewId: string) => readonly View[];
   /** Open cards and saved database mentions follow changes to the reader's outline. */
-  watchOutline: (listener: () => void) => () => void;
+  watchOutline: (listener: () => void, savedPages?: readonly { id: string; title: string }[]) => () => void;
   /** What is known of a person now. It asks for nothing. The same object until the answer changes. */
   personState: (personId: string) => PersonMentionState;
   /** A pill shows the person: as `watchPage`, with the roster in place of a lookup. */
@@ -449,26 +449,46 @@ export function createChatMentionStore({
     notifyOutline();
   };
 
+  const databaseForTab = (viewId: string, title: string, databaseId?: string) => {
+    // The picker also offers linked views. Only a direct tab of the same database can stand
+    // for its container. The title disambiguates that pair, never a search across the outline.
+    const page = outlinePage(viewId);
+    const parent = page?.parent?.view;
+
+    if (!page || !isDatabaseContainer(parent) || !isDatabaseLayout(page.view.layout)) return undefined;
+    if (isDatabaseContainer(page.view) || isEmbeddedView(page.view)) return undefined;
+    if (trashed.has(viewId) || revoked.has(viewId) || trashed.has(parent.view_id)) {
+      return undefined;
+    }
+
+    const id = getDatabaseIdFromExtra(page.view);
+
+    if (!id || getDatabaseIdFromExtra(parent) !== id || (databaseId && databaseId !== id)) return undefined;
+    if (!title || parent.name.trim() !== title) return undefined;
+    // A fresh database pick includes the database id. For ambiguous history keep the stored tab.
+    if (!databaseId && page.view.name.trim() === title) return undefined;
+    return parent.view_id;
+  };
+
+  const watchPage = (viewId: string, listener: Listener) => {
+    const entry = pageEntry(viewId);
+    const { status } = entry.state;
+
+    entry.listeners.add(listener);
+    if (!entry.lookup && (status === 'resolving' || (status === 'unavailable' && isOld(entry.failedAt)))) {
+      resolvePage(viewId, entry);
+    }
+
+    return () => {
+      entry.listeners.delete(listener);
+    };
+  };
+
   return {
     resolvePageId: (viewId, title, databaseId) => {
-      // The picker also offers linked views. Only a direct tab of the same database can stand
-      // for its container. The title disambiguates that pair, never a search across the outline.
-      const page = outlinePage(viewId);
-      const parent = page?.parent?.view;
+      const parentId = databaseForTab(viewId, title, databaseId);
 
-      if (!page || !isDatabaseContainer(parent) || !isDatabaseLayout(page.view.layout)) return viewId;
-      if (isDatabaseContainer(page.view) || isEmbeddedView(page.view)) return viewId;
-      if (trashed.has(viewId) || revoked.has(viewId) || trashed.has(parent.view_id) || revoked.has(parent.view_id)) {
-        return viewId;
-      }
-
-      const id = getDatabaseIdFromExtra(page.view);
-
-      if (!id || getDatabaseIdFromExtra(parent) !== id || (databaseId && databaseId !== id)) return viewId;
-      if (!title || parent.name.trim() !== title) return viewId;
-      // A fresh database pick includes the database id. For ambiguous history keep the stored tab.
-      if (!databaseId && page.view.name.trim() === title) return viewId;
-      return parent.view_id;
+      return parentId && !revoked.has(parentId) ? parentId : viewId;
     },
 
     pageState: (viewId) => pageEntry(viewId).state,
@@ -483,19 +503,7 @@ export function createChatMentionStore({
       };
     },
 
-    watchPage: (viewId, listener) => {
-      const entry = pageEntry(viewId);
-      const { status } = entry.state;
-
-      entry.listeners.add(listener);
-      if (!entry.lookup && (status === 'resolving' || (status === 'unavailable' && isOld(entry.failedAt)))) {
-        resolvePage(viewId, entry);
-      }
-
-      return () => {
-        entry.listeners.delete(listener);
-      };
-    },
+    watchPage,
 
     retryPage: (viewId) => {
       const entry = pages.get(viewId);
@@ -527,10 +535,41 @@ export function createChatMentionStore({
       return page.ancestors;
     },
 
-    watchOutline: (listener) => {
-      outlineListeners.add(listener);
+    watchOutline: (listener, savedPages) => {
+      // While the visible pill falls back to its tab, the matching database still needs
+      // a member's normal access checks. Only a confirmed lookup can restore the mapping.
+      const stops = new Map<string, () => void>();
+      const followParents = () => {
+        if (reader !== 'member' || !savedPages || (!revoked.size && !stops.size)) return;
+        const needed = new Set<string>();
+
+        for (const { id, title } of savedPages) {
+          const parentId = databaseForTab(id, title);
+
+          if (parentId && revoked.has(parentId)) needed.add(parentId);
+        }
+
+        for (const [id, stop] of stops) {
+          if (needed.has(id)) continue;
+          stop();
+          stops.delete(id);
+        }
+
+        for (const id of needed) {
+          if (!stops.has(id)) stops.set(id, watchPage(id, listener));
+        }
+      };
+
+      const onChange = () => {
+        followParents();
+        listener();
+      };
+
+      followParents();
+      outlineListeners.add(onChange);
       return () => {
-        outlineListeners.delete(listener);
+        outlineListeners.delete(onChange);
+        stops.forEach((stop) => stop());
       };
     },
 

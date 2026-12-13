@@ -27,7 +27,7 @@ const COMPOSER_MENTION = 'chat_mention';
 const LINE_BREAKS = /\r\n?/g;
 
 /** A pill of the message box. `label` is the title or name on it, without the '@'. */
-export type ComposerPill = Exclude<ComposerSegment, { kind: 'text' }>;
+export type ComposerPill = Exclude<ComposerSegment, { kind: 'text' }> & { pendingDatabaseId?: string };
 
 export type ChatComposerEditor = ReactEditor &
   HistoryEditor & {
@@ -46,10 +46,13 @@ function isMentionElement(node: Node): node is Element {
 /** The pill that a mention element of the box holds, or nothing for any other node. */
 export function composerPill(node: Node): ComposerPill | undefined {
   if (!isMentionElement(node) || !isRecord(node.data)) return undefined;
-  const { kind, label, viewId, personId } = node.data;
+  const { kind, label, viewId, personId, pendingDatabaseId } = node.data;
 
   if (typeof label !== 'string') return undefined;
-  if (kind === 'page' && typeof viewId === 'string') return { kind, viewId, label };
+  if (kind === 'page' && typeof viewId === 'string') {
+    return typeof pendingDatabaseId === 'string' ? { kind, viewId, label, pendingDatabaseId } : { kind, viewId, label };
+  }
+
   if (kind === 'person' && typeof personId === 'string') return { kind, personId, label };
   return undefined;
 }
@@ -130,11 +133,16 @@ export function pillFromPick(
 
       if (!viewId) return undefined;
       const title = displayText(mention, 'title');
+      const resolved = resolvePageId?.(viewId, title, mention.database_id) ?? viewId;
 
       return {
         kind: 'page',
-        viewId: resolvePageId?.(viewId, title, mention.database_id) ?? viewId,
+        viewId: resolved,
         label: title || labels.untitled,
+        // The outline may still be loading. This hint exists only on the Slate element.
+        ...(resolvePageId && resolved === viewId && title && mention.database_id
+          ? { pendingDatabaseId: mention.database_id }
+          : {}),
       };
     }
 

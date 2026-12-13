@@ -5,7 +5,7 @@ import type { ChatMessage } from '@/components/chat/types/request';
 
 interface PageResolver {
   resolvePageId: (viewId: string, title: string) => string;
-  watchOutline: (listener: () => void) => () => void;
+  watchOutline: (listener: () => void, savedPages: readonly { id: string; title: string }[]) => () => void;
 }
 
 export const QuestionPageResolverContext = createContext<PageResolver | null>(null);
@@ -36,7 +36,7 @@ export function useQuestionMentions(message?: ChatMessage) {
     let current = mentions;
 
     return {
-      subscribe: resolver.watchOutline,
+      subscribe: (listener: () => void) => resolver.watchOutline(listener, pages),
       read: () => {
         for (const { index, id, title } of pages) {
           const page = current[index];
