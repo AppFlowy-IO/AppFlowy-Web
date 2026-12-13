@@ -8,6 +8,7 @@ import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
+import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { BlockType } from '@/application/types';
 import { registerSharedAutoScroll } from '@/components/_shared/reorder/sharedAutoScroll';
 import BlockPopover from '@/components/editor/components/block-popover';
@@ -115,6 +116,25 @@ const EditorEditable = () => {
   }, []);
 
   const { onKeyDown } = useShortcuts(editor);
+
+  const onPaste = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
+    // Slate can handle plain text directly on paste, before its throttled
+    // selectionchange listener has seen the click. Keep insertion in Slate.
+    if (ReactEditor.isComposing(editor)) return;
+    const selection = event.currentTarget.ownerDocument.getSelection();
+
+    if (
+      !selection?.rangeCount ||
+      !ReactEditor.hasSelectableTarget(editor, selection.anchorNode) ||
+      !ReactEditor.hasSelectableTarget(editor, selection.focusNode)
+    ) return;
+
+    const range = ReactEditor.toSlateRange(editor, selection, { exactMatch: false, suppressThrow: true });
+
+    if (range && isValidSelection(editor, range) && (!editor.selection || !Range.equals(editor.selection, range))) {
+      editor.select(range);
+    }
+  }, [editor]);
 
   const onCut = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
     if (readOnly || !editor.selection || !Range.isCollapsed(editor.selection) || !YjsEditor.isYjsEditor(editor)) return;
@@ -246,6 +266,7 @@ const EditorEditable = () => {
               onCompositionStart={readOnly ? undefined : onCompositionStart}
               onCompositionEnd={() => (editor as YjsEditor).firstBody?.endComposition()}
               onCut={onCut}
+              onPaste={readOnly ? undefined : onPaste}
               onKeyDown={readOnly ? undefined : onKeyDown}
               onMouseDown={handleMouseDown}
               onClick={readOnly ? undefined : handleClick}

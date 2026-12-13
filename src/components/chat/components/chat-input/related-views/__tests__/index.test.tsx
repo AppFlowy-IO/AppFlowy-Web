@@ -116,11 +116,11 @@ describe('RelatedViews persistence', () => {
     jest.useRealTimers();
   });
 
-  it('shows zero for workspace search and narrows it to the first checked page', () => {
+  it('shows "All" for workspace search and narrows it to the first checked page', () => {
     mockMessagesContext.chatSettings.source_mode = 'workspace';
     const { unmount } = render(<RelatedViews />);
 
-    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('0');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('chat.sourcesChip.all');
     fireEvent.click(screen.getByText('Toggle source'));
     unmount();
     expect(updateChatSettings).toHaveBeenCalledWith({
@@ -147,10 +147,10 @@ describe('RelatedViews persistence', () => {
     expect(updateChatSettings).toHaveBeenCalledWith({ rag_ids: [], full_workspace: true, source_mode: 'workspace' });
   });
 
-  it('shows zero on an older server with workspace search and residual saved IDs', () => {
+  it('shows "All" on an older server with workspace search and residual saved IDs', () => {
     mockMessagesContext.chatSettings.full_workspace = true;
     render(<RelatedViews />);
-    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('0');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('chat.sourcesChip.all');
     expect(screen.queryByText('chat.sourceReferences.searchWorkspace')).toBeNull();
   });
 

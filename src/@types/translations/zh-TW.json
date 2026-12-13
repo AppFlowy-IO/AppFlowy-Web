@@ -175,6 +175,41 @@
       "keep": "使用目前的來源傳送",
       "add": "新增並傳送"
     },
+    "mentions": {
+      "refused": {
+        "notShared": "並非此工作區中的所有人都能開啟此頁面",
+        "unavailable": "你無法開啟此頁面，或者它已不存在",
+        "notMember": "此人不是此工作區的成員",
+        "unsupported": "此聊天中無法提及頁面"
+      },
+      "remove": "移除",
+      "removeNamed": "移除對 {{name}} 的提及",
+      "tooMany": "一則訊息最多可包含 {{max}} 個提及",
+      "tooManyPages": "一則訊息最多可提及 {{max}} 個不同的頁面",
+      "tooManyPeople": "一則訊息最多可提及 {{max}} 位不同的成員",
+      "cannotSend": "此訊息中有一個提及無法傳送。請將其移除後再試一次。",
+      "pageLabel": "頁面：{{name}}",
+      "personLabel": "成員：{{name}}",
+      "formerPersonLabel": "成員：{{name}}，已不在此工作區",
+      "noLongerInWorkspace": "已不在此工作區",
+      "openPage": "開啟",
+      "invited": "已邀請",
+      "fromLastQuestion": "來自你的上一個問題",
+      "carriedRefused_other": "你上一個問題中的 {{count}} 個頁面已無法在此聊天中使用，已將其移除。請再傳送一次訊息。",
+      "carriedRemoved_other": "你上一個問題中的 {{count}} 個頁面已無法在此聊天中使用，已將其移除。",
+      "tooManyWithCarried": "一則訊息最多可包含 {{max}} 個提及，其中包含來自上一個問題的頁面。請移除一個後再傳送一次。",
+      "tooManyPagesWithCarried": "一則訊息最多可提及 {{max}} 個不同的頁面，其中包含來自上一個問題的頁面。請移除一個後再傳送一次。"
+    },
+    "sourcesChip": {
+      "all": "全部",
+      "off": "關閉",
+      "sources_other": "{{count}} 個來源",
+      "wholeWorkspace": "整個工作區的來源",
+      "noSources": "無來源",
+      "withMentionedPages_other": "{{sources}}，以及 {{count}} 個提及的頁面",
+      "thisMessage": "此訊息",
+      "thisChat": "此聊天"
+    },
     "newChat": "AI 聊天",
     "inputMessageHint": "詢問 @:appName AI",
     "inputLocalAIMessageHint": "詢問 @:appName 本機 AI",

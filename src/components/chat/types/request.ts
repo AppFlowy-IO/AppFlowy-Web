@@ -1,3 +1,5 @@
+import { ChatMention, ChatMentionCapability } from './mention';
+
 export interface User {
   uuid: string;
   name: string;
@@ -36,6 +38,8 @@ export interface ChatMessage {
     meta?: {
       starter_page_context_id?: string;
       answer_failure?: { reason: string; activity?: string[] };
+      /** The pages and people a question mentions, as the server stored them. Read it with `readQuestionMentions`. */
+      mentions?: unknown;
     };
   };
   content: string;
@@ -113,6 +117,8 @@ export interface SendQuestionPayload {
   message_type: MessageType;
   prompt_id?: string;
   model_name?: string;
+  /** The pages and people picked from the @ menu. An empty list is left out of the request. */
+  mentions?: ChatMention[];
 }
 
 export enum ChatInputMode {
@@ -141,6 +147,8 @@ export interface ChatSettings {
   metadata: Record<string, unknown>;
   full_workspace?: boolean;
   web_search_enabled: boolean;
+  /** What the @ menu may offer this reader. Older servers leave it out: read it with `chatMentionCapability`. */
+  mentions?: ChatMentionCapability;
 }
 
 export enum SpacePermission {

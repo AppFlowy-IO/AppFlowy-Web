@@ -45,6 +45,7 @@ export const withInsertData = (editor: ReactEditor) => {
   const e = editor as YjsEditor;
 
   editor.insertData = (data: DataTransfer) => {
+    if (!editor.selection) return;
     if (e.firstBody && !e.firstBody.allowSlateMutation()) return;
     if (e.firstBody && insertFirstBodyFiles(editor, Array.from(data.files ?? []))) return;
     const entry = getBlockEntry(e);

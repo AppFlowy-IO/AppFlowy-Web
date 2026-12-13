@@ -204,7 +204,7 @@ describe('sources ticked while an earlier choice is being saved', () => {
 
     expect(saved).toMatchObject({ rag_ids: [], source_mode: 'workspace', full_workspace: true });
     expect(ticked()).toEqual([]);
-    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('0');
+    expect(screen.getByTestId('chat-input-related-views').textContent).toBe('chat.sourcesChip.all');
   });
 
   it('do not bring back the sources that a search of the whole workspace dropped', async () => {

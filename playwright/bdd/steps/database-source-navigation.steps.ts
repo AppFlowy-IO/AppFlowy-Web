@@ -4,9 +4,11 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { MessageType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { expectChatMessageBoxText } from '../../support/chat-message-box';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
 import { createStarterActor, createStarterView } from '../../support/page-starter-questions';
+import { ChatSelectors } from '../../support/selectors';
 
 const { Given, When, Then } = createBdd();
 const reportTitle = 'Inspect the harbor signal box';
@@ -25,7 +27,13 @@ function answer(page: Page) {
 }
 
 function sourceChip(page: Page) {
-  return page.locator('#messages-scroller').getByRole('button', { name: answer(page).viewName, exact: true });
+  return page.locator('#messages-scroller').getByRole('button', { name: 'Harbor issues', exact: true });
+}
+
+function citedRow(page: Page, label: string, otherView = false) {
+  const linked = answer(page).embedded !== otherView;
+
+  return page.getByRole('menuitem', { name: `${linked ? 'Open issues' : 'Harbor issues'} · ${label}`, exact: true });
 }
 
 function releasePlanChip(page: Page) {
@@ -51,7 +59,7 @@ async function expectEscapeReturnsTo(page: Page, source: Locator) {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('chat-source-panel')).toHaveCount(0);
   await expect(source).toBeFocused();
-  await expect(page.locator('textarea')).toHaveValue(draft);
+  await expectChatMessageBoxText(page, draft);
 }
 
 Given('a saved chat answer cites the {string} database view and rows through two views', async ({ page, request }, source: string) => {
@@ -112,14 +120,15 @@ Given('a saved chat answer cites the {string} database view and rows through two
   await expect(sourceChip(page)).toBeVisible();
   await expect(sourceChip(page).getByTestId('source-icon-database')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Release plan', exact: true }).getByTestId('source-icon-document')).toBeVisible();
-  await page.locator('textarea').fill(draft);
+  await ChatSelectors.messageBox(page).fill(draft);
 });
 
-When('I select "View database" from that answer\'s database source', async ({ page }) => {
+When('I select the cited tab from that answer\'s database source', async ({ page }) => {
   await sourceChip(page).click();
-  await expect(page.getByRole('menuitem')).toHaveCount(3);
-  await expect(page.getByRole('menuitem', { name: 'Row R1', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'View database', exact: true }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(4);
+  await expect(citedRow(page, 'Row R1')).toBeVisible();
+  await expect(citedRow(page, 'Row R2', true)).toBeVisible();
+  await page.getByRole('menuitem', { name: answer(page).viewName, exact: true }).click();
 });
 
 Then('the cited database displays the report row in the intended view', async ({ page }) => {
@@ -138,9 +147,9 @@ Then('the cited database displays the report row in the intended view', async ({
 
 When('I return to the answer and select the cited report row', async ({ page }) => {
   await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
-  await expect(page.locator('textarea')).toHaveValue(draft);
+  await expectChatMessageBoxText(page, draft);
   await sourceChip(page).click();
-  await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
+  await citedRow(page, 'Row R1').click();
 });
 
 Then('the open row shows the report title', async ({ page }) => {
@@ -154,7 +163,7 @@ Then('the open row shows the report title', async ({ page }) => {
 When('I open the row cited through the other view from the same source', async ({ page }) => {
   await page.getByTestId('chat-source-panel').getByTestId('view-modal-close').click();
   await sourceChip(page).click();
-  await page.getByRole('menuitem', { name: otherReport, exact: true }).click();
+  await citedRow(page, otherReport, true).click();
 });
 
 Then('the side panel shows that row in the current conversation', async ({ page }) => {
@@ -173,7 +182,7 @@ Then('the side panel shows the cited document and closing it preserves my draft'
   await expect(panel.getByTestId('row-title-input')).toHaveCount(0);
   await panel.getByTestId('view-modal-close').click();
   await expect(panel).toHaveCount(0);
-  await expect(page.locator('textarea')).toHaveValue(draft);
+  await expectChatMessageBoxText(page, draft);
   expect(new URL(page.url()).pathname).toBe(answer(page).chatPath);
 });
 
@@ -192,7 +201,7 @@ Then('Escape closes the panel and returns me to the release plan source', async 
 
 When('I open the report row from the database source and type', async ({ page }) => {
   await sourceChip(page).click();
-  await page.getByRole('menuitem', { name: 'Row R1', exact: true }).click();
+  await citedRow(page, 'Row R1').click();
   await typeIntoOpenedSource(page, rowTitle(page), reportTitle);
 });
 

@@ -32,6 +32,8 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
     chatSettings: { web_search_enabled: mockWebSearch, ...mockScope.settings },
     updateChatSettings: mockUpdateSettings,
     ragScopeState: { status: mockScope.status },
+    carriedPages: [],
+    stopCarryingPage: jest.fn(),
   }),
 }));
 

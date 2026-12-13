@@ -240,6 +240,41 @@
       "keep": "使用当前来源发送",
       "add": "添加并发送"
     },
+    "mentions": {
+      "refused": {
+        "notShared": "并非此工作空间中的所有人都能打开此页面",
+        "unavailable": "你无法打开此页面，或者它已不存在",
+        "notMember": "此人不是此工作空间的成员",
+        "unsupported": "此聊天中无法提及页面"
+      },
+      "remove": "移除",
+      "removeNamed": "移除对 {{name}} 的提及",
+      "tooMany": "一条消息最多可包含 {{max}} 个提及",
+      "tooManyPages": "一条消息最多可提及 {{max}} 个不同的页面",
+      "tooManyPeople": "一条消息最多可提及 {{max}} 位不同的成员",
+      "cannotSend": "此消息中有一个提及无法发送。请将其移除后重试。",
+      "pageLabel": "页面：{{name}}",
+      "personLabel": "成员：{{name}}",
+      "formerPersonLabel": "成员：{{name}}，已不在此工作空间",
+      "noLongerInWorkspace": "已不在此工作空间",
+      "openPage": "打开",
+      "invited": "已邀请",
+      "fromLastQuestion": "来自你的上一个问题",
+      "carriedRefused_other": "你上一个问题中的 {{count}} 个页面已无法在此聊天中使用，已将其移除。请重新发送消息。",
+      "carriedRemoved_other": "你上一个问题中的 {{count}} 个页面已无法在此聊天中使用，已将其移除。",
+      "tooManyWithCarried": "一条消息最多可包含 {{max}} 个提及，其中包括来自上一个问题的页面。请移除一个后重新发送。",
+      "tooManyPagesWithCarried": "一条消息最多可提及 {{max}} 个不同的页面，其中包括来自上一个问题的页面。请移除一个后重新发送。"
+    },
+    "sourcesChip": {
+      "all": "全部",
+      "off": "关闭",
+      "sources_other": "{{count}} 个来源",
+      "wholeWorkspace": "整个工作空间的来源",
+      "noSources": "无来源",
+      "withMentionedPages_other": "{{sources}}，以及 {{count}} 个提及的页面",
+      "thisMessage": "此消息",
+      "thisChat": "此聊天"
+    },
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",
     "inputLocalAIMessageHint": "问 @:appName 本地 AI",

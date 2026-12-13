@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
+import type { TFunction } from 'i18next';
 import debounce from 'lodash-es/debounce';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as DocIcon } from '@/assets/icons/page.svg';
@@ -10,22 +11,69 @@ import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { useCheckboxTree } from '@/components/chat/hooks/use-checkbox-tree';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
+import {
+  type SerializedQuestion,
+  type SourcesChipCounts,
+  sourcesChipCounts,
+  sourcesChipLabel,
+} from '@/components/chat/lib/mentions';
+import { EMPTY_QUESTION, messageMentions } from '@/components/chat/lib/question-draft';
 import { filterChatSourceViews, filterDocumentViews, searchViewTree } from '@/components/chat/lib/views';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
-import { ChatSettings, View } from '@/components/chat/types';
+import { ChatSettings, ChatSourceMode, View } from '@/components/chat/types';
+import type { ChatMentionTarget } from '@/components/chat/types/mention';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 
+import { MessageMentions } from './message-mentions';
 import { Spaces } from './spaces';
 
-export function RelatedViews() {
+/** A chat without mentions passes nothing. One with mentions passes the message and how to change it. */
+type RelatedViewsProps =
+  | { message?: undefined; onRemoveMention?: undefined }
+  | {
+      /**
+       * The message that is being written, as it would be sent: with the pages and people it
+       * mentions, and the pages it carries from the last question.
+       */
+      message: SerializedQuestion;
+      /** Takes a page or person out of that message: its pills in the box, and a page it carries. */
+      onRemoveMention: (target: ChatMentionTarget) => void;
+    };
+
+/** What a screen reader calls the sources that the chat reads as saved. */
+function savedSourcesName(mode: ChatSourceMode, saved: number, t: TFunction): string {
+  switch (mode) {
+    case 'workspace':
+      return t('chat.sourcesChip.wholeWorkspace');
+    case 'none':
+      return t('chat.sourcesChip.noSources');
+    case 'selected':
+    case 'inherited_parent':
+      return t('chat.sourcesChip.sources', { count: saved });
+  }
+}
+
+/** The chip in words, as "3 sources and 2 mentioned pages". Its text, "3 + 2", says too little read aloud. */
+function sourcesChipWords(mode: ChatSourceMode, { saved, mentioned }: SourcesChipCounts, t: TFunction): string {
+  const sources = savedSourcesName(mode, saved, t);
+
+  if (mentioned === 0) return sources;
+  // `sources` is translated text already. Escaped a second time, an apostrophe in it would read "&#39;".
+  return t('chat.sourcesChip.withMentionedPages', { sources, count: mentioned, interpolation: { escapeValue: false } });
+}
+
+export function RelatedViews({ message = EMPTY_QUESTION, onRemoveMention }: RelatedViewsProps) {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState('');
   const [open, setOpen] = useState(false);
+  const chipWordsId = useId();
   // The latest choice until its own save ends. The save of an earlier choice must not undo it.
   const [unsavedChoice, setUnsavedChoice] = useState<Partial<ChatSettings> | null>(null);
   const openGenerationRef = useRef(0);
+  // What is to happen once the popover is closed and has handed the keyboard back to the chip.
+  const afterCloseRef = useRef<() => void>();
 
   const {
     chatSettings,
@@ -66,7 +114,14 @@ export function RelatedViews() {
 
   const { selected, getCheckStatus, toggleNode, getInitialExpand } = useCheckboxTree(viewIds, scopedRoots);
 
-  const sourceCount = selected.size + preservedRagIds.length;
+  // A server without source modes says "the whole workspace" with full_workspace.
+  const mode: ChatSourceMode = sourceMode ?? (fullWorkspace ? 'workspace' : 'selected');
+  const chip = { mode, savedSourceIds: [...selected, ...preservedRagIds], mentions: message.mentions };
+  const chipLabel = sourcesChipLabel({
+    ...chip,
+    words: { all: t('chat.sourcesChip.all'), off: t('chat.sourcesChip.off') },
+  });
+  const mentioned = messageMentions(message);
 
   const saveChoice = useMemo(
     () =>
@@ -130,6 +185,14 @@ export function RelatedViews() {
     [flushPendingToggle, ragScopeState.status, refreshRagScope]
   );
 
+  const closeThen = useCallback(
+    (action: () => void) => {
+      afterCloseRef.current = action;
+      handleOpenChange(false);
+    },
+    [handleOpenChange]
+  );
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange} modal>
       <PopoverTrigger asChild={true}>
@@ -139,13 +202,26 @@ export function RelatedViews() {
           className='gap-0.5 px-1.5 text-sm text-text-secondary'
           variant={'ghost'}
           data-testid='chat-input-related-views'
+          aria-describedby={chipWordsId}
         >
           <DocIcon className='h-5 w-5 text-icon-secondary' />
-          {sourceCount}
+          {chipLabel}
           {viewsLoading ? <LoadingDots size={12} /> : <ChevronDown className='h-5 w-3' />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent asChild>
+      {/* The chip is named by the text it shows, which is what a voice user says to press it. */}
+      <span id={chipWordsId} hidden>
+        {sourcesChipWords(mode, sourcesChipCounts(chip), t)}
+      </span>
+      <PopoverContent
+        asChild
+        onCloseAutoFocus={() => {
+          const action = afterCloseRef.current;
+
+          afterCloseRef.current = undefined;
+          action?.();
+        }}
+      >
         <motion.div
           variants={MESSAGE_VARIANTS.getSelectorVariants()}
           initial='hidden'
@@ -153,6 +229,9 @@ export function RelatedViews() {
           className={'flex h-fit max-h-[360px] min-h-[200px] w-[300px] flex-col'}
           data-testid='chat-related-views-popover'
         >
+          {onRemoveMention && mentioned.length > 0 && (
+            <MessageMentions mentions={mentioned} onRemove={onRemoveMention} onLeave={closeThen} />
+          )}
           <SearchInput className='m-2' value={searchValue} onChange={setSearchValue} />
           <Separator />
           {preservedRagIds.length > 0 && (

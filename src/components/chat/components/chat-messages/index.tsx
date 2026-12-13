@@ -11,6 +11,7 @@ import { useUserLoader } from '@/components/chat/hooks/use-user-loader';
 import { ANIMATION_PRESETS } from '@/components/chat/lib/animations';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { AuthorType, User } from '@/components/chat/types';
+import type { ChatMention } from '@/components/chat/types/mention';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -30,7 +31,8 @@ const LoadingIndicator = () => (
 
 export function ChatMessages({ currentUser, onEditQuestion }: {
   currentUser?: User;
-  onEditQuestion: (question: string) => void;
+  /** Gives a question that was not sent back to the message box, with the pages and people it mentions. */
+  onEditQuestion: (question: string, mentions: readonly ChatMention[]) => void;
 }) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
@@ -151,8 +153,16 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
       >
         {sourceChoice && (
           <div data-testid='chat-pending-turn' className='message mb-4 flex shrink-0 flex-col gap-6'>
-            <HumanQuestion content={sourceChoice.message} userId={currentUser?.uuid ?? ''} fetchMember={fetchMember} />
-            <SourceReferenceMessage {...sourceChoice} onEdit={() => onEditQuestion(sourceChoice.message)} />
+            <HumanQuestion
+              content={sourceChoice.message}
+              mentions={sourceChoice.mentions}
+              userId={currentUser?.uuid ?? ''}
+              fetchMember={fetchMember}
+            />
+            <SourceReferenceMessage
+              {...sourceChoice}
+              onEdit={() => onEditQuestion(sourceChoice.message, sourceChoice.mentions)}
+            />
           </div>
         )}
         <InfiniteScroll

@@ -7,6 +7,7 @@ import { createBdd } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { expectChatMessageBoxText } from '../../support/chat-message-box';
 import { apiGet, apiPatch, apiPost } from '../../support/dashboard-shared-helpers';
 import { createFixtureGrid, readFixtureFolder } from '../../support/page-context-fixture';
 import { readDocumentTextBlock } from '../../support/page-context-manifest';
@@ -15,6 +16,7 @@ import {
   idForModel, readRecordedPrompt, selectFixtureChatModel, sendSharedQuestion, sourceReferenceReply, waitForSharedStarterQuestions,
 } from '../../support/page-starter-questions';
 import { shareFixturePage } from '../../support/rooted-page-context';
+import { ChatSelectors } from '../../support/selectors';
 import { reportsUncheckedTask } from '../../support/unchecked-task-answer';
 
 const { Before, Given, When, Then } = createBdd();
@@ -192,7 +194,7 @@ async function chooseWorkspaceSources(page: Page, request: APIRequestContext, st
 
   await apiPost(request, state.owner.token, path, { source_mode: 'workspace', full_workspace: true, rag_ids: [] });
   await page.reload();
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
 }
 
 Then('the chat offers questions about the radio code and the cobalt barge task', async ({ page }) => {
@@ -267,7 +269,7 @@ Given('a shared Employees database sits beside Page ABC and the chat has zero se
   );
 
   expect(saved.source_mode).toBe('workspace');
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
   state.employees = { grid, nameField: name.id, saved };
 });
 
@@ -354,7 +356,7 @@ Given('a shared Departments database has annual budgets and zero pages are selec
 
   await shareFixturePage(request, owner.token, workspace, grid.container, reader.email);
   if (!state.employees) await chooseWorkspaceSources(page, request, state);
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
   state.departments = grid;
 });
 
@@ -380,7 +382,7 @@ Then('the budget answer and its source are still visible after reload', async ({
 
   await expect(reply.locator('[data-slate-editor="true"]')).toHaveText('$1,200.07');
   await expect(reply.getByRole('button', { name: 'Departments', exact: true })).toBeVisible();
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
 });
 
 Then('the chat gives the verified roster count with one database source', async ({ page }) => {
@@ -439,7 +441,7 @@ Then('the answer gives the exact headcount and cites the Employees database with
   };
 
   await expectCountWithSource();
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
   const after = await apiGet<{ source_mode: string; rag_ids: string[] }>(
     request, state.owner.token, `/api/chat/${state.workspace}/${openedChat(state).chat}/settings`
   );
@@ -538,7 +540,7 @@ Then('the single saved follow-up names each employee and its database link opens
 
   await page.reload();
   await expectNames();
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
   await page.screenshot({ path: $testInfo.outputPath('employee-names-answer.png') });
   await openEmployeesSource(page, answerId, grid, nameField);
   await page.screenshot({ path: $testInfo.outputPath('employee-names-source.png') });
@@ -717,7 +719,7 @@ async function previewQuestion(
   await expect(async () => {
     await apiPost(page.request, state.owner.token, endpoint, expected);
   }).toPass({ timeout: 30_000 });
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   const [preview] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === endpoint),
     page.getByTestId('chat-input-send').click(),
@@ -797,7 +799,7 @@ When('I edit the pending question and send the revised draft again', async ({ pa
   const state = scenario(page);
   const question = dispatchLinkQuestion(page, state);
 
-  await expect(page.locator('textarea')).toHaveValue(question);
+  await expectChatMessageBoxText(page, question);
   const revised = question.replace('Which task', 'Which unfinished task');
 
   await previewQuestion(page, state, revised, { confirm: false, view_ids: [state.grid.tab] });
@@ -872,7 +874,7 @@ When('I send a linked question and the server returns a future interaction type'
     } } });
   });
   state.sourceQuestion = question;
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   await page.getByTestId('chat-input-send').click();
 });
 

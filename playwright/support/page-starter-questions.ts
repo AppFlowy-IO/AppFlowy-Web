@@ -8,6 +8,8 @@ import { AuthorType, MessageType, StreamType, type ChatMessage } from '../../src
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from './auth-utils';
 import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { requireLocalPageContextServices, signInPageContextActor } from './page-context-manifest';
+import { parseRecordedPrompt } from './recorded-prompt';
+import { ChatSelectors } from './selectors';
 import { TestConfig } from './test-config';
 
 export function sourceReferenceReply(page: Page) {
@@ -114,6 +116,20 @@ interface ProviderSource {
   text: string;
 }
 
+/**
+ * A page or person the question mentions, as the model is told of it: by the alias that stands in
+ * the question in its place (`@P1`, `@U1`), with the page's title or the person's name as data.
+ */
+interface ProviderMention {
+  ref: string;
+  source?: string;
+  page?: string;
+  title?: string;
+  person?: string;
+  uid?: string;
+  name?: string;
+}
+
 /** The model reads only the first digits of a page or row ID. */
 export function idForModel(id: string) {
   return id.slice(0, 8);
@@ -143,7 +159,9 @@ export function readRecordedPrompt(requests: RecordedRequest[]) {
   const content = answers[0].messages.filter((message) => message.role === 'user').pop()?.content;
   const text = Array.isArray(content) ? content.map((part) => part.text || '').join('') : content;
 
-  return JSON.parse(text || '{}') as { question: string; evidence: { sources: ProviderSource[]; row_query?: unknown } };
+  return parseRecordedPrompt<{ sources: ProviderSource[]; row_query?: unknown; mentions?: ProviderMention[] }>(
+    text ?? ''
+  );
 }
 
 /** Chromium can discard the completed NDJSON body from its debugging protocol. Clone this one
@@ -214,7 +232,7 @@ export async function sendSharedQuestion(
     posted('/message/answer'),
     starterParent
       ? page.getByRole('button', { name: question, exact: true }).click()
-      : page.locator('textarea').fill(question).then(() => page.getByTestId('chat-input-send').click()),
+      : ChatSelectors.messageBox(page).fill(question).then(() => page.getByTestId('chat-input-send').click()),
   ]);
 
   expect(stream.request().postDataJSON()).toMatchObject({ chat_id: chat, question_id: sent.message_id });

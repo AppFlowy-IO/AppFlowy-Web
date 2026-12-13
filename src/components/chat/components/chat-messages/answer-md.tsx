@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/chat/components/ui/alert';
 import { useEditorContext } from '@/components/chat/provider/editor-provider';
 
 import { AnswerChecklist } from './answer-checklist';
+import { normalizeAnswerTables } from './answer-tables';
 import { resolveCitationMarkdown } from './citation-markdown';
 
 import type { ResolvedMessageSource } from './message-sources';
@@ -42,7 +43,10 @@ function AnswerEditor({ mdContent, id, sources = EMPTY_RESOLVED_SOURCES, finishe
   const editor = useEditor();
   const answer = useRef<HTMLDivElement>(null);
   const [drawing, redraw] = useReducer((count: number) => count + 1, 0);
-  const renderedContent = useMemo(() => resolveCitationMarkdown(mdContent, sources), [mdContent, sources]);
+  const renderedContent = useMemo(
+    () => resolveCitationMarkdown(normalizeAnswerTables(mdContent), sources),
+    [mdContent, sources]
+  );
 
   // Applying Markdown replaces the editor's text without redrawing it. Redraw before the browser
   // paints, so new text and citation names appear in place instead of on some later render.
@@ -60,7 +64,7 @@ function AnswerEditor({ mdContent, id, sources = EMPTY_RESOLVED_SOURCES, finishe
   return (
     <>
       {id !== undefined && <RegisterMessageEditor editor={editor} id={id} />}
-      <div ref={answer} className='w-full min-w-0 self-start'>
+      <div ref={answer} className='w-full min-w-0 self-start [&_col]:!w-auto [&_td]:!w-auto [&_td]:!min-w-28'>
         <ErrorBoundary
           fallback={
             <Alert variant={'destructive'}>

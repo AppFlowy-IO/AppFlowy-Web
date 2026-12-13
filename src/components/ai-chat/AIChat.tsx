@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getAxiosInstance } from '@/application/services/js-services/http';
 import { getUserIconUrl } from '@/application/user-metadata';
 import { useAIChatContext } from '@/components/ai-chat/AIChatProvider';
+import { ChatMentionComposer } from '@/components/ai-chat/mentions/ChatMentionComposer';
+import { ChatMentionsProvider } from '@/components/ai-chat/mentions/ChatMentionsProvider';
+import { renderQuestionMention } from '@/components/ai-chat/mentions/QuestionMention';
 import { useAppOperations, useCurrentWorkspaceId, useOpenPageModal } from '@/components/app/app.hooks';
 import { useCurrentUserWorkspaceAvatar } from '@/components/app/useWorkspaceMemberProfile';
 import { Chat } from '@/components/chat/chat';
@@ -109,20 +112,25 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
       className={'relative flex w-full transform justify-center'}
     >
       <div className={'w-[952px] max-w-full px-24 max-sm:px-6'}>
-        <Chat
-          workspaceId={workspaceId}
-          requestInstance={requestInstance}
-          chatId={chatId}
-          currentUser={chatUser}
-          selectionMode={selectionMode}
-          onOpenSelectionMode={handleOpenSelectionMode}
-          onCloseSelectionMode={handleCloseSelectionMode}
-          openingViewId={(drawerOpen && openViewId) || undefined}
-          onCloseView={onCloseView}
-          onOpenView={handleOpenSource}
-          loadDatabasePrompts={loadDatabasePrompts}
-          testDatabasePromptConfig={testDatabasePromptConfig}
-        />
+        {/* What a reader may see of the pages and people that questions mention is kept once for the chat. */}
+        <ChatMentionsProvider workspaceId={workspaceId} chatId={chatId}>
+          <Chat
+            workspaceId={workspaceId}
+            requestInstance={requestInstance}
+            chatId={chatId}
+            currentUser={chatUser}
+            selectionMode={selectionMode}
+            onOpenSelectionMode={handleOpenSelectionMode}
+            onCloseSelectionMode={handleCloseSelectionMode}
+            openingViewId={(drawerOpen && openViewId) || undefined}
+            onCloseView={onCloseView}
+            onOpenView={handleOpenSource}
+            loadDatabasePrompts={loadDatabasePrompts}
+            testDatabasePromptConfig={testDatabasePromptConfig}
+            mentionComposer={ChatMentionComposer}
+            renderQuestionMention={renderQuestionMention}
+          />
+        </ChatMentionsProvider>
       </div>
 
       {

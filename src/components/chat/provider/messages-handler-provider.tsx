@@ -17,9 +17,27 @@ import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from 
 import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
+import { useQuestionMentions } from '@/components/chat/hooks/use-question-mentions';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
 import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
+import {
+  carriedRefusalNotice,
+  type CarriedRefusalNotice,
+  type MentionedQuestion,
+  newestQuestionOf,
+  pagesCarriedFrom,
+  refusedCarriedPages,
+  type ReleasedPages,
+  releasePages,
+} from '@/components/chat/lib/carried-pages';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
+import {
+  chatMentionCapability,
+  chatNameFromQuestion,
+  mentionedPageIds,
+  withCarriedPages,
+} from '@/components/chat/lib/mentions';
+import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
 import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
@@ -34,6 +52,7 @@ import {
   RepeatedChatMessage,
   ResponseFormat,
 } from '@/components/chat/types';
+import type { ChatMention } from '@/components/chat/types/mention';
 import { getErrorMessage } from '@/utils/errors';
 
 import { useMessageAnimation } from './message-animation-provider';
@@ -44,9 +63,19 @@ import { useSuggestionsContext } from './suggestions-provider';
 
 interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
-  /** Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it. */
+  /**
+   * Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it.
+   * `mentions` are the pages and people picked from the @ menu, with their ranges in `message`. When the server
+   * refuses some, the promise rejects with a `ChatMentionRejectedError` and nothing is reported here: the caller
+   * shows the refusal where the mentions were written.
+   * A question that is no starter also takes `carriedPages` along, after its own mentions. One of those that the
+   * server refuses is taken out and reported here, because no caller wrote it.
+   */
   submitQuestion: (
-    message: string, starter?: { pageContextId: string; session: TokenSessionWitness }, onShown?: () => void
+    message: string,
+    starter?: { pageContextId: string; session: TokenSessionWitness },
+    onShown?: () => void,
+    mentions?: readonly ChatMention[]
   ) => Promise<boolean>;
   submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
   failedInitialPrompt: string | null;
@@ -72,9 +101,33 @@ interface MessagesHandlerContextTypes {
   registerChatSettingsFlush: (flush: () => Promise<void>) => () => void;
   ragScopeState: RagScopeLoadState;
   refreshRagScope: () => void;
+  /**
+   * The pages that the reader's last question in this chat mentioned. The next question carries them as context
+   * without a place in its text, so that the server reads them again, until the reader takes one out. There are
+   * none in a chat that takes no page mentions, nor in an app that cannot show them in Sources.
+   */
+  carriedPages: readonly string[];
+  /** Takes a page out of what the next question carries. It does nothing while a question is being sent. */
+  stopCarryingPage: (viewId: string) => void;
 }
 
 export const MessagesHandlerContext = createContext<MessagesHandlerContextTypes | undefined>(undefined);
+
+const NO_MENTIONS: readonly ChatMention[] = [];
+
+/** What the next question takes along: the pages, and the question of the reader that they come from. */
+interface CarriedPages {
+  pages: readonly string[];
+  from?: MentionedQuestion;
+}
+
+const NOTHING_CARRIED: CarriedPages = { pages: [] };
+
+/** The words that tell the sender of carried pages that the server refused. */
+const CARRIED_REFUSAL_TEXT = {
+  send_again: 'chat.mentions.carriedRefused',
+  edit_first: 'chat.mentions.carriedRemoved',
+} as const satisfies Record<CarriedRefusalNotice['kind'], string>;
 
 interface AnswerStreamRequest {
   scope: { disposed: boolean };
@@ -102,7 +155,7 @@ function latestOwnUnansweredId(head: ChatMessage | undefined, userId?: string) {
 
 function useMessagesHandler() {
   const { t } = useTranslation();
-  const { workspaceId, chatId, requestInstance, currentUser } = useChatContext();
+  const { workspaceId, chatId, requestInstance, currentUser, renderQuestionMention } = useChatContext();
 
   const { chatSettings, readCurrentSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
     useChatSettingsLoader();
@@ -150,6 +203,25 @@ function useMessagesHandler() {
   const messageIdsRef = useRef(messageIds);
 
   messageIdsRef.current = messageIds;
+
+  // The reader's newest question in the chat, sent or still on its way.
+  const lastOwnQuestion = useMemo(
+    () => newestQuestionOf(currentUser?.uuid, messageIds, getMessage),
+    [currentUser?.uuid, messageIds, getMessage]
+  );
+  const [releasedPages, setReleasedPages] = useState<ReleasedPages>();
+  // Pages are carried where the chat takes page mentions and the app draws them.
+  const carriesPages = chatMentionCapability(chatSettings).pages && Boolean(renderQuestionMention);
+  const lastMentions = useQuestionMentions(carriesPages ? lastOwnQuestion : undefined);
+  const carried = useMemo<CarriedPages>(() => {
+    if (!carriesPages || !lastOwnQuestion) return NOTHING_CARRIED;
+    const from = { questionId: lastOwnQuestion.message_id, mentions: lastMentions };
+
+    return { pages: pagesCarriedFrom(from, releasedPages), from };
+  }, [carriesPages, lastOwnQuestion, releasedPages, lastMentions]);
+  const carriedRef = useRef(carried);
+
+  carriedRef.current = carried;
 
   const { responseFormat, responseMode, getMessageResponseFormat, setResponseFormatWithId } = useResponseFormatContext();
 
@@ -297,7 +369,7 @@ function useMessagesHandler() {
   }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
 
   const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
-    async (message, starter, onShown) => {
+    async (message, starter, onShown, mentions = NO_MENTIONS) => {
       if (questionSendingRef.current) {
         const error = new Error('A question is already being sent');
 
@@ -308,6 +380,9 @@ function useMessagesHandler() {
       let optimisticId: number | undefined;
       const senderSession = starter?.session ?? captureTokenSession();
       const isCurrent = () => !streamScope.disposed && isTokenSessionCurrent(senderSession);
+      // A starter takes no mentions. Any other question takes along the pages of the reader's last one.
+      const carriedAlong = starter ? NOTHING_CARRIED : carriedRef.current;
+      const sent = withCarriedPages(mentions, carriedAlong.pages);
 
       questionSendingRef.current = true;
       try {
@@ -318,9 +393,13 @@ function useMessagesHandler() {
         if (!isCurrent()) return false;
 
         const saved = readCurrentSettings();
-        const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0;
+        // A page the question mentions is read for it alone, and discovery would offer it as a saved
+        // source. A page it only carries does not count: it goes with every later question as well,
+        // and would turn discovery off for the rest of the chat.
+        const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0 &&
+          mentionedPageIds(mentions).length === 0;
 
-        if (!(await confirmSources(message, senderSession, discoverWikiSources)) || !isCurrent()) return false;
+        if (!(await confirmSources(message, senderSession, discoverWikiSources, sent)) || !isCurrent()) return false;
 
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.
@@ -339,7 +418,9 @@ function useMessagesHandler() {
           {
             message_id: fakeMessageId,
             content: message,
-            author,
+            // The mentions show at once. They go on an author of this message's own: `author` is also
+            // laid over the saved question below, where it must leave the server's `meta` as it is.
+            author: sent.length > 0 ? { ...author, meta: { mentions: sent } } : author,
           },
           0
         );
@@ -354,6 +435,7 @@ function useMessagesHandler() {
           ...(starter && { starter_page_context_id: starter.pageContextId }),
           prompt_id: promptId,
           model_name: selectedModelNameRef.current,
+          ...(sent.length > 0 && { mentions: sent }),
         });
 
         // The question now belongs to shared history. A token refresh in another tab may
@@ -391,7 +473,8 @@ function useMessagesHandler() {
             const view = await requestInstance.getCurrentView();
 
             if (ownsSavedTurn() && isFirstMessage && view) {
-              await requestInstance.updateViewName(view, message);
+              // A page is named in plain words: "Q3 Plan summary", not "@Q3 Plan summary".
+              await requestInstance.updateViewName(view, chatNameFromQuestion(message, sent));
             }
             // eslint-disable-next-line
           } catch (e: any) {
@@ -403,6 +486,26 @@ function useMessagesHandler() {
         // eslint-disable-next-line
       } catch (e: any) {
         if (!isCurrent()) return false;
+        if (e instanceof ChatMentionRejectedError) {
+          // The settings this chat was opened with offered pages. Read whether they still are.
+          if (e.rejections.some(({ reason }) => reason === 'unsupported')) void fetchChatSettings();
+          // The next question no longer carries a page that the server refused.
+          const refused = refusedCarriedPages(carriedAlong.pages, sent, e.rejections);
+
+          const { from } = carriedAlong;
+
+          if (from && refused.length > 0) {
+            setReleasedPages((released) => releasePages(released, from, refused));
+          }
+
+          // The message box names refused mentions beside what the sender wrote, so no toast repeats
+          // them. Only a carried page that the box does not mention is told of here.
+          const notice = carriedRefusalNotice(refused, mentions, e.rejections);
+
+          if (notice) toast.error(t(CARRIED_REFUSAL_TEXT[notice.kind], { count: notice.count }));
+          return Promise.reject(e);
+        }
+
         if (optimisticId === undefined) {
           toast.error(e.message);
         } else {
@@ -432,6 +535,7 @@ function useMessagesHandler() {
       registerFetchSuggestions,
       createAssistantMessage,
       confirmSources,
+      fetchChatSettings,
       readCurrentSettings,
       waitForSourceEdits,
       responseFormat,
@@ -440,6 +544,14 @@ function useMessagesHandler() {
       streamScope,
     ]
   );
+
+  const stopCarryingPage = useCallback((viewId: string) => {
+    const question = carriedRef.current.from;
+
+    // What a question takes along is settled once it is on its way.
+    if (!question || questionSendingRef.current) return;
+    setReleasedPages((released) => releasePages(released, question, [viewId]));
+  }, []);
 
   // The empty view unmounts when the optimistic question appears, then remounts on rollback.
   const initialPromptAttempt = useRef<{ prompt: string; failed: boolean }>();
@@ -678,6 +790,8 @@ function useMessagesHandler() {
       registerChatSettingsFlush,
       ragScopeState,
       refreshRagScope,
+      carriedPages: carried.pages,
+      stopCarryingPage,
     }),
     [
       fetchMessages,
@@ -699,6 +813,8 @@ function useMessagesHandler() {
       registerChatSettingsFlush,
       ragScopeState,
       refreshRagScope,
+      carried,
+      stopCarryingPage,
     ]
   );
 }

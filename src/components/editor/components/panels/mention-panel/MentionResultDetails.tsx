@@ -121,22 +121,24 @@ function MentionResultReasonChip({ chip, nowMs }: { chip: MentionReasonChip; now
 
 /**
  * The label of a result with the item details on: the title; under it the breadcrumb of a page,
- * database or row, or the subtitle of anything else (a person's address); and at the end of the row
- * its reason chip, if any.
+ * database or row, or the subtitle of anything else (a person's address, unless `hideAddress`); and
+ * at the end of the row its reason chip, if any.
  */
 export function MentionResultDetailsLabel({
   item,
   navKey,
   title,
   details,
+  hideAddress = false,
 }: {
   item: MentionSearchResultItem;
   navKey: string;
   title: string;
   details: MentionItemDetails;
+  hideAddress?: boolean;
 }) {
   const pageLike = isMentionPageLikeKind(item.kind);
-  const secondary = pageLike ? mentionItemBreadcrumb(item) : item.subtitle;
+  const secondary = pageLike ? mentionItemBreadcrumb(item) : hideAddress ? undefined : item.subtitle;
   const view = pageLike ? mentionItemLocalView(details.snapshot, item, navKey) : undefined;
   const personId = mentionItemPersonId(item);
   const nowMs = Date.now();

@@ -50,6 +50,22 @@ afterEach(() => {
   }
 });
 
+it('skips pasted files when the editor has no insertion point', () => {
+  const editor = setup();
+  const upload = jest.fn();
+  editor.uploadFile = upload;
+  editor.deselect();
+  editor.insertData({
+    files: [new File(['mp4'], 'video.mp4', { type: 'video/mp4' })],
+    getData: () => '',
+    types: ['Files'],
+  } as unknown as DataTransfer);
+  expect(editor.selection).toBeNull();
+  expect(editor.children).toHaveLength(1);
+  expect(editor.children[0]).toMatchObject({ type: BlockType.Paragraph });
+  expect(upload).not.toHaveBeenCalled();
+});
+
 it('pastes Videos as Video blocks and other attachments as file blocks in original order', async () => {
   const editor = setup();
   editor.insertData({

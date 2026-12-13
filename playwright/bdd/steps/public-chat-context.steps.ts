@@ -6,9 +6,11 @@ import { createBdd, type DataTable } from 'playwright-bdd';
 import { ViewLayout } from '../../../src/application/types';
 import { AuthorType, type ChatMessage, type ChatMessageMetadata, OutputContent, OutputLayout, StreamType } from '../../../src/components/chat/types/request';
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { expectChatMessageBoxText } from '../../support/chat-message-box';
 import { emitChatFrame, expectStreamRequests, installChatProgressStream } from '../../support/chat-progress-stream';
 import { apiGet, apiPost } from '../../support/dashboard-shared-helpers';
 import { createStarterActor, createStarterView, createStarterWorkspace } from '../../support/page-starter-questions';
+import { ChatSelectors } from '../../support/selectors';
 
 import type ErrorCatalog from '../../../src/application/errors/shared-error-catalog.json';
 
@@ -110,7 +112,7 @@ When('I enable web search in the composer', async ({ page }) => {
 When('I ask {string} in the workspace chat', async ({ page }, question: string) => {
   const current = state(page);
 
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   const [persisted, answered] = await Promise.all([
     page.waitForResponse((res) => new URL(res.url()).pathname === current.path + '/message/question'),
     page.waitForResponse((res) => new URL(res.url()).pathname === current.path + '/message/answer'),
@@ -130,7 +132,7 @@ When('the question service returns HTTP 503 as I send {string}', async ({ page }
   await page.route((url) => url.pathname === path, (route) => route.fulfill({
     status: 503, contentType: 'text/plain', body: 'Service Unavailable',
   }), { times: 1 });
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   const [response] = await Promise.all([
     page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === path),
     page.getByTestId('chat-input-send').click(),
@@ -143,7 +145,7 @@ Then('my draft is intact with a readable send error and the chat has no saved qu
   const { path, token } = state(page);
 
   await expect(page.getByText('Chat is temporarily unavailable. Try sending your message again.', { exact: true })).toBeVisible();
-  await expect(page.locator('textarea')).toHaveValue('what is llm');
+  await expectChatMessageBoxText(page, 'what is llm');
   await expect(page.locator('#messages-scroller [data-message-id]')).toHaveCount(0);
   await expect(page.getByText(/Request failed with status code 503/i)).toHaveCount(0);
   expect((await apiGet<{ messages: ChatMessage[] }>(request, token, path + '/message')).messages).toHaveLength(0);
@@ -168,7 +170,7 @@ Then('the chat saves one question and its answer', async ({ page, request }) => 
     expect.objectContaining({ content: 'what is llm', author: expect.objectContaining({ author_type: AuthorType.Human }) }),
     expect.objectContaining({ content: explanation, author: expect.objectContaining({ author_type: AuthorType.AI }) }),
   ]));
-  await expect(page.locator('textarea')).toHaveValue('');
+  await expectChatMessageBoxText(page, '');
   await expect(page.locator('#messages-scroller').getByText(explanation, { exact: true })).toBeVisible();
 });
 
@@ -182,12 +184,12 @@ Given('the parent source picker cannot load its page tree', async ({ page }) => 
     page.reload(),
   ]);
 
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
 });
 
 Then('the answer appears with zero selected pages', async ({ page }) => {
   await expect(page.locator('#messages-scroller').getByText(explanation, { exact: true })).toBeVisible();
-  await expect(page.getByTestId('chat-input-related-views')).toHaveText('0');
+  await expect(page.getByTestId('chat-input-related-views')).toHaveText('All');
 });
 
 Given('the public search cannot verify the price', async ({ page }) => {
@@ -273,7 +275,7 @@ async function sendWithControlledStream(page: Page, question: string, previous: 
   const current = state(page);
 
   if (!previous.length) await installChatProgressStream(page, current.path);
-  await page.locator('textarea').fill(question);
+  await ChatSelectors.messageBox(page).fill(question);
   const saved = page.waitForResponse((r) => new URL(r.url()).pathname === current.path + '/message/question');
 
   await page.getByTestId('chat-input-send').click();
