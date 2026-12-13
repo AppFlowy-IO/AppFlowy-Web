@@ -8,6 +8,7 @@ import {
   useUserWorkspaceInfo,
 } from '@/components/app/app.hooks';
 import { AppOutlineContext, AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
+import { QuestionPageResolverContext } from '@/components/chat/hooks/use-question-mentions';
 import { useCurrentUser } from '@/components/main/app.hooks';
 
 import { chatMentionReader } from './chat-mention-reader';
@@ -66,5 +67,9 @@ export function ChatMentionsProvider({
     [store, seesContactDetails, ownerUid]
   );
 
-  return <ChatMentionsContext.Provider value={mentions}>{children}</ChatMentionsContext.Provider>;
+  return (
+    <ChatMentionsContext.Provider value={mentions}>
+      <QuestionPageResolverContext.Provider value={store}>{children}</QuestionPageResolverContext.Provider>
+    </ChatMentionsContext.Provider>
+  );
 }

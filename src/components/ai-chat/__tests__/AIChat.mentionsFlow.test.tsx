@@ -286,13 +286,12 @@ function pillsIn(element: Element | null) {
   }));
 }
 
-/** The questions of the thread, oldest first: the id of each, the pages it carried, its text and its pills. */
+/** The questions of the thread, oldest first: the id, text and inline pills of each. */
 function thread() {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-message-id]'))
     .filter((row) => row.querySelector('.whitespace-pre-wrap'))
     .map((row) => ({
       id: Number(row.dataset.messageId),
-      context: pillsIn(row.querySelector('[data-testid="chat-question-context"]')).map(({ text }) => text),
       text: row.querySelector('.whitespace-pre-wrap')?.textContent,
       pills: pillsIn(row.querySelector('.whitespace-pre-wrap')),
     }))
@@ -407,6 +406,104 @@ const QUESTION_MENTIONS: ChatMention[] = [
 const sentBefore = (): ChatMessage =>
   savedQuestion({ content: QUESTION, message_type: MessageType.User, mentions: QUESTION_MENTIONS });
 
+describe('a database whose first tab has a different name', () => {
+  const projects = '44444444-4444-4444-8444-444444444444';
+  const completed = '55555555-5555-4555-8555-555555555555';
+  const databaseId = '66666666-6666-4666-8666-666666666666';
+  const extra = { is_space: false, database_id: databaseId };
+  const tab = view(completed, 'Completed Project', { layout: ViewLayout.Grid, extra });
+  const database = view(projects, 'projects', {
+    layout: ViewLayout.Grid,
+    extra: { ...extra, is_database_container: true },
+    children: [tab],
+  });
+
+  beforeEach(() => {
+    outline = [view('space', 'General', { extra: { is_space: true }, children: [database] })];
+  });
+
+  it('sends the database selected in the menu and uses its title for the follow-up', async () => {
+    mockSearch.mockResolvedValue({
+      sections: [
+        {
+          kind: 'databases',
+          title: 'Databases',
+          items: [{
+            kind: 'database',
+            object_id: databaseId,
+            title: 'projects',
+            mention: { type: 'database', database_id: databaseId, database_view_id: completed },
+          }],
+        },
+      ],
+    });
+    await openChat();
+    await type('summarize ');
+    await type('@');
+    await pick(/projects/);
+    await pressEnter();
+    expect(sentPayload().content).toBe('summarize @projects');
+    expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: projects, start: 10, end: 19 }]);
+    await serverAnswers();
+    expect(thread()[0].text).toBe('summarize projects');
+
+    await type('How many?');
+    await pressEnter();
+    expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: projects }]);
+    await serverAnswers();
+  });
+
+  it('resolves a saved database when its outline arrives after the chat', async () => {
+    const loaded = outline;
+
+    mockLoadViewMeta.mockResolvedValue(null);
+    outline = [];
+    history = [
+      savedQuestion({
+        content: 'summarize @projects',
+        message_type: MessageType.User,
+        mentions: [{ type: 'page', view_id: completed, start: 10, end: 19 }],
+      }),
+    ];
+    await openChat();
+    outline = loaded;
+    act(() => void mockEmitter.emit(APP_EVENTS.OUTLINE_LOADED, outline));
+    expect(thread()[0].text).toBe('summarize projects');
+    await type('How many?');
+    await pressEnter();
+    expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: projects }]);
+    await serverAnswers();
+  });
+
+  it.each([
+    ['projects', 'General', projects],
+    ['Completed Project', 'General / projects', completed],
+  ])('shows a saved @%s in the question, Sources and the preview card', async (title, path, target) => {
+    const content = 'summarize @' + title;
+
+    history = [savedQuestion({
+      content,
+      message_type: MessageType.User,
+      mentions: [{ type: 'page', view_id: completed, start: 10, end: content.length }],
+    })];
+    await openChat();
+    expect(thread()[0].text).toBe('summarize ' + title);
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
+    expect(carriedRow()).toBeNull();
+    fireEvent.click(sourcesChip());
+    const list = await screen.findByRole('list', { name: 'This message' });
+    const pill = within(list).getByRole('button', { name: 'Page: ' + title });
+
+    act(() => pill.focus());
+    fireEvent.keyDown(pill, { key: 'ArrowDown' });
+    expect(screen.getByTestId('chat-mention-page-title').textContent).toBe(title);
+    expect(screen.getByTestId('chat-mention-page-path').textContent).toBe(path);
+    fireEvent.click(within(card() as HTMLElement).getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(mockOpenPagePreview).toHaveBeenCalledWith(target, { placement: 'side', rowId: undefined }));
+    expect(history[0].author.meta?.mentions).toEqual([{ type: 'page', view_id: completed, start: 10, end: content.length }]);
+  });
+});
+
 describe('a question that mentions a person and a page', () => {
   it('is sent with what the @ menu picked, and shows it as pills from the moment it is sent', async () => {
     await openChat();
@@ -437,26 +534,27 @@ describe('a question that mentions a person and a page', () => {
 
     // The server has not answered. The question is in the chat with its pills, and the box is empty.
     expect(thread()).toEqual([
-      { id: expect.any(Number), context: [], text: QUESTION_SHOWN, pills: [ANNIE_PILL, PLAN_PILL] },
+      { id: expect.any(Number), text: QUESTION_SHOWN, pills: [ANNIE_PILL, PLAN_PILL] },
     ]);
     expect(thread()[0].id).not.toBe(100);
     expect(shownText(messageBox())).toBe('');
 
     await serverAnswers();
     // The saved question has the mentions the server stored, and shows the same pills.
-    expect(thread()).toEqual([{ id: 100, context: [], text: QUESTION_SHOWN, pills: [ANNIE_PILL, PLAN_PILL] }]);
+    expect(thread()).toEqual([{ id: 100, text: QUESTION_SHOWN, pills: [ANNIE_PILL, PLAN_PILL] }]);
 
-    // The page goes with the next question, on screen above the box, and the chip goes on counting it.
-    expect(pillsIn(carriedRow())).toEqual([PLAN_PILL]);
+    // The sources chip counts the page without adding a second row above the composer.
+    expect(carriedRow()).toBeNull();
     expect(sourcesChip().textContent).toBe('All + 1');
     await type('And hiring?');
     await pressEnter();
     expect(sentPayload().mentions).toEqual([{ type: 'page', view_id: PLAN }]);
     await flush();
     await serverAnswers();
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
     expect(thread()).toEqual([
-      { id: 100, context: [], text: QUESTION_SHOWN, pills: [ANNIE_PILL, PLAN_PILL] },
-      { id: 101, context: ['Q3 Plan'], text: 'And hiring?', pills: [] },
+      { id: 100, text: QUESTION_SHOWN, pills: [ANNIE_PILL, PLAN_PILL] },
+      { id: 101, text: 'And hiring?', pills: [] },
     ]);
 
     // A mention notifies no one, saves no source, and reports nothing.
@@ -478,7 +576,10 @@ describe('a question that mentions a person and a page', () => {
       text: '@Annie Lee what about Q3 Plan (final)?',
       pills: [ANNIE_PILL, { ...PLAN_PILL, text: 'Q3 Plan (final)' }],
     });
-    expect(pillsIn(carriedRow())).toEqual([{ ...PLAN_PILL, text: 'Q3 Plan (final)' }]);
+    fireEvent.click(sourcesChip());
+    const sources = await screen.findByRole('list', { name: 'This message' });
+
+    expect(pillsIn(sources)).toEqual([{ ...PLAN_PILL, text: 'Q3 Plan (final)' }]);
   });
 
   it('opens the page beside the chat from its card, and shows who the person is', async () => {
@@ -517,7 +618,7 @@ describe('a question that mentions a person and a page', () => {
     expect(mockLoadViewMeta).not.toHaveBeenCalled();
   });
 
-  it('keeps the closed picker and an unchanged carried page out of ordinary text edits', async () => {
+  it('keeps the closed picker and the sent page pill out of ordinary text edits', async () => {
     const panelModule = await import('@/components/editor/components/panels/mention-panel/MentionPanel');
     const pageModule = await import('@/components/ai-chat/mentions/QuestionPagePill');
     const panel = jest.spyOn(panelModule, 'MentionPanel');
@@ -526,7 +627,8 @@ describe('a question that mentions a person and a page', () => {
     try {
       history = [sentBefore()];
       await openChat();
-      expect(pillsIn(carriedRow())).toEqual([PLAN_PILL]);
+      expect(thread()[0].pills).toEqual([ANNIE_PILL, PLAN_PILL]);
+      expect(carriedRow()).toBeNull();
       expect(screen.queryByTestId('mention-panel')).toBeNull();
       expect(panel).not.toHaveBeenCalled();
       page.mockClear();
@@ -544,7 +646,7 @@ describe('a question that mentions a person and a page', () => {
   it('updates an open page card when the page moves to a private space', async () => {
     history = [sentBefore()];
     await openChat();
-    const page = within(screen.getByTestId('chat-input-carried-pages')).getByTestId('chat-question-mention');
+    const page = screen.getByRole('button', { name: 'Page: Q3 Plan' });
 
     act(() => page.focus());
     fireEvent.keyDown(page, { key: 'ArrowDown' });
@@ -677,7 +779,7 @@ describe('a chat whose server knows no mentions', () => {
     await flush();
     await serverAnswers();
 
-    expect(thread()).toEqual([{ id: 100, context: [], text: 'mail @annie about the plan', pills: [] }]);
+    expect(thread()).toEqual([{ id: 100, text: 'mail @annie about the plan', pills: [] }]);
     expect(carriedRow()).toBeNull();
   });
 

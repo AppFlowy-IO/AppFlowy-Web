@@ -51,7 +51,6 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Log } from '@/utils/log';
 
-import { CarriedPages } from './carried-pages';
 import { MentionRefusals } from './mention-refusals';
 import { ModelSelector } from './model-selector';
 import { PromptModal } from './prompt-modal';
@@ -272,14 +271,6 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
     focusBox();
   };
 
-  const handleStopCarrying = useCallback(
-    (viewId: string) => {
-      stopCarryingPage(viewId);
-      focusBox();
-    },
-    [stopCarryingPage, focusBox]
-  );
-
   // From the sources popover: the page or person leaves the message altogether.
   const handleRemoveMention = (target: ChatMentionTarget) => {
     setDraft((current) => questionWithoutMention(current, target));
@@ -341,7 +332,6 @@ export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }
       exit='hidden'
       className={'w-full'}
     >
-      <CarriedPages viewIds={carriedPages} disabled={questionSending} onRemove={handleStopCarrying} />
       <div
         ref={containerRef}
         className={`relative flex flex-col justify-between gap-1 border ${

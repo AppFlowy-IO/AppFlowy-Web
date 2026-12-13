@@ -39,7 +39,6 @@ let mockBox: ChatMentionComposerProps | undefined;
 let mockBoxFails = false;
 // The pages the next question carries from the reader's last one, and whether a question is on its way.
 let mockCarried: string[] = [];
-let mockSending = false;
 // What the chat last told its sources chip of the message that is being written.
 let mockSources: { message: SerializedQuestion; onRemoveMention: (target: ChatMentionTarget) => void } | undefined;
 
@@ -82,7 +81,7 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   MessagesHandlerProvider: ({ children }: { children: ReactNode }) => children,
   useMessagesHandlerContext: () => ({
     submitQuestion: mockSubmit,
-    questionSending: mockSending,
+    questionSending: false,
     sourceChoice: mockSourceChoice,
     chatSettings: { web_search_enabled: false, source_mode: 'workspace', ...mockSettings },
     updateChatSettings: jest.fn(),
@@ -157,7 +156,6 @@ beforeEach(() => {
   mockBox = undefined;
   mockBoxFails = false;
   mockCarried = [];
-  mockSending = false;
   mockSources = undefined;
   saveGoTrueAuth(
     JSON.stringify({ access_token: 'token', refresh_token: 'refresh', expires_at: 2000000000, user: { id: 'ada' } })
@@ -515,41 +513,25 @@ describe('the pages the next question carries from the last one', () => {
     mentions: viewIds.map((view_id, index) => ({ type: 'page', view_id, start: index * 3, end: index * 3 + 2 })),
   });
 
-  it('take no room above the box when there are none', () => {
-    render(chat());
-
-    expect(carriedRow()).toBeNull();
-  });
-
-  it('are shown above the box, drawn by the app, each with a button that stops carrying it', () => {
+  it('stay in Sources without a row of pills above the composer', () => {
     mockCarried = [PAGE, OTHER_PAGE];
     render(chat());
 
-    expect(carriedRow()?.textContent).toContain('chat.mentions.fromLastQuestion');
-    expect(screen.getAllByTestId('pill').map((pill) => pill.textContent)).toEqual([PAGE, OTHER_PAGE]);
-    // The row is no part of the box: it stands above the frame that holds the box.
-    expect(carriedRow()?.contains(screen.getByTestId('mention-box'))).toBe(false);
-
-    fireEvent.click(screen.getByRole('button', { name: `chat.mentions.remove ${OTHER_PAGE}` }));
-    expect(mockStopCarrying.mock.calls).toEqual([[OTHER_PAGE]]);
-    // The sender goes on typing.
-    expect(mockFocus).toHaveBeenCalledTimes(1);
+    expect(carriedRow()).toBeNull();
+    expect(screen.queryByTestId('pill')).toBeNull();
+    expect(mockSources?.message.mentions).toEqual([
+      { type: 'page', view_id: PAGE },
+      { type: 'page', view_id: OTHER_PAGE },
+    ]);
   });
 
-  it('are shown with the plain box as well, which mentions nothing itself', () => {
+  it('stay in Sources when the chat uses the plain text box', () => {
     mockCarried = [PAGE];
     render(chat(null));
 
     expect(plainBox()).not.toBeNull();
-    expect(screen.getAllByTestId('pill').map((pill) => pill.textContent)).toEqual([PAGE]);
-  });
-
-  it('cannot be taken out while a question is being sent', () => {
-    mockCarried = [PAGE];
-    mockSending = true;
-    render(chat());
-
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: `chat.mentions.remove ${PAGE}` }).disabled).toBe(true);
+    expect(carriedRow()).toBeNull();
+    expect(mockSources?.message.mentions).toEqual([{ type: 'page', view_id: PAGE }]);
   });
 
   it('are added by the chat when the question is sent: the box passes on what it holds itself', () => {

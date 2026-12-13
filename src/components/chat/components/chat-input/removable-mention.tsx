@@ -11,8 +11,6 @@ interface RemovableMentionProps {
   target: ChatMentionTarget;
   /** What the message box shows for it: the label with its '@'. A page that is only carried has none. */
   label: string;
-  /** The button is shown and does nothing. */
-  disabled?: boolean;
   onRemove: () => void;
   className?: string;
 }
@@ -27,7 +25,7 @@ interface RemovableMentionProps {
  *
  * The button is named by what it removes: "Remove", then what the app shows for the page or person.
  */
-export function RemovableMention({ target, label, disabled, onRemove, className }: RemovableMentionProps) {
+export function RemovableMention({ target, label, onRemove, className }: RemovableMentionProps) {
   const { t } = useTranslation();
   const { renderQuestionMention } = useChatContext();
   const nameId = useId();
@@ -51,7 +49,6 @@ export function RemovableMention({ target, label, disabled, onRemove, className 
         type='button'
         variant='ghost'
         size='icon-sm'
-        disabled={disabled}
         aria-label={t('chat.mentions.remove')}
         aria-labelledby={`${buttonId} ${nameId}`}
         className={cn(

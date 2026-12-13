@@ -1,7 +1,6 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import { type View, ViewLayout } from '@/application/types';
-import { CarriedPages } from '@/components/chat/components/chat-input/carried-pages';
 import { RelatedViews } from '@/components/chat/components/chat-input/related-views';
 import HumanQuestion from '@/components/chat/components/chat-messages/human-question';
 import { withCarriedPages } from '@/components/chat/lib/mentions';
@@ -65,55 +64,6 @@ beforeEach(() => {
   app.loadViewMeta.mockResolvedValue(view(BUDGET, 'Budget 2027'));
 });
 
-describe('the pages the next question carries, drawn by the AI chat', () => {
-  /** The chips above the message box, for a reader whose last question mentioned the plan and the budget. */
-  async function renderChips(reader?: Reader) {
-    renderForReader(
-      <CarriedPages viewIds={[PLAN, BUDGET]} disabled={false} onRemove={onRemove} />,
-      reader,
-      renderQuestionMention
-    );
-    await settle();
-    return screen.getByRole('group', { name: 'From your last question' });
-  }
-
-  it('are pills with the title each page has now, which the chat never knew', async () => {
-    const chips = await renderChips();
-
-    // The sender saw "Q3 Plan" when they picked it. A carried page comes with its id alone.
-    expect(pillTexts(chips)).toEqual(['Q3 Plan (final)', 'Budget 2027']);
-    expect(within(chips).getAllByTestId('chat-question-mention').map((pill) => pill.dataset.mentionKind)).toEqual([
-      'page',
-      'page',
-    ]);
-  });
-
-  it('have a button each that names the page and stops carrying it', async () => {
-    const chips = await renderChips();
-
-    fireEvent.click(within(chips).getByRole('button', { name: 'Remove Budget 2027' }));
-    expect(onRemove.mock.calls).toEqual([[BUDGET]]);
-    // The pill beside it is a button of its own, which the app names.
-    expect(within(chips).getByRole('button', { name: 'Page: Budget 2027' }).dataset.status).toBe('available');
-  });
-
-  it('open the page beside the chat when a pill is pressed, as a pill of a sent question does', async () => {
-    const chips = await renderChips();
-
-    fireEvent.click(within(chips).getByRole('button', { name: 'Page: Q3 Plan (final)' }));
-    expect(app.onOpenView.mock.calls).toEqual([[PLAN]]);
-    expect(onRemove).not.toHaveBeenCalled();
-  });
-
-  it('show no title of a page the reader can no longer open, and can still be taken out', async () => {
-    const chips = await renderChips({ reader: 'guest' });
-
-    expect(pillTexts(chips)).toEqual(['Q3 Plan (final)', 'No access']);
-    fireEvent.click(within(chips).getByRole('button', { name: 'Remove No access' }));
-    expect(onRemove.mock.calls).toEqual([[BUDGET]]);
-  });
-});
-
 describe('the pages a sent question carried, drawn by the AI chat', () => {
   // A follow-up without mentions of its own. It was sent with the plan and the budget.
   const carried: ChatMention[] = [
@@ -121,7 +71,7 @@ describe('the pages a sent question carried, drawn by the AI chat', () => {
     { type: 'page', view_id: BUDGET },
   ];
 
-  it('are pills in a row marked "Context:", above a bubble that holds the question alone', async () => {
+  it('stay out of the bubble and require no page lookups', async () => {
     renderForReader(
       <HumanQuestion
         content='What about hiring?'
@@ -133,14 +83,12 @@ describe('the pages a sent question carried, drawn by the AI chat', () => {
       renderQuestionMention
     );
     await settle();
-    const context = screen.getByTestId('chat-question-context');
-
-    expect(context.textContent).toBe('Context:Q3 Plan (final)Budget 2027');
-    expect(pillTexts(context)).toEqual(['Q3 Plan (final)', 'Budget 2027']);
-    expect(screen.getByText('What about hiring?').querySelector('[data-testid="chat-question-mention"]')).toBeNull();
+    expect(screen.getByText('What about hiring?')).toBeTruthy();
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
+    expect(screen.queryByTestId('chat-question-mention')).toBeNull();
+    expect(app.loadViewMeta).not.toHaveBeenCalled();
   });
 });
-
 
 describe('the pages and people of a message in the sources popover, drawn by the AI chat', () => {
   // '@Q3 Plan' is 0 to 8 and '@Annie Lee' is 18 to 28. The budget comes from the reader's last question.
@@ -155,10 +103,10 @@ describe('the pages and people of a message in the sources popover, drawn by the
     ),
   };
 
-  async function openSources() {
+  async function openSources(reader?: Reader) {
     // The popover hands the keyboard back a moment after it closes.
     jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
-    renderForReader(<RelatedViews message={message} onRemoveMention={onRemove} />, undefined, renderQuestionMention);
+    renderForReader(<RelatedViews message={message} onRemoveMention={onRemove} />, reader, renderQuestionMention);
     fireEvent.click(screen.getByTestId('chat-input-related-views'));
     await settle();
     return screen.getByRole('list', { name: 'This message' });
@@ -177,6 +125,23 @@ describe('the pages and people of a message in the sources popover, drawn by the
     // The '@' of a person is an element of its own in the pill, which a name may or may not set apart.
     fireEvent.click(within(list).getByRole('button', { name: /^Remove @ ?Annie Lee-Smith$/ }));
     expect(onRemove.mock.calls).toEqual([[{ type: 'person', person_id: ANNIE }]]);
+  });
+
+  it('let a member remove a carried page by its current title', async () => {
+    const list = await openSources();
+
+    expect(within(list).getByRole('button', { name: 'Page: Budget 2027' }).dataset.status).toBe('available');
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove Budget 2027' }));
+    expect(onRemove.mock.calls).toEqual([[{ type: 'page', view_id: BUDGET }]]);
+  });
+
+  it('let guests remove a carried page they cannot open without revealing its title', async () => {
+    const list = await openSources({ reader: 'guest' });
+
+    expect(list.textContent).not.toContain('Budget 2027');
+    expect(app.loadViewMeta).not.toHaveBeenCalled();
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove No access' }));
+    expect(onRemove.mock.calls).toEqual([[{ type: 'page', view_id: BUDGET }]]);
   });
 
   it.each<[string, string, string, () => HTMLElement]>([

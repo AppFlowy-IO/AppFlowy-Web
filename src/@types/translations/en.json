@@ -402,7 +402,6 @@
       "openPage": "Open",
       "invited": "Invited",
       "fromLastQuestion": "From your last question",
-      "context": "Context:",
       "carriedRefused_one": "A page from your last question can no longer be used in this chat, so it was removed. Send your message again.",
       "carriedRefused_other": "{{count}} pages from your last question can no longer be used in this chat, so they were removed. Send your message again.",
       "carriedRemoved_one": "A page from your last question can no longer be used in this chat, so it was removed.",

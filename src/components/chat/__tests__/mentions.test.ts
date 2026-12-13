@@ -1,5 +1,4 @@
 import {
-  carriedPageIds,
   chatMentionCapability,
   chatNameFromQuestion,
   type ComposerSegment,
@@ -254,11 +253,6 @@ describe('the pages and people of a question', () => {
     page(plan),
   ];
 
-  it('lists the carried pages once each, in the order sent', () => {
-    expect(carriedPageIds(mentions)).toEqual([notes, roadmap, plan]);
-    expect(carriedPageIds(questionMentions)).toEqual([]);
-  });
-
   it('lists every mentioned page once, in the text or carried', () => {
     expect(mentionedPageIds(mentions)).toEqual([notes, plan, roadmap]);
     expect(mentionedPageIds([person(annie, 0, 6)])).toEqual([]);
@@ -486,7 +480,7 @@ describe('turning the message box into the question that is sent', () => {
     });
 
     expect(restored).toEqual(segments);
-    expect(carriedPageIds(mentions)).toEqual([notes]);
+    expect(mentions).toStrictEqual([...inText, page(notes)]);
   });
 });
 
@@ -545,6 +539,7 @@ describe('checking mentions before a question is sent', () => {
 
     return { content, mentions: withCarriedPages(mentions, carried) };
   };
+
   const check = ({ content, mentions }: { content: string; mentions: ChatMention[] }) =>
     findChatMentionProblem(content, mentions);
   const pages = numbers(MAX_CHAT_MENTION_PAGES).map(pageId);

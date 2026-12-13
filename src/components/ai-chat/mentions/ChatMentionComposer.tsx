@@ -392,12 +392,16 @@ function ComposerBox({
 export function ChatMentionComposer({ workspaceId, chatId, ...box }: ChatMentionComposerProps) {
   const { t } = useTranslation();
   const eventEmitter = useEventEmitterOptional();
+  const store = useLatest(useContext(ChatMentionsContext)?.store);
   const fallbackLabels = useLatest<ComposerFallbackLabels>({
     untitled: t('menuAppHeader.defaultNewPageName'),
     anonymous: t('signIn.anonymous'),
   });
   const [editor] = useState(() =>
-    withChatComposer(withReact(withHistory(createEditor())), { fallbackLabels: () => fallbackLabels.current })
+    withChatComposer(withReact(withHistory(createEditor())), {
+      fallbackLabels: () => fallbackLabels.current,
+      resolvePageId: (id, title, databaseId) => store.current?.resolvePageId(id, title, databaseId) ?? id,
+    })
   );
   const [initialValue] = useState(() => composerValue(box.value));
   const changeRef = useRef<() => void>();

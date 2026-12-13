@@ -148,23 +148,12 @@ async function ask(content: string, mentions: ChatMention[] = []) {
 }
 
 const carriedRow = () => screen.queryByRole('group', { name: 'From your last question' });
-const carriedTitles = () =>
-  within(carriedRow() as HTMLElement)
-    .getAllByTestId('pill')
-    .map((pill) => pill.textContent);
 const sourcesChip = () => screen.getByTestId('chat-input-related-views').textContent;
 const sentMentions = () => server.submitQuestion.mock.calls[server.submitQuestion.mock.calls.length - 1][0].mentions;
-/** The questions of the thread, oldest first: the pages each carried, and its text. */
+/** Text and inline mentions of the questions, oldest first. */
 const thread = () =>
-  Array.from(document.querySelectorAll<HTMLElement>('[data-message-id]'))
-    .filter((row) => row.querySelector('.whitespace-pre-wrap'))
-    .map((row) => ({
-      context: Array.from(
-        row.querySelectorAll('[data-testid="chat-question-context"] [data-testid="pill"]'),
-        (pill) => pill.textContent
-      ),
-      text: row.querySelector('.whitespace-pre-wrap')?.textContent,
-    }))
+  Array.from(document.querySelectorAll<HTMLElement>('[data-message-id] .whitespace-pre-wrap'))
+    .map((bubble) => bubble.textContent)
     .reverse();
 
 beforeAll(async () => {
@@ -191,7 +180,7 @@ beforeEach(() => {
 });
 
 describe('a chat whose reader mentions a page and asks on', () => {
-  it('carries the page from one question to the next, on screen all the way', async () => {
+  it('counts follow-up pages in Sources without a separate row above the composer', async () => {
     await openChat();
     expect(carriedRow()).toBeNull();
     expect(sourcesChip()).toBe('All');
@@ -202,49 +191,52 @@ describe('a chat whose reader mentions a page and asks on', () => {
 
     await ask('@Q3 Plan summarize', [page(PLAN, 0, 8)]);
     expect(sentMentions()).toStrictEqual([page(PLAN, 0, 8)]);
-    // The box is empty again, and the page stays above it for the next question.
+    // The box is empty again. Only the Sources button counts the previous page.
     expect(mockBox?.value).toEqual({ content: '', mentions: [] });
-    expect(carriedTitles()).toEqual(['Q3 Plan']);
+    expect(carriedRow()).toBeNull();
     expect(sourcesChip()).toBe('All + 1');
 
     await ask('What about hiring?');
     expect(sentMentions()).toStrictEqual([{ type: 'page', view_id: PLAN }]);
-    expect(carriedTitles()).toEqual(['Q3 Plan']);
+    expect(carriedRow()).toBeNull();
 
     await ask('Compare with @Roadmap', [page(ROADMAP, 13, 21)]);
     expect(sentMentions()).toStrictEqual([page(ROADMAP, 13, 21), { type: 'page', view_id: PLAN }]);
-    expect(carriedTitles()).toEqual(['Roadmap', 'Q3 Plan']);
+    expect(carriedRow()).toBeNull();
     expect(sourcesChip()).toBe('All + 2');
 
-    // Every question shows what it was sent with: a pill in its text, or the row above it.
-    expect(thread()).toEqual([
-      { context: [], text: 'Q3 Plan summarize' },
-      { context: ['Q3 Plan'], text: 'What about hiring?' },
-      { context: ['Q3 Plan'], text: 'Compare with Roadmap' },
-    ]);
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
+    expect(thread()).toEqual(['Q3 Plan summarize', 'What about hiring?', 'Compare with Roadmap']);
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
   it('stops carrying a page that the reader takes out, and sends the next question without it', async () => {
     await openChat();
     await ask('@Q3 Plan against @Roadmap', [page(PLAN, 0, 8), page(ROADMAP, 17, 25)]);
-    expect(carriedTitles()).toEqual(['Q3 Plan', 'Roadmap']);
+    expect(carriedRow()).toBeNull();
+    expect(sourcesChip()).toBe('All + 2');
+    fireEvent.click(screen.getByTestId('chat-input-related-views'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Q3 Plan' }));
-    expect(carriedTitles()).toEqual(['Roadmap']);
+    expect(screen.getByRole('button', { name: 'Remove Roadmap' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('chat-related-views-popover')).toBeNull());
     expect(sourcesChip()).toBe('All + 1');
 
     await ask('What about hiring?');
     expect(sentMentions()).toStrictEqual([{ type: 'page', view_id: ROADMAP }]);
 
+    fireEvent.click(screen.getByTestId('chat-input-related-views'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Roadmap' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('chat-related-views-popover')).toBeNull());
     expect(carriedRow()).toBeNull();
     expect(sourcesChip()).toBe('All');
 
     await ask('And the budget?');
     expect(sentMentions()).toBeUndefined();
     expect(carriedRow()).toBeNull();
-    expect(thread().map(({ context }) => context)).toEqual([[], ['Roadmap'], []]);
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
   });
 });
 
@@ -265,7 +257,7 @@ describe('the sources popover of a chat whose message mentions pages', () => {
     expect(listed()).toEqual(['Roadmap', 'Q3 Plan']);
     expect(within(group()).getAllByText('From your last question')).toHaveLength(1);
 
-    // The carried page: its chip above the box goes too.
+    // Removing a carried page leaves the draft intact.
     fireEvent.click(within(group()).getByRole('button', { name: 'Remove Q3 Plan' }));
     expect(listed()).toEqual(['Roadmap']);
     expect(carriedRow()).toBeNull();
@@ -283,7 +275,7 @@ describe('the sources popover of a chat whose message mentions pages', () => {
 });
 
 describe('a chat that is opened again', () => {
-  it("shows the pages of the reader's last question above the message box, and sends them with the next one", async () => {
+  it("restores the reader's pages in Sources without adding a row above the composer", async () => {
     history = [
       answer(9),
       question(8, '@Roadmap is late', [page(ROADMAP, 0, 8)], 'someone-else'),
@@ -294,14 +286,10 @@ describe('a chat that is opened again', () => {
     ];
     await openChat();
 
-    expect(carriedTitles()).toEqual(['Q3 Plan']);
+    expect(carriedRow()).toBeNull();
     expect(sourcesChip()).toBe('All + 1');
-    // The history shows what each question was sent with, for every reader of the chat.
-    expect(thread()).toEqual([
-      { context: [], text: 'Q3 Plan summarize' },
-      { context: ['Q3 Plan'], text: 'And hiring?' },
-      { context: [], text: 'Roadmap is late' },
-    ]);
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
+    expect(thread()).toEqual(['Q3 Plan summarize', 'And hiring?', 'Roadmap is late']);
 
     await ask('And the budget?');
     expect(sentMentions()).toStrictEqual([{ type: 'page', view_id: PLAN }]);
@@ -318,6 +306,6 @@ describe('a chat that is opened again', () => {
     expect(carriedRow()).toBeNull();
     expect(sourcesChip()).toBe('All');
     // The question that was sent with a page still shows it, to every reader.
-    expect(thread()).toEqual([{ context: [], text: 'Q3 Plan summarize' }]);
+    expect(thread()).toEqual(['Q3 Plan summarize']);
   });
 });

@@ -113,7 +113,11 @@ function personLabel(mention: Mention, anonymous: string): string {
  * that is no page or person gives none. A pill needs a label to be sent, so `labels` stand in
  * for a missing title or name.
  */
-export function pillFromPick(mention: Mention, labels: ComposerFallbackLabels): ComposerPill | undefined {
+export function pillFromPick(
+  mention: Mention,
+  labels: ComposerFallbackLabels,
+  resolvePageId?: ChatComposerOptions['resolvePageId']
+): ComposerPill | undefined {
   switch (mention.type) {
     case MentionType.Person:
       return mention.person_id
@@ -121,11 +125,17 @@ export function pillFromPick(mention: Mention, labels: ComposerFallbackLabels): 
         : undefined;
 
     case MentionType.PageRef: {
-      // A row is no page of its own to a chat. A database is named by the view that shows it.
       if (mention.row_id || mention.database_row_id) return undefined;
       const viewId = mention.database_id ? mention.database_view_id : mention.page_id;
 
-      return viewId ? { kind: 'page', viewId, label: displayText(mention, 'title') || labels.untitled } : undefined;
+      if (!viewId) return undefined;
+      const title = displayText(mention, 'title');
+
+      return {
+        kind: 'page',
+        viewId: resolvePageId?.(viewId, title, mention.database_id) ?? viewId,
+        label: title || labels.untitled,
+      };
     }
 
     case MentionType.Date:
@@ -215,12 +225,14 @@ function leavePill(editor: Editor) {
 export interface ChatComposerOptions {
   /** The labels of a page without a title and a person without a name, read as an item is picked. */
   fallbackLabels: () => ComposerFallbackLabels;
+  /** Resolve a database pick before storing the id in the draft, including for undo and retry. */
+  resolvePageId?: (viewId: string, title: string, databaseId?: string) => string;
 }
 
 /** Makes `editor` the message box of the AI chat. */
 export function withChatComposer<T extends ReactEditor & HistoryEditor>(
   editor: T,
-  { fallbackLabels }: ChatComposerOptions
+  { fallbackLabels, resolvePageId }: ChatComposerOptions
 ): T & ChatComposerEditor {
   const composer = editor as T & ChatComposerEditor;
   const { isInline, isVoid, insertText } = composer;
@@ -264,7 +276,7 @@ export function withChatComposer<T extends ReactEditor & HistoryEditor>(
     const { selection } = composer;
 
     if (key !== EditorMarkFormat.Mention || !isMention(value) || !selection || Range.isCollapsed(selection)) return;
-    const pill = pillFromPick(value, fallbackLabels());
+    const pill = pillFromPick(value, fallbackLabels(), resolvePageId);
 
     // An item the box cannot hold leaves the '@' as text.
     if (!pill) return;

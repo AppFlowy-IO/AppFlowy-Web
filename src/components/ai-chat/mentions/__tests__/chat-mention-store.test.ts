@@ -99,6 +99,65 @@ beforeEach(() => {
   getMentionUser.mockResolvedValue(person());
 });
 
+describe('database names returned with a tab id', () => {
+  const extra = { is_space: false, database_id: 'db' };
+  const tab = view(NOTES, 'Completed Project', { layout: ViewLayout.Grid, extra });
+  const database = view(PLAN, 'projects', {
+    layout: ViewLayout.Grid,
+    extra: { ...extra, is_database_container: true },
+    children: [tab],
+  });
+
+  it('resolves only the database named by this pick, using the visible outline alone', () => {
+    outline = outlineWith(database);
+    const { store } = createStore('guest');
+
+    expect(store.resolvePageId(NOTES, 'projects', 'db')).toBe(PLAN);
+    expect(store.resolvePageId(NOTES, 'Completed Project', 'db')).toBe(NOTES);
+    expect(store.resolvePageId(NOTES, 'projects', 'other-db')).toBe(NOTES);
+    expect(store.resolvePageId(NOTES, 'unrelated')).toBe(NOTES);
+    expect(store.resolvePageId(BUDGET, 'projects', 'db')).toBe(BUDGET);
+    expect(pageRequests()).toEqual({ batched: 0, alone: 0 });
+  });
+
+  it('uses the database kind to disambiguate a fresh pick when a tab and its container share a title', () => {
+    outline = outlineWith({ ...database, children: [{ ...tab, name: 'projects' }] });
+    const { store } = createStore();
+
+    expect(store.resolvePageId(NOTES, 'projects', 'db')).toBe(PLAN);
+    expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
+  });
+
+  it('leaves a linked view, a different database and a document alone', () => {
+    const { store } = createStore();
+
+    for (const child of [
+      { ...tab, extra: { ...extra, embedded: true } },
+      { ...tab, extra: { ...extra, database_id: 'other-db' } },
+      { ...tab, layout: ViewLayout.Document },
+    ]) {
+      outline = outlineWith({ ...database, children: [child] });
+      expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
+    }
+  });
+
+  it.each([PLAN, NOTES])('ignores stale outline entries after access to %s is lost', (viewId) => {
+    outline = outlineWith(database);
+    const { store, emitter } = createStore();
+
+    emitter.emit(APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId });
+    expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
+  });
+
+  it('leaves a tab alone when the container is in the trash', () => {
+    outline = outlineWith(database);
+    const { store, emitter } = createStore();
+
+    emitter.emit(APP_EVENTS.TRASH_UPDATED, { workspaceId: WORKSPACE, trashItems: [database] });
+    expect(store.resolvePageId(NOTES, 'projects')).toBe(NOTES);
+  });
+});
+
 describe('a page of the outline', () => {
   it('alerts a draft to cached changes without scheduling a page lookup, even when the outline shrinks', async () => {
     const { store, emitter } = createStore();

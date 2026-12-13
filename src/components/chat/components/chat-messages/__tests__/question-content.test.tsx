@@ -335,119 +335,55 @@ describe('the questions of a chat that is drawn again', () => {
   });
 });
 
-describe('the pages a question carries from the one before it', () => {
+describe('a question that carries a page from the one before it', () => {
   const carried: ChatMention = { type: 'page', view_id: OTHER_PAGE };
-  const context = (id: number) => row(id)?.querySelector<HTMLElement>('[data-testid="chat-question-context"]');
-  const bubbleOf = (id: number) => row(id)?.querySelector<HTMLElement>('.whitespace-pre-wrap');
 
-  it('stand in a row marked "Context:" above its bubble, drawn by the app', async () => {
-    renderThread();
-    await act(async () => messages.insertMessage(question(10, { mentions: [...mentions, carried] }), 0));
-    const above = context(10) as HTMLElement;
-    const bubbleOfQuestion = bubbleOf(10) as HTMLElement;
-
-    expect(above.textContent).toBe('chat.mentions.context');
-    expect(pills(above).map((pill) => `${pill.dataset.kind}:${pill.dataset.id}`)).toEqual([`page:${OTHER_PAGE}`]);
-    expect(above.compareDocumentPosition(bubbleOfQuestion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The bubble holds the question as before: its text, with the mentions of that text.
-    expect(bubbleOfQuestion.textContent).toBe(content);
-    expect(pills(bubbleOfQuestion).map((pill) => pill.textContent)).toEqual(['@Q3 Plan', '@Annie Lee']);
-  });
-
-  it('are handed to the app as the page alone: no text of the question names them', async () => {
-    renderThread();
-    await act(async () => messages.insertMessage(question(10, { mentions: [...mentions, carried] }), 0));
-
-    expect(renderQuestionMention).toHaveBeenCalledWith({ mention: carried, label: '' });
-  });
-
-  it('are each shown once, in the order they were sent', async () => {
-    const more: ChatMention = { type: 'page', view_id: PERSON };
-
-    renderThread();
-    await act(async () => messages.insertMessage(question(10, { mentions: [more, mentions[0], carried, more] }), 0));
-
-    expect(pills(context(10) ?? undefined).map((pill) => pill.dataset.id)).toEqual([PERSON, OTHER_PAGE]);
-  });
-
-  it('show above a question whose text mentions nothing, such as a suggested follow-up', async () => {
-    renderThread();
-    await act(async () =>
-      messages.insertMessage({ ...question(10, { mentions: [carried] }), content: 'What about hiring?' }, 0)
-    );
-
-    expect(pills(context(10) ?? undefined)).toHaveLength(1);
-    expect(bubbleOf(10)?.childNodes).toHaveLength(1);
-    expect(bubbleOf(10)?.textContent).toBe('What about hiring?');
-  });
-
-  it('show as the question is sent and again as the server saved it', async () => {
+  it('shows only inline mentions while sending and after the server saves it', async () => {
     const shown = 1765500000000;
     const sent = [...mentions, carried];
 
     renderThread();
     await act(async () => messages.insertMessage(question(shown, { mentions: sent }), 0));
-    expect(pills(context(shown) ?? undefined)).toHaveLength(1);
+    expect(pillIds(shown)).toEqual([`page:${PAGE}`, `person:${PERSON}`]);
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
 
     await act(async () => {
       messages.removeMessages([shown]);
       messages.insertMessage(question(10, JSON.parse(JSON.stringify({ user_text: true, mentions: sent }))), 0);
     });
-    expect(pills(context(10) ?? undefined).map((pill) => pill.dataset.id)).toEqual([OTHER_PAGE]);
+    expect(pillIds(10)).toEqual([`page:${PAGE}`, `person:${PERSON}`]);
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
+    expect(renderQuestionMention).not.toHaveBeenCalledWith({ mention: carried, label: '' });
   });
 
-  it.each<[string, ChatMention[] | undefined]>([
-    ['mentions pages and people in its text only', mentions],
-    ['mentions nothing', undefined],
-  ])('take no room above a question that %s', async (_case, list) => {
+  it('shows a suggested follow-up as plain text without a context row', async () => {
     renderThread();
-    await act(async () => messages.insertMessage(question(10, list && { mentions: list }), 0));
-
-    expect(context(10)).toBeNull();
-    // The question is the only thing in its row of the chat, as it always was.
-    expect(row(10)?.childElementCount).toBe(1);
-    expect(row(10)?.firstElementChild?.contains(bubbleOf(10) as HTMLElement)).toBe(true);
-    expect(row(10)?.firstElementChild?.className).toBe('flex w-full gap-2');
-  });
-
-  it('take no room in an app that draws no mentions', async () => {
-    mockSourceChoice = { message: content, mentions: [...mentions, carried] };
-    await act(async () => {
-      render(chat(<ChatMessages onEditQuestion={jest.fn()} />, null));
-    });
+    await act(async () =>
+      messages.insertMessage({ ...question(10, { mentions: [carried] }), content: 'What about hiring?' }, 0)
+    );
 
     expect(screen.queryByTestId('chat-question-context')).toBeNull();
-    expect(screen.getByTestId('chat-pending-turn').textContent).toContain(content);
-  });
-
-  it('show above a question that waits for the sender to choose its sources', async () => {
-    mockSourceChoice = { message: content, mentions: [...mentions, carried] };
-    await act(async () => {
-      render(chat(<ChatMessages onEditQuestion={jest.fn()} />));
-    });
-    const turn = screen.getByTestId('chat-pending-turn');
-
-    expect(pills(within(turn).getByTestId('chat-question-context')).map((pill) => pill.dataset.id)).toEqual([
-      OTHER_PAGE,
-    ]);
+    expect(renderQuestionMention).not.toHaveBeenCalled();
+    expect(row(10)?.querySelector('.whitespace-pre-wrap')?.textContent).toBe('What about hiring?');
   });
 });
 
 describe('a question that waits for the sender to choose its sources', () => {
-  it('shows the pages and people it mentions', async () => {
-    mockSourceChoice = { message: content, mentions };
+  it('shows only the pages and people mentioned in its text', async () => {
+    mockSourceChoice = { message: content, mentions: [...mentions, { type: 'page', view_id: OTHER_PAGE }] };
     await act(async () => {
       render(chat(<ChatMessages onEditQuestion={jest.fn()} />));
     });
 
     const turn = screen.getByTestId('chat-pending-turn');
 
+    expect(screen.queryByTestId('chat-question-context')).toBeNull();
     expect(pills(turn).map((pill) => pill.textContent)).toEqual(['@Q3 Plan', '@Annie Lee']);
     expect(turn.textContent).toContain(content);
   });
 
   it('is its text in an app that draws no mentions', async () => {
-    mockSourceChoice = { message: content, mentions };
+    mockSourceChoice = { message: content, mentions: [...mentions, { type: 'page', view_id: OTHER_PAGE }] };
     await act(async () => {
       render(chat(<ChatMessages onEditQuestion={jest.fn()} />, null));
     });

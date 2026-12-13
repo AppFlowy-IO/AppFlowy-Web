@@ -5,7 +5,7 @@ import {
   refusedCarriedPages,
   releasePages,
 } from '@/components/chat/lib/carried-pages';
-import { withCarriedPages } from '@/components/chat/lib/mentions';
+import { readQuestionMentions, withCarriedPages } from '@/components/chat/lib/mentions';
 import { type ChatMention, MAX_CHAT_MENTION_PAGES } from '@/components/chat/types/mention';
 import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
 
@@ -67,8 +67,13 @@ describe("the reader's last question in a chat", () => {
 });
 
 describe('the pages that the next question carries', () => {
+  const source = (questionId: number, mentions: unknown) => ({
+    questionId,
+    mentions: readQuestionMentions(question(questionId, mentions)),
+  });
+
   it('are the pages the last question mentioned in its text, each once, in that order', () => {
-    const last = question(5, [
+    const last = source(5, [
       page(roadmap, 0, 8),
       { type: 'person', person_id: annie, start: 18, end: 28 },
       page(plan, 30, 35),
@@ -79,12 +84,12 @@ describe('the pages that the next question carries', () => {
   });
 
   it('include the pages that the last question carried itself, so they last over many questions', () => {
-    expect(pagesCarriedFrom(question(5, [page(plan, 0, 8), page(roadmap), page(notes)]), undefined)).toEqual([
+    expect(pagesCarriedFrom(source(5, [page(plan, 0, 8), page(roadmap), page(notes)]), undefined)).toEqual([
       plan,
       roadmap,
       notes,
     ]);
-    expect(pagesCarriedFrom(question(5, [page(roadmap)]), undefined)).toEqual([roadmap]);
+    expect(pagesCarriedFrom(source(5, [page(roadmap)]), undefined)).toEqual([roadmap]);
   });
 
   it.each<[string, unknown]>([
@@ -92,21 +97,21 @@ describe('the pages that the next question carries', () => {
     ['mentioned people only', [{ type: 'person', person_id: annie, start: 18, end: 28 }]],
     ['was stored with mentions this client cannot read', [page(plan, 0, 8), { type: 'date', start: 9, end: 12 }]],
   ])('are none when the last question %s', (_case, mentions) => {
-    expect(pagesCarriedFrom(question(5, mentions), undefined)).toEqual([]);
+    expect(pagesCarriedFrom(source(5, mentions), undefined)).toEqual([]);
   });
 
   it('are read the same from the question as it was sent and as the server saved it', () => {
     const sent = [page(plan, 0, 8), page(roadmap)];
     const stored = JSON.parse(JSON.stringify({ user_text: true, mentions: sent })).mentions;
 
-    expect(pagesCarriedFrom(question(1765500000000, sent), undefined)).toEqual([plan, roadmap]);
-    expect(pagesCarriedFrom(question(5, stored), undefined)).toEqual([plan, roadmap]);
+    expect(pagesCarriedFrom(source(1765500000000, sent), undefined)).toEqual([plan, roadmap]);
+    expect(pagesCarriedFrom(source(5, stored), undefined)).toEqual([plan, roadmap]);
   });
 
   it('are never more than one question may mention', () => {
     const ids = Array.from({ length: MAX_CHAT_MENTION_PAGES + 2 }, (_, index) => pageId(index + 1));
     const carried = pagesCarriedFrom(
-      question(
+      source(
         5,
         ids.map((id) => page(id))
       ),
@@ -118,36 +123,44 @@ describe('the pages that the next question carries', () => {
   });
 
   describe('once the reader takes some out', () => {
-    const last = question(5, [page(plan, 0, 8), page(roadmap), page(notes)]);
+    const last = source(5, [page(plan, 0, 8), page(roadmap), page(notes)]);
 
     it('go without those, and keep their order', () => {
-      const released = releasePages(undefined, 5, [roadmap]);
+      const released = releasePages(undefined, last, [roadmap]);
 
-      expect(released).toEqual({ questionId: 5, viewIds: [roadmap] });
+      expect(released).toEqual({ questionId: 5, positions: new Set([1]) });
       expect(pagesCarriedFrom(last, released)).toEqual([plan, notes]);
     });
 
     it('go without each page that was taken out of the same question, one after another', () => {
-      const released = releasePages(releasePages(releasePages(undefined, 5, [roadmap]), 5, [plan]), 5, [roadmap]);
+      const released = releasePages(releasePages(releasePages(undefined, last, [roadmap]), last, [plan]), last, [roadmap]);
 
-      expect(released).toEqual({ questionId: 5, viewIds: [roadmap, plan] });
+      expect(released).toEqual({ questionId: 5, positions: new Set([1, 0]) });
       expect(pagesCarriedFrom(last, released)).toEqual([notes]);
     });
 
     it('are all there again for a newer question, even one that mentions the same page', () => {
-      const released = releasePages(undefined, 5, [plan]);
-      const newer = question(7, [page(plan, 0, 8)]);
+      const released = releasePages(undefined, last, [plan]);
+      const newer = source(7, [page(plan, 0, 8)]);
 
       expect(pagesCarriedFrom(newer, released)).toEqual([plan]);
       // And what is taken out of the newer question forgets the older one.
-      expect(releasePages(released, 7, [roadmap])).toEqual({ questionId: 7, viewIds: [roadmap] });
+      expect(releasePages(released, newer, [plan])).toEqual({ questionId: 7, positions: new Set([0]) });
+    });
+
+    it('keeps a removed tab out when a late outline resolves it to a database', () => {
+      const before = source(5, [page(plan, 0, 8), page(plan, 12, 20), page(notes)]);
+      const after = source(5, [page(roadmap, 0, 8), page(roadmap, 12, 20), page(notes)]);
+
+      expect(pagesCarriedFrom(after, releasePages(undefined, before, [plan]))).toEqual([notes]);
+      expect(pagesCarriedFrom(before, releasePages(undefined, after, [roadmap]))).toEqual([notes]);
     });
 
     it('leave what was released as it was', () => {
-      const released = releasePages(undefined, 5, [roadmap]);
+      const released = releasePages(undefined, last, [roadmap]);
 
-      releasePages(released, 5, [plan]);
-      expect(released).toEqual({ questionId: 5, viewIds: [roadmap] });
+      releasePages(released, last, [plan]);
+      expect(released).toEqual({ questionId: 5, positions: new Set([1]) });
     });
   });
 });

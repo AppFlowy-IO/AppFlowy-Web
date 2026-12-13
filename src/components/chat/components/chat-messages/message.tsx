@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion';
 import { useCallback, useMemo } from 'react';
 
+import { useQuestionMentions } from '@/components/chat/hooks/use-question-mentions';
 import { MESSAGE_VARIANTS } from '@/components/chat/lib/animations';
-import { readQuestionMentions } from '@/components/chat/lib/mentions';
 import { useMessageAnimation } from '@/components/chat/provider/message-animation-provider';
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
 import { useSelectionModeContext } from '@/components/chat/provider/selection-mode-provider';
@@ -38,8 +38,7 @@ export const Message = ({
   }), [id, messages]);
 
   const message = useMemo(() => getMessage(id), [id, getMessage]);
-  // Read once for each message: the list is the same object for as long as the message is.
-  const mentions = useMemo(() => (message ? readQuestionMentions(message) : undefined), [message]);
+  const mentions = useQuestionMentions(message);
 
   const renderMessage = useCallback(() => {
     if(!message) {

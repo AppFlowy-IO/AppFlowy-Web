@@ -195,7 +195,6 @@
       "openPage": "開啟",
       "invited": "已邀請",
       "fromLastQuestion": "來自你的上一個問題",
-      "context": "脈絡：",
       "carriedRefused_other": "你上一個問題中的 {{count}} 個頁面已無法在此聊天中使用，已將其移除。請再傳送一次訊息。",
       "carriedRemoved_other": "你上一個問題中的 {{count}} 個頁面已無法在此聊天中使用，已將其移除。",
       "tooManyWithCarried": "一則訊息最多可包含 {{max}} 個提及，其中包含來自上一個問題的頁面。請移除一個後再傳送一次。",

@@ -165,11 +165,6 @@ export function splitQuestionContent(content: string, mentions: readonly ChatMen
   return runs;
 }
 
-/** The pages a question carries as context without a place in its text, each once, in the order sent. */
-export function carriedPageIds(mentions: readonly ChatMention[]): string[] {
-  return distinct(mentions.flatMap((mention) => (isCarriedPage(mention) ? [mention.view_id] : [])));
-}
-
 /** Every page a question mentions, in its text or carried, each once, in the order sent. */
 export function mentionedPageIds(mentions: readonly ChatMention[]): string[] {
   return distinct(mentions.flatMap((mention) => (mention.type === 'page' ? [mention.view_id] : [])));

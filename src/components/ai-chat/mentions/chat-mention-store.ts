@@ -23,6 +23,7 @@
 
 import { APP_EVENTS } from '@/application/constants';
 import type { LoadViewMeta, MentionablePerson, View } from '@/application/types';
+import { getDatabaseIdFromExtra, isDatabaseContainer, isDatabaseLayout, isEmbeddedView } from '@/application/view-utils';
 import { createViewMetaBatcher } from '@/components/database/dashboard/hooks/viewMetaBatch';
 import {
   referenceError,
@@ -87,6 +88,8 @@ export interface ChatMentionStoreOptions {
 }
 
 export interface ChatMentionStore {
+  /** Search can pair the name of a database with a tab id. Resolve only within the visible parent. */
+  resolvePageId: (viewId: string, title: string, databaseId?: string) => string;
   /** What is known of a page now. It asks for nothing. The same object until the answer changes. */
   pageState: (viewId: string) => PageMentionState;
   /**
@@ -100,7 +103,7 @@ export interface ChatMentionStore {
   retryPage: (viewId: string) => void;
   /** The pages above a page in the outline, the topmost first. None for a page the outline does not hold. */
   pageAncestors: (viewId: string) => readonly View[];
-  /** Only open cards need to follow changes to a page's location. */
+  /** Open cards and saved database mentions follow changes to the reader's outline. */
   watchOutline: (listener: () => void) => () => void;
   /** What is known of a person now. It asks for nothing. The same object until the answer changes. */
   personState: (personId: string) => PersonMentionState;
@@ -205,6 +208,7 @@ export function createChatMentionStore({
   const batcher = createViewMetaBatcher({ workspaceId, loadViewMeta });
   let outlineLoaded = false;
   const outlineListeners = new Set<Listener>();
+  const notifyOutline = () => outlineListeners.forEach((listener) => listener());
   let indexedOutline: View[] | undefined;
   let listed = new Map<string, OutlinePage>();
 
@@ -247,8 +251,10 @@ export function createChatMentionStore({
     load.then(
       (view) => {
         if (entry.lookup !== lookup) return;
-        if (view) revoked.delete(viewId);
+        const restored = view && revoked.delete(viewId);
+
         setPage(entry, view ? { status: 'available', view } : UNAVAILABLE.not_found);
+        if (restored) notifyOutline();
       },
       (error: unknown) => {
         if (entry.lookup === lookup) setPage(entry, UNAVAILABLE[referenceError(error)]);
@@ -388,7 +394,7 @@ export function createChatMentionStore({
       if (entry.state === UNKNOWN && isDue(entry)) loadPerson(personId, entry);
     }
 
-    outlineListeners.forEach((listener) => listener());
+    notifyOutline();
   };
 
   const handleViewChanged = (view: View) => {
@@ -407,6 +413,7 @@ export function createChatMentionStore({
     const entry = pages.get(viewId);
 
     if (entry) setPage(entry, UNAVAILABLE.denied);
+    notifyOutline();
   };
 
   const handleAccessRestored = (payload?: { viewId?: string | null }) => {
@@ -419,6 +426,7 @@ export function createChatMentionStore({
       // Only a member's pages are looked up. The outline lists the page again once it is reloaded.
       revoked.delete(viewId);
       if (entry) resolvePage(viewId, entry);
+      notifyOutline();
       return;
     }
 
@@ -437,9 +445,32 @@ export function createChatMentionStore({
       // Restored, or deleted for good.
       else if (entry.state === UNAVAILABLE.in_trash) resolvePage(viewId, entry);
     }
+
+    notifyOutline();
   };
 
   return {
+    resolvePageId: (viewId, title, databaseId) => {
+      // The picker also offers linked views. Only a direct tab of the same database can stand
+      // for its container. The title disambiguates that pair, never a search across the outline.
+      const page = outlinePage(viewId);
+      const parent = page?.parent?.view;
+
+      if (!page || !isDatabaseContainer(parent) || !isDatabaseLayout(page.view.layout)) return viewId;
+      if (isDatabaseContainer(page.view) || isEmbeddedView(page.view)) return viewId;
+      if (trashed.has(viewId) || revoked.has(viewId) || trashed.has(parent.view_id) || revoked.has(parent.view_id)) {
+        return viewId;
+      }
+
+      const id = getDatabaseIdFromExtra(page.view);
+
+      if (!id || getDatabaseIdFromExtra(parent) !== id || (databaseId && databaseId !== id)) return viewId;
+      if (!title || parent.name.trim() !== title) return viewId;
+      // A fresh database pick includes the database id. For ambiguous history keep the stored tab.
+      if (!databaseId && page.view.name.trim() === title) return viewId;
+      return parent.view_id;
+    },
+
     pageState: (viewId) => pageEntry(viewId).state,
 
     watchCachedPage: (viewId, listener) => {

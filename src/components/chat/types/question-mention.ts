@@ -1,6 +1,6 @@
+import type { ChatMention } from './mention';
 import type { ReactNode } from 'react';
 
-import type { ChatMention } from './mention';
 
 /** One page or person that a question mentions, as the chat hands it over to be drawn. */
 export interface QuestionMentionProps {
@@ -19,10 +19,7 @@ export interface QuestionMentionProps {
 }
 
 /**
- * Draws one mention: in the text of a sent question, in the row of pages a question carries, and
- * where the chat lists what the message being written mentions. The app around the chat supplies
- * it, because titles, names and what a reader may open are the app's to know. Without it, a
- * question is shown as the text it was sent as, and no page is carried from one question to the
- * next.
+ * Draws an inline mention or an entry in Sources with the title this reader may see.
+ * Without a renderer the chat shows the original text and carries no pages between questions.
  */
 export type RenderQuestionMention = (props: QuestionMentionProps) => ReactNode;

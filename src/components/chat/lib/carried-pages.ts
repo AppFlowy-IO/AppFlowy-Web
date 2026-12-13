@@ -1,5 +1,5 @@
 import { chatMentionRefusalReason, chatMentionRefusals } from '@/components/chat/lib/mention-refusals';
-import { mentionedPageIds, readQuestionMentions } from '@/components/chat/lib/mentions';
+import { mentionedPageIds } from '@/components/chat/lib/mentions';
 import { type ChatMention, type ChatMentionRejection, MAX_CHAT_MENTION_PAGES } from '@/components/chat/types/mention';
 import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
 
@@ -9,7 +9,7 @@ import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
  * The server keeps nothing from one question to the next: a follow-up reads a mentioned page again
  * only when the page is sent with it again. The chat does that for the reader. The pages their
  * last question mentioned go with the next one, as mentions without a place in its text, and are
- * shown above the message box until the reader takes one out.
+ * listed in the Sources menu until the reader takes one out.
  *
  * The reader's last question is read from the messages the chat holds, so the carried pages follow
  * the chat by themselves: they are there when the chat opens, they change as soon as a question is
@@ -22,7 +22,13 @@ import { AuthorType, type ChatMessage } from '@/components/chat/types/request';
  */
 export interface ReleasedPages {
   questionId: number;
-  viewIds: readonly string[];
+  /** Positions stay fixed even when the outline resolves a tab id to its container after removal. */
+  positions: ReadonlySet<number>;
+}
+
+export interface MentionedQuestion {
+  questionId: number;
+  mentions: readonly ChatMention[];
 }
 
 /** The newest question that `userId` asked, among the messages of the chat, which are newest first. */
@@ -42,27 +48,29 @@ export function newestQuestionOf(
   return undefined;
 }
 
-/**
- * The pages that the question after `question` carries: every page that `question` mentions, in
- * its text or carried itself, each once, without the ones released since.
- */
-export function pagesCarriedFrom(question: ChatMessage, released: ReleasedPages | undefined): string[] {
-  // The server takes no more pages than this with one question.
-  const pages = mentionedPageIds(readQuestionMentions(question)).slice(0, MAX_CHAT_MENTION_PAGES);
+/** The pages left for the follow-up, in the order they appeared in the last question. */
+export function pagesCarriedFrom(question: MentionedQuestion, released?: ReleasedPages): string[] {
+  const { questionId, mentions } = question;
+  const kept = released?.questionId === questionId
+    ? mentions.filter((_, index) => !released.positions.has(index))
+    : mentions;
 
-  if (released?.questionId !== question.message_id) return pages;
-  return pages.filter((viewId) => !released.viewIds.includes(viewId));
+  return mentionedPageIds(kept).slice(0, MAX_CHAT_MENTION_PAGES);
 }
 
-/** `released` with more pages of the question `questionId`. What was released of another question is dropped. */
+/** Removing a source removes every occurrence, including a tab and container shown as one page. */
 export function releasePages(
   released: ReleasedPages | undefined,
-  questionId: number,
+  { questionId, mentions }: MentionedQuestion,
   viewIds: readonly string[]
 ): ReleasedPages {
-  const kept = released?.questionId === questionId ? released.viewIds : [];
+  const positions = new Set(released?.questionId === questionId ? released.positions : []);
 
-  return { questionId, viewIds: Array.from(new Set([...kept, ...viewIds])) };
+  mentions.forEach((mention, index) => {
+    if (mention.type === 'page' && viewIds.includes(mention.view_id)) positions.add(index);
+  });
+
+  return { questionId, positions };
 }
 
 /**

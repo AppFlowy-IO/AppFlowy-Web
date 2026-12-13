@@ -17,11 +17,13 @@ import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from 
 import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
+import { useQuestionMentions } from '@/components/chat/hooks/use-question-mentions';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
 import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import {
   carriedRefusalNotice,
   type CarriedRefusalNotice,
+  type MentionedQuestion,
   newestQuestionOf,
   pagesCarriedFrom,
   refusedCarriedPages,
@@ -102,8 +104,7 @@ interface MessagesHandlerContextTypes {
   /**
    * The pages that the reader's last question in this chat mentioned. The next question carries them as context
    * without a place in its text, so that the server reads them again, until the reader takes one out. There are
-   * none in a chat that takes no page mentions, nor in an app that cannot draw them: what goes with a question is
-   * always on screen.
+   * none in a chat that takes no page mentions, nor in an app that cannot show them in Sources.
    */
   carriedPages: readonly string[];
   /** Takes a page out of what the next question carries. It does nothing while a question is being sent. */
@@ -117,7 +118,7 @@ const NO_MENTIONS: readonly ChatMention[] = [];
 /** What the next question takes along: the pages, and the question of the reader that they come from. */
 interface CarriedPages {
   pages: readonly string[];
-  from?: ChatMessage;
+  from?: MentionedQuestion;
 }
 
 const NOTHING_CARRIED: CarriedPages = { pages: [] };
@@ -211,13 +212,13 @@ function useMessagesHandler() {
   const [releasedPages, setReleasedPages] = useState<ReleasedPages>();
   // Pages are carried where the chat takes page mentions and the app draws them.
   const carriesPages = chatMentionCapability(chatSettings).pages && Boolean(renderQuestionMention);
-  const carried = useMemo<CarriedPages>(
-    () =>
-      carriesPages && lastOwnQuestion
-        ? { pages: pagesCarriedFrom(lastOwnQuestion, releasedPages), from: lastOwnQuestion }
-        : NOTHING_CARRIED,
-    [carriesPages, lastOwnQuestion, releasedPages]
-  );
+  const lastMentions = useQuestionMentions(carriesPages ? lastOwnQuestion : undefined);
+  const carried = useMemo<CarriedPages>(() => {
+    if (!carriesPages || !lastOwnQuestion) return NOTHING_CARRIED;
+    const from = { questionId: lastOwnQuestion.message_id, mentions: lastMentions };
+
+    return { pages: pagesCarriedFrom(from, releasedPages), from };
+  }, [carriesPages, lastOwnQuestion, releasedPages, lastMentions]);
   const carriedRef = useRef(carried);
 
   carriedRef.current = carried;
@@ -491,10 +492,10 @@ function useMessagesHandler() {
           // The next question no longer carries a page that the server refused.
           const refused = refusedCarriedPages(carriedAlong.pages, sent, e.rejections);
 
-          if (carriedAlong.from && refused.length > 0) {
-            const questionId = carriedAlong.from.message_id;
+          const { from } = carriedAlong;
 
-            setReleasedPages((released) => releasePages(released, questionId, refused));
+          if (from && refused.length > 0) {
+            setReleasedPages((released) => releasePages(released, from, refused));
           }
 
           // The message box names refused mentions beside what the sender wrote, so no toast repeats
@@ -549,7 +550,7 @@ function useMessagesHandler() {
 
     // What a question takes along is settled once it is on its way.
     if (!question || questionSendingRef.current) return;
-    setReleasedPages((released) => releasePages(released, question.message_id, [viewId]));
+    setReleasedPages((released) => releasePages(released, question, [viewId]));
   }, []);
 
   // The empty view unmounts when the optimistic question appears, then remounts on rollback.
