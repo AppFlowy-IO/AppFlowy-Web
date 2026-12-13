@@ -7,6 +7,8 @@
     "ALREADY_EXISTS": "This item already exists. Check it before creating another.",
     "CONTENT_DELETED": "This content was deleted.",
     "SERVICE_BUSY": "Please try again later.",
+    "CHAT_SOURCES_UNAVAILABLE": "Chat couldn't read its workspace sources. Try again later.",
+    "CHAT_WORKSPACE_SYNC_REQUIRED": "Chat couldn't verify who can read these pages. Workspace access information is out of sync. Try again in a moment. If this continues, contact your workspace administrator.",
     "EMAIL_FORMAT": "Enter a valid email address, like name@example.com.",
     "PASSWORD_REQUIREMENTS": "This password doesn't meet the password requirements.",
     "SIGN_IN_PROBLEM": "We couldn't sign you in. Try signing in again.",
@@ -75,6 +77,7 @@
     "EXPORT_PROBLEM": "We couldn't finish the export.",
     "UPLOAD_MISSING": "We couldn't find this upload.",
     "UPLOAD_EXPIRED": "This upload has expired.",
+    "IMPORT_EXPIRED": "This import didn't finish in time and was stopped. Try importing again.",
     "UPGRADE_REQUIREMENT": "An upgrade is required for this action.",
     "ARCHIVE_PROBLEM": "We couldn't extract this ZIP file.",
     "WORKSPACE_OPEN_PROBLEM": "We couldn't open this workspace.",
@@ -686,6 +689,10 @@
     "1133": {
       "name": "RowDocumentContentUnavailable",
       "reason": "ROW_DOCUMENT_CONTENT_UNAVAILABLE"
+    },
+    "1134": {
+      "name": "ImportExpired",
+      "reason": "IMPORT_EXPIRED"
     }
   },
   "http_codes": {

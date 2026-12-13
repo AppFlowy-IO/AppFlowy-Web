@@ -2,9 +2,10 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useMemo, useRef } from 'react';
 
-import { ChatInput } from '@/components/chat/components/chat-input';
+import { ChatInput, type ChatInputHandle } from '@/components/chat/components/chat-input';
 import { ChatMessages } from '@/components/chat/components/chat-messages';
 import { ModelSelectorContext } from '@/components/chat/contexts/model-selector-context';
+import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { EditorProvider } from '@/components/chat/provider/editor-provider';
 import { MessageAnimationProvider } from '@/components/chat/provider/message-animation-provider';
 import {
@@ -27,6 +28,7 @@ function ChatContentWithModelSync({ currentUser, selectionMode }: { currentUser?
   const { chatSettings, selectedModelName, setSelectedModelName, updateChatSettings } = useMessagesHandlerContext();
   const { requestInstance, chatId } = useChatContext();
   const savedModelRef = useRef<string>();
+  const input = useRef<ChatInputHandle>(null);
 
   savedModelRef.current = chatSettings?.metadata?.ai_model as string | undefined;
   const modelRequestInstance = useMemo(
@@ -56,9 +58,9 @@ function ChatContentWithModelSync({ currentUser, selectionMode }: { currentUser?
   return (
     <ModelSelectorContext.Provider value={modelSelectorValue}>
       <div className={'relative flex h-full w-full flex-col'}>
-        <ChatMessages currentUser={currentUser} />
+        <ChatMessages currentUser={currentUser} onEditQuestion={(question) => input.current?.editQuestion(question)} />
         <motion.div layout className={cn('relative flex w-full justify-center pb-6 max-sm:hidden')}>
-          <AnimatePresence mode='wait'>{!selectionMode && <ChatInput />}</AnimatePresence>
+          <AnimatePresence mode='wait'>{!selectionMode && <ChatInput inputHandle={input} />}</AnimatePresence>
         </motion.div>
       </div>
     </ModelSelectorContext.Provider>
@@ -66,6 +68,7 @@ function ChatContentWithModelSync({ currentUser, selectionMode }: { currentUser?
 }
 
 function Main(props: ChatProps) {
+  const session = useChatSession();
   const {
     workspaceId,
     chatId,
@@ -121,7 +124,7 @@ function Main(props: ChatProps) {
 
   return (
     <ChatContext.Provider value={chatContextValue}>
-      <ChatMessagesProvider key={`${workspaceId}:${chatId}`}>
+      <ChatMessagesProvider key={`${workspaceId}:${chatId}:${session.userId ?? ''}`}>
         <MessageAnimationProvider>
           <SuggestionsProvider>
             <EditorProvider>

@@ -68,7 +68,7 @@ function AddPageActions({
             const initialSettings = buildInitialAIChatSettings({ parent: scopedParent });
 
             if (Object.keys(initialSettings).length > 0) {
-              await request.updateChatSettings(initialSettings);
+              await request.initializeChatSettings(initialSettings);
             }
           } catch {
             toast.error(

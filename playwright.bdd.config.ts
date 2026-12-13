@@ -2,6 +2,16 @@ import { defineConfig, devices } from '@playwright/test';
 import * as dotenv from 'dotenv';
 import { defineBddConfig } from 'playwright-bdd';
 
+// The local chat command uses the same-origin Vite proxies for the split development stack.
+if (process.env.RUN_PAGE_STARTER_LOCAL === '1') {
+  process.env.BASE_URL ||= 'http://localhost:3000';
+  const web = new URL(process.env.BASE_URL);
+
+  process.env.APPFLOWY_BASE_URL ||= web.origin;
+  process.env.APPFLOWY_GOTRUE_BASE_URL ||= new URL('/gotrue', web).href;
+  process.env.APPFLOWY_WS_BASE_URL ||= new URL('/ws/v2', web).href.replace(/^http/, 'ws');
+}
+
 dotenv.config();
 
 const testDir = defineBddConfig({
@@ -27,6 +37,8 @@ function optInSuites(): RegExp | undefined {
     // Needs AppFlowy-Cloud-Premium#1743 (a member's own removal also ends access that a group or a
     // space gives them). Remove once CI's Cloud image includes it.
     ...(process.env.RUN_CLOUD_OWN_REMOVAL ? [] : ['@cloud-own-removal']),
+    ...(process.env.RUN_PAGE_STARTER_LOCAL === '1' ? [] : ['@page-starter-live', '@page-source-boundary']),
+    ...(process.env.APPFLOWY_E2E_MODEL_RECORDER_URL ? [] : ['@page-starter-recording']),
   ];
 
   return skipped.length > 0 ? new RegExp(skipped.join('|')) : undefined;

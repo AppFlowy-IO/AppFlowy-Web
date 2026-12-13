@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -8,6 +8,7 @@ import { ReactComponent as EarthIcon } from '@/assets/icons/earth.svg';
 import { ReactComponent as SendIcon } from '@/assets/icons/filled_round_arrow_up.svg';
 import { ReactComponent as AutoTextIcon } from '@/assets/icons/text.svg';
 import { ReactComponent as ImageTextIcon } from '@/assets/icons/text_image.svg';
+import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { FormatGroup } from '@/components/chat/components/ui/format-group';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
@@ -27,7 +28,11 @@ import { RelatedViews } from './related-views';
 
 const MAX_HEIGHT = 200;
 
-export function ChatInput() {
+export interface ChatInputHandle {
+  editQuestion: (question: string) => void;
+}
+
+export function ChatInput({ inputHandle }: { inputHandle: Ref<ChatInputHandle> }) {
   const { t } = useTranslation();
   const [focused, setFocused] = useState(false);
   const [message, setMessage] = useState('');
@@ -40,6 +45,7 @@ export function ChatInput() {
     cancelAnswerStream,
     answerApplying,
     questionSending,
+    sourceChoice,
     chatSettings,
     updateChatSettings,
     ragScopeState,
@@ -48,13 +54,25 @@ export function ChatInput() {
   const { openModal, currentPromptId, updateCurrentPromptId, reloadDatabasePrompts } = usePromptModal();
   const { chatId } = useChatContext();
 
-  const webSearchEnabled = chatSettings?.web_search_enabled ?? false;
+  useImperativeHandle(inputHandle, () => ({
+    editQuestion(question: string) {
+      // Keep any newer draft the user typed while the sources were being checked.
+      setMessage((draft) => draft || question);
+      textareaRef.current?.focus();
+    },
+  }), []);
 
-  const handleToggleWebSearch = useCallback(() => {
-    void updateChatSettings({ web_search_enabled: !webSearchEnabled });
+  const webSearchEnabled = chatSettings?.web_search_enabled ?? false;
+  const [webSearchSaving, setWebSearchSaving] = useState(false);
+
+  // The button shows the saved choice, so a click made before the save ends would send the same choice again.
+  const handleToggleWebSearch = useCallback(async () => {
+    setWebSearchSaving(true);
+    await updateChatSettings({ web_search_enabled: !webSearchEnabled });
+    setWebSearchSaving(false);
   }, [webSearchEnabled, updateChatSettings]);
 
-  const disabled = questionSending || ragScopeState.status !== 'ready';
+  const disabled = questionSending || (ragScopeState.status !== 'ready' && !usesAutomaticWorkspaceScope(chatSettings));
 
   useEffect(() => {
     return () => {
@@ -96,6 +114,8 @@ export function ChatInput() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // This Enter accepts text from an input method.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSubmit();
@@ -113,15 +133,24 @@ export function ChatInput() {
       return;
     }
 
-    setMessage('');
-    adjustHeight();
+    let shown = false;
+    let sent = false;
 
     try {
-      await submitQuestion(message);
+      sent = await submitQuestion(message, undefined, () => {
+        shown = true;
+        // The question is in the chat now. Leave only what was typed after it.
+        setMessage((draft) => (draft.startsWith(message) ? draft.slice(message.length) : draft));
+      });
     } catch (e) {
       console.error(e);
-    } finally {
+    }
+
+    if (sent) {
       updateCurrentPromptId(null);
+    } else if (shown) {
+      // The chat dropped the question again, so give it back.
+      setMessage((draft) => (draft ? `${message}\n${draft}` : message));
     }
   };
 
@@ -140,9 +169,12 @@ export function ChatInput() {
     responseMode === ChatInputMode.FormatResponse ? t('chat.input.button.auto') : t('chat.input.button.format');
   const FormatIcon = responseMode === ChatInputMode.FormatResponse ? AutoTextIcon : ImageTextIcon;
 
+  // While its pages are being chosen, a question shows in the chat instead of the box.
+  const text = sourceChoice?.message === message ? '' : message;
+
   useEffect(() => {
     adjustHeight();
-  }, [adjustHeight, currentPromptId, message]);
+  }, [adjustHeight, currentPromptId, text]);
 
   const handleUsePrompt = useCallback(
     (prompt: AiPrompt) => {
@@ -187,7 +219,8 @@ export function ChatInput() {
         )}
         <Textarea
           autoFocus
-          value={message}
+          value={text}
+          readOnly={Boolean(sourceChoice)}
           onChange={handleChange}
           onInput={handleInput}
           onKeyDown={handleKeyDown}
@@ -239,6 +272,7 @@ export function ChatInput() {
                   variant={'ghost'}
                   size={'icon'}
                   disabled={disabled || answerApplying}
+                  loading={webSearchSaving}
                   aria-pressed={webSearchEnabled}
                   data-testid='chat-input-web-search-toggle'
                   onClick={handleToggleWebSearch}
@@ -287,6 +321,7 @@ export function ChatInput() {
             {answerApplying ? (
               <Button
                 onClick={cancelAnswerStream}
+                aria-label={t('document.plugins.codeBlock.stop')}
                 size={'icon'}
                 variant={'link'}
                 className={'p-0 text-fill-theme-thick'}
@@ -302,7 +337,7 @@ export function ChatInput() {
                 disabled={!message.trim() || disabled}
                 data-testid='chat-input-send'
               >
-                {questionSending ? <LoadingDots /> : <SendIcon className='h-7 w-7' />}
+                {questionSending && !sourceChoice ? <LoadingDots /> : <SendIcon className='h-7 w-7' />}
               </Button>
             )}
           </div>

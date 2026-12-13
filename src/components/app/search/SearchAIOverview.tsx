@@ -1,4 +1,3 @@
-import { EditorProvider } from '@appflowyinc/editor';
 import Popover from '@mui/material/Popover';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -62,9 +61,7 @@ export function MarkdownSummary({
           !expanded && isLong && 'max-h-[110px] overflow-hidden'
         )}
       >
-        <EditorProvider>
-          <AnswerMd mdContent={content} />
-        </EditorProvider>
+        <AnswerMd mdContent={content} />
       </div>
       {showReference && (
         <button

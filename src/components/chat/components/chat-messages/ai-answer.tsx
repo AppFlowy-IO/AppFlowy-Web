@@ -1,6 +1,4 @@
-import { EditorProvider } from '@appflowyinc/editor';
-
-import { ChatMessageMetadata } from '@/components/chat/types';
+import { ChatMessage } from '@/components/chat/types';
 
 import { AnswerMd } from '../chat-messages/answer-md';
 import { MessageActions } from '../chat-messages/message-actions';
@@ -16,7 +14,7 @@ export function AIAnswer({
 }: {
   content: string;
   id: number;
-  sources?: ChatMessageMetadata[];
+  sources?: ChatMessage['meta_data'];
   isHovered: boolean;
 }) {
   const resolvedSources = useResolvedMessageSources(sources);
@@ -25,9 +23,7 @@ export function AIAnswer({
     <div className={`chat-message flex flex-col w-full pl-0.5 relative`}>
       <div className={'flex gap-2 w-full overflow-hidden py-1'}>
         <MessageCheckbox id={id} />
-        <EditorProvider>
-          <AnswerMd id={id} mdContent={content} sources={resolvedSources} />
-        </EditorProvider>
+        <AnswerMd id={id} mdContent={content} sources={resolvedSources} finished />
       </div>
       {resolvedSources.length > 0 ? <ResolvedMessageSources sources={resolvedSources} /> : null}
       <MessageActions id={id} isHovered={isHovered} />

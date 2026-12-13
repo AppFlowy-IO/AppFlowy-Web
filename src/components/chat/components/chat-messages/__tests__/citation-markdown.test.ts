@@ -30,6 +30,24 @@ describe('citation markdown', () => {
     );
   });
 
+  it('labels grouped row citations once per database inside a Markdown table', () => {
+    const row = (id: string, database: string, view: string, name: string) => ({
+      ...source(id, `Row ${id}`),
+      metadata: { ...source(id, name).metadata, database_id: database, database_view_id: view, database_row_id: id },
+      viewName: name,
+    });
+    const rows = [
+      row('R1', 'staff', 'grid', 'Employees'), row('R10', 'staff', 'linked-grid', 'Employees'),
+      row('T1R2', 'vendors', 'view-b', 'Contractors'),
+    ];
+    const table = '| Status | Count |\n| --- | --- |\n| Active | 3 [R10, R1][T1R2] |';
+
+    expect(resolveCitationMarkdown(table, rows)).toBe(table.replace('[R10, R1][T1R2]', '【Employees】【Contractors】'));
+    const literal = '`[R1,R10]` and [R1,R10](https://example.com) and [R1,R99]';
+
+    expect(resolveCitationMarkdown(literal, rows)).toBe(literal);
+  });
+
   it('does not replace citation examples inside inline or block code', () => {
     const markdown = ['Use [A1].', '', '`[A1]` and ``[A1]``', '', '```text', '[A1]', '```', '', '    [A1]'].join('\n');
 

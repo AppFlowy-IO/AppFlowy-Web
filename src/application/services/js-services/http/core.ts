@@ -1,6 +1,5 @@
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import dayjs from 'dayjs';
-import i18next from 'i18next';
 
 import { errorCodeNumber, ErrorSource, readErrorIdentity, TransportFailure } from '@/application/errors/error-message';
 import { AFCloudConfig } from '@/application/services/services.type';
@@ -639,9 +638,6 @@ export function initAPIService(config: AFCloudConfig) {
   // Request: attach stored ETag as If-None-Match
   axiosInstance.interceptors.request.use((config) => {
     applyErrorCapability(config, configuredBaseURL, baseURL);
-    const locale = i18next.language || i18next.resolvedLanguage;
-
-    if (locale) config.headers.set('Accept-Language', locale.replace(/_/g, '-'));
     const cacheKey = getEtagCacheKey(config);
 
     if (cacheKey) {

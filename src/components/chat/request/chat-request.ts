@@ -1,6 +1,12 @@
 import { EditorData } from '@appflowyinc/editor';
 import { AxiosInstance } from 'axios';
 
+import { readErrorIdentity } from '@/application/errors/error-message';
+import { serverErrorCodes } from '@/application/errors/shared-error-codes';
+import { handleAPIResponseError } from '@/application/services/js-services/http/core';
+import { cloudErrorHeadersForFetch } from '@/application/services/js-services/http/error-capability';
+import { captureTokenSession } from '@/application/session/token';
+import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import {
   createInitialInstance,
   getAccessToken,
@@ -13,6 +19,7 @@ import {
   ChatMessageMetadata,
   ChatMessage,
   ChatSettings,
+  ChatSourcePreview,
   GetChatMessagesPayload,
   RepeatedChatMessage,
   ResponseFormat,
@@ -25,12 +32,15 @@ import {
 } from '@/components/chat/types';
 import { ModelList } from '@/components/chat/types/ai-model';
 
-import { extractNextJsonObject } from './stream-json-parser';
+import { interactionParams, readRelatedQuestions, readSourcePreview } from './interactive-replies';
+import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
 export type UpdateChatSettingsParams = Partial<ChatSettings>;
 
 const COMPLETE_VIEW_DEPTH = 50;
 const COMPLETE_VIEW_BATCH_SIZE = 50;
+// A question waits for this check. The server gives up on it after 10 seconds.
+const SOURCE_CHECK_TIMEOUT_MS = 12_000;
 
 const completeViewRequests = new WeakMap<AxiosInstance, Map<string, Promise<View>>>();
 
@@ -189,6 +199,8 @@ export class ChatRequest {
 
   private folder: View | undefined;
 
+  private readonly viewRequests = new Map<string, Promise<View>>();
+
   constructor(workspaceId?: string, chatId?: string, axiosInstance?: AxiosInstance) {
     this.workspaceId = workspaceId;
     this.chatId = chatId;
@@ -284,17 +296,43 @@ export class ChatRequest {
     return Promise.reject(res?.data);
   }
 
-  async getSuggestions(questionId: number) {
+  async getStarterQuestions(pageContextId: string, signal: AbortSignal): Promise<string[]> {
+    const url = `/api/chat/${this.workspaceId}/${this.chatId}/suggested-questions`;
+    // Immediately after a Folder write, the server can ask us to wait for its permission projection.
+    const backoffMs = [250, 500, 1000, 2000, 4000, 4000];
+
+    for (let attempt = 0; ; attempt++) {
+      throwIfAborted(signal);
+      try {
+        const { data } = await this.axiosInstance.get<{ code: number; data: { questions: string[]; shared?: boolean } }>(url, {
+          params: { page_context_id: pageContextId, shared: true },
+          signal,
+        });
+
+        if (data.code !== 0) throw data;
+        // Older servers only verify the reader. Their suggestions are private to that reader.
+        return data.data.shared === true ? data.data.questions : [];
+      } catch (error) {
+        if (readErrorIdentity(error).code !== serverErrorCodes.ServiceTemporaryUnavailable || attempt >= backoffMs.length) {
+          throw error;
+        }
+      }
+
+      await abortableDelay(backoffMs[attempt], signal);
+    }
+  }
+
+  async getSuggestions(questionId: number): Promise<Suggestions> {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/${questionId}/related_question`;
 
     const res = await this.axiosInstance.get<{
       code: number;
-      data: Suggestions;
+      data: { message_id: number | string; items: unknown; message?: unknown };
       message: string;
-    }>(url);
+    }>(url, { params: interactionParams });
 
     if (res?.data.code === 0) {
-      return res.data.data;
+      return readRelatedQuestions(res.data.data);
     }
 
     return Promise.reject(res?.data);
@@ -321,6 +359,24 @@ export class ChatRequest {
     return Promise.reject(res?.data);
   }
 
+  async resolveSourceReferences(
+    payload: { view_ids: string[]; confirm: boolean; question?: string; discovery_question?: string },
+    signal?: AbortSignal
+  ): Promise<ChatSourcePreview> {
+    const url = `/api/chat/${this.workspaceId}/${this.chatId}/source-references`;
+    const { data } = await this.axiosInstance.post<{
+      code: number;
+      data: { references: unknown; message?: unknown };
+      message: string;
+    }>(url, payload, {
+      signal, authSessionWitness: captureTokenSession(),
+      ...(!payload.confirm && { params: interactionParams, timeout: SOURCE_CHECK_TIMEOUT_MS }),
+    });
+
+    if (data.code !== 0) throw data;
+    return readSourcePreview(data.data);
+  }
+
   async submitQuestion(payload: SendQuestionPayload) {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/message/question`;
 
@@ -328,7 +384,7 @@ export class ChatRequest {
       code: number;
       data: ChatMessage;
       message: string;
-    }>(url, payload);
+    }>(url, payload, { authSessionWitness: captureTokenSession() });
 
     if (res?.data.code === 0) {
       return res.data.data;
@@ -364,6 +420,7 @@ export class ChatRequest {
       method: 'POST',
       signal,
       headers: {
+        ...cloudErrorHeadersForFetch(url, 'application/x-ndjson; chat-progress=1, */*'),
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
         'ai-model': payload.model_name || 'Auto',
@@ -376,7 +433,9 @@ export class ChatRequest {
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      const data: unknown = await response.json().catch(() => undefined);
+
+      throw handleAPIResponseError({ data, status: response.status, headers: Object.fromEntries(response.headers) });
     }
 
     const streamPromise = (async () => {
@@ -412,41 +471,49 @@ export class ChatRequest {
 
             if (!extracted) break;
 
+            buffer = buffer.slice(extracted.nextIndex);
+            let data;
+
             try {
-              const data = JSON.parse(extracted.jsonStr);
-
-              Object.entries(data).forEach(([key, value]) => {
-                if (key === StreamType.META_DATA) {
-                  if (Array.isArray(value)) {
-                    metadata.push(...value.filter(isChatMessageMetadata));
-                  }
-
-                  return;
-                }
-
-                if (key === StreamType.PROGRESS) {
-                  onProgress?.(value as string);
-                  return;
-                }
-
-                // Only append known content types to the answer text
-                if (key === StreamType.TEXT || key === StreamType.IMAGE) {
-                  text += value;
-                }
-              });
-
-              onMessage(text, [], false);
-            } catch (e) {
-              console.error('Failed to parse JSON:', e);
+              data = JSON.parse(extracted.jsonStr);
+            } catch (error) {
+              // The rest of the answer is still readable.
+              console.error('Skipped a malformed part of an answer:', error);
+              continue;
             }
 
-            buffer = buffer.slice(extracted.nextIndex);
+            const failure = getAIStreamError(data);
+
+            if (failure) throw failure;
+
+            Object.entries(data).forEach(([key, value]) => {
+              if (key === StreamType.META_DATA) {
+                if (Array.isArray(value)) {
+                  metadata.push(...value.filter(isChatMessageMetadata));
+                }
+
+                return;
+              }
+
+              if (key === StreamType.PROGRESS) {
+                if (typeof value === 'string') onProgress?.(value);
+                return;
+              }
+
+              // Only append known content types to the answer text
+              if (key === StreamType.TEXT || key === StreamType.IMAGE) {
+                text += value;
+              }
+            });
+
+            onMessage(text, [], false);
           }
         }
 
         onMessage(text, metadata, true);
       } catch (error) {
-        console.error('Stream reading error:', error);
+        // The cancel handle can run after fetch has already aborted its reader.
+        if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
       } finally {
         reader.releaseLock();
         try {
@@ -460,14 +527,13 @@ export class ChatRequest {
     return { cancel, streamPromise };
   }
 
-  async saveAnswer(payload: { question_message_id: number; content: string; meta_data?: ChatMessageMetadata[] }) {
+  async saveAnswer(payload: { question_message_id: number; content: string; metadata?: ChatMessageMetadata[] }) {
     const url = `/api/chat/${this.workspaceId}/${this.chatId}/message/answer`;
 
     const res = await this.axiosInstance.post<{
       code: number;
       data: ChatMessage;
       message: string;
-      meta_data: ChatMessageMetadata[];
     }>(url, payload);
 
     if (res?.data.code === 0) {
@@ -615,7 +681,7 @@ export class ChatRequest {
     return Promise.reject(res?.data);
   }
 
-  async fetchCurrentChatParentScope(forceRefresh = false): Promise<View> {
+  async fetchCurrentChatParentId(): Promise<string> {
     if (!this.chatId) return Promise.reject('chatId is not defined');
 
     const navigation = await this.getViewNavigation(this.chatId);
@@ -625,7 +691,11 @@ export class ChatRequest {
       throw new Error('Unable to locate the AI chat parent');
     }
 
-    return this.fetchCompleteView(path[path.length - 2].view_id, forceRefresh);
+    return path[path.length - 2].view_id;
+  }
+
+  async fetchCurrentChatParentScope(forceRefresh = false): Promise<View> {
+    return this.fetchCompleteView(await this.fetchCurrentChatParentId(), forceRefresh);
   }
 
   async getView(viewId: string, forceRefresh = true) {
@@ -635,6 +705,23 @@ export class ChatRequest {
       return oldView;
     }
 
+    const pending = this.viewRequests.get(viewId);
+
+    // The answers of a chat often cite the same pages and look them up together.
+    if (!forceRefresh && pending) return pending;
+
+    const request = this.fetchView(viewId);
+
+    this.viewRequests.set(viewId, request);
+
+    try {
+      return await request;
+    } finally {
+      if (this.viewRequests.get(viewId) === request) this.viewRequests.delete(viewId);
+    }
+  }
+
+  private async fetchView(viewId: string) {
     const url = `/api/workspace/${this.workspaceId}/view/${viewId}?depth=1`;
 
     const res = await this.axiosInstance.get<{
@@ -751,6 +838,21 @@ export class ChatRequest {
     }
 
     return Promise.reject(response?.data?.message || 'Failed to fetch chat settings');
+  }
+
+  /** A chat page already inherits on new servers. Never overwrite a choice a reader made
+   * between creating the page and opening it. Old servers still need their initial snapshot. */
+  async initializeChatSettings(params: UpdateChatSettingsParams): Promise<void> {
+    if (params.source_mode === 'inherited_parent') {
+      const current = await this.getChatSettings();
+
+      if (current.source_mode) {
+        if (params.metadata) await this.updateChatSettings({ metadata: params.metadata });
+        return;
+      }
+    }
+
+    await this.updateChatSettings(params);
   }
 
   async updateChatSettings(params: UpdateChatSettingsParams): Promise<void> {

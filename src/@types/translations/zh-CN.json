@@ -228,6 +228,18 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "sendSelected": "发送所选内容",
+    "sourceReferences": {
+      "textOnly": "你可以使用当前来源发送这个问题。",
+      "suggestedTitle": "要使用这些建议页面吗？",
+      "retry": "暂时无法验证聊天来源。请尝试重新发送消息。",
+      "searchWorkspace": "搜索工作空间",
+      "title": "要使用这些链接页面吗？",
+      "description": "所选页面将成为此聊天中所有人的来源。",
+      "edit": "编辑消息",
+      "keep": "使用当前来源发送",
+      "add": "添加并发送"
+    },
     "newChat": "AI 对话",
     "inputMessageHint": "问 @:appName AI",
     "inputLocalAIMessageHint": "问 @:appName 本地 AI",

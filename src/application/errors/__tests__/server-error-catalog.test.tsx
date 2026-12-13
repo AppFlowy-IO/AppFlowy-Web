@@ -20,7 +20,7 @@ import { getLandingPageErrorContent } from '@/components/_shared/landing-page/er
 import { getErrorMessage } from '@/utils/errors';
 import { updateServerInfo } from '@/utils/server-info';
 
-import { getErrorDiagnostic, userFriendlyErrorMessage } from '../error-message';
+import { getErrorDiagnostic, savedPublicErrorMessage, userFriendlyErrorMessage } from '../error-message';
 import localCatalog from '../shared-error-catalog.json';
 import {
   ERROR_CATALOG_MAX_BYTES,
@@ -403,6 +403,19 @@ it('does not append an old quota remedy when a server code remapping uses an app
   updateServerInfo(serverUrl, { status: 'available', info: { enable_page_history: true, self_hosted: false } });
 
   expect(getErrorMessage({ code: ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED })).toBe('Andere Exporte werden ausgeführt.');
+});
+
+it('reads saved chat failure reasons in the current reader’s language', async () => {
+  const reason = 'CHAT_WORKSPACE_SYNC_REQUIRED';
+  const french = 'Les droits d’accès de l’espace de travail ne sont pas synchronisés.';
+
+  fetchMock.mockResolvedValueOnce(jsonResponse({ code: 0, data: {
+    schema_version: 1, locale: 'fr', reasons: { [reason]: french }, codes: {},
+  } }));
+  retain('fr-CA');
+  await settle();
+  expect(savedPublicErrorMessage(reason, { locale: 'fr-CA' })).toBe(french);
+  expect(savedPublicErrorMessage(reason, { locale: 'en' })).toBe(localCatalog.reasons[reason]);
 });
 
 it('resolves new Cloud codes and preserves stronger per-response metadata', async () => {

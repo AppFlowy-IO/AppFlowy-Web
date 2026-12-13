@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import '@/components/database/row-peek/row-peek.css';
 
 function DatabaseRowModal({
@@ -245,7 +246,10 @@ function DatabaseRowModal({
             </RowPeekHeader>
             {/* Each row starts at the top; the surrounding shell persists across rows. */}
             <AFScroller key={rowId} overflowXHidden className='appflowy-scroll-container w-full flex-1'>
-              <DatabaseRow rowId={rowId} />
+              {/* This row was opened by the user, wherever its database is shown. */}
+              <TitleAutoFocusContext.Provider value={true}>
+                <DatabaseRow rowId={rowId} />
+              </TitleAutoFocusContext.Provider>
             </AFScroller>
           </div>
         </RowPeekBannerActionsProvider>

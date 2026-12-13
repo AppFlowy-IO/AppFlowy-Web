@@ -9,23 +9,32 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { readErrorIdentity } from '@/application/errors/error-message';
+import { captureTokenSession, isTokenSessionCurrent, TokenSessionWitness } from '@/application/session/token';
+import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
 import { useChatContext } from '@/components/chat/chat/context';
 import { useChatSettingsLoader } from '@/components/chat/hooks/use-chat-settings-loader';
 import { RagScopeLoadState, useRagScopeLoader } from '@/components/chat/hooks/use-rag-scope-loader';
+import { type PendingSourceChoice, useSourceReferenceConfirmation } from '@/components/chat/hooks/use-source-reference-confirmation';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
+import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
+  ChatInputMode,
+  ChatMessage,
   ChatMessageMetadata,
   ChatSettings,
+  DEFAULT_CHAT_RESPONSE_FORMAT,
   GetChatMessagesPayload,
   MessageType,
   OutputContent,
-  OutputLayout,
   RepeatedChatMessage,
   ResponseFormat,
 } from '@/components/chat/types';
+import { getErrorMessage } from '@/utils/errors';
 
 import { useMessageAnimation } from './message-animation-provider';
 import { useChatMessagesContext } from './messages-provider';
@@ -35,14 +44,23 @@ import { useSuggestionsContext } from './suggestions-provider';
 
 interface MessagesHandlerContextTypes {
   fetchMessages: (payload?: GetChatMessagesPayload) => Promise<RepeatedChatMessage>;
-  submitQuestion: (message: string) => Promise<void>;
-  regenerateAnswer: (questionId: number) => Promise<void>;
+  /** Resolves to whether the question was sent. `onShown` runs once it is in the chat, before the server has saved it. */
+  submitQuestion: (
+    message: string, starter?: { pageContextId: string; session: TokenSessionWitness }, onShown?: () => void
+  ) => Promise<boolean>;
+  submitInitialPrompt: (prompt: string, retry?: boolean) => Promise<void>;
+  failedInitialPrompt: string | null;
+  sourceChoice: PendingSourceChoice | null;
+  resumeUnansweredQuestion: () => Promise<void>;
+  resumableQuestionId?: number;
+  regenerateAnswer: (questionId: number, format?: ResponseFormat) => Promise<void>;
   fetchAnswerStream: (
     questionId: number,
     format?: ResponseFormat,
     onMessage?: (text: string, done?: boolean) => void,
     onProgress?: (step: string) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onStop?: () => void
   ) => Promise<void>;
   cancelAnswerStream: () => void;
   questionSending: boolean;
@@ -65,6 +83,7 @@ interface AnswerStreamRequest {
   stopRequested: boolean;
   completed: boolean;
   cancel?: () => void;
+  onStop?: () => void;
 }
 
 function invalidateAnswerStream(stream: AnswerStreamRequest) {
@@ -76,10 +95,16 @@ function invalidateAnswerStream(stream: AnswerStreamRequest) {
   cancel?.();
 }
 
+function latestOwnUnansweredId(head: ChatMessage | undefined, userId?: string) {
+  if (userId && head?.author.author_type === AuthorType.Human && head.author.author_uuid === userId &&
+    head.message_id > 0 && (head.reply_message_id === undefined || head.reply_message_id === null)) return head.message_id;
+}
+
 function useMessagesHandler() {
+  const { t } = useTranslation();
   const { workspaceId, chatId, requestInstance, currentUser } = useChatContext();
 
-  const { chatSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
+  const { chatSettings, readCurrentSettings, fetchChatSettings, persistChatSettings, waitForPendingChatSettings, updateChatSettings } =
     useChatSettingsLoader();
   const {
     state: ragScopeState,
@@ -126,7 +151,7 @@ function useMessagesHandler() {
 
   messageIdsRef.current = messageIds;
 
-  const { setResponseFormatWithId } = useResponseFormatContext();
+  const { responseFormat, responseMode, getMessageResponseFormat, setResponseFormatWithId } = useResponseFormatContext();
 
   const { currentPromptId } = usePromptModal();
 
@@ -135,8 +160,12 @@ function useMessagesHandler() {
   const [questionSending, setQuestionSending] = useState(false);
   const questionSendingRef = useRef(false);
   const [answerApplying, setAnswerApplying] = useState(false);
+  const { pending: sourceChoice, confirmSources } = useSourceReferenceConfirmation(fetchChatSettings);
   const activeStreamRef = useRef<AnswerStreamRequest>();
-  const streamScope = useMemo(() => ({ workspaceId, chatId, disposed: false }), [workspaceId, chatId]);
+  const streamScope = useMemo(
+    () => ({ workspaceId, chatId, userId: currentUser?.uuid, disposed: false }),
+    [workspaceId, chatId, currentUser?.uuid]
+  );
   const chatSettingsFlushersRef = useRef(new Set<() => Promise<void>>());
 
   const registerChatSettingsFlush = useCallback((flush: () => Promise<void>) => {
@@ -170,6 +199,12 @@ function useMessagesHandler() {
     };
   }, [streamScope]);
 
+  const [historyHead, setHistoryHead] = useState<ChatMessage>();
+  const historyQuestionId = latestOwnUnansweredId(historyHead, currentUser?.uuid);
+  const resuming = useRef(false);
+  const resumableQuestionId = !questionSending && !answerApplying && !sourceChoice && historyQuestionId === messageIds[0]
+    ? historyQuestionId : undefined;
+
   const fetchMessages = useCallback(
     async (payload?: GetChatMessagesPayload) => {
       try {
@@ -177,6 +212,10 @@ function useMessagesHandler() {
         const messages = data.messages;
 
         addMessages(messages);
+        // Only a newest-first history page establishes which persisted turn is last.
+        if (payload?.before === undefined && payload?.after === undefined && payload?.offset === undefined) {
+          setHistoryHead(messages[0]);
+        }
 
         return data;
         // eslint-disable-next-line
@@ -189,12 +228,13 @@ function useMessagesHandler() {
   );
 
   const createAssistantMessage = useCallback(
-    (answerId: number, index: number) => {
+    (questionId: number, answerId: number, index: number) => {
       registerAnimation(answerId);
 
       insertMessage(
         {
           message_id: answerId,
+          reply_message_id: questionId,
           content: '',
           author: {
             author_uuid: 'assistant',
@@ -207,24 +247,57 @@ function useMessagesHandler() {
     [insertMessage, registerAnimation]
   );
 
-  const regenerateAnswer = useCallback(
-    async (questionId: number) => {
-      const question = getMessage(questionId);
-      const answerId = question?.reply_message_id || questionId + 1;
+  const resumeUnansweredQuestion = useCallback(async () => {
+    if (resumableQuestionId === undefined || resuming.current || streamScope.disposed) return;
+    resuming.current = true;
+    try {
+      // A second browser may have saved the reply since this one opened the conversation.
+      const { messages: [head, preceding] } = await requestInstance.getChatMessages({ limit: 2 });
 
+      if (streamScope.disposed || questionSendingRef.current || messageIdsRef.current[0] !== resumableQuestionId) return;
+      if (latestOwnUnansweredId(head, streamScope.userId) === resumableQuestionId) {
+        createAssistantMessage(resumableQuestionId, -resumableQuestionId, 0);
+      } else if (head?.author.author_type === AuthorType.AI && preceding?.message_id === resumableQuestionId &&
+        preceding.reply_message_id === head.message_id) {
+        // Bring a reply from another browser and its forward link into the existing history together.
+        removeMessages([preceding.message_id, head.message_id]);
+        insertMessage(preceding, 0);
+        insertMessage(head, 0);
+      }
+
+      setHistoryHead(undefined);
+    } catch (error) {
+      if (!streamScope.disposed) toast.error(getErrorMessage(error));
+    } finally {
+      resuming.current = false;
+    }
+  }, [resumableQuestionId, streamScope, requestInstance, createAssistantMessage, removeMessages, insertMessage]);
+
+  const regenerateAnswer = useCallback(
+    async (questionId: number, format?: ResponseFormat) => {
+      const question = getMessage(questionId);
+      const answerId = question?.reply_message_id ?? -questionId;
+
+      if (format) setResponseFormatWithId(questionId, format);
       const newMessages = removeMessages([answerId]);
 
       setTimeout(() => {
         const index = newMessages.map((message) => message.message_id).indexOf(questionId);
 
-        createAssistantMessage(answerId, index);
+        createAssistantMessage(questionId, answerId, index);
       }, 200);
     },
-    [createAssistantMessage, getMessage, removeMessages]
+    [createAssistantMessage, getMessage, removeMessages, setResponseFormatWithId]
   );
 
-  const submitQuestion = useCallback(
-    async (message: string) => {
+  const waitForSourceEdits = useCallback(async (requireParent: boolean) => {
+    if (requireParent && !(await waitUntilRagScopeReady())) throw new Error('Unable to validate the AI chat context');
+    await flushChatSettings();
+    if (!(await waitForPendingChatSettings())) throw new Error('Unable to save the AI chat context');
+  }, [waitUntilRagScopeReady, flushChatSettings, waitForPendingChatSettings]);
+
+  const submitQuestion = useCallback<MessagesHandlerContextTypes['submitQuestion']>(
+    async (message, starter, onShown) => {
       if (questionSendingRef.current) {
         const error = new Error('A question is already being sent');
 
@@ -232,18 +305,22 @@ function useMessagesHandler() {
         return Promise.reject(error);
       }
 
+      let optimisticId: number | undefined;
+      const senderSession = starter?.session ?? captureTokenSession();
+      const isCurrent = () => !streamScope.disposed && isTokenSessionCurrent(senderSession);
+
       questionSendingRef.current = true;
       try {
         setQuestionSending(true);
 
-        if (!(await waitUntilRagScopeReady())) {
-          throw new Error('Unable to validate the AI chat context');
-        }
+        await waitForSourceEdits(Boolean(starter) || !usesAutomaticWorkspaceScope(readCurrentSettings()));
 
-        await flushChatSettings();
-        if (!(await waitForPendingChatSettings())) {
-          throw new Error('Unable to save the AI chat context');
-        }
+        if (!isCurrent()) return false;
+
+        const saved = readCurrentSettings();
+        const discoverWikiSources = !starter && saved?.source_mode === 'selected' && saved.rag_ids.length > 0;
+
+        if (!(await confirmSources(message, senderSession, discoverWikiSources)) || !isCurrent()) return false;
 
         // Capture whether this is the first message BEFORE we insert anything,
         // so the rename-from-first-prompt logic works correctly.
@@ -251,6 +328,8 @@ function useMessagesHandler() {
 
         // insert fake message to show user message
         const fakeMessageId = Date.now();
+
+        optimisticId = fakeMessageId;
         const author = {
           author_uuid: currentUser?.uuid || '',
           author_type: AuthorType.Human,
@@ -265,25 +344,36 @@ function useMessagesHandler() {
           0
         );
         registerAnimation(fakeMessageId);
+        onShown?.();
 
         const promptId = currentPromptId || undefined;
 
         const question = await requestInstance.submitQuestion({
           content: message,
           message_type: MessageType.User,
+          ...(starter && { starter_page_context_id: starter.pageContextId }),
           prompt_id: promptId,
           model_name: selectedModelNameRef.current,
         });
 
-        const answerId = question.reply_message_id || question.message_id + 1;
+        // The question now belongs to shared history. A token refresh in another tab may
+        // retire the original witness while the same reader is still viewing the chat.
+        const ownsSavedTurn = () => !streamScope.disposed && (isTokenSessionCurrent(senderSession) ||
+          (senderSession.userId !== null && captureTokenSession().userId === senderSession.userId));
+
+        if (!ownsSavedTurn()) return true;
+        setResponseFormatWithId(question.message_id,
+          responseMode === ChatInputMode.FormatResponse ? responseFormat : DEFAULT_CHAT_RESPONSE_FORMAT);
+        const answerId = question.reply_message_id ?? -question.message_id;
 
         // remove fake message
         removeMessages([fakeMessageId]);
+        optimisticId = undefined;
 
         insertMessage(
           {
             ...question,
-            author,
+            author: { ...question.author, ...author },
           },
           0
         );
@@ -293,14 +383,14 @@ function useMessagesHandler() {
 
         // create assistant message after user message
         setTimeout(() => {
-          createAssistantMessage(answerId, 0);
+          if (ownsSavedTurn()) createAssistantMessage(question.message_id, answerId, 0);
         }, 200);
 
         void (async () => {
           try {
             const view = await requestInstance.getCurrentView();
 
-            if (isFirstMessage && view) {
+            if (ownsSavedTurn() && isFirstMessage && view) {
               await requestInstance.updateViewName(view, message);
             }
             // eslint-disable-next-line
@@ -309,17 +399,30 @@ function useMessagesHandler() {
           }
         })();
 
+        return true;
         // eslint-disable-next-line
       } catch (e: any) {
-        toast.error(e.message);
+        if (!isCurrent()) return false;
+        if (optimisticId === undefined) {
+          toast.error(e.message);
+        } else {
+          const identity = readErrorIdentity(e);
+          const bareUnavailable = identity.sourceDomain === 'http' && identity.httpStatus === 503 && !identity.user_error;
+
+          toast.error(bareUnavailable ? t('chat.sendUnavailable') : getErrorMessage(e));
+        }
 
         return Promise.reject(e);
       } finally {
-        questionSendingRef.current = false;
-        setQuestionSending(false);
+        if (!streamScope.disposed) {
+          if (optimisticId !== undefined) removeMessages([optimisticId]);
+          questionSendingRef.current = false;
+          setQuestionSending(false);
+        }
       }
     },
     [
+      t,
       currentUser?.uuid,
       insertMessage,
       registerAnimation,
@@ -328,23 +431,53 @@ function useMessagesHandler() {
       removeMessages,
       registerFetchSuggestions,
       createAssistantMessage,
-      flushChatSettings,
-      waitForPendingChatSettings,
-      waitUntilRagScopeReady,
+      confirmSources,
+      readCurrentSettings,
+      waitForSourceEdits,
+      responseFormat,
+      responseMode,
+      setResponseFormatWithId,
+      streamScope,
     ]
   );
 
+  // The empty view unmounts when the optimistic question appears, then remounts on rollback.
+  const initialPromptAttempt = useRef<{ prompt: string; failed: boolean }>();
+  const [failedInitialPrompt, setFailedInitialPrompt] = useState<string | null>(null);
+  const submitInitialPrompt = useCallback(async (prompt: string, retry = false) => {
+    const previous = initialPromptAttempt.current;
+
+    if (previous?.prompt === prompt && !(retry && previous.failed)) return;
+    const attempt = { prompt, failed: false };
+
+    initialPromptAttempt.current = attempt;
+    setFailedInitialPrompt(null);
+    try {
+      if (await submitQuestion(prompt) && !streamScope.disposed) {
+        await updateChatSettings({ metadata: { initial_prompt_consumed: true } });
+      }
+    } catch {
+      if (!streamScope.disposed && initialPromptAttempt.current === attempt) {
+        attempt.failed = true;
+        setFailedInitialPrompt(prompt);
+      }
+    }
+  }, [submitQuestion, updateChatSettings, streamScope]);
+
   const saveAnswer = useCallback(
-    async (questionId: number, content: string, metadata: ChatMessageMetadata[], isCurrent: () => boolean) => {
+    async (questionId: number, placeholderId: number, content: string, metadata: ChatMessageMetadata[], isCurrent: () => boolean) => {
       if (!isCurrent()) return;
       try {
         const answer = await requestInstance.saveAnswer({
           question_message_id: questionId,
           content,
-          ...(metadata.length !== 0 && { meta_data: metadata }),
+          ...(metadata.length !== 0 && { metadata }),
         });
 
-        if (isCurrent()) saveMessageContent(answer.message_id, content, metadata);
+        if (isCurrent()) {
+          saveMessageContent(placeholderId, content, metadata, answer.message_id);
+          return answer.message_id;
+        }
         // eslint-disable-next-line
       } catch (e: any) {
         if (isCurrent()) toast.error(e.message);
@@ -363,10 +496,11 @@ function useMessagesHandler() {
   const fetchAnswerStream = useCallback(
     async (
       questionId: number,
-      format?: ResponseFormat,
+      requestedFormat?: ResponseFormat,
       onMessage?: (text: string, done?: boolean) => void,
       onProgress?: (step: string) => void,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      onStop?: () => void
     ) => {
       if (streamScope.disposed || signal?.aborted) return;
       if (activeStreamRef.current) invalidateAnswerStream(activeStreamRef.current);
@@ -376,6 +510,7 @@ function useMessagesHandler() {
         obsolete: false,
         stopRequested: false,
         completed: false,
+        onStop,
       };
 
       activeStreamRef.current = stream;
@@ -391,15 +526,15 @@ function useMessagesHandler() {
       let answerCompletion: Promise<void> | undefined;
 
       const question = getMessage(questionId);
-      let answerId = question?.reply_message_id;
+      // Database message IDs are allocated across all chats. The server assigns the reply ID on save.
+      const answerId = question?.reply_message_id ?? -questionId;
 
-      if (!answerId) {
-        answerId = questionId + 1;
-      }
+      const selectedFormat = getMessageResponseFormat(questionId) ?? requestedFormat ?? DEFAULT_CHAT_RESPONSE_FORMAT;
+      const format = selectedFormat.output_content !== OutputContent.TEXT && question?.author.meta?.starter_page_context_id
+        ? { output_layout: selectedFormat.output_layout, output_content: OutputContent.TEXT }
+        : selectedFormat;
 
-      if (format) {
-        setResponseFormatWithId(answerId, format);
-      }
+      setResponseFormatWithId(questionId, format);
 
       const handleMessageProgress = (message: string, metadata: ChatMessageMetadata[], done?: boolean) => {
         if (!isCurrent() || stream.completed || (stream.stopRequested && !done)) return;
@@ -410,10 +545,13 @@ function useMessagesHandler() {
           stream.completed = true;
           if (message) {
             answerCompletion = (async () => {
-              await saveAnswer(questionId, message, metadata, isCurrent);
+              const savedId = await saveAnswer(questionId, answerId, message, metadata, isCurrent);
+
               if (!isCurrent()) return;
               setAnswerApplying(false);
-              if (answerId && messageIdsRef.current.indexOf(answerId) === 0) {
+              const latest = messageIdsRef.current[0];
+
+              if (latest === answerId || (savedId !== undefined && latest === savedId)) {
                 await startFetchSuggestions(questionId, isCurrent);
               }
             })();
@@ -435,10 +573,7 @@ function useMessagesHandler() {
         const { cancel, streamPromise } = await requestInstance.fetchAnswerStream(
           {
             question_id: questionId,
-            format: format || {
-              output_layout: OutputLayout.Paragraph,
-              output_content: OutputContent.TEXT,
-            },
+            format,
             model_name: selectedModelNameRef.current,
           },
           handleMessageProgress,
@@ -464,8 +599,9 @@ function useMessagesHandler() {
         // eslint-disable-next-line
       } catch (e: any) {
         if (!isCurrent()) return;
-        toast.error(e.message);
         setAnswerApplying(false);
+        if (isChatSourceReadFailure(e)) throw e;
+        toast.error(e.message);
         const code = e.code;
 
         if (code !== ERROR_CODE_NO_LIMIT) {
@@ -482,10 +618,12 @@ function useMessagesHandler() {
       } finally {
         signal?.removeEventListener('abort', abortStream);
         stream.cancel = undefined;
+        stream.onStop = undefined;
       }
     },
     [
       getMessage,
+      getMessageResponseFormat,
       setResponseFormatWithId,
       saveAnswer,
       startFetchSuggestions,
@@ -498,9 +636,10 @@ function useMessagesHandler() {
   const cancelAnswerStream = useCallback(() => {
     const stream = activeStreamRef.current;
 
-    if (!stream || stream.obsolete || stream.scope.disposed) return;
+    if (!stream || stream.obsolete || stream.scope.disposed || stream.stopRequested || stream.completed) return;
     // A manual stop may still produce the transport's final partial answer for persistence.
     stream.stopRequested = true;
+    stream.onStop?.();
     const cancel = stream.cancel;
 
     stream.cancel = undefined;
@@ -522,6 +661,11 @@ function useMessagesHandler() {
     () => ({
       fetchMessages,
       submitQuestion,
+      submitInitialPrompt,
+      failedInitialPrompt,
+      sourceChoice,
+      resumableQuestionId,
+      resumeUnansweredQuestion,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
@@ -538,6 +682,11 @@ function useMessagesHandler() {
     [
       fetchMessages,
       submitQuestion,
+      submitInitialPrompt,
+      failedInitialPrompt,
+      sourceChoice,
+      resumableQuestionId,
+      resumeUnansweredQuestion,
       regenerateAnswer,
       fetchAnswerStream,
       cancelAnswerStream,
@@ -557,7 +706,11 @@ function useMessagesHandler() {
 export function MessagesHandlerProvider({ children }: { children: ReactNode }) {
   const value = useMessagesHandler();
 
-  return <MessagesHandlerContext.Provider value={value}>{children}</MessagesHandlerContext.Provider>;
+  return (
+    <MessagesHandlerContext.Provider value={value}>
+      {children}
+    </MessagesHandlerContext.Provider>
+  );
 }
 
 export function useMessagesHandlerContext() {

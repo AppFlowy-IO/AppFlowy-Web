@@ -731,6 +731,38 @@ describe('AppBusinessLayer permission gates', () => {
     expect(deleteCollabDB).toHaveBeenCalledWith(modalDatabaseId, { destroyDoc: true });
   });
 
+  it('keeps the child permission when the database already open is opened again', async () => {
+    const databaseChild: View = {
+      ...createView(effectiveModalViewId),
+      layout: ViewLayout.Grid,
+      extra: { database_id: modalDatabaseId, is_space: false },
+      parent_view_id: modalViewId,
+    };
+    const modalContainer: View = {
+      ...createView(modalViewId, [databaseChild]),
+      layout: ViewLayout.Grid,
+      extra: { database_id: modalDatabaseId, is_database_container: true, is_space: false },
+    };
+    const childPermission = () => JSON.parse(screen.getByTestId('effective-modal-permission').textContent || 'null');
+
+    renderBusinessLayer(
+      new EventEmitter(),
+      [createView(routeViewId), modalContainer],
+      modalViewId,
+      <NavigationProbe modalTargetId={modalViewId} effectiveTargetId={effectiveModalViewId} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'open modal' }));
+    await waitFor(() => expect(screen.getByTestId('modal-view-id').textContent).toBe(modalViewId));
+    fireEvent.click(screen.getByRole('button', { name: 'report effective modal' }));
+    const permission = createObjectPermission(modalDatabaseId, Types.Database);
+
+    await waitFor(() => expect(childPermission()).toEqual(permission));
+    // The open page is not mounted again, so it does not report its child again.
+    fireEvent.click(screen.getByRole('button', { name: 'open modal' }));
+    expect(childPermission()).toEqual(permission);
+  });
+
   it('closes an exactly revoked modal even when it has the route view id', async () => {
     const eventEmitter = new EventEmitter();
 
