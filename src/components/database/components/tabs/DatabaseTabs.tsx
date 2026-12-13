@@ -21,6 +21,7 @@ import { DatabaseViewTabs } from '@/components/database/components/tabs/Database
 import DeleteViewConfirm from '@/components/database/components/tabs/DeleteViewConfirm';
 import { MobileDatabaseViewPill } from '@/components/database/components/tabs/MobileDatabaseViewPill';
 import { useOpenDatabaseAsPage } from '@/components/database/hooks';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
@@ -482,7 +483,9 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
           }
         } catch (error) {
           if (isCurrentDuplicateScope()) {
-            toast.error(
+            notifyViewCreationError(
+              error,
+              t,
               getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
             );
           }

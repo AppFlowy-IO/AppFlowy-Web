@@ -2253,6 +2253,7 @@
       "drag": "Drag to move",
       "deleteRowPrompt_one": "Are you sure you want to delete {{count}} row? This action cannot be undone.",
       "deleteRowPrompt_many": "Are you sure you want to delete {{count}} rows? This action cannot be undone.",
+      "deleteRowPrompt_other": "Are you sure you want to delete {{count}} rows? This action cannot be undone.",
       "deleteCardPrompt": "Are you sure you want to delete this card? This action cannot be undone.",
       "dragAndClick": "Drag to move, click to open menu",
       "insertRecordAbove": "Insert record above",
@@ -2544,7 +2545,7 @@
           "craftingSummary": "Crafting your summary"
         },
         "language": "Transcript language",
-        "languageSupportMessage": "We currently support audio transcription in six languages: English, Spanish, French, German, Italian, and Portuguese.",
+        "languageSupportMessage": "Use Auto to detect the spoken language, or choose English, Spanish, French, German, Italian, Portuguese, or Japanese.",
         "dismissLanguageBanner": "Dismiss language support message",
         "languages": {
           "auto": "Auto",
@@ -2553,7 +2554,8 @@
           "fr": "French",
           "de": "German",
           "it": "Italian",
-          "pt": "Portuguese"
+          "pt": "Portuguese",
+          "ja": "Japanese"
         },
         "clickTo": "Click to",
         "retry": "Retry",
@@ -3733,6 +3735,8 @@
   "error": {
     "weAreSorry": "We're sorry",
     "copyDetails": "Copy error details",
+    "requestRefused": "The server refused the request (error {{code}}).",
+    "widgetCopyFailed": "Could not copy the \"{{name}}\" widget",
     "generalError": "Something went wrong. Please try again later",
     "loadingViewError": "We're having trouble loading this view. Please check your internet connection, refresh the app, and do not hesitate to reach out to the team if the issue continues.",
     "syncError": "Data is not synced from another device",
@@ -4456,7 +4460,7 @@
     "isNewTemplate": "PIN to New template",
     "featured": "PIN to Featured",
     "relatedTemplates": "Related Templates",
-    "requiredField": "{field} is required",
+    "requiredField": "{{field}} is required",
     "addCategory": "Add \"{{category}}\"",
     "addNewCategory": "Add new category",
     "addNewCreator": "Add new creator",

@@ -66,27 +66,27 @@ describe('Flutter pre-recorded transcript parity', () => {
   it.each([undefined, '', 'auto', ' AUTO '])('includes universal-2 and language detection for auto (%s)', async (language) => {
     await session.start(direct, language);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith('workspace', {
-      audio_url: direct.url, speaker_labels: true, speech_models: ['universal-3-pro', 'universal-2'], language_detection: true,
+      audio_url: direct.url, speaker_labels: true, speech_models: ['assemblyai-stt-3-7', 'universal-2'], language_detection: true,
     }, 0, expect.any(AbortSignal));
   });
 
-  it('uses one formal model and one pass for a fixed language', async () => {
-    mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: 'Bonjour', language_code: 'fr' });
-    await session.start(direct, ' FR ');
+  it.each(['ja', 'fr'])('uses STT 3.7 once for a fixed %s recording', async (language) => {
+    mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: 'Transcript', language_code: language });
+    await session.start(direct, ' ' + language.toUpperCase() + ' ');
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith('workspace', {
-      audio_url: direct.url, speaker_labels: true, speech_models: ['universal-3-pro'], language_code: 'fr',
+      audio_url: direct.url, speaker_labels: true, speech_models: ['assemblyai-stt-3-7'], language_code: language,
     }, 0, expect.any(AbortSignal));
   });
 
-  it('submits a second pass with the auto-detected language and uses its result', async () => {
+  it.each(['es', 'ja'])('uses a second pass in the auto-detected language (%s)', async (language) => {
     mocked.submitMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'queued' }).mockResolvedValueOnce({ id: 'second', status: 'queued' });
-    mocked.getMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'completed', text: 'First pass', language_code: 'es' })
-      .mockResolvedValueOnce({ id: 'second', status: 'completed', text: 'Refined pass', language_code: 'es' });
+    mocked.getMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'completed', text: 'First pass', language_code: language })
+      .mockResolvedValueOnce({ id: 'second', status: 'completed', text: 'Refined pass', language_code: language });
     const result = await session.start(direct);
 
-    expect(mocked.submitMeetingTranscript).toHaveBeenNthCalledWith(2, 'workspace', expect.objectContaining({ language_code: 'es', speech_models: ['universal-3-pro'] }), 0, expect.any(AbortSignal));
-    expect(result).toMatchObject({ id: 'second', text: 'Refined pass', language: 'es' });
+    expect(mocked.submitMeetingTranscript).toHaveBeenNthCalledWith(2, 'workspace', expect.objectContaining({ language_code: language, speech_models: ['assemblyai-stt-3-7'] }), 0, expect.any(AbortSignal));
+    expect(result).toMatchObject({ id: 'second', text: 'Refined pass', language });
     expect(onJob.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
   });
 

@@ -55,9 +55,14 @@ for (const source of ['audio file', 'media link'] as const) {
   test(`imports a recorded ${source} and reopens its saved transcript`, async ({ page, integrationsURL }) => {
     const wav = oneSecondWav();
     const mediaUrl = 'https://media.example.test/planning.wav';
-    const transcript = 'We agreed on the release date.';
+    const transcript = source === 'audio file' ? '発売日が決まりました。' : 'We agreed on the release date.';
+    const words = source === 'audio file'
+      ? ['発売日', 'が', '決まり', 'ました', '。'].map((text, index) => ({
+        text, start: index * 200, end: (index + 1) * 200, speaker: 'A',
+      }))
+      : undefined;
     const uploads: Buffer[] = [];
-    const submissions: { url: string; duration: string }[] = [];
+    const submissions: { body: unknown; duration: string }[] = [];
     await page.route('**/api/file_storage/*/create_presigned_url', (route) =>
       route.fulfill({
         json: {
@@ -72,7 +77,7 @@ for (const source of ['audio file', 'media link'] as const) {
     });
     await page.route('**/api/meeting/*/v2/transcribe-audio', (route) => {
       const req = route.request();
-      submissions.push({ url: req.postDataJSON().audio_url, duration: req.headers()['x-transcription-duration'] });
+      submissions.push({ body: req.postDataJSON(), duration: req.headers()['x-transcription-duration'] });
       return route.fulfill({ json: { code: 0, data: { id: 'job', status: 'queued' } } });
     });
     await page.route('**/api/meeting/*/v2/get-transcript/job', (route) =>
@@ -82,12 +87,16 @@ for (const source of ['audio file', 'media link'] as const) {
     );
     await page.route('**/api/meeting/*/v2/get-paragraphs/job', (route) =>
       route.fulfill({
-        json: { code: 0, data: { paragraphs: [{ text: transcript, start: 0, end: 1000, speaker: 'A' }] } },
+        json: { code: 0, data: { paragraphs: [{ text: transcript, start: 0, end: 1000, speaker: 'A', words }] } },
       })
     );
 
     await insertTranscript(page, integrationsURL);
+    const language = meeting(page).getByRole('combobox', { name: 'Transcript language' });
+    await expect(language).toHaveValue('auto');
     if (source === 'audio file') {
+      await language.selectOption({ label: 'Japanese' });
+      await expect(language).toHaveValue('ja');
       const chooser = page.waitForEvent('filechooser');
       await meeting(page).getByRole('button', { name: 'Transcribe audio file' }).click();
       await (await chooser).setFiles({ name: 'planning.wav', mimeType: 'audio/wav', buffer: wav });
@@ -98,7 +107,15 @@ for (const source of ['audio file', 'media link'] as const) {
       await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
     }
     await verifyAfterReload(page, transcript);
-    expect(submissions).toEqual([{ url: mediaUrl, duration: source === 'audio file' ? '1' : '0' }]);
+    const options = source === 'audio file'
+      ? { language_code: 'ja', speech_models: ['assemblyai-stt-3-7'] }
+      : { language_detection: true, speech_models: ['assemblyai-stt-3-7', 'universal-2'] };
+    expect(submissions).toEqual([{
+      body: { audio_url: mediaUrl, speaker_labels: true, ...options },
+      duration: source === 'audio file' ? '1' : '0',
+    }]);
+    await expect(language).toHaveValue(source === 'audio file' ? 'ja' : 'auto');
+    await expect(language).toBeDisabled();
     expect(uploads).toEqual(source === 'audio file' ? [wav] : []);
   });
 }

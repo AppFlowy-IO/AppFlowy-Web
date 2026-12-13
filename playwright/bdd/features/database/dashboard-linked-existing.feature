@@ -96,3 +96,33 @@ Feature: Link an existing dashboard into a document
     And widget 1 of the document's dashboard is titled "Grid"
     And widget 1 of the document's dashboard renders a "Grid" view
     And widget 1 of the document's dashboard shows the rows in order "Website launch, Mobile app, API cleanup"
+
+  # The hosted service refuses a new chart that has no id of the client's, and
+  # is busy while it still saves the view that was copied before the chart.
+  Scenario: A linked dashboard gets its own copy of a chart
+    Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    And the user creates a new "Gallery" view of "Projects" from the widget picker
+    And the user creates a new "Chart" view of "Projects" from the widget picker
+    And the server treats a copied chart as the hosted service does
+    When the user links the dashboard of "Projects" in a new document
+    Then the document shows a loading block in place of the linked dashboard
+    And the document shows a linked copy of the dashboard of "Projects"
+    And no error toast is shown
+    And the copied dashboard has 2 widgets
+    And widget 2 of the copied dashboard shows a view that belongs to the copied dashboard
+    And widget 2 of the copied dashboard is titled "Chart"
+    And the document's dashboard has 2 widgets
+    And widget 1 of the document's dashboard renders a "Gallery" view
+    And widget 2 of the document's dashboard is titled "Chart"
+    And widget 2 of the document's dashboard renders a "Chart" view
+
+  Scenario: A chart that cannot be copied is named, with the reason
+    Given a "Projects" database with a "Grid" view and an empty dashboard in Edit mode
+    And the user creates a new "Chart" view of "Projects" from the widget picker
+    And the server refuses to copy a chart
+    When the user links the dashboard of "Projects" in a new document
+    Then the document shows a loading block in place of the linked dashboard
+    And an error says that the "Chart" widget could not be copied, because "The server refused the request (error 1008)."
+    And the document has no dashboard
+    When the user copies the details of the error
+    Then the clipboard holds what the server said

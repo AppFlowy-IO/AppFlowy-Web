@@ -28,6 +28,17 @@ class InteropWorkflowTest(unittest.TestCase):
                                     env=env, text=True, capture_output=True)
             return result.returncode, output.read_text()
 
+    def test_cloud_https_uses_the_same_unprivileged_host_port_for_clients_and_probes(self):
+        env = WORKFLOW["env"]
+        port = int(env.get("NGINX_TLS_PORT", 443))
+        self.assertGreaterEqual(port, 1024)
+        self.assertEqual(env["APPFLOWY_BASE_URL"], f"https://localhost:{port}")
+        for job in ("test", "dashboard-large-database"):
+            with self.subTest(job=job):
+                steps = WORKFLOW["jobs"][job]["steps"]
+                startup = next(step for step in steps if step.get("name") == "Start Docker services")
+                self.assertIn("$APPFLOWY_BASE_URL/api/health", startup["run"])
+
     def test_paired_interop_defaults_to_verified_artifact_selection(self):
         code, output = self.selection()
         self.assertEqual(code, 0)

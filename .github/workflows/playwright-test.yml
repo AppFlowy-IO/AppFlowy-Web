@@ -43,8 +43,9 @@ env:
   # independently published Worker, Search and AI may have different revisions.
   CLOUD_VERSION: latest-amd64
   CLOUD_IMAGE_TAG: ${{ inputs.cloud_version || 'latest-amd64' }}
-  # Public Form APIs and uploads reject plaintext requests at the backend proxy.
-  APPFLOWY_BASE_URL: https://localhost
+  # Some hosted runners already use port 443. Keep HTTPS for Form APIs and uploads.
+  NGINX_TLS_PORT: '8443'
+  APPFLOWY_BASE_URL: https://localhost:8443
   APPFLOWY_ENABLE_RELATION_ROLLUP_EDIT: 'true'
   NODE_VERSION: '24'
   PNPM_VERSION: '10.9.0'
@@ -749,7 +750,7 @@ jobs:
           fi
 
           echo "Waiting for backend services..."
-          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf https://localhost/api/health > /dev/null 2>&1; do
+          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf "$APPFLOWY_BASE_URL/api/health" > /dev/null 2>&1; do
             echo "Waiting for backend... ($(date +%T))"
             sleep 5
           done' && echo "Backend is ready" || (
@@ -1141,7 +1142,7 @@ jobs:
             up -d --no-build --pull never
 
           echo "Waiting for backend services..."
-          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf https://localhost/api/health > /dev/null 2>&1; do
+          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf "$APPFLOWY_BASE_URL/api/health" > /dev/null 2>&1; do
             echo "Waiting for backend... ($(date +%T))"
             sleep 5
           done' && echo "Backend is ready" || (

@@ -463,19 +463,21 @@ describe('MentionPanel session metrics', () => {
     expect(onlyReport()).toMatchObject({ trigger: label, outcome: 'dismissed' });
   });
 
-  it('reports the trigger of a panel its key opened before any text was inserted', async () => {
+  it('reports the trigger when its key arrives before the editor inserts it', async () => {
     mockEditorContext.searchMentions = createSearch(roadAnswer);
     const editor = renderEditor();
     const editable = screen.getByTestId('editor');
 
     // jsdom has no isContentEditable, which the provider's key listener checks for its target.
     Object.defineProperty(editable, 'isContentEditable', { value: true });
+    // iPad Safari delivers the key first. The panel opens once Slate has inserted the trigger.
     await act(async () => {
       Transforms.select(editor, Editor.end(editor, []));
       fireEvent.keyDown(editable, { key: '+' });
     });
-    // The key opens the panel on the next tick.
     await advance(0);
+    expect(panelIsOpen()).toBe(false);
+    await type(editor, '+');
     expect(panelIsOpen()).toBe(true);
     await advance(ANSWER_MS);
     await pressEscape();
