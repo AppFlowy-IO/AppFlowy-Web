@@ -219,6 +219,12 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - When settings disable only one mention kind, retry sends its label as text and keeps the other ranges. While a source choice locks a newer draft, close its open @ menu too. Exercise both transitions in `AIChat.mentionsFlow.test.tsx`.
 - Database mentions (2026-12-13). Search can finish before the outline. Keep the database ID in the draft until its matching parent can be checked. Loading the outline before Send must update the target without moving the caret or changing the range. For a saved database mention, the pill falls back to its tab while access to the parent is revoked. A visible question still needs the member's access check on restoration. Verify the outgoing ID for both cases, clean up on unmount, and keep guests and unknown readers free of metadata requests.
 
+## Publishing controls and Sites (PR #792 review, 2026-12-13)
+
+- Cloud 0.18.10 has the batch publish, settings and unpublish routes. When both `publish-access` and the private config read return plain HTTP 404 or 405, keep management available to the signed-in workspace owner in Share and Sites. Public author data, Cloud errors and network failures never establish permission.
+- Cloud 0.22.24 ignores `use_default_publish_name`. When a database is unpublished and its saved name is unavailable, send the previous Web title slug and first eight view ID characters. Keep the server default flag unless the user chose a name.
+- A focus or visibility refresh during a settings save must apply the latest permissions for the publication being edited while preserving the save. After unpublishing, a failed Sites outline read must keep the other pages and homepage and recheck permissions only for remaining pages.
+
 ## CI regression history
 
 - PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
@@ -375,6 +381,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - Use the specified Figma slash-menu icons.
 - Clipboard data can contain both image bytes and HTML. Insert one image from the file bytes; do not also parse the HTML into a duplicate. Chromium rich/file paste tests must exercise beforeinput or the native clipboard.
 - Preserve typed captions, IME, multiline input, and removal. Unsplash needs keyboard navigation, cancellable search, and best-effort download tracking that cannot block insertion.
+- PR #792 review (2026-12-13). Tab from the Unsplash search field through the grid, photographer and provider, then Shift+Tab back in both Change Cover and the Image block. Focusing a link directly missed the cover picker switching panels. Only the download notification skips login recovery. A tracking 401 must leave the session and sync outbox intact. Exercise the Axios interceptors and reopen the inserted image after reload.
 - Persist safe upload-limit classifications across reload, including workspace storage limits, and suppress Retry for terminal quotas. Ignore stale upload completion after source-type transitions, even if the source type later becomes supported again.
 - Fullscreen backdrop clicks must close the viewer; only an actual drag should suppress dismissal. Copy failures must show error feedback without a success toast.
 

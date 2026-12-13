@@ -50,7 +50,8 @@ export function UploadPopover({
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Tab') {
+      // Unsplash has its own tab order through search, the grid and photo credits.
+      if (e.key === 'Tab' && tabValue !== TAB_KEY.UNSPLASH) {
         e.preventDefault();
         e.stopPropagation();
         setTabValue((prev) => {
@@ -65,7 +66,7 @@ export function UploadPopover({
         });
       }
     },
-    [tabOptions]
+    [tabOptions, tabValue]
   );
 
   const ref = useRef<HTMLDivElement>(null);
@@ -82,7 +83,7 @@ export function UploadPopover({
       el.style.maxHeight = `${height}px`;
     };
 
-    if (tabValue === 'unsplash') {
+    if (tabValue === TAB_KEY.UNSPLASH) {
       handleResize();
     }
   }, [tabValue]);

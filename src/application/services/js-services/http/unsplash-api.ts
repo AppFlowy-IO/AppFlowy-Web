@@ -21,7 +21,11 @@ export function getUnsplashPhotos(query: string, signal: AbortSignal): Promise<U
 }
 
 export function trackUnsplashDownload(downloadId: string): Promise<void> {
+  // A best-effort notification must never start login recovery after insertion.
   return executeAPIVoidRequest(() =>
-    getAxios()?.post('/api/integrations/unsplash/download', { download_id: downloadId }, requestOptions)
+    getAxios()?.post('/api/integrations/unsplash/download', { download_id: downloadId }, {
+      ...requestOptions,
+      skipAuthRefresh: true,
+    })
   );
 }

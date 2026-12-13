@@ -15,11 +15,14 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getDocument, initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, UIVariant, View, ViewIconType, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
+import { AppOperationsContext, type AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { Editor } from '@/components/editor';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
 import { Toaster } from '@/components/ui/sonner';
+import ViewCoverActions from '@/components/view-meta/ViewCoverActions';
 import { i18nInstance } from '@/i18n/config';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
@@ -99,6 +102,25 @@ const loadLinkViews = async (variant?: UIVariant) =>
         }),
       ];
 
+function PageCover() {
+  const [cover, setCover] = useState('');
+
+  return (
+    <AppNavigationContext.Provider value={{ viewId: 'page' }}>
+      <AppOperationsContext.Provider value={{} as AppOperationsContextType}>
+        <div className='relative h-24' data-testid='page-cover' data-cover={cover}>
+          <ViewCoverActions
+            show
+            coverValue={cover}
+            onRemove={() => setCover('')}
+            onUpdateCover={(value) => setCover(value.value)}
+          />
+        </div>
+      </AppOperationsContext.Provider>
+    </AppNavigationContext.Provider>
+  );
+}
+
 function Fixture() {
   const [readOnly, setReadOnly] = useState(query.has('read-only'));
   const [snapshot, setSnapshot] = useState('');
@@ -141,6 +163,7 @@ function Fixture() {
           className='min-h-screen bg-surface-primary text-text-primary'
           style={{ maxWidth: query.has('design') ? 808 : 900, margin: '0 auto', padding: 40 }}
         >
+          {query.has('cover') && <PageCover />}
           {query.has('two-editors') && (
             <div data-testid='background-editor'>
               <Editor

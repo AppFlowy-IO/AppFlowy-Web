@@ -2,6 +2,7 @@ import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'ax
 
 import { initAPIService, getAxiosInstance } from '../core';
 import { isAuthRefreshFailure } from '../auth-refresh-error';
+import { trackUnsplashDownload } from '../unsplash-api';
 import { EventType, on } from '@/application/session/event';
 import { getTokenParsed, saveGoTrueAuth } from '@/application/session/token';
 import { purgeAllOutbox } from '@/application/sync-outbox';
@@ -58,6 +59,24 @@ afterEach(() => jest.restoreAllMocks());
 afterAll(() => { unsubscribe(); axios.defaults.adapter = originalAdapter; });
 
 describe('HTTP authentication recovery', () => {
+  it('keeps the session and pending edits when Unsplash tracking returns 401', async () => {
+    const stored = token();
+
+    saveGoTrueAuth(JSON.stringify(stored));
+    cloudRequest.mockImplementation(async (config) => reply(config, 401));
+    grantRequest.mockImplementation(async (config) => reply(config, 400, {
+      error: 'invalid_grant', error_code: 'refresh_token_not_found',
+    }));
+
+    await expect(trackUnsplashDownload('selection')).rejects.toMatchObject({ httpStatus: 401 });
+    expect(cloudRequest).toHaveBeenCalledTimes(1);
+    expect(cloudRequest.mock.calls[0][0].headers.Authorization).toBe('Bearer access-a');
+    expect(grantRequest).not.toHaveBeenCalled();
+    expect(sessionInvalid).not.toHaveBeenCalled();
+    expect(purgeAllOutbox).not.toHaveBeenCalled();
+    expect(getTokenParsed()).toEqual(stored);
+  });
+
   it('leaves anonymous 401s outside the signed-in session lifecycle', async () => {
     cloudRequest.mockImplementation(async (config) => reply(config, 401, 'No Authorization header'));
 
