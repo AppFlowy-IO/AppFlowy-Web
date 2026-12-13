@@ -39,6 +39,54 @@ export async function holdLinkedDashboardCreation(page: Page): Promise<() => voi
   return release;
 }
 
+/** What the hosted service answers to a new chart that has no id of the client's. */
+export const CHART_WITHOUT_ID = 'A stable view_id or request_id is required for limited operations.';
+
+/**
+ * Answer the requests that copy a chart as `answer` says, and send on every other one. The
+ * widget picker makes its charts through another endpoint.
+ */
+async function answerChartCopies(page: Page, answer: (viewId?: string) => { code: number; message: string } | undefined) {
+  await page.route(/\/page-view\/[^/]+\/database-view(?:\?.*)?$/, async (route: Route) => {
+    const request = route.request();
+    const body = request.method() === 'POST' ? (request.postDataJSON() as { layout?: number; view_id?: string }) : null;
+    // The folder's layout of a Chart view.
+    const refusal = body?.layout === 5 ? answer(body.view_id) : undefined;
+
+    if (!refusal) return route.fallback();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(refusal) });
+  });
+}
+
+/**
+ * The hosted service refuses a new chart that has no id of the client's. It is also busy at
+ * first, as while it still saves the view that was made just before.
+ */
+export async function answerChartCopiesAsHosted(page: Page) {
+  const tried = new Set<string>();
+
+  await answerChartCopies(page, (viewId) => {
+    if (!viewId) return { code: 1008, message: CHART_WITHOUT_ID };
+    if (tried.has(viewId)) return undefined;
+    tried.add(viewId);
+    return { code: -5, message: 'Database view admission changed during creation' };
+  });
+}
+
+/** The server refuses to copy a chart, and only says why in words that are not meant for users. */
+export async function refuseChartCopies(page: Page) {
+  await answerChartCopies(page, () => ({ code: 1008, message: CHART_WITHOUT_ID }));
+}
+
+/** The error toast, with its title, its reason and its button. */
+export async function expectErrorToast(page: Page, title: string, reason: string): Promise<Locator> {
+  const errorToast = page.locator('[data-sonner-toast][data-type="error"]');
+
+  await expect(errorToast.locator('[data-title]')).toHaveText(title, WIDGET_TIMEOUT);
+  await expect(errorToast.locator('[data-description]')).toHaveText(reason);
+  return errorToast;
+}
+
 /**
  * The document shows one dashboard block, and that block shows a loading
  * placeholder, not a dashboard. Resolves to the id of the block.
@@ -95,7 +143,7 @@ const LAYOUT_ROOTS: Record<string, string> = {
   Board: '.database-board',
   List: '[data-testid="database-list"]',
   Gallery: '[data-testid="database-gallery"]',
-  Chart: '[data-testid="database-chart"], [data-testid="number-chart"]',
+  Chart: '[data-testid="database-chart"]',
   Calendar: '[data-testid="calendar-toolbar"]',
   Timeline: '[data-testid="timeline-view"]',
 };

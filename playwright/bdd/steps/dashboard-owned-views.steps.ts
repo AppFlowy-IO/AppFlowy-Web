@@ -13,12 +13,16 @@ import {
   widgetAtIndex,
 } from '../../support/dashboard-add-widget-helpers';
 import {
+  answerChartCopiesAsHosted,
+  CHART_WITHOUT_ID,
   documentBlockTypes,
   documentDashboardBlocks,
   expectDashboardInLoadingBlock,
   expectDashboardWhereLoadingBlockWas,
+  expectErrorToast,
   expectLoadingDashboardBlock,
   holdLinkedDashboardCreation,
+  refuseChartCopies,
 } from '../../support/dashboard-linked-copy-helpers';
 import {
   convertedCopyViewId,
@@ -530,6 +534,14 @@ When('the user duplicates the dashboard block', async ({ page }) => {
   memory(page).copiedDashboardViewId = await newDashboardViewId(page, known);
 });
 
+Given('the server treats a copied chart as the hosted service does', async ({ page }) => {
+  await answerChartCopiesAsHosted(page);
+});
+
+Given('the server refuses to copy a chart', async ({ page }) => {
+  await refuseChartCopies(page);
+});
+
 // The copy is not waited for: the scenario looks at the document while it is made.
 When('the user links the dashboard of {string} in a new document', async ({ page }, database: string) => {
   const entry = memory(page);
@@ -721,6 +733,33 @@ Then('the document shows the linked dashboard where its loading block was', asyn
 
   if (!documentViewId || !loadingBlockId) throw new Error('No loading block was seen in this scenario');
   await expectDashboardWhereLoadingBlockWas(page, documentViewId, loadingBlockId);
+});
+
+Then(
+  'an error says that the {string} widget could not be copied, because {string}',
+  async ({ page }, widget: string, reason: string) => {
+    await expectErrorToast(page, `Could not copy the "${widget}" widget`, reason);
+  }
+);
+
+When('the user copies the details of the error', async ({ page }) => {
+  await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Copy error details' }).click();
+  await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveText('Copied to clipboard');
+});
+
+Then('the clipboard holds what the server said', async ({ page }) => {
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+
+  expect(copied).toContain('Code: 1008');
+  expect(copied).toContain(`Message: ${CHART_WITHOUT_ID}`);
+});
+
+// A dashboard that cannot be copied leaves the document as it was: an empty paragraph.
+Then('the document has no dashboard', async ({ page }) => {
+  const { documentViewId } = memory(page);
+
+  if (!documentViewId) throw new Error('No dashboard was linked in this scenario');
+  await expect.poll(() => documentBlockTypes(page, documentViewId)).toEqual(['paragraph']);
 });
 
 Then('no error toast is shown', async ({ page }) => {
