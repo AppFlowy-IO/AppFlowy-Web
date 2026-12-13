@@ -93,7 +93,6 @@ const publishViewInfo = new Map<
   {
     namespace: string;
     publishName: string;
-    publisherEmail: string;
     viewId: string;
     publishedAt: string;
     commentEnabled: boolean;
@@ -587,7 +586,6 @@ export async function getPublishInfoCached(viewId: string) {
     return publishViewInfo.get(viewId) as {
       namespace: string;
       publishName: string;
-      publisherEmail: string;
       viewId: string;
       publishedAt: string;
       commentEnabled: boolean;
@@ -605,7 +603,6 @@ export async function getPublishInfoCached(viewId: string) {
   const data = {
     namespace,
     publishName: info.publish_name,
-    publisherEmail: info.publisher_email,
     viewId: info.view_id,
     publishedAt: info.publish_timestamp,
     commentEnabled: info.comments_enabled,

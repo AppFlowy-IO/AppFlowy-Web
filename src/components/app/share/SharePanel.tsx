@@ -34,6 +34,7 @@ function SharePanel({
   updateGroupInAccessList,
   hasFullAccess,
   canManageFullAccess,
+  canManageGroupAccess: serverCanManageGroupAccess,
   disablePersonAccessChanges,
   currentUserAccessLevel,
   generalAccessLevel,
@@ -50,6 +51,7 @@ function SharePanel({
   updateGroupInAccessList: (groupId: string, accessLevel: AccessLevel | null) => void;
   hasFullAccess: boolean;
   canManageFullAccess: boolean;
+  canManageGroupAccess?: boolean;
   disablePersonAccessChanges: boolean;
   currentUserAccessLevel?: AccessLevel;
   generalAccessLevel?: AccessLevel | null;
@@ -65,9 +67,10 @@ function SharePanel({
   const [mentionableError, setMentionableError] = useState<string | null>(null);
   const isOwner = role === Role.Owner || isSameUserUid(selectedWorkspace?.owner?.uid, currentUser?.uid);
   const isMember = role === Role.Member;
-  const showInviteControls = currentUserAccessLevel !== undefined && currentUserAccessLevel !== AccessLevel.ReadOnly;
-  // Page Full Access does not make a Guest part of the workspace group boundary.
-  const canManageGroupAccess = hasFullAccess && (isOwner || isMember);
+  const showInviteControls =
+    hasFullAccess || (currentUserAccessLevel !== undefined && currentUserAccessLevel !== AccessLevel.ReadOnly);
+  // Only older servers require the workspace role fallback.
+  const canManageGroupAccess = hasFullAccess && (serverCanManageGroupAccess ?? (isOwner || isMember));
 
   // Load mentionable users
   const loadMentionableData = useCallback(async () => {

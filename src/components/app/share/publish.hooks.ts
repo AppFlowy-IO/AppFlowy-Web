@@ -1,17 +1,15 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 
-import { PublishConfig, UpdatePublishConfigPayload, View } from '@/application/types';
-import { isSameUserUid } from '@/application/user-uid';
-import { notify } from '@/components/_shared/notify';
-import { useAppView, useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { ViewService, PublishService } from '@/application/services/domains';
 import { clearPublishViewInfoCache } from '@/application/services/js-services/cached-api';
+import { PublishConfig, UpdatePublishConfigPayload, View } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
+import { useAppView, useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { useCurrentUser } from '@/components/main/app.hooks';
 
 type PublishInfo = {
   namespace: string;
   publishName: string;
-  publisherEmail: string;
   commentEnabled: boolean;
   duplicateEnabled: boolean;
 };
@@ -60,12 +58,15 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
     () => (fallbackViewId && fallbackViewId !== viewId ? [viewId, fallbackViewId] : [viewId]),
     [fallbackViewId, viewId]
   );
-  const requestKey = `${workspaceId}:${candidateViewIds.join(':')}`;
+  const currentUser = useCurrentUser();
+  const requestKey = `${currentUser?.uid}:${workspaceId}:${candidateViewIds.join(':')}`;
   const [publishState, setPublishState] = React.useState<{
     requestKey: string;
     viewId: string;
     publishInfo?: PublishInfo;
     publishConfig?: PublishConfig;
+    canPublish: boolean | undefined;
+    canManage: boolean;
   }>();
   const publishInfoRequestSeqRef = React.useRef(0);
   const publishInfoMutationSeqRef = React.useRef(0);
@@ -83,9 +84,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
   const publishInfo = currentPublishState?.publishInfo;
   const publishConfig = currentPublishState?.publishConfig;
   const view = publishInfoViewId === fallbackViewId ? fallbackView : primaryView;
-  const currentUser = useCurrentUser();
-  const isOwner = isSameUserUid(userWorkspaceInfo?.selectedWorkspace?.owner?.uid, currentUser?.uid);
-  const isPublisher = publishInfo?.publisherEmail === currentUser?.email;
+  const canManage = currentPublishState?.canManage === true;
 
   const fetchPublishInfo = useCallback(async () => {
     if (!workspaceId) return;
@@ -97,6 +96,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
 
     setLoading(true);
     try {
+      const accessRequest = PublishService.getAccess(workspaceId, candidateViewIds).catch(() => undefined);
       const results = await Promise.all(
         candidateViewIds.map(async (candidateViewId) => {
           clearPublishViewInfoCache(candidateViewId);
@@ -109,6 +109,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
         })
       );
 
+      const access = await accessRequest;
       const stale =
         publishInfoRequestSeqRef.current !== requestSeq ||
         publishInfoMutationSeqRef.current !== mutationSeq ||
@@ -125,6 +126,8 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
       const savedIndex = results.findIndex((result) => result.config.status === 'fulfilled');
       const selectedIndex = publishedIndex >= 0 ? publishedIndex : savedIndex >= 0 ? savedIndex : 0;
       const selected = results[selectedIndex];
+      const selectedId = candidateViewIds[selectedIndex];
+      const permission = access?.views[selectedId];
       const info = selected.info.status === 'fulfilled' ? selected.info.value : undefined;
       const config =
         selected.config.status === 'fulfilled'
@@ -135,7 +138,10 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
 
       setPublishState({
         requestKey,
-        viewId: candidateViewIds[selectedIndex],
+        viewId: selectedId,
+        // Older servers authorize the private settings read and supply can_share separately.
+        canManage: access === null ? selected.config.status === 'fulfilled' : permission?.can_manage === true,
+        canPublish: access === null ? undefined : permission?.can_publish === true,
         publishInfo: info,
         publishConfig: config,
       });
@@ -172,7 +178,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
 
   const updatePublishConfig = useCallback(
     (payload: UpdatePublishConfigPayload): Promise<boolean> => {
-      if (!workspaceId) return Promise.resolve(false);
+      if (!workspaceId || !canManage || payload.view_id !== publishInfoViewId) return Promise.resolve(false);
 
       publishInfoMutationSeqRef.current += 1;
       publishInfoMutationPendingRef.current += 1;
@@ -226,7 +232,7 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
       publishInfoMutationQueueRef.current = mutation.then(() => undefined);
       return mutation;
     },
-    [requestKey, workspaceId]
+    [canManage, publishInfoViewId, requestKey, workspaceId]
   );
 
   const url = useMemo(() => {
@@ -241,8 +247,8 @@ export function useLoadPublishInfo(viewId: string, fallbackViewId?: string) {
     loadPublishInfo,
     view,
     loading,
-    isPublisher,
-    isOwner,
+    canPublish: currentPublishState ? currentPublishState.canPublish : false,
+    canManage,
     updatePublishConfig,
   };
 }

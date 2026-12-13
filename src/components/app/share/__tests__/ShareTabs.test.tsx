@@ -8,6 +8,7 @@ const mockSharePanelProps = jest.fn();
 const mockPublishPanelProps = jest.fn();
 const mockUseViewActionPermissions = jest.fn();
 let mockCanShare = true;
+let mockCanShareFromDetails: boolean | undefined;
 let mockHasLoadedPermission = true;
 let mockIsLoadingPermission = false;
 let mockIsLoadingPeople = false;
@@ -46,6 +47,8 @@ jest.mock('@/components/app/share/useShareAccessDetails', () => ({
     updateGroupInAccessList: mockUpdateGroupInAccessList,
     currentUserAccessLevel: undefined,
     hasFullAccess: true,
+    canShare: mockCanShareFromDetails,
+    canManageGroupAccess: false,
     canManageFullAccess: false,
     generalAccessLevel: AccessLevel.ReadOnly,
     sectionType: undefined,
@@ -89,6 +92,7 @@ describe('ShareTabs publish availability', () => {
     mockPublishPanelProps.mockClear();
     mockUseViewActionPermissions.mockClear();
     mockCanShare = true;
+    mockCanShareFromDetails = undefined;
     mockHasLoadedPermission = true;
     mockIsLoadingPermission = false;
     mockIsLoadingPeople = false;
@@ -181,6 +185,18 @@ describe('ShareTabs publish availability', () => {
         generalAccessLevel: AccessLevel.ReadOnly,
       })
     );
+  });
+
+  it('disables sharing when access details withdraw can_share while view actions are still cached', () => {
+    mockCanShareFromDetails = false;
+    renderShareTabs(false);
+
+    expect(mockSharePanelProps).toHaveBeenCalledWith(
+      expect.objectContaining({ hasFullAccess: false, canManageFullAccess: false, canManageGroupAccess: false })
+    );
+
+    fireEvent.mouseDown(screen.getByTestId('publish-tab'), { button: 0, ctrlKey: false });
+    expect(mockPublishPanelProps).toHaveBeenCalledWith(expect.objectContaining({ canShare: true }));
   });
 
   it('uses canonical can_share instead of the legacy access-level result', () => {

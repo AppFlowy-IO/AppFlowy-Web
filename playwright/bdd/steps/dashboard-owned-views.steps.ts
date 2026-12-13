@@ -747,11 +747,11 @@ When('the user copies the details of the error', async ({ page }) => {
   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveText('Copied to clipboard');
 });
 
-Then('the clipboard holds what the server said', async ({ page }) => {
+Then('the clipboard holds the error code without the server diagnostic', async ({ page }) => {
   const copied = await page.evaluate(() => navigator.clipboard.readText());
 
   expect(copied).toContain('Code: 1008');
-  expect(copied).toContain(`Message: ${CHART_WITHOUT_ID}`);
+  expect(copied).not.toContain(CHART_WITHOUT_ID);
 });
 
 // A dashboard that cannot be copied leaves the document as it was: an empty paragraph.

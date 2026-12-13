@@ -62,7 +62,9 @@ function ShareTabs({
     removePersonFromAccessList,
     updateGroupInAccessList,
     currentUserAccessLevel,
+    canShare: canShareFromDetails,
     canManageFullAccess,
+    canManageGroupAccess,
     generalAccessLevel,
     sectionType,
   } = useShareAccessDetails(viewId, opened);
@@ -71,6 +73,7 @@ function ShareTabs({
     hasLoadedViewActionPermissions,
     isLoadingViewActionPermissions,
   } = useViewActionPermissions(view, opened, viewId);
+  const canManagePageShare = canShare && (canShareFromDetails ?? true);
   const isResolvingSharePermission = isLoadingViewActionPermissions || !hasLoadedViewActionPermissions;
 
   const options = useMemo(() => {
@@ -151,8 +154,9 @@ function ShareTabs({
                 onPeopleChange={loadPeople}
                 onPersonRemoved={removePersonFromAccessList}
                 updateGroupInAccessList={updateGroupInAccessList}
-                hasFullAccess={canShare}
-                canManageFullAccess={canShare && canManageFullAccess}
+                hasFullAccess={canManagePageShare}
+                canManageFullAccess={canManagePageShare && canManageFullAccess}
+                canManageGroupAccess={canManageGroupAccess}
                 disablePersonAccessChanges={disablePersonAccessChanges}
                 currentUserAccessLevel={currentUserAccessLevel}
                 generalAccessLevel={generalAccessLevel}

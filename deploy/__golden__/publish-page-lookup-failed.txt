@@ -25,7 +25,7 @@ Get started for free.">
     <meta name="twitter:site" content="@appflowy">
     <meta name="twitter:creator" content="@appflowy">
     <link href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&amp;display=swap" rel="stylesheet">
-<meta property="og:type" content="website"><script id="appflowy-publish-error">window.__APPFLOWY_PUBLISH_ERROR__ = {"code":"PUBLISH_VIEW_LOOKUP_FAILED","message":"The page you're looking for doesn't exist or has been unpublished.","namespace":"space","publishName":"missing","response":{"code":1024,"message":"not found"}};</script></head>
+<meta property="og:type" content="website"><script id="appflowy-publish-error">window.__APPFLOWY_PUBLISH_ERROR__ = {"code":"PUBLISH_VIEW_LOOKUP_FAILED","message":"The page you're looking for doesn't exist or has been unpublished.","namespace":"space","publishName":"missing"};</script></head>
 <body id="body">
 <div id="root"></div>
 <script type="module" src="/src/main.tsx"></script>

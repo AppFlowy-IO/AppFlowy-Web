@@ -197,6 +197,33 @@ export const sanitizeUrl = (raw: unknown): string | null => {
 const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * Only the document contract can be reused by the reader. New upstream envelope fields
+ * must not automatically become part of the HTML. The editor owns the published block
+ * data and needs it intact when taking over from the server-rendered article.
+ */
+export function serializeInlineDocument(snapshot: unknown): string | undefined {
+  if (!isObject(snapshot) || snapshot.schemaVersion !== 1 || snapshot.kind !== 'document') return;
+  const { schemaVersion, kind, namespace, publishName, view, document } = snapshot;
+
+  if (
+    typeof namespace !== 'string' ||
+    typeof publishName !== 'string' ||
+    !isObject(view) ||
+    !isObject(document) ||
+    !Array.isArray(document.children)
+  ) return;
+
+  const { viewId, name, icon, extra, layout, childViews, ancestorViews, visibleViewIds, databaseRelations } = view;
+  const raw = isObject(document.raw) ? { data: document.raw.data } : undefined;
+
+  return JSON.stringify({
+    schemaVersion, kind, namespace, publishName,
+    view: { viewId, name, icon, extra, layout, childViews, ancestorViews, visibleViewIds, databaseRelations },
+    document: { children: document.children, raw },
+  });
+}
+
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const asString = (value: unknown): string | undefined =>

@@ -11,7 +11,7 @@ function BrokenView(): JSX.Element {
 }
 
 it.each([['page', SomethingError], ['view', ElementFallbackRender]] as const)(
-  'the %s boundary identifies a React failure and copies the underlying diagnostic on request', (surface, Fallback) => {
+  'the %s boundary copies only the React error number from the exception', (surface, Fallback) => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const writeText = jest.fn(async () => undefined);
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -24,7 +24,8 @@ it.each([['page', SomethingError], ['view', ElementFallbackRender]] as const)(
       expect(screen.queryByText(exception)).toBeNull();
       expect(writeText).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: /copy error/i }));
-      expect(writeText).toHaveBeenCalledWith(expect.stringContaining(exception));
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('React #321'));
+      expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining('https://react.dev'));
     } finally {
       if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
       else Reflect.deleteProperty(navigator, 'clipboard');

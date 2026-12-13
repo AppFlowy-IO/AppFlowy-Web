@@ -4,6 +4,7 @@ import { PublishConfig, PublishConfigPatch, View, ViewLayout } from '@/applicati
 import { useLoadPublishInfo } from '@/components/app/share/publish.hooks';
 import PublishPanel from '@/components/app/share/PublishPanel';
 
+const mockGetAccess = jest.fn();
 const mockGetViewInfo = jest.fn();
 const mockGetView = jest.fn();
 const mockUpdateConfig = jest.fn();
@@ -57,6 +58,7 @@ const views = new Map([
 
 jest.mock('@/application/services/domains', () => ({
   PublishService: {
+    getAccess: (...args: unknown[]) => mockGetAccess(...args),
     getViewInfo: (...args: unknown[]) => mockGetViewInfo(...args),
     updateConfig: (...args: unknown[]) => mockUpdateConfig(...args),
     getConfig: (...args: unknown[]) => mockGetConfig(...args),
@@ -91,6 +93,9 @@ jest.mock('@/components/_shared/notify', () => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockGetAccess.mockImplementation(async (_workspace: string, ids: string[]) => ({
+    views: Object.fromEntries(ids.map((id) => [id, { can_publish: true, can_manage: true }])),
+  }));
   mockGetView.mockResolvedValue(undefined);
   mockPublish.mockResolvedValue(undefined);
   mockUnpublish.mockResolvedValue(undefined);
@@ -120,6 +125,49 @@ const containerPublishInfo = {
   ...childPublishInfo,
   publishName: 'Database-database-container',
 };
+
+describe('server publishing controls', () => {
+  it.each(['denied', 'failed'])('keeps controls disabled on %s access despite matching legacy email', async (status) => {
+    mockGetViewInfo.mockResolvedValue(childPublishInfo);
+    mockGetConfig.mockResolvedValue({ comments_enabled: true, duplicate_enabled: true });
+    if (status === 'failed') mockGetAccess.mockRejectedValue(new Error('network'));
+    else mockGetAccess.mockResolvedValue({ views: { [childView.view_id]: { can_manage: false, can_publish: false } } });
+    const { result } = renderHook(() => useLoadPublishInfo(childView.view_id));
+
+    await waitFor(() => expect(result.current.publishInfo).toBeDefined());
+    expect(result.current.canManage).toBe(false);
+    expect(result.current.canPublish).toBe(false);
+    await expect(result.current.updatePublishConfig({ view_id: childView.view_id, comments_enabled: false }))
+      .resolves.toBe(false);
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('uses private config to manage a page on a legacy server', async () => {
+    mockGetViewInfo.mockResolvedValue(childPublishInfo);
+    mockGetAccess.mockResolvedValue(null);
+    mockGetConfig.mockResolvedValue({ comments_enabled: true, duplicate_enabled: true });
+    const { result } = renderHook(() => useLoadPublishInfo(childView.view_id));
+
+    await waitFor(() => expect(result.current.canManage).toBe(true));
+    expect(result.current.canPublish).toBeUndefined();
+  });
+
+  it('uses only the selected publication identity for its controls', async () => {
+    mockGetViewInfo.mockRejectedValueOnce(new Error('absent')).mockResolvedValueOnce(containerPublishInfo);
+    mockGetAccess.mockResolvedValue({ views: {
+      [childView.view_id]: { can_manage: false, can_publish: true },
+      [containerView.view_id]: { can_manage: true, can_publish: false },
+    } });
+    const { result } = renderHook(() => useLoadPublishInfo(childView.view_id, containerView.view_id));
+
+    await waitFor(() => expect(result.current.publishInfoViewId).toBe(containerView.view_id));
+    expect(result.current.canManage).toBe(true);
+    expect(result.current.canPublish).toBe(false);
+    await expect(result.current.updatePublishConfig({ view_id: childView.view_id, comments_enabled: false }))
+      .resolves.toBe(false);
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+});
 
 describe('useLoadPublishInfo database publication identity', () => {
   it('loads saved config and retains an unpublished container identity without browser storage', async () => {

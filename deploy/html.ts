@@ -267,8 +267,8 @@ export const renderPublishPage = ({
   return $.html();
 };
 
-const appendPublishErrorScript = ($: CheerioAPI, error: PublishErrorPayload) => {
-  const serialized = JSON.stringify(error)
+const appendPublishErrorScript = ($: CheerioAPI, { code, message, namespace, publishName }: PublishErrorPayload) => {
+  const serialized = JSON.stringify({ code, message, namespace, publishName })
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e');
 

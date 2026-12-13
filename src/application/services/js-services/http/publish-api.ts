@@ -39,6 +39,7 @@ export interface PublishCollabViewMetaData {
 export interface PublishCollabMetadata {
   view_id: string; // UUID string
   publish_name: string;
+  use_default_publish_name?: boolean;
   metadata: PublishCollabViewMetaData;
   config?: PublishConfigPatch;
 }
@@ -227,13 +228,57 @@ export async function patchPublishConfig(
   return executeAPIRequest<PublishConfig>(() => getAxios()?.patch<APIResponse<PublishConfig>>(url, config));
 }
 
+export interface PublicationAccess {
+  can_manage_site: boolean;
+  has_custom_namespace: boolean;
+  views: Record<string, { can_publish: boolean; can_manage: boolean }>;
+}
+
+/** Only a missing HTTP route indicates an older server. A Cloud denial never enables legacy controls. */
+export async function getPublicationAccess(workspaceId: string, viewIds: string[]): Promise<PublicationAccess | null> {
+  const url = `/api/workspace/${workspaceId}/publish-access`;
+  const views: PublicationAccess['views'] = {};
+  let canManageSite = true;
+  let hasCustomNamespace = true;
+
+  // A site can have more pages than one permission request accepts. Empty sites still
+  // need the workspace-level settings. Keep at most one batch in flight per panel.
+  for (let offset = 0; offset < Math.max(viewIds.length, 1); offset += 50) {
+    const ids = viewIds.slice(offset, offset + 50);
+    let access: PublicationAccess;
+
+    try {
+      access = await executeAPIRequest<PublicationAccess>(() =>
+        getAxios()?.post<APIResponse<PublicationAccess>>(url, { view_ids: ids })
+      );
+    } catch (error) {
+      const failure = error as APIError;
+
+      if (!offset && failure.sourceDomain === 'http' && (failure.httpStatus === 404 || failure.httpStatus === 405)) {
+        return null;
+      }
+
+      throw error;
+    }
+
+    canManageSite &&= access.can_manage_site === true;
+    hasCustomNamespace &&= access.has_custom_namespace === true;
+    for (const id of ids) {
+      const view = access.views?.[id];
+
+      views[id] = { can_publish: view?.can_publish === true, can_manage: view?.can_manage === true };
+    }
+  }
+
+  return { can_manage_site: canManageSite, has_custom_namespace: hasCustomNamespace, views };
+}
+
 export async function getPublishInfoWithViewId(viewId: string) {
   const url = `/api/workspace/v1/published-info/${viewId}`;
 
   return executeAPIRequest<{
     namespace: string;
     publish_name: string;
-    publisher_email: string;
     view_id: string;
     publish_timestamp: string;
     comments_enabled: boolean;
@@ -242,7 +287,6 @@ export async function getPublishInfoWithViewId(viewId: string) {
     getAxios()?.get<APIResponse<{
       namespace: string;
       publish_name: string;
-      publisher_email: string;
       view_id: string;
       publish_timestamp: string;
       comments_enabled: boolean;
@@ -265,13 +309,11 @@ export async function getPublishHomepage(workspaceId: string) {
   return executeAPIRequest<{
     namespace: string;
     publish_name: string;
-    publisher_email: string;
     view_id: string;
   }>(() =>
     getAxios()?.get<APIResponse<{
       namespace: string;
       publish_name: string;
-      publisher_email: string;
       view_id: string;
     }>>(url)
   );

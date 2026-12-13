@@ -482,6 +482,9 @@ it('keeps specific legacy Cloud diagnoses ahead of the full catalog generic code
   expect(getServerErrorCatalog('en')).toBeDefined();
   expect(userFriendlyErrorMessage({ code: 1008, message: 'space must keep at least one explicit owner' })).toBe(localCatalog.reasons.SPACE_OWNER_REQUIRED);
   expect(userFriendlyErrorMessage({ code: 1017, message: 'af_inline_comment violates af_inline_comment_oid_fkey' })).toBe(localCatalog.reasons.COMMENT_DOCUMENT_SYNC_REQUIRED);
+  const commentMessage = localCatalog.reasons.COMMENT_DOCUMENT_SYNC_REQUIRED;
+
+  expect(userFriendlyErrorMessage({ code: 1020, message: commentMessage })).toBe(commentMessage);
   expect(userFriendlyErrorMessage({ code: 1003, message: 'Invalid login credentials' })).toBe(localCatalog.reasons.SIGN_IN_CREDENTIALS);
 });
 

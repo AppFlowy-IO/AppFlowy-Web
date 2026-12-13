@@ -61,7 +61,7 @@ describe('a dashboard that was not copied because of one of its widgets', () => 
     expect(action.label).toBe('Copy error details');
   });
 
-  it("copies the server's own words on request, which the toast leaves out", async () => {
+  it('copies the request reference without the server diagnostic', async () => {
     notifyViewCreationError(new DashboardWidgetCopyError('Chart', serverError(1008, unexplained)), t());
     const [title, { description, action }] = shownToast();
 
@@ -73,7 +73,7 @@ describe('a dashboard that was not copied because of one of its widgets', () => 
     const copied = jest.mocked(copyTextToClipboard).mock.calls[0][0];
 
     expect(copied).toContain('Code: 1008');
-    expect(copied).toContain(`Message: ${unexplained}`);
+    expect(copied).not.toContain(unexplained);
     expect(copied).toContain('Reference: request-1');
   });
 
@@ -134,13 +134,14 @@ it('keeps the wording of its caller', () => {
   expect(jest.mocked(toast.error).mock.calls).toEqual([['Failed to duplicate page']]);
 });
 
-it('leaves the whole error in the console, with where it came from', () => {
+it('keeps the cause for recovery while logging only the public details', () => {
   const refusal = serverError(1008, unexplained);
   const error = new DashboardWidgetCopyError('Chart', refusal);
 
   notifyViewCreationError(error, t());
 
-  expect(console.error).toHaveBeenCalledWith('Could not copy the "Chart" widget', error);
+  expect(console.error).toHaveBeenCalledWith('View creation failed', expect.stringContaining('Reference: request-1'));
+  expect(JSON.stringify(jest.mocked(console.error).mock.calls)).not.toContain(unexplained);
   expect(error).toMatchObject({ code: 1008, diagnosticMessage: unexplained, requestId: 'request-1' });
   expect(error.cause).toBe(refusal);
 });

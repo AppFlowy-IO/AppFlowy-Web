@@ -333,6 +333,79 @@ describe('useShareAccessDetails', () => {
     expect(result.current.people).toEqual([]);
   });
 
+  it('honors a server denial over legacy role, creator and Full Access display values', async () => {
+    mockWorkspaceRole = Role.Owner;
+    mockOutline[0].is_private = false;
+    mockGetShareDetail.mockResolvedValueOnce({
+      shared_with: [],
+      current_user_permission: {
+        access_level: AccessLevel.FullAccess,
+        object_creator: true,
+        can_read: true,
+        can_share: true,
+      },
+      share_capabilities: { can_manage_full_access: false, can_manage_group_access: false },
+    });
+
+    const { result } = renderHook(() => useShareAccessDetails('view-1', true));
+
+    await waitFor(() => expect(result.current.canShare).toBe(true));
+    expect(result.current.canManageFullAccess).toBe(false);
+    expect(result.current.canManageGroupAccess).toBe(false);
+  });
+
+  it('uses page capabilities without outline hints and clears them when can_share is withdrawn', async () => {
+    mockOutline = [];
+    const detail = {
+      shared_with: [],
+      share_capabilities: { can_manage_full_access: true, can_manage_group_access: true },
+    };
+
+    mockGetShareDetail
+      .mockResolvedValueOnce({ ...detail, current_user_permission: { can_read: true, can_share: true } })
+      .mockResolvedValueOnce({ ...detail, current_user_permission: { can_read: true, can_share: false } });
+
+    const { result } = renderHook(() => useShareAccessDetails('view-1', true));
+
+    await waitFor(() => expect(result.current.canManageFullAccess).toBe(true));
+    expect(result.current.canManageGroupAccess).toBe(true);
+    await act(async () => {
+      await result.current.loadPeople();
+    });
+
+    expect(result.current.canShare).toBe(false);
+    expect(result.current.canManageFullAccess).toBe(false);
+    expect(result.current.canManageGroupAccess).toBe(false);
+  });
+
+  it('does not reuse share capabilities or direct group grants across accounts on the same page', async () => {
+    const detail = {
+      shared_with: [removedPerson],
+      groups: [sharedGroup],
+      current_user_permission: { can_read: true, can_share: true },
+      share_capabilities: { can_manage_full_access: true, can_manage_group_access: true },
+    };
+
+    mockGetSharedGroups.mockResolvedValueOnce([sharedGroup]).mockRejectedValueOnce(new Error('unavailable'));
+    mockGetShareDetail.mockResolvedValueOnce(detail).mockResolvedValueOnce({
+      ...detail,
+      shared_with: [],
+      current_user_permission: { can_read: true, can_share: false },
+    });
+
+    const { result, rerender } = renderHook(() => useShareAccessDetails('view-1', true));
+
+    await waitFor(() => expect(result.current.editableGroupIds.has(sharedGroup.group_id)).toBe(true));
+    mockCurrentUserId = '1002';
+    rerender();
+    expect(result.current.canShare).toBe(false);
+    expect(result.current.canManageFullAccess).toBe(false);
+    expect(result.current.people).toEqual([]);
+    await waitFor(() => expect(result.current.groups).toEqual([sharedGroup]));
+    expect(result.current.editableGroupIds.size).toBe(0);
+    expect(result.current.canManageGroupAccess).toBe(false);
+  });
+
   it('allows workspace owners to manage Full Access grants on public pages', async () => {
     mockWorkspaceRole = Role.Owner;
     mockOutline[0].is_private = false;
