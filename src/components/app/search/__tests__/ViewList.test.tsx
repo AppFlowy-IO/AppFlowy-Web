@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { ViewLayout } from '@/application/types';
+import { UIVariant, ViewLayout } from '@/application/types';
 import type { View } from '@/application/types';
+import { useBreadcrumbTitle } from '@/components/_shared/breadcrumb/useBreadcrumbTitle';
 
 import ViewList, { type SearchViewListItem } from '../ViewList';
 
 const mockToView = jest.fn();
+
+jest.mock('@/components/_shared/breadcrumb/useBreadcrumbTitle', () => ({
+  useBreadcrumbTitle: jest.fn(),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -69,6 +74,21 @@ describe('ViewList', () => {
     jest.clearAllMocks();
     // jsdom has no layout; the list scrolls the selected result into view.
     Element.prototype.scrollIntoView = jest.fn();
+  });
+
+  it('shows the primary cell for a recent row and navigates by document id', () => {
+    const row = view({
+      name: 'page-id',
+      extra: { row_document: { source: { database_id: 'db', database_view_id: 'list', row_id: 'row' } } },
+    });
+
+    jest.mocked(useBreadcrumbTitle).mockReturnValue('Dec 14 - Dec 27');
+    render(<ViewList title='Recent pages' views={[row]} loading={false} onClose={jest.fn()} />);
+
+    expect(useBreadcrumbTitle).toHaveBeenCalledWith(row, UIVariant.App);
+    expect(screen.queryByText(row.view_id)).toBeNull();
+    fireEvent.click(screen.getByText('Dec 14 - Dec 27'));
+    expect(mockToView).toHaveBeenCalledWith(row.view_id, undefined);
   });
 
   it('shows the matched image and its text instead of the page preview', () => {
