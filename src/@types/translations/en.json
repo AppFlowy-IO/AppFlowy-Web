@@ -383,8 +383,10 @@
       "add": "Add and send"
     },
     "mentions": {
+      "cannotReadPage": "You don’t have permission to read the page “{{name}}”, or the page is no longer available.",
+      "cannotReadUnnamedPage": "You don’t have permission to read the mentioned page, or it is no longer available.",
       "refused": {
-        "notShared": "Not everyone in this workspace can open this page",
+        "notShared": "Not everyone in this chat can open this page",
         "unavailable": "You can’t open this page, or it no longer exists",
         "notMember": "This person isn’t a member of this workspace",
         "unsupported": "Pages can’t be mentioned in this chat"

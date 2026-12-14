@@ -35,6 +35,7 @@ import {
   chatMentionCapability,
   chatNameFromQuestion,
   mentionedPageIds,
+  submittedPageLabel,
   withCarriedPages,
 } from '@/components/chat/lib/mentions';
 import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
@@ -107,6 +108,8 @@ interface MessagesHandlerContextTypes {
    * none in a chat that takes no page mentions, nor in an app that cannot show them in Sources.
    */
   carriedPages: readonly string[];
+  /** Only the sender sees this reply. The rejected question never entered shared history. */
+  pageAccessReply?: string;
   /** Takes a page out of what the next question carries. It does nothing while a question is being sent. */
   stopCarryingPage: (viewId: string) => void;
 }
@@ -118,7 +121,7 @@ const NO_MENTIONS: readonly ChatMention[] = [];
 /** What the next question takes along: the pages, and the question of the reader that they come from. */
 interface CarriedPages {
   pages: readonly string[];
-  from?: MentionedQuestion;
+  from?: MentionedQuestion & { content: string };
 }
 
 const NOTHING_CARRIED: CarriedPages = { pages: [] };
@@ -215,7 +218,11 @@ function useMessagesHandler() {
   const lastMentions = useQuestionMentions(carriesPages ? lastOwnQuestion : undefined);
   const carried = useMemo<CarriedPages>(() => {
     if (!carriesPages || !lastOwnQuestion) return NOTHING_CARRIED;
-    const from = { questionId: lastOwnQuestion.message_id, mentions: lastMentions };
+    const from = {
+      questionId: lastOwnQuestion.message_id,
+      mentions: lastMentions,
+      content: lastOwnQuestion.content,
+    };
 
     return { pages: pagesCarriedFrom(from, releasedPages), from };
   }, [carriesPages, lastOwnQuestion, releasedPages, lastMentions]);
@@ -238,6 +245,8 @@ function useMessagesHandler() {
     () => ({ workspaceId, chatId, userId: currentUser?.uuid, disposed: false }),
     [workspaceId, chatId, currentUser?.uuid]
   );
+  const [accessFailure, setAccessFailure] = useState<{ scope: typeof streamScope; message: string }>();
+  const pageAccessReply = accessFailure?.scope === streamScope ? accessFailure.message : undefined;
   const chatSettingsFlushersRef = useRef(new Set<() => Promise<void>>());
 
   const registerChatSettingsFlush = useCallback((flush: () => Promise<void>) => {
@@ -385,6 +394,7 @@ function useMessagesHandler() {
       const sent = withCarriedPages(mentions, carriedAlong.pages);
 
       questionSendingRef.current = true;
+      setAccessFailure(undefined);
       try {
         setQuestionSending(true);
 
@@ -502,7 +512,26 @@ function useMessagesHandler() {
           // them. Only a carried page that the box does not mention is told of here.
           const notice = carriedRefusalNotice(refused, mentions, e.rejections);
 
-          if (notice) toast.error(t(CARRIED_REFUSAL_TEXT[notice.kind], { count: notice.count }));
+          // The server returns positions only. Use the sender's own words, including the
+          // previous question for carried pages. Never request a revoked page's title.
+          const blocked = e.rejections.find(({ index, reason }) =>
+            reason === 'unavailable' && sent[index]?.type === 'page'
+          );
+          const page = blocked && sent[blocked.index];
+
+          if (page?.type === 'page') {
+            const name = submittedPageLabel(message, sent, page.view_id) ??
+              (from && submittedPageLabel(from.content, from.mentions, page.view_id));
+            const reply = name
+              ? t('chat.mentions.cannotReadPage', { name })
+              : t('chat.mentions.cannotReadUnnamedPage');
+            const guidance = notice && t(CARRIED_REFUSAL_TEXT[notice.kind], { count: notice.count });
+
+            setAccessFailure({ scope: streamScope, message: guidance ? `${reply} ${guidance}` : reply });
+          } else if (notice) {
+            toast.error(t(CARRIED_REFUSAL_TEXT[notice.kind], { count: notice.count }));
+          }
+
           return Promise.reject(e);
         }
 
@@ -791,6 +820,7 @@ function useMessagesHandler() {
       ragScopeState,
       refreshRagScope,
       carriedPages: carried.pages,
+      pageAccessReply,
       stopCarryingPage,
     }),
     [
@@ -814,6 +844,7 @@ function useMessagesHandler() {
       ragScopeState,
       refreshRagScope,
       carried,
+      pageAccessReply,
       stopCarryingPage,
     ]
   );

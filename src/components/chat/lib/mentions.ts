@@ -165,6 +165,15 @@ export function splitQuestionContent(content: string, mentions: readonly ChatMen
   return runs;
 }
 
+/** A sender's own label, for a private reply when the page can no longer be opened. */
+export function submittedPageLabel(content: string, mentions: readonly ChatMention[], pageId: string): string | undefined {
+  const run = splitQuestionContent(content, mentions)?.find(
+    (part) => part.kind === 'mention' && part.mention.type === 'page' && part.mention.view_id === pageId
+  );
+
+  return run?.text.slice(1).trim() || undefined;
+}
+
 /** Every page a question mentions, in its text or carried, each once, in the order sent. */
 export function mentionedPageIds(mentions: readonly ChatMention[]): string[] {
   return distinct(mentions.flatMap((mention) => (mention.type === 'page' ? [mention.view_id] : [])));

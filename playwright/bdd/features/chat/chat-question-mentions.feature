@@ -65,7 +65,7 @@ Feature: Mention pages and people in an AI chat question
     When I write a question that mentions Annie Lee, Q3 Plan and Hiring plan, picking each from the @ menu
     And I send the question
     Then the question is back in the message box, and the chat saved nothing
-    And both page pills are marked "Not everyone in this workspace can open this page"
+    And both page pills are marked "Not everyone in this chat can open this page"
     When I remove both pages from the question
     And I send the question
     Then the saved question mentions Annie Lee alone

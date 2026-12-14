@@ -241,8 +241,10 @@
       "add": "添加并发送"
     },
     "mentions": {
+      "cannotReadPage": "你没有权限阅读页面“{{name}}”，或此页面已不可用。",
+      "cannotReadUnnamedPage": "你没有权限阅读提及的页面，或此页面已不可用。",
       "refused": {
-        "notShared": "并非此工作空间中的所有人都能打开此页面",
+        "notShared": "并非此聊天中的所有人都能打开此页面",
         "unavailable": "你无法打开此页面，或者它已不存在",
         "notMember": "此人不是此工作空间的成员",
         "unsupported": "此聊天中无法提及页面"
