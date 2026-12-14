@@ -10,7 +10,6 @@ import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { AlignType, BlockType } from '@/application/types';
-import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { handleCodeKeyDown } from '@/components/editor/components/blocks/code/code-keyboard';
 import { openLinkPreviewAtCaret } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -22,7 +21,6 @@ export function useShortcuts(editor: ReactEditor) {
   const yjsEditor = editor as YjsEditor;
   const { viewId } = useEditorContext();
   const readOnly = useReadOnly();
-  const isTemplate = useIsTemplateDocument(yjsEditor.sharedRoot?.doc);
 
   const focusedFocusableElement = useCallback(
     (toStart?: boolean) => {
@@ -75,22 +73,20 @@ export function useShortcuts(editor: ReactEditor) {
       }
 
       if (!readOnly && !e.isComposing) {
-        // A click followed by End can beat Slate's throttled selectionchange.
-        // Use the browser caret for code commands and template mention input.
+        // A click in a focused editor reaches Slate only after its throttled
+        // selectionchange handler. Code commands must start from that caret.
         const domSelection = window.getSelection();
         const range = domSelection?.rangeCount
           ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
           : null;
         const block = range && getBlockEntry(yjsEditor, range.anchor);
 
-        const inCode =
+        if (
           range &&
           block?.[0].type === BlockType.CodeBlock &&
-          block[0] === getBlockEntry(yjsEditor, range.focus)?.[0];
-        const templateInput =
-          isTemplate && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && ['@', ' ', 'Enter'].includes(e.key);
-
-        if (range && (inCode || templateInput) && !(editor.selection && Range.equals(range, editor.selection))) {
+          block[0] === getBlockEntry(yjsEditor, range.focus)?.[0] &&
+          !(editor.selection && Range.equals(range, editor.selection))
+        ) {
           editor.select(range);
         }
       }
@@ -574,7 +570,7 @@ export function useShortcuts(editor: ReactEditor) {
           break;
       }
     },
-    [focusedFocusableElement, editor, yjsEditor, readOnly, isTemplate]
+    [focusedFocusableElement, editor, yjsEditor, readOnly]
   );
 
   return {
