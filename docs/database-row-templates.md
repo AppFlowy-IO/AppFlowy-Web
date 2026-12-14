@@ -11,12 +11,16 @@ persistent override. **Use database default in this view** clears it.
 
 ## Using a template
 
-- Open **Variables** in the template editor to add a date or creator mention,
-  resolve text tokens, or choose dynamic values for date and person properties.
-  The tokens are `@today`, `@today+7`, `@now` and `@me`. Inserting a dynamic
-  mention also enables text expansion. Turning that checkbox off leaves explicit
-  dynamic mentions and property choices active. Ordinary text in older templates
-  and fixed mentions stay literal.
+- Type `@` in a template title, text property or page. Under **When duplicated**,
+  choose Today, Now, In one week or Me. Filter by typing, then press Enter or
+  click a choice. Escape dismisses the suggestions.
+- Choosing a title or text property token enables text expansion across the
+  template. Type `@` in either place to change the text setting. Templates that
+  never opted in keep literal text, including `@today`, `@today+7`, `@now` and
+  `@me`. Page mentions carry a separate marker. Fixed mentions stay fixed.
+- Open a date or person property to choose a dynamic value. **Saved value**
+  restores the original fixed value. Setting a new fixed value also removes
+  the dynamic choice.
 - In a linked database inside a template, a relation filter targeting the parent
   database can use **This page**. Each copy resolves the filter to its own row.
 - On an existing row, **Apply template** inserts content into an empty page or

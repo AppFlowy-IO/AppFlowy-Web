@@ -43,6 +43,17 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
 
 ## UI behavior to check in both clients
 
+- Check the **New** menu with and without saved templates. Saved templates
+  appear before the empty row, with **New template** at the bottom. Where
+  scheduling is supported, **Repeat** comes first under **•••**.
+- Type `@` in the title, a text property and the page. **When duplicated**
+  offers Today, Now, In one week and Me. Keep fixed mentions available in
+  the page menu. The text opt-in belongs to title and text property picks.
+  Picking a marked page mention alone must leave literal text alone.
+- Review Web's `TemplateTextInput.tsx`, `TemplateMentionItems.tsx`,
+  `MentionPanel.tsx` and `TemplateProperty.tsx` alongside Flutter's
+  `template_variable_menu.dart`, `template_mentions.dart`,
+  `mention_menu.dart` and `template_property_cell.dart`.
 - Keep the database default visible when a view overrides it. Starting blank in a view
   is distinct from using the database default. Test both actions and clearing the override.
 - Use the keyboard to move between creating a row and opening its template settings.

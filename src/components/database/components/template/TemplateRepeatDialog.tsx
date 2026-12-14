@@ -172,12 +172,12 @@ export function TemplateRepeatDialog({
                     if (frequency) setRule({ ...rule, frequency });
                   }}
                 >
-                  <option value=''>{t('grid.rowTemplate.noRepeat', { defaultValue: 'Does not repeat' })}</option>
                   {frequencies.map((item) => (
                     <option key={item} value={item}>
                       {t('grid.rowTemplate.' + item, { defaultValue: item[0].toUpperCase() + item.slice(1) })}
                     </option>
                   ))}
+                  <option value=''>{t('grid.rowTemplate.noRepeat', { defaultValue: 'Does not repeat' })}</option>
                 </select>
               </label>
               {enabled && (

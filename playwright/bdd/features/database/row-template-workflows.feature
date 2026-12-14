@@ -15,7 +15,7 @@ Feature: Use a database template in Web
     Then the page has one copy of the content and the template title
 
   Scenario: A view default provides dynamic dates without changing its shared template
-    When I edit the template to use dynamic dates
+    When I use @ in the template title and page to insert the date and creator
     And I set it as the default for this view
     And I create a row with the main New button
     Then the new row shows today's date and resolved date and creator mentions
@@ -31,6 +31,12 @@ Feature: Use a database template in Web
     When I set the same template as both the database and view default
     Then keyboard focus distinguishes row creation from template settings
     And I can start blank in this view without losing the database default
+
+  Scenario: Dismissing the @ menu keeps the template title literal
+    When I dismiss the @ menu after typing a date in the template title
+    And I set it as the default for this view
+    And I create a row with the main New button
+    Then the new title keeps the literal date token
 
   Scenario: Place mentions in separate paragraphs after moving the caret
     When I insert a date and then move to another paragraph to insert the creator
@@ -108,7 +114,7 @@ Feature: Use a database template in Web
 
   @cloud-template-schedules
   Scenario: A daily run resolves the schedule owner's variables while Web is closed
-    When I edit the template to use dynamic dates
+    When I use @ in the template title and page to insert the date and creator
     And I schedule daily date and creator properties across the UTC date boundary and leave Web
     Then Cloud stores the scheduled local date, occurrence time and creator before I return
     And reopening Web shows both resolved mentions and leaves the template variables intact

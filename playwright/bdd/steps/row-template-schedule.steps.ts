@@ -258,9 +258,8 @@ Then('reopening Web shows both resolved mentions and leaves the template variabl
 
   await expect(editor.getByTestId('row-title-input')).toHaveText('Planning @today');
   await expect(editor.locator('.mention')).toContainText(['@today', '@me']);
-  await editor.getByTestId('template-variables').click();
-  await expect(editor.getByTestId('template-variable-field-' + fields.date)).toHaveValue('@now');
-  await expect(editor.getByTestId('template-variable-field-' + fields.person)).toHaveValue('@me');
+  await expect(editor.getByTestId('template-variable-field-' + fields.date)).toHaveAttribute('data-template-token', '@now');
+  await expect(editor.getByTestId('template-variable-field-' + fields.person)).toHaveAttribute('data-template-token', '@me');
   await closeEditor(page);
   expect(await tracker.added()).toEqual([id]);
 });

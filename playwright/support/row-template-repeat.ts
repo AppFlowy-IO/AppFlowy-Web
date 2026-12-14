@@ -1,10 +1,11 @@
 import { expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 
 import { YjsEditorKey, YjsDatabaseKey } from '../../src/application/types';
-import type { DatabaseTestWindow } from '../../src/components/database/database-test-context';
 
 import { addFieldWithType } from './field-type-helpers';
 import { FieldType, RowDetailSelectors } from './selectors';
+
+import type { DatabaseTestWindow } from '../../src/components/database/database-test-context';
 
 export const modal = (page: Page) => RowDetailSelectors.modal(page).last();
 export const body = (page: Page) => modal(page).getByTestId('editor-content');
@@ -89,9 +90,15 @@ export async function setDynamicFields(page: Page) {
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
 
-  await editor.getByTestId('template-variables').click();
-  await editor.getByTestId('template-variable-field-' + date).selectOption('@now');
-  await editor.getByTestId('template-variable-field-' + person).selectOption('@me');
+  const dateCell = editor.getByTestId('template-variable-field-' + date);
+  const personCell = editor.getByTestId('template-variable-field-' + person);
+
+  await dateCell.click();
+  await page.getByTestId('datetime-picker-popover').getByTestId('template-mention-@now').click();
+  await expect(dateCell).toHaveText('Now');
+  await personCell.click();
+  await page.getByTestId('person-cell-menu').getByTestId('template-mention-@me').click();
+  await expect(personCell).toHaveText('Me');
   await closeEditor(page);
 }
 
@@ -103,7 +110,7 @@ export async function createNestedTemplate(page: Page, name: string) {
   await expect(editors).toHaveCount(2);
   const nested = editors.last();
 
-  await expect(nested.getByTestId('template-variables')).toBeVisible();
+  await expect(nested.getByTestId('editor-content')).toBeVisible();
   await nested.getByTestId('row-title-input').fill(name);
   await nested.getByTestId('database-template-editor-banner').click();
   await page.keyboard.press('Escape');

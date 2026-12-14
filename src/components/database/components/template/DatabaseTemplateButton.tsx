@@ -4,12 +4,6 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
-import type { YjsEditor } from '@/application/slate-yjs';
-import { Editor } from '@/components/editor';
-import { templatePreview } from '@/application/database-yjs/template/draft-database';
-import { TemplateDraft, blankTemplateBody } from '@/application/database-yjs/template/draft';
-import { duplicateTemplateArchive } from '@/application/database-yjs/template/duplicate';
-import { TemplateVariables } from './TemplateVariables';
 
 import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation';
 import {
@@ -26,11 +20,15 @@ import {
   mergeTemplateViewDecorations,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
-import { freezeTemplate, TemplateScope } from '@/application/database-yjs/template/schedule';
+import { TemplateDraft, blankTemplateBody } from '@/application/database-yjs/template/draft';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
+import { duplicateTemplateArchive } from '@/application/database-yjs/template/duplicate';
 import { useDatabaseRowTemplates } from '@/application/database-yjs/template/hooks';
+import { freezeTemplate, TemplateScope } from '@/application/database-yjs/template/schedule';
 import { getCachedProviderDoc } from '@/application/db';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
+import type { YjsEditor } from '@/application/slate-yjs';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as CheckCircleFilledIcon } from '@/assets/icons/database-template/check-circle-filled.svg';
@@ -47,6 +45,7 @@ import { DatabaseRowProperties } from '@/components/database/components/database
 import DragItem from '@/components/database/components/drag-and-drop/DragItem';
 import { DragContext, useDragContextValue } from '@/components/database/components/drag-and-drop/useDragContext';
 import DatabaseRowHeader from '@/components/database/components/header/DatabaseRowHeader';
+import { Editor } from '@/components/editor';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -236,7 +235,6 @@ function DatabaseTemplateEditor({
               </div>
               <div className='mx-[60px] mt-5 border-t border-border-primary max-sm:mx-6' />
               <div className='mt-2 h-[clamp(260px,45vh,520px)]'>
-                <TemplateVariables doc={editing.doc} editorRef={editorRef} />
                 <Editor
                   {...editorContext}
                   fullWidth
@@ -483,6 +481,11 @@ export function DatabaseTemplateButton({
 
   if (readOnly) return null;
 
+  const emptyDefaultLabel =
+    viewDefaultId === ''
+      ? t('grid.rowTemplate.inheritDefault', { defaultValue: 'Use database default in this view' })
+      : t('grid.rowTemplate.emptyDefault', { defaultValue: 'Start blank in this view' });
+
   return (
     <>
       <div
@@ -571,36 +574,6 @@ export function DatabaseTemplateButton({
               })}
             </DropdownMenuLabel>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
-            <DropdownMenuItem
-              className='shrink-0 gap-2 text-sm'
-              onSelect={() =>
-                void runBusyAction('Failed to create empty database row', () =>
-                  createNewRow({ skipDefaultTemplate: true, tailing: true, openAfterCreate: true })
-                )
-              }
-              data-testid='database-template-empty-row'
-            >
-              <DocumentIcon className='text-icon-secondary' />
-              {t('grid.rowTemplate.emptyRow', { defaultValue: 'Empty row' })}
-              {viewDefaultId === '' && (
-                <span className='ml-auto flex min-w-0'>
-                  <DefaultBadge>{t('grid.rowTemplate.viewDefault', { defaultValue: 'View default' })}</DefaultBadge>
-                </span>
-              )}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
-            {(templates.length > 0 || viewDefaultId === '') && activeViewId && (
-              <DropdownMenuItem
-                className='shrink-0'
-                data-testid='database-template-empty-default'
-                onSelect={() => store.setViewDefault(activeViewId, viewDefaultId === '' ? undefined : '')}
-              >
-                {viewDefaultId === '' ? <CheckCircleFilledIcon /> : <CheckCircleOutlinedIcon />}
-                {viewDefaultId === ''
-                  ? t('grid.rowTemplate.inheritDefault', { defaultValue: 'Use database default in this view' })
-                  : t('grid.rowTemplate.emptyDefault', { defaultValue: 'Start blank in this view' })}
-              </DropdownMenuItem>
-            )}
             {templates.length === 0 ? (
               <div className='shrink-0 p-4 text-center text-[13px] leading-4 text-text-tertiary'>
                 {t('grid.rowTemplate.noTemplatesYet', { defaultValue: 'No templates yet' })}
@@ -639,6 +612,15 @@ export function DatabaseTemplateButton({
                       >
                         <DropdownMenuItem
                           className='min-w-0 flex-1 rounded-200 px-1 py-1 text-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+                          onPointerLeave={(event) => {
+                            // A left-opening submenu can cover the stationary pointer.
+                            // Radix would refocus the parent and immediately close it.
+                            const target = event.relatedTarget;
+
+                            if (target instanceof Element && target.closest('[data-slot="dropdown-menu-sub-content"]')) {
+                              event.preventDefault();
+                            }
+                          }}
                           onSelect={() =>
                             void runBusyAction('Failed to create row from template', () =>
                               createNewRow({ templateId: template.templateId, tailing: true, openAfterCreate: true })
@@ -678,51 +660,13 @@ export function DatabaseTemplateButton({
                           </DropdownMenuSubTrigger>
                           <DropdownMenuSubContent className='max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[260px] overflow-y-auto border border-border-primary bg-surface-layer-04'>
                             <DropdownMenuItem
-                              onSelect={() =>
-                                void runBusyAction('Failed to open database template', () => editTemplate(template))
-                              }
-                              data-testid={`database-template-edit-${template.templateId}`}
+                              data-testid={`database-template-repeat-${template.templateId}`}
+                              onSelect={() => setRepeatId(template.templateId)}
                             >
-                              <EditIcon data-testid='database-template-edit-icon' />{' '}
-                              {t('button.edit', { defaultValue: 'Edit' })}
+                              <Repeat2 />
+                              {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
+                              <ChevronDown aria-hidden className='ml-auto text-icon-secondary' />
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator className='mx-0 my-0' />
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                void runBusyAction('Failed to duplicate database template', () =>
-                                  duplicateTemplate(template)
-                                )
-                              }
-                              data-testid={`database-template-duplicate-${template.templateId}`}
-                            >
-                              <DuplicateIcon data-testid='database-template-duplicate-icon' />{' '}
-                              {t('button.duplicate', { defaultValue: 'Duplicate' })}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator className='mx-0 my-0' />
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                store.setDefault(
-                                  databaseDefaultId === template.templateId ? undefined : template.templateId
-                                )
-                              }
-                              data-testid={`database-template-default-${template.templateId}`}
-                            >
-                              {databaseDefaultId === template.templateId ? (
-                                <CheckCircleFilledIcon
-                                  data-icon-style='filled'
-                                  data-testid='database-template-default-icon'
-                                />
-                              ) : (
-                                <CheckCircleOutlinedIcon
-                                  data-icon-style='outlined'
-                                  data-testid='database-template-default-icon'
-                                />
-                              )}{' '}
-                              {databaseDefaultId === template.templateId
-                                ? t('grid.rowTemplate.clearDatabaseDefault', { defaultValue: 'Clear database default' })
-                                : t('grid.rowTemplate.databaseDefault', { defaultValue: 'Set as database default' })}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator className='mx-0 my-0' />
                             {activeViewId && (
                               <DropdownMenuItem
                                 data-testid={`database-template-view-default-${template.templateId}`}
@@ -748,11 +692,47 @@ export function DatabaseTemplateButton({
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
-                              data-testid={`database-template-repeat-${template.templateId}`}
-                              onSelect={() => setRepeatId(template.templateId)}
+                              onSelect={() =>
+                                store.setDefault(
+                                  databaseDefaultId === template.templateId ? undefined : template.templateId
+                                )
+                              }
+                              data-testid={`database-template-default-${template.templateId}`}
                             >
-                              <Repeat2 />
-                              {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
+                              {databaseDefaultId === template.templateId ? (
+                                <CheckCircleFilledIcon
+                                  data-icon-style='filled'
+                                  data-testid='database-template-default-icon'
+                                />
+                              ) : (
+                                <CheckCircleOutlinedIcon
+                                  data-icon-style='outlined'
+                                  data-testid='database-template-default-icon'
+                                />
+                              )}{' '}
+                              {databaseDefaultId === template.templateId
+                                ? t('grid.rowTemplate.clearDatabaseDefault', { defaultValue: 'Clear database default' })
+                                : t('grid.rowTemplate.databaseDefault', { defaultValue: 'Set as database default' })}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() =>
+                                void runBusyAction('Failed to open database template', () => editTemplate(template))
+                              }
+                              data-testid={`database-template-edit-${template.templateId}`}
+                            >
+                              <EditIcon data-testid='database-template-edit-icon' />{' '}
+                              {t('button.edit', { defaultValue: 'Edit' })}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() =>
+                                void runBusyAction('Failed to duplicate database template', () =>
+                                  duplicateTemplate(template)
+                                )
+                              }
+                              data-testid={`database-template-duplicate-${template.templateId}`}
+                            >
+                              <DuplicateIcon data-testid='database-template-duplicate-icon' />{' '}
+                              {t('button.duplicate', { defaultValue: 'Duplicate' })}
                             </DropdownMenuItem>
                             <DropdownMenuSeparator className='mx-0 my-0' />
                             <DropdownMenuItem
@@ -771,6 +751,36 @@ export function DatabaseTemplateButton({
                 </div>
               </DragContext.Provider>
             )}
+            <div className='flex shrink-0 items-stretch gap-1'>
+              <DropdownMenuItem
+                className='min-w-0 flex-1 gap-2 text-sm'
+                onSelect={() =>
+                  void runBusyAction('Failed to create empty database row', () =>
+                    createNewRow({ skipDefaultTemplate: true, tailing: true, openAfterCreate: true })
+                  )
+                }
+                data-testid='database-template-empty-row'
+              >
+                <DocumentIcon className='text-icon-secondary' />
+                {t('grid.rowTemplate.emptyRow', { defaultValue: 'Empty row' })}
+                {viewDefaultId === '' && (
+                  <span className='ml-auto flex min-w-0'>
+                    <DefaultBadge>{t('grid.rowTemplate.viewDefault', { defaultValue: 'View default' })}</DefaultBadge>
+                  </span>
+                )}
+              </DropdownMenuItem>
+              {(templates.length > 0 || viewDefaultId === '') && activeViewId && (
+                <DropdownMenuItem
+                  className='w-8 shrink-0 justify-center px-0 text-icon-secondary'
+                  aria-label={emptyDefaultLabel}
+                  title={emptyDefaultLabel}
+                  data-testid='database-template-empty-default'
+                  onSelect={() => store.setViewDefault(activeViewId, viewDefaultId === '' ? undefined : '')}
+                >
+                  {viewDefaultId === '' ? <CheckCircleFilledIcon /> : <CheckCircleOutlinedIcon />}
+                </DropdownMenuItem>
+              )}
+            </div>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             <DropdownMenuItem
               className='shrink-0 text-sm leading-4 text-text-action'

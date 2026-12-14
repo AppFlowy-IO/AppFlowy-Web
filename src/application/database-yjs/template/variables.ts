@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import { fromBase64 } from 'lib0/buffer';
 import * as Y from 'yjs';
 
-import { User, YjsEditorKey } from '@/application/types';
+import { Mention, MentionType, User, YjsEditorKey } from '@/application/types';
 
 import { decodeTemplateDocumentSnapshot, readTemplateDocumentEmptiness } from './document';
 
@@ -38,11 +38,11 @@ export function variableFields(data: Data): Record<string, TemplateToken> {
   return Object.fromEntries(Object.entries(fields).filter(([, token]) => isToken(token)));
 }
 
-export function variableMention(token: TemplateToken, now = new Date()) {
+export function variableMention(token: TemplateToken, now = new Date()): Mention & { template_when: TemplateToken } {
   return token === '@me'
-    ? { type: 'person', template_when: token, person_name: token, person_id: '' }
+    ? { type: MentionType.Person, template_when: token, person_name: token, person_id: '' }
     : {
-        type: 'date',
+        type: MentionType.Date,
         template_when: token,
         date: dayjs(now).format('YYYY-MM-DDTHH:mm:ss'),
         include_time: token === '@now',

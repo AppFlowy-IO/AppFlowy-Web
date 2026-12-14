@@ -221,6 +221,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #794 (2026-12-14). In the three-heading outline test, Ctrl+End was still scrolling when the test recorded the article position. The CI trace showed 63 px at measurement and 65 px before the pointer reached the outline. Wait for the editor's bottom edge to come into view before pressing Enter. Keep the checks for unchanged width, left edge and scroll position after hover.
+
 - PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
 
 - PR #773 follow-up (2026-12-13). Both Jest failures reproduced on the tested `main` commit `82dd87776`. The mention metrics test now checks that the panel stays closed on keydown, opens when Slate inserts `+`, and reports one dismissed session. #789 moved #785's unlisted `dashboard.widget.copyFailed` to `error.widgetCopyFailed`.
@@ -589,3 +591,4 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - Sync via the parent database. Preserve the template, document and embedded view identities on edit. Allocate fresh IDs for a real copy. Linked rows belong to their live source. Verify both a Desktop archive round trip and edits from an independent Web session.
 - Check a text-only Flutter body as well as a grid. An external text entry, even when cleared, wins over the inline delta. A linked draft follows source field changes and row restores while keeping its own order. On duplicate, remap archived tabs and retain the live permission source.
 - For Flutter paragraphs stored only in `data.delta`, verify that typing and clearing in Web survive a reload. Slate can display text without a matching `Y.Text` and silently lose edits. Create editable text only in the private draft before tracking changes. Keep untouched template bytes intact.
+- Offer dynamic date and creator choices through `@` in the title, text properties and page. Keep the ordinary page mention results. Check the caret after a click followed by End, and ensure dismissing the picker leaves older literal text unchanged.

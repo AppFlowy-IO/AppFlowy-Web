@@ -41,7 +41,7 @@ Given(
     await page.getByTestId('database-template-create').click();
     const editor = page.getByTestId('database-template-editor');
 
-    await expect(editor.getByTestId('template-variables')).toBeVisible({ timeout: 20000 });
+    await expect(editor.getByTestId('row-title-input')).toBeVisible({ timeout: 20000 });
     await editor.getByTestId('row-title-input').fill(name);
     await typeInRowDocument(page, text);
     await expect(editor.getByTestId('editor-content')).toContainText(text);
@@ -97,20 +97,46 @@ Then('the page has one copy of the content and the template title', async ({ pag
   await expect(modal(page).getByTestId('row-title-input')).toHaveText('Weekly review');
 });
 
-When('I edit the template to use dynamic dates', async ({ page }) => {
+When('I dismiss the @ menu after typing a date in the template title', async ({ page }) => {
+  await action(page, 'edit');
+  const title = page.getByTestId('database-template-editor').getByTestId('row-title-input');
+
+  await title.fill('Literal @today');
+  await expect(page.getByTestId('template-mention-@today')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('template-mention-@today')).toHaveCount(0);
+  await expect(title).toBeFocused();
+  await closeEditor(page);
+});
+
+Then('the new title keeps the literal date token', async ({ page }) => {
+  await expect(modal(page).getByTestId('row-title-input')).toHaveText('Literal @today');
+});
+
+When('I use @ in the template title and page to insert the date and creator', async ({ page }) => {
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
 
-  await editor.getByTestId('row-title-input').fill('Planning @today');
+  await expect(editor.getByTestId('template-variables')).toHaveCount(0);
+  const title = editor.getByTestId('row-title-input');
+
+  await title.fill('Planning ');
+  await page.keyboard.type('@tod');
+  await expect(page.getByTestId('template-mention-@today')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(title).toHaveValue('Planning @today');
   await editor.getByTestId('editor-content').getByText('Priorities').click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await expect(editor.getByTestId('editor-content').getByText('Priorities', { exact: true })).toBeVisible();
-  await editor.getByTestId('template-variables').click();
-  await editor.getByRole('button', { name: '@today', exact: true }).click();
+  await page.keyboard.type('@');
+  await page.getByTestId('template-mention-@today').click();
   await expect(editor.locator('.mention')).toContainText('@today');
-  await editor.getByRole('button', { name: '@me', exact: true }).click();
+  await page.keyboard.type(' @me');
+  await expect(page.getByTestId('template-mention-@me')).toBeVisible();
+  await page.keyboard.press('Enter');
   await expect(editor.locator('.mention').last()).toContainText('@me');
+  await expect(editor.getByTestId('editor-content').getByText('Priorities', { exact: true })).toBeVisible();
   await closeEditor(page);
 });
 
@@ -192,18 +218,22 @@ Then('keyboard focus distinguishes row creation from template settings', async (
   await expect(row).toContainText('Database default');
   await expect(row).toContainText('View default');
   await expect(row.getByTitle('Weekly review')).toBeVisible();
-  await expect(menu.getByTestId('database-template-empty-row')).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(menu.getByTestId('database-template-empty-default')).toBeFocused();
-  await page.keyboard.press('ArrowDown');
   await expect(row).toBeFocused();
   await expect(row).not.toHaveCSS('box-shadow', 'none');
   await page.keyboard.press('ArrowDown');
   await expect(actions).toBeFocused();
   await expect(actions).not.toHaveCSS('box-shadow', 'none');
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Repeat', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Use database default in this view' })).toBeFocused();
   await expect(page.getByRole('menuitem', { name: 'Clear database default' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(actions).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByTestId('database-template-empty-row')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByTestId('database-template-empty-default')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 });
@@ -229,15 +259,17 @@ When('I insert a date and then move to another paragraph to insert the creator',
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Assigned to');
-  await editor.getByTestId('template-variables').click();
   for (const [text, token] of [
     ['Priorities', '@today'],
     ['Assigned to', '@me'],
   ]) {
     await doc.getByText(text).click();
     await page.keyboard.press('End');
-    await editor.getByRole('button', { name: token, exact: true }).click();
-    await expect(doc.locator('.mention').filter({ hasText: token })).toBeVisible();
+    await page.keyboard.type(' @');
+    await page.getByTestId('template-mention-' + token).click();
+    const paragraph = doc.getByText(text).locator('xpath=ancestor::*[@data-block-id][1]');
+
+    await expect(paragraph.locator('.mention')).toHaveText([token]);
   }
 
   await editor.getByTestId('database-template-editor-close').click();

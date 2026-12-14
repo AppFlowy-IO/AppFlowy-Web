@@ -2,7 +2,7 @@ import { Dialog } from '@mui/material';
 import { fromBase64 } from 'lib0/buffer';
 import isEqual from 'lodash-es/isEqual';
 import { FilePlus2 } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -29,14 +29,17 @@ import {
 import { resolveTemplate, templatePage, variableFields } from '@/application/database-yjs/template/variables';
 import { getCachedProviderDoc } from '@/application/db';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
+import type { YjsEditor } from '@/application/slate-yjs';
 import { YDatabaseRow, YjsDatabaseKey } from '@/application/types';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Log } from '@/utils/log';
 
-import type { TemplateEditorProps } from './TemplateVariables';
+import type { Doc } from 'yjs';
 
-interface Props extends TemplateEditorProps {
+interface Props {
+  doc: Doc;
+  editorRef: RefObject<YjsEditor>;
   row: YDatabaseRow;
   rowId: string;
   documentId: string;

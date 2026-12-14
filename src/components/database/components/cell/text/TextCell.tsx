@@ -88,6 +88,7 @@ export function TextCell({
 
   const plainTextEditor = editing ? (
     <TextCellEditing
+      templateStyle={cellType === FieldType.RichText && templateEditingRowId === rowId}
       ref={focusToEnd}
       defaultValue={value}
       placeholder={placeholder}

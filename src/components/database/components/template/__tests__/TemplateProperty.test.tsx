@@ -1,0 +1,114 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import * as Y from 'yjs';
+
+import { FieldType } from '@/application/database-yjs';
+import type { TemplateDraft } from '@/application/database-yjs/template/draft';
+import { fieldsKey, templatePage } from '@/application/database-yjs/template/variables';
+import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
+import { YDoc } from '@/application/types';
+
+import DateTimeCellPicker from '../../cell/date/DateTimeCellPicker';
+import PersonCellMenu from '../../cell/person/PersonCellMenu';
+import { TemplateParentContext } from '../TemplateParentContext';
+
+const mockUpdate = jest.fn();
+const mockNotify = jest.fn();
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, options?: { defaultValue: string }) => options?.defaultValue ?? key }),
+}));
+jest.mock('@/application/database-yjs', () => ({
+  FieldType: { DateTime: 2 },
+  useCellSelector: () => ({}),
+  useDatabaseViewId: () => 'view',
+  usePrimaryFieldId: () => 'title',
+  useDatabaseViewLayout: () => 0,
+  useDatabaseContext: () => ({ templateEditingRowId: 'draft' }),
+  useFieldSelector: () => ({}),
+  getTypeOptions: jest.fn(),
+  getFieldDateTimeFormats: () => ({ dateFormat: 0, timeFormat: 0 }),
+}));
+jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateCellDispatch: () => mockUpdate }));
+jest.mock('@/application/services/domains', () => ({ WorkspaceService: { updatePageMention: () => mockNotify() } }));
+jest.mock('@/components/app/app.hooks', () => ({ useCurrentWorkspaceId: () => 'workspace' }));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => undefined }));
+jest.mock('../../cell/date/DateTimeFormatMenu', () => () => null);
+jest.mock('../../cell/person/useMentionableUsers', () => ({
+  useMentionableUsersWithAutoFetch: () => ({ users: [{ name: 'Pat', person_id: 'pat' }] }),
+}));
+
+function setup() {
+  jest.clearAllMocks();
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  return {
+    documentId: doc.guid,
+    databaseId: 'db',
+    depth: 1,
+    changed: jest.fn(),
+    draft: { doc, rowId: 'draft' } as TemplateDraft,
+  };
+}
+
+it('lets a template switch dates and return to the saved cell without rewriting it', () => {
+  const parent = setup();
+  const close = jest.fn();
+  const read = () => templatePage(parent.draft.doc).data[fieldsKey];
+
+  render(
+    <TemplateParentContext.Provider value={parent}>
+      <DateTimeCellPicker
+        open
+        cell={{ data: '1743408000', fieldType: FieldType.DateTime, createdAt: 0, lastModified: 0 }}
+        fieldId='date'
+        rowId='draft'
+        updateCell={mockUpdate}
+        onOpenChange={close}
+      />
+    </TemplateParentContext.Provider>
+  );
+  expect(screen.queryByTestId('template-mention-@me')).toBeNull();
+  const input = screen.getByTestId<HTMLInputElement>('datetime-date-input');
+  const saved = input.value;
+
+  expect(saved).not.toBe('');
+  for (const token of ['@today', '@now', '@today+7']) {
+    fireEvent.click(screen.getByTestId('template-mention-' + token));
+    expect(read()).toEqual({ date: token });
+    expect(screen.getByTestId('template-mention-' + token).getAttribute('aria-pressed')).toBe('true');
+  }
+
+  fireEvent.click(screen.getByTestId('template-use-saved-value'));
+  expect(input.value).toBe(saved);
+  expect(read()).toBeUndefined();
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(close).toHaveBeenLastCalledWith(false);
+});
+
+it('never notifies a draft assignee, and keeps embedded row assignment unchanged', () => {
+  const parent = setup();
+  const picker = (rowId: string) => (
+    <TemplateParentContext.Provider value={parent}>
+      <PersonCellMenu open fieldId='owner' rowId={rowId} onOpenChange={jest.fn()} selectedUserIds={[]} />
+    </TemplateParentContext.Provider>
+  );
+  const { rerender } = render(picker('draft'));
+
+  expect(screen.queryByTestId('template-mention-@today')).toBeNull();
+  expect(screen.queryByRole('switch')).toBeNull();
+  fireEvent.click(screen.getByTestId('template-mention-@me'));
+  expect(templatePage(parent.draft.doc).data[fieldsKey]).toEqual({ owner: '@me' });
+  expect(mockUpdate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('person-option-pat'));
+  expect(templatePage(parent.draft.doc).data[fieldsKey]).toBeUndefined();
+  expect(mockUpdate).toHaveBeenCalledWith('["pat"]');
+  expect(mockNotify).not.toHaveBeenCalled();
+
+  rerender(picker('embedded'));
+  expect(screen.queryByTestId('template-mention-@me')).toBeNull();
+  expect(screen.getByRole('switch')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('person-option-pat'));
+  expect(mockNotify).toHaveBeenCalledTimes(1);
+  expect(parent.changed).toHaveBeenCalledTimes(2);
+});

@@ -6,6 +6,7 @@ import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.typ
 import { YjsDatabaseKey } from '@/application/types';
 import ChecklistCell from '@/components/database/components/database-row/checklist/ChecklistCell';
 import FileMediaCell from '@/components/database/components/database-row/file-media/FileMediaCell';
+import { TemplatePropertyValue, useTemplateProperty } from '@/components/database/components/template/TemplateProperty';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +32,8 @@ function RowPropertyCell({
   const readOnly = useReadOnly();
   const { field, clock } = useFieldSelector(fieldId);
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
+  const dynamic = templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person);
+  const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId);
   const isReadOnlyCell = readOnly || isFieldEditingDisabled(fieldType);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,6 +63,8 @@ function RowPropertyCell({
 
   return (
     <div
+      data-testid={property ? 'template-variable-field-' + fieldId : undefined}
+      data-template-token={property?.selected}
       onClick={() => {
         if (isReadOnlyCell) return;
         setEditing(true);
@@ -78,24 +83,28 @@ function RowPropertyCell({
         templateStyle && 'min-h-[30px] py-1.5'
       )}
     >
-      <CellComponent
-        cell={cell}
-        placeholder={placeholder}
-        fieldId={fieldId}
-        rowId={rowId}
-        readOnly={isReadOnlyCell}
-        isHovering={hovering}
-        editing={editing}
-        setEditing={setEditing}
-        wrap={true}
-        onCellUpdated={onCellUpdated}
-        {...([FieldType.LastEditedTime, FieldType.CreatedTime].includes(fieldType)
-          ? {
-              attrName:
-                fieldType === FieldType.LastEditedTime ? YjsDatabaseKey.last_modified : YjsDatabaseKey.created_at,
-            }
-          : undefined)}
-      />
+      {property?.selected && !editing ? (
+        <TemplatePropertyValue token={property.selected} />
+      ) : (
+        <CellComponent
+          cell={cell}
+          placeholder={placeholder}
+          fieldId={fieldId}
+          rowId={rowId}
+          readOnly={isReadOnlyCell}
+          isHovering={hovering}
+          editing={editing}
+          setEditing={setEditing}
+          wrap={true}
+          onCellUpdated={onCellUpdated}
+          {...([FieldType.LastEditedTime, FieldType.CreatedTime].includes(fieldType)
+            ? {
+                attrName:
+                  fieldType === FieldType.LastEditedTime ? YjsDatabaseKey.last_modified : YjsDatabaseKey.created_at,
+              }
+            : undefined)}
+        />
+      )}
     </div>
   );
 }

@@ -2,8 +2,8 @@ import { forwardRef, memo, useState, type Ref } from 'react';
 
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { FieldId } from '@/application/types';
+import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
 import { isDatabaseHistoryHotkey } from '@/components/database/hooks/useDatabaseRowHistoryHotkeys';
-import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
 const isEnterHotkey = createHotkey(HOT_KEY_NAME.ENTER);
@@ -11,6 +11,7 @@ const isEscapeHotkey = createHotkey(HOT_KEY_NAME.ESCAPE);
 
 function TextCellEditing(
   {
+    templateStyle,
     defaultValue = '',
     placeholder,
     rowId,
@@ -18,6 +19,7 @@ function TextCellEditing(
     onExit,
     onChange,
   }: {
+    templateStyle?: boolean;
     defaultValue?: string;
     rowId: string;
     fieldId: FieldId;
@@ -46,16 +48,17 @@ function TextCellEditing(
   }
 
   return (
-    <TextareaAutosize
+    <DatabaseTextInput
+      templateStyle={templateStyle}
       ref={ref}
       onMouseDown={(e) => {
         e.stopPropagation();
       }}
       autoFocus
       value={inputValue}
-      onChange={(e) => {
-        setInputValue(e.target.value);
-        onChange?.(e.target.value);
+      onValueChange={(value) => {
+        setInputValue(value);
+        onChange?.(value);
       }}
       onKeyDown={(e) => {
         const isHistoryHotkey = isDatabaseHistoryHotkey(e.nativeEvent);

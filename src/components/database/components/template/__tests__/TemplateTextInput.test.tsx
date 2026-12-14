@@ -1,0 +1,91 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import * as Y from 'yjs';
+
+import type { TemplateDraft } from '@/application/database-yjs/template/draft';
+import { templatePage, variablesKey } from '@/application/database-yjs/template/variables';
+import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
+import { YDoc } from '@/application/types';
+
+import { TemplateParentContext } from '../TemplateParentContext';
+import { DatabaseTextInput } from '../TemplateTextInput';
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (_key: string, options: { defaultValue: string }) => options.defaultValue }),
+}));
+
+function setup(initial = '') {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  const parent = {
+    documentId: doc.guid,
+    databaseId: 'db',
+    depth: 1,
+    changed: jest.fn(),
+    loaded: jest.fn(),
+    draft: { doc } as TemplateDraft,
+  };
+
+  function Title() {
+    const [value, setValue] = useState(initial);
+
+    return <DatabaseTextInput templateStyle value={value} onValueChange={setValue} />;
+  }
+
+  render(
+    <TemplateParentContext.Provider value={parent}>
+      <Title />
+    </TemplateParentContext.Provider>
+  );
+  const input = screen.getByRole<HTMLTextAreaElement>('textbox');
+  const enter = (value: string, end = value.length) =>
+    fireEvent.change(input, { target: { value, selectionStart: end, selectionEnd: end } });
+
+  return { doc, input, enter, changed: parent.changed };
+}
+
+it('keeps existing text literal until an explicit pick and preserves both sides of the caret', () => {
+  const { doc, input, enter, changed } = setup('Plan @today');
+
+  expect(screen.queryByTestId('template-mention-@today')).toBeNull();
+  enter('Team @to plan', 8);
+  expect(screen.queryByTestId('template-mention-@me')).toBeNull();
+  expect(changed).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(input.value).toBe('Team @today+7 plan');
+  expect(input.selectionStart).toBe(13);
+  expect(templatePage(doc).data[variablesKey]).toBe(true);
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId('template-mention-@today')).toBeNull();
+});
+
+it('ignores email, partial words and IME confirmation and dismisses without enabling expansion', () => {
+  const { doc, input, enter } = setup();
+
+  enter('mail@me');
+  expect(screen.queryByTestId('template-mention-@me')).toBeNull();
+  enter('@member', 3);
+  expect(screen.queryByTestId('template-mention-@me')).toBeNull();
+  enter('@m');
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+  expect(input.value).toBe('@m');
+  expect(screen.getByTestId('template-mention-@me')).toBeTruthy();
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(screen.queryByTestId('template-mention-@me')).toBeNull();
+  expect(templatePage(doc).data[variablesKey]).toBeUndefined();
+});
+
+it('accepts a click and lets the author return to literal text', () => {
+  const { doc, input, enter } = setup();
+
+  enter('By @');
+  fireEvent.click(screen.getByTestId('template-mention-@me'));
+  expect(input.value).toBe('By @me');
+  expect(templatePage(doc).data[variablesKey]).toBe(true);
+  enter('By @me @');
+  fireEvent.click(screen.getByRole('checkbox'));
+  expect(input.value).toBe('By @me ');
+  expect(templatePage(doc).data[variablesKey]).toBeUndefined();
+});
