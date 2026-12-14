@@ -10,6 +10,7 @@ import { getMetaIdMap, getRowKey } from '@/application/database-yjs/row_meta';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template';
 import ownedGrid from '@/application/database-yjs/template/__tests__/fixtures/desktop_owned_grid.json';
 import { parseDatabaseRowTemplate } from '@/application/database-yjs/template/codec';
+import { TemplateDraft } from '@/application/database-yjs/template/draft';
 import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
 import { getCachedProviderDoc } from '@/application/db';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
@@ -241,10 +242,10 @@ describe('DatabaseTemplateButton', () => {
     const menu = screen.getByTestId('database-template-menu');
 
     expect(menu.className).toContain('w-[300px]');
-    expect(menu.className).toContain('p-[6px]');
-    expect(menu.className).toContain('shadow-[var(--shadows-sm)]');
+    expect(menu.className).toContain('p-2');
+    expect(menu.className).toContain('shadow-menu');
     expect(screen.getByTestId('database-template-split-button').className).toContain('h-7');
-    expect((await screen.findByText('Templates for Tasks')).className).toContain('leading-[14px]');
+    expect((await screen.findByText('Templates for Tasks')).className).toContain('leading-4');
     expect(screen.getByText('No templates yet').className).toContain('leading-4');
     expect(screen.getByTestId('database-template-create-icon')).toBeTruthy();
     expect(screen.queryByTestId('database-template-document-icon')).toBeNull();
@@ -275,6 +276,33 @@ describe('DatabaseTemplateButton', () => {
     expect(ensureAtomicTemplateDocument).not.toHaveBeenCalled();
     expect(loadViewMeta).not.toHaveBeenCalled();
   });
+
+  it.each(['Discard changes', 'Retry'])(
+    'respects %s after a failed close without an extra cleanup save',
+    async (action) => {
+      const { Wrapper } = setup();
+
+      render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+      await openMenu();
+      fireEvent.click(screen.getByTestId('database-template-create'));
+      const editor = await screen.findByTestId('database-template-editor');
+      const save = jest.spyOn(TemplateDraft.prototype, 'save').mockImplementationOnce(() => {
+        throw new Error('Stale draft');
+      });
+
+      try {
+        fireEvent.click(within(editor).getByTestId('database-template-editor-close'));
+        const alert = await within(editor).findByRole('alert');
+
+        expect(editor.querySelector('.appflowy-scroll-container')?.contains(alert)).toBe(false);
+        fireEvent.click(within(alert).getByRole('button', { name: action }));
+        await waitFor(() => expect(screen.queryByTestId('database-template-editor')).toBeNull());
+        expect(save).toHaveBeenCalledTimes(action === 'Retry' ? 2 : 1);
+      } finally {
+        save.mockRestore();
+      }
+    }
+  );
 
   it('rejects offline template creation before creating registry or hidden Row state', async () => {
     const { Wrapper, database, createRow } = setup();
@@ -558,14 +586,14 @@ describe('DatabaseTemplateButton', () => {
 
     expect(within(deleteAction).getByTestId('database-template-delete-icon')).toBeTruthy();
     expect(deleteAction.className).toContain('hover:text-text-error');
-    expect(actionMenu.className).toContain('max-w-[240px]');
-    expect(actionMenu.className).toContain('p-[6px]');
-    fireEvent.click(await screen.findByText('Set as default'));
+    expect(actionMenu.className).toContain('max-w-[260px]');
+    expect(actionMenu.className).toContain('p-2');
+    fireEvent.click(await screen.findByText('Set as database default'));
 
     expect(store.read().defaultTemplateId).toBe(first.templateId);
 
     await openTemplateActions(first.templateId);
-    expect(await screen.findByText('Clear default')).toBeTruthy();
+    expect(await screen.findByText('Clear database default')).toBeTruthy();
     expect(screen.getByTestId('database-template-default-icon').getAttribute('data-icon-style')).toBe('filled');
     fireEvent.keyDown(screen.getByTestId(`database-template-actions-${first.templateId}`), { key: 'Escape' });
 

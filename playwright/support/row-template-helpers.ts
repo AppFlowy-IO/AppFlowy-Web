@@ -125,5 +125,5 @@ export async function expectDatabaseBlockViews(block: Locator, expectedCount: nu
 
 export async function setDefaultTemplate(page: Page, name: string): Promise<void> {
   await openTemplateActions(page, name);
-  await page.getByRole('menuitem', { name: 'Set as default', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Set as database default', exact: true }).click();
 }

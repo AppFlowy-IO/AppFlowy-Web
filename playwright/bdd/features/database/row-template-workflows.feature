@@ -27,6 +27,15 @@ Feature: Use a database template in Web
     When I turn off Repeat
     Then the schedule is cleared
 
+  Scenario: See both default scopes and navigate template actions with the keyboard
+    When I set the same template as both the database and view default
+    Then keyboard focus distinguishes row creation from template settings
+    And I can start blank in this view without losing the database default
+
+  Scenario: Place mentions in separate paragraphs after moving the caret
+    When I insert a date and then move to another paragraph to insert the creator
+    Then each paragraph keeps its own mention after reopening
+
   Scenario: An older server keeps manual row creation available
     Given this server has no template schedule endpoint
     When I open Repeat for the template
@@ -48,6 +57,7 @@ Feature: Use a database template in Web
     Then the original template has no live child schedule
     When I create a real row from the parent template
     Then the copied grid has a monthly Cloud rule for "Review notes"
+    And all original rows in the copied grid finish loading
     And Cloud creates one "Review notes" row inside the copied grid
 
   Scenario: Append a separate copy of an inline database to an existing page
@@ -64,6 +74,7 @@ Feature: Use a database template in Web
     Given another session can open this database
     When I add a new inline grid to the template
     And I edit a cell and add a row in the draft grid
+    And I add a Board tab to the private template grid
     Then all draft rows appear immediately without creating live resources
     When the other session edits the saved template grid
     Then the original session sees the same grid with both changes
@@ -110,6 +121,7 @@ Feature: Use a database template in Web
     And I schedule the template to run this minute
     And I open the scheduled parent row
     Then the scheduled copy keeps "Review notes" as its view default with a monthly rule
+    And all original rows in the copied grid finish loading
     And Cloud creates one "Review notes" row inside the copied grid
     When I return to the parent database
     And I open Repeat for the template

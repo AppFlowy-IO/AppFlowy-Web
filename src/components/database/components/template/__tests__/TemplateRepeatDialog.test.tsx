@@ -1,0 +1,77 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+import { defaultRule, openTemplateSchedule, type TemplateScope } from '@/application/database-yjs/template/schedule';
+
+import { TemplateRepeatDialog } from '../TemplateRepeatDialog';
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, options?: { defaultValue: string }) => options?.defaultValue ?? key }),
+}));
+jest.mock('@/application/db', () => ({}));
+jest.mock('@/application/database-yjs/template/schedule', () => ({
+  ...jest.requireActual('@/application/database-yjs/template/schedule'),
+  openTemplateSchedule: jest.fn(),
+}));
+
+const load = jest.mocked(openTemplateSchedule);
+
+function open() {
+  const close = jest.fn();
+
+  render(<TemplateRepeatDialog name='Check-in' templateId='test' scope={{} as TemplateScope} onClose={close} />);
+  return close;
+}
+
+function expectFieldError(field: HTMLElement, message: string) {
+  expect(field.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe(message);
+}
+
+it('describes each invalid field independently and saves the corrected rule', async () => {
+  const save = jest.fn();
+  const rule = { ...defaultRule(), start: '2028-02-29T09:45' };
+
+  load.mockResolvedValueOnce({ rule, save });
+  const close = open();
+  const interval = await screen.findByRole('spinbutton', { name: 'Interval' });
+  const zone = screen.getByLabelText('Time zone');
+  const start = screen.getByLabelText('First occurrence');
+  const submit = screen.getByRole('button', { name: 'Save' });
+
+  for (const value of ['0', '366', '1.5', '']) {
+    fireEvent.change(interval, { target: { value } });
+    expectFieldError(interval, 'Enter a whole number from 1 to 365.');
+    expect(submit.hasAttribute('disabled')).toBe(true);
+  }
+
+  fireEvent.change(zone, { target: { value: 'Nowhere/Fiction' } });
+  fireEvent.change(start, { target: { value: '1960-03-25T09:00' } });
+  expectFieldError(zone, 'Select a time zone such as Europe/Paris.');
+  expectFieldError(start, 'Enter a date and time from 1970 through 2200.');
+  fireEvent.submit(screen.getByTestId('template-repeat-dialog'));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(start, { target: { value: rule.start } });
+  fireEvent.change(interval, { target: { value: '2' } });
+  expect(submit.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(zone, { target: { value: 'Europe/Paris' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(submit.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(submit);
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledWith({ ...rule, interval: 2, timezone: 'Europe/Paris' });
+});
+
+it('explains an unsupported endpoint without suggesting a retry', async () => {
+  load.mockRejectedValueOnce({ httpStatus: 404 });
+  open();
+  expect((await screen.findByRole('alert')).textContent).toContain('does not support');
+  expect(screen.queryByRole('button', { name: 'button.retry' })).toBeNull();
+});
+
+it('allows retry after a transient load failure', async () => {
+  load.mockRejectedValueOnce({ httpStatus: 503 }).mockResolvedValueOnce({ rule: null, save: jest.fn() });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'button.retry' }));
+  await screen.findByLabelText('Frequency');
+  expect(screen.queryByRole('alert')).toBeNull();
+});

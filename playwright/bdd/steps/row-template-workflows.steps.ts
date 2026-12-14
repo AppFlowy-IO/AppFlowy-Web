@@ -8,6 +8,7 @@ import type { DatabaseTestWindow } from '../../../src/components/database/databa
 import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
 import { createNamedGridDatabase } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetail, typeInRowDocument } from '../../support/row-detail-helpers';
+import { addDatabaseView, expectDatabaseBlockViews } from '../../support/row-template-helpers';
 import {
   action,
   body,
@@ -70,12 +71,16 @@ When('I choose to replace the page and include the template properties', async (
   await modal(page).getByTestId('apply-template').click();
   await page.getByRole('radio', { name: 'Replace' }).check();
   await page.getByRole('checkbox', { name: /Apply properties/ }).check();
-  await page.getByTestId('confirm-apply-template').click();
+  await page.getByTestId('confirm-apply-template').press('Enter');
 });
 
 Then('the existing blocks remain until I confirm replacement', async ({ page }) => {
-  await expect(page.getByText('Replace the current content?')).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  const warning = page.getByRole('alertdialog', { name: 'Replace the current content?' });
+  const apply = page.getByTestId('confirm-apply-template');
+
+  await expect(warning.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(apply).toBeFocused();
   await expect(page.getByRole('radio', { name: 'Replace' })).toBeChecked();
   await page.getByTestId('confirm-apply-template').click();
   await expect(body(page).getByText('Priorities', { exact: true })).toHaveCount(2);
@@ -138,7 +143,16 @@ Then("the new row shows today's date and resolved date and creator mentions", as
 When('I schedule the template every two weeks in Paris', async ({ page }) => {
   await action(page, 'repeat');
   await frequency(page).selectOption('weekly');
-  await repeat(page).getByRole('spinbutton').fill('2');
+  const dialog = repeat(page);
+  const interval = dialog.getByRole('spinbutton');
+  const zone = dialog.getByTestId('template-repeat-zone');
+
+  await interval.fill('366');
+  await zone.fill('Not/AZone');
+  await expect(interval).toHaveAccessibleDescription('Enter a whole number from 1 to 365.');
+  await expect(zone).toHaveAccessibleDescription('Select a time zone such as Europe/Paris.');
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await interval.fill('2');
   await page.getByTestId('template-repeat-start').fill('2099-02-03T09:30');
   await page.getByTestId('template-repeat-zone').fill('Europe/Paris');
   await saveRepeat(page);
@@ -162,6 +176,86 @@ Then('the schedule is cleared', async ({ page }) => {
   await expect(frequency(page)).toHaveValue('');
 });
 
+When('I set the same template as both the database and view default', async ({ page }) => {
+  await action(page, 'default');
+  await action(page, 'view-default');
+});
+
+Then('keyboard focus distinguishes row creation from template settings', async ({ page }) => {
+  await page.getByTestId('database-template-menu-trigger').press('ArrowDown');
+  const menu = page.getByTestId('database-template-menu');
+  const row = menu.getByTestId('database-template-list').getByRole('menuitem').first();
+  const actions = menu.getByRole('menuitem', { name: 'Actions for Weekly review' });
+
+  await expect(row).toContainText('Database default');
+  await expect(row).toContainText('View default');
+  await expect(row.getByTitle('Weekly review')).toBeVisible();
+  await expect(menu.getByTestId('database-template-empty-row')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByTestId('database-template-empty-default')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(row).toBeFocused();
+  await expect(row).not.toHaveCSS('box-shadow', 'none');
+  await page.keyboard.press('ArrowDown');
+  await expect(actions).toBeFocused();
+  await expect(actions).not.toHaveCSS('box-shadow', 'none');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Clear database default' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+Then('I can start blank in this view without losing the database default', async ({ page }) => {
+  await openMenu(page);
+  await page.getByTestId('database-template-empty-default').click();
+  await openMenu(page);
+  await expect(page.getByTestId('database-template-empty-row')).toContainText('View default');
+  await expect(page.getByTestId('database-template-list')).toContainText('Database default');
+  await page.getByTestId('database-template-empty-default').click();
+  await openMenu(page);
+  await expect(page.getByTestId('database-template-menu')).not.toContainText('View default');
+  await expect(page.getByTestId('database-template-list')).toContainText('Database default');
+});
+
+When('I insert a date and then move to another paragraph to insert the creator', async ({ page }) => {
+  await action(page, 'edit');
+  const editor = page.getByTestId('database-template-editor');
+  const doc = editor.getByTestId('editor-content');
+
+  await doc.getByText('Priorities').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Assigned to');
+  await editor.getByTestId('template-variables').click();
+  for (const [text, token] of [
+    ['Priorities', '@today'],
+    ['Assigned to', '@me'],
+  ]) {
+    await doc.getByText(text).click();
+    await page.keyboard.press('End');
+    await editor.getByRole('button', { name: token, exact: true }).click();
+    await expect(doc.locator('.mention').filter({ hasText: token })).toBeVisible();
+  }
+
+  await editor.getByTestId('database-template-editor-close').click();
+  await expect(editor).toHaveCount(0);
+});
+
+Then('each paragraph keeps its own mention after reopening', async ({ page }) => {
+  await action(page, 'edit');
+  const doc = page.getByTestId('database-template-editor').getByTestId('editor-content');
+
+  for (const [text, token] of [
+    ['Priorities', '@today'],
+    ['Assigned to', '@me'],
+  ]) {
+    const paragraph = doc.getByText(text).locator('xpath=ancestor::*[@data-block-id][1]');
+
+    await expect(paragraph.locator('.mention')).toHaveText([token]);
+  }
+});
+
 Given('this server has no template schedule endpoint', async ({ page }) => {
   await page.route(scheduleUrl, (route) => route.fulfill({ status: 404, body: '' }));
 });
@@ -172,6 +266,7 @@ When('I open Repeat for the template', async ({ page }) => {
 
 Then('I see that Repeat needs a newer server', async ({ page }) => {
   await expect(repeat(page).getByRole('alert')).toContainText('does not support repeating templates');
+  await expect(repeat(page).getByRole('button', { name: 'Retry' })).toHaveCount(0);
   await repeat(page).getByRole('button', { name: 'Cancel' }).click();
 });
 
@@ -310,6 +405,16 @@ Then('the copied grid has a monthly Cloud rule for {string}', async ({ page }, n
   await repeat(page).getByRole('button', { name: 'Cancel' }).click();
 });
 
+Then('all original rows in the copied grid finish loading', async ({ page }) => {
+  const grid = databaseBlocks(modal(page));
+
+  // The scheduled fourth row may have arrived by the time the rule is read.
+  const rows = grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])');
+
+  await expect(rows.nth(2)).toBeVisible();
+  await expect(grid.locator('[data-testid^="primary-cell-loading-"]')).toHaveCount(0, { timeout: 20000 });
+});
+
 Then('Cloud creates one {string} row inside the copied grid', async ({ page }, name: string) => {
   const grid = databaseBlocks(modal(page));
 
@@ -446,6 +551,13 @@ When('I edit a cell and add a row in the draft grid', async ({ page }) => {
   await expect(grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')).toHaveCount(4);
 });
 
+When('I add a Board tab to the private template grid', async ({ page }) => {
+  const grid = databaseBlocks(page.getByTestId('database-template-editor'));
+
+  await addDatabaseView(page, grid, 'Board');
+  await expectDatabaseBlockViews(grid, 2);
+});
+
 Then('all draft rows appear immediately without creating live resources', async ({ page }) => {
   await closeEditor(page);
   await syncTemplates(page);
@@ -472,6 +584,7 @@ When('the other session edits the saved template grid', async ({ page, browser, 
 
       await expect(databaseBlocks(editor)).toContainText('First task', { timeout: 30000 });
       expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+      await expectDatabaseBlockViews(databaseBlocks(editor), 2);
       await editDraftCell(peer, 1, 'Second task');
       await closeEditor(peer);
       await syncTemplates(peer);
@@ -487,6 +600,7 @@ Then('the original session sees the same grid with both changes', async ({ page 
 
   await expect(databaseBlocks(editor)).toContainText('First task');
   await expect(databaseBlocks(editor)).toContainText('Second task');
+  await expectDatabaseBlockViews(databaseBlocks(editor), 2);
   await expect(
     databaseBlocks(editor).locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')
   ).toHaveCount(4);

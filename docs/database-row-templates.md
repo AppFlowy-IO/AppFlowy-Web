@@ -91,14 +91,14 @@ Web uses Playwright for browser interactions and Jest for storage, React and err
 
 | Flutter coverage | Web coverage |
 | --- | --- |
-| `row_template_workflows` defaults and `legacy_row_template_defaults` | View default and New in Chromium. Store tests cover inheritance, explicit blank, clearing, deleting and reopening. Calendar draft and template menu tests cover alternative creation paths. |
+| `row_template_workflows` defaults and `legacy_row_template_defaults` | Chromium covers keyboard focus on template actions, both default scopes, starting blank, restoring inheritance and New. Store tests cover inheritance, explicit blank, clearing, deleting and reopening. Calendar draft and template menu tests cover alternative creation paths. |
 | `row_template_workflows` linked parent filter and deleted draft | `TemplateRelationFilter` and `row-template-graph` check parent ownership, marker isolation and remapping. `DatabaseTemplateButton` checks a concurrent deletion during editor cleanup. |
-| `row_template_workflows` append, cancel and replace | Browser insert, append, cancel, confirm and title update. Jest covers concurrent edits, corrupt copies and editor history. |
-| `row_template_properties`, `row_template_relation_rollup` and `scheduled_template_dates` | Browser date, creator, resolved mentions, relation and rollup cases. Jest covers live and archived copies, fixed values and calendar defaults. Native time-zone display cases remain separate. |
+| `row_template_workflows` append, cancel and replace | Chromium checks insert, append, Cancel focus, Escape to return to Apply, confirmation and title update. Jest covers concurrent edits, corrupt copies and editor history. |
+| `row_template_properties`, `row_template_relation_rollup` and `scheduled_template_dates` | Browser date, creator, caret movement between paragraphs, resolved mentions, relation and rollup cases. Jest covers live and archived copies, fixed values and calendar defaults. Native time-zone display cases remain separate. |
 | Flutter text-only templates and duplicate archives | `apply-and-variables` covers Flutter's inline paragraph format, stale flags and cleared external text. `draft` checks copied IDs, linked permissions, column changes, row restores and dormant rules. |
-| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits through Cloud. The test watches the first render for cell spinners and checks for creation requests. A second scenario opens a Rust and Flutter archive, edits a cell, and reopens the grid. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
+| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits and a private Board tab through Cloud. The test watches the first render for cell spinners and checks for creation requests. A second scenario opens a Rust and Flutter archive, edits a cell, and reopens the grid. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
 | `row_template_embedded_database` and `legacy_row_template_databases` | Browser applies an independent inline database while preserving the original notes. Graph and interop tests exercise legacy archives and ID remapping. |
-| `template_schedule_sync` and Repeat in `row_template_workflows` | Browser save, reopen and stop. Jest covers lost replies, retries, unavailable data, stale restores and linked or overly deep children. The older-server browser case intercepts only the schedule endpoint with HTTP 404. |
+| `template_schedule_sync` and Repeat in `row_template_workflows` | Browser interval and zone errors, save, reopen and stop. Jest covers lost replies, retries, unavailable data, stale restores and linked or overly deep children. The older-server browser case intercepts only the schedule endpoint with HTTP 404 and checks that manual creation remains available. |
 | `cloud_row_template_repeat` and `mobile_cloud_template_repeat` | A real worker creates pages, resolves the actor and local date, and activates child rules on manual and scheduled copies. Browser cases exercise yearly edits, invalid saves, dropped responses, re-enabling and source deletion. |
 | `cloud_row_template_relations` and `cloud_row_template_filter` | Another session checks the reverse relation, rollup and linked grid. A separate case checks that a view filter overrides an unchecked template default. |
 
@@ -107,7 +107,7 @@ See the [server and client coverage table](database-row-template-parity.md#cloud
 ## Running the browser scenarios
 
 Use the repository's Playwright setup with a disposable Cloud workspace.
-Nine scenarios run without the schedule flag. The other ten require
+Eleven scenarios run without the schedule flag. The other ten require
 [Cloud Premium #1836](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1836)
 with its migrations, document storage and recurring worker running.
 

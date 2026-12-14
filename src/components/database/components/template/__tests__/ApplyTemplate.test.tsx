@@ -1,0 +1,98 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import * as Y from 'yjs';
+
+import { encodeTemplateDocumentSnapshot } from '@/application/database-yjs/template/document';
+import { fieldsKey, templatePage } from '@/application/database-yjs/template/variables';
+import type { YjsEditor } from '@/application/slate-yjs';
+import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
+import { YDatabaseRow, YDoc, YjsEditorKey } from '@/application/types';
+
+import { ApplyTemplate } from '../ApplyTemplate';
+
+
+const mockTemplate = { templateId: 'id', name: 'Weekly review', defaultCells: {}, icon: '', cover: '' };
+const mockTemplates: (typeof mockTemplate & { isDocumentEmpty: boolean; documentData?: number[] })[] = [];
+const mockDatabase = { databaseDoc: {} };
+const mockCommit = jest.fn();
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, options?: { defaultValue: string }) => options?.defaultValue ?? key }),
+}));
+jest.mock('@/application/database-yjs/context', () => ({
+  useDatabase: () => mockDatabase,
+  useDatabaseContext: () => mockDatabase,
+}));
+jest.mock('@/application/database-yjs/dispatch/cell', () => ({ useUpdateAnyCellDispatch: jest.fn() }));
+jest.mock('@/application/database-yjs/dispatch/relation', () => ({ useUpdateRelationCellDispatch: jest.fn() }));
+jest.mock('@/application/database-yjs/dispatch/row', () => ({ useUpdateRowMetaDispatch: jest.fn() }));
+jest.mock('@/application/database-yjs/template', () => ({
+  ...jest.requireActual('@/application/database-yjs/template/decoration'),
+  useDatabaseRowTemplates: () => ({ templates: mockTemplates }),
+}));
+jest.mock('@/application/database-yjs/template/apply', () => ({
+  captureTemplateDestination: () => ({ empty: false, commit: mockCommit }),
+}));
+jest.mock('@/application/database-yjs/template/apply-views', () => ({}));
+jest.mock('@/application/db', () => ({}));
+jest.mock('@/application/services/js-services/cache', () => ({}));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => undefined }));
+
+function open(template: (typeof mockTemplates)[number]) {
+  mockTemplates.splice(0, mockTemplates.length, template);
+  const doc = new Y.Doc();
+  const editor = { sharedRoot: { doc }, flushLocalChanges: jest.fn() } as unknown as YjsEditor;
+
+  render(
+    <ApplyTemplate
+      doc={doc}
+      row={doc.getMap('row') as YDatabaseRow}
+      rowId='row'
+      documentId={doc.guid}
+      workspaceId='workspace'
+      editorRef={{ current: editor }}
+    />
+  );
+  fireEvent.click(screen.getByTestId('apply-template'));
+}
+
+it('moves focus to Cancel before a destructive replacement and restores the previous controls', () => {
+  open({ ...mockTemplate, isDocumentEmpty: false });
+  const radio = screen.getByRole('radio', { name: 'Replace' });
+
+  expect(radio.getAttribute('name')).toBe(screen.getByRole('radio', { name: 'Append' }).getAttribute('name'));
+  fireEvent.click(radio);
+  const apply = screen.getByTestId('confirm-apply-template');
+
+  apply.focus();
+  fireEvent.click(apply);
+  const confirmation = screen.getByRole('alertdialog', { name: 'Replace the current content?' });
+  const cancel = within(confirmation).getByRole('button', { name: 'button.cancel' });
+
+  expect(document.activeElement).toBe(cancel);
+  expect(document.getElementById(confirmation.getAttribute('aria-describedby') ?? '')?.textContent).toContain('removed');
+  expect(confirmation.contains(apply)).toBe(false);
+  fireEvent.click(cancel);
+  expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
+  expect(screen.getByRole('radio', { name: 'Replace', checked: true })).toBeTruthy();
+  fireEvent.click(screen.getByTestId('confirm-apply-template'));
+  fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
+  expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
+  expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it('explains why a completely blank template cannot be applied', () => {
+  open({ ...mockTemplate, isDocumentEmpty: true });
+  expect(screen.getByRole('status').textContent).toContain('no content');
+  expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(true);
+});
+
+it('allows dynamic properties on an otherwise empty template', () => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  templatePage(doc).page.set(YjsEditorKey.block_data, JSON.stringify({ [fieldsKey]: { date: '@today' } }));
+  open({ ...mockTemplate, isDocumentEmpty: true, documentData: encodeTemplateDocumentSnapshot(doc) });
+  expect(screen.queryByRole('status')).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Apply properties/ }));
+  expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(false);
+});

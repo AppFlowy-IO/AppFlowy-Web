@@ -41,6 +41,22 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
 | Dates, people, properties, This page | Data `template/variables.ts`, `cell.ts`, `creation/row-template-graph-data.ts` | Data `database_editor_row_template/variables.rs`, Flutter `application/template/template_variables.dart`, `template_mentions.dart` |
 | Repeat and nested copies | Data `template/schedule.ts`, `creation/row-template-graph-data.ts` | Manager `template_schedule.rs`, `template_schedule/rule.rs`, data `form_settings_snapshot/row_templates_snapshot.rs` |
 
+## UI behavior to check in both clients
+
+- Keep the database default visible when a view overrides it. Starting blank in a view
+  is distinct from using the database default. Test both actions and clearing the override.
+- Use the keyboard to move between creating a row and opening its template settings.
+  Confirm that a truncated name is available in full.
+- Insert consecutive mentions, move to another paragraph and insert another mention.
+  Close and reopen the template before checking their positions.
+- Exercise a failed save on a long template. Keep recovery actions visible while
+  scrolling. Discard must never retry a write, including during editor teardown.
+- Choose Replace on a populated page. Cancel should receive initial focus. Verify
+  that cancelling preserves the original content, then explicitly confirm replacement.
+- Reopen a UTC repeat rule at 02:30 on a day when that time is skipped in the
+  device's time zone. Preserve the wall time. Test invalid fields, a delayed save,
+  transient errors and a server without the schedule endpoint.
+
 ## Compatibility checks
 
 - **Records.** In one transaction, write changed `row_template_v2:<id>`

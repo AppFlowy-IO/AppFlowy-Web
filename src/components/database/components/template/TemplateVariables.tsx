@@ -1,7 +1,8 @@
 import { Braces } from 'lucide-react';
-import { RefObject, useCallback, useContext, useRef, useState, useSyncExternalStore } from 'react';
+import { RefObject, useCallback, useContext, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Transforms, type Point } from 'slate';
+import { Editor, Path, Range, Transforms, type Point } from 'slate';
+import { ReactEditor } from 'slate-react';
 import * as Y from 'yjs';
 
 import { useDatabase } from '@/application/database-yjs/context';
@@ -16,10 +17,13 @@ import {
   variablesKey,
 } from '@/application/database-yjs/template/variables';
 import type { YjsEditor } from '@/application/slate-yjs';
+import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { CollabOrigin, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { Button } from '@/components/ui/button';
 
 import { TemplateParentContext } from './TemplateParentContext';
+
+const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick';
 
 export interface TemplateEditorProps {
   doc: Y.Doc;
@@ -31,6 +35,7 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
   const database = useDatabase();
   const parent = useContext(TemplateParentContext);
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const insertionPoint = useRef<Point>();
 
   const { page } = templatePage(doc);
@@ -61,12 +66,40 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
     const editor = editorRef.current;
 
     if (!editor || editor.readOnly || editor.sharedRoot.doc !== doc) return;
-    // A non-editable mention can move the DOM caret back to its start
-    // while focus stays on the toolbar. Continue from the last Slate point.
-    const previous = insertionPoint.current;
+    // A click or End can reach the DOM before Slate's throttled selectionchange.
+    // Ignore selections from another editor, including a parent template.
+    const dom = window.getSelection();
 
-    if (previous && Editor.hasPath(editor, previous.path)) Transforms.select(editor, previous);
-    else if (!editor.selection) Transforms.select(editor, Editor.end(editor, []));
+    if (
+      dom?.rangeCount &&
+      ReactEditor.hasSelectableTarget(editor, dom.anchorNode) &&
+      ReactEditor.hasSelectableTarget(editor, dom.focusNode)
+    ) {
+      const range = ReactEditor.toSlateRange(editor, dom, { exactMatch: false, suppressThrow: true });
+
+      if (range && isValidSelection(editor, range) && (!editor.selection || !Range.equals(editor.selection, range))) {
+        Transforms.select(editor, range);
+      }
+    }
+
+    // A non-editable mention may put the DOM caret at its own start. Only
+    // correct that bounce, never a selection the user moved to another leaf.
+    const previous = insertionPoint.current;
+    const selection = editor.selection;
+
+    if (
+      previous &&
+      selection &&
+      Range.isCollapsed(selection) &&
+      selection.focus.offset === 0 &&
+      Path.equals(selection.focus.path, previous.path) &&
+      Editor.hasPath(editor, previous.path)
+    ) {
+      Transforms.select(editor, previous);
+    } else if (!selection) {
+      Transforms.select(editor, Editor.end(editor, []));
+    }
+
     const leaf = { text: '@', mention: variableMention(token) };
 
     Transforms.insertNodes(editor, leaf, { select: true });
@@ -77,7 +110,7 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
 
   return (
     <div
-      className='mx-auto my-2 w-full max-w-[860px] px-4 text-sm text-text-secondary'
+      className='mx-auto my-2 w-full max-w-[860px] px-6 text-sm text-text-secondary sm:px-[60px]'
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) insertionPoint.current = undefined;
       }}
@@ -85,21 +118,27 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
       <Button
         variant='ghost'
         size='sm'
+        className={`${focus} rounded-200 px-2 max-sm:h-10`}
         aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         data-testid='template-variables'
         onClick={() => {
           insertionPoint.current = undefined;
           setOpen(!open);
         }}
       >
-        <Braces size={15} />
+        <Braces aria-hidden className='h-5 w-5 text-icon-secondary' />
         {t('grid.rowTemplate.variables', { defaultValue: 'Variables' })}
       </Button>
       {open && (
-        <div className='mt-1 flex flex-col gap-3 rounded-lg border border-border-primary p-3'>
+        <div
+          id={panelId}
+          className='mt-1 flex flex-col gap-3 rounded-300 border border-border-primary p-3 [[data-dark-mode=true]_&]:[color-scheme:dark]'
+        >
           <label className='flex items-center gap-2 text-text-primary'>
             <input
               type='checkbox'
+              className={`${focus} h-4 w-4 shrink-0 accent-fill-theme-thick`}
               checked={data[variablesKey] === true}
               onChange={(event) => change(variablesKey, event.target.checked)}
             />
@@ -112,6 +151,7 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
             {tokens.map((token) => (
               <Button
                 key={token}
+                className={`${focus} rounded-200 px-2 max-sm:h-10`}
                 variant='outline'
                 size='sm'
                 onMouseDown={(e) => e.preventDefault()}
@@ -131,10 +171,10 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
             const person = Number(field.get(YjsDatabaseKey.type)) === FieldType.Person;
 
             return (
-              <label className='flex items-center justify-between gap-2' key={id}>
-                <span className='truncate'>{String(field.get(YjsDatabaseKey.name))}</span>
+              <label className='flex min-w-0 flex-wrap items-center justify-between gap-2' key={id}>
+                <span className='min-w-0 break-words'>{String(field.get(YjsDatabaseKey.name))}</span>
                 <select
-                  className='h-8 w-40 rounded-md border border-border-primary bg-surface-primary px-2 text-text-primary'
+                  className='h-8 w-40 max-w-full rounded-200 border border-border-primary bg-surface-layer-02 px-2 text-text-primary hover:border-border-primary-hover focus-visible:border-border-theme-thick focus-visible:outline-none max-sm:h-10 max-sm:w-full'
                   data-testid={'template-variable-field-' + id}
                   value={fields[id] ?? ''}
                   onChange={(event) => {
