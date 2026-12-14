@@ -17,7 +17,7 @@ import { ruleCapabilities } from '@/components/database/automation/model';
 import { Cell } from '@/components/database/components/cell/Cell';
 import { CenterPeekHeader } from '@/components/database/components/database-row/RowPeekHeader';
 import { AFConfigContext } from '@/components/main/app.hooks';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
 import '@/styles/global.css';
 
@@ -54,7 +54,7 @@ const info = {
   ],
 };
 
-updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), { status: 'available', info });
+updateServerInfo(getCloudBaseURL(), { status: 'available', info });
 const rowSetup = new URLSearchParams(location.search).has('row-setup');
 const doc = new Y.Doc() as YDoc;
 const options = new Y.Map([['20', new Y.Map([['label', 'Request review']])]]);
