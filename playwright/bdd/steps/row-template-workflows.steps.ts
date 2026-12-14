@@ -4,7 +4,7 @@ import { expect, type BrowserContext, type Page, type Locator } from '@playwrigh
 import { createBdd } from 'playwright-bdd';
 
 import { YjsEditorKey, type YDatabaseRow } from '../../../src/application/types';
-import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
+import { waitForGridReady } from '../../support/database-ui-helpers';
 import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
 import { createNamedGridDatabase } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetail, typeInRowDocument } from '../../support/row-detail-helpers';
@@ -28,6 +28,8 @@ import {
   withTemplatePeer,
 } from '../../support/row-template-repeat';
 import { DatabaseGridSelectors } from '../../support/selectors';
+
+import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
 
 const { Given, When, Then } = createBdd();
 
@@ -660,6 +662,38 @@ Then('reopening the template keeps the Desktop and Web cells in the same grid', 
   await expect(databaseBlocks(editor)).toContainText('First task');
   await expect(databaseBlocks(editor)).toContainText('Desktop task');
   await expect(databaseBlocks(editor)).toContainText('Web task');
+  expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+  await closeEditor(page);
+});
+
+When(
+  'I replace {string} with {string} in the Desktop template body',
+  async ({ page }, original: string, text: string) => {
+    await action(page, 'edit');
+    const editor = page.getByTestId('database-template-editor');
+    const paragraph = editor.getByTestId('editor-content').locator('[data-block-type="paragraph"]').first();
+
+    // Both the Web background and the Flutter archive say "Priorities". Only
+    // the archive has this grid and stores the paragraph as an inline delta.
+    await expect(databaseBlocks(editor)).toContainText('Desktop task');
+    await paragraph.getByText(original, { exact: true }).click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+End');
+    await page.keyboard.type(text);
+    await expect(paragraph).toHaveText(text);
+    await closeEditor(page);
+    await syncTemplates(page);
+  }
+);
+
+Then('reloading Web shows {string} with the original Desktop grid', async ({ page }, text: string) => {
+  await page.reload();
+  await waitForGridReady(page);
+  await action(page, 'edit');
+  const editor = page.getByTestId('database-template-editor');
+
+  await expect(editor.getByTestId('editor-content').locator('[data-block-type="paragraph"]').first()).toHaveText(text);
+  await expect(databaseBlocks(editor)).toContainText('Desktop task');
   expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
   await closeEditor(page);
 });

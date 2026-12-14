@@ -84,6 +84,11 @@ Feature: Use a database template in Web
     When I edit the Desktop grid in the Web template editor
     Then reopening the template keeps the Desktop and Web cells in the same grid
 
+  Scenario: Edits to a Desktop template paragraph survive a Web reload
+    Given the database receives the template saved by Desktop
+    When I replace "Priorities" with "Release milestones" in the Desktop template body
+    Then reloading Web shows "Release milestones" with the original Desktop grid
+
   Scenario: A linked grid reads live rows while keeping its view in the template
     When I link the current database to the template
     Then the linked draft shows the original page without copying its rows

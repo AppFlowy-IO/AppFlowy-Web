@@ -3,8 +3,17 @@ import isEqual from 'lodash-es/isEqual';
 import * as Y from 'yjs';
 
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
-import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
-import { CreatePagePayload, DatabaseViewLayout, YDatabase, YDoc, YjsDatabaseKey } from '@/application/types';
+import { hasDirectBlockText, TEXT_BLOCK_TYPES } from '@/application/slate-yjs/command/const';
+import { generateBlockId, getTextMap, initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
+import {
+  BlockType,
+  CreatePagePayload,
+  DatabaseViewLayout,
+  YDatabase,
+  YDoc,
+  YjsDatabaseKey,
+  YjsEditorKey as Key,
+} from '@/application/types';
 
 import {
   blockData,
@@ -39,6 +48,37 @@ export function blankTemplateBody(id: string) {
   }
 }
 
+// Flutter can store a paragraph entirely in data.delta. Slate can render it
+// that way, but its edit operations target a Y.Text. Prepare only the private
+// draft, before observing changes, so opening a template never rewrites it.
+function prepareDraftText(doc: YDoc) {
+  const texts = getTextMap(doc.getMap(Key.data_section));
+
+  doc.transact(() => {
+    documentBlocks(doc).forEach((block, id) => {
+      const type = block.get(Key.block_type) as BlockType;
+
+      if (!TEXT_BLOCK_TYPES.includes(type) || !hasDirectBlockText(type)) return;
+      const externalId = block.get(Key.block_external_id) as string | undefined;
+      const externalType = block.get(Key.block_external_type);
+
+      if (externalType && externalType !== Key.text) return;
+      if (externalId && texts.has(externalId)) return;
+      const { delta, ...data } = blockData(block);
+
+      if (!Array.isArray(delta)) return;
+      const textId = externalId || (texts.has(id) ? generateBlockId() : id);
+      const text = new Y.Text();
+
+      texts.set(textId, text);
+      text.applyDelta(delta);
+      block.set(Key.block_external_id, textId);
+      block.set(Key.block_external_type, Key.text);
+      block.set(Key.block_data, JSON.stringify(data));
+    });
+  });
+}
+
 // A preview has no Folder, provider, journal or IndexedDB ownership. Only the
 // template metadata on the real source database crosses the sync boundary.
 export class TemplateDraft {
@@ -69,8 +109,10 @@ export class TemplateDraft {
     this.doc = new Y.Doc({ guid: source.docViewId || rowDocumentIdFromRowId(source.templateId) }) as YDoc;
     this.rowDoc = new Y.Doc({ guid: source.templateId }) as YDoc;
     try {
-      if (snapshot) Y.applyUpdate(this.doc, fromBase64(snapshot.encodedState));
-      else if (source.isDocumentEmpty && !source.documentData?.length)
+      if (snapshot) {
+        Y.applyUpdate(this.doc, fromBase64(snapshot.encodedState));
+        prepareDraftText(this.doc);
+      } else if (source.isDocumentEmpty && !source.documentData?.length)
         initializeDocumentStructure(this.doc, true, this.doc.guid);
       else throw new Error('Template archive is incomplete');
       initializeTemplateSourceRow(this.rowDoc, database, source);

@@ -43,6 +43,11 @@ Both clients save the template on the parent database. Web reads the same
 `DocumentDataPB` bytes, embedded database JSON and per-template records
 that Desktop writes. Flutter can store text in a block's `data.delta`. A
 matching external text entry takes precedence, including a deliberate clear.
+When Web opens an editable draft, it copies inline paragraphs into Yjs text
+objects before Slate connects. This gives insertions and deletions a place to
+persist. Opening and closing the draft without edits leaves the stored bytes
+unchanged.
+
 A grid created with the slash menu starts with its rows in memory. Typing in that grid edits the snapshot. It creates no hidden
 page, database or live row. A linked view keeps its own display settings
 and reads and edits rows from its authorized source. Column changes and
@@ -96,7 +101,7 @@ Web uses Playwright for browser interactions and Jest for storage, React and err
 | `row_template_workflows` append, cancel and replace | Chromium checks insert, append, Cancel focus, Escape to return to Apply, confirmation and title update. Jest covers concurrent edits, corrupt copies and editor history. |
 | `row_template_properties`, `row_template_relation_rollup` and `scheduled_template_dates` | Browser date, creator, caret movement between paragraphs, resolved mentions, relation and rollup cases. Jest covers live and archived copies, fixed values and calendar defaults. Native time-zone display cases remain separate. |
 | Flutter text-only templates and duplicate archives | `apply-and-variables` covers Flutter's inline paragraph format, stale flags and cleared external text. `draft` checks copied IDs, linked permissions, column changes, row restores and dormant rules. |
-| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits and a private Board tab through Cloud. The test watches the first render for cell spinners and checks for creation requests. A second scenario opens a Rust and Flutter archive, edits a cell, and reopens the grid. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
+| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits and a private Board tab through Cloud. The test watches the first render for cell spinners and checks for creation requests. Separate scenarios edit a cell and replace a Flutter paragraph by typing. The paragraph test reloads Web and checks the text, the original grid ID and its row. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
 | `row_template_embedded_database` and `legacy_row_template_databases` | Browser applies an independent inline database while preserving the original notes. Graph and interop tests exercise legacy archives and ID remapping. |
 | `template_schedule_sync` and Repeat in `row_template_workflows` | Browser interval and zone errors, save, reopen and stop. Jest covers lost replies, retries, unavailable data, stale restores and linked or overly deep children. The older-server browser case intercepts only the schedule endpoint with HTTP 404 and checks that manual creation remains available. |
 | `cloud_row_template_repeat` and `mobile_cloud_template_repeat` | A real worker creates pages, resolves the actor and local date, and activates child rules on manual and scheduled copies. Browser cases exercise yearly edits, invalid saves, dropped responses, re-enabling and source deletion. |
@@ -121,7 +126,14 @@ came from a Web-authored grid. Desktop Rust decoded the metadata and wrote
 the third cell. Flutter decoded the document, checked its grid reference,
 displayed the full-template picker and encoded the document again. The
 browser scenarios replay the resulting file. They can run without Flutter.
-Running a native app and Web at the same time remains a separate check.
+For a live check, sign into the same disposable Cloud workspace in Web and
+Desktop with separate storage. Create one row per client from the same
+template. Prefix each row title with its origin, open it in the other client
+and compare the row ID, title and body. Reopen both rows after restarting
+each client. Check that the template still has its original title and body.
+Then edit a Desktop paragraph in Web and verify the saved text on Desktop.
+An edit can look correct in Slate even when the stored paragraph is stale.
+
 The **This page** filter has component and graph coverage. The browser relation
 scenarios cover fixed and reciprocal relations, rollups and a linked grid.
 The live **This page** browser journey is still open.

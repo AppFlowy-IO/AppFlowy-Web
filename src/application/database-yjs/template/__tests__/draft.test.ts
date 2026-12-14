@@ -1,7 +1,17 @@
+import { createEditor, Editor, Transforms } from 'slate';
 import { v4 as uuid } from 'uuid';
 import * as Y from 'yjs';
 
-import { DatabaseViewLayout as Layout, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { withYjs } from '@/application/slate-yjs/plugins/withYjs';
+import { getTextMap } from '@/application/slate-yjs/utils/yjs';
+import {
+  CollabOrigin,
+  DatabaseViewLayout as Layout,
+  YDatabase,
+  YDoc,
+  YjsDatabaseKey,
+  YjsEditorKey,
+} from '@/application/types';
 
 import { createDefaultDatabaseView } from '../../creation/create-default-view';
 import { createCloudRow } from '../../creation/create-row';
@@ -9,6 +19,7 @@ import { blockData, databaseDocument, documentBlocks, parseArchive } from '../..
 import { initialDatabaseRow } from '../../row';
 import { getRowKey } from '../../row_meta';
 import { setYMapBigInt } from '../../yjs-bigint';
+import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../document';
 import { TemplateDraft } from '../draft';
 import { duplicateTemplateArchive } from '../duplicate';
 import { DraftDatabase, templatePreview } from '../draft-database';
@@ -39,6 +50,17 @@ const [grid] = fixture.embedded_databases;
 const raw = JSON.parse(grid.raw_data);
 const viewId = grid.source_view_id;
 
+function decodeBody(bytes: number[] | undefined) {
+  const doc = new Y.Doc() as YDoc;
+
+  Y.applyUpdate(doc, Buffer.from(decodeTemplateDocumentSnapshot(bytes)!.encodedState, 'base64'));
+  return doc;
+}
+
+function paragraph(doc: YDoc) {
+  return [...documentBlocks(doc).values()].find((block) => block.get('ty') === 'paragraph')!;
+}
+
 function primary(preview: DraftDatabase) {
   const row = preview.rows[raw.rows[0].id];
   const data = (row as Y.Doc).getMap('data').get('data') as Y.Map<unknown>;
@@ -48,6 +70,101 @@ function primary(preview: DraftDatabase) {
 }
 
 describe('Desktop-compatible template drafts', () => {
+  it.each(['Web edited', ''])('saves a Slate edit of a Flutter inline paragraph as %j', (next) => {
+    const { doc, open, read } = setup();
+    const draft = open();
+    const editor = withYjs(createEditor(), draft.doc, { readOnly: false, localOrigin: CollabOrigin.Local });
+
+    editor.connect();
+    try {
+      expect(Editor.string(editor, [0])).toBe('Priorities');
+      Transforms.select(editor, Editor.range(editor, [0, 0]));
+      if (next) editor.insertText(next);
+      else editor.deleteFragment();
+      expect(Editor.string(editor, [0])).toBe(next);
+      editor.flushLocalChanges();
+      draft.save();
+    } finally {
+      editor.disconnect();
+      draft.dispose();
+    }
+
+    // Read the stored protobuf without going through the editable draft again.
+    const saved = decodeBody(read().documentData);
+
+    try {
+      const block = paragraph(saved);
+      const textId = block.get('external_id') as string;
+
+      expect(block.get('external_type')).toBe('text');
+      expect(getTextMap(saved.getMap(YjsEditorKey.data_section)).get(textId)?.toString()).toBe(next);
+      expect(blockData(block).delta).toBeUndefined();
+    } finally {
+      saved.destroy();
+      doc.destroy();
+    }
+  });
+
+  it('promotes rich inline text without changing non-text blocks or unrelated text entries', () => {
+    const { doc, open, read, metas } = setup();
+    const source = decodeBody(read().documentData);
+    const delta = [{ insert: 'Bold', attributes: { bold: true } }, { insert: ' text' }];
+    const block = paragraph(source);
+    const blockId = block.get('id') as string;
+
+    block.set('data', JSON.stringify({ delta, align: 'center' }));
+    getTextMap(source.getMap(YjsEditorKey.data_section)).set(blockId, new Y.Text('Unrelated'));
+    const gridBlock = [...documentBlocks(source).values()].find((item) => item.get('ty') === 'grid')!;
+
+    gridBlock.set('data', JSON.stringify({ ...blockData(gridBlock), delta: [] }));
+    const bytes = encodeTemplateDocumentSnapshot(source);
+
+    metas.set('row_templates', JSON.stringify([{ ...fixture, doc_data: bytes }]));
+    const draft = open();
+
+    try {
+      const promoted = paragraph(draft.doc);
+      const texts = getTextMap(draft.doc.getMap(YjsEditorKey.data_section));
+
+      expect(texts.get(promoted.get('external_id') as string).toDelta()).toEqual(delta);
+      expect(texts.get(blockId).toString()).toBe('Unrelated');
+      expect(blockData(promoted)).toEqual({ align: 'center' });
+      for (const [id, original] of documentBlocks(source).entries()) {
+        if (id !== blockId) expect(documentBlocks(draft.doc).get(id)?.toJSON()).toEqual(original.toJSON());
+      }
+
+      draft.save();
+      expect(read().documentData).toEqual(bytes);
+    } finally {
+      draft.dispose();
+      source.destroy();
+      doc.destroy();
+    }
+  });
+
+  it.each(['Newer text', ''])('respects existing external text %j over stale inline data', (value) => {
+    const { doc, open, read, metas } = setup();
+    const source = decodeBody(read().documentData);
+
+    paragraph(source).set('external_id', 'external');
+    paragraph(source).set('external_type', 'text');
+    getTextMap(source.getMap(YjsEditorKey.data_section)).set('external', new Y.Text(value));
+    metas.set('row_templates', JSON.stringify([{ ...fixture, doc_data: encodeTemplateDocumentSnapshot(source) }]));
+    source.destroy();
+    const draft = open();
+    const editor = withYjs(createEditor(), draft.doc, { readOnly: false, localOrigin: CollabOrigin.Local });
+
+    editor.connect();
+    try {
+      expect(Editor.string(editor, [0])).toBe(value);
+      expect(paragraph(draft.doc).get('external_id')).toBe('external');
+    } finally {
+      editor.disconnect();
+      draft.dispose();
+      doc.destroy();
+    }
+  });
+
   it('preserves the identity of a Flutter document and nested Rust database through a Web edit', () => {
     const { doc, open, read, metas } = setup();
     const draft = open();
