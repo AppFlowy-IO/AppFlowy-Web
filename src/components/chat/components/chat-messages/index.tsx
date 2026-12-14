@@ -36,7 +36,9 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
 }) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
-  const { sourceChoice, resumableQuestionId, resumeUnansweredQuestion } = useMessagesHandlerContext();
+  const {
+    sourceChoice, pageAccessReply, resumableQuestionId, resumeUnansweredQuestion,
+  } = useMessagesHandlerContext();
   const isFirstLoadRef = useRef(true);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -88,8 +90,8 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
   const waitingForSources = Boolean(sourceChoice);
 
   useEffect(() => {
-    if (waitingForSources) scrollToBottom(true);
-  }, [waitingForSources, scrollToBottom]);
+    if (waitingForSources || pageAccessReply) scrollToBottom(true);
+  }, [waitingForSources, pageAccessReply, scrollToBottom]);
 
   const checkScrollPosition = useCallback(() => {
     const container = scrollContainerRef.current;
@@ -151,6 +153,11 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
           selectionMode ? 'pb-9' : 'pb-2',
         )}
       >
+        {pageAccessReply && (
+          <div className='message mb-4 shrink-0'>
+            <SourceFailureMessage message={pageAccessReply} live />
+          </div>
+        )}
         {sourceChoice && (
           <div data-testid='chat-pending-turn' className='message mb-4 flex shrink-0 flex-col gap-6'>
             <HumanQuestion
@@ -211,7 +218,7 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
           })}
 
         </InfiniteScroll>
-        {messageIds.length === 0 && !isLoading && !sourceChoice &&
+        {messageIds.length === 0 && !isLoading && !sourceChoice && !pageAccessReply &&
           <div className={'absolute top-0 left-0 w-full h-full'}>
             <EmptyMessages currentUser={currentUser} />
           </div>}
