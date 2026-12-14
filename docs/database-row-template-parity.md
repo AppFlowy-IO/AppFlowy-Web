@@ -74,8 +74,11 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
   A failed request never starts a local timer. Only Premium Local runs
   schedules on the device. Nested `row_template_repeat:<id>` entries in
   `row_templates_meta` stay dormant until an owned copy is published.
-  Check child view defaults and rule IDs after remapping. A linked view
-  must never start another series. See Cloud Premium's
+  On template duplication, rewrite the view ID in both the
+  `default_row_template_view:<id>` key and the serialized rule's `view_id`.
+  Preserve explicit blank defaults, rule settings and the dormant cursor.
+  Check `template/duplicate.ts` and Premium's `database_editor_row_template.rs`
+  together. A linked view must never start another series. See Cloud Premium's
   `doc/context/data/row_template_schedule.md`.
 
 ## Two-way check

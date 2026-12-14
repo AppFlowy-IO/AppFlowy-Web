@@ -1,4 +1,3 @@
-import isEqual from 'lodash-es/isEqual';
 import * as Y from 'yjs';
 
 import { View, YDoc } from '@/application/types';
@@ -13,6 +12,7 @@ import {
   parseArchive,
   uuid as requireId,
 } from '../creation/row-template-graph-data';
+import { cloneYValue, sameLayoutValue } from '../layout-codec';
 import { getRowKey } from '../row_meta';
 
 import { makeDraftView } from './draft-layout';
@@ -135,8 +135,10 @@ export class DraftDatabase {
           if (!live.has(id)) previewFields.delete(id);
         });
         fields.forEach((field, id) => {
-          if (!isEqual(field.toJSON(), previewFields.get(id)?.toJSON()))
-            previewFields.set(id, field.clone() as Y.Map<unknown>);
+          // A native field may contain Yrs i64 values. Plain Y.Map.clone()
+          // fails when Yjs tries to insert them into a detached preview.
+          if (!sameLayoutValue(field, previewFields.get(id)))
+            previewFields.set(id, cloneYValue(field) as Y.Map<unknown>);
         });
         this.views.forEach((view) => syncOrders(view.get('field_orders') as Y.Array<{ id: string }>, live));
       }, linkedRefresh);

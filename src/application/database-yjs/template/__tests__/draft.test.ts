@@ -8,6 +8,7 @@ import { createCloudRow } from '../../creation/create-row';
 import { blockData, databaseDocument, documentBlocks, parseArchive } from '../../creation/row-template-graph-data';
 import { initialDatabaseRow } from '../../row';
 import { getRowKey } from '../../row_meta';
+import { setYMapBigInt } from '../../yjs-bigint';
 import { TemplateDraft } from '../draft';
 import { duplicateTemplateArchive } from '../duplicate';
 import { DraftDatabase, templatePreview } from '../draft-database';
@@ -183,6 +184,20 @@ describe('Desktop-compatible template drafts', () => {
     doc.destroy();
   });
 
+  it('rejects malformed dormant rule JSON before saving a copy', () => {
+    const { doc, read, metas } = setup();
+    const source = read();
+    const archive = parseArchive(grid.raw_data);
+
+    archive.row_templates_meta = { ['row_template_repeat:' + uuid()]: '{' };
+    source.embeddedDatabases[0].rawData = JSON.stringify(archive);
+    const before = metas.toJSON();
+
+    expect(() => duplicateTemplateArchive(source, uuid(), uuid())).toThrow();
+    expect(metas.toJSON()).toEqual(before);
+    doc.destroy();
+  });
+
   it('gives a duplicated linked tab new settings while retaining the original permission source', () => {
     const { doc, read } = setup();
     const source = read();
@@ -313,6 +328,8 @@ describe('Desktop-compatible template drafts', () => {
     const firstField = String(archive.fields[0].id);
     const added = fields.get(firstField)!.clone() as Y.Map<unknown>;
 
+    // Native sources store field types as Yrs i64, which Y.Map.clone cannot reinsert.
+    setYMapBigInt(fields.get(firstField)!, 'ty', BigInt(0));
     fields.get(firstField)!.set('name', 'Renamed');
     fields.delete(String(archive.fields[1].id));
     added.set('id', 'extra');
@@ -321,7 +338,8 @@ describe('Desktop-compatible template drafts', () => {
     expect(changed).not.toHaveBeenCalled();
     const saved = parseArchive(linked.snapshot());
     expect(saved.views[0].row_orders).toHaveLength(4);
-    expect(saved.fields.find((field) => field.id === firstField)?.name).toBe('Renamed');
+    expect(saved.fields.find((field) => field.id === firstField)).toMatchObject({ name: 'Renamed', field_type: 0 });
+    expect(fields.get(firstField)!.get('ty')).toBe(BigInt(0));
     expect(saved.views[0].field_orders.map((field) => field.id)).toEqual([
       firstField,
       ...archive.fields.slice(2).map((field) => field.id),
