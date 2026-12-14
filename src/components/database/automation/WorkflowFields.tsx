@@ -9,6 +9,7 @@ import {
   ruleApi,
 } from '@/application/services/js-services/http/automation-api';
 import { listConnections, queryIntegration } from '@/application/services/js-services/http/integration-api';
+import { isQueryableDatabaseView } from '@/application/view-utils';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +23,8 @@ import {
   arithmetic,
   compatibleCreateSteps,
   formula,
+  initialValue,
+  maxAssignments,
   relationVariables,
   RuleField,
   valueKinds,
@@ -84,6 +87,7 @@ export function SourceValue({
       {kinds.length > 1 && (
         <Select
           label={t(extended || expressionFields ? 'databaseAutomation.source' : 'databaseAutomation.dateSource')}
+          allowClear={false}
           value={multiSelect ? 'multi_select' : value.kind}
           options={kinds.map((id) => ({ id, name: t(`databaseAutomation.kinds.${id}`, { defaultValue: id }) }))}
           change={([kind]) => {
@@ -100,12 +104,7 @@ export function SourceValue({
                 },
               });
             else if (kind === 'template') change({ kind, parts: [{ type: 'text', value: '' }] });
-            else if (kind === 'event_time' || kind === 'number') change({ kind });
-            else
-              change({
-                kind,
-                value: ['multi_select', 'person', 'relation'].includes(kind) ? [] : kind === 'checkbox' ? false : '',
-              });
+            else change(initialValue(kind));
           }}
         />
       )}
@@ -226,8 +225,7 @@ export function IdentityValue({
   const [entry, setEntry] = useState('');
   const ids = Array.isArray(value.value) ? value.value : [];
 
-  const missing =
-    definition && value.kind === 'person' ? ids.filter((id) => !users.some((user) => user.person_id === id)) : [];
+  const missing = value.kind === 'person' ? ids.filter((id) => !users.some((user) => user.person_id === id)) : [];
 
   useEffect(() => {
     if (value.kind === 'person') void fetchUsers();
@@ -255,7 +253,7 @@ export function IdentityValue({
                 variant='ghost'
                 onClick={() => change({ ...value, value: ids.filter((person) => person !== id) })}
               >
-                {t('databaseAutomation.remove')}
+                {t('databaseAutomation.removePerson')}
               </Button>
             </div>
           ))}
@@ -391,7 +389,7 @@ function TargetFields({
       change({
         ...action,
         database_id: id,
-        view_id: dbs.find((db) => db.database_id === id)?.views[0]?.view_id || '',
+        view_id: dbs.find((db) => db.database_id === id)?.views.find(isQueryableDatabaseView)?.view_id || '',
         properties: [],
       });
       return;
@@ -415,6 +413,8 @@ function TargetFields({
 
   const chosen = dbs.find((d) => d.database_id === action.database_id);
   const props = action.properties || [];
+  const assigned = new Set(props.map((p) => p.field_id));
+  const writable = target.filter((field) => valueKinds(field.field_type_id).length);
 
   return (
     <>
@@ -423,7 +423,7 @@ function TargetFields({
         <Select
           label={t('databaseAutomation.view')}
           value={action.view_id || ''}
-          options={(chosen?.views || []).map((v) => ({ id: v.view_id, name: v.name }))}
+          options={(chosen?.views || []).filter(isQueryableDatabaseView).map((v) => ({ id: v.view_id, name: v.name }))}
           change={([view_id]) => change({ ...action, view_id })}
         />
       ) : (
@@ -491,6 +491,7 @@ function TargetFields({
           {action.row?.type === 'step' && (
             <Select
               label={t('databaseAutomation.stepResult')}
+              allowClear={false}
               value={String(action.row.action_index)}
               options={steps.map((i) => ({ id: String(i), name: t('databaseAutomation.step', { n: i + 1 }) }))}
               change={([i]) => change({ ...action, row: { type: 'step', action_index: Number(i) } })}
@@ -508,9 +509,9 @@ function TargetFields({
             <Select
               label={t('databaseAutomation.property')}
               value={p.field_id}
-              options={target.filter((f) => valueKinds(f.field_type_id as FieldType).length)}
+              options={writable.filter((field) => field.id === p.field_id || !assigned.has(field.id))}
               change={([id]) =>
-                write(id, { kind: valueKinds(target.find((f) => f.id === id)?.field_type_id as FieldType)[0] || 'text' })
+                write(id, initialValue(valueKinds(target.find((f) => f.id === id)?.field_type_id)[0] || 'text'))
               }
             />
             {f && (
@@ -538,7 +539,7 @@ function TargetFields({
       <Button
         variant='outline'
         type='button'
-        disabled={!action.database_id}
+        disabled={!action.database_id || props.length >= maxAssignments}
         onClick={() =>
           change({ ...action, properties: [...props, { field_id: '', value: { kind: 'text', value: '' } }] })
         }

@@ -175,6 +175,14 @@ export function relationVariables(actions: RuleAction[], fields: RuleField[]) {
   return [...names];
 }
 
+export function initialValue(kind: string): PropertyValue {
+  if (kind === 'event_time') return { kind };
+  if (['multi_select', 'person', 'relation'].includes(kind)) return { kind, value: [] };
+  if (kind === 'checkbox') return { kind, value: false };
+  if (kind === 'number') return { kind };
+  return { kind, value: '' };
+}
+
 export function newAction(type: string, scheduled = false): RuleAction {
   switch (type) {
     case 'notify':
@@ -491,6 +499,7 @@ export function compatibleCreateSteps(previous: RuleAction[], databaseId?: strin
 
 export const maxRowTriggers = 8;
 export const maxWatchedFields = 32;
+export const maxAssignments = 64;
 
 /** Mirror the server's group identity. The order of watched properties does not distinguish events. */
 export function repeatedEvent(events: RuleTrigger[]) {
@@ -560,9 +569,7 @@ export function validRule(
 
   if (
     deletesRow &&
-    (rule.trigger.view_id ||
-      rule.conditions.length ||
-      rule.actions.some((a) => a.type === 'set_property' || a.person_field_ids?.length))
+    (rule.trigger.view_id || rule.conditions.length || rule.actions.some((a) => a.type === 'set_property'))
   )
     return false;
 
@@ -628,8 +635,11 @@ export function validRule(
           Boolean(
             (rule.trigger.type !== 'scheduled' && a.notify_actor) || a.user_ids?.length || a.person_field_ids?.length
           ) &&
+          new Set(a.user_ids).size <= 50 &&
+          new Set(a.person_field_ids).size <= 5 &&
+          (!a.person_field_ids?.length || hasSourceRow(rule.trigger, calendarHasRow)) &&
           (a.message_template === undefined || text(a.message_template)) &&
-          (typeof a.message !== 'string' || a.message.length <= 500)
+          (typeof a.message !== 'string' || Array.from(a.message.trim()).length <= 500)
         );
       case 'member_addressed_email':
       case 'addressed_email': {
@@ -700,8 +710,11 @@ export function validRule(
         return (
           !!a.database_id &&
           (a.type === 'create_row' ? !!a.view_id : !!a.row && (a.row.type !== 'id' || validRowId(a.row.row_id))) &&
-          (a.properties?.every((p) => !!p.field_id && resolved(p.value)) ?? false) &&
-          (a.type !== 'edit_row' || !!a.properties?.length)
+          !!a.properties &&
+          a.properties.length <= maxAssignments &&
+          new Set(a.properties.map((p) => p.field_id)).size === a.properties.length &&
+          a.properties.every((p) => !!p.field_id && resolved(p.value)) &&
+          (a.type !== 'edit_row' || a.properties.length > 0)
         );
       default:
         return !!a.field_id && resolved(a.value);
@@ -728,7 +741,12 @@ export function validValue(v?: PropertyValue): boolean {
     case 'event_time':
       return true;
     case 'date_time':
-      return typeof v.value === 'string' && Number.isFinite(Date.parse(v.value));
+      return (
+        typeof v.value === 'string' &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(v.value) &&
+        Number.isFinite(Date.parse(v.value)) &&
+        new Date(v.value.slice(0, 10)).toISOString().slice(0, 10) === v.value.slice(0, 10)
+      );
     case 'multi_select_delta':
       return (
         (v.operation === 'add' || v.operation === 'remove') &&
@@ -751,8 +769,14 @@ export function validValue(v?: PropertyValue): boolean {
       return !!v.name;
     case 'template':
       return !!v.parts?.length;
+    case 'checkbox':
+      return typeof v.value === 'boolean';
+    case 'text':
+      return typeof v.value === 'string';
+    case 'multi_select':
+      return Array.isArray(v.value);
     default:
-      return v.value !== undefined;
+      return false;
   }
 }
 

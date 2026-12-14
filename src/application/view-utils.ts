@@ -27,6 +27,11 @@ export function isSpaceView(
   return view?.is_space ?? Boolean(view?.extra?.is_space);
 }
 
+/** Containers and dashboards display other database views and have no rows of their own. */
+export function isQueryableDatabaseView(view: { is_container?: boolean; layout?: ViewLayout }): boolean {
+  return !view.is_container && Number(view.layout) !== ViewLayout.Dashboard;
+}
+
 /**
  * Check if a layout is supported as a database layout in Web.
  */

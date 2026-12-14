@@ -1,3 +1,5 @@
+import type { WorkspaceDatabaseViewItem } from '@/application/services/services.type';
+
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
 
 export type RuleTrigger = {
@@ -86,7 +88,8 @@ export interface WebhookCreated {
 }
 export interface TargetDatabase {
   database_id: string;
-  views: { view_id: string; name: string }[];
+  views: (Pick<WorkspaceDatabaseViewItem, 'view_id' | 'name'> &
+    Partial<Pick<WorkspaceDatabaseViewItem, 'is_container' | 'layout'>>)[];
 }
 export interface TargetField {
   id: string;

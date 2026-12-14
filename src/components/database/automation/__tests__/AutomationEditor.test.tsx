@@ -20,7 +20,7 @@ import {
 } from '@/application/services/js-services/http/automation-api';
 import { confirmConnection, listConnections } from '@/application/services/js-services/http/integration-api';
 import { getWorkspaceGroups, searchMentions } from '@/application/services/js-services/http/workspace-api';
-import { Role, type YDatabaseField } from '@/application/types';
+import { Role, ViewLayout, type YDatabaseField } from '@/application/types';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -43,6 +43,7 @@ import {
   scheduleRequiresSourceRow,
   triggerTypes,
   validRule,
+  validValue,
   valueKinds,
   workflowVariableChoices,
 } from '../model';
@@ -3401,4 +3402,186 @@ test('legacy endpoint failures refresh the catalog before another registration o
   await screen.findByText(strings.databaseAutomation.checkEndpointAfterError);
   expect(api.rotateWebhook.mock.calls).toEqual([['w', 'legacy', undefined]]);
   expect(screen.queryByText('Confirm')).toBeNull();
+});
+
+test.each(['scheduled', 'row_deleted', 'row_events'])(
+  'changing to %s keeps stale Person recipients visible until explicitly removed',
+  async (type) => {
+    api.create.mockResolvedValue(rule);
+    fullManager();
+    fireEvent.click(await screen.findByText('New automation'));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Review' } });
+    for (const [label, name] of [
+      ['Workspace members', 'Morgan'],
+      ['People from row properties', 'Assignee'],
+    ]) {
+      const picker = screen.getByLabelText(label);
+
+      within(picker).getByText(name).selected = true;
+      fireEvent.change(picker);
+    }
+
+    fireEvent.change(screen.getByLabelText('When'), { target: { value: type } });
+    if (type === 'row_events')
+      fireEvent.change(screen.getAllByLabelText('When')[1], { target: { value: 'row_deleted' } });
+    expect(screen.getByText('Save').disabled).toBe(true);
+    expect(screen.queryByLabelText('People from row properties')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('Assignee');
+    fireEvent.click(screen.getByText('Remove property'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(api.create).toHaveBeenCalled());
+    expect(api.create.mock.calls[0][3].actions[0]).toMatchObject({
+      user_ids: ['825119c1-c9e1-4bcd-b54c-b31ba43ee9de'],
+      person_field_ids: [],
+    });
+  }
+);
+
+test('scheduled notifications with a bound row keep Person recipients and enforce distinct limits', () => {
+  const users = Array.from({ length: 50 }, (_, i) => String(i));
+  const fields = users.slice(0, 5);
+  const valid = (user_ids: string[], person_field_ids: string[], message: string, bound = true) =>
+    validRule(
+      { ...rule, trigger: { type: 'scheduled' }, actions: [{ type: 'notify', user_ids, person_field_ids, message }] },
+      [],
+      bound
+    );
+
+  expect(valid([...users, '0'], [...fields, '0'], ' ' + '🚀'.repeat(500) + ' ')).toBe(true);
+  expect(valid([...users, '50'], fields, '')).toBe(false);
+  expect(valid(users, [...fields, '5'], '')).toBe(false);
+  expect(valid(users, fields, '🚀'.repeat(501))).toBe(false);
+  expect(valid(users, fields, 'Review', false)).toBe(false);
+});
+
+test('creating a row skips containers and dashboards and saves explicit empty values without toggling', async () => {
+  api.create.mockResolvedValue(rule);
+  api.databases.mockResolvedValue({
+    has_more: false,
+    databases: [
+      {
+        database_id: 'archive',
+        views: [
+          { view_id: 'root', name: 'Archive', is_container: true },
+          { view_id: 'dashboard', name: 'Summary', layout: ViewLayout.Dashboard },
+          { view_id: 'grid', name: 'Tasks', layout: ViewLayout.Grid },
+        ],
+      },
+    ],
+  });
+  api.fields.mockResolvedValue([
+    { id: 'done', name: 'Done', field_type_id: FieldType.Checkbox },
+    { id: 'title', name: 'Title', field_type_id: FieldType.RichText },
+  ]);
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Archive' } });
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'create_row' } });
+  const target = screen.getByLabelText('Target database');
+
+  await within(target).findByText('Archive');
+  fireEvent.change(target, { target: { value: 'archive' } });
+  const view = screen.getByLabelText('View');
+
+  expect(view.value).toBe('grid');
+  expect(within(view).queryByText('Archive')).toBeNull();
+  expect(within(view).queryByText('Summary')).toBeNull();
+  fireEvent.click(screen.getByText('Add a property'));
+  await within(screen.getByLabelText('Property')).findByText('Done');
+  fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'done' } });
+  expect(screen.getByLabelText('Checked').checked).toBe(false);
+  fireEvent.click(screen.getByText('Add a property'));
+  const second = screen.getAllByLabelText('Property')[1];
+
+  expect(within(second).queryByText('Done')).toBeNull();
+  fireEvent.change(second, { target: { value: 'title' } });
+  const source = screen.getByLabelText('Value source');
+
+  fireEvent.change(source, { target: { value: '' } });
+  expect(source.value).toBe('text');
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  expect(api.create.mock.calls[0][3].actions[0]).toEqual({
+    type: 'create_row',
+    database_id: 'archive',
+    view_id: 'grid',
+    properties: [
+      { field_id: 'done', value: { kind: 'checkbox', value: false } },
+      { field_id: 'title', value: { kind: 'text', value: '' } },
+    ],
+  });
+});
+
+test.each(['create_row', 'edit_row'])('%s accepts at most 64 distinct destination fields', (type) => {
+  const assignment = (field_id: string) => ({ field_id, value: { kind: 'text', value: '' } });
+  const valid = (properties: ReturnType<typeof assignment>[]) =>
+    validRule({
+      ...rule,
+      actions: [
+        {
+          type,
+          database_id: 'd',
+          ...(type === 'create_row' ? { view_id: 'grid' } : { row: { type: 'id' as const, row_id: row } }),
+          properties,
+        },
+      ],
+    });
+  const properties = Array.from({ length: 64 }, (_, index) => assignment(String(index)));
+
+  expect(valid(properties)).toBe(true);
+  expect(valid([...properties, assignment('extra')])).toBe(false);
+  expect(valid([assignment('same'), assignment('same')])).toBe(false);
+});
+
+test('property values require supported kinds and date-times with an explicit time zone', () => {
+  expect(validValue({ kind: '', value: '' })).toBe(false);
+  expect(validValue({ kind: 'future', value: '' })).toBe(false);
+  for (const value of ['2026-05-01', '2026-05-01T09:00:00', '2026-02-30T09:00:00Z'])
+    expect(validValue({ kind: 'date_time', value })).toBe(false);
+  for (const value of ['2026-05-01T09:00:00Z', '2026-05-01T09:00:00.000+01:00'])
+    expect(validValue({ kind: 'date_time', value })).toBe(true);
+});
+
+test('editing a Person property preserves members outside the current roster until explicitly removed', () => {
+  const change = jest.fn();
+  const missing = 'dc7c50db-1fcc-4c22-af9e-6126e41b81ac';
+  const field = (ids: string[]) => (
+    <SourceValue
+      value={{ kind: 'person', value: ids }}
+      change={change}
+      fields={[]}
+      previous={[]}
+      literals={['person']}
+    />
+  );
+  const ui = render(field([missing]));
+  const picker = screen.getByLabelText('Workspace members');
+
+  within(picker).getByText('Avery').selected = true;
+  fireEvent.change(picker);
+  expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: [missing, 'person-id'] });
+  ui.rerender(field([missing, 'person-id']));
+  fireEvent.click(within(screen.getByText(missing)).getByRole('button'));
+  expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: ['person-id'] });
+});
+
+test('clearing a step reference never retargets a template to the first action', () => {
+  const change = jest.fn();
+
+  render(
+    <TextFields
+      label='Message'
+      fields={[]}
+      previous={[{ type: 'create_row' }, { type: 'create_row' }]}
+      value={{ parts: [{ type: 'step_row_id', action_index: 1 }] }}
+      change={change}
+    />
+  );
+  const picker = screen.getByLabelText('Value');
+
+  fireEvent.change(picker, { target: { value: '' } });
+  expect(change).not.toHaveBeenCalled();
+  expect(picker.value).toBe('1');
+  fireEvent.change(picker, { target: { value: '0' } });
+  expect(change).toHaveBeenLastCalledWith({ parts: [{ type: 'step_row_id', action_index: 0 }] });
 });

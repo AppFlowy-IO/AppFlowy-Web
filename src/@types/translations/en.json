@@ -82,6 +82,8 @@
     "unavailableCondition": "Saved condition",
     "entireDatabase": "Entire database",
     "missingCreateStep": "This button opens a row created by action {{step}}. Choose Create a row for that action or change the destination in the button settings.",
+    "removePerson": "Remove person",
+    "recipientNeedsRow": "This trigger has no row to read {{name}} from. Remove the property or change the trigger.",
     "confirmAllRows": "I confirm that these actions will edit every row in their target database ({{steps}}).",
     "repeatedTrigger": "Change or remove the duplicate trigger.",
     "tooManyWatched": "Choose up to 32 watched properties.",

@@ -76,6 +76,7 @@ export function InvocationFields({
   const [runId, setRunId] = useState<string>();
   const [next, setNext] = useState<string | null>();
   const requests = useRef(new Map<string, string>());
+
   useEffect(() => {
     const ac = new AbortController();
 

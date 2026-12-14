@@ -558,6 +558,7 @@ for (const scenario of ['phone prefix', 'blog contributor', 'review assignment',
         saved = { ...request.postDataJSON(), revision: 1, status: 'active' };
         return ok(saved);
       }
+
       if (path === collection) return ok({ items: saved ? [saved] : [] });
       if (saved && path === collection + '/' + saved.id) return ok(saved);
       if (path === '/api/workspace/team/mentionable-person')
@@ -661,6 +662,7 @@ test('decimal predicates submit with Enter and removing the last destination fil
       saved.push(record);
       return ok(record);
     }
+
     if (path === collection) return ok({ items: saved });
     if (path === base)
       return ok({ databases: [{ database_id: 'dest', views: [{ view_id: 'v', name: 'Tasks' }] }], has_more: false });

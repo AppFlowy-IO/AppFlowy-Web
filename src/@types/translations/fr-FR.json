@@ -82,6 +82,8 @@
     "unavailableCondition": "Condition enregistrée",
     "entireDatabase": "Toute la base",
     "missingCreateStep": "Ce bouton ouvre une ligne créée par l’action {{step}}. Choisissez Créer une ligne pour cette action ou modifiez la destination du bouton.",
+    "removePerson": "Retirer la personne",
+    "recipientNeedsRow": "Ce déclencheur ne fournit aucune ligne pour lire {{name}}. Retirez la propriété ou modifiez le déclencheur.",
     "confirmAllRows": "Je confirme que ces actions modifieront toutes les lignes de leur base de données cible ({{steps}}).",
     "repeatedTrigger": "Modifiez ou supprimez le déclencheur en double.",
     "tooManyWatched": "Sélectionnez jusqu’à 32 propriétés à surveiller.",

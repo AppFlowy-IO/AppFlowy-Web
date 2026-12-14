@@ -4,7 +4,8 @@ import { WorkspaceDatabaseCatalogRecord } from '@/application/db/tables/workspac
 import { WorkspaceDatabaseViewItem, WorkspaceDatabaseWithViews } from '@/application/services/services.type';
 import { EventType, on } from '@/application/session/event';
 import { getTokenParsed } from '@/application/session/token';
-import { View, ViewLayout } from '@/application/types';
+import { View } from '@/application/types';
+import { isQueryableDatabaseView } from '@/application/view-utils';
 import { Log } from '@/utils/log';
 
 import { listWorkspaceDatabases } from './http/view-api';
@@ -204,12 +205,6 @@ function parseWorkspaceDatabases(databases: WorkspaceDatabaseWithViews[]): Works
 
 export function getDatabaseContainerView(database: WorkspaceDatabaseWithViews): WorkspaceDatabaseViewItem | undefined {
   return database.views.find((view) => view.is_container);
-}
-
-// A dashboard shows other views and has no rows of its own, so, as on desktop,
-// it never becomes the view that relations or linked databases target.
-function isQueryableDatabaseView(view: WorkspaceDatabaseViewItem): boolean {
-  return !view.is_container && Number(view.layout) !== ViewLayout.Dashboard;
 }
 
 export function getDatabasePrimaryView(database: WorkspaceDatabaseWithViews): WorkspaceDatabaseViewItem | undefined {

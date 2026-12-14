@@ -5,12 +5,14 @@ export function Select({
   options,
   change,
   multiple = false,
+  allowClear = true,
 }: {
   label: string;
   value: string | string[];
   options: Item[];
   change: (ids: string[]) => void;
   multiple?: boolean;
+  allowClear?: boolean;
 }) {
   return (
     <label className='flex flex-col gap-1 text-sm'>
@@ -20,9 +22,16 @@ export function Select({
         multiple={multiple}
         className='rounded-300 border border-border-primary bg-surface-primary px-2 py-1'
         value={value}
-        onChange={(e) => change(Array.from(e.currentTarget.selectedOptions, (x) => x.value))}
+        onChange={(e) => {
+          if (!allowClear && !e.currentTarget.value) return;
+          change(Array.from(e.currentTarget.selectedOptions, (x) => x.value));
+        }}
       >
-        {!multiple && <option value=''>—</option>}
+        {!multiple && (
+          <option value='' disabled={!allowClear}>
+            —
+          </option>
+        )}
         {options.map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}

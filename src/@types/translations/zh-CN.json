@@ -82,6 +82,8 @@
     "unavailableCondition": "已保存的条件",
     "entireDatabase": "整个数据库",
     "missingCreateStep": "此按钮打开操作 {{step}} 创建的行。请将该操作设为创建行，或在按钮设置中更改目标。",
+    "removePerson": "移除人员",
+    "recipientNeedsRow": "此触发器没有可读取“{{name}}”的行。请移除该属性或更改触发器。",
     "confirmAllRows": "我确认以下操作将编辑目标数据库中的所有行（{{steps}}）。",
     "repeatedTrigger": "请修改或移除重复的触发器。",
     "tooManyWatched": "最多可选择 32 个要监视的属性。",

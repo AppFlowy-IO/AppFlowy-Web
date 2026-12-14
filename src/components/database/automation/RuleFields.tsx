@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import {
   Capabilities,
   includesDeletion,
+  initialValue,
   isWebhookAction,
   maxRowTriggers,
   maxWatchedFields,
@@ -258,7 +259,7 @@ function EventGroup({
 function NotifyFields({
   action,
   fields,
-  deleted,
+  hasRow,
   scheduled,
   extended,
   previous,
@@ -266,7 +267,7 @@ function NotifyFields({
 }: {
   action: RuleAction;
   fields: RuleField[];
-  deleted: boolean;
+  hasRow: boolean;
   scheduled: boolean;
   extended: boolean;
   previous: RuleAction[];
@@ -309,7 +310,7 @@ function NotifyFields({
           </option>
         ))}
       </Choice>
-      {!deleted && (
+      {hasRow ? (
         <Choice
           multiple
           label={t('databaseAutomation.peopleFields')}
@@ -324,11 +325,26 @@ function NotifyFields({
               </option>
             ))}
         </Choice>
+      ) : (
+        action.person_field_ids?.map((id) => (
+          <div key={id}>
+            <span role='alert'>
+              {t('databaseAutomation.recipientNeedsRow', { name: fields.find((field) => field.id === id)?.name ?? id })}
+            </span>
+            <Button
+              type='button'
+              variant='ghost'
+              onClick={() => change({ ...action, person_field_ids: action.person_field_ids?.filter((v) => v !== id) })}
+            >
+              {t('databaseAutomation.removeProperty')}
+            </Button>
+          </div>
+        ))
       )}
       {extended ? (
         <TextFields
           label={t('databaseAutomation.message')}
-          fields={deleted ? [] : fields}
+          fields={hasRow ? fields : []}
           previous={previous}
           value={action.message_template ?? action.message}
           change={(value) => {
@@ -349,7 +365,6 @@ function NotifyFields({
         <label>
           {t('databaseAutomation.message')}
           <Input
-            maxLength={500}
             value={typeof action.message === 'string' ? action.message : ''}
             onChange={(e) => change({ ...action, message: e.target.value })}
           />
@@ -357,14 +372,6 @@ function NotifyFields({
       )}
     </>
   );
-}
-
-function initialValue(kind: string): PropertyValue {
-  if (kind === 'event_time') return { kind };
-  if (['multi_select', 'person', 'relation'].includes(kind)) return { kind, value: [] };
-  if (kind === 'checkbox') return { kind, value: false };
-  if (kind === 'number') return { kind };
-  return { kind, value: '' };
 }
 
 function PropertyFields({
@@ -397,7 +404,7 @@ function PropertyFields({
         onChange={([id]) => {
           const kind = valueKinds(fields.find((f) => f.id === id)?.type)[0];
 
-          change({ type: 'set_property', field_id: id, value: initialValue(kind) });
+          change({ type: 'set_property', field_id: id, value: initialValue(kind || 'text') });
         }}
       >
         <option value=''>{t('databaseAutomation.chooseProperty')}</option>
@@ -474,8 +481,8 @@ export function ActionFields({
         <NotifyFields
           scheduled={scheduled}
           action={action}
-          fields={expressionRow ? fields : []}
-          deleted={deleted}
+          fields={fields}
+          hasRow={expressionRow}
           change={change}
           previous={previous}
           extended={caps.actions.includes('define_variable')}
