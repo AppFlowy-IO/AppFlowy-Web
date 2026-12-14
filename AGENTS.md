@@ -478,6 +478,9 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ### AI mind maps
 
+- Mind maps use AI for all new generation (2026-12-14). Keep the map entry hidden when the server disables AI. When AI usage cannot be checked or the allowance is exhausted, show the reason once. If generation fails, offer an AI retry or a return to the page. Never offer page structure or call `/map/structure`.
+- Skip legacy structural maps when restoring a session or reading the page catalog, including styled maps marked `manual` whose first version was structural. Leave saved data intact. A saved AI map stays visible when an update fails. Keep explicit imports, source navigation and style edits working. Coverage includes `PresentEntry.test.tsx`, `ai-map-availability.test.tsx`, `presentation-load-requests.test.ts` and the failed-generation retry in `mindmap-older-map.spec.ts`.
+
 - Sources of a map or deck older than the page (reported 2026-12-05). The user's saved AI map of a page edited since showed a “Source reference” dialog with a raw `cell:…` ID when a source was clicked, and “Source unavailable” on hover. Three causes, all on `main` since #674:
   - The click handler refused every source once the map's source revision differed from the page read, including cells the page still has.
   - The server writes the page revision into every block citation (`page:<page>:block:<block>:rev:<revision>`, code lines add `:lines:<a>-<b>`), so one edit anywhere renames every block citation of the page.
@@ -486,7 +489,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - An image or file is named by its section and by its extracted text, caption or kind, and opens at the block that holds it.
 - The model sometimes writes citation IDs into a map's notes, a node summary or a slide warning (2 of 4 maps and 1 of 4 decks in the user's local data). They are shown as the name of what they cite (`nameWrittenCitations`). The saved map keeps its text: saving a map style saves the stored map, not the shown one. An ID inside a slide point is drawn by the server, in the preview and the PPTX, and needs a server fix: the prompt has no rule against it and `validation.rs` does not check for it.
 - A deck opened in the slides window comes without a page read, by design, so its sources stay “Source unavailable” and the message blames nothing. Reading the page there is undecided.
-- Coverage: `source-citations.test.ts`, `PresentEntry.test.tsx`, `slides-older-sources.test.tsx`, `dialog-database-source.test.tsx`, `structural-map-requests.test.tsx`, and `mindmap-older-map.spec.ts` (real editor, both themes). A fixture's saved map must cite blocks at another revision than the page read: one that reuses the read's IDs proves nothing.
+- Coverage includes `source-citations.test.ts`, `PresentEntry.test.tsx`, `slides-older-sources.test.tsx`, `dialog-database-source.test.tsx`, `ai-map-availability.test.tsx` and `mindmap-older-map.spec.ts` (real editor, both themes). A fixture's saved map must cite blocks at another revision than the page read. Reusing the read's IDs proves nothing.
 
 - React review follow-up (2026-12-04): `row_properties.sourceIds` refer to distinct fields, not aliases of the first field. Preserve each field’s source label/value (including zero and false) when resolving citation details. Recheck current editor access after asynchronous evidence loading and before starting generation; retain a saved-story draft if access is lost. Keep the source-identity index memoized by snapshot so story typing does not retraverse all evidence. Regression tests reproduce both the incorrect property tooltip and the deferred-save permission race.
 

@@ -1145,12 +1145,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-.ps-map-mode-bar {
-  padding: 18px 36px 0;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-}
 .ps-map-page {
   padding: 26px 36px;
 }
@@ -1902,9 +1896,6 @@
   }
   .ps-map-hint {
     display: none;
-  }
-  .ps-map-mode-bar {
-    padding-left: 15px;
   }
   .ps-presenter {
     padding: 12px;

@@ -44,7 +44,7 @@ export function aiMapUpgradeMessage(status?: PresentationStatus): string | undef
   const ai = status?.aiResponses;
 
   if (ai?.unlimited !== true && ai?.metered !== false && ai?.accountingReady === true && ai.limit !== null && ai.remaining === 0)
-    return 'This workspace has no AI responses left. Upgrade to Pro to generate AI mind maps; saved and page-structure maps remain available.';
+    return 'This workspace has no AI responses left. Upgrade to Pro to generate AI mind maps. You can still open saved maps.';
 }
 
 /** Server allowance is authoritative; the plan fallback supports older Cloud versions. */

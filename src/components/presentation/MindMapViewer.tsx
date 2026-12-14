@@ -101,7 +101,7 @@ export default function MindMapViewer({
   canUsePaidStyles,
   generationPaywall,
   map,
-  origin,
+  origin = 'ai',
   mapStyle,
   onStyleChange,
   canGenerate,
@@ -373,14 +373,7 @@ export default function MindMapViewer({
 
   const menuNode = menu?.nodeId ? index.byId.get(menu.nodeId) : undefined;
 
-  const originLabel =
-    origin === 'ai'
-      ? 'AI mind map'
-      : origin === 'fixture'
-      ? 'Sample map · no AI'
-      : origin === 'imported'
-      ? 'Imported AI response'
-      : 'From page structure';
+  const originLabel = origin === 'imported' ? 'Imported AI response' : 'AI mind map';
 
   const canvas = (
     <div
@@ -664,13 +657,9 @@ export default function MindMapViewer({
           <span className='ps-eyebrow'>A DIFFERENT PERSPECTIVE</span>
           <h1>See how it all connects.</h1>
           <p>
-            {origin === 'ai'
-              ? 'Generated from this document. Explore each theme and its source.'
-              : origin === 'fixture'
-              ? 'Sample output for testing the viewer. No AI model was used.'
-              : origin === 'imported'
+            {origin === 'imported'
               ? 'Imported response · Review each branch against its source.'
-              : 'Explore your page structure, or let AI summarize and organize its ideas.'}
+              : 'Generated from this document. Explore each theme and its source.'}
           </p>
         </div>
         <Action primary disabled={!canGenerate} onClick={onGenerate}>

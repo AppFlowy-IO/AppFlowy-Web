@@ -31,7 +31,6 @@ import {
   exportDeck,
   loadPresentation,
   loadSavedMap,
-  loadStructuralMap,
   loadSourceSnapshot,
   uiOptions,
   themeToStyle,
@@ -96,11 +95,6 @@ interface Props {
   initialAction?: DeckAction;
   onSetupChange?: (open: boolean) => void;
 }
-
-type StructuralMapState =
-  | { key: string; state: 'loading' }
-  | { key: string; state: 'ready'; artifact: Artifact<MindMap> }
-  | { key: string; state: 'error'; message: string };
 
 const DEFAULT_OPTIONS: GenerationOptions = {
   designMode: 'auto',
@@ -194,8 +188,6 @@ export default function PresentationStudio({
   const [savedMapIdentity, setSavedMapIdentity] = useState<string>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [structuralState, setStructuralState] = useState<StructuralMapState>();
-  const [structuralAttempt, setStructuralAttempt] = useState(0);
   const session = useRef<StoredSession | null>();
   // Identity of the payload last loaded or saved, so an unchanged selection is not written again.
   const savedSession = useRef<string>();
@@ -203,9 +195,6 @@ export default function PresentationStudio({
   const sessionQueue = useRef<Promise<void>>(Promise.resolve());
   const preferenceTimer = useRef<number>();
   const pendingPreferences = useRef<Partial<PresentationSession>>({});
-  const [mapChoice, setMapChoice] = useState<{ identity: string; ai: boolean }>();
-  const showAIMap = mapChoice?.identity === identity ? mapChoice.ai : true;
-  const setShowAIMap = useCallback((ai: boolean) => setMapChoice({ identity, ai }), [identity]);
   const defaultMapAttempt = useRef<string>();
   const [outlineDraft, setOutlineDraft] = useState<{ plan: StoryPlan; baseline: StoryPlan }>();
   // Whether the supplied deck belongs to another page, once looked up.
@@ -225,26 +214,24 @@ export default function PresentationStudio({
   // A cited source that cannot be opened: the page, as it is now, does not have it, or the page
   // has not been read. The reason stays while the dialog closes.
   const [missingSource, setMissingSource] = useState({ open: false, pageRead: true });
-  const structuralKey = JSON.stringify([identity, snapshot.revision, options.includeProperties]);
-  const mapView = JSON.stringify([identity, mode, showAIMap, mapPresentationOpen]);
-  const structuralResult = structuralState?.key === structuralKey ? structuralState : undefined;
-  const loadedMapArtifact = loadedIdentity === identity ? mapArtifact : undefined;
-  const savedStructuralArtifact = loadedMapArtifact?.origin === 'structural' ? loadedMapArtifact : undefined;
-  // Readers can open an existing structure; writers derive one for the current source and options.
-  const structuralArtifact = canWrite
-    ? snapshot.serverSource && structuralResult?.state === 'ready' ? structuralResult.artifact : undefined
-    : savedStructuralArtifact;
-  const savedMapArtifact = loadedMapArtifact?.origin !== 'structural' ? loadedMapArtifact : undefined;
-  const mapNeedsRefresh = useMemo(() => mindMapNeedsRefresh(savedMapArtifact, snapshot), [savedMapArtifact, snapshot]);
+  const mapView = JSON.stringify([identity, mode, mapPresentationOpen]);
+  const currentArtifact = loadedIdentity === identity && mapArtifact?.origin !== 'structural' ? mapArtifact : undefined;
+  const mapNeedsRefresh = useMemo(() => mindMapNeedsRefresh(currentArtifact, snapshot), [currentArtifact, snapshot]);
   const mapOptions = useMemo(
-    () => (mapNeedsRefresh && savedMapArtifact?.options ? uiOptions(savedMapArtifact.options) : options),
-    [mapNeedsRefresh, savedMapArtifact, options]
+    () => (mapNeedsRefresh && currentArtifact?.options ? uiOptions(currentArtifact.options) : options),
+    [mapNeedsRefresh, currentArtifact, options]
   );
-  const currentArtifact = showAIMap ? savedMapArtifact : structuralArtifact;
-  const mapContext = useRef({ key: structuralKey, canWrite, view: mapView, artifact: currentArtifact });
-
   // A late style save must not replace a newer generated map or steal another view's selection.
-  mapContext.current = { key: structuralKey, canWrite, view: mapView, artifact: currentArtifact };
+  const context = {
+    view: mapView,
+    artifact: currentArtifact,
+    canWrite,
+    revision: snapshot.revision,
+    includeProperties: options.includeProperties,
+  };
+  const mapContext = useRef(context);
+
+  mapContext.current = context;
   const currentMap = currentArtifact?.content;
   const mapReferences = useMemo(
     () => (currentMap ? resolveMapReferences(currentMap, snapshot) : new Map<string, string>()),
@@ -290,7 +277,7 @@ export default function PresentationStudio({
   const canGenerateMap = canUseAI && !mapUnavailable;
   const compactSetup = mode === 'slides' && stage === 'setup' && loadedIdentity === identity;
   const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
-  const checkMapReuse = mode === 'mindmap' && savedMapKnown && (!mapPresentationOpen || !savedMapArtifact || mapNeedsRefresh);
+  const checkMapReuse = mode === 'mindmap' && savedMapKnown && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
   const reuseInput = {
     scope,
     task: mode === 'mindmap' ? ('mindmap' as const) : ('slides' as const),
@@ -469,35 +456,6 @@ export default function PresentationStudio({
     return () => controller.abort();
   }, [pageCheckDue, scope, deckId, deckKey]);
 
-  // The saved AI map view never shows the page structure, so it does not request one.
-  const structuralVisible = (mapPresentationOpen || mode === 'mindmap') && !showAIMap;
-  const structuralReady = structuralResult?.state === 'ready';
-  const hasServerSource = !!snapshot.serverSource;
-
-  useEffect(() => {
-    if (!canWrite || !hasServerSource) {
-      setStructuralState(undefined);
-      return;
-    }
-
-    // A ready map for this source stays while hidden and is shown again without another request.
-    if (!structuralVisible || structuralReady) return;
-    const controller = new AbortController();
-
-    setStructuralState({ key: structuralKey, state: 'loading' });
-    void loadStructuralMap(scope, snapshot, { includeProperties: options.includeProperties }, controller.signal)
-      .then((artifact) => {
-        if (!controller.signal.aborted) setStructuralState({ key: structuralKey, state: 'ready', artifact });
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted)
-          setStructuralState({ key: structuralKey, state: 'error', message: error.message });
-      });
-    return () => controller.abort();
-    // structuralKey covers the scope, source revision and options read here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [structuralKey, structuralAttempt, structuralVisible, structuralReady, canWrite, hasServerSource]);
-
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
   function persistSession(patch: Partial<PresentationSession>) {
     const epoch = scopeEpoch.current;
@@ -636,7 +594,6 @@ export default function PresentationStudio({
         setMapArtifact(result.artifact as Artifact<MindMap>);
         // Keep the result available without undoing a view choice made while it loaded.
         if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
-        setShowAIMap(true);
         setMapPresentationOpen(present);
         persistSelection(
           { id: result.artifact.id, version: result.artifact.version },
@@ -753,7 +710,7 @@ export default function PresentationStudio({
       setSnapshot(sourceSnapshot, options);
       // A snapshot read using different database-property settings can have a different hash for
       // the same page. The read above used the saved map's options. Submit only a confirmed change.
-      if (task === 'mindmap' && mapNeedsRefresh && !mindMapNeedsRefresh(savedMapArtifact, sourceSnapshot)) return;
+      if (task === 'mindmap' && mapNeedsRefresh && !mindMapNeedsRefresh(currentArtifact, sourceSnapshot)) return;
       if (baseline && baseline.sourceRevision !== sourceSnapshot.revision)
         throw new PresentationAPIError(
           // Web results that expired since the deck was saved change its evidence like an edited page does.
@@ -790,7 +747,6 @@ export default function PresentationStudio({
       } else if (result.map) {
         setMapArtifact(result.artifact as Artifact<MindMap>);
         if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
-        setShowAIMap(true);
         setMode('mindmap');
         persistSelection(
           { id: result.artifact.id, version: result.artifact.version },
@@ -841,18 +797,17 @@ export default function PresentationStudio({
 
   useEffect(() => {
     if (
-      !showAIMap || (!mapPresentationOpen && mode !== 'mindmap') || !savedMapKnown ||
-      !status || !canWrite || (savedMapArtifact && !mapNeedsRefresh) || busy || (mapUnavailable && !reuse.job) || reuse.checking || reuse.error ||
+      (!mapPresentationOpen && mode !== 'mindmap') || !savedMapKnown ||
+      !status || !canWrite || (currentArtifact && !mapNeedsRefresh) || busy || (mapUnavailable && !reuse.job) || reuse.checking || reuse.error ||
       defaultMapAttempt.current === identity
     ) return;
     defaultMapAttempt.current = identity;
     defaultMapAction.current?.();
-  }, [showAIMap, mapPresentationOpen, mode, savedMapKnown, identity, status, savedMapArtifact, busy,
+  }, [mapPresentationOpen, mode, savedMapKnown, identity, status, currentArtifact, busy,
     canWrite, mapNeedsRefresh, mapUnavailable, reuse.checking, reuse.error, reuse.job]);
 
   async function saveMap(map: MindMap, mapStyle = currentArtifact?.mapStyle) {
     if (!currentArtifact) throw new Error('Save a source-linked mind map before editing.');
-    const key = structuralKey;
     const updated = await editMap(scope, {
       id: currentArtifact.id,
       expectedVersion: currentArtifact.version,
@@ -860,15 +815,17 @@ export default function PresentationStudio({
       style: mapStyle,
     }).finally(refreshStatus);
 
-    if (mapContext.current.key !== key || mapContext.current.view !== mapView ||
-      mapContext.current.artifact !== currentArtifact || !mapContext.current.canWrite) {
+    const latest = mapContext.current;
+
+    if (
+      latest.view !== mapView || latest.artifact !== currentArtifact || !latest.canWrite ||
+      latest.revision !== snapshot.revision || latest.includeProperties !== options.includeProperties
+    ) {
       throw new Error('The source or your access changed. Reopen the map before editing.');
     }
 
-    if (showAIMap) {
-      reuse.refresh();
-      setMapArtifact(updated);
-    } else setStructuralState({ key: structuralKey, state: 'ready', artifact: updated });
+    reuse.refresh();
+    setMapArtifact(updated);
     persistSelection(
       { id: updated.id, version: updated.version },
       { id: updated.id, version: updated.version },
@@ -906,31 +863,24 @@ export default function PresentationStudio({
   }, [presentMindMap, onClose]);
 
   // Saved reads, reuse checks and first generation share the presentation's loading surface.
-  const defaultMapPending = showAIMap && !savedMapArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
+  const defaultMapPending = !currentArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
     !reuse.error && (busy || reuse.checking || defaultMapAttempt.current !== identity);
-  const mapLoading = showAIMap
-    ? !loadFailed && (!savedMapKnown || defaultMapPending)
-    : canWrite && !!snapshot.serverSource && structuralResult?.state !== 'error' && structuralResult?.state !== 'ready';
-  // A presented map that cannot load returns to the page and says why there, rather than
-  // replacing the whole screen with an error.
-  const mapPresentationError =
-    !mapPresentationOpen || currentMap?.nodes.length
-      ? undefined
-      : showAIMap && loadFailed
-      ? 'Couldn’t load your saved mind map. Please try again.'
-      : !showAIMap && structuralResult?.state === 'error'
-      ? `Couldn’t load the mind map. ${structuralResult.message}`
-      : undefined;
+  const mapLoading = !loadFailed && (!savedMapKnown || defaultMapPending);
+  const mapPresentationError = mapPresentationOpen && !currentMap?.nodes.length && loadFailed;
 
+  // A failed saved-map read returns to the page. A generation failure stays open for Retry.
   useEffect(() => {
     if (!mapPresentationError) return;
-    notify.error(mapPresentationError);
+    notify.error('Couldn’t load your saved mind map. Please try again.');
     closeMapPresentation();
   }, [mapPresentationError, closeMapPresentation]);
+
+  const mapUpgrade = canWrite && !reuse.job ? aiMapUpgradeMessage(status) : undefined;
   const mapStatus: {
     message: string;
     title?: string;
     loading?: boolean;
+    upgrade?: boolean;
     retry?: { label: string; run: () => void };
   } = loadFailed
     ? {
@@ -938,33 +888,21 @@ export default function PresentationStudio({
         message: 'Something went wrong while loading it. Please try again.',
         retry: { label: 'Retry', run: () => setLoadAttempt((value) => value + 1) },
       }
-    : showAIMap
-    ? !savedMapKnown
-      ? { message: 'Loading saved mind map…', loading: true }
-      : defaultMapPending
-      ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }
-      : !savedMapArtifact && mapUnavailable
-      ? { message: mapUnavailable }
-      : !savedMapArtifact && mapGenerationError
-      ? { title: 'Couldn’t generate your AI mind map', message: mapGenerationError,
-          retry: { label: 'Retry AI mind map', run: () => void generate('mindmap') } }
-      : { message: currentMap ? 'The saved mind map has no nodes to display.' : 'No saved mind map is selected.' }
-    : !canWrite
+    : !savedMapKnown
+    ? { message: 'Loading saved mind map…', loading: true }
+    : defaultMapPending
+    ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }
+    : !currentArtifact && mapUnavailable
+    ? { message: mapUpgrade ?? mapUnavailable, upgrade: !!mapUpgrade }
+    : !currentArtifact && mapGenerationError
     ? {
-        message:
-          'Editor access is required to create a map from page structure. You can view an authorized saved mind map.',
+        title: 'Couldn’t generate your AI mind map',
+        message: mapGenerationError,
+        retry: { label: 'Retry AI mind map', run: () => void generate('mindmap') },
       }
-    : !snapshot.serverSource
-    ? { message: 'Reload the source before creating a map from page structure.' }
-    : structuralResult?.state === 'error'
-    ? {
-        title: 'Couldn’t load the page structure map',
-        message: structuralResult.message,
-        retry: { label: 'Retry page structure', run: () => setStructuralAttempt((attempt) => attempt + 1) },
-      }
-    : structuralResult?.state === 'ready'
-    ? { message: 'The source has no content to show as a mind map.' }
-    : { message: 'Loading page structure…', loading: true };
+    : { message: currentMap ? 'The saved mind map has no nodes to display.' : 'No saved mind map is selected.' };
+  // The map's retry screen already explains the failure. Keep other studio notices visible.
+  const noticeInMap = (mapPresentationOpen || mode === 'mindmap') && !currentArtifact && !upgradeRequired && notice === mapStatus.message;
   // A saved map can be older than the page. Its sources are described and numbered by what
   // the page has for them now; one that the page no longer has says so, never a guess.
   const pageSources = useMemo(() => describeSlideSources(snapshot), [snapshot]);
@@ -988,7 +926,7 @@ export default function PresentationStudio({
     [currentMap, snapshot, pageSources]
   );
   const refreshFailed = !!(mapGenerationError || reuse.error);
-  const refreshMessage = !showAIMap || !mapNeedsRefresh ? undefined
+  const refreshMessage = !mapNeedsRefresh ? undefined
     : refreshFailed ? 'Couldn’t update this mind map. Showing the saved version.'
     : busy || reuse.checking ? 'Updating mind map…'
     : mapUnavailable ? 'The page has changed. Showing the saved mind map.'
@@ -1007,7 +945,7 @@ export default function PresentationStudio({
       map={shownMap}
       sourceDetails={mapSourceDetails}
       sourceIdentities={mapSourceIdentities}
-      origin={showAIMap ? (savedMapArtifact?.origin === 'ai' || savedMapArtifact?.mapContentRevisions ? 'ai' : 'imported') : undefined}
+      origin={currentArtifact?.origin === 'ai' || currentArtifact?.mapContentRevisions ? 'ai' : 'imported'}
       onUpgrade={upgrade}
       canUsePaidStyles={capabilities?.mindmapStyles}
       generationPaywall={canWrite && !reuse.job ? (upgradeRequired && notice ? notice : aiMapUpgradeMessage(status)) : undefined}
@@ -1028,7 +966,7 @@ export default function PresentationStudio({
           : undefined
       }
       onStyleChange={
-        currentArtifact && canWrite && !(showAIMap && mapNeedsRefresh && (busy || reuse.checking))
+        currentArtifact && canWrite && !(mapNeedsRefresh && (busy || reuse.checking))
           ? async (next) => {
               const wire: MindMapStyle = { structure: wireStructures[next.structure], branchLine: next.branchLine };
 
@@ -1081,17 +1019,13 @@ export default function PresentationStudio({
                 {mapStatus.retry.label}
               </Button>
             )}
+            {mapStatus.upgrade && <Button onClick={upgrade}>Upgrade to Pro</Button>}
             {!mapStatus.retry && !mapStatus.loading && (reuse.job || canGenerateMap) && (
               <Button
                 disabled={busy || reuse.checking || !!reuse.error}
                 onClick={() => (reuse.job ? void openExisting() : void generate('mindmap'))}
               >
                 {reuse.job ? 'Open mind map' : 'Generate AI mind map'}
-              </Button>
-            )}
-            {showAIMap && (canWrite || !!savedStructuralArtifact) && !mapStatus.loading && (
-              <Button variant='outline' onClick={() => setShowAIMap(false)}>
-                Use page structure
               </Button>
             )}
           </>
@@ -1101,9 +1035,6 @@ export default function PresentationStudio({
           <Notice>
             {reuse.error} <Action onClick={reuse.refresh}>Try again</Action>
           </Notice>
-        )}
-        {canWrite && !reuse.job && aiMapUpgradeMessage(status) && (
-          <PresentationPaywall message={aiMapUpgradeMessage(status)!} onUpgrade={upgrade} />
         )}
       </PresentationState>
     </section>
@@ -1144,7 +1075,7 @@ export default function PresentationStudio({
           </header>
         )}
         <main className='ps-content'>
-          {notice &&
+          {notice && !noticeInMap &&
             (upgradeRequired ? <PresentationPaywall message={notice} onUpgrade={upgrade} /> : <Notice>{notice}</Notice>)}
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
@@ -1279,23 +1210,13 @@ export default function PresentationStudio({
           )}
           {mode === 'mindmap' && !mapPresentationOpen && (
             <>
-              <div className='ps-map-mode-bar'>
-                <div className='ps-segmented'>
-                  <button aria-pressed={!showAIMap} onClick={() => setShowAIMap(false)}>
-                    From page structure
-                  </button>
-                  <button aria-pressed={showAIMap} onClick={() => setShowAIMap(true)}>
-                    AI mind map
-                  </button>
-                </div>
-              </div>
               {currentArtifact && (currentArtifact.mapContentRevisions ? mapNeedsRefresh : currentArtifact.sourceRevision !== snapshot.revision) && (
                 <Notice>
                   This map is not based on the page as it is now. Its sources open as long as they are still on
                   this page.
                 </Notice>
               )}
-              {!canGenerateMap && (!showAIMap || !!currentMap) && (
+              {!canGenerateMap && currentMap && (
                 <Notice>
                   {!status
                     ? 'Loading AI access…'
