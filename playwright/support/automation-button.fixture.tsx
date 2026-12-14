@@ -43,7 +43,7 @@ const info = {
   database_automation_actions: [
     'notify',
     ...(workflow ? ['create_row', 'edit_row', 'define_variable'] : []),
-    ...(toolbar ? ['set_property', 'define_variable', 'slack'] : []),
+    ...(toolbar ? ['set_property', 'define_variable', 'slack', 'webhook'] : []),
   ],
   database_automation_value_features: workflow
     ? ['formula_expression_v1', 'rich_action_text_v1', 'formula_related_inputs_v1']
@@ -71,6 +71,7 @@ const definitions = [
   { id: 'phone', name: 'Phone', type: FieldType.RichText },
   { id: 'state', name: 'State', type: FieldType.RichText },
   { id: 'owner', name: 'Assignee', type: FieldType.Person },
+  { id: 'links', name: 'Subtasks', type: FieldType.Relation },
   { id: 'status', name: 'Status', type: FieldType.SingleSelect },
 ];
 const workspace = {

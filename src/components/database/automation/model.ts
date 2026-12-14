@@ -733,6 +733,14 @@ export function validRule(
   });
 }
 
+export function validIdentityIds(ids: string[]) {
+  return (
+    ids.length <= 128 &&
+    ids.every((id) => typeof id === 'string' && validRowId(id)) &&
+    new Set(ids.map((id) => id.toLowerCase())).size === ids.length
+  );
+}
+
 export function validValue(v?: PropertyValue): boolean {
   if (!v) return false;
   switch (v.kind) {
@@ -769,7 +777,11 @@ export function validValue(v?: PropertyValue): boolean {
       );
     case 'person':
     case 'relation':
-      return Array.isArray(v.value) && (v.operation === undefined || ['replace', 'remove', 'add'].includes(v.operation));
+      return (
+        Array.isArray(v.value) &&
+        validIdentityIds(v.value) &&
+        (v.operation === undefined || ['replace', 'remove', 'add'].includes(v.operation))
+      );
     case 'single_select':
       return !!v.value;
     case 'number':

@@ -2,11 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs';
-import {
-  PropertyValue,
-  RuleAction,
-  recipientText,
-} from '@/application/services/js-services/http/automation-api';
+import { PropertyValue, RuleAction, recipientText } from '@/application/services/js-services/http/automation-api';
 import { listConnections, queryIntegration } from '@/application/services/js-services/http/integration-api';
 import { isQueryableDatabaseView } from '@/application/view-utils';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
@@ -27,9 +23,11 @@ import {
   maxAssignments,
   relationVariables,
   RuleField,
+  validIdentityIds,
   valueKinds,
   workflowVariableChoices,
 } from './model';
+import { usePendingRuleField } from './pending-rule-fields';
 import { Select, Item } from './Select';
 import { TextFields } from './TextFields';
 
@@ -143,7 +141,7 @@ export function SourceValue({
           }
         />
       ) : ['person', 'relation'].includes(value.kind) ? (
-        <IdentityValue value={value} change={change} definition={definition} />
+        <IdentityValue key={value.kind} value={value} change={change} definition={definition} />
       ) : definition && optionContext && (value.kind === 'single_select' || multiSelect) ? (
         <VariableSelectOptions key={value.kind} {...optionContext} value={value} change={change} />
       ) : value.kind === 'single_select' || multiSelect ? (
@@ -224,6 +222,14 @@ export function IdentityValue({
   const { users, fetchUsers } = useMentionableUsers();
   const [entry, setEntry] = useState('');
   const ids = Array.isArray(value.value) ? value.value : [];
+  const canAdd = !!entry && validIdentityIds([...ids, entry]);
+
+  usePendingRuleField(!!entry);
+  function addRelation() {
+    if (!canAdd) return;
+    change({ ...value, value: [...ids, entry] });
+    setEntry('');
+  }
 
   const missing = value.kind === 'person' ? ids.filter((id) => !users.some((user) => user.person_id === id)) : [];
 
@@ -283,17 +289,18 @@ export function IdentityValue({
           </ul>
           <label>
             {t('databaseAutomation.rowId')}
-            <Input value={entry} onChange={(e) => setEntry(e.target.value)} />
+            <Input
+              value={entry}
+              aria-invalid={!!entry && !canAdd}
+              onChange={(e) => setEntry(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                addRelation();
+              }}
+            />
           </label>
-          <Button
-            variant='outline'
-            type='button'
-            disabled={!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(entry) || ids.includes(entry)}
-            onClick={() => {
-              change({ ...value, value: [...ids, entry] });
-              setEntry('');
-            }}
-          >
+          <Button variant='outline' type='button' disabled={!canAdd} onClick={addRelation}>
             {t('databaseAutomation.addRelation')}
           </Button>
         </>

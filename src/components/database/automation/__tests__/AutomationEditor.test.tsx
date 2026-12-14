@@ -115,7 +115,7 @@ jest.mock('@/components/database/components/cell/person/useMentionableUsers', ()
   return {
     useMentionableUsers: () => ({
       users: [
-        { person_id: 'person-id', name: 'Avery' },
+        { person_id: '8c313732-df09-445c-b6d1-21fff973252b', name: 'Avery' },
         { person_id: '825119c1-c9e1-4bcd-b54c-b31ba43ee9de', name: 'Morgan' },
       ],
       fetchUsers,
@@ -954,7 +954,7 @@ test('edits earlier variables and destination fields without changing a step res
     },
     {
       type: 'email',
-      recipient_id: 'person-id',
+      recipient_id: '8c313732-df09-445c-b6d1-21fff973252b',
       subject: 'Updated',
       message: { parts: [{ type: 'variable', name: 'label' }] },
     },
@@ -2036,7 +2036,7 @@ test('a person assignment uses a member UUID and explicitly adds to the existing
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.create).toHaveBeenCalled());
   expect(api.create.mock.calls[0][3].actions).toEqual([
-    { type: 'set_property', field_id: 'assignee', value: { kind: 'person', operation: 'add', value: ['person-id'] } },
+    { type: 'set_property', field_id: 'assignee', value: { kind: 'person', operation: 'add', value: ['8c313732-df09-445c-b6d1-21fff973252b'] } },
   ]);
 });
 
@@ -3562,10 +3562,10 @@ test('editing a Person property preserves members outside the current roster unt
 
   within(picker).getByText('Avery').selected = true;
   fireEvent.change(picker);
-  expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: [missing, 'person-id'] });
-  ui.rerender(field([missing, 'person-id']));
+  expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: [missing, '8c313732-df09-445c-b6d1-21fff973252b'] });
+  ui.rerender(field([missing, '8c313732-df09-445c-b6d1-21fff973252b']));
   fireEvent.click(within(screen.getByText(missing)).getByRole('button'));
-  expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: ['person-id'] });
+  expect(change).toHaveBeenLastCalledWith({ kind: 'person', value: ['8c313732-df09-445c-b6d1-21fff973252b'] });
 });
 
 test('clearing a step reference never retargets a template to the first action', () => {
@@ -3728,4 +3728,16 @@ test('rule names can use 200 Unicode characters, including when only renaming an
   fireEvent.change(field, { target: { value: name } });
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { name }));
+});
+
+test.each(['relation', 'person'])('%s assignments accept up to 128 distinct non-nil UUIDs or an explicit clear', (kind) => {
+  const valid = (value: string[]) => validValue({ kind, value });
+  const ids = Array.from({ length: 128 }, (_, index) => row.slice(0, -3) + String(index).padStart(3, '0'));
+
+  expect(valid([])).toBe(true);
+  expect(valid(ids)).toBe(true);
+  expect(valid([...ids, row])).toBe(false);
+  expect(valid([row, row.toUpperCase()])).toBe(false);
+  expect(valid(['bad'])).toBe(false);
+  expect(valid(['00000000-0000-0000-0000-000000000000'])).toBe(false);
 });

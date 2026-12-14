@@ -36,6 +36,7 @@ import {
   validRule,
   validRuleName,
 } from './model';
+import { PendingRuleFields } from './pending-rule-fields';
 import { ActionFields, TriggerFields } from './RuleFields';
 import { selectAssignmentsFit } from './select-variable';
 import { useWebhookSetupAllowed } from './useAutomationCapabilities';
@@ -309,6 +310,7 @@ export function RuleForm({
   const [busy, setBusy] = useState(false);
   // A new destination, removed filter or conflict reload must require fresh consent.
   const [confirmedAllRows, confirmAllRows] = useState<RuleDefinition>();
+  const [pendingFields, setPendingFields] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [editingConditions, setEditingConditions] = useState(false);
   const [calendarHasRow, setCalendarHasRow] = useState(false);
@@ -452,6 +454,7 @@ export function RuleForm({
   );
   const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
   const canSave =
+    pendingFields === 0 &&
     error !== 'conflict' &&
     (!needsConfirmation || confirmedAllRows === draft) &&
     !needsWebhookSetup &&
@@ -545,19 +548,21 @@ export function RuleForm({
                 key={stepKeys[index]}
               >
                 <legend>{t('databaseAutomation.step', { n: index + 1 })}</legend>
-                <ActionFields
-                  workspace={workspace}
-                  sourceDatabase={database}
-                  previous={draft.actions.slice(0, index)}
-                  action={action}
-                  fields={fields}
-                  caps={caps}
-                  webhooksAllowed={webhooksAllowed}
-                  expressionRow={hasSourceRow(draft.trigger, boundRow)}
-                  scheduled={draft.trigger.type === 'scheduled'}
-                  deleted={includesDeletion(draft.trigger)}
-                  change={(a) => updateActions(index, a)}
-                />
+                <PendingRuleFields.Provider value={setPendingFields}>
+                  <ActionFields
+                    workspace={workspace}
+                    sourceDatabase={database}
+                    previous={draft.actions.slice(0, index)}
+                    action={action}
+                    fields={fields}
+                    caps={caps}
+                    webhooksAllowed={webhooksAllowed}
+                    expressionRow={hasSourceRow(draft.trigger, boundRow)}
+                    scheduled={draft.trigger.type === 'scheduled'}
+                    deleted={includesDeletion(draft.trigger)}
+                    change={(a) => updateActions(index, a)}
+                  />
+                </PendingRuleFields.Provider>
                 <div className='flex gap-2'>
                   {index > 0 && (
                     <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, -1)}>

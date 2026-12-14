@@ -726,3 +726,98 @@ test('decimal predicates submit with Enter and removing the last destination fil
       { type: 'edit_row', row: { type: 'matching', conditions: [{ field_id: 'estimate', content: '2.5' }] } },
     ]);
 });
+
+test('pending relation and webhook edits cannot submit an empty or previous value with Enter', async ({
+  page,
+  integrationsURL,
+}) => {
+  const collection = '/api/workspace/team/database/tasks/automation';
+  const saved: Record<string, unknown>[] = [];
+  const original = { id: 'a', name: 'Initial receiver', key_version: 1 };
+  const replacement = { id: 'b', name: 'New receiver', key_version: 1 };
+  let complete!: () => void;
+  const registration = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+
+  await page.route('**/__fixtures__/automation-button?toolbar', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('automation-button') })
+  );
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } });
+
+    if (path === collection && request.method() === 'POST') {
+      const record = { ...request.postDataJSON(), revision: 1, status: 'active' };
+
+      saved.push(record);
+      return ok(record);
+    }
+
+    if (path === collection) return ok({ items: saved });
+    if (path.endsWith('/mentionable-person')) return ok({ persons: [] });
+    if (path.endsWith('/automation-webhooks')) {
+      if (request.method() === 'POST') {
+        await registration;
+        return ok({ endpoint: replacement, signing_secret: 'example-only' });
+      }
+
+      return ok({ items: [original, replacement] });
+    }
+
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(new URL('/__fixtures__/automation-button?toolbar', integrationsURL).href, { waitUntil: 'commit' });
+  await page.getByRole('button', { name: 'Automations', exact: true }).click({ timeout: 60_000 });
+  const dialog = page.getByRole('dialog');
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const click = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  const entry = field('Row ID');
+  const related = 'ddce3e62-ad45-4309-a241-f6587a7aac3c';
+
+  await click('New automation');
+  await field('Name').fill('Link subtasks');
+  await field('Action').selectOption('set_property');
+  await field('Property').selectOption('links');
+  await expect(save).toBeEnabled();
+  await entry.fill('unfinished');
+  await entry.press('Enter');
+  await expect(save).toBeDisabled();
+  await entry.fill(related);
+  await expect(save).toBeDisabled();
+  await entry.press('Enter');
+  await expect(entry).toHaveValue('');
+  await expect(dialog.getByText(related)).toBeVisible();
+  await entry.fill(related.toUpperCase());
+  await entry.press('Enter');
+  await expect(save).toBeDisabled();
+  await entry.clear();
+  expect(saved).toHaveLength(0);
+  await save.click();
+  await expect.poll(() => saved[0]?.actions).toEqual([
+    { type: 'set_property', field_id: 'links', value: { kind: 'relation', value: [related] } },
+  ]);
+
+  await click('New automation');
+  await field('Name').fill('Change destination');
+  await field('Action').selectOption('webhook');
+  await field('Webhook endpoint').selectOption('a');
+  await field('Notification message').fill('New task');
+  await expect(save).toBeEnabled();
+  await click('Register endpoint');
+  await field('Name').nth(1).fill(replacement.name);
+  await field('HTTPS URL').fill('https://example.org/intake');
+  await field('HTTPS URL').press('Enter');
+  await expect(save).toBeDisabled();
+  await click('Confirm');
+  await expect(dialog.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled();
+  await expect(save).toBeDisabled();
+  expect(saved).toHaveLength(1);
+  complete();
+  await expect(field('Webhook endpoint')).toHaveValue('b');
+  await click('Hide secret');
+  await save.click();
+  await expect.poll(() => saved[1]?.actions).toMatchObject([{ type: 'webhook', endpoint_id: 'b' }]);
+});

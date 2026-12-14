@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getAPIErrorCode } from '@/utils/errors';
 
+import { usePendingRuleField } from './pending-rule-fields';
+
 export function ConnectAccount({
   workspace,
   connected,
@@ -85,6 +87,8 @@ export function EndpointControls({
     { kind: 'new' } | { kind: 'rotate'; id: string; version?: number } | { kind: 'remove'; id: string }
   >();
   const operation = pending?.kind;
+
+  usePendingRuleField(!!pending);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [receipt, setReceipt] = useState<WebhookCreated>();
