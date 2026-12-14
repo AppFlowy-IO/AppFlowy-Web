@@ -78,3 +78,64 @@ Feature: Use a database template in Web
     Then the linked draft shows the original page without copying its rows
     When I rename the original page and reopen the template
     Then the linked grid shows the new title using the same source
+
+  @cloud-template-schedules
+  Scenario: A daily run resolves the schedule owner's variables while Web is closed
+    When I edit the template to use dynamic dates
+    And I schedule daily date and creator properties across the UTC date boundary and leave Web
+    Then Cloud stores the scheduled local date, occurrence time and creator before I return
+    And reopening Web shows both resolved mentions and leaves the template variables intact
+    When I open Repeat for the template
+    And I turn off Repeat
+    Then the schedule is cleared
+
+  @cloud-template-schedules
+  Scenario: A retry after a lost save response preserves a remote yearly edit
+    When I schedule the template every two weeks in Paris
+    And a second session changes it to a yearly leap day rule and loses the save response
+    Then the first session still reads the yearly rule after the other session retries
+    When I turn off Repeat
+    Then the schedule is cleared
+
+  @cloud-template-schedules
+  Scenario: A scheduled parent activates the nested view default and rejects a daily replacement
+    When I add a new inline grid to the template
+    And I set the monthly template "Review notes" as the nested view default
+    Then the original template has no live child schedule
+    When I schedule the template every two weeks in Paris
+    And I try to switch the parent to a daily rule
+    Then Repeat explains the daily nesting limit
+    And reopening Repeat shows the saved rule
+    When I turn off Repeat
+    And I schedule the template to run this minute
+    And I open the scheduled parent row
+    Then the scheduled copy keeps "Review notes" as its view default with a monthly rule
+    And Cloud creates one "Review notes" row inside the copied grid
+    When I return to the parent database
+    And I open Repeat for the template
+    And I turn off Repeat
+    Then the schedule is cleared
+
+  @cloud-template-schedules
+  Scenario: A filtered view keeps a single scheduled row across retries and re-enabling
+    When the view requires Done and the template explicitly leaves Done unchecked
+    And I save the same daily occurrence twice
+    Then the scheduled row uses the saved Done filter ahead of the template value
+    When I disable and re-enable the same rule within its due minute
+    Then Cloud still has only the original occurrence after another worker poll
+    When I open Repeat for the template
+    And I turn off Repeat
+    Then the schedule is cleared
+
+  @cloud-template-schedules
+  Scenario: Rejected edits leave the last valid schedule intact
+    When I schedule the template every two weeks in Paris
+    And the server receives edits with an invalid interval, date and zone
+    Then reopening Repeat shows the saved rule
+    When I turn off Repeat
+    Then the schedule is cleared
+
+  @cloud-template-schedules
+  Scenario: Deleting a scheduled template retires its rule
+    When I delete the template before its first scheduled occurrence
+    Then Cloud retires the missing template rule without publishing a row

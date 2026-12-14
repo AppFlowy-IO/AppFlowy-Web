@@ -1,40 +1,34 @@
 import { readFileSync } from 'node:fs';
 
-import { expect, type Page, type Locator } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Locator } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
-import { YjsEditorKey, YjsDatabaseKey, type YDatabaseRow } from '../../../src/application/types';
+import { YjsEditorKey, type YDatabaseRow } from '../../../src/application/types';
 import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
-import { addFieldWithType } from '../../support/field-type-helpers';
 import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
 import { createNamedGridDatabase } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetail, typeInRowDocument } from '../../support/row-detail-helpers';
-import { DatabaseGridSelectors, FieldType, RowDetailSelectors } from '../../support/selectors';
+import {
+  action,
+  body,
+  closeEditor,
+  createNestedTemplate,
+  dynamicFields,
+  frequency,
+  modal,
+  openMenu,
+  projection,
+  repeat,
+  saveRepeat,
+  scheduleUrl,
+  setDynamicFields,
+  syncTemplates,
+  templateKeys,
+  withTemplatePeer,
+} from '../../support/row-template-repeat';
+import { DatabaseGridSelectors } from '../../support/selectors';
 
 const { Given, When, Then } = createBdd();
-
-const modal = (page: Page) => RowDetailSelectors.modal(page).last();
-const body = (page: Page) => modal(page).getByTestId('editor-content');
-const openMenu = (page: Page) => page.getByTestId('database-template-menu-trigger').click();
-
-async function action(page: Page, action: string, nested = false) {
-  if (nested) await page.getByTestId('database-template-editor').getByTestId('database-template-menu-trigger').click();
-  else await openMenu(page);
-  const row = page.getByTestId('database-template-list').locator('[data-testid^="database-template-row-"]').first();
-
-  await row.hover();
-  await row.locator('[data-testid^="database-template-actions-"]').click();
-  await page
-    .locator('[role="menuitem"][data-testid^="database-template-' + action + '-"]')
-    .first()
-    .click();
-}
-
-async function closeEditor(page: Page) {
-  await page.getByTestId('database-template-editor-banner').click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('database-template-editor')).toHaveCount(0, { timeout: 20000 });
-}
 
 Given(
   'I have a grid with a template called {string} containing {string}',
@@ -103,7 +97,8 @@ When('I edit the template to use dynamic dates', async ({ page }) => {
   await editor.getByTestId('row-title-input').fill('Planning @today');
   await editor.getByTestId('editor-content').getByText('Priorities').click();
   await page.keyboard.press('End');
-  await page.keyboard.type(' ');
+  await page.keyboard.press('Enter');
+  await expect(editor.getByTestId('editor-content').getByText('Priorities', { exact: true })).toBeVisible();
   await editor.getByTestId('template-variables').click();
   await editor.getByRole('button', { name: '@today', exact: true }).click();
   await expect(editor.locator('.mention')).toContainText('@today');
@@ -139,20 +134,6 @@ Then("the new row shows today's date and resolved date and creator mentions", as
   await expect(mention).not.toContainText('@today');
   await expect(mention).not.toBeEmpty();
 });
-
-const scheduleUrl = '**/v2/database/*/row-template/*/schedule';
-const frequency = (page: Page) => page.getByTestId('template-repeat-frequency');
-const repeat = (page: Page) => page.getByTestId('template-repeat-dialog');
-
-async function saveRepeat(page: Page) {
-  const saved = page.waitForResponse(
-    (response) => response.url().endsWith('/schedule') && response.request().method() === 'PUT'
-  );
-
-  await repeat(page).getByRole('button', { name: 'Save' }).click();
-  expect((await saved).ok()).toBeTruthy();
-  await expect(repeat(page)).toBeHidden();
-}
 
 When('I schedule the template every two weeks in Paris', async ({ page }) => {
   await action(page, 'repeat');
@@ -247,31 +228,29 @@ When('I add a new inline grid to the template', async ({ page }) => {
   });
 });
 
-When('I set a monthly repeat for a nested template named {string}', async ({ page }, name: string) => {
-  const editors = page.getByTestId('database-template-editor');
-
-  await editors.getByTestId('database-template-menu-trigger').click();
-  await page.getByTestId('database-template-create').click();
-  await expect(editors).toHaveCount(2);
-  const nested = editors.last();
-
-  await expect(nested.getByTestId('template-variables')).toBeVisible();
-  await nested.getByTestId('row-title-input').fill(name);
-  await nested.getByTestId('database-template-editor-banner').click();
-  await page.keyboard.press('Escape');
-  await expect(editors).toHaveCount(1);
+async function scheduleNested(page: Page, name: string, viewDefault: boolean) {
+  await createNestedTemplate(page, name);
+  if (viewDefault) await action(page, 'view-default', true);
   await action(page, 'repeat', true);
   await frequency(page).selectOption('monthly');
   await page.getByTestId('template-repeat-zone').fill('UTC');
   // Activation happens when the parent copy commits. Leave time for that
   // write to cross a minute boundary on the test server.
-  const start = new Date(Date.now() + 30000).toISOString().slice(0, 16);
+  const start = new Date(Date.now() + (viewDefault ? 55000 : 30000)).toISOString().slice(0, 16);
 
   childStart.set(page, start);
   await page.getByTestId('template-repeat-start').fill(start);
   await repeat(page).getByRole('button', { name: 'Save' }).click();
   await expect(repeat(page)).toBeHidden({ timeout: 25000 });
   await closeEditor(page);
+}
+
+When('I set a monthly repeat for a nested template named {string}', async ({ page }, name: string) => {
+  await scheduleNested(page, name, false);
+});
+
+When('I set the monthly template {string} as the nested view default', async ({ page }, name: string) => {
+  await scheduleNested(page, name, true);
 });
 
 Then('the original template has no live child schedule', async ({ page }) => {
@@ -294,6 +273,34 @@ async function openChildRepeat(page: Page, name: string) {
   await row.locator('[data-testid^="database-template-actions-"]').click();
   await page.locator('[data-testid^="database-template-repeat-"]').click();
 }
+
+When('I open the scheduled parent row', async ({ page }) => {
+  const parent = DatabaseGridSelectors.dataRows(page).filter({ hasText: 'Weekly review' });
+
+  await expect(parent).toHaveCount(1, { timeout: 65000 });
+  await parent.hover();
+  await parent.getByTestId('row-expand-button').click();
+  await expect(databaseBlocks(modal(page))).toHaveCount(1, { timeout: 30000 });
+});
+
+Then('the scheduled copy keeps {string} as its view default with a monthly rule', async ({ page }, name: string) => {
+  await databaseBlocks(modal(page)).getByTestId('database-template-menu-trigger').click();
+  const item = page
+    .getByTestId('database-template-list')
+    .locator('[data-testid^="database-template-row-"]')
+    .filter({ hasText: name });
+
+  await expect(item).toContainText('View default');
+  await page.keyboard.press('Escape');
+  await openChildRepeat(page, name);
+  await expect(frequency(page)).toHaveValue('monthly');
+  await expect(page.getByTestId('template-repeat-start')).toHaveValue(childStart.get(page)!);
+  await repeat(page).getByRole('button', { name: 'Cancel' }).click();
+});
+
+When('I return to the parent database', async ({ page }) => {
+  await closeRowDetailWithEscape(page);
+});
 
 Then('the copied grid has a monthly Cloud rule for {string}', async ({ page }, name: string) => {
   await openChildRepeat(page, name);
@@ -346,20 +353,8 @@ Then('a new inline database appears below my original notes', async ({ page }) =
   expect(await inlineDatabaseId(modal(page))).not.toBe(originalGrid.get(page));
 });
 
-const dynamicFields = new WeakMap<Page, { date: string; person: string }>();
-
 When('I set a date property to now and a person property to the creator', async ({ page }) => {
-  const date = await addFieldWithType(page, FieldType.DateTime);
-  const person = await addFieldWithType(page, FieldType.Person);
-
-  dynamicFields.set(page, { date, person });
-  await action(page, 'edit');
-  const editor = page.getByTestId('database-template-editor');
-
-  await editor.getByTestId('template-variables').click();
-  await editor.getByTestId('template-variable-field-' + date).selectOption('@now');
-  await editor.getByTestId('template-variable-field-' + person).selectOption('@me');
-  await closeEditor(page);
+  await setDynamicFields(page);
   await openMenu(page);
   await page.getByTestId('database-template-list').getByText('Weekly review').click();
   await expect(body(page)).toContainText('Priorities', { timeout: 20000 });
@@ -391,16 +386,18 @@ Then('the new row has a creation time and a creator without any variable markers
 });
 
 const privateRequests = new WeakMap<Page, string[]>();
-const peerLogin = new WeakMap<Page, Awaited<ReturnType<ReturnType<Page['context']>['storageState']>>>();
+const peerLogin = new WeakMap<Page, Awaited<ReturnType<BrowserContext['storageState']>>>();
 
 Given('another session can open this database', async ({ page }) => {
   // Save sign-in before inserting the grid. The new grid must reach the
   // other session through collaboration, even if sign-in uses IndexedDB.
   peerLogin.set(page, await page.context().storageState({ indexedDB: true }));
   const requests: string[] = [];
+
   privateRequests.set(page, requests);
   page.on('request', (req) => {
     const path = new URL(req.url()).pathname;
+
     if (req.method() === 'POST' && /\/(v2\/page-view\/|v2\/database\/[^/]+\/row\/|row-document)/.test(path))
       requests.push(path);
   });
@@ -410,6 +407,7 @@ Given('another session can open this database', async ({ page }) => {
 async function watchDraftCells(page: Page) {
   await page.evaluate(() => {
     const indicator = '[data-testid^="primary-cell-loading-"]';
+
     new MutationObserver((records) => {
       for (const record of records)
         for (const el of record.addedNodes) {
@@ -429,8 +427,10 @@ async function watchDraftCells(page: Page) {
 async function editDraftCell(page: Page, index: number, name: string) {
   const grid = databaseBlocks(page.getByTestId('database-template-editor'));
   const row = grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])').nth(index);
+
   await row.locator('[data-testid^="grid-cell-"]').first().click();
   const text = DatabaseGridSelectors.textCellEditor(grid);
+
   await expect(text).toBeVisible();
   await text.pressSequentially(name);
   await text.press('Enter');
@@ -439,38 +439,12 @@ async function editDraftCell(page: Page, index: number, name: string) {
 
 When('I edit a cell and add a row in the draft grid', async ({ page }) => {
   const grid = databaseBlocks(page.getByTestId('database-template-editor'));
+
   await expect(grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')).toHaveCount(3);
   await editDraftCell(page, 0, 'First task');
   await grid.getByTestId('grid-new-row').click();
   await expect(grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')).toHaveCount(4);
 });
-
-async function syncTemplates(page: Page) {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const test = window as Window & { __TEST_FLUSH_ALL_SYNC__?: () => Promise<boolean> };
-          return test.__TEST_FLUSH_ALL_SYNC__?.();
-        }),
-      { timeout: 30000 }
-    )
-    .toBe(true);
-}
-
-const templateKeys = {
-  section: YjsEditorKey.data_section,
-  key: YjsEditorKey.database,
-  metas: YjsDatabaseKey.metas,
-  templates: YjsDatabaseKey.row_templates,
-} as const;
-
-function projection(page: Page) {
-  return page.evaluate(({ section, key, metas, templates }) => {
-    const db = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__?.databaseDoc.getMap(section).get(key);
-    return db?.get(metas)?.get(templates);
-  }, templateKeys);
-}
 
 Then('all draft rows appear immediately without creating live resources', async ({ page }) => {
   await closeEditor(page);
@@ -478,44 +452,39 @@ Then('all draft rows appear immediately without creating live resources', async 
   expect(privateRequests.get(page)).toEqual([]);
   expect(await page.evaluate(() => document.body.dataset.draftSpinner)).toBeUndefined();
   const meta = await projection(page);
+
   if (!meta) throw new Error('Missing template projection');
   const [template] = JSON.parse(meta);
   const [snapshot] = template.embedded_databases;
+
   expect(snapshot.source_database_id).toBe(originalGrid.get(page));
   expect(JSON.parse(snapshot.raw_data).rows).toHaveLength(4);
 });
 
 When('the other session edits the saved template grid', async ({ page, browser, $testInfo }) => {
-  const size = { width: 1440, height: 900 };
-  const context = await browser.newContext({
-    recordVideo:
-      process.env.PLAYWRIGHT_VIDEO === 'on' ? { dir: $testInfo.outputPath('second-session'), size } : undefined,
-    storageState: peerLogin.get(page),
-    viewport: size,
-  });
-  try {
-    await context.addInitScript(() => {
-      (window as Window & { Cypress?: boolean }).Cypress = true;
-    });
-    const peer = await context.newPage();
-    await peer.goto(page.url(), { waitUntil: 'domcontentloaded' });
-    await expect(peer.getByTestId('database-template-menu-trigger')).toBeVisible({ timeout: 30000 });
-    await action(peer, 'edit');
-    const editor = peer.getByTestId('database-template-editor');
-    await expect(databaseBlocks(editor)).toContainText('First task', { timeout: 30000 });
-    expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
-    await editDraftCell(peer, 1, 'Second task');
-    await closeEditor(peer);
-    await syncTemplates(peer);
-  } finally {
-    await context.close();
-  }
+  await withTemplatePeer(
+    page,
+    browser,
+    $testInfo,
+    async (peer) => {
+      await action(peer, 'edit');
+      const editor = peer.getByTestId('database-template-editor');
+
+      await expect(databaseBlocks(editor)).toContainText('First task', { timeout: 30000 });
+      expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+      await editDraftCell(peer, 1, 'Second task');
+      await closeEditor(peer);
+      await syncTemplates(peer);
+    },
+    peerLogin.get(page)
+  );
 });
 
 Then('the original session sees the same grid with both changes', async ({ page }) => {
   await expect.poll(() => projection(page), { timeout: 30000 }).toContain('Second task');
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
+
   await expect(databaseBlocks(editor)).toContainText('First task');
   await expect(databaseBlocks(editor)).toContainText('Second task');
   await expect(
@@ -541,12 +510,14 @@ Given('the database receives the template saved by Desktop', async ({ page }) =>
     ({ projection, section, key, metas, templates }) => {
       const context = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__;
       const database = context?.databaseDoc.getMap(section).get(key);
+
       if (!database) throw new Error('Missing current database');
       // Each run creates a different parent grid. Rebind only its title
       // field. All document bytes and embedded IDs come from Desktop.
       const metadata = database.get(metas);
       const [existing] = JSON.parse(String(metadata.get(templates)));
       const [record] = JSON.parse(projection);
+
       record.default_cells[0].field_id = existing.default_cells[0].field_id;
       metadata.set(templates, JSON.stringify([record]));
     },
@@ -560,6 +531,7 @@ Given('the database receives the template saved by Desktop', async ({ page }) =>
 When('I edit the Desktop grid in the Web template editor', async ({ page }) => {
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
+
   await expect(editor.getByTestId('row-title-input')).toHaveText('Weekly review');
   await expect(databaseBlocks(editor)).toContainText('Desktop task');
   await editDraftCell(page, 1, 'Web task');
@@ -570,6 +542,7 @@ When('I edit the Desktop grid in the Web template editor', async ({ page }) => {
 Then('reopening the template keeps the Desktop and Web cells in the same grid', async ({ page }) => {
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
+
   await expect(databaseBlocks(editor)).toContainText('First task');
   await expect(databaseBlocks(editor)).toContainText('Desktop task');
   await expect(databaseBlocks(editor)).toContainText('Web task');
@@ -581,12 +554,14 @@ When('I link the current database to the template', async ({ page }) => {
   await watchDraftCells(page);
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
+
   await editor.getByTestId('editor-content').getByText('Priorities').click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('/');
   await page.getByTestId('slash-menu-linkedGrid').click();
   const picker = page.locator('.MuiPopover-paper').last();
+
   await picker.getByText('Editorial planning', { exact: false }).first().click();
   await expect(databaseBlocks(editor)).toHaveCount(1);
   originalGrid.set(page, await inlineDatabaseId(editor));
@@ -594,10 +569,12 @@ When('I link the current database to the template', async ({ page }) => {
 
 Then('the linked draft shows the original page without copying its rows', async ({ page }) => {
   const editor = page.getByTestId('database-template-editor');
+
   await expect(databaseBlocks(editor)).toContainText('Original page', { timeout: 15000 });
   await closeEditor(page);
   const [template] = JSON.parse(String(await projection(page)));
   const [link] = template.embedded_databases;
+
   expect(link.is_linked).toBe(true);
   expect(link.permission_source_view_id).toBeTruthy();
   expect(JSON.parse(link.raw_data).rows).toEqual([]);
@@ -606,6 +583,7 @@ Then('the linked draft shows the original page without copying its rows', async 
 When('I rename the original page and reopen the template', async ({ page }) => {
   await DatabaseGridSelectors.firstCell(page).click();
   const title = DatabaseGridSelectors.textCellEditor(page);
+
   await title.clear();
   await title.pressSequentially('Renamed page');
   await title.press('Enter');
@@ -615,6 +593,7 @@ When('I rename the original page and reopen the template', async ({ page }) => {
 
 Then('the linked grid shows the new title using the same source', async ({ page }) => {
   const editor = page.getByTestId('database-template-editor');
+
   await expect(databaseBlocks(editor)).toContainText('Renamed page', { timeout: 15000 });
   expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
   await closeEditor(page);

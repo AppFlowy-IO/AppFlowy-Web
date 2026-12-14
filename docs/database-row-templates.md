@@ -99,13 +99,16 @@ Web uses Playwright for browser interactions and Jest for storage, React and err
 | Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits through Cloud. The test watches the first render for cell spinners and checks for creation requests. A second scenario opens a Rust and Flutter archive, edits a cell, and reopens the grid. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
 | `row_template_embedded_database` and `legacy_row_template_databases` | Browser applies an independent inline database while preserving the original notes. Graph and interop tests exercise legacy archives and ID remapping. |
 | `template_schedule_sync` and Repeat in `row_template_workflows` | Browser save, reopen and stop. Jest covers lost replies, retries, unavailable data, stale restores and linked or overly deep children. The older-server browser case intercepts only the schedule endpoint with HTTP 404. |
-| `cloud_row_template_repeat` and `mobile_cloud_template_repeat` | Real worker creates a page with its body. In a separate scenario the user copies a parent, then the worker runs the copied grid's monthly rule. Both tests stop the active rule. |
+| `cloud_row_template_repeat` and `mobile_cloud_template_repeat` | A real worker creates pages, resolves the actor and local date, and activates child rules on manual and scheduled copies. Browser cases exercise yearly edits, invalid saves, dropped responses, re-enabling and source deletion. |
+| `cloud_row_template_relations` and `cloud_row_template_filter` | Another session checks the reverse relation, rollup and linked grid. A separate case checks that a view filter overrides an unchecked template default. |
+
+See the [server and client coverage table](database-row-template-parity.md#cloud-behavior-and-client-bdd-coverage) for the exact assertions and remaining gaps.
 
 ## Running the browser scenarios
 
 Use the repository's Playwright setup with a disposable Cloud workspace.
-Eight new scenarios and the existing relation scenario run without the schedule
-flag. The other three require [Cloud Premium #1836](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1836)
+Nine scenarios run without the schedule flag. The other ten require
+[Cloud Premium #1836](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1836)
 with its migrations, document storage and recurring worker running.
 
 ```sh
@@ -120,4 +123,5 @@ displayed the full-template picker and encoded the document again. The
 browser scenarios replay the resulting file. They can run without Flutter.
 Running a native app and Web at the same time remains a separate check.
 The **This page** filter has component and graph coverage. The browser relation
-scenario covers a fixed relation and its computed rollup.
+scenarios cover fixed and reciprocal relations, rollups and a linked grid.
+The live **This page** browser journey is still open.

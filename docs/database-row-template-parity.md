@@ -81,6 +81,35 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
   together. A linked view must never start another series. See Cloud Premium's
   `doc/context/data/row_template_schedule.md`.
 
+## Cloud behavior and client BDD coverage
+
+Use the worker cases in Cloud Premium's
+`doc/context/data/row_template_schedule.md` when changing scheduled copies.
+Web scenarios live in `playwright/bdd/features/database/row-template-workflows.feature`
+and `row-template-relation.feature`. Desktop scenarios live under
+`appflowy_flutter/integration_test/desktop/bdd/database/`. The table describes
+assertions in the suites. Record execution results separately for each PR.
+
+| Cloud behavior | Web Playwright BDD | Desktop Flutter BDD |
+| --- | --- | --- |
+| Read, edit and stop | A second browser context reads the weekly rule, changes to a yearly leap day, loses the successful response and retries. The first reads the change and stops it. | `cloud_row_template_repeat` exchanges monthly, yearly and daily edits with a separate HTTP client for the same account. |
+| Invalid edits | A request interceptor changes one field at a time. The real endpoint rejects the interval, date and zone. Reopening shows the last saved rule. | `cloud_row_template_repeat` sends invalid settings through the HTTP client and checks that the saved rule survives. |
+| Date and creator | Web leaves the app before the due minute. The test reads persisted title, date and person cells from Cloud, then reopens the row and the original template. | `cloud_row_template_repeat` checks the scheduled properties and both mentions across a UTC date boundary. |
+| Repeated saves and stop/start | The filtered row keeps its ID across a repeated save and a stop/start in the same minute. The test checks Cloud through another worker poll. | `cloud_row_template_repeat` replays the weekly rule, re-enables it and checks that the original occurrence stays unique. |
+| Nested defaults and schedules | Manual and scheduled parent copies activate independent monthly rules. A daily parent edit is rejected. The scheduled copy keeps the child view default. | `cloud_row_template_repeat` checks the daily restriction, weekly parent, daily child, template order, remapped defaults, explicit blank override and independent child stop. |
+| Relations and linked views | `row-template-relation` checks both relation directions, the rollup and the original database and row order in a second browser context. | `cloud_row_template_relations` checks both persisted cells, the original grid and a linked filter combining **This page** with a fixed row. |
+| View filters | The Done filter wins over an explicitly unchecked default. | `cloud_row_template_filter` checks the conflicting default, a second unchanged property and the body. |
+| Deleted source | After a confirmed deletion, the worker retires the rule without adding a row. | `cloud_row_template_repeat` checks deletion before the due minute, retirement and unchanged row IDs. |
+| Older Cloud | Only the schedule request returns HTTP 404. Manual creation remains usable. | `test/bdd/database/template_schedule_sync.feature` uses the Flutter widget harness to check the unsupported state and offline retry on desktop and mobile. |
+
+Do not infer full client coverage from a server test. The real three-level
+chain, role changes before publication, loss of access to a relation target,
+calendar edge cases such as DST and short months, and a copied Form's
+Responses view still need dedicated client journeys. Keep lease recovery,
+staged uploads, replica contention and SQL performance in the Cloud suite.
+A second browser context or HTTP client does not exercise a running
+Desktop app and Web together.
+
 ## Two-way check
 
 Use one disposable Cloud workspace with independent client storage. Repeat
@@ -126,8 +155,12 @@ RUN_CLOUD_TEMPLATE_SCHEDULES=1 pnpm exec playwright test -c playwright.bdd.confi
 
 On macOS also run the affected Flutter BDD scenarios in
 `appflowy_flutter/integration_test/desktop/bdd/database/`, including
-`row_template_workflows`, `cloud_row_template_embedded_database` and
-`cloud_row_template_repeat`. For shared Flutter changes include
+`row_template_workflows`, `cloud_row_template_embedded_database`,
+`cloud_row_template_repeat`, `cloud_row_template_relations` and
+`cloud_row_template_filter`. Use `--dart-define=RUN_CLOUD_TEMPLATE_REPEAT=true`
+for the scheduler cases with a disposable local Cloud stack. See the
+Cloud template Repeat section of `appflowy_flutter/integration_test/runner.md`.
+For shared Flutter changes include
 `mobile/bdd/database/mobile_row_templates.feature` under the integration
 test root. A browser opening a native fixture verifies decoding. Only two
 independent running clients can verify the full interactive round trip.
