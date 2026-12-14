@@ -168,6 +168,25 @@ describe('Desktop-compatible template drafts', () => {
     }
   });
 
+  it('preserves both i64 attribution fields without changing safe integers or JSON in cell text', () => {
+    const text = '{"created_by":9223372036854775807,"last_edited_by":9223372036854775806}';
+    const archive = parseArchive(`{
+      "database_id":"${grid.source_database_id}", "views":[], "fields":[],
+      "rows":[
+        { "created_by" : 9223372036854775807, "last_edited_by": 9223372036854775806, "id":"${uuid()}",
+          "cells":{"notes":{"data":${JSON.stringify(text)}}} },
+        { "id":"${uuid()}", "created_by":9007199254740991, "last_edited_by":null }
+      ]
+    }`);
+
+    expect(archive.rows[0]).toMatchObject({
+      created_by: '9223372036854775807',
+      last_edited_by: '9223372036854775806',
+      cells: { notes: { data: text } },
+    });
+    expect(archive.rows[1]).toMatchObject({ created_by: Number.MAX_SAFE_INTEGER, last_edited_by: null });
+  });
+
   it('preserves the identity of a Flutter document and nested Rust database through a Web edit', () => {
     const { doc, open, read, metas } = setup();
     const draft = open();
@@ -186,6 +205,9 @@ describe('Desktop-compatible template drafts', () => {
     expect(read()).toMatchObject({ templateId: fixture.template_id, docViewId: fixture.doc_view_id });
     expect(read().embeddedDatabases[0].rawData).toContain('Desktop task');
     expect(read().embeddedDatabases[0].rawData).toContain('668572805830283264');
+    const saved = parseArchive(read().embeddedDatabases[0].rawData);
+    expect(saved.rows[0].last_edited_by).toBe('668572805830283264');
+    expect(saved.rows[3]).toMatchObject({ created_by: '668572805830283264', last_edited_by: '668572805830283264' });
     const reopened = open();
     expect(primary(reopened.preview(viewId)!).get('data')).toBe('Updated on Web');
     reopened.dispose();

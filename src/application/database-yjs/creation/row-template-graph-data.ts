@@ -112,24 +112,17 @@ export function blockViews(data: TemplateRecord): string[] {
   return [...new Set(ids.map((id) => uuid(id, 'database view')))];
 }
 
+// Desktop writes i64 user IDs as JSON numbers. Quote unsafe integers before
+// parsing because older engines do not expose the source digits to a reviver.
+// Match complete object members so escaped JSON in cell text stays untouched.
+const ARCHIVE_AUTHOR = /([,{]\s*"(?:created_by|last_edited_by)"\s*:\s*)(-?[1-9]\d{15,})(?=\s*[,}])/g;
+
 export function parseArchive(raw: string, expectedDatabase?: string): TemplateDatabaseArchive {
   if (raw.length > 2 * 1024 * 1024) throw new Error('Template archive exceeds its size limit');
-  // Desktop serializes i64 author IDs as JSON numbers. The primitive source
-  // preserves their decimal digits when a different cell is edited on Web.
-  const value = record(
-    JSON.parse(raw, (key, value, context?: { source?: string }) => {
-      if (
-        (key === 'created_by' || key === 'last_edited_by') &&
-        typeof value === 'number' &&
-        !Number.isSafeInteger(value)
-      ) {
-        return context?.source ?? null;
-      }
-
-      return value;
-    }),
-    'database archive'
+  const json = raw.replace(ARCHIVE_AUTHOR, (match, prefix: string, digits: string) =>
+    Number.isSafeInteger(Number(digits)) ? match : `${prefix}"${digits}"`
   );
+  const value = record(JSON.parse(json), 'database archive');
   const databaseId = uuid(value.database_id, 'database');
 
   if (expectedDatabase && databaseId !== expectedDatabase) throw new Error('Template archive database identity changed');
