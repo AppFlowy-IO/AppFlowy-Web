@@ -60,11 +60,17 @@ selects them through **Apply template**.
 The [Notion repeat walkthrough](https://www.notion.com/help/guides/automate-work-repeating-database-templates)
 also includes several weekdays in one rule. AppFlowy supports one interval
 and start per template. Use separate weekly templates for different weekdays.
-Presets represent interval one. **Custom** exposes the unit and interval.
+Presets represent interval one. **Custom** enables the unit and interval.
 Both use the same serialized rule and reopen without changing the time zone.
 
 ## UI behavior to check in both clients
 
+- In **Repeat**, keep the fields and action buttons in place when changing
+  presets or editing values. Disable the unit and interval outside **Custom**.
+  **Does not repeat** disables the start and time zone too. Disabled draft
+  values must never block stopping the schedule. Reserve space for localized
+  errors, including when clearing the interval or entering an invalid zone.
+  Compare the dialog and control bounds in Playwright and Flutter BDD.
 - Check the **New** menu with and without saved templates. Saved templates
   appear before the empty row, with **New template** at the bottom. Where
   scheduling is supported, **Repeat** comes first under **•••**.

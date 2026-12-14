@@ -238,22 +238,100 @@ Then("the new row shows today's date and resolved date and creator mentions", as
   await expect(mention).not.toBeEmpty();
 });
 
+function repeatLayout(page: Page) {
+  return repeat(page).evaluate((form) =>
+    [form, ...form.querySelectorAll('button, select, input')].map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+
+      return { x, y, width, height };
+    })
+  );
+}
+
+When('I open Repeat in a narrow window in dark mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-dark-mode', 'true');
+  await action(page, 'repeat');
+  await expect(frequency(page)).toBeEnabled();
+  await page.setViewportSize({ width: 360, height: 800 });
+});
+
+Then('the controls stay in place across presets, custom edits and validation', async ({ page }) => {
+  const dialog = repeat(page);
+  const interval = dialog.getByRole('spinbutton');
+  const start = dialog.getByTestId('template-repeat-start');
+  const unit = dialog.getByTestId('template-repeat-custom-unit');
+  const layout = await repeatLayout(page);
+
+  await expect(start).toBeDisabled();
+  for (const choice of ['daily', 'weekly', 'monthly', 'yearly']) {
+    await frequency(page).selectOption(choice);
+    await expect(unit).toBeDisabled();
+    await expect(unit).toHaveValue(choice);
+    await expect(interval).toBeDisabled();
+    await expect(start).toBeEnabled();
+    expect(await repeatLayout(page)).toEqual(layout);
+  }
+
+  await frequency(page).selectOption('custom');
+  await unit.selectOption('monthly');
+  await start.clear();
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  expect(await repeatLayout(page)).toEqual(layout);
+  await start.fill('2099-03-04T16:00');
+  await interval.fill('2');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  expect(await repeatLayout(page)).toEqual(layout);
+});
+
+Then('I can still reach Save and Cancel in a short window', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 460 });
+  const dialog = repeat(page);
+  const save = dialog.getByRole('button', { name: 'Save' });
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  const zone = dialog.getByTestId('template-repeat-zone');
+
+  await expect(save).toBeInViewport({ ratio: 1 });
+  const position = await save.boundingBox();
+
+  await zone.click();
+  await zone.fill('Invalid');
+  await expect(save).toBeDisabled();
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  expect(await save.boundingBox()).toEqual(position);
+  await zone.fill('UTC');
+  await expect(save).toBeEnabled();
+  expect(await save.boundingBox()).toEqual(position);
+  await cancel.click();
+  await expect(dialog).toBeHidden();
+});
+
 When('I schedule the template every two weeks in Paris', async ({ page }) => {
   await action(page, 'repeat');
+  await expect(frequency(page)).toBeEnabled();
+  const layout = await repeatLayout(page);
+
+  await frequency(page).selectOption('weekly');
+  expect(await repeatLayout(page)).toEqual(layout);
   await frequency(page).selectOption('custom');
   await page.getByTestId('template-repeat-custom-unit').selectOption('weekly');
+  expect(await repeatLayout(page)).toEqual(layout);
   const dialog = repeat(page);
   const interval = dialog.getByRole('spinbutton');
   const zone = dialog.getByTestId('template-repeat-zone');
 
-  await interval.fill('366');
+  await interval.clear();
+  expect(await repeatLayout(page)).toEqual(layout);
+  await interval.pressSequentially('366');
   await zone.fill('Not/AZone');
   await expect(interval).toHaveAccessibleDescription('Enter a whole number from 1 to 365.');
   await expect(zone).toHaveAccessibleDescription('Select a time zone such as Europe/Paris.');
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(await repeatLayout(page)).toEqual(layout);
   await interval.fill('2');
   await page.getByTestId('template-repeat-start').fill('2099-02-03T09:30');
   await page.getByTestId('template-repeat-zone').fill('Europe/Paris');
+  expect(await repeatLayout(page)).toEqual(layout);
   await saveRepeat(page);
 });
 
@@ -267,12 +345,17 @@ Then('reopening Repeat shows the saved rule', async ({ page }) => {
 });
 
 When('I turn off Repeat', async ({ page }) => {
+  await expect(frequency(page)).toBeEnabled();
+  const layout = await repeatLayout(page);
+
   await frequency(page).selectOption('');
+  expect(await repeatLayout(page)).toEqual(layout);
   await saveRepeat(page);
 });
 
 Then('the schedule is cleared', async ({ page }) => {
   await action(page, 'repeat');
+  await expect(frequency(page)).toBeEnabled();
   await expect(frequency(page)).toHaveValue('');
 });
 

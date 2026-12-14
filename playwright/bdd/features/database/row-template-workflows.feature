@@ -45,6 +45,12 @@ Feature: Use a database template in Web
     When I turn off Repeat
     Then the schedule is cleared
 
+  @cloud-template-schedules
+  Scenario: Keep Repeat steady while editing in a compact window
+    When I open Repeat in a narrow window in dark mode
+    Then the controls stay in place across presets, custom edits and validation
+    And I can still reach Save and Cancel in a short window
+
   Scenario: See both default scopes and navigate template actions with the keyboard
     When I set the same template as both the database and view default
     Then keyboard focus distinguishes row creation from template settings

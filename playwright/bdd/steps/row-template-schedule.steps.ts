@@ -164,7 +164,8 @@ Then(
     await closeEditor(page);
     await action(page, 'repeat');
     await expect(frequency(page)).toHaveValue('daily');
-    await expect(repeat(page).getByRole('spinbutton')).toHaveCount(0);
+    await expect(repeat(page).getByRole('spinbutton')).toBeDisabled();
+    await expect(repeat(page).getByRole('spinbutton')).toHaveValue('1');
     await expect(page.getByTestId('template-repeat-start')).toHaveValue(start);
     await expect(page.getByTestId('template-repeat-zone')).toHaveValue('UTC');
   }
@@ -258,8 +259,14 @@ Then('reopening Web shows both resolved mentions and leaves the template variabl
 
   await expect(editor.getByTestId('row-title-input')).toHaveText('Planning @today');
   await expect(editor.locator('.mention')).toContainText(['@today', '@me']);
-  await expect(editor.getByTestId('template-variable-field-' + fields.date)).toHaveAttribute('data-template-token', '@now');
-  await expect(editor.getByTestId('template-variable-field-' + fields.person)).toHaveAttribute('data-template-token', '@me');
+  await expect(editor.getByTestId('template-variable-field-' + fields.date)).toHaveAttribute(
+    'data-template-token',
+    '@now'
+  );
+  await expect(editor.getByTestId('template-variable-field-' + fields.person)).toHaveAttribute(
+    'data-template-token',
+    '@me'
+  );
   await closeEditor(page);
   expect(await tracker.added()).toEqual([id]);
 });

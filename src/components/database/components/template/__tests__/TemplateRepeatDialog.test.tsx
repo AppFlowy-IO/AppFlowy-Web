@@ -35,7 +35,7 @@ it('describes each invalid field independently and saves the corrected rule', as
   const close = open();
   const preset = await screen.findByRole('combobox', { name: 'Repeat' });
 
-  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>('spinbutton').disabled).toBe(true);
   fireEvent.change(preset, { target: { value: 'custom' } });
   const interval = await screen.findByRole('spinbutton', { name: 'Interval' });
   const zone = screen.getByLabelText('Time zone');
@@ -92,8 +92,42 @@ it('reopens custom schedules and resets the interval when switching back to a pr
   expect(screen.getByLabelText<HTMLSelectElement>('Frequency').value).toBe(rule.frequency);
   expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('3');
   fireEvent.change(preset, { target: { value: 'monthly' } });
-  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>('spinbutton').disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('1');
+  expect(screen.getByLabelText<HTMLSelectElement>('Frequency').disabled).toBe(true);
+  expect(screen.getByLabelText<HTMLSelectElement>('Frequency').value).toBe('monthly');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith({ ...rule, frequency: 'monthly', interval: 1 });
+});
+
+it('keeps the same fields and draft values when switching off, but ignores disabled errors on save', async () => {
+  const save = jest.fn();
+
+  load.mockResolvedValueOnce({ rule: null, save });
+  const close = open();
+  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+  const interval = screen.getByRole<HTMLInputElement>('spinbutton');
+  const unit = screen.getByLabelText<HTMLSelectElement>('Frequency');
+  const zone = screen.getByLabelText<HTMLInputElement>('Time zone');
+  const start = screen.getByLabelText<HTMLInputElement>('First occurrence');
+  const fields = [interval, unit, zone, start];
+
+  expect(fields.every((field) => field.disabled)).toBe(true);
+  fireEvent.change(preset, { target: { value: 'custom' } });
+  expect(fields.every((field) => !field.disabled)).toBe(true);
+  fireEvent.change(interval, { target: { value: '' } });
+  fireEvent.change(zone, { target: { value: 'Not/AZone' } });
+  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  fireEvent.change(preset, { target: { value: '' } });
+  expect(fields.every((field) => field.isConnected && field.disabled)).toBe(true);
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(preset, { target: { value: 'custom' } });
+  expect(interval.value).toBe('');
+  expect(zone.value).toBe('Not/AZone');
+  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  fireEvent.change(preset, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledWith(null);
 });
