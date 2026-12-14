@@ -1,5 +1,5 @@
 import CircularProgress from '@mui/material/CircularProgress';
-import { forwardRef, memo, useCallback, useEffect, useRef, useState, type ForwardedRef } from 'react';
+import { forwardRef, memo, useContext, useCallback, useEffect, useRef, useState, type ForwardedRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Transforms } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
@@ -16,6 +16,8 @@ import { DatabaseNode, EditorElementProps } from '@/components/editor/editor.typ
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Log } from '@/utils/log';
 
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
+import { DraftDatabaseBlock } from '@/components/database/components/template/DraftDatabaseBlock';
 import { DatabaseContent } from './components/DatabaseContent';
 import { useDatabaseDeletionStatus } from './hooks/useDatabaseDeletionStatus';
 import { useDocumentLoader } from './hooks/useDocumentLoader';
@@ -423,9 +425,25 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
 
 export const DatabaseBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<DatabaseNode>>(({ node, children, ...attributes }, ref) => {
+    const owner = useContext(TemplateParentContext);
+    const { viewId } = useEditorContext();
+    const draft = owner?.documentId === viewId ? owner.draft : undefined;
     const placeholderKind = getDatabasePlaceholderKind(node.data);
     const editor = useSlateStatic();
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
+
+    if (draft && !placeholderKind) {
+      return (
+        <div {...attributes} className='relative w-full'>
+          <div ref={ref} className='absolute left-0 top-0 h-full w-full caret-transparent'>
+            {children}
+          </div>
+          <div contentEditable={false} className='container-bg relative my-1 flex w-full select-none flex-col'>
+            <DraftDatabaseBlock node={node} draft={draft} readOnly={readOnly} />
+          </div>
+        </div>
+      );
+    }
 
     if (placeholderKind) {
       return (

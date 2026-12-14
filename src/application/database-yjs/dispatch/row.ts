@@ -58,7 +58,7 @@ import {
   readDatabaseRowTemplateState,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
-import { readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
+import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
@@ -959,7 +959,7 @@ export function useDuplicateRowDispatch() {
         let documentState: Uint8Array | undefined;
 
         const cachedDocument = getCachedRowSubDoc(sourceMeta.documentId) ?? getCachedProviderDoc(sourceMeta.documentId);
-        const hasCachedContent = cachedDocument && readTemplateDocumentEmptiness(cachedDocument) === false;
+        const hasCachedContent = cachedDocument && readRowDocumentEmptiness(cachedDocument) === false;
         // Legacy rows may have neither emptiness metadata nor a materialized body.
         // Only an explicit absence result can skip loading an unknown document.
         const needsDocument =
@@ -983,7 +983,7 @@ export function useDuplicateRowDispatch() {
 
           assertCurrent();
           if (!sourceDoc) throw new Error('Source Row document is unavailable');
-          const empty = readTemplateDocumentEmptiness(sourceDoc);
+          const empty = readRowDocumentEmptiness(sourceDoc);
 
           if (empty === undefined) throw new Error('Source Row document is incomplete');
           if (empty && sourceMeta.isEmptyDocument === false) throw new Error('Source Row document is still empty');

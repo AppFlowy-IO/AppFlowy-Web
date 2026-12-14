@@ -114,7 +114,22 @@ export function blockViews(data: TemplateRecord): string[] {
 
 export function parseArchive(raw: string, expectedDatabase?: string): TemplateDatabaseArchive {
   if (raw.length > 2 * 1024 * 1024) throw new Error('Template archive exceeds its size limit');
-  const value = record(JSON.parse(raw), 'database archive');
+  // Desktop serializes i64 author IDs as JSON numbers. The primitive source
+  // preserves their decimal digits when a different cell is edited on Web.
+  const value = record(
+    JSON.parse(raw, (key, value, context?: { source?: string }) => {
+      if (
+        (key === 'created_by' || key === 'last_edited_by') &&
+        typeof value === 'number' &&
+        !Number.isSafeInteger(value)
+      ) {
+        return context?.source ?? null;
+      }
+
+      return value;
+    }),
+    'database archive'
+  );
   const databaseId = uuid(value.database_id, 'database');
 
   if (expectedDatabase && databaseId !== expectedDatabase) throw new Error('Template archive database identity changed');
@@ -307,7 +322,10 @@ export function databaseDocument(
   // Frozen snapshots retain their source document ownership, including child-page parents.
   const oldMetas = archive.row_templates_meta;
 
-  if (oldMetas) {
+  if (oldMetas && databaseId === archive.database_id) {
+    // A scratch editor keeps the native identities. Only publication assigns new IDs.
+    for (const [key, value] of Object.entries(oldMetas)) if (key !== 'iid') metas.set(key, value);
+  } else if (oldMetas) {
     // Use the shared projection reader: v2 entries and tombstones may be newer than the array.
     const source = new Y.Doc();
     const sourceMetas = source.getMap('metas');
@@ -480,4 +498,75 @@ export function archivedRowDocument(
   if (meta?.icon_url) metas.set(uuidv5('icon_id', rowId), meta.icon_url);
   if (meta?.cover) metas.set(uuidv5('cover_id', rowId), JSON.stringify(meta.cover));
   return doc;
+}
+
+// Live legacy sources and in-memory previews have the same Desktop archive wire format.
+export function captureDatabaseArchive(doc: Y.Doc, id: string): TemplateDatabaseArchive {
+  const root = doc.getMap('data').get('database');
+
+  if (!(root instanceof Y.Map) || root.get('id') !== id) throw new Error('Template database identity changed');
+  const value = record(templateJson(root.toJSON()), 'database');
+  const views = Object.values(record(value.views, 'database views')).map((view): TemplateDatabaseView => {
+    const source = record(view, 'database view');
+
+    return {
+      ...source,
+      id: uuid(source.id, 'database view'),
+      database_id: id,
+      name: String(source.name ?? ''),
+      layout: Number(source.layout),
+      row_orders: (source.row_orders ?? []) as TemplateDatabaseView['row_orders'],
+      field_orders: (source.field_orders ?? []) as TemplateDatabaseView['field_orders'],
+      group_settings: source.groups ?? [],
+    };
+  });
+  const fields = Object.values(record(value.fields, 'database fields')).map((field) => {
+    const source = record(field, 'database field');
+
+    return {
+      id: source.id,
+      name: source.name ?? '',
+      icon: source.icon ?? '',
+      is_primary: source.is_primary ?? false,
+      field_type: source.ty,
+      type_options: source.type_option ?? {},
+    };
+  });
+
+  return {
+    database_id: id,
+    views,
+    fields,
+    rows: [],
+    form_field_settings: Object.fromEntries(
+      views.map((view) => [view.id, record(view.form_field_settings ?? {}, 'Form settings')])
+    ),
+    calculations: Object.fromEntries(views.map((view) => [view.id, (view.calculations ?? []) as TemplateRecord[]])),
+    row_templates_meta: record(value.metas ?? {}, 'database metadata'),
+  };
+}
+
+export function captureArchiveRows(archive: TemplateDatabaseArchive, rows: Y.Doc[]): TemplateDatabaseArchive {
+  const id = archive.database_id;
+  const rowMetas: Record<string, TemplateRecord> = {};
+  const values = rows.map((doc) => {
+    const root = doc.getMap('data').get('data');
+    const meta = doc.getMap('data').get('meta');
+
+    if (!(root instanceof Y.Map) || root.get('id') !== doc.guid || root.get('database_id') !== id)
+      throw new Error('Template row belongs to another database');
+    rowMetas[doc.guid] = {
+      is_document_empty: !(meta instanceof Y.Map) || meta.get(uuidv5('is_document_empty', doc.guid)) !== false,
+      attachment_count: meta instanceof Y.Map ? meta.get(uuidv5('attachment_count', doc.guid)) ?? 0 : 0,
+      open_comment_count: 0,
+      icon_url: meta instanceof Y.Map ? meta.get(uuidv5('icon_id', doc.guid)) ?? null : null,
+      cover:
+        meta instanceof Y.Map && meta.get(uuidv5('cover_id', doc.guid))
+          ? JSON.parse(String(meta.get(uuidv5('cover_id', doc.guid))))
+          : null,
+    };
+    return record(templateJson(root.toJSON()), 'row');
+  });
+
+  return { ...archive, rows: values, row_metas: rowMetas };
 }

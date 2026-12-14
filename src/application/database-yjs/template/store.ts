@@ -274,42 +274,4 @@ export class DatabaseRowTemplateStore {
 
     return true;
   }
-
-  /**
-   * Publishes a server-only source while a Desktop snapshot is converted to a
-   * live row document. An empty name keeps the record out of both Web and
-   * Flutter template lists without changing Desktop's persisted field shape.
-   */
-  upsertTransientMigrationSource(template: DatabaseRowTemplate): DatabaseRowTemplate {
-    const updated: DatabaseRowTemplate = {
-      ...template,
-      name: '',
-      embeddedDatabases: sanitizeEmbeddedDatabases(template.embeddedDatabases),
-      defaultCells: sanitizeTemplateCells(this.database, template.defaultCells),
-      updatedAtMs: Date.now(),
-    };
-    const records = readTemplateRecords(this.database.get(YjsDatabaseKey.metas)).filter(
-      (record) => record.template_id !== updated.templateId
-    );
-
-    records.push({ ...serializeDatabaseRowTemplate(updated) });
-    transact(this.database, () => {
-      writeTemplateRecords(ensureMetas(this.database), records);
-    });
-
-    return updated;
-  }
-
-  deleteTransientMigrationSource(templateId: string): boolean {
-    const records = readTemplateRecords(this.database.get(YjsDatabaseKey.metas));
-    const remaining = records.filter((record) => record.template_id !== templateId);
-
-    if (remaining.length === records.length) return false;
-
-    transact(this.database, () => {
-      writeTemplateRecords(ensureMetas(this.database), remaining);
-    });
-
-    return true;
-  }
 }

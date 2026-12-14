@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, type Page, type Locator } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
-import { YjsEditorKey, type YDatabaseRow } from '../../../src/application/types';
+import { YjsEditorKey, YjsDatabaseKey, type YDatabaseRow } from '../../../src/application/types';
 import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
 import { addFieldWithType } from '../../support/field-type-helpers';
 import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
@@ -386,4 +388,235 @@ Then('the new row has a creation time and a creator without any variable markers
   expect(values.includeTime).toBe(true);
   expect(Math.abs(values.time - Date.now() / 1000)).toBeLessThan(90);
   expect(JSON.parse(String(values.person))).toEqual([expect.stringMatching(/^[a-f0-9-]{36}$/i)]);
+});
+
+const privateRequests = new WeakMap<Page, string[]>();
+const peerLogin = new WeakMap<Page, Awaited<ReturnType<ReturnType<Page['context']>['storageState']>>>();
+
+Given('another session can open this database', async ({ page }) => {
+  // Save sign-in before inserting the grid. The new grid must reach the
+  // other session through collaboration, even if sign-in uses IndexedDB.
+  peerLogin.set(page, await page.context().storageState({ indexedDB: true }));
+  const requests: string[] = [];
+  privateRequests.set(page, requests);
+  page.on('request', (req) => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() === 'POST' && /\/(v2\/page-view\/|v2\/database\/[^/]+\/row\/|row-document)/.test(path))
+      requests.push(path);
+  });
+  await watchDraftCells(page);
+});
+
+async function watchDraftCells(page: Page) {
+  await page.evaluate(() => {
+    const indicator = '[data-testid^="primary-cell-loading-"]';
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const el of record.addedNodes) {
+          if (
+            el instanceof Element &&
+            (el.matches(indicator) || el.querySelector(indicator)) &&
+            (el.closest('[data-testid="database-template-editor"]') ||
+              (record.target as Element).closest?.('[data-testid="database-template-editor"]'))
+          ) {
+            document.body.dataset.draftSpinner = 'seen';
+          }
+        }
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+}
+
+async function editDraftCell(page: Page, index: number, name: string) {
+  const grid = databaseBlocks(page.getByTestId('database-template-editor'));
+  const row = grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])').nth(index);
+  await row.locator('[data-testid^="grid-cell-"]').first().click();
+  const text = DatabaseGridSelectors.textCellEditor(grid);
+  await expect(text).toBeVisible();
+  await text.pressSequentially(name);
+  await text.press('Enter');
+  await expect(row).toContainText(name);
+}
+
+When('I edit a cell and add a row in the draft grid', async ({ page }) => {
+  const grid = databaseBlocks(page.getByTestId('database-template-editor'));
+  await expect(grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')).toHaveCount(3);
+  await editDraftCell(page, 0, 'First task');
+  await grid.getByTestId('grid-new-row').click();
+  await expect(grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')).toHaveCount(4);
+});
+
+async function syncTemplates(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const test = window as Window & { __TEST_FLUSH_ALL_SYNC__?: () => Promise<boolean> };
+          return test.__TEST_FLUSH_ALL_SYNC__?.();
+        }),
+      { timeout: 30000 }
+    )
+    .toBe(true);
+}
+
+const templateKeys = {
+  section: YjsEditorKey.data_section,
+  key: YjsEditorKey.database,
+  metas: YjsDatabaseKey.metas,
+  templates: YjsDatabaseKey.row_templates,
+} as const;
+
+function projection(page: Page) {
+  return page.evaluate(({ section, key, metas, templates }) => {
+    const db = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__?.databaseDoc.getMap(section).get(key);
+    return db?.get(metas)?.get(templates);
+  }, templateKeys);
+}
+
+Then('all draft rows appear immediately without creating live resources', async ({ page }) => {
+  await closeEditor(page);
+  await syncTemplates(page);
+  expect(privateRequests.get(page)).toEqual([]);
+  expect(await page.evaluate(() => document.body.dataset.draftSpinner)).toBeUndefined();
+  const meta = await projection(page);
+  if (!meta) throw new Error('Missing template projection');
+  const [template] = JSON.parse(meta);
+  const [snapshot] = template.embedded_databases;
+  expect(snapshot.source_database_id).toBe(originalGrid.get(page));
+  expect(JSON.parse(snapshot.raw_data).rows).toHaveLength(4);
+});
+
+When('the other session edits the saved template grid', async ({ page, browser, $testInfo }) => {
+  const size = { width: 1440, height: 900 };
+  const context = await browser.newContext({
+    recordVideo:
+      process.env.PLAYWRIGHT_VIDEO === 'on' ? { dir: $testInfo.outputPath('second-session'), size } : undefined,
+    storageState: peerLogin.get(page),
+    viewport: size,
+  });
+  try {
+    await context.addInitScript(() => {
+      (window as Window & { Cypress?: boolean }).Cypress = true;
+    });
+    const peer = await context.newPage();
+    await peer.goto(page.url(), { waitUntil: 'domcontentloaded' });
+    await expect(peer.getByTestId('database-template-menu-trigger')).toBeVisible({ timeout: 30000 });
+    await action(peer, 'edit');
+    const editor = peer.getByTestId('database-template-editor');
+    await expect(databaseBlocks(editor)).toContainText('First task', { timeout: 30000 });
+    expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+    await editDraftCell(peer, 1, 'Second task');
+    await closeEditor(peer);
+    await syncTemplates(peer);
+  } finally {
+    await context.close();
+  }
+});
+
+Then('the original session sees the same grid with both changes', async ({ page }) => {
+  await expect.poll(() => projection(page), { timeout: 30000 }).toContain('Second task');
+  await action(page, 'edit');
+  const editor = page.getByTestId('database-template-editor');
+  await expect(databaseBlocks(editor)).toContainText('First task');
+  await expect(databaseBlocks(editor)).toContainText('Second task');
+  await expect(
+    databaseBlocks(editor).locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])')
+  ).toHaveCount(4);
+  expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+  await closeEditor(page);
+  expect(await page.evaluate(() => document.body.dataset.draftSpinner)).toBeUndefined();
+  expect(privateRequests.get(page)).toEqual([]);
+});
+
+Given('the database receives the template saved by Desktop', async ({ page }) => {
+  // Exercise the compatibility projection written by older desktop clients.
+  // The fixture contains an actual Rust DatabaseSnapshot and Flutter DocumentDataPB.
+  const projection = readFileSync(
+    'src/application/database-yjs/template/__tests__/fixtures/desktop_owned_grid.json',
+    'utf8'
+  );
+  const [template] = JSON.parse(projection);
+
+  originalGrid.set(page, template.embedded_databases[0].source_database_id);
+  await page.evaluate(
+    ({ projection, section, key, metas, templates }) => {
+      const context = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__;
+      const database = context?.databaseDoc.getMap(section).get(key);
+      if (!database) throw new Error('Missing current database');
+      // Each run creates a different parent grid. Rebind only its title
+      // field. All document bytes and embedded IDs come from Desktop.
+      const metadata = database.get(metas);
+      const [existing] = JSON.parse(String(metadata.get(templates)));
+      const [record] = JSON.parse(projection);
+      record.default_cells[0].field_id = existing.default_cells[0].field_id;
+      metadata.set(templates, JSON.stringify([record]));
+    },
+    {
+      projection,
+      ...templateKeys,
+    } as const
+  );
+});
+
+When('I edit the Desktop grid in the Web template editor', async ({ page }) => {
+  await action(page, 'edit');
+  const editor = page.getByTestId('database-template-editor');
+  await expect(editor.getByTestId('row-title-input')).toHaveText('Weekly review');
+  await expect(databaseBlocks(editor)).toContainText('Desktop task');
+  await editDraftCell(page, 1, 'Web task');
+  await closeEditor(page);
+  await syncTemplates(page);
+});
+
+Then('reopening the template keeps the Desktop and Web cells in the same grid', async ({ page }) => {
+  await action(page, 'edit');
+  const editor = page.getByTestId('database-template-editor');
+  await expect(databaseBlocks(editor)).toContainText('First task');
+  await expect(databaseBlocks(editor)).toContainText('Desktop task');
+  await expect(databaseBlocks(editor)).toContainText('Web task');
+  expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+  await closeEditor(page);
+});
+
+When('I link the current database to the template', async ({ page }) => {
+  await watchDraftCells(page);
+  await action(page, 'edit');
+  const editor = page.getByTestId('database-template-editor');
+  await editor.getByTestId('editor-content').getByText('Priorities').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/');
+  await page.getByTestId('slash-menu-linkedGrid').click();
+  const picker = page.locator('.MuiPopover-paper').last();
+  await picker.getByText('Editorial planning', { exact: false }).first().click();
+  await expect(databaseBlocks(editor)).toHaveCount(1);
+  originalGrid.set(page, await inlineDatabaseId(editor));
+});
+
+Then('the linked draft shows the original page without copying its rows', async ({ page }) => {
+  const editor = page.getByTestId('database-template-editor');
+  await expect(databaseBlocks(editor)).toContainText('Original page', { timeout: 15000 });
+  await closeEditor(page);
+  const [template] = JSON.parse(String(await projection(page)));
+  const [link] = template.embedded_databases;
+  expect(link.is_linked).toBe(true);
+  expect(link.permission_source_view_id).toBeTruthy();
+  expect(JSON.parse(link.raw_data).rows).toEqual([]);
+});
+
+When('I rename the original page and reopen the template', async ({ page }) => {
+  await DatabaseGridSelectors.firstCell(page).click();
+  const title = DatabaseGridSelectors.textCellEditor(page);
+  await title.clear();
+  await title.pressSequentially('Renamed page');
+  await title.press('Enter');
+  await expect(DatabaseGridSelectors.firstCell(page)).toContainText('Renamed page');
+  await action(page, 'edit');
+});
+
+Then('the linked grid shows the new title using the same source', async ({ page }) => {
+  const editor = page.getByTestId('database-template-editor');
+  await expect(databaseBlocks(editor)).toContainText('Renamed page', { timeout: 15000 });
+  expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
+  await closeEditor(page);
+  expect(await page.evaluate(() => document.body.dataset.draftSpinner)).toBeUndefined();
 });

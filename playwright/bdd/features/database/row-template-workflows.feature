@@ -59,3 +59,22 @@ Feature: Use a database template in Web
   Scenario: Resolve dynamic properties on the new row
     When I set a date property to now and a person property to the creator
     Then the new row has a creation time and a creator without any variable markers
+
+  Scenario: Edit a private inline grid and sync the template across sessions
+    Given another session can open this database
+    When I add a new inline grid to the template
+    And I edit a cell and add a row in the draft grid
+    Then all draft rows appear immediately without creating live resources
+    When the other session edits the saved template grid
+    Then the original session sees the same grid with both changes
+
+  Scenario: Reopen an inline database saved by Desktop
+    Given the database receives the template saved by Desktop
+    When I edit the Desktop grid in the Web template editor
+    Then reopening the template keeps the Desktop and Web cells in the same grid
+
+  Scenario: A linked grid reads live rows while keeping its view in the template
+    When I link the current database to the template
+    Then the linked draft shows the original page without copying its rows
+    When I rename the original page and reopen the template
+    Then the linked grid shows the new title using the same source

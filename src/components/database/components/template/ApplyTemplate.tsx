@@ -1,7 +1,7 @@
 import { Dialog } from '@mui/material';
 import { FilePlus2 } from 'lucide-react';
 import isEqual from 'lodash-es/isEqual';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -21,7 +21,7 @@ import {
 } from '@/application/database-yjs/template';
 import { captureTemplateDestination, ChangedPageError } from '@/application/database-yjs/template/apply';
 import { copyTemplateViews } from '@/application/database-yjs/template/apply-views';
-import { readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
+import { decodeTemplateDocumentSnapshot, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
 import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { getCachedProviderDoc } from '@/application/db';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
@@ -104,6 +104,15 @@ function ApplyDialog({
   const [error, setError] = useState('');
   const active = useRef(false);
   const selected = templates.find((template) => template.templateId === id);
+  // Older writers may have saved the wrong flag for an inline Flutter paragraph.
+  // Decode only the selected archive. The submit path reports any corrupt data.
+  const emptyBody = useMemo(() => {
+    try {
+      return decodeTemplateDocumentSnapshot(selected?.documentData)?.isDocumentEmpty ?? selected?.isDocumentEmpty;
+    } catch {
+      return false;
+    }
+  }, [selected]);
   const initial = useRef({
     row,
     doc,
@@ -322,7 +331,7 @@ function ApplyDialog({
                   <input
                     type='radio'
                     checked={replace}
-                    disabled={selected?.isDocumentEmpty}
+                    disabled={emptyBody}
                     onChange={() => setReplace(true)}
                   />
                   {t('grid.rowTemplate.replace', { defaultValue: 'Replace' })}
@@ -349,7 +358,7 @@ function ApplyDialog({
             {t('button.cancel')}
           </Button>
           <Button
-            disabled={busy || !selected || (selected.isDocumentEmpty && !properties && !appearance) || !!error}
+            disabled={busy || !selected || (emptyBody && !properties && !appearance) || !!error}
             loading={busy}
             onClick={() => void apply()}
             data-testid='confirm-apply-template'

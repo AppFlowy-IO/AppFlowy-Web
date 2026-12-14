@@ -4,42 +4,34 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
-import * as Y from 'yjs';
+import type { YjsEditor } from '@/application/slate-yjs';
+import { Editor } from '@/components/editor';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
+import { TemplateDraft, blankTemplateBody } from '@/application/database-yjs/template/draft';
+import { duplicateTemplateArchive } from '@/application/database-yjs/template/duplicate';
+import { TemplateVariables } from './TemplateVariables';
 
 import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation';
 import {
   DatabaseContext,
-  useCreateRow,
   useDatabase,
   useDatabaseContext,
   useDatabaseView,
-  useDocGuid,
   useReadOnly,
 } from '@/application/database-yjs';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch';
-import { getRowKey } from '@/application/database-yjs/row_meta';
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import {
   DatabaseRowTemplate,
-  initializeTemplateSourceRow,
   mergeTemplateViewDecorations,
   templateDecorationsNeedResolution,
-  templateCoverToViewCover,
-  updateTemplateFromSourceRow,
 } from '@/application/database-yjs/template';
-import {
-  decodeTemplateDocumentSnapshot,
-  encodeTemplateDocument,
-  readTemplateDocumentEmptiness,
-} from '@/application/database-yjs/template/document';
 import { freezeTemplate, TemplateScope } from '@/application/database-yjs/template/schedule';
 import { useDatabaseRowTemplates } from '@/application/database-yjs/template/hooks';
-import { materializeTemplateSource } from '@/application/database-yjs/template/materialize';
 import { getCachedProviderDoc } from '@/application/db';
-import { getRowDocumentSourceFromView, rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
-import { ensureAtomicTemplateDocument } from '@/application/row-document/template-document';
+import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import { ViewIconType, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as CheckCircleFilledIcon } from '@/assets/icons/database-template/check-circle-filled.svg';
 import { ReactComponent as CheckCircleOutlinedIcon } from '@/assets/icons/database-template/check-circle-outlined.svg';
@@ -51,7 +43,7 @@ import { ReactComponent as EditIcon } from '@/assets/icons/database-template/edi
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
-import { DatabaseRowProperties, RowSubDocument } from '@/components/database/components/database-row';
+import { DatabaseRowProperties } from '@/components/database/components/database-row';
 import DragItem from '@/components/database/components/drag-and-drop/DragItem';
 import { DragContext, useDragContextValue } from '@/components/database/components/drag-and-drop/useDragContext';
 import DatabaseRowHeader from '@/components/database/components/header/DatabaseRowHeader';
@@ -73,13 +65,6 @@ import { Log } from '@/utils/log';
 import { TemplateParentContext } from './TemplateParentContext';
 import { TemplateRepeatDialog } from './TemplateRepeatDialog';
 
-type EditingTemplate = {
-  wasFrozen: boolean;
-  templateId: string;
-  rowId: string;
-  rowDoc: YDoc;
-};
-
 const TEMPLATE_EDITOR_PAPER_PROPS = {
   className:
     'block h-[70vh] max-h-[calc(100vh-48px)] w-[70vw] min-w-[320px] !max-w-[calc(100vw-80px)] overflow-hidden overscroll-contain !rounded-[16px] bg-surface-primary p-0',
@@ -87,141 +72,78 @@ const TEMPLATE_EDITOR_PAPER_PROPS = {
 
 function DatabaseTemplateEditor({
   editing,
-  template,
   databaseName,
-  scope,
   onClose,
-  onSave,
 }: {
-  editing: EditingTemplate;
-  template: DatabaseRowTemplate;
+  editing: TemplateDraft;
   databaseName: string;
-  scope: TemplateScope;
-  onClose: (template: DatabaseRowTemplate) => void;
-  onSave: (template: DatabaseRowTemplate) => DatabaseRowTemplate;
+  onClose: () => void;
 }) {
   const { t } = useTranslation();
   const parentContext = useDatabaseContext();
-  const database = useDatabase();
   const ancestor = useContext(TemplateParentContext);
-  const needsArchive = useRef(false);
-  const editorDocument = useRef<Y.Doc>();
-  const [archiving, setArchiving] = useState(false);
+  const editorRef = useRef<YjsEditor | null>(null);
   const [failed, setFailed] = useState(false);
-  const closing = useRef<AbortController>();
+  const timer = useRef<number>();
   const parent = useMemo(
     () => ({
-      documentId: template.docViewId,
-      databaseId: database.get(YjsDatabaseKey.id),
+      documentId: editing.doc.guid,
+      databaseId: editing.databaseId,
       depth: (ancestor?.depth ?? 0) + 1,
-      changed: () => {
-        needsArchive.current = true;
-      },
-      loaded: (doc: Y.Doc) => {
-        editorDocument.current = doc;
-      },
+      changed: editing.changed,
+      draft: editing,
     }),
-    [database, template.docViewId, ancestor?.depth]
+    [editing, ancestor?.depth]
   );
-
-  useEffect(() => () => closing.current?.abort(), []);
-  const saveTimer = useRef<number>();
-  const hasPendingSave = useRef(false);
-  const pendingDocumentMetaFlushRef = useRef<(() => void) | null>(null);
-  const templateRef = useRef(template);
-  const onSaveRef = useRef(onSave);
+  const save = useCallback(() => {
+    window.clearTimeout(timer.current);
+    try {
+      editorRef.current?.flushLocalChanges();
+      editing.save();
+      setFailed(false);
+      return true;
+    } catch {
+      setFailed(true);
+      return false;
+    }
+  }, [editing]);
 
   useLayoutEffect(() => {
-    templateRef.current = template;
-    onSaveRef.current = onSave;
-  }, [onSave, template]);
+    const unsubscribe = editing.subscribe(() => {
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(save, 350);
+    });
 
-  const save = useCallback(() => {
-    window.clearTimeout(saveTimer.current);
-    saveTimer.current = undefined;
-    hasPendingSave.current = false;
-    const template = templateRef.current;
-    const updated = updateTemplateFromSourceRow(template, editing.rowDoc, database);
-    const document = getCachedRowSubDoc(template.docViewId) ?? getCachedProviderDoc(template.docViewId);
-    const isDocumentEmpty = document ? readTemplateDocumentEmptiness(document) : undefined;
-    const savedTemplate = onSaveRef.current(isDocumentEmpty === undefined ? updated : { ...updated, isDocumentEmpty });
-
-    templateRef.current = savedTemplate;
-    return savedTemplate;
-  }, [database, editing.rowDoc]);
-
-  const flushPendingSave = useCallback(() => {
-    return hasPendingSave.current ? save() : templateRef.current;
-  }, [save]);
-
-  const flushPendingTemplateChanges = useCallback(() => {
-    // The document editor derives IsDocumentEmpty asynchronously from Slate.
-    // Flush that child state before taking the final row/template snapshot.
-    pendingDocumentMetaFlushRef.current?.();
-    return flushPendingSave();
-  }, [flushPendingSave]);
-
-  const registerPendingDocumentMetaFlush = useCallback((flush: (() => void) | null) => {
-    pendingDocumentMetaFlushRef.current = flush;
-  }, []);
-
-  const close = useCallback(() => {
-    if (closing.current) return;
-    const savedTemplate = flushPendingTemplateChanges();
-    const done = (saved: DatabaseRowTemplate) => {
-      ancestor?.changed();
-      onClose(saved);
-    };
-
-    if (!needsArchive.current && !(editing.wasFrozen && editorDocument.current)) return done(savedTemplate);
-    const controller = new AbortController();
-
-    closing.current = controller;
-    setArchiving(true);
-    setFailed(false);
-    void freezeTemplate(scope, savedTemplate, controller.signal, editorDocument.current)
-      .then(done)
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        closing.current = undefined;
-        setArchiving(false);
-        setFailed(true);
-      });
-  }, [ancestor, editing.wasFrozen, flushPendingTemplateChanges, onClose, scope]);
-
-  useEffect(() => {
-    const root = editing.rowDoc.getMap(YjsEditorKey.data_section);
-    const row = root.get(YjsEditorKey.database_row) as Y.Map<unknown> | undefined;
-    const meta = root.get(YjsEditorKey.meta) as Y.Map<unknown> | undefined;
-
-    if (!row || !meta) return;
-
-    const onChange = () => {
-      window.clearTimeout(saveTimer.current);
-      hasPendingSave.current = true;
-      saveTimer.current = window.setTimeout(save, 250);
-    };
-
-    row.observeDeep(onChange);
-    meta.observe(onChange);
     return () => {
-      pendingDocumentMetaFlushRef.current?.();
-      row.unobserveDeep(onChange);
-      meta.unobserve(onChange);
-      flushPendingSave();
+      unsubscribe();
+      window.clearTimeout(timer.current);
+      try {
+        editorRef.current?.flushLocalChanges();
+        editing.save();
+      } catch {
+        /* Never restore a stale or deleted template on cleanup. */
+      }
     };
-  }, [editing.rowDoc, flushPendingSave, save]);
+  }, [editing, save]);
+  const close = () => {
+    if (save()) onClose();
+  };
 
   const editorContext = useMemo(
     () => ({
       ...parentContext,
       isDatabaseRowPage: false,
+      addPage: editing.addPage,
+      openPageModal: undefined,
+      deletePage: undefined,
+      updatePage: undefined,
+      duplicatePage: undefined,
       templateEditingRowId: editing.rowId,
       rowMap: { ...(parentContext.rowMap ?? {}), [editing.rowId]: editing.rowDoc },
       ensureRow: (rowId: string) =>
         rowId === editing.rowId ? Promise.resolve(editing.rowDoc) : parentContext.ensureRow?.(rowId),
     }),
-    [editing.rowDoc, editing.rowId, parentContext]
+    [editing, parentContext]
   );
 
   return (
@@ -252,18 +174,13 @@ function DatabaseTemplateEditor({
                   defaultValue: `You're editing a template in ${databaseName}`,
                 })}
               </div>
-              {archiving && (
-                <div role='status' className='px-4 py-2 text-sm'>
-                  {t('grid.rowTemplate.saving', { defaultValue: 'Saving template…' })}
-                </div>
-              )}
               {failed && (
                 <div role='alert' className='flex items-center gap-3 px-4 py-2 text-sm text-text-error'>
                   {t('grid.rowTemplate.syncError', {
                     defaultValue: 'Could not save this snapshot. Let the template sync and try again.',
                   })}
                   <Button onClick={close}>{t('button.retry')}</Button>
-                  <Button variant='outline' onClick={() => onClose(templateRef.current)}>
+                  <Button variant='outline' onClick={onClose}>
                     {t('button.close', { defaultValue: 'Close' })}
                   </Button>
                 </div>
@@ -276,10 +193,18 @@ function DatabaseTemplateEditor({
               </div>
               <div className='mx-[60px] mt-5 border-t border-border-primary max-sm:mx-6' />
               <div className='mt-2 h-[clamp(260px,45vh,520px)]'>
-                <RowSubDocument
-                  rowId={editing.rowId}
+                <TemplateVariables doc={editing.doc} editorRef={editorRef} />
+                <Editor
+                  {...editorContext}
+                  fullWidth
                   contentPadding='template'
-                  onRegisterPendingMetaFlush={registerPendingDocumentMetaFlush}
+                  workspaceId={parentContext.workspaceId}
+                  viewId={editing.doc.guid}
+                  doc={editing.doc}
+                  canComment={false}
+                  onEditorConnected={(editor) => {
+                    editorRef.current = editor;
+                  }}
                 />
               </div>
             </div>
@@ -312,19 +237,9 @@ export function DatabaseTemplateButton({
   const viewReadOnly = useReadOnly();
   const database = useDatabase();
   const currentView = useDatabaseView();
-  const {
-    activeViewId,
-    canWrite,
-    createRowDocument,
-    duplicateRowDocument,
-    loadRowDocument,
-    loadViewMeta,
-    updatePage,
-    workspaceId,
-    databaseDoc,
-    checkIfRowDocumentExists,
-  } = useDatabaseContext();
+  const { activeViewId, canWrite, loadRowDocument, loadViewMeta, workspaceId, databaseDoc } = useDatabaseContext();
   const readOnly = viewReadOnly || canWrite === false;
+  const linkedPreview = templatePreview(databaseDoc)?.linked;
   const writableRef = useRef(!readOnly);
   const mountedRef = useRef(true);
   const sourceRef = useRef({ workspaceId, databaseDoc, activeViewId });
@@ -347,12 +262,15 @@ export function DatabaseTemplateButton({
     )
       throw new Error('The template is no longer writable.');
   }, [workspaceId, databaseDoc, activeViewId]);
-  const createRow = useCreateRow();
-  const guid = useDocGuid();
   const createNewRow = useNewRowDispatch();
   const [repeatId, setRepeatId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editing, setEditing] = useState<EditingTemplate | null>(null);
+  const [editing, setEditing] = useState<TemplateDraft | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    return () => editing.dispose();
+  }, [editing]);
   const [pendingDelete, setPendingDelete] = useState<DatabaseRowTemplate | null>(null);
   const { templates, defaultTemplateId, databaseDefaultId, viewDefaultId, store } = useDatabaseRowTemplates(
     menuOpen || editing !== null || pendingDelete !== null || repeatId !== null,
@@ -361,7 +279,7 @@ export function DatabaseTemplateButton({
   const [templateListElement, setTemplateListElement] = useState<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const databaseId = database.get(YjsDatabaseKey.id);
+
   const viewName = String(currentView?.get(YjsDatabaseKey.name) || 'this view');
   const templateDragData = useMemo(() => templates.map((template) => ({ id: template.templateId })), [templates]);
   const reorderTemplates = useCallback(
@@ -404,36 +322,6 @@ export function DatabaseTemplateButton({
     }
   }, []);
 
-  const registerSource = useCallback(
-    async (templateId: string) => {
-      await createRowDocument?.(rowDocumentIdFromRowId(templateId), {
-        database_id: databaseId,
-        database_view_id: activeViewId,
-        row_id: templateId,
-      });
-    },
-    [activeViewId, createRowDocument, databaseId]
-  );
-
-  const ensureTemplateRow = useCallback(
-    async (template: DatabaseRowTemplate, assertCurrent = assertWritable, rowId = template.templateId) => {
-      assertCurrent();
-      if (!createRow) throw new Error('No createRow function');
-
-      const rowDoc = await createRow(getRowKey(guid, rowId));
-
-      assertCurrent();
-      const root = rowDoc.getMap(YjsEditorKey.data_section);
-
-      if (!root.has(YjsEditorKey.database_row)) {
-        initializeTemplateSourceRow(rowDoc, database, { ...template, templateId: rowId });
-      }
-
-      return rowDoc;
-    },
-    [createRow, database, guid, assertWritable]
-  );
-
   const loadTemplateDocument = useCallback(
     async (template: DatabaseRowTemplate) => {
       return (
@@ -446,161 +334,47 @@ export function DatabaseTemplateButton({
     [loadRowDocument]
   );
 
-  const templateSourceRowId = useCallback(
-    async (template: DatabaseRowTemplate) => {
-      if (
-        !template.docViewId ||
-        template.docViewId === rowDocumentIdFromRowId(template.templateId) ||
-        template.documentData?.length ||
-        template.embeddedDatabases.length ||
-        !loadViewMeta
-      ) return template.templateId;
-
-      const source = getRowDocumentSourceFromView(await loadViewMeta(template.docViewId));
-
-      // The server's document-source metadata owns this identity. Template registry IDs remain
-      // stable when an archived Desktop edit needs a new hidden Web backing document.
-      if (source && source.database_id === databaseId && rowDocumentIdFromRowId(source.row_id) === template.docViewId) {
-        return source.row_id;
-      }
-
-      return template.templateId;
-    },
-    [databaseId, loadViewMeta]
+  const scope = useMemo<TemplateScope>(
+    () => ({
+      workspaceId,
+      database,
+      databaseDoc,
+      viewId: activeViewId,
+      assertCurrent: assertWritable,
+      load: loadTemplateDocument,
+    }),
+    [workspaceId, database, databaseDoc, activeViewId, assertWritable, loadTemplateDocument]
   );
 
-  const migrateSnapshotBackedTemplate = useCallback(
-    async (template: DatabaseRowTemplate, assertCurrent = assertWritable) => {
-      const sourceRowId = await templateSourceRowId(template);
-      const hasPersistedSnapshot = (template.documentData?.length ?? 0) > 0 || template.embeddedDatabases.length > 0;
+  const prepareArchive = useCallback(
+    async (template: DatabaseRowTemplate) => {
+      let source = template;
 
-      assertCurrent();
-      if (template.docViewId === rowDocumentIdFromRowId(sourceRowId) && !hasPersistedSnapshot) {
-        // The row-document editor creates the orphan view when it mounts. The
-        // server source only has to be registered synchronously immediately
-        // before a duplication request.
-        return { template, rowId: sourceRowId, rowDoc: await ensureTemplateRow(template, assertCurrent, sourceRowId) };
+      if (!template.documentData?.length) {
+        if (!template.isDocumentEmpty)
+          source = await freezeTemplate(scope, template, new AbortController().signal, false);
+        if (templateDecorationsNeedResolution(source) && source.docViewId && loadViewMeta) {
+          const meta = await loadViewMeta(source.docViewId);
+
+          if (meta) source = mergeTemplateViewDecorations(source, meta);
+        }
       }
 
-      const snapshot = decodeTemplateDocumentSnapshot(template.documentData);
-      const sourceTemplate = snapshot ? { ...template, isDocumentEmpty: snapshot.isDocumentEmpty } : template;
-      // A previous Web editor may already own the old destination. Deep-copy into a fresh
-      // hidden source, and switch the registry pointer only after the copy succeeds.
-      const targetRowId = uuidv4();
-      const targetDocumentId = rowDocumentIdFromRowId(targetRowId);
-      const publish = (targetRowDoc: YDoc) => {
-        assertCurrent();
-        const migrated = store.upsert({
-          ...updateTemplateFromSourceRow(template, targetRowDoc, database),
-          docViewId: targetDocumentId,
-          documentData: undefined,
-          embeddedDatabases: [],
-        });
-
-        return { template: migrated, rowId: targetRowId, rowDoc: targetRowDoc };
-      };
-
-      if (sourceTemplate.isDocumentEmpty && !snapshot) {
-        return publish(await ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId));
-      }
-
-      const sourceDocument = snapshot ? null : await loadTemplateDocument(sourceTemplate);
-      const encodedState =
-        snapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined);
-
-      if (!encodedState) {
-        throw new Error('Template document is unavailable for live editing');
-      }
-
-      if (sourceTemplate.embeddedDatabases.length) {
-        const rowDoc = await materializeTemplateSource({
-          workspaceId, databaseDoc, database, sourceViewId: activeViewId,
-          guid, rowId: targetRowId, template: sourceTemplate, encodedState, assertCurrent,
-          registerRow: () => ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId),
-        });
-
-        return publish(rowDoc);
-      }
-
-      if (!duplicateRowDocument) throw new Error('Template document duplication is unavailable');
-      const targetRowDoc = await ensureTemplateRow(sourceTemplate, assertCurrent, targetRowId);
-
-      initializeTemplateSourceRow(targetRowDoc, database, { ...sourceTemplate, templateId: targetRowId });
-      const stagingId = uuidv4();
-      const stagingTemplate: DatabaseRowTemplate = {
-        ...sourceTemplate,
-        templateId: stagingId,
-        name: '',
-        docViewId: rowDocumentIdFromRowId(stagingId),
-      };
-      const stagingRowDoc = await ensureTemplateRow(stagingTemplate, assertCurrent);
-
-      assertCurrent();
-      initializeTemplateSourceRow(stagingRowDoc, database, stagingTemplate);
-      // Text-only legacy snapshots use a temporary live source for the duplication API.
-      store.upsertTransientMigrationSource(stagingTemplate);
-      try {
-        await duplicateRowDocument(databaseId, stagingId, targetRowId, encodedState, () =>
-          registerSource(stagingId)
-        );
-      } finally {
-        store.deleteTransientMigrationSource(stagingId);
-      }
-
-      return publish(targetRowDoc);
+      assertWritable();
+      return source;
     },
-    [activeViewId, assertWritable, database, databaseDoc, databaseId, duplicateRowDocument, ensureTemplateRow, guid, loadTemplateDocument, registerSource, store, templateSourceRowId, workspaceId]
+    [assertWritable, scope, loadViewMeta]
   );
 
   const editTemplate = useCallback(
     async (template: DatabaseRowTemplate) => {
       const owner = captureAtomicCreationOwner(workspaceId, assertWritable);
-      let editableTemplate = template;
-
-      if (templateDecorationsNeedResolution(template) && template.docViewId && loadViewMeta) {
-        try {
-          editableTemplate = mergeTemplateViewDecorations(template, await loadViewMeta(template.docViewId));
-        } catch (error) {
-          Log.warn('[DatabaseTemplateButton] failed to resolve template view decorations', {
-            templateId: template.templateId,
-            error,
-          });
-        }
-      }
+      const source = await prepareArchive(template);
 
       owner.assertCurrent();
-      const { template: migrated, rowDoc, rowId } = await migrateSnapshotBackedTemplate(editableTemplate, owner.assertCurrent);
-
-      owner.assertCurrent();
-      if (migrated !== template && (migrated.icon !== template.icon || migrated.cover !== template.cover)) {
-        store.upsert(migrated);
-      }
-
-      if (!checkIfRowDocumentExists) throw new Error('Template document creation is unavailable.');
-      await ensureAtomicTemplateDocument({
-        workspaceId,
-        documentId: migrated.docViewId,
-        databaseDoc,
-        rowDoc,
-        name: '',
-        source: { database_id: databaseId, database_view_id: activeViewId, row_id: rowId },
-        assertWritable: owner.assertCurrent,
-        exists: checkIfRowDocumentExists,
-      });
-      owner.assertCurrent();
-      setEditing({ templateId: template.templateId, rowId, rowDoc, wasFrozen: Boolean(template.documentData?.length) });
+      setEditing(new TemplateDraft(database, source, assertWritable, template));
     },
-    [
-      loadViewMeta,
-      migrateSnapshotBackedTemplate,
-      store,
-      workspaceId,
-      databaseDoc,
-      databaseId,
-      activeViewId,
-      assertWritable,
-      checkIfRowDocumentExists,
-    ]
+    [workspaceId, assertWritable, prepareArchive, database]
   );
 
   const createTemplate = useCallback(async () => {
@@ -610,6 +384,7 @@ export function DatabaseTemplateButton({
     const primaryFieldId = getPrimaryFieldId(database);
     const template = store.upsert({
       templateId,
+      documentData: blankTemplateBody(rowDocumentIdFromRowId(templateId)),
       name: t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' }),
       docViewId: rowDocumentIdFromRowId(templateId),
       isDocumentEmpty: true,
@@ -631,161 +406,36 @@ export function DatabaseTemplateButton({
     await editTemplate(template);
   }, [database, editTemplate, store, t, workspaceId, assertWritable]);
 
-  const syncTemplateViewMetadata = useCallback(
-    async (template: DatabaseRowTemplate) => {
-      try {
-        const existingView = await loadViewMeta?.(template.docViewId).catch(() => null);
-
-        await updatePage?.(template.docViewId, {
-          name: template.name,
-          icon: { ty: ViewIconType.Emoji, value: template.icon ?? '' },
-          extra: {
-            ...(existingView?.extra ?? {}),
-            cover: templateCoverToViewCover(template.cover),
-            database_row_template: true,
-            database_view_id: activeViewId,
-            template_id: template.templateId,
-          },
-        });
-      } catch (error) {
-        Log.warn('[DatabaseTemplateButton] failed to sync template view metadata', {
-          templateId: template.templateId,
-          error,
-        });
-      }
-    },
-    [activeViewId, loadViewMeta, updatePage]
-  );
-
   const duplicateTemplate = useCallback(
     async (source: DatabaseRowTemplate) => {
-      const preparedSource = store.prepareForRowCreation(source.templateId) ?? source;
-      const snapshot = decodeTemplateDocumentSnapshot(preparedSource.documentData);
-      const sourceTemplate = snapshot
-        ? { ...preparedSource, isDocumentEmpty: snapshot.isDocumentEmpty }
-        : preparedSource;
-
-      if (!sourceTemplate.isDocumentEmpty && !duplicateRowDocument) {
-        throw new Error('Template document duplication is unavailable');
-      }
-
+      const archived = await prepareArchive(source);
       const templateId = uuidv4();
       const now = Date.now();
-      const name = `${source.name} ${t('grid.rowTemplate.copySuffix', { defaultValue: '(Copy)' })}`;
-      const primaryFieldId = getPrimaryFieldId(database);
+      const name = source.name + ' ' + t('grid.rowTemplate.copySuffix', { defaultValue: '(Copy)' });
+      const primary = getPrimaryFieldId(database);
+      const docViewId = rowDocumentIdFromRowId(templateId);
       const duplicate: DatabaseRowTemplate = {
-        ...sourceTemplate,
+        ...archived,
         templateId,
         name,
-        // The editor saves its primary cell as the template name. Keep the
-        // copied row title consistent so an unrelated edit cannot rename it.
+        docViewId,
         defaultCells: {
-          ...sourceTemplate.defaultCells,
-          ...(primaryFieldId ? { [primaryFieldId]: { type: 'text' as const, value: name } } : {}),
+          ...archived.defaultCells,
+          ...(primary ? { [primary]: { type: 'text' as const, value: name } } : {}),
         },
-        docViewId: rowDocumentIdFromRowId(templateId),
-        // An empty body can still carry dynamic title and property settings.
-        documentData: snapshot && sourceTemplate.isDocumentEmpty ? sourceTemplate.documentData : undefined,
-        embeddedDatabases: [],
+        ...duplicateTemplateArchive(archived, docViewId, database.get(YjsDatabaseKey.id)),
         createdAtMs: now,
         updatedAtMs: now,
       };
 
-      if (!sourceTemplate.isDocumentEmpty && sourceTemplate.embeddedDatabases.length) {
-        if (!snapshot) throw new Error('Template document snapshot is unavailable');
-        await materializeTemplateSource({
-          workspaceId, databaseDoc, database, sourceViewId: activeViewId, guid,
-          rowId: templateId, template: { ...sourceTemplate, name, defaultCells: duplicate.defaultCells },
-          encodedState: snapshot.encodedState, assertCurrent: assertWritable,
-          registerRow: () => ensureTemplateRow(duplicate),
-        });
-      } else {
-        const sourceDocumentPromise =
-          snapshot || sourceTemplate.isDocumentEmpty ? Promise.resolve(null) : loadTemplateDocument(sourceTemplate);
-        const sourceRowId = await templateSourceRowId(sourceTemplate);
-        const [sourceRowDoc, targetRowDoc, sourceDocument] = await Promise.all([
-          ensureTemplateRow(sourceTemplate, assertWritable, sourceRowId),
-          ensureTemplateRow(duplicate),
-          sourceDocumentPromise,
-        ]);
+      store.upsert(duplicate);
+      const following = templates[templates.findIndex((item) => item.templateId === source.templateId) + 1];
 
-        initializeTemplateSourceRow(sourceRowDoc, database, { ...sourceTemplate, templateId: sourceRowId });
-        initializeTemplateSourceRow(targetRowDoc, database, duplicate);
-
-        if (!sourceTemplate.isDocumentEmpty && duplicateRowDocument) {
-          await duplicateRowDocument(
-            databaseId,
-            sourceRowId,
-            duplicate.templateId,
-            snapshot?.encodedState ?? (sourceDocument ? encodeTemplateDocument(sourceDocument) : undefined),
-            () => registerSource(sourceRowId)
-          );
-        } else {
-          await registerSource(duplicate.templateId);
-        }
-      }
-
-      const persistedDuplicate = store.upsert(duplicate);
-
-      void syncTemplateViewMetadata(persistedDuplicate);
-      const sourceIndex = templates.findIndex((template) => template.templateId === source.templateId);
-      const followingTemplate = templates[sourceIndex + 1];
-
-      if (followingTemplate) {
-        store.move(duplicate.templateId, followingTemplate.templateId);
-      }
+      if (following) store.move(templateId, following.templateId);
     },
-    [
-      activeViewId,
-      databaseDoc,
-      guid,
-      workspaceId,
-      database,
-      assertWritable,
-      databaseId,
-      duplicateRowDocument,
-      ensureTemplateRow,
-      loadTemplateDocument,
-      registerSource,
-      store,
-      syncTemplateViewMetadata,
-      templates,
-      t,
-      templateSourceRowId,
-    ]
+    [database, prepareArchive, store, t, templates]
   );
 
-  const saveEditingTemplate = useCallback(
-    (template: DatabaseRowTemplate) => {
-      // Cleanup flushes a pending debounced edit. A remote deletion or
-      // replacement of the backing document must win over that cleanup.
-      const current = store.read().templates.find((item) => item.templateId === template.templateId);
-
-      if (!writableRef.current || current?.docViewId !== template.docViewId) return template;
-      return store.upsert(template);
-    },
-    [store]
-  );
-
-  const closeTemplateEditor = useCallback(
-    (template: DatabaseRowTemplate) => {
-      void syncTemplateViewMetadata(template);
-      setEditing(null);
-    },
-    [syncTemplateViewMetadata]
-  );
-
-  const scope = useMemo<TemplateScope>(
-    () => ({
-      workspaceId,
-      database,
-      databaseDoc,
-      viewId: activeViewId,
-      assertCurrent: assertWritable,
-      load: loadTemplateDocument,
-    }),
-    [workspaceId, database, databaseDoc, activeViewId, assertWritable, loadTemplateDocument]
-  );
   const repeatTemplate = templates.find((item) => item.templateId === repeatId);
   const activeTemplate = editing ? templates.find((template) => template.templateId === editing.templateId) : undefined;
 
@@ -843,26 +493,28 @@ export function DatabaseTemplateButton({
           </Button>
         )}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              aria-label='Open database templates'
-              className={
-                iconVariant
-                  ? 'h-6 w-5 shrink-0 rounded-none bg-transparent p-0 text-text-on-fill hover:bg-fill-theme-thick-hover data-[state=open]:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
-                  : `relative ${
-                      small ? 'h-6 w-6' : 'h-7 w-7'
-                    } rounded-l-none p-0 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 before:bg-white/30`
-              }
-              disabled={busy}
-              data-testid='database-template-menu-trigger'
-            >
-              {iconVariant ? (
-                <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
-              ) : (
-                <ChevronDown aria-hidden='true' className='h-4 w-4' />
-              )}
-            </Button>
-          </DropdownMenuTrigger>
+          {!linkedPreview && (
+            <DropdownMenuTrigger asChild>
+              <Button
+                aria-label='Open database templates'
+                className={
+                  iconVariant
+                    ? 'h-6 w-5 shrink-0 rounded-none bg-transparent p-0 text-text-on-fill hover:bg-fill-theme-thick-hover data-[state=open]:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
+                    : `relative ${
+                        small ? 'h-6 w-6' : 'h-7 w-7'
+                      } rounded-l-none p-0 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 before:bg-white/30`
+                }
+                disabled={busy}
+                data-testid='database-template-menu-trigger'
+              >
+                {iconVariant ? (
+                  <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
+                ) : (
+                  <ChevronDown aria-hidden='true' className='h-4 w-4' />
+                )}
+              </Button>
+            </DropdownMenuTrigger>
+          )}
           <DropdownMenuContent
             align='end'
             className='flex max-h-[400px] w-[300px] min-w-[220px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[10px] p-[6px] shadow-[var(--shadows-sm)]'
@@ -1027,7 +679,9 @@ export function DatabaseTemplateButton({
                                   ? t('grid.rowTemplate.inheritDefault', {
                                       defaultValue: 'Use database default in this view',
                                     })
-                                  : t('grid.rowTemplate.forThisView', { defaultValue: 'Set as default for this view' })}
+                                  : t('grid.rowTemplate.forThisView', {
+                                      defaultValue: 'Set as default for this view',
+                                    })}
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
@@ -1075,14 +729,7 @@ export function DatabaseTemplateButton({
         />
       )}
       {editing && activeTemplate ? (
-        <DatabaseTemplateEditor
-          scope={scope}
-          editing={editing}
-          template={activeTemplate}
-          databaseName={viewName}
-          onClose={closeTemplateEditor}
-          onSave={saveEditingTemplate}
-        />
+        <DatabaseTemplateEditor editing={editing} databaseName={viewName} onClose={() => setEditing(null)} />
       ) : null}
       <ConfirmModal
         open={pendingDelete !== null}

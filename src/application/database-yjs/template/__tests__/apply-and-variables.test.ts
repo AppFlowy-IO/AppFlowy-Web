@@ -96,6 +96,41 @@ test('legacy text and ordinary mentions stay literal, an explicitly dynamic ment
   expect(text(page(copy.documentState)).toDelta()[1]).toEqual({ insert: '@', attributes: { mention: fixed } });
 });
 
+test('a text-only Flutter archive survives creation and Apply even with a stale empty flag', () => {
+  // DocumentDataPBFromTo.fromDocument with paragraphNode(text: 'Notes from Flutter').
+  const bytes =
+    'CgZsVFRWUTgSXgoGQmpfLVpBElQKBkJqXy1aQRIJcGFyYWdyYXBoGit7ImRlbHRhIjpbeyJpbnNlcnQiOiJOb3RlcyBmcm9tIEZsdXR0ZXIifV19IgZsVFRWUTgqCnE2blNpTURuVmQSJAoGbFRUVlE4EhoKBmxUVFZROBIEcGFnZRoCe30qBmxUVFZROBoUChIKBmxUVFZROBIICgZCal8tWkE=';
+  const documentData = Array.from(Buffer.from(bytes, 'base64'));
+  const resolved = resolveTemplate({ ...template, isDocumentEmpty: true, documentData }, 'target');
+
+  expect(resolved.template.isDocumentEmpty).toBe(false);
+  expect(resolved.documentState).toBeDefined();
+  const source = page(resolved.documentState);
+  const target = page();
+
+  expect(captureTemplateDestination(source).empty).toBe(false);
+  captureTemplateDestination(target).commit(source, false);
+  const added = templatePage(target).blocks.get(order(target)[1])!;
+
+  expect(JSON.parse(String(added.get('data'))).delta).toEqual([{ insert: 'Notes from Flutter' }]);
+  expect(decodeTemplateDocumentSnapshot(encodeTemplateDocumentSnapshot(source))?.isDocumentEmpty).toBe(false);
+});
+
+test('a cleared external text overrides stale inline content and Apply protects whitespace on the target', () => {
+  const doc = page();
+  const block = templatePage(doc).blocks.get('paragraph')!;
+
+  block.set('data', JSON.stringify({ delta: [{ insert: 'stale' }] }));
+  text(doc).delete(0, text(doc).length);
+  expect(resolveTemplate(template, 'copy', actor, doc).documentState).toBeUndefined();
+  text(doc).insert(0, '  ');
+  expect(resolveTemplate(template, 'copy', actor, doc).documentState).toBeUndefined();
+  expect(captureTemplateDestination(doc).empty).toBe(false);
+  getTextMap(root(doc)).delete('text');
+  block.set('data', JSON.stringify({ delta: [{ insert: { mention: { page_id: 'other' } } }] }));
+  expect(resolveTemplate(template, 'copy', actor, doc).documentState).toBeDefined();
+});
+
 test('append creates standalone rich text blocks and replace leaves the page identity intact', () => {
   const target = page();
   const source = page();

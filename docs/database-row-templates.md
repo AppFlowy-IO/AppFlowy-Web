@@ -1,5 +1,8 @@
 # Database row templates on Web
 
+Before changing this workflow, check the [Web and Premium implementation map
+and two-way tests](database-row-template-parity.md).
+
 Open the arrow next to **New** in a database. The menu lets you create, edit,
 duplicate, reorder and delete templates. Its **Empty row** action bypasses the
 default once. A shared default applies to every view without an override.
@@ -34,6 +37,33 @@ An empty string explicitly requests a blank row. Legacy template metadata stays
 readable, including the Desktop document archive. Variable markers are resolved
 on a detached copy. The source stays reusable.
 
+### Editing on Web and Desktop
+
+Both clients save the template on the parent database. Web reads the same
+`DocumentDataPB` bytes, embedded database JSON and per-template records
+that Desktop writes. Flutter can store text in a block's `data.delta`. A
+matching external text entry takes precedence, including a deliberate clear.
+A grid created with the slash menu starts with its rows in memory. Typing in that grid edits the snapshot. It creates no hidden
+page, database or live row. A linked view keeps its own display settings
+and reads and edits rows from its authorized source. Column changes and
+row restores follow the source while preserving the view's own ordering.
+Duplicating a template gives the copy its own document and view IDs,
+including separate settings for a linked view.
+
+The editor batches updates and flushes pending text when it closes. Reopen
+the template on the other client after sync to see the saved changes. If
+another client changes the same template while the editor is open, Web
+rejects a stale save. Different templates retain separate records. The
+ordered `row_templates` array and its hash preserve older clients' writes.
+A legacy body stored in a separate document is read before conversion. A
+failed read leaves the original record in place.
+
+Creating a real row still uses Cloud's atomic creation API. An owned grid
+gets fresh database, view and row IDs at that point. Linked views continue
+to reference their source.
+
+### Repeating templates
+
 A top-level schedule is read and saved through Cloud's authenticated
 `/api/workspace/{workspace}/v2/database/{database}/row-template/{template}/schedule`
 route. Web waits for normal database synchronization before enabling a rule.
@@ -65,6 +95,8 @@ Web uses Playwright for browser interactions and Jest for storage, React and err
 | `row_template_workflows` linked parent filter and deleted draft | `TemplateRelationFilter` and `row-template-graph` check parent ownership, marker isolation and remapping. `DatabaseTemplateButton` checks a concurrent deletion during editor cleanup. |
 | `row_template_workflows` append, cancel and replace | Browser insert, append, cancel, confirm and title update. Jest covers concurrent edits, corrupt copies and editor history. |
 | `row_template_properties`, `row_template_relation_rollup` and `scheduled_template_dates` | Browser date, creator, resolved mentions, relation and rollup cases. Jest covers live and archived copies, fixed values and calendar defaults. Native time-zone display cases remain separate. |
+| Flutter text-only templates and duplicate archives | `apply-and-variables` covers Flutter's inline paragraph format, stale flags and cleared external text. `draft` checks copied IDs, linked permissions, column changes, row restores and dormant rules. |
+| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits through Cloud. The test watches the first render for cell spinners and checks for creation requests. A second scenario opens a Rust and Flutter archive, edits a cell, and reopens the grid. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
 | `row_template_embedded_database` and `legacy_row_template_databases` | Browser applies an independent inline database while preserving the original notes. Graph and interop tests exercise legacy archives and ID remapping. |
 | `template_schedule_sync` and Repeat in `row_template_workflows` | Browser save, reopen and stop. Jest covers lost replies, retries, unavailable data, stale restores and linked or overly deep children. The older-server browser case intercepts only the schedule endpoint with HTTP 404. |
 | `cloud_row_template_repeat` and `mobile_cloud_template_repeat` | Real worker creates a page with its body. In a separate scenario the user copies a parent, then the worker runs the copied grid's monthly rule. Both tests stop the active rule. |
@@ -72,7 +104,7 @@ Web uses Playwright for browser interactions and Jest for storage, React and err
 ## Running the browser scenarios
 
 Use the repository's Playwright setup with a disposable Cloud workspace.
-Five new scenarios and the existing relation scenario run without the schedule
+Eight new scenarios and the existing relation scenario run without the schedule
 flag. The other three require [Cloud Premium #1836](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1836)
 with its migrations, document storage and recurring worker running.
 
@@ -81,7 +113,11 @@ pnpm exec bddgen test -c playwright.bdd.config.ts
 RUN_CLOUD_TEMPLATE_SCHEDULES=1 pnpm exec playwright test -c playwright.bdd.config.ts --project=chromium --workers=2 --timeout=180000 features/database/row-template-
 ```
 
-The Web checks use isolated browser accounts. They do not exercise a native
-Web → Flutter → Web round trip, mobile sign-in, or simultaneous devices.
+The Desktop fixture in `src/application/database-yjs/template/__tests__/fixtures/desktop_owned_grid.json`
+came from a Web-authored grid. Desktop Rust decoded the metadata and wrote
+the third cell. Flutter decoded the document, checked its grid reference,
+displayed the full-template picker and encoded the document again. The
+browser scenarios replay the resulting file. They can run without Flutter.
+Running a native app and Web at the same time remains a separate check.
 The **This page** filter has component and graph coverage. The browser relation
 scenario covers a fixed relation and its computed rollup.

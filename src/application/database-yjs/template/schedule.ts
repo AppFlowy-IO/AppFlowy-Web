@@ -18,6 +18,7 @@ import {
 } from '../creation/source-readiness';
 
 import { readTemplateDocumentEmptiness } from './document';
+import { templatePreview } from './draft-database';
 import { NESTED_REPEAT_PREFIX } from './metadata';
 import { parseDatabaseRowTemplate } from './codec';
 import { readTemplateRecords } from './storage';
@@ -158,12 +159,12 @@ export async function freezeTemplate(
   scope: TemplateScope,
   template: DatabaseRowTemplate,
   signal: AbortSignal,
-  current?: Y.Doc
+  persist = true
 ): Promise<DatabaseRowTemplate> {
   const owner = captureAtomicCreationOwner(scope.workspaceId, scope.assertCurrent);
   const databaseId = scope.database.get(YjsDatabaseKey.id);
   const { source, check } = sources(scope, owner, signal, databaseId);
-  const doc = current ?? (await scope.load(template));
+  const doc = await scope.load(template);
 
   check();
   if (!doc || doc.store.pendingDs || doc.store.pendingStructs || readTemplateDocumentEmptiness(doc) === undefined)
@@ -183,7 +184,7 @@ export async function freezeTemplate(
       !isEqual(Y.encodeStateAsUpdate(doc), update)
     )
       throw new TemplateChangedError();
-    store.upsert({
+    const captured = {
       ...template,
       documentData: archive.doc_data,
       isDocumentEmpty: readTemplateDocumentEmptiness(copy) === true,
@@ -195,8 +196,9 @@ export async function freezeTemplate(
         rawData: item.raw_data,
         name: item.name,
       })),
-    });
-    return store.read().templates.find((item) => item.templateId === template.templateId)!;
+    };
+
+    return persist ? store.upsert(captured) : captured;
   } finally {
     copy.destroy();
   }
@@ -261,7 +263,11 @@ export async function openTemplateSchedule(
     return item;
   };
 
-  if (parent) {
+  const preview = templatePreview(databaseDoc);
+
+  if (preview && (!parent || preview.linked || preview.parent !== parent.documentId || !preview.view(viewId)))
+    throw new LinkedTemplateError();
+  if (parent && !preview) {
     const { source } = sources(scope, owner, signal, parent.databaseId);
     const mounts = await source.mounts(viewId, parent.documentId, id);
 
@@ -299,6 +305,8 @@ export async function openTemplateSchedule(
             JSON.stringify({ settings: value, view_id: viewId, cursor: Math.floor(Date.now() / 1000) - 60 })
           );
         raw = metadata().get(key);
+        // The parent owns this rule. Its normal template save will sync it.
+        if (preview) return;
         // Capture the child database only once its normal sync includes the
         // dormant schedule. Retrying after a timeout keeps the same owner.
         await awaitTemplateSync(scope, owner, signal);

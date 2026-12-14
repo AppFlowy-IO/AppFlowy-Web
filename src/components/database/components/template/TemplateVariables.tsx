@@ -1,7 +1,7 @@
 import { Braces } from 'lucide-react';
-import { RefObject, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { RefObject, useCallback, useContext, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Transforms } from 'slate';
+import { Editor, Transforms, type Point } from 'slate';
 import * as Y from 'yjs';
 
 import { useDatabase } from '@/application/database-yjs/context';
@@ -31,10 +31,8 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
   const database = useDatabase();
   const parent = useContext(TemplateParentContext);
   const [open, setOpen] = useState(false);
+  const insertionPoint = useRef<Point>();
 
-  useLayoutEffect(() => {
-    parent?.loaded(doc);
-  }, [doc, parent]);
   const { page } = templatePage(doc);
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -63,22 +61,36 @@ export function TemplateVariables({ doc, editorRef }: TemplateEditorProps) {
     const editor = editorRef.current;
 
     if (!editor || editor.readOnly || editor.sharedRoot.doc !== doc) return;
-    if (!editor.selection) Transforms.select(editor, Editor.end(editor, []));
+    // A non-editable mention can move the DOM caret back to its start
+    // while focus stays on the toolbar. Continue from the last Slate point.
+    const previous = insertionPoint.current;
+
+    if (previous && Editor.hasPath(editor, previous.path)) Transforms.select(editor, previous);
+    else if (!editor.selection) Transforms.select(editor, Editor.end(editor, []));
     const leaf = { text: '@', mention: variableMention(token) };
 
-    Transforms.insertNodes(editor, leaf);
+    Transforms.insertNodes(editor, leaf, { select: true });
+    insertionPoint.current = editor.selection?.focus;
     editor.flushLocalChanges();
     change(variablesKey, true);
   };
 
   return (
-    <div className='mx-auto my-2 w-full max-w-[860px] px-4 text-sm text-text-secondary'>
+    <div
+      className='mx-auto my-2 w-full max-w-[860px] px-4 text-sm text-text-secondary'
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) insertionPoint.current = undefined;
+      }}
+    >
       <Button
         variant='ghost'
         size='sm'
         aria-expanded={open}
         data-testid='template-variables'
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          insertionPoint.current = undefined;
+          setOpen(!open);
+        }}
       >
         <Braces size={15} />
         {t('grid.rowTemplate.variables', { defaultValue: 'Variables' })}

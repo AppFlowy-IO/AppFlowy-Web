@@ -6,8 +6,8 @@ import * as Y from 'yjs';
 
 import { DATABASE_ROW_TEMPLATES_KEY } from './types';
 
-// Keep these keys and the projection fingerprint identical to Desktop's
-// flowy-database2 row_template.rs. Flat entries also merge on first upgrade.
+// Match Premium's flowy-database2-data row_template.rs (see this folder's
+// README for the two-way tests). Flat entries also merge on first upgrade.
 const TEMPLATE_PREFIX = 'row_template_v2:';
 const PROJECTION_HASH_KEY = 'row_templates_projection_sha256';
 

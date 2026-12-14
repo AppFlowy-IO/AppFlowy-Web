@@ -302,7 +302,7 @@ export function extractTemplateCellsFromRow(row: YDatabaseRow, database: YDataba
   return values;
 }
 
-/** Initializes (or resets) the hidden row collab used as a live Web template editor. */
+/** Initializes the detached row that backs the template title and property editors. */
 export function initializeTemplateSourceRow(
   rowDoc: YDoc,
   database: YDatabase,
