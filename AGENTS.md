@@ -29,6 +29,11 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 
 
 
+## Row pages in Search and Recent pages (2026-12-14)
+
+- Check the header immediately after clicking a recent row or a subpage inside it. Its path should match a reload. The virtual Shared with me space can contain the row in the sidebar. Use the row's `extra.row_document.source.database_view_id` for its breadcrumb in both the list and the header.
+- The Folder name can be empty, stale, or the document ID. Use the primary-cell title for visible recent rows and keep the document ID as the navigation target.
+
 ## Opening cached row bodies offline
 
 - F-03 (2026-12-06). After reading an authored row body online, returning to the grid and reopening the row while offline must show its persisted body. Exercise a fresh grid mount so the test reads the local cache. A missing body or an empty local placeholder can show an offline read message. First-body creation requires an online, authoritative missing-record response.
