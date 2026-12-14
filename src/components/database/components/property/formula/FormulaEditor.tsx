@@ -14,12 +14,12 @@ import {
   FormulaFieldSchema,
   FormulaFunctionSpec,
   formulaPropertyReference,
-  formulaTypeOfField,
   NO_EXTERNAL_REFERENCES,
   parseFormulaTypeOption,
   readFormulaSchemaForVersion,
   typeToString,
 } from '@/application/database-yjs/fields/formula';
+import { formulaTypeOfField } from '@/application/database-yjs/fields/formula/cell-values';
 import { useFormulaReadContext } from '@/application/database-yjs/formula/read-context';
 import { useDatabaseFieldsVersion } from '@/application/database-yjs/hooks/useDatabaseFieldsVersion';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
