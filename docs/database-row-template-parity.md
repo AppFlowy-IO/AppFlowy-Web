@@ -63,7 +63,10 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
   records, the ordered `row_templates` JSON array and its exact UTF-8
   `row_templates_projection_sha256`. A deleted record stores the string
   `null`. A mismatched hash lets an older client's array edits win. Preserve
-  unrelated records and test a delete followed by a reopen.
+  unrelated records and test a delete followed by a reopen. Open the same
+  template in Web after Desktop autosaves. Close Desktop's editor, then
+  save in Web. A newer timestamp alone must allow the save. A changed
+  snapshot or deletion must still block it.
 - **Defaults.** Missing `default_row_template_view:<view_id>` inherits
   `default_row_template`. An empty value explicitly starts blank. An ID
   selects a template. One-off **Empty row** changes neither setting.
@@ -71,6 +74,9 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
 - **Documents.** `doc_data` contains `DocumentDataPB` bytes. Read external
   `meta.text_map` first, even after a clear, then fall back to Flutter's
   inline `data.delta`. Recompute body content without counting the title.
+  Flutter can omit a leaf's empty children list while keeping its
+  `children_id`. Restore the empty Yjs array before atomic creation.
+  A missing order for a block with children is invalid.
   A missing legacy body may need its `doc_view_id` loaded. A corrupt or
   unavailable body must never be saved as a blank replacement.
 - **Identity.** Editing keeps the template, document and embedded IDs stable.
@@ -116,7 +122,13 @@ assertions in the suites. Record execution results separately for each PR.
 | Relations and linked views | `row-template-relation` checks both relation directions, the rollup and the original database and row order in a second browser context. | `cloud_row_template_relations` checks both persisted cells, the original grid and a linked filter combining **This page** with a fixed row. |
 | View filters | The Done filter wins over an explicitly unchecked default. | `cloud_row_template_filter` checks the conflicting default, a second unchanged property and the body. |
 | Deleted source | After a confirmed deletion, the worker retires the rule without adding a row. | `cloud_row_template_repeat` checks deletion before the due minute, retirement and unchanged row IDs. |
+| Older template writer | A simulated client updates only the ordered array, leaving the digest and per-ID record stale. Cloud publishes the new title and archived body once. Web reopens the same template ID and daily UTC rule, then stops it. | Current Desktop writes both formats. This browser scenario simulates an earlier writer. |
 | Older Cloud | Only the schedule request returns HTTP 404. Manual creation remains usable. | `test/bdd/database/template_schedule_sync.feature` uses the Flutter widget harness to check the unsupported state and offline retry on desktop and mobile. |
+
+For local workspaces, `row_template_workflows` closes the grid before
+making each of two rules due in turn. Reopening adds one row each time and
+preserves every prior row ID. In `mobile_row_templates`, a copy starts with
+Repeat off and deleting the copy preserves the original weekly rule.
 
 Do not infer full client coverage from a server test. The real three-level
 chain, role changes before publication, loss of access to a relation target,

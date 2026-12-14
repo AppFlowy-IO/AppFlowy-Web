@@ -222,7 +222,16 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
         texts.set(id, text);
         text.applyDelta(delta);
       });
+      // Flutter omits empty child lists. Cloud requires a Y.Array for each
+      // nonempty children ID in an atomic document. Never infer a lost order.
+      const parents = new Set(Object.values(snapshot.blocks).map((block) => block.parent_id));
+
       Object.entries(snapshot.blocks).forEach(([id, block]) => {
+        if (block.children_id && !children.has(block.children_id)) {
+          if (parents.has(id)) throw new Error('Missing child order');
+          children.set(block.children_id, new Y.Array<string>());
+        }
+
         const value = new Y.Map<unknown>();
 
         blocks.set(id, value);

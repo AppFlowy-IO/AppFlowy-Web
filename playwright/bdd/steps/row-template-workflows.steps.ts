@@ -698,6 +698,12 @@ Then('reloading Web shows {string} with the original Desktop grid', async ({ pag
   await closeEditor(page);
 });
 
+Then('the new row contains {string} and a copy of the Desktop grid', async ({ page }, text: string) => {
+  await expect(body(page).first().getByText(text, { exact: true })).toBeVisible();
+  await expect(databaseBlocks(modal(page))).toContainText('Desktop task');
+  expect(await inlineDatabaseId(modal(page))).not.toBe(originalGrid.get(page));
+});
+
 When('I link the current database to the template', async ({ page }) => {
   await watchDraftCells(page);
   await action(page, 'edit');

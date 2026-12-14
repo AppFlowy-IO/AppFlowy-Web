@@ -58,7 +58,9 @@ including separate settings for a linked view.
 The editor batches updates and flushes pending text when it closes. Reopen
 the template on the other client after sync to see the saved changes. If
 another client changes the same template while the editor is open, Web
-rejects a stale save. Different templates retain separate records. The
+rejects a stale save. Desktop can write the same snapshot again on close.
+Web accepts a newer `updated_at_ms` only when every other field of the
+original template still matches. Different templates retain separate records. The
 ordered `row_templates` array and its hash preserve older clients' writes.
 A legacy body stored in a separate document is read before conversion. A
 failed read leaves the original record in place.
@@ -101,7 +103,7 @@ Web uses Playwright for browser interactions and Jest for storage, React and err
 | `row_template_workflows` append, cancel and replace | Chromium checks insert, append, Cancel focus, Escape to return to Apply, confirmation and title update. Jest covers concurrent edits, corrupt copies and editor history. |
 | `row_template_properties`, `row_template_relation_rollup` and `scheduled_template_dates` | Browser date, creator, caret movement between paragraphs, resolved mentions, relation and rollup cases. Jest covers live and archived copies, fixed values and calendar defaults. Native time-zone display cases remain separate. |
 | Flutter text-only templates and duplicate archives | `apply-and-variables` covers Flutter's inline paragraph format, stale flags and cleared external text. `draft` checks copied IDs, linked permissions, column changes, row restores and dormant rules. |
-| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits and a private Board tab through Cloud. The test watches the first render for cell spinners and checks for creation requests. Separate scenarios edit a cell and replace a Flutter paragraph by typing. The paragraph test reloads Web and checks the text, the original grid ID and its row. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
+| Desktop template drafts and embedded databases | Two isolated Chromium sessions exchange edits and a private Board tab through Cloud. The test watches the first render for cell spinners and checks for creation requests. Separate scenarios edit a cell and replace a Flutter paragraph by typing. The paragraph test reloads Web and checks the text, the original grid ID and its row. It creates a real row and checks the edited text and an independent copy of the Desktop grid. A linked-grid scenario renames a source row and checks that the template reads the changed title without archiving the row. |
 | `row_template_embedded_database` and `legacy_row_template_databases` | Browser applies an independent inline database while preserving the original notes. Graph and interop tests exercise legacy archives and ID remapping. |
 | `template_schedule_sync` and Repeat in `row_template_workflows` | Browser interval and zone errors, save, reopen and stop. Jest covers lost replies, retries, unavailable data, stale restores and linked or overly deep children. The older-server browser case intercepts only the schedule endpoint with HTTP 404 and checks that manual creation remains available. |
 | `cloud_row_template_repeat` and `mobile_cloud_template_repeat` | A real worker creates pages, resolves the actor and local date, and activates child rules on manual and scheduled copies. Browser cases exercise yearly edits, invalid saves, dropped responses, re-enabling and source deletion. |
@@ -112,7 +114,7 @@ See the [server and client coverage table](database-row-template-parity.md#cloud
 ## Running the browser scenarios
 
 Use the repository's Playwright setup with a disposable Cloud workspace.
-Eleven scenarios run without the schedule flag. The other ten require
+Twelve scenarios run without the schedule flag. The other eleven require
 [Cloud Premium #1836](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1836)
 with its migrations, document storage and recurring worker running.
 

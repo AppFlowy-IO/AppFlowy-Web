@@ -2,12 +2,14 @@ import { createEditor, Editor, Transforms } from 'slate';
 import { v4 as uuid } from 'uuid';
 import * as Y from 'yjs';
 
+import { FieldType } from '@/application/database-yjs/database.type';
 import { withYjs } from '@/application/slate-yjs/plugins/withYjs';
 import { getTextMap } from '@/application/slate-yjs/utils/yjs';
 import {
   CollabOrigin,
   DatabaseViewLayout as Layout,
   YDatabase,
+  YDatabaseField,
   YDoc,
   YjsDatabaseKey,
   YjsEditorKey,
@@ -20,10 +22,11 @@ import { initialDatabaseRow } from '../../row';
 import { getRowKey } from '../../row_meta';
 import { setYMapBigInt } from '../../yjs-bigint';
 import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../document';
-import { TemplateDraft } from '../draft';
+import { blankTemplateBody, TemplateDraft } from '../draft';
 import { duplicateTemplateArchive } from '../duplicate';
 import { DraftDatabase, templatePreview } from '../draft-database';
 import { blankTemplateDatabase } from '../draft-layout';
+import { writeTemplateRecords } from '../storage';
 import { DatabaseRowTemplateStore } from '../store';
 
 import desktop from './fixtures/desktop_owned_grid.json';
@@ -238,6 +241,45 @@ describe('Desktop-compatible template drafts', () => {
     expect(activate).not.toHaveBeenCalled();
     const [original, copy] = parseArchive(preview.snapshot()).views;
     expect(copy).toMatchObject({ id: copyId, name: 'Another grid', row_orders: original.row_orders });
+    draft.dispose();
+    doc.destroy();
+  });
+
+  it('saves Web edits after Desktop closes with a newer timestamp on the same snapshot', () => {
+    const { doc, open, read, metas } = setup();
+    const draft = open();
+    const updated = fixture.updated_at_ms + 1;
+
+    writeTemplateRecords(metas, [{ ...fixture, updated_at_ms: updated }]);
+    expect(read().updatedAtMs).toBe(updated);
+    primary(draft.preview(viewId)!).set('data', 'Edited after Desktop closed');
+    draft.save();
+    expect(read().embeddedDatabases[0].rawData).toContain('Edited after Desktop closed');
+    expect(read().createdAtMs).toBe(fixture.created_at_ms);
+    draft.dispose();
+    doc.destroy();
+  });
+
+  it.each([
+    ['an older revision', { updated_at_ms: fixture.updated_at_ms - 1 }],
+    ['a replacement with the same ID', { created_at_ms: fixture.created_at_ms + 1 }],
+    ['a changed body', { doc_data: blankTemplateBody(fixture.doc_view_id) }],
+    ['a cleared property', { default_cells: [] }],
+    ['a different icon', { icon: '📘' }],
+  ] as const)('rejects %s even when the template title is unchanged', (_, change) => {
+    const { doc, open, metas, database } = setup();
+    const field = new Y.Map() as YDatabaseField;
+
+    field.set(YjsDatabaseKey.type, FieldType.RichText);
+    database.get(YjsDatabaseKey.fields).set(fixture.default_cells[0].field_id, field);
+    const draft = open();
+
+    primary(draft.preview(viewId)!).set('data', 'Local edit');
+    writeTemplateRecords(metas, [{ ...fixture, updated_at_ms: fixture.updated_at_ms + 1, ...change }]);
+    const before = metas.toJSON();
+
+    expect(() => draft.save()).toThrow(/another device/);
+    expect(metas.toJSON()).toEqual(before);
     draft.dispose();
     doc.destroy();
   });

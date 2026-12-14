@@ -1,16 +1,19 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
 import { expect, type Page } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
-import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
 import {
   apiGet,
   browserAccessToken,
   readServerDatabaseDoc,
   readServerRowDoc,
 } from '../../support/dashboard-shared-helpers';
+import { waitForGridReady } from '../../support/database-ui-helpers';
 import { addDoneCheckedFilterToBlock } from '../../support/duplicate-test-helpers';
 import { getCurrentDatabaseInfo } from '../../support/relation-test-helpers';
-import { closeRowDetailWithEscape } from '../../support/row-detail-helpers';
+import { closeRowDetailWithEscape, openRowDetailByRowId } from '../../support/row-detail-helpers';
 import {
   action,
   body,
@@ -26,6 +29,9 @@ import {
   templateKeys,
   withTemplatePeer,
 } from '../../support/row-template-repeat';
+
+import type { PersistedDatabaseRowTemplate } from '../../../src/application/database-yjs/template/types';
+import type { DatabaseTestWindow } from '../../../src/components/database/database-test-context';
 
 const { When, Then } = createBdd();
 
@@ -57,6 +63,112 @@ async function saveDaily(page: Page, start: string, zone: string) {
   await page.getByTestId('template-repeat-start').fill(start);
   return saveRepeat(page);
 }
+
+const legacyEdits = new WeakMap<
+  Page,
+  { tracker: Awaited<ReturnType<typeof trackRows>>; start: string; original: string }
+>();
+
+When('I schedule the Web template to run daily in UTC', async ({ page, $testInfo }) => {
+  $testInfo.setTimeout(Math.max($testInfo.timeout, 210000));
+  const tracker = await trackRows(page);
+  // Even just before the minute rolls over, leave 30 seconds for the legacy
+  // edit to reach the server before the worker reads the template.
+  const start = new Date(Date.now() + 90000).toISOString().slice(0, 16);
+
+  await saveDaily(page, start, 'UTC');
+  legacyEdits.set(page, { tracker, start, original: String(await projection(page)) });
+});
+
+When(
+  'an older Desktop client saves {string} and its archived paragraph only in the template list',
+  async ({ page }, title: string) => {
+    const { tracker, start, original } = legacyEdits.get(page)!;
+    const { request, access, info } = tracker;
+    const [item] = JSON.parse(original) as PersistedDatabaseRowTemplate[];
+    const fixture = readFileSync(
+      'src/application/database-yjs/template/__tests__/fixtures/row_template_interop.json',
+      'utf8'
+    );
+    const updated = JSON.stringify([
+      {
+        ...item,
+        name: title,
+        default_cells: [{ field_id: info.primaryFieldId, type: 'text', value: title }],
+        doc_data: Array.from(Buffer.from(JSON.parse(fixture).document_snapshot, 'base64')),
+        updated_at_ms: Date.now(),
+      },
+    ]);
+
+    // Simulate a writer predating per-template records. Current Desktop also
+    // writes the per-ID value and digest, which must stay stale in this case.
+    await page.evaluate(
+      ({ section, key, metas, templates, updated }) => {
+        const database = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__?.databaseDoc.getMap(section).get(key);
+
+        if (!database) throw new Error('Missing scheduled database');
+        database.get(metas).set(templates, updated);
+      },
+      { ...templateKeys, updated }
+    );
+    await syncTemplates(page);
+    const readConflict = () =>
+      readServerDatabaseDoc(request, access, info.databaseId, (db) => {
+        const meta = db?.toJSON()[templateKeys.metas];
+
+        return {
+          editedList: meta?.[templateKeys.templates] === updated,
+          digest: meta?.row_templates_projection_sha256,
+          perTemplateName: JSON.parse(meta?.['row_template_v2:' + item.template_id] ?? 'null')?.name,
+        };
+      });
+
+    await expect.poll(readConflict, { timeout: 20000 }).toEqual({
+      editedList: true,
+      digest: createHash('sha256').update(original).digest('hex'),
+      perTemplateName: item.name,
+    });
+    expect(Date.now()).toBeLessThan(Date.parse(start + 'Z'));
+  }
+);
+
+Then('Cloud publishes one {string} row containing {string}', async ({ page }, title: string, text: string) => {
+  const { tracker } = legacyEdits.get(page)!;
+
+  await expect.poll(tracker.added, { timeout: 120000, intervals: [1000, 2000] }).toHaveLength(1);
+  const [id] = await tracker.added();
+
+  await expect(page.getByTestId('grid-row-' + id)).toContainText(title, { timeout: 30000 });
+  await openRowDetailByRowId(page, id);
+  await expect(body(page).getByText(text, { exact: true })).toBeVisible();
+  await closeRowDetailWithEscape(page);
+  expect(await tracker.added()).toEqual([id]);
+});
+
+Then(
+  'reloading Web shows {string} and {string} on the original scheduled template',
+  async ({ page }, title: string, text: string) => {
+    const { original, start } = legacyEdits.get(page)!;
+    const [item] = JSON.parse(original) as PersistedDatabaseRowTemplate[];
+
+    await page.reload();
+    await waitForGridReady(page);
+    await expect
+      .poll(async () => JSON.parse((await projection(page)) ?? '[]'))
+      .toEqual([expect.objectContaining({ template_id: item.template_id, name: title })]);
+    await action(page, 'edit');
+    const editor = page.getByTestId('database-template-editor');
+
+    await expect(editor.getByTestId('row-title-input')).toHaveValue(title);
+    await expect(editor.getByTestId('editor-content').getByText(text, { exact: true })).toBeVisible();
+    await closeEditor(page);
+    await action(page, 'repeat');
+    await expect(frequency(page)).toHaveValue('daily');
+    await expect(repeat(page).getByRole('spinbutton')).toHaveValue('1');
+    await expect(page.getByTestId('template-repeat-start')).toHaveValue(start);
+    await expect(page.getByTestId('template-repeat-zone')).toHaveValue('UTC');
+  }
+);
 
 const runs = new WeakMap<
   Page,

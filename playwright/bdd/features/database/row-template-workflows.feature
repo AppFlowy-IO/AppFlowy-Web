@@ -88,6 +88,17 @@ Feature: Use a database template in Web
     Given the database receives the template saved by Desktop
     When I replace "Priorities" with "Release milestones" in the Desktop template body
     Then reloading Web shows "Release milestones" with the original Desktop grid
+    When I create a real row from the parent template
+    Then the new row contains "Release milestones" and a copy of the Desktop grid
+
+  @cloud-template-schedules
+  Scenario: A legacy Desktop edit keeps the Web template's daily schedule
+    When I schedule the Web template to run daily in UTC
+    And an older Desktop client saves "Desktop review" and its archived paragraph only in the template list
+    Then Cloud publishes one "Desktop review" row containing "Saved snapshot 📘"
+    And reloading Web shows "Desktop review" and "Saved snapshot 📘" on the original scheduled template
+    When I turn off Repeat
+    Then the schedule is cleared
 
   Scenario: A linked grid reads live rows while keeping its view in the template
     When I link the current database to the template

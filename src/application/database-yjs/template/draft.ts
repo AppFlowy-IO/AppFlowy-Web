@@ -269,9 +269,14 @@ export class TemplateDraft {
     this.check();
     const current = this.store.read().templates.find((item) => item.templateId === this.templateId);
 
-    // Another client may have edited or removed this template while it
-    // was open. Never mix different revisions of the body and its previews.
-    if (!current || !isEqual(current, this.baseline)) throw new Error('Template changed on another device');
+    // Desktop saves a final snapshot on close, even after autosave. Only an
+    // advance of its update time may differ from the draft's original state.
+    if (
+      !current ||
+      current.updatedAtMs < this.baseline.updatedAtMs ||
+      !isEqual(current, { ...this.baseline, updatedAtMs: current.updatedAtMs })
+    )
+      throw new Error('Template changed on another device');
     const updated = this.propertiesChanged
       ? updateTemplateFromSourceRow(this.template, this.rowDoc, this.database)
       : this.template;
