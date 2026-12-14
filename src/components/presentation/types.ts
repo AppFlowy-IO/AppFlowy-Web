@@ -102,7 +102,7 @@ export interface MindMap {
   warnings: string[];
 }
 /** Provenance is set by the application, never trusted from model-generated JSON. */
-export type MapOrigin = 'ai' | 'imported' | 'fixture';
+export type MapOrigin = 'ai' | 'imported';
 /** An explicitly attached file whose source IDs are not verified document block IDs. */
 export interface MindMapImport {
   fileName: string;

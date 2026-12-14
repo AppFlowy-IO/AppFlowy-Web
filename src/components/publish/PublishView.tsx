@@ -18,9 +18,10 @@ import { getPlatform } from '@/utils/platform';
 export interface PublishViewProps {
   namespace: string;
   publishName: string;
+  notFoundFallback?: React.ReactElement;
 }
 
-export function PublishView({ namespace, publishName }: PublishViewProps) {
+export function PublishView({ namespace, publishName, notFoundFallback }: PublishViewProps) {
   // Start from the inlined snapshot when available. Large snapshots are not
   // inlined, so keep the server-rendered article visible while fetching them.
   const [snapshot, setSnapshot] = useState<PublishedPageSnapshot | undefined>(() =>
@@ -97,7 +98,13 @@ export function PublishView({ namespace, publishName }: PublishViewProps) {
   }
 
   if (notFound && !snapshot) {
-    return <NotFound />;
+    return notFoundFallback ?? <NotFound />;
+  }
+
+  // This route may still be a missing form. Wait for the publication lookup
+  // before mounting the provider that loads its outline and related data.
+  if (notFoundFallback && !snapshot) {
+    return <ServerRenderedFallback label='Loading page' />;
   }
 
   return (

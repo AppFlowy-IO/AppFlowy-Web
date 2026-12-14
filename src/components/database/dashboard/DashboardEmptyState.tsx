@@ -47,7 +47,7 @@ function EmptyDashboardViewMode() {
 
   return (
     <div
-      className='flex min-h-[360px] w-full flex-col items-center justify-center rounded-500 bg-surface-primary px-6 py-10 text-center'
+      className='dash-card-surface flex min-h-[360px] w-full flex-col items-center justify-center rounded-500 px-6 py-10 text-center'
       data-editing='false'
       data-testid='dashboard-empty-state'
     >
@@ -105,7 +105,7 @@ function EmptyDashboardEditPlaceholder({ onNewView, onPreload }: { onNewView: ()
         {t('dashboard.empty.text', { defaultValue: 'Add charts, tables, lists' })}
       </div>
       <div
-        className='flex min-h-0 w-full flex-1 flex-col items-center justify-center rounded-400 border border-dashed border-border-primary bg-surface-primary'
+        className='dash-card-surface flex min-h-0 w-full flex-1 flex-col items-center justify-center rounded-400 border border-dashed border-border-primary'
         data-editing='true'
         data-testid='dashboard-empty-placeholder'
       >

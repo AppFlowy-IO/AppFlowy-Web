@@ -16,6 +16,7 @@ import { Editor as SlateEditor, Element as SlateElement, Transforms } from 'slat
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { APP_EVENTS } from '@/application/constants';
+import { mentionPersonName } from '@/application/mention-person-name';
 import { reportMentionPick } from '@/application/services/js-services/http/mention-pick-feedback';
 import type { MentionSessionSource } from '@/application/services/js-services/http/mention-presentation-metrics';
 import { YjsEditor } from '@/application/slate-yjs';
@@ -128,6 +129,7 @@ import {
   MentionSearchFlight,
   readMentionSchedulerSettings,
 } from './mentionSearchScheduler';
+import { MENTION_TYPEAHEAD_LEGACY, readMentionSectionsV2, readMentionTypeaheadSettings } from './mentionTypeaheadFlag';
 import {
   buildMentionSearchCacheScopeKey,
   buildMentionSearchRequests,
@@ -145,7 +147,6 @@ import {
   reconcileMentionOptionSelection,
   withSuggestedItemsOnce,
 } from './mentionUtils';
-import { MENTION_TYPEAHEAD_LEGACY, readMentionSectionsV2, readMentionTypeaheadSettings } from './mentionTypeaheadFlag';
 import { useMentionLocalSnapshot } from './useMentionLocalSnapshot';
 import { useMentionPickerSession } from './useMentionPickerSession';
 import { useMentionRosterOnOpen } from './useMentionRosterOnOpen';
@@ -447,6 +448,8 @@ function MentionResultButton({
   selected,
   fresh,
   details,
+  hidePersonAddress = false,
+  compact,
   onClick,
 }: {
   result: MentionPanelSearchResult;
@@ -457,17 +460,25 @@ function MentionResultButton({
   fresh?: boolean;
   /** Breadcrumb, avatar, icon and chip (MEN-WEB-13); unset while the item details are off. */
   details?: MentionItemDetails;
+  /** Shows a person by name alone, never by their e-mail address. */
+  hidePersonAddress?: boolean;
+  compact?: boolean;
   onClick: () => void;
 }) {
   const { t } = useTranslation();
   const { item } = result;
+  const hidesAddress = hidePersonAddress && item.kind === MentionTargetKind.Person;
   const subtitle =
+    hidesAddress ||
     item.kind === MentionTargetKind.Page ||
     item.kind === MentionTargetKind.Database ||
     item.kind === MentionTargetKind.DatabaseRow
       ? undefined
       : item.subtitle;
-  const title = getMentionSearchResultDisplayTitle(item, t('menuAppHeader.defaultNewPageName'));
+  // A person whose name is blank is titled by their address, which is then no name at all.
+  const title = hidesAddress
+    ? mentionPersonName(item.title, item.subtitle) || t('signIn.anonymous')
+    : getMentionSearchResultDisplayTitle(item, t('menuAppHeader.defaultNewPageName'));
   const icon = <MentionResultIcon item={item} title={title} />;
 
   return (
@@ -486,13 +497,19 @@ function MentionResultButton({
           icon
         )
       }
-      className={`min-h-[40px] scroll-m-2 justify-start rounded-[8px] bg-fill-content px-3 text-text-primary hover:bg-fill-content-hover ${
-        selected ? 'bg-fill-content-hover' : ''
-      }`}
+      className={`scroll-m-2 justify-start bg-fill-content text-text-primary hover:bg-fill-content-hover ${
+        compact ? 'min-h-8 rounded-200 px-2 py-1.5 text-sm' : 'min-h-[40px] rounded-300 px-3'
+      } ${selected ? 'bg-fill-content-hover' : ''}`}
       onClick={onClick}
     >
       {details ? (
-        <MentionResultDetailsLabel item={item} navKey={result.navKey} title={title} details={details} />
+        <MentionResultDetailsLabel
+          item={item}
+          navKey={result.navKey}
+          title={title}
+          details={details}
+          hideAddress={hidesAddress}
+        />
       ) : (
         <span className={'flex min-w-0 flex-col items-start'}>
           <span className={'max-w-[280px] truncate'}>{title}</span>
@@ -687,7 +704,7 @@ function MentionBusyRow({ seconds }: { seconds: number }) {
 
 function MentionSectionTitle({ section, trailing }: { section: MentionSearchSection; trailing?: ReactNode }) {
   return (
-    <div className={'flex min-h-7 items-center px-0 text-sm font-semibold text-text-tertiary'}>
+    <div className={'flex min-h-[30px] items-center px-2 text-xs font-medium text-text-tertiary'}>
       <span className={'truncate'}>{section.title}</span>
       {trailing}
     </div>
@@ -732,6 +749,10 @@ export function MentionPanel({
   notifyOnInsert = true,
   onPersonPicked,
   canCreatePages = true,
+  include,
+  hideNotificationToggle = false,
+  hidePersonAddresses = false,
+  compact = false,
 }: {
   notifyOnInsert?: boolean;
   onPersonPicked?: (personId: string, requireNotification: boolean) => void;
@@ -741,6 +762,22 @@ export function MentionPanel({
    * does. The local fallback keeps its own rule.
    */
   canCreatePages?: boolean;
+  /**
+   * The kinds the host can take, out of those the panel's trigger offers. Unset, the trigger
+   * decides alone, as in a document. The AI chat's message box lists people, pages and databases,
+   * so its menu has no dates, reminders, links or database rows. An empty list offers nothing.
+   */
+  include?: readonly MentionTargetKind[];
+  /** Leaves out the "Send notification" switch, where a mention notifies no one. */
+  hideNotificationToggle?: boolean;
+  /**
+   * Lists people by name alone: no e-mail address under a name, and none for a blank name. The AI
+   * chat's menu is shown to every guest of a chat, and hides the addresses from a reader who is not
+   * a member, as its person cards do.
+   */
+  hidePersonAddresses?: boolean;
+  /** The shorter menu above a chat input keeps the conversation visible. */
+  compact?: boolean;
 } = {}) {
   const {
     isPanelOpen,
@@ -868,9 +905,20 @@ export function MentionPanel({
   // The query an arrow key took the highlight at: it stays on its item until the next keystroke.
   const selectionLockRef = useRef<string | undefined>(undefined);
   const hasMentionSearchQuery = Boolean(searchText?.trim());
-  const mentionInclude = activePanel === PanelType.PageReference
+  const triggerMentionInclude = activePanel === PanelType.PageReference
     ? PAGE_REFERENCE_INCLUDE
     : enableReminderMentions === false ? MENTION_INCLUDE_WITHOUT_REMINDERS : DEFAULT_MENTION_INCLUDE;
+  // The host's kinds as one value, so that a list a host builds on every render changes nothing.
+  const hostIncludeKey = include?.join(',');
+  const mentionInclude = useMemo(() => {
+    if (hostIncludeKey === undefined) return triggerMentionInclude;
+
+    const hostKinds = hostIncludeKey.split(',');
+
+    return triggerMentionInclude.filter((kind) => hostKinds.includes(kind));
+  }, [hostIncludeKey, triggerMentionInclude]);
+  // A server reads a request that names no kind as one for every kind, so none is sent.
+  const offersNoKind = mentionInclude.length === 0;
   // The picker's request for `query`, with the opt-ins its lane carries: only what the server
   // advertises, so a server that advertises nothing gets today's request. Every request and cache
   // key the picker builds for a query comes from it, so a bare `@` answer is found again by its key.
@@ -933,10 +981,12 @@ export function MentionPanel({
     if (!useLocalMentionFallback) return [];
 
     const query = searchText?.trim().toLowerCase() ?? '';
-    const includeDates = activePanel === PanelType.Mention;
-    const pageItems = mentionableFallbackViews
-      .filter((view) => !query || (view.name ?? '').toLowerCase().includes(query))
-      .map(viewToPageMentionItem);
+    const includeDates = activePanel === PanelType.Mention && mentionInclude.includes(MentionTargetKind.Date);
+    const pageItems = mentionInclude.includes(MentionTargetKind.Page)
+      ? mentionableFallbackViews
+          .filter((view) => !query || (view.name ?? '').toLowerCase().includes(query))
+          .map(viewToPageMentionItem)
+      : [];
     const dateItems = includeDates ? getDateMentionItems(t, query) : [];
     const sections: MentionSearchSection[] = [];
 
@@ -961,7 +1011,7 @@ export function MentionPanel({
     }
 
     return sections;
-  }, [activePanel, mentionableFallbackViews, searchText, t, useLocalMentionFallback]);
+  }, [activePanel, mentionInclude, mentionableFallbackViews, searchText, t, useLocalMentionFallback]);
   // Pick memory (MEN-WEB-10), off by default: what this user inserted after typing what, read from
   // the device once per opening. It orders the answer to a typed search once that answer is on
   // screen (a pending one shows the loading state as before), and brings a picked target the
@@ -1397,14 +1447,22 @@ export function MentionPanel({
   // fallback titles its own ("Recent pages"). An item a Suggested section lists shows there alone
   // (MEN-X-10), and Suggested comes first, as every layout keeps it.
   const pickerMentionSections = useMemo(() => {
+    // A host that lists its kinds shows no other, whatever a server or this tab answers with.
+    const offeredSections =
+      hostIncludeKey === undefined
+        ? sourceMentionSections
+        : sourceMentionSections.map((section) => ({
+            ...section,
+            items: section.items.filter((item) => mentionInclude.includes(item.kind)),
+          }));
     const sections = layoutMentionSectionsForPicker(
       withSuggestedItemsOnce(
         enableReminderMentions === false
-          ? sourceMentionSections.map((section) => ({
+          ? offeredSections.map((section) => ({
               ...section,
               items: section.items.filter((item) => item.kind !== MentionTargetKind.Reminder),
             }))
-          : sourceMentionSections
+          : offeredSections
       ),
       sectionLayout,
       pagesSectionTitle
@@ -1417,7 +1475,16 @@ export function MentionPanel({
 
       return title === section.title ? section : { ...section, title };
     });
-  }, [enableReminderMentions, pagesSectionTitle, sectionLayout, sourceMentionSections, t, useLocalMentionFallback]);
+  }, [
+    enableReminderMentions,
+    hostIncludeKey,
+    mentionInclude,
+    pagesSectionTitle,
+    sectionLayout,
+    sourceMentionSections,
+    t,
+    useLocalMentionFallback,
+  ]);
 
   useEffect(() => {
     if (!open) {
@@ -1465,7 +1532,7 @@ export function MentionPanel({
   useEffect(() => () => mentionSearchScheduler?.close(), [mentionSearchScheduler]);
 
   useEffect(() => {
-    if (!open || !searchMentions || !mentionRequestLanes || !mentionSearchScheduler) {
+    if (!open || !searchMentions || !mentionRequestLanes || !mentionSearchScheduler || offersNoKind) {
       if (useLocalMentionFallback) return;
 
       shownItemsKeyRef.current = undefined;
@@ -1811,6 +1878,7 @@ export function MentionPanel({
     mentionSearchCacheScope,
     mentionSearchRequests,
     mentionSearchScheduler,
+    offersNoKind,
     open,
     retryNonce,
     searchMentions,
@@ -2088,10 +2156,12 @@ export function MentionPanel({
     hasMentionPanelSource && searchStatus === 'loading' && rawMentionSearchResults.length === 0;
   const showMentionSearchProgress = typeaheadV2 && searchStatus === 'loading' && rawMentionSearchResults.length > 0;
   // The "Send notification" switch heads the first section that lists a person: People, or Suggested
-  // when it lists one (MEN-X-10), so it shows once.
-  const notificationSectionKey = mentionResultSections.find(({ options }) =>
-    options.some((option) => option.kind === 'result' && option.result.mention.type === MentionType.Person)
-  )?.key;
+  // when it lists one (MEN-X-10), so it shows once. A host where a mention notifies no one has none.
+  const notificationSectionKey = hideNotificationToggle
+    ? undefined
+    : mentionResultSections.find(({ options }) =>
+        options.some((option) => option.kind === 'result' && option.result.mention.type === MentionType.Person)
+      )?.key;
   const busySeconds = busyUntil === undefined ? 0 : Math.max(0, Math.ceil((busyUntil - busyClock) / 1000));
   const selectedOptionKey = selection?.key;
   const selectedOptionIndex =
@@ -2404,17 +2474,18 @@ export function MentionPanel({
       PaperProps={{
         sx: {
           border: '1px solid var(--border-primary)',
-          backgroundColor: 'var(--surface-primary)',
-          boxShadow: '0px 4px 32px rgba(0, 0, 0, 0.48) !important',
+          backgroundColor: 'var(--surface-layer-04)',
+          borderRadius: 'var(--border-radius-border-radius-l)',
+          boxShadow: 'var(--custom-shadow-sm) !important',
         },
       }}
       onMouseDown={(e) => e.preventDefault()}
     >
       <div
         ref={ref}
-        className={
-          'appflowy-scroller relative flex max-h-[560px] w-[400px] flex-col overflow-y-auto bg-surface-primary py-1'
-        }
+        className={`appflowy-scroller relative flex w-[400px] max-w-full flex-col overflow-y-auto bg-surface-layer-04 py-1 ${
+          compact ? 'max-h-64' : 'max-h-[560px]'
+        }`}
         aria-busy={showMentionSearchLoadingState}
       >
         {showMentionSearchProgress && <MentionPanelProgressBar />}
@@ -2469,6 +2540,8 @@ export function MentionPanel({
                         selected={selected}
                         fresh={mentionV2View?.freshKeys?.has(option.navKey)}
                         details={itemDetailsView}
+                        hidePersonAddress={hidePersonAddresses}
+                        compact={compact}
                         onClick={() => handleSelectedSearchResult(option.result)}
                       />
                     );

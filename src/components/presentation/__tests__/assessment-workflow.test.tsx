@@ -143,10 +143,10 @@ test.each([
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' }).disabled).toBe(false);
     expect(props.onOptions).not.toHaveBeenCalled();
     expect(
-      screen.getByText(
+      screen.queryByText(
         `${remainingSlides} slides available for this request. Generating and regenerating use this allowance.`
       )
-    ).toBeTruthy();
+    ).toBeNull();
     expect(screen.queryByText(/of 12 free/)).toBeNull();
   } finally {
     jest.useRealTimers();

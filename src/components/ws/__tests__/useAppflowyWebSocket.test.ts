@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 
+import { RealtimeBackpressureError } from '@/application/realtime/send-window';
 import { getServerInfo } from '@/application/services/js-services/http/auth-api';
 import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { getTokenParsed, invalidToken } from '@/application/session/token';
@@ -11,7 +12,8 @@ import { useAppflowyWebSocket, Options } from '../useAppflowyWebSocket';
 // Stable return value: useWebSocket must hand back the same object/functions
 // across renders, like the real library does for an unchanged connection.
 const stableSendMessage = jest.fn();
-const stableGetWebSocket = jest.fn(() => null);
+const nativeSocket: { readyState: number } = { readyState: WebSocket.OPEN };
+const stableGetWebSocket = jest.fn(() => nativeSocket);
 let mockReadyState = 1;
 let mockSessionGeneration = 0;
 const mockUseWebSocket = jest.fn(() => ({
@@ -74,6 +76,8 @@ const lastSocketOptions = () => {
       shouldReconnect?: (event: CloseEvent) => boolean;
       reconnectInterval?: (attemptNumber: number) => number;
       onMessage?: (event: MessageEvent) => void;
+      onOpen?: (event: Event) => void;
+      onClose?: (event: CloseEvent) => void;
     }
   ][];
 
@@ -90,6 +94,7 @@ describe('useAppflowyWebSocket', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockReadyState = 1;
+    nativeSocket.readyState = WebSocket.OPEN;
     mockSessionGeneration = 0;
     setStoredToken('token-A');
   });
@@ -123,6 +128,36 @@ describe('useAppflowyWebSocket', () => {
     unmount();
   });
 
+  it.each([true, false])('refuses a durable update when the native socket closes before send (ACKs %s)', (supportsUpdateAck) => {
+    const { result } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck }));
+    const update = { collabMessage: { objectId: 'doc', update: { payload: new Uint8Array([1]) } } };
+
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+    nativeSocket.readyState = WebSocket.CLOSING;
+    expect(result.current.readyState).toBe(WebSocket.OPEN);
+    expect(() => result.current.sendMessage(update, false)).toThrow(RealtimeBackpressureError);
+    expect(result.current.canSendUpdate?.('doc')).toBe(false);
+    expect(stableSendMessage).not.toHaveBeenCalled();
+
+    // Expose a writable socket without resetting the send window to detect a leaked slot.
+    nativeSocket.readyState = WebSocket.OPEN;
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+    result.current.sendMessage(update, false);
+    expect(stableSendMessage).toHaveBeenCalledTimes(1);
+    expect(stableSendMessage).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it('retains a durable update if its socket starts closing during handoff', () => {
+    const { result } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
+    const update = { collabMessage: { objectId: 'doc', update: { payload: new Uint8Array([1]) } } };
+
+    stableSendMessage.mockImplementationOnce(() => { nativeSocket.readyState = WebSocket.CLOSING; });
+    expect(() => result.current.sendMessage(update, false)).toThrow(RealtimeBackpressureError);
+    expect(stableSendMessage).toHaveBeenCalledTimes(1);
+    nativeSocket.readyState = WebSocket.OPEN;
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+  });
+
   it('recovers a stalled shared socket through its owner rather than calling the protected proxy', async () => {
     jest.useFakeTimers();
     const { result, unmount } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
@@ -136,6 +171,46 @@ describe('useAppflowyWebSocket', () => {
       unmount();
       jest.useRealTimers();
     }
+  });
+
+  // A nonce reconnect changes the URL; react-use-websocket then closes the replaced shared socket
+  // without detaching its close handler, so that close can arrive after the successor opened.
+  it('keeps the live socket sending when the replaced socket closes after its successor opened', () => {
+    const { result, unmount } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
+    const replaced = { readyState: WebSocket.OPEN };
+    const live = { readyState: WebSocket.OPEN };
+    const update = (objectId: string) => ({ collabMessage: { objectId, update: { payload: new Uint8Array([1]) } } });
+
+    act(() => lastSocketOptions().onOpen?.({ target: replaced } as unknown as Event));
+    act(() => lastSocketOptions().onOpen?.({ target: live } as unknown as Event));
+    replaced.readyState = WebSocket.CLOSED;
+    act(() => lastSocketOptions().onClose?.({ target: replaced, code: 1005, wasClean: true } as unknown as CloseEvent));
+
+    expect(result.current.canSendUpdate?.('doc')).toBe(true);
+    result.current.sendMessage(update('doc'));
+    expect(stableSendMessage).toHaveBeenCalledTimes(1);
+
+    // The live socket's own close still stops sending.
+    live.readyState = WebSocket.CLOSED;
+    act(() => lastSocketOptions().onClose?.({ target: live, code: 1006, wasClean: false } as unknown as CloseEvent));
+    expect(result.current.canSendUpdate?.('next')).toBe(false);
+    unmount();
+  });
+
+  // In a server shutdown the successor is closing too: the replaced socket's close still stops sending.
+  it('stops sending when the replaced socket closes while its successor is closing', () => {
+    const { result, unmount } = renderHook(() => useAppflowyWebSocket({ ...baseOptions, supportsUpdateAck: true }));
+    const replaced = { readyState: WebSocket.OPEN };
+    const live = { readyState: WebSocket.OPEN };
+
+    act(() => lastSocketOptions().onOpen?.({ target: replaced } as unknown as Event));
+    act(() => lastSocketOptions().onOpen?.({ target: live } as unknown as Event));
+    replaced.readyState = WebSocket.CLOSED;
+    live.readyState = WebSocket.CLOSING;
+    act(() => lastSocketOptions().onClose?.({ target: replaced, code: 1005, wasClean: true } as unknown as CloseEvent));
+
+    expect(result.current.canSendUpdate?.('doc')).toBe(false);
+    unmount();
   });
 
   it('keeps the send window usable after StrictMode replays effect cleanup', () => {

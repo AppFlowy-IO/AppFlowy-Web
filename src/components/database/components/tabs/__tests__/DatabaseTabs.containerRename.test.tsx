@@ -106,7 +106,7 @@ function setupContext({
 
 function renderTabs() {
   return render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <DatabaseTabs
         databasePageId={databaseView.view_id}
         selectedViewId={databaseView.view_id}
@@ -301,7 +301,7 @@ describe('DatabaseTabs embedded database title rename', () => {
     } as DatabaseContextState);
 
     render(
-      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <MemoryRouter>
         <DatabaseTabs
           databasePageId={linkedDatabaseView.view_id}
           selectedViewId={linkedDatabaseView.view_id}
@@ -341,7 +341,7 @@ describe('DatabaseTabs embedded database title rename', () => {
     } as DatabaseContextState);
 
     render(
-      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <MemoryRouter>
         <DatabaseTabs
           databasePageId={legacyLinkedDatabaseView.view_id}
           selectedViewId={legacyLinkedDatabaseView.view_id}
@@ -368,7 +368,7 @@ describe('DatabaseTabs embedded database title rename', () => {
     } as DatabaseContextState);
 
     render(
-      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <MemoryRouter>
         <DatabaseTabs
           databasePageId={linkedDatabaseView.view_id}
           selectedViewId={linkedDatabaseView.view_id}

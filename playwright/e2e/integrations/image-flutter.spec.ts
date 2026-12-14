@@ -5,28 +5,31 @@ import { Page } from '@playwright/test';
 
 import { asset, block, embed, expect, fixturePath, insert, more, snapshot, test } from '../../support/image';
 
+const photosRoute = '**/api/integrations/unsplash/photos';
+const downloadRoute = '**/api/integrations/unsplash/download';
 const photo = (origin: string, index: number, prefix = 'Photo') => ({
   id: `${prefix}-${index}`,
-  alt_description: `${prefix} ${index}`,
-  urls: { thumb: `${origin}/fixtures/${prefix}-${index}.png`, full: `${origin}/fixtures/${prefix}-${index}.png` },
-  links: { download_location: `https://api.unsplash.com/photos/${prefix}-${index}/download` },
-  user: { name: 'Fixture author', links: { html: 'https://unsplash.com/@fixture' } },
+  alt: `${prefix} ${index}`,
+  thumb: `${origin}/fixtures/${prefix}-${index}.png`,
+  full: `${origin}/fixtures/${prefix}-${index}.png`,
+  author: 'Fixture author',
+  username: 'fixture',
+  download_id: `00000000-0000-4000-8000-00000000000${index}`,
 });
 
 async function unsplash(page: Page, origin: string, trackingStatus = 200) {
-  const tracked: string[] = [];
+  const tracked: unknown[] = [];
 
-  await page.route('https://api.unsplash.com/photos?*', (route) =>
+  await page.route(photosRoute, (route) =>
     route.fulfill({
-      headers: { 'x-total': '6', 'x-per-page': '18', 'access-control-expose-headers': 'x-total,x-per-page' },
-      json: Array.from({ length: 6 }, (_, index) => photo(origin, index)),
+      json: { code: 0, data: Array.from({ length: 6 }, (_, index) => photo(origin, index)) },
     })
   );
-  await page.route('https://api.unsplash.com/photos/*/download*', (route) => {
-    tracked.push(new URL(route.request().url()).pathname);
+  await page.route(downloadRoute, (route) => {
+    tracked.push(route.request().postDataJSON());
     return route.fulfill({
       status: trackingStatus,
-      json: trackingStatus === 200 ? { url: `${origin}/fixtures/download.png` } : { errors: ['Rate limited'] },
+      json: { code: trackingStatus === 200 ? 0 : -1 },
     });
   });
   return tracked;
@@ -60,11 +63,10 @@ test('Flutter Unsplash shows loading until the photo request completes', async (
   });
 
   await unsplash(page, integrationsURL);
-  await page.route('https://api.unsplash.com/photos?*', async (route) => {
+  await page.route(photosRoute, async (route) => {
     await gate;
     await route.fulfill({
-      headers: { 'x-total': '1', 'x-per-page': '18', 'access-control-expose-headers': 'x-total,x-per-page' },
-      json: [photo(integrationsURL, 0)],
+      json: { code: 0, data: [photo(integrationsURL, 0)] },
     });
   });
   await openUnsplash(page);
@@ -74,7 +76,7 @@ test('Flutter Unsplash shows loading until the photo request completes', async (
   await expect(page.getByTestId('image-uploader').getByRole('progressbar')).toHaveCount(0);
 });
 
-for (const status of [200, 500]) {
+for (const status of [200, 401, 500]) {
   test(`Flutter Unsplash tracks selection without blocking insertion (tracking ${status})`, async ({
     page,
     integrationsURL,
@@ -85,11 +87,77 @@ for (const status of [200, 500]) {
     await page.getByRole('option', { name: 'Photo 1', exact: true }).click();
     await expect(snapshot(page)).toContainText('Photo-1.png');
     await expect(block(page).locator('.image-content > img')).toBeVisible();
-    await expect.poll(() => tracked).toEqual(['/photos/Photo-1/download']);
+    await expect.poll(() => tracked).toEqual([{ download_id: photo(integrationsURL, 1).download_id }]);
     await page.reload();
+    await expect(snapshot(page)).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
     await expect(block(page).locator('.image-content > img')).toBeVisible();
   });
 }
+
+async function tabThroughCredits(page: Page) {
+  const search = page.getByRole('textbox', { name: 'Search for an image' });
+  const grid = page.getByRole('listbox', { name: 'Unsplash' });
+  const author = grid.getByRole('link', { name: 'Fixture author' }).first();
+  const provider = grid.getByRole('link', { name: 'Unsplash' }).first();
+
+  await expect(author).toHaveAttribute('href', 'https://unsplash.com/@fixture?utm_source=appflowy&utm_medium=referral');
+  await expect(provider).toHaveAttribute('href', 'https://unsplash.com/?utm_source=appflowy&utm_medium=referral');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(grid).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(author).toBeFocused();
+  // Exercise link keyboard handling without leaving the local fixture.
+  await author.evaluate((link) => link.addEventListener('click', (event) => event.preventDefault()));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(provider).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(author).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(grid).toBeFocused();
+}
+
+test('Unsplash credits link to the author and provider without selecting an image', async ({
+  page,
+  integrationsURL,
+}) => {
+  const tracked = await unsplash(page, integrationsURL);
+
+  await openUnsplash(page);
+  await tabThroughCredits(page);
+  expect(tracked).toEqual([]);
+});
+
+test('the page cover picker keeps Unsplash open while tabbing through credits', async ({ page, integrationsURL }) => {
+  const tracked = await unsplash(page, integrationsURL);
+
+  await page.goto(new URL(`${fixturePath}?cover`, integrationsURL).href);
+  await page.getByRole('button', { name: 'Change Cover' }).click();
+  await page.getByRole('tab', { name: 'Unsplash', exact: true }).click();
+  await tabThroughCredits(page);
+  await expect(page.getByTestId('page-cover')).toHaveAttribute('data-cover', '');
+  expect(tracked).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('page-cover')).toHaveAttribute('data-cover', photo(integrationsURL, 0).full);
+});
+
+test('Unsplash is unavailable without Cloud configuration and never falls back to provider requests', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+
+  await page.route('https://api.unsplash.com/**', (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route(photosRoute, (route) => route.fulfill({ json: { code: 1067, message: 'fixture diagnostic' } }));
+  await openUnsplash(page);
+  await expect(page.getByRole('alert')).toHaveText('Unable to load images. Please try again.');
+  await page.getByRole('tab', { name: 'Embed Link', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Embed', exact: true })).toBeVisible();
+  expect(requests).toEqual([]);
+});
 
 test('Flutter Unsplash Tab and Shift+Tab switch between search and the image grid', async ({
   page,
@@ -161,14 +229,14 @@ test('Flutter Unsplash debounces search and ignores an obsolete response', async
     release = resolve;
   });
 
-  await page.route('https://api.unsplash.com/search/photos?*', async (route) => {
-    const query = new URL(route.request().url()).searchParams.get('query')!;
+  await page.route(photosRoute, async (route) => {
+    const { query } = route.request().postDataJSON() as { query: string };
+
+    if (!query) return route.fallback();
 
     searches.push(query);
     if (query === 'old') await gate;
-    await route
-      .fulfill({ json: { results: [photo(integrationsURL, 0, query)], total: 1, total_pages: 1 } })
-      .catch(() => undefined);
+    await route.fulfill({ json: { code: 0, data: [photo(integrationsURL, 0, query)] } }).catch(() => undefined);
   });
   const search = await openUnsplash(page);
 
@@ -189,11 +257,10 @@ for (const status of [403, 429]) {
     page,
     integrationsURL,
   }) => {
-    await page.route('https://api.unsplash.com/photos?*', (route) =>
-      route.fulfill({ status, json: { errors: ['Rate limited'] } })
-    );
-    await page.route('https://api.unsplash.com/search/photos?*', (route) =>
-      route.fulfill({ json: { results: [photo(integrationsURL, 0)], total: 1, total_pages: 1 } })
+    await page.route(photosRoute, (route) =>
+      route.request().postDataJSON().query
+        ? route.fulfill({ json: { code: 0, data: [photo(integrationsURL, 0)] } })
+        : route.fulfill({ status, json: { code: -1, message: 'fixture diagnostic' } })
     );
     const search = await openUnsplash(page);
 
@@ -208,9 +275,10 @@ test('closing Unsplash cancels a pending search without changing the image', asy
   await unsplash(page, integrationsURL);
   const queries: string[] = [];
 
-  await page.route('https://api.unsplash.com/search/photos?*', (route) => {
-    queries.push(route.request().url());
-    return route.fulfill({ json: { results: [], total: 0, total_pages: 0 } });
+  await page.route(photosRoute, (route) => {
+    if (!route.request().postDataJSON().query) return route.fallback();
+    queries.push(route.request().postDataJSON().query);
+    return route.fulfill({ json: { code: 0, data: [] } });
   });
   const search = await openUnsplash(page);
 

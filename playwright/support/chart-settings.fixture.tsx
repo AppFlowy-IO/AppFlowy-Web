@@ -16,7 +16,7 @@ import { DocumentWidthMenu } from '@/components/app/view-actions/DocumentWidthMe
 import ChartSettings from '@/components/database/components/settings/ChartSettings';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
 import '@/styles/global.css';
 
@@ -24,7 +24,7 @@ const language = createInstance();
 
 await language.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } } });
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
-updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+updateServerInfo(getCloudBaseURL(), {
   status: 'available', info: { self_hosted: true, enable_page_history: false },
 });
 

@@ -1,6 +1,5 @@
 import { IconButton } from '@mui/material';
-import { debounce } from 'lodash-es';
-import React, { memo, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Text } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
@@ -10,7 +9,9 @@ import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
+import { InlineLinkActions } from '@/components/editor/components/blocks/link-preview/InlineLinkActions';
 import { useLeafContext } from '@/components/editor/components/leaf/leaf.hooks';
+import { useLinkPreviewPopover } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
@@ -20,22 +21,10 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
   const readOnly = useReadOnly() || editor.isElementReadOnly(text as unknown as Element);
 
   const { linkOpen, openLinkPopover } = useLeafContext();
-  const [hovered, setHovered] = React.useState(false);
-  const ref = useRef<HTMLSpanElement | null>(null);
+  const preview = useLinkPreviewPopover(200, 200);
+  const ref = preview.trigger;
   const [selected, setSelected] = React.useState(false);
   const { t } = useTranslation();
-
-  const debounceShow = useMemo(() => {
-    return debounce(() => {
-      setHovered(true);
-    }, 200);
-  }, []);
-
-  const debounceHide = useMemo(() => {
-    return debounce(() => {
-      setHovered(false);
-    }, 200);
-  }, []);
 
   useEffect(() => {
     setSelected(linkOpen === text);
@@ -44,11 +33,19 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
   return (
     <>
       <span
-        ref={ref}
+        ref={preview.triggerRef}
         role={leaf.href ? 'link' : undefined}
         tabIndex={leaf.href ? 0 : undefined}
+        aria-haspopup={readOnly ? undefined : 'dialog'}
+        aria-expanded={readOnly ? undefined : preview.open}
+        aria-keyshortcuts={readOnly ? undefined : 'ArrowDown Shift+F10'}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && leaf.href) {
+          if (event.target !== event.currentTarget || !leaf.href) return;
+          if ((event.key === 'ArrowDown' || (event.key === 'F10' && event.shiftKey)) && !readOnly) {
+            event.preventDefault();
+            event.stopPropagation();
+            preview.openFromKeyboard();
+          } else if (event.key === 'Enter') {
             event.preventDefault();
             event.stopPropagation();
             void openUrl(leaf.href, '_blank');
@@ -57,13 +54,13 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
         onMouseEnter={(e) => {
           if (e.buttons > 0) return;
           if (!readOnly) {
-            debounceHide.cancel();
-            debounceShow();
+            preview.hide.cancel();
+            preview.show();
           }
         }}
         onMouseLeave={() => {
-          debounceShow.cancel();
-          debounceHide();
+          preview.show.cancel();
+          preview.hide();
         }}
         onClick={() => {
           if (leaf.href) {
@@ -77,8 +74,10 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
         className={'href-link cursor-pointer select-auto py-0.5 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-action'}
       >
         {children}
-        {hovered && (
+        {preview.open && (
           <Popover
+            onMouseEnter={() => preview.hide.cancel()}
+            onMouseLeave={() => preview.hide()}
             onMouseDown={(e) => {
               e.stopPropagation();
             }}
@@ -87,21 +86,24 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
             }}
             disableRestoreFocus={true}
             disableAutoFocus={true}
-            open={hovered}
+            open={preview.open}
             anchorEl={ref.current}
             slotProps={{
               root: {
                 style: {
-                  pointerEvents: 'none',
+                  pointerEvents: preview.keyboard ? 'auto' : 'none',
                 },
               },
               paper: {
+                ref: preview.panelRef,
+                role: 'dialog',
+                'aria-label': leaf.href,
                 style: {
                   pointerEvents: 'auto',
                 },
               },
             }}
-            onClose={() => setHovered(false)}
+            onClose={(_, reason) => preview.close(reason === 'escapeKeyDown' ? ref.current : undefined)}
           >
             <div className={'flex items-center gap-2 p-2'}>
               <div className={'max-w-[400px] flex-1 truncate text-xs text-text-secondary'}>{leaf.href}</div>
@@ -109,8 +111,9 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
                 aria-label={t('document.inlineLink.copyLink')}
                 onClick={() => {
                   if (!leaf.href) return;
-                  void copyTextToClipboard(leaf.href);
-                  notify.success(t('document.plugins.urlPreview.copiedToPasteBoard'));
+                  void copyTextToClipboard(leaf.href)
+                    .then(() => notify.success(t('chat.success.copied')))
+                    .catch(() => notify.error(t('web.bookmark.actionFailed')));
                 }}
                 size={'small'}
               >
@@ -139,6 +142,7 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
                 <EditIcon />
               </IconButton>
             </div>
+            {leaf.href && <InlineLinkActions text={text} url={leaf.href} onClose={() => preview.close()} />}
           </Popover>
         )}
       </span>

@@ -107,8 +107,7 @@ test.describe('Chat Provider Stability', () => {
     }
 
     // Chat input should still be functional after model change
-    const textarea = page.locator('textarea').first();
-    await expect(textarea).toBeVisible();
+    await expect(ChatSelectors.messageBox(page)).toBeVisible();
 
     // Format controls should still work
     // Default responseMode is FormatResponse, so FormatGroup starts visible

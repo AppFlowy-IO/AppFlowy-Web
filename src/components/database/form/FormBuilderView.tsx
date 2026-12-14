@@ -133,7 +133,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
 
         return {
           questionId: q.fieldId,
-          name: field.get(YjsDatabaseKey.name) || 'Untitled question',
+          name: field.get(YjsDatabaseKey.name) ?? '',
           fieldType,
           required: q.required,
           description: q.description,

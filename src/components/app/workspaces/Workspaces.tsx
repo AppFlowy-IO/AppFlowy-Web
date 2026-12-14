@@ -53,7 +53,6 @@ export function Workspaces() {
   const currentWorkspaceId = useCurrentWorkspaceId();
   const currentUser = useCurrentUser();
   const isHosted = useIsOfficialHosted();
-  const [openUpgradePlan, setOpenUpgradePlan] = useState(false);
   const [open, setOpen] = useState(false);
   const [hoveredHeader, setHoveredHeader] = useState<boolean>(false);
   const ref = useRef<HTMLDivElement | null>(null);
@@ -247,7 +246,12 @@ export function Workspaces() {
             {open && canManageBilling && (
               <WorkspaceUpgradeMenuItem
                 onSelect={() => {
-                  setOpenUpgradePlan(true);
+                  setSearchParams((previous) => {
+                    const next = new URLSearchParams(previous);
+
+                    next.set('action', 'change_plan');
+                    return next;
+                  });
                   setOpen(false);
                 }}
               />
@@ -256,15 +260,7 @@ export function Workspaces() {
         </DropdownMenu>
       </div>
 
-      {canManageBilling && (
-        <UpgradePlan
-          onOpen={() => {
-            setOpenUpgradePlan(true);
-          }}
-          open={openUpgradePlan}
-          onClose={() => setOpenUpgradePlan(false)}
-        />
-      )}
+      {canManageBilling && <UpgradePlan />}
 
       <Import />
       {openCreateWorkspace && (

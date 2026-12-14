@@ -2,11 +2,12 @@ import {
   InputLabel,
   TextField,
 } from '@mui/material';
-import React, { forwardRef, useMemo } from 'react';
+import React, { forwardRef } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 
 import { TemplateSummary } from '@/application/template.type';
+import { templatePreviewUrl } from '@/components/as-template/usePublishedTemplateUrl';
 import RelatedTemplates from '@/components/as-template/related-template/RelatedTemplates';
 
 export interface AsTemplateFormValue {
@@ -27,15 +28,7 @@ function AsTemplateForm ({ viewUrl, defaultValues, onSubmit, defaultRelatedTempl
   });
 
   const { t } = useTranslation();
-
-  const iframeUrl = useMemo(() => {
-    const url = new URL(viewUrl);
-
-    url.searchParams.delete('v');
-    url.searchParams.set('theme', 'light');
-    url.searchParams.set('template', 'true');
-    return url.toString();
-  }, [viewUrl]);
+  const preview = templatePreviewUrl(viewUrl);
 
   return (
     <form
@@ -106,7 +99,7 @@ function AsTemplateForm ({ viewUrl, defaultValues, onSubmit, defaultRelatedTempl
 
       <div className={'flex gap-2 flex-col w-full'}>
         <InputLabel>{t('template.preview')}</InputLabel>
-        <iframe src={iframeUrl} className={'border aspect-video rounded-[16px] w-full bg-white'} />
+        {preview && <iframe src={preview} className={'border aspect-video rounded-[16px] w-full bg-white'} />}
       </div>
 
       <Controller

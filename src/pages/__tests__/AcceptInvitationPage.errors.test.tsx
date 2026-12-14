@@ -26,7 +26,7 @@ jest.mock('@/components/_shared/landing-page/LandingPage', () => ({
   ),
 }));
 
-it.each(['load', 'accept'])('retains public copy and support diagnostics when invitation %s fails', async (operation) => {
+it.each(['load', 'accept'])('copies public guidance and a reference when invitation %s fails', async (operation) => {
   const writeText = jest.fn().mockResolvedValue(undefined);
   const failure = handleAPIError({
     code: 1017,
@@ -49,7 +49,7 @@ it.each(['load', 'accept'])('retains public copy and support diagnostics when in
     jest.mocked(AccessService.acceptInvitation).mockRejectedValue(failure);
   }
 
-  render(<MemoryRouter initialEntries={['/?invited_id=invitation-1']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+  render(<MemoryRouter initialEntries={['/?invited_id=invitation-1']}>
     <AcceptInvitationPage />
   </MemoryRouter>);
   if (operation === 'accept') fireEvent.click(screen.getByRole('button', { name: 'landingPage.inviteMember.joinWorkspace' }));
@@ -58,6 +58,7 @@ it.each(['load', 'accept'])('retains public copy and support diagnostics when in
   expect(screen.queryByText(/SQLSTATE/)).toBeNull();
   fireEvent.click(screen.getByText('copy error'));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-  expect(writeText.mock.calls[0][0]).toContain('SQLSTATE: private invitation diagnostic');
+  expect(writeText.mock.calls[0][0]).toContain('Ask the owner to renew this invitation.');
+  expect(writeText.mock.calls[0][0]).not.toContain('SQLSTATE: private invitation diagnostic');
   expect(writeText.mock.calls[0][0]).toContain('Reference: invitation-123');
 });

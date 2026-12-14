@@ -39,7 +39,6 @@ const status: PresentationStatus = {
 };
 const wrapper = ({ children }: { children: ReactNode }) => (
   <MemoryRouter
-    future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     initialEntries={['/app/workspace/page?keep=1']}
   >
     {children}

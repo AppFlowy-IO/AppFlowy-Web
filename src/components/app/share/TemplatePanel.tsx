@@ -8,7 +8,7 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
 import { useAppView } from '@/components/app/app.hooks';
 import LinkPreview from '@/components/app/share/LinkPreview';
-import { useLoadPublishInfo } from '@/components/app/share/publish.hooks';
+import { openTemplateEditor } from '@/components/as-template/usePublishedTemplateUrl';
 import AsTemplateButton from '@/components/as-template/AsTemplateButton';
 import DeleteTemplate from '@/components/as-template/DeleteTemplate';
 import { getTemplatePath } from '@/components/as-template/utils';
@@ -33,9 +33,6 @@ function TemplatePanel({ viewId }: { viewId: string }) {
     }
   }, [view?.view_id]);
   const { t } = useTranslation();
-  const {
-    url: publishUrl,
-  } = useLoadPublishInfo(viewId);
 
   const path = template ? getTemplatePath(template) : '';
   const url = path ? `${window.location.origin}${path}` : '';
@@ -66,9 +63,8 @@ function TemplatePanel({ viewId }: { viewId: string }) {
     </>;
   }, []);
   const handleEditClick = useCallback(() => {
-
-    window.open(`${window.origin}/as-template?viewUrl=${encodeURIComponent(publishUrl)}&viewName=${view?.name || ''}&viewId=${view?.view_id || ''}`, '_blank');
-  }, [view, publishUrl]);
+    if (view?.view_id) openTemplateEditor(view.view_id, view.name || '');
+  }, [view]);
 
   const renderTemplateButtons = useCallback(() => {
     return <>

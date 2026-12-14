@@ -223,6 +223,37 @@ describe('display-size image cache', () => {
       expect((await disk.all()).map((record) => record.key)).toEqual([`${original}|64x64-cover`]);
     });
 
+    it('shares a retained image across token refreshes and refetches for another account or a signed-out viewer', async () => {
+      const first = acquireDisplaySizeImage(SRC, BOX, 'cover');
+
+      await first.url;
+      first.release();
+      mockGetTokenParsed.mockReturnValue({ access_token: 'refreshed', user: { id: 'user-1' } } as never);
+      await expect(acquireDisplaySizeImage(SRC, BOX, 'cover').url).resolves.toBe('blob:thumb-1');
+
+      mockFetchImageBlob.mockResolvedValueOnce(null);
+      mockGetTokenParsed.mockReturnValue({ user: { id: 'user-2' } } as never);
+      await expect(acquireDisplaySizeImage(SRC, BOX, 'cover').url).resolves.toBeNull();
+
+      mockGetTokenParsed.mockReturnValue(null);
+      await expect(acquireDisplaySizeImage(SRC, BOX, 'cover').url).resolves.toBe('blob:thumb-2');
+      expect(mockFetchImageBlob).toHaveBeenCalledTimes(3);
+    });
+
+    it('discards a result that completes after a change of identity', async () => {
+      let finish!: (blob: Blob) => void;
+      mockFetchImageBlob.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const first = acquireDisplaySizeImage(SRC, BOX, 'cover');
+      await flushWrites();
+
+      mockGetTokenParsed.mockReturnValue({ user: { id: 'user-2' } } as never);
+      finish(fakeBlob(4000));
+
+      await expect(first.url).resolves.toBeNull();
+      expect(createObjectURL).not.toHaveBeenCalled();
+      await expect(acquireDisplaySizeImage(SRC, BOX, 'cover').url).resolves.toBe('blob:thumb-1');
+    });
+
     it('persists nothing for an anonymous viewer', async () => {
       mockGetTokenParsed.mockReturnValue(null as never);
 

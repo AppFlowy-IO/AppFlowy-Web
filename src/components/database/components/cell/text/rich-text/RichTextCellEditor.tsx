@@ -1,4 +1,13 @@
-import { KeyboardEvent as ReactKeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { createEditor, Descendant, Editor, Transforms } from 'slate';
@@ -46,6 +55,7 @@ import { Leaf } from '@/components/editor/components/leaf/Leaf';
 import { useNotifyPersonMention } from '@/components/editor/components/panels/mention-panel/useNotifyPersonMention';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
@@ -225,6 +235,7 @@ function RichTextCellEditorInner({
   crashedRef,
 }: RichTextCellEditorInnerProps) {
   const isTitle = variant === 'title';
+  const autoFocusTitle = useContext(TitleAutoFocusContext);
   const { t } = useTranslation();
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const notifyPersonMention = useNotifyPersonMention();
@@ -664,7 +675,7 @@ function RichTextCellEditorInner({
     // A title can mount after the rest of its row page, and must not pull
     // focus from an editor the user already moved to (e.g. the row document
     // below it).
-    if (isTitle && isEditableElement(document.activeElement)) return;
+    if (isTitle && (!autoFocusTitle || isEditableElement(document.activeElement))) return;
     ReactEditor.focus(editor);
     Transforms.select(editor, Editor.end(editor, []));
     // eslint-disable-next-line react-hooks/exhaustive-deps

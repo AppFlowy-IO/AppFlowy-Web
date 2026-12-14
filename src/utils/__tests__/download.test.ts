@@ -82,6 +82,26 @@ describe('authenticated form attachment downloads', () => {
     expect(open).toHaveBeenCalledWith(externalUrl, '_blank', 'noopener,noreferrer');
   });
 
+  it('closes a cancelled protected preview without navigating or downloading a late response', async () => {
+    const { popup } = installPopup('blob:https://app.flowy.io/cancelled');
+    let finish!: (blob: Blob) => void;
+    const readBlob = jest.fn(() => new Promise<Blob>((resolve) => { finish = resolve; }));
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, blob: readBlob });
+    const controller = new AbortController();
+    const opening = openFileUrl(regularUrl, '_blank', 'private.mp4', controller.signal);
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(readBlob).toHaveBeenCalled();
+    controller.abort();
+    expect(popup.close).toHaveBeenCalled();
+    finish(new Blob(['video'], { type: 'video/mp4' }));
+    await opening;
+    expect(popup.location.href).toBe('');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it('downloads a regular published file anonymously when no session exists', async () => {
     const blob = new Blob(['published']);
     const fetchMock = jest.fn().mockResolvedValue({ ok: true, blob: async () => blob });

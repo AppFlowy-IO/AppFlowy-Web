@@ -19,6 +19,7 @@ import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan'
 import { Editor } from '@/components/editor';
 import { EditorContextState } from '@/components/editor/EditorContext';
 import { useCurrentUser } from '@/components/main/app.hooks';
+import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { VersionList } from './DocumentHistoryVersionList';
@@ -175,7 +176,7 @@ export function DocumentHistoryModal({
         return [];
       }
 
-      setError(error instanceof Error ? error.message : String(error));
+      setError(getErrorMessage(error));
       return [];
     } finally {
       if (activeViewIdRef.current === requestViewId) {
@@ -216,10 +217,8 @@ export function DocumentHistoryModal({
 
       onOpenChange(false);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-
       Log.error('Failed to restore document version', err);
-      setError(message);
+      setError(getErrorMessage(err));
     } finally {
       setIsRestoring(false);
     }

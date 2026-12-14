@@ -416,7 +416,7 @@ export const DashboardWidget = memo(function DashboardWidget({
     >
       <div
         className={cn(
-          'relative flex h-full min-h-0 w-full flex-col rounded-400 bg-surface-primary ring-1 ring-border-primary',
+          'dash-card-surface relative flex h-full min-h-0 w-full flex-col rounded-400 ring-1 ring-border-primary',
           fadeIn && 'animate-in fade-in-0 [animation-duration:var(--dash-motion-reflow)] motion-reduce:animate-none'
         )}
         data-content-held={contentHeld ? 'true' : undefined}

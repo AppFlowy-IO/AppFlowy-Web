@@ -27,7 +27,7 @@ jest.mock('@/application/services/domains/integration', () => ({
 const api = jest.mocked(IntegrationService);
 const onClose = jest.fn();
 const renderSettings = (open = true) => (
-  <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+  <MemoryRouter>
     <SettingsDialog open={open} onClose={onClose} />
   </MemoryRouter>
 );

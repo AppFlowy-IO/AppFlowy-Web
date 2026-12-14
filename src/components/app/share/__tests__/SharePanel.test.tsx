@@ -94,7 +94,8 @@ function renderSharePanel(
   canManageFullAccess = false,
   hasFullAccess = currentUserAccessLevel === AccessLevel.FullAccess,
   generalAccessLevel: AccessLevel | null = null,
-  disablePersonAccessChanges = false
+  disablePersonAccessChanges = false,
+  canManageGroupAccess?: boolean
 ) {
   return render(
     <SharePanel
@@ -108,6 +109,7 @@ function renderSharePanel(
       updateGroupInAccessList={updateGroupInAccessList}
       hasFullAccess={hasFullAccess}
       canManageFullAccess={canManageFullAccess}
+      canManageGroupAccess={canManageGroupAccess}
       disablePersonAccessChanges={disablePersonAccessChanges}
       currentUserAccessLevel={currentUserAccessLevel}
       generalAccessLevel={generalAccessLevel}
@@ -213,9 +215,10 @@ describe('SharePanel', () => {
     expect(mockPeopleWithAccessProps).toHaveBeenCalledWith(expect.objectContaining({ canExploreGroupMembers: true }));
   });
 
-  it('forwards the database row-page person access restriction', () => {
+  it('forwards the database row-page person access restriction', async () => {
     renderSharePanel(AccessLevel.ReadOnly, jest.fn(), true, true, null, true);
 
+    await waitFor(() => expect(mockLoadMentionableUsers).toHaveBeenCalledTimes(1));
     expect(mockPeopleWithAccessProps).toHaveBeenCalledWith(
       expect.objectContaining({ disablePersonAccessChanges: true })
     );
@@ -239,6 +242,15 @@ describe('SharePanel', () => {
     expect(mockPeopleWithAccessProps).toHaveBeenCalledWith(
       expect.objectContaining({ canGrantFullAccess: false, canManageFullAccess: false, hasFullAccess: true })
     );
+  });
+
+  it('honors server group restrictions even when the workspace role still says owner', async () => {
+    mockWorkspaceRole = Role.Owner;
+    renderSharePanel(AccessLevel.FullAccess, jest.fn(), true, true, null, false, false);
+
+    await waitFor(() => expect(mockLoadMentionableUsers).toHaveBeenCalledTimes(1));
+    expect(mockInviteGuestProps).toHaveBeenCalledWith(expect.objectContaining({ canManageGroupAccess: false }));
+    expect(mockPeopleWithAccessProps).toHaveBeenCalledWith(expect.objectContaining({ canManageGroupAccess: false }));
   });
 
   it('allows a workspace member with page Full Access to manage group grants', async () => {

@@ -1,8 +1,13 @@
+import { resolveAuthenticatedFileRoute } from '@/utils/file-storage-url';
+
 export const PDF_BROWSER_PATH = '/app/pdf-preview';
 
 export function pdfBrowserSource(value: string, origin: string): string | undefined {
   if (!value) return;
   try {
+    const file = resolveAuthenticatedFileRoute(value);
+
+    if (file) return file.url;
     const url = new URL(value, origin);
 
     if (url.username || url.password) return;

@@ -4,7 +4,7 @@ import { ReactEditor } from 'slate-react';
 
 import { useRemoteSelectionsSelector } from '@/application/awareness/selector';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { cn } from '@/lib/utils';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { renderColor } from '@/utils/color';
 
 interface SelectionRect {
@@ -241,7 +241,7 @@ const RemoteSelectionRenderer: React.FC<RemoteSelectionPosition> = ({
       {/* Cursor */}
       {isCollapsed && (
         <div
-          className={cn('animate-blink')}
+          className='animate-blink'
           style={{
             position: 'absolute',
             left: anchorPosition.x - 1,
@@ -255,25 +255,39 @@ const RemoteSelectionRenderer: React.FC<RemoteSelectionPosition> = ({
         />
       )}
 
-      {/* User card */}
-      <div
-        style={{
-          position: 'absolute',
-          left: anchorPosition.x,
-          top: anchorPosition.y - 25,
-          backgroundColor: renderColor(cursorColor),
-          color: 'var(--text-text-primary)',
-          padding: '3px 8px',
-          borderRadius: '4px',
-          fontSize: '12px',
-          fontWeight: '500',
-          whiteSpace: 'nowrap',
-          transform: 'translateX(0)',
-          zIndex: 3,
-        }}
-      >
-        {name}
-      </div>
+      {/* Only the cap receives pointer events so clicking the text still places the local caret. */}
+      {name && (
+        <Tooltip delayDuration={350} disableHoverableContent>
+          <TooltipTrigger asChild>
+            <span
+              role='img'
+              aria-label={name}
+              tabIndex={0}
+              onMouseDown={(event) => event.preventDefault()}
+              className='pointer-events-auto absolute z-[3] h-2 w-2 -translate-x-1/2 -translate-y-full rounded-full'
+              style={{ left: anchorPosition.x, top: anchorPosition.y, backgroundColor: renderColor(cursorColor) }}
+            />
+          </TooltipTrigger>
+          <TooltipContent
+            side='top'
+            align='start'
+            alignOffset={4}
+            collisionPadding={8}
+            className='pointer-events-none max-w-[calc(100vw-1rem)] text-text-primary'
+            style={{
+              backgroundColor: renderColor(cursorColor),
+              borderRadius: 4,
+              boxShadow: 'none',
+              fontSize: 12,
+              fontWeight: 500,
+              lineHeight: '18px',
+              padding: '3px 8px',
+            }}
+          >
+            {name}
+          </TooltipContent>
+        </Tooltip>
+      )}
     </>
   );
 };

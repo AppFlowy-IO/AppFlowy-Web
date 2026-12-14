@@ -184,7 +184,7 @@ export function BillingTestProviders({
   getSubscriptions?: () => Promise<Subscription[]>;
 }) {
   return (
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <AppOperationsContext.Provider
         value={{ getPricingCatalog, getSubscriptions } as unknown as AppOperationsContextType}
       >

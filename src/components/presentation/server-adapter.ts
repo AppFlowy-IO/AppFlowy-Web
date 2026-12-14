@@ -1,6 +1,6 @@
 /** Presentation UI projections. The original evidence and immutable plan are retained verbatim. */
-import { PresentationAPIError } from './server-client';
 import { presentationCapabilities } from './presentation-policy';
+import { PresentationAPIError } from './server-client';
 import { SLIDE_COUNT_PRESETS } from './slide-limits';
 
 import type {
@@ -174,12 +174,12 @@ export function toServerPlan(plan: StoryPlan): ServerSlidePlan {
 
 export interface GenerateInput {
   scope: PresentationScope; requestId?: string; task: 'slides' | 'mindmap'; source: PageSnapshot;
-  options: GenerationOptions; style?: PresentationStyle; artifact?: VersionedId; narrative?: VersionedId;
+  options: GenerationOptions; style?: PresentationStyle; artifact?: VersionedId;
   storyPlan?: StoryPlan; storyPlanSourceRevision?: string; targetSlideIds?: string[];
 }
 export function generationRequest(input: GenerateInput, requestId: string): GenerationRequest {
   return { requestId, task: input.task, sources: sourceSelections(input.source), options: serverOptions(input.options, input.style),
-    style: styleReference(input.style), artifact: input.artifact, narrative: input.narrative,
+    style: styleReference(input.style), artifact: input.artifact,
     storyPlan: input.storyPlan ? toServerPlan(input.storyPlan) : undefined,
     storyPlanSourceRevision: input.storyPlanSourceRevision, targetSlideIds: input.targetSlideIds };
 }

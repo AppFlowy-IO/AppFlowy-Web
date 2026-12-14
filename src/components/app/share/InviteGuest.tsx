@@ -579,7 +579,7 @@ export function InviteGuest({
       setUpgradeLoading(true);
       const link = await BillingService.getSubscriptionLink(workspaceId, plan, SubscriptionInterval.Month);
 
-      window.open(link, '_blank');
+      window.open(link, '_blank', 'noopener,noreferrer');
       setUpgradeModalOpen(false);
 
       // eslint-disable-next-line

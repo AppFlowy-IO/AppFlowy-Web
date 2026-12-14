@@ -14,7 +14,7 @@ import PresentationShell from '@/components/presentation/PresentationShell';
 import SlideGenerationSetup from '@/components/presentation/SlideGenerationSetup';
 import { APPFLOWY_SLIDE_THEMES } from '@/components/presentation/slide-themes';
 import { usePresentationAccess } from '@/components/presentation/usePresentationAccess';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
 import '@/styles/global.css';
 import '@/components/presentation/presentation.css';
@@ -32,13 +32,12 @@ const source: PageSnapshot = {
   blocks: [], properties: [], warnings: [],
 };
 
-updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
+updateServerInfo(getCloudBaseURL(), {
   status: 'available', info: { self_hosted: false, enable_page_history: true },
 });
 
 function Fixture() {
   const { onUpgrade } = usePresentationAccess(false);
-  const [open, setOpen] = useState(false);
   const [openedSaved, setOpenedSaved] = useState(false);
   const [options, setOptions] = useState<GenerationOptions>({
     designMode: 'auto', slideCountMode: 'fixed', slideCountSelection: 'preset', slideCount: 12,
@@ -66,7 +65,7 @@ function Fixture() {
         </main></div>
       </div>
     </PresentationShell>
-    <UpgradePlan open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} />
+    <UpgradePlan />
     <Toaster />
   </>;
 }

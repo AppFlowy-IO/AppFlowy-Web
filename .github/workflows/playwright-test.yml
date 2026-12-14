@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -50,8 +51,9 @@ env:
   # independently published Worker, Search and AI may have different revisions.
   CLOUD_VERSION: latest-amd64
   CLOUD_IMAGE_TAG: ${{ inputs.cloud_version || 'latest-amd64' }}
-  # Public Form APIs and uploads reject plaintext requests at the backend proxy.
-  APPFLOWY_BASE_URL: https://localhost
+  # Some hosted runners already use port 443. Keep HTTPS for Form APIs and uploads.
+  NGINX_TLS_PORT: '8443'
+  APPFLOWY_BASE_URL: https://localhost:8443
   APPFLOWY_ENABLE_RELATION_ROLLUP_EDIT: 'true'
   NODE_VERSION: '24'
   PNPM_VERSION: '10.9.0'
@@ -64,7 +66,7 @@ jobs:
   # Playwright 1.58.2 cannot install browsers on Ubuntu 26.04, which
   # ubuntu-latest can select. Keep builds and tests on its supported image.
   callout:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Callout (light and dark)'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -91,7 +93,7 @@ jobs:
           retention-days: 7
 
   code-block:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Code blocks and Mermaid (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -119,7 +121,7 @@ jobs:
           retention-days: 7
 
   pdf:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Embedded PDF (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -147,7 +149,7 @@ jobs:
           retention-days: 7
 
   image:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Image blocks (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -174,8 +176,92 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  video:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Video blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test video playback and editing
+        run: pnpm test:e2e:video
+      - name: Upload video screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-browser-results
+          path: test-results/
+          retention-days: 7
+
+  audio:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Audio blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test audio playback, editing and appearance
+        run: pnpm test:e2e:audio
+      - name: Upload audio screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-browser-results
+          path: test-results/
+          retention-days: 7
+
+  bookmark:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Bookmark blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test bookmark editing and appearance
+        run: pnpm test:e2e:bookmark
+      - name: Upload bookmark screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookmark-browser-results
+          path: test-results/
+          retention-days: 7
+
   google-drive:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Google Drive embed (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -203,7 +289,7 @@ jobs:
           retention-days: 7
 
   connections:
-    if: github.event_name != 'schedule' && !inputs.interop_only
+    if: github.event.pull_request.draft != true && github.event_name != 'schedule' && !inputs.interop_only
     name: 'Connections (Chromium, Firefox, WebKit)'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -238,6 +324,8 @@ jobs:
 
   # Build once and share artifact with all test jobs
   build:
+    # The remaining suites depend on this build and skip when it skips.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     name: 'Build'
     outputs:
@@ -324,6 +412,92 @@ jobs:
           name: build-dist
           path: dist/
           retention-days: 1
+
+  search-overviews:
+    name: 'Search overviews (three workspace members)'
+    needs: build
+    if: >-
+      !inputs.interop_only && github.event_name != 'schedule' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the private fixture and its backend
+        uses: actions/checkout@v4
+        with:
+          repository: AppFlowy-IO/AppFlowy-Cloud-Premium
+          # The archived data, restore recipe and service images are one tested contract.
+          # fccf8fd0 is 3f12e763 with the fixture's from-source servers built optimized and with
+          # RUST_MIN_STACK (branch ci/web-search-overview-fixture): prebuilt images last a day,
+          # and the unoptimized fallback build made this job fail since 2026-11-26.
+          ref: fccf8fd04466ce3528412948dae350846e81cb4d
+          path: AppFlowy-Cloud-Premium
+          token: ${{ secrets.CI_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y redis-tools postgresql-client unzip
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+      - name: Restore the isolated Harbor workspace
+        working-directory: AppFlowy-Cloud-Premium
+        env:
+          GH_TOKEN: ${{ secrets.CI_TOKEN }}
+        # Compose reads its service addresses from the fixture's deploy.env.
+        run: env -u APPFLOWY_BASE_URL bash script/ci/start_search_ui_fixture.sh up "$RUNNER_TEMP/harbor"
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-dist
+          path: dist/
+      - name: Exercise cached focus, keyword search, and explicit submission
+        # These loopback URLs are reachable from Chromium running on the host.
+        env:
+          APPFLOWY_BASE_URL: http://localhost:8000
+          APPFLOWY_GOTRUE_BASE_URL: http://localhost:9999
+          APPFLOWY_WS_BASE_URL: ws://localhost:8000/ws/v2
+          APPFLOWY_TEST_RUNTIME_CONFIG: '1'
+          BASE_URL: http://localhost:3000
+        run: |
+          export APPFLOWY_SEARCH_OVERVIEW_FIXTURE="$RUNNER_TEMP/harbor/search-overviews.json"
+          APPFLOWY_SEARCH_OVERVIEW_PASSWORD=$(cat "$RUNNER_TEMP/harbor/search-overview-fixture-password")
+          echo "::add-mask::$APPFLOWY_SEARCH_OVERVIEW_PASSWORD"
+          export APPFLOWY_SEARCH_OVERVIEW_PASSWORD
+          pnpm start --host 127.0.0.1 --strictPort > "$RUNNER_TEMP/harbor-web.log" 2>&1 &
+          trap 'kill "$web_pid" || true' EXIT
+          web_pid=$!
+          timeout 60 bash -c 'until curl -fsS "$BASE_URL/login" > /dev/null; do sleep 1; done'
+          pnpm exec tsc --noEmit --project playwright/tsconfig.integrations.json
+          before=$(bash AppFlowy-Cloud-Premium/script/ci/start_search_ui_fixture.sh fingerprint "$RUNNER_TEMP/harbor")
+          status=0
+          pnpm exec playwright test --workers=1 playwright/e2e/search/recent-overviews.spec.ts || status=$?
+          after=$(bash AppFlowy-Cloud-Premium/script/ci/start_search_ui_fixture.sh fingerprint "$RUNNER_TEMP/harbor")
+          test "$before" = "$after" || { echo '::error::Search changed the fixture activities or sources'; exit 1; }
+          exit "$status"
+      - name: Upload authenticated search recordings and rankings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harbor-search-Web
+          path: |
+            test-results/**/Harbor-*.webm
+            test-results/**/keyword-ranking.json
+            test-results/**/search-measurements.json
+            test-results/**/search-interactions.json
+          retention-days: 14
+      - name: Stop the Harbor fixture
+        if: always() && hashFiles('AppFlowy-Cloud-Premium/script/ci/start_search_ui_fixture.sh') != ''
+        working-directory: AppFlowy-Cloud-Premium
+        run: bash script/ci/start_search_ui_fixture.sh down "$RUNNER_TEMP/harbor"
 
   test:
     # Fork PRs cannot access the Docker Hub, private Cloud repository, or AI
@@ -598,7 +772,7 @@ jobs:
           fi
 
           echo "Waiting for backend services..."
-          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf https://localhost/api/health > /dev/null 2>&1; do
+          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf "$APPFLOWY_BASE_URL/api/health" > /dev/null 2>&1; do
             echo "Waiting for backend... ($(date +%T))"
             sleep 5
           done' && echo "Backend is ready" || (
@@ -996,7 +1170,7 @@ jobs:
             up -d --no-build --pull never
 
           echo "Waiting for backend services..."
-          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf https://localhost/api/health > /dev/null 2>&1; do
+          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf "$APPFLOWY_BASE_URL/api/health" > /dev/null 2>&1; do
             echo "Waiting for backend... ($(date +%T))"
             sleep 5
           done' && echo "Backend is ready" || (

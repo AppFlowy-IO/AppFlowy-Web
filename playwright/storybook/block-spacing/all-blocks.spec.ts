@@ -15,8 +15,8 @@ function margins(id: string): [number, number] {
 for (const width of [1200, 600]) {
   test(`all desktop block spacing at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
-    await page.route('https://api.microlink.io/**', (route) =>
-      route.fulfill({ json: { data: { title: 'Bookmark', description: 'Fixed preview' } } })
+    await page.route('**/api/link-preview?*', (route) =>
+      route.fulfill({ json: { title: 'Bookmark', description: 'Fixed preview' } })
     );
     await page.goto(`/iframe.html?id=editor-block-spacing--all-blocks&viewMode=story&theme=${testInfo.project.name}`);
     const block = (id: string) => page.locator(`[data-block-id="${id}"]`);

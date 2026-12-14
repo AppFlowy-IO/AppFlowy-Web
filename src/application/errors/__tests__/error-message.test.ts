@@ -24,7 +24,30 @@ describe('shared error presentation', () => {
     expect(userFriendlyErrorMessage(error, { locale: 'de' })).toBe('Other exports are in progress. Wait for one to finish.');
     expect(error.code).toBe(1073);
     expect(error.retryAfterSecs).toBe(17);
-    expect(userErrorSupportDetails(error)).toContain(diagnostic);
+    expect(userErrorSupportDetails(error)).toContain(error.user_error.message);
+    expect(userErrorSupportDetails(error)).not.toContain(diagnostic);
+  });
+
+  it('copies only the reviewed public text and bounded identifiers from an error response', () => {
+    const error = {
+      response: {
+        status: 503,
+        data: { code: 1073, message: diagnostic, request_id: 'web_1.a-2', details: { cause: diagnostic } },
+      },
+    };
+
+    expect(userErrorSupportDetails(error)).toBe([
+      'Other exports are in progress. Wait for one to finish.',
+      'Code: 1073',
+      'Source: appflowy.server',
+      'HTTP: 503',
+      'Reference: web_1.a-2',
+    ].join('\n'));
+    expect(getErrorDiagnostic(error)).toBe(diagnostic);
+  });
+
+  it.each(['a'.repeat(129), 'id\nmore', 'https://example.test/'])('omits an invalid request reference %j', (requestId) => {
+    expect(userErrorSupportDetails({ code: 1073, requestId })).not.toContain('Reference:');
   });
 
   it('falls back for unsupported locales and malformed optional locale metadata', () => {
@@ -53,13 +76,14 @@ describe('shared error presentation', () => {
     [1071, 'This workspace has reached the guest limit for its paid plan.'],
     [1073, 'Other exports are in progress. Wait for one to finish.'],
     [1132, "This workspace's storage needs maintenance before this action can continue. Contact your administrator."],
+    [1135, 'This workspace needs a newer version of AppFlowy. Update the app, or reload the page, to open it.'],
     [9001, 'Error 9001: Something went wrong. Contact support if this keeps happening.'],
   ])('preserves the specific meaning of Cloud code %s without rendering diagnostics', (code, expected) => {
     const error = Object.freeze({ sourceDomain: 'appflowy.server', code, message: diagnostic, retryAfterSecs: 17 });
     const before = JSON.stringify(error);
 
     expect(userFriendlyErrorMessage(error)).toBe(expected);
-    expect(userErrorSupportDetails(error)).toContain(diagnostic);
+    expect(userErrorSupportDetails(error)).not.toContain(diagnostic);
     expect(JSON.stringify(error)).toBe(before);
   });
 
@@ -182,11 +206,19 @@ describe('shared error presentation', () => {
     ).toBe('Wait for this page to finish syncing before adding a comment.');
   });
 
+  it.each([1017, 1020])('recognizes the exact public comment message without optional metadata for %s', (code) => {
+    const message = 'Wait for this page to finish syncing before adding a comment.';
+
+    expect(userFriendlyErrorMessage({ code, message })).toBe(message);
+    expect(userFriendlyErrorMessage({ code, message: `${message} ${diagnostic}` })).toBe(userFriendlyErrorMessage({ code }));
+    expect(userFriendlyErrorMessage({ code, message: 'af_inline_comment violates af_inline_comment_oid_fkey' })).toBe(message);
+  });
+
   it('never treats a raw exception as public copy', () => {
     const error = new Error(diagnostic);
 
     expect(userFriendlyErrorMessage(error)).not.toContain(diagnostic);
-    expect(userErrorSupportDetails(error)).toContain(diagnostic);
+    expect(userErrorSupportDetails(error)).not.toContain(diagnostic);
     expect(readErrorIdentity(error).sourceDomain).toBe('client');
   });
 
@@ -200,6 +232,18 @@ describe('shared error presentation', () => {
 });
 
 describe('GoTrue namespace and legacy responses', () => {
+  it.each([
+    ['saml_scim_provisioning_required', 'Your account has not been provisioned for this sign-in method. Contact your administrator.'],
+    ['saml_scim_identity_conflict', 'Your sign-in identity does not match the provisioned account. Contact your administrator.'],
+  ])('uses public sign-in guidance for %s without copying the provider diagnostic', (errorCode, expected) => {
+    const error = parseGoTrueError({ status: 403, error_code: errorCode, msg: diagnostic });
+
+    expect(error.message).toBe(expected);
+    expect(userErrorSupportDetails(error)).toContain(expected);
+    expect(userErrorSupportDetails(error)).not.toContain(diagnostic);
+    expect(getErrorDiagnostic(error)).toBe(diagnostic);
+  });
+
   it.each(['?', '#'])('explains a signup-whitelist rejection in an OAuth %s callback', (separator) => {
     const params = new URLSearchParams({ error: 'access_denied', error_code: '', error_description: signupRestriction });
     const result = parseGoTrueErrorFromUrl(`https://appflowy.test/auth/callback${separator}${params}`);
@@ -278,7 +322,7 @@ describe('GoTrue namespace and legacy responses', () => {
     expect(result?.originalError).toBe(diagnostic);
   });
 
-  it('retains the OAuth response error_description for support', () => {
+  it('retains the OAuth response error_description for legacy matching', () => {
     const result = parseGoTrueFailure({ response: { status: 400, data: {
       error: 'invalid_grant', error_description: 'Invalid login credentials',
     } } });
@@ -309,6 +353,7 @@ describe('GoTrue namespace and legacy responses', () => {
 
     expect(error.message).toBe('Error 429: Wait before requesting another sign-in email.');
     expect(userErrorSupportDetails(error)).toContain('Reference: auth-123');
-    expect(userErrorSupportDetails(error)).toContain(diagnostic);
+    expect(userErrorSupportDetails(error)).not.toContain(diagnostic);
+    expect(getErrorDiagnostic(error)).toBe(diagnostic);
   });
 });

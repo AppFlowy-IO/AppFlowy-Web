@@ -20,7 +20,7 @@ function WorkspaceLocation() {
 
 function openRoute(path: string, state?: string) {
   render(
-    <MemoryRouter initialEntries={[{ ...parsePath(path), state }]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[{ ...parsePath(path), state }]}>
       <Routes>
         <Route element={<AuthLayout />}>
           <Route path='/app' element={<></>} />

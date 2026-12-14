@@ -78,6 +78,18 @@ describe('Connections settings', () => {
     expect(screen.getByRole('menuitem', { name: 'Google Calendar' })).toBeTruthy();
   });
 
+  it('keeps a connected calendar manageable while Web meeting reminders are disabled', async () => {
+    api.listConnections.mockResolvedValue([calendar]);
+    render(<ConnectionsPanel workspaceId='workspace' />);
+
+    const row = await screen.findByTestId('connection-calendar-1');
+
+    expect(screen.queryByText(translations.settings.connections.calendarReminderHint)).toBeNull();
+    expect(screen.queryByRole('button', { name: translations.settings.connections.enableBrowserNotifications })).toBeNull();
+    openMenu(within(row).getByRole('button'));
+    expect(await screen.findByRole('menuitem', { name: 'Disconnect account' })).toBeTruthy();
+  });
+
   it('does not open a popup for unconfigured providers and refreshes after server setup', async () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
 

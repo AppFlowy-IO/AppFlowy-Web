@@ -52,7 +52,6 @@ describe.each([
     render(
       <MemoryRouter
         initialEntries={[`/invitation${query}`]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Page />
       </MemoryRouter>
@@ -71,7 +70,6 @@ describe.each([
     render(
       <MemoryRouter
         initialEntries={['/invitation?workspace_id=workspace&code=invitation']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Page />
       </MemoryRouter>

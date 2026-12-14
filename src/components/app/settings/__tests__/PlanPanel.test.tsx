@@ -1,5 +1,4 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
 
 import { BillingService } from '@/application/services/domains';
 import { SubscriptionInterval, SubscriptionPlan, WorkspaceSubscriptionStatus, WorkspaceUsageAndLimit } from '@/application/types';
@@ -70,7 +69,7 @@ describe('PlanPanel', () => {
 
     fireEvent.click(screen.getByLabelText('Unlimited AI and advanced models'));
     expect(screen.queryByTestId('change-period-confirm')).toBeNull();
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://checkout/pro', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://checkout/pro', '_self'));
     expect(api.getSubscriptionLink).toHaveBeenCalledWith('workspace-1', SubscriptionPlan.Pro, SubscriptionInterval.Month);
   });
 
@@ -273,7 +272,7 @@ describe('PlanPanel', () => {
     }
 
     await act(async () => resolveCheckout('https://checkout/pro-monthly'));
-    expect(window.open).toHaveBeenCalledWith('https://checkout/pro-monthly', '_current');
+    expect(window.open).toHaveBeenCalledWith('https://checkout/pro-monthly', '_self');
   });
 
   it('allows retrying monthly checkout after a failed request', async () => {
@@ -289,7 +288,7 @@ describe('PlanPanel', () => {
     expect(button.disabled).toBe(false);
     expect(window.open).not.toHaveBeenCalled();
     fireEvent.click(button);
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://checkout/retry', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://checkout/retry', '_self'));
     expect(api.getSubscriptionLink).toHaveBeenLastCalledWith(
       'workspace-1', SubscriptionPlan.Pro, SubscriptionInterval.Month
     );
@@ -309,7 +308,7 @@ describe('PlanPanel', () => {
     fireEvent.click((await screen.findByTestId('plan-toggle-pro')).querySelector('button')!);
     view.rerender(content('workspace-b'));
     fireEvent.click((await screen.findByTestId('plan-toggle-pro')).querySelector('button')!);
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://checkout/workspace-b', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://checkout/workspace-b', '_self'));
     expect(api.getSubscriptionLink).toHaveBeenLastCalledWith(
       'workspace-b', SubscriptionPlan.Pro, SubscriptionInterval.Month
     );
@@ -361,12 +360,6 @@ describe('PlanPanel', () => {
           ]
     );
 
-    function ComparisonDialog() {
-      const [open, setOpen] = useState(false);
-
-      return <UpgradePlan open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} />;
-    }
-
     render(
       <AuthInternalContext.Provider
         value={{
@@ -377,13 +370,14 @@ describe('PlanPanel', () => {
       >
         <BillingTestProviders getSubscriptions={getSubscriptions}>
           <PlanPanel workspaceId='workspace-1' />
-          <ComparisonDialog />
+          <UpgradePlan />
         </BillingTestProviders>
       </AuthInternalContext.Provider>
     );
 
     fireEvent.click(await screen.findByTestId('plan-change-plan'));
     fireEvent.click(await screen.findByTestId('pricing-downgrade-free'));
+    expect(screen.getByTestId('location-search').textContent).toBe('?action=change_plan');
     for (let question = 0; question < 3; question++) {
       fireEvent.click(await screen.findByRole('button', { name: 'button.next' }));
     }
@@ -395,6 +389,7 @@ describe('PlanPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'button.close' }));
 
     expect(await screen.findByText(`Downgraded to Free on ${renderDate(PERIOD_END, 'MM/DD/YYYY', true)}.`)).toBeTruthy();
+    expect(screen.getByTestId('location-search').textContent).toBe('');
     expect(api.getWorkspaceSubscriptionStatus).toHaveBeenCalledTimes(2);
   });
 });

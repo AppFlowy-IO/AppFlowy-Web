@@ -1,16 +1,15 @@
-import { EditorProvider } from '@appflowyinc/editor';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as Error } from '@/assets/icons/error.svg';
 import { useIsOfficialHosted } from '@/components/app/app.hooks';
 import { Alert, AlertDescription } from '@/components/chat/components/ui/alert';
-import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import { ERROR_CODE_NO_LIMIT } from '@/components/chat/lib/const';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
 import { useResponseFormatContext } from '@/components/chat/provider/response-format-provider';
 import { useSuggestionsContext } from '@/components/chat/provider/suggestions-provider';
+import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
 import { ChatInputMode } from '@/components/chat/types';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
@@ -19,41 +18,39 @@ import { MessageActions } from '../chat-messages/message-actions';
 import { ResolvedMessageSources, useResolvedMessageSources } from '../chat-messages/message-sources';
 import { MessageSuggestions } from '../chat-messages/message-suggestions';
 
+import { AnswerActivity, publicProgressText } from './answer-activity';
 import MessageCheckbox from './message-checkbox';
-
-const MAX_PROGRESS_STEPS = 5;
+import { SourceFailureMessage } from './source-failure-message';
 
 export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boolean }) {
   const isOfficialHosted = useIsOfficialHosted();
   const { getMessage } = useChatMessagesContext();
   const { responseFormat, responseMode } = useResponseFormatContext();
-  const { fetchAnswerStream } = useMessagesHandlerContext();
+  const { fetchAnswerStream, answerApplying } = useMessagesHandlerContext();
 
   const { getMessageSuggestions } = useSuggestionsContext();
 
   const message = getMessage(id);
 
-  const questionId = id - 1;
+  const questionId = message?.reply_message_id;
   const sources = message?.meta_data;
   const resolvedSources = useResolvedMessageSources(sources);
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<{ message: string; isResponseLimit: boolean } | null>(null);
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState<{ message: string; isResponseLimit: boolean; canRetry: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<string>('');
   const [done, setDone] = useState<boolean>(false);
-  const [progressSteps, setProgressSteps] = useState<{ id: number; text: string }[]>([]);
-  const stepIdRef = useRef(0);
+  const [progressSteps, setProgressSteps] = useState<string[]>([]);
 
   const { t } = useTranslation();
 
   const handleProgress = useCallback((step: string) => {
-    const id = ++stepIdRef.current;
+    const text = publicProgressText(step);
 
-    setProgressSteps((prev) => {
-      const next = [...prev, { id, text: step }];
-
-      return next.length > MAX_PROGRESS_STEPS ? next.slice(-MAX_PROGRESS_STEPS) : next;
-    });
+    if (!text) return;
+    // The public vocabulary bounds this list even if a provider repeats a tool call.
+    setProgressSteps((previous) => previous.includes(text) ? previous : [...previous, text]);
   }, []);
 
   const requestRef = useRef({ fetchAnswerStream, responseMode, responseFormat, handleProgress, t });
@@ -67,12 +64,11 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
 
     // A question owns one request per mounted effect. StrictMode may replay it;
     // unrelated context renders and a manual stop must not start another answer.
-    setLoading(true);
+    setStreaming(true);
     setError(null);
     setContent('');
     setDone(false);
     setProgressSteps([]);
-    stepIdRef.current = 0;
     void (async () => {
       try {
         await request.fetchAnswerStream(
@@ -85,9 +81,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
             : undefined,
           (text, done) => {
             if (controller.signal.aborted) return;
-            if (done || text) {
-              setLoading(false);
-            }
+            if (done) setStreaming(false);
 
             setDone(done || false);
             setContent(text);
@@ -95,7 +89,8 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
           (step) => {
             if (!controller.signal.aborted) request.handleProgress(step);
           },
-          controller.signal
+          controller.signal,
+          () => setStreaming(false)
         );
       } catch (e) {
         if (controller.signal.aborted) return;
@@ -103,21 +98,35 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
         setError({
           message: getErrorMessage(e, '') || request.t('chat.errors.responseUnavailable'),
           isResponseLimit: isAPIErrorCode(e, ERROR_CODE_NO_LIMIT),
+          canRetry: isChatSourceReadFailure(e),
         });
-        setLoading(false);
+      } finally {
+        if (!controller.signal.aborted) setStreaming(false);
       }
     })();
 
     return () => controller.abort();
-  }, [questionId]);
+  }, [questionId, attempt]);
 
   const suggestions = useMemo(() => {
     if (!questionId) return null;
     return getMessageSuggestions(questionId);
   }, [questionId, getMessageSuggestions]);
 
+  if (error?.canRetry) {
+    return <SourceFailureMessage
+      message={error.message}
+      onRetry={() => setAttempt((value) => value + 1)}
+      busy={answerApplying}
+      live
+    />;
+  }
+
   return (
     <div className={'assistant-message relative flex w-full transform flex-col gap-1 transition-transform'}>
+      {streaming && !error && (progressSteps.length > 0 || !content) && (
+        <AnswerActivity steps={progressSteps} />
+      )}
       {error ? (
         <div className={`flex w-full items-center justify-center`}>
           <div className='max-w-[480px]'>
@@ -131,40 +140,17 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
             </Alert>
           </div>
         </div>
-      ) : loading ? (
-        <div className={'flex flex-col gap-1 overflow-hidden pl-0.5'}>
-          {progressSteps.length > 0 ? (
-            <>
-              {progressSteps.map((step, i) => (
-                <div
-                  key={step.id}
-                  className={`flex items-center gap-2 ${i === progressSteps.length - 1 ? 'opacity-100' : 'opacity-50'}`}
-                >
-                  <span className={'text-sm text-foreground'}>{step.text}</span>
-                </div>
-              ))}
-              <LoadingDots />
-            </>
-          ) : (
-            <div className={'flex items-center gap-2'}>
-              <span className={'text-sm text-foreground opacity-60'}>{t('chat.generating')}</span>
-              <LoadingDots />
-            </div>
-          )}
-        </div>
       ) : (
         content && (
           <div className={'flex w-full gap-2 overflow-hidden py-1 pl-0.5'}>
             <MessageCheckbox id={id} />
-            <EditorProvider>
-              <AnswerMd id={id} mdContent={content} sources={resolvedSources} />
-            </EditorProvider>
+            <AnswerMd id={id} mdContent={content} sources={resolvedSources} finished={!streaming} />
           </div>
         )
       )}
       {resolvedSources.length > 0 ? <ResolvedMessageSources sources={resolvedSources} /> : null}
       {done && <MessageActions id={id} isHovered={isHovered} />}
-      {suggestions && suggestions.items.length > 0 ? <MessageSuggestions suggestions={suggestions} /> : null}
+      {suggestions && <MessageSuggestions suggestions={suggestions} />}
     </div>
   );
 }

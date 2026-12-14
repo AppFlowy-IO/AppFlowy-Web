@@ -1,5 +1,6 @@
 import { RefObject, useEffect, useMemo, useState } from 'react';
 
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { getImageUrl, revokeBlobUrl } from '@/utils/authenticated-image';
 import { subscribeToDevicePixelRatio } from '@/utils/device-pixel-ratio';
 import { DecodeBox, DisplayFit, decodeBoxKey, displayDecodeBox } from '@/utils/display-size-image';
@@ -41,14 +42,14 @@ const ORIGINAL_SIZE: DecodeAtDisplaySizeOptions = { fit: 'contain', boxRef: null
  * @returns The authenticated image URL (blob URL) or original URL
  */
 export function useAuthenticatedImage(src: string | undefined, decodeAtDisplaySize?: DecodeAtDisplaySizeOptions): string {
+  const userId = useAuthenticatedUserIdOptional();
   const fit = decodeAtDisplaySize?.fit;
   const boxRef = decodeAtDisplaySize?.boxRef;
-  const displaySized = useMemo(
-    () => Boolean(fit && boxRef !== undefined && src && isAppFlowyAuthenticatedFileUrl(src)),
-    [boxRef, fit, src]
-  );
-  const fullSizeSrc = useFullSizeImage(displaySized ? undefined : src);
-  const displaySizeSrc = useDisplaySizeImage(displaySized ? src : undefined, fit ?? 'cover', boxRef);
+  const authenticated = useMemo(() => Boolean(src && isAppFlowyAuthenticatedFileUrl(src)), [src]);
+  const displaySized = Boolean(fit && boxRef !== undefined && authenticated);
+  const owner = authenticated ? userId : undefined;
+  const fullSizeSrc = useFullSizeImage(displaySized ? undefined : src, owner);
+  const displaySizeSrc = useDisplaySizeImage(displaySized ? src : undefined, fit ?? 'cover', boxRef, owner);
 
   return displaySized ? displaySizeSrc : fullSizeSrc;
 }
@@ -64,8 +65,8 @@ export function useAuthenticatedOriginalImage(src: string | undefined): string {
   return useAuthenticatedImage(src, ORIGINAL_SIZE);
 }
 
-function useFullSizeImage(src: string | undefined): string {
-  const [resolved, setResolved] = useState({ src: '', url: '' });
+function useFullSizeImage(src: string | undefined, owner?: string): string {
+  const [resolved, setResolved] = useState<{ src: string; url: string; owner?: string }>({ src: '', url: '' });
 
   useEffect(() => {
     if (!src) return;
@@ -82,13 +83,13 @@ function useFullSizeImage(src: string | undefined): string {
 
         if (isMounted) {
           ownedBlobUrl = owned ? url : '';
-          setResolved({ src, url });
+          setResolved({ src, url, owner });
         } else if (owned) revokeBlobUrl(url);
       })
       .catch((error) => {
         console.error('Failed to load authenticated image:', error);
         if (isMounted) {
-          setResolved({ src, url: '' });
+          setResolved({ src, url: '', owner });
         }
       });
 
@@ -97,9 +98,9 @@ function useFullSizeImage(src: string | undefined): string {
       // Clean up blob URL if it was created
       if (ownedBlobUrl) revokeBlobUrl(ownedBlobUrl);
     };
-  }, [src]);
+  }, [src, owner]);
 
-  const authenticatedSrc = resolved.src === src ? resolved.url : '';
+  const authenticatedSrc = resolved.src === src && resolved.owner === owner ? resolved.url : '';
 
   // Accepted form attachments are never anonymously readable. Keep their
   // protected route out of `<img src>` while the bearer fetch is pending (or
@@ -120,9 +121,10 @@ function measureDecodeBox(element: HTMLElement | null): DecodeBox {
 function useDisplaySizeImage(
   src: string | undefined,
   fit: DisplayFit,
-  boxRef: RefObject<HTMLElement | null> | null | undefined
+  boxRef: RefObject<HTMLElement | null> | null | undefined,
+  owner?: string
 ): string {
-  const [resolved, setResolved] = useState<{ src: string; url: string }>({ src: '', url: '' });
+  const [resolved, setResolved] = useState<{ src: string; url: string; owner?: string }>({ src: '', url: '' });
 
   useEffect(() => {
     if (!src || boxRef === undefined) return;
@@ -139,7 +141,7 @@ function useDisplaySizeImage(
       revokeBlobUrl(fallbackUrl);
       fallbackUrl = handle ? '' : url;
       // A retained entry can resolve to the URL already shown; skip the render.
-      setResolved((current) => (current.src === src && current.url === url ? current : { src, url }));
+      setResolved((current) => (current.src === src && current.url === url && current.owner === owner ? current : { src, url, owner }));
     };
 
     const apply = () => {
@@ -199,9 +201,9 @@ function useDisplaySizeImage(
       displayed?.release();
       revokeBlobUrl(fallbackUrl);
     };
-  }, [src, fit, boxRef]);
+  }, [src, fit, boxRef, owner]);
 
   if (!src) return '';
 
-  return resolved.src === src ? resolved.url : '';
+  return resolved.src === src && resolved.owner === owner ? resolved.url : '';
 }

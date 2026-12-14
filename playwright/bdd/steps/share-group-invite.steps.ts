@@ -1,5 +1,5 @@
 import { APIRequestContext, expect, Page } from '@playwright/test';
-import { createBdd } from 'playwright-bdd';
+import { createBdd, defineParameterType } from 'playwright-bdd';
 
 import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
 import { createDocumentPageAndNavigate } from '../../support/page-utils';
@@ -23,6 +23,17 @@ const SPM_PRIVATE_PAGE_TITLE = 'spm0622 Private Matrix Page';
 const SPACE_PERMISSION_PRIVATE = 1;
 const VIEW_LAYOUT_DOCUMENT = 0;
 const UID_FIELD_REGEX = /"uid"\s*:\s*(\d{16,})/g;
+const ACCESS_LEVEL_READ_ONLY = 10;
+const RECORDING = process.env.PLAYWRIGHT_VIDEO === 'on';
+
+/** What a scenario shares and removes: the temporary page, or the private space above it. */
+type SharedTarget = 'page' | 'private space';
+
+defineParameterType({
+  name: 'sharedTarget',
+  regexp: /page|private space/,
+  transformer: (value: string) => value as SharedTarget,
+});
 
 type ApiResponse<T> = {
   code?: number;
@@ -715,6 +726,114 @@ Then(
   }
 );
 
+When(
+  'the temporary share-menu group can view the temporary share-menu {sharedTarget}',
+  async ({ page, request }, target: SharedTarget) => {
+    const state = requireState(page);
+    const group = requireTemporaryGroup(page);
+    const viewId = requireSharedTargetViewId(page, target);
+
+    if (!state.ownerToken || !state.workspaceId) {
+      throw new Error('No owner session has prepared this scenario');
+    }
+
+    await postApi<unknown>(
+      request,
+      state.ownerToken,
+      `/api/workspace/${state.workspaceId}/views/${viewId}/group/${group.group_id}`,
+      { access_level: ACCESS_LEVEL_READ_ONLY }
+    );
+    await caption(page, `Owner: a workspace group has "Can view" on the private ${target}`);
+  }
+);
+
+Then('"Shared with me" lists the temporary share-menu {sharedTarget}', async ({ page }, target: SharedTarget) => {
+  await expect(sharedWithMeRow(page, requireSharedTargetViewId(page, target))).toBeVisible({ timeout: 30000 });
+  await caption(page, `Signed in as a member of that group: "Shared with me" lists the ${target}`);
+});
+
+When(
+  'I remove my own access to the temporary share-menu {sharedTarget} from "Shared with me"',
+  async ({ page }, target: SharedTarget) => {
+    const viewId = requireSharedTargetViewId(page, target);
+    const row = sharedWithMeRow(page, viewId);
+
+    await expect(row).toBeVisible({ timeout: 30000 });
+    await caption(page, `More actions on the ${target} → Remove your own access → Remove`);
+    // The row's actions are mounted only while it is hovered.
+    await row.hover();
+    await row.getByTestId('shared-page-more-actions').click();
+    await page.getByRole('menuitem', { name: 'Remove your own access', exact: true }).click();
+
+    const dialog = page.getByRole('alertdialog');
+
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (candidate) =>
+          candidate.request().method() === 'POST' &&
+          new URL(candidate.url()).pathname.endsWith(`/view/${viewId}/revoke-access`),
+        { timeout: 30000 }
+      ),
+      dialog.getByRole('button', { name: 'Remove', exact: true }).click(),
+    ]);
+
+    // The reported bug answered OK here as well: the request succeeding proves nothing by itself.
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).code).toBe(0);
+    await expect(page.getByText(/^Access removed successfully for /)).toBeVisible({ timeout: 15000 });
+    await expect(dialog).toHaveCount(0);
+  }
+);
+
+Then('the sidebar no longer lists the temporary share-menu {sharedTarget}', async ({ page }, target: SharedTarget) => {
+  const viewId = requireSharedTargetViewId(page, target);
+
+  // Not under "Shared with me", where it is a page row, and not among the spaces either.
+  await expect(page.getByTestId(`page-${viewId}`)).toHaveCount(0, { timeout: 30000 });
+  await expect(page.getByTestId(`space-${viewId}`)).toHaveCount(0);
+  await caption(page, `The ${target} is no longer in the sidebar`);
+});
+
+When('I reload the app and the sidebar has loaded', async ({ page }) => {
+  const { workspaceId } = requireTemporaryPage(page);
+  // The sidebar is drawn from two answers: the workspace outline and the "Shared with me" list.
+  // Wait for the reloaded page's own copies, so that "no longer lists" is asserted against what
+  // the server says now and not against a sidebar that has not been drawn yet.
+  const answered = (pathname: string) =>
+    page.waitForResponse(
+      (candidate) =>
+        candidate.request().method() === 'GET' &&
+        new URL(candidate.url()).pathname === pathname &&
+        candidate.status() < 400,
+      { timeout: 60000 }
+    );
+  const outline = answered(`/api/workspace/${workspaceId}/view/${workspaceId}`);
+  const sharedWithMe = answered(`/api/sharing/workspace/${workspaceId}/view/${workspaceId}`);
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await Promise.all([outline, sharedWithMe]);
+  await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: 30000 });
+  await expect(page.getByTestId('space-item').first()).toBeVisible({ timeout: 30000 });
+  await caption(page, 'After a reload');
+});
+
+Then('the temporary share-menu page no longer opens for me', async ({ page, request }) => {
+  const pageDetails = requireTemporaryPage(page);
+
+  await waitForTemporaryPageNoAccess(
+    request,
+    await requireAuthToken(page),
+    pageDetails.workspaceId,
+    pageDetails.viewId
+  );
+  await page.goto(`/app/${pageDetails.workspaceId}/${pageDetails.viewId}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('No access to this page', { exact: true })).toBeVisible({ timeout: 30000 });
+  await expect(PageSelectors.titleInput(page)).toHaveCount(0);
+  await caption(page, 'Opening the page by its link: the member has no access');
+});
+
 Then('the temporary share-menu group cannot be expanded in the share panel', async ({ page }) => {
   const group = requireTemporaryGroup(page);
 
@@ -731,6 +850,55 @@ function requireState(page: Page): ScenarioState {
   }
 
   return state;
+}
+
+function requireSharedTargetViewId(page: Page, target: SharedTarget): string {
+  const state = requireState(page);
+  const viewId = target === 'page' ? state.viewId : state.privateSpaceId;
+
+  if (!viewId) {
+    throw new Error(`No temporary share-menu ${target} has been created for this scenario`);
+  }
+
+  return viewId;
+}
+
+/** A row of the sidebar's "Shared with me" section. */
+function sharedWithMeRow(page: Page, viewId: string) {
+  return page.getByTestId('shared-with-me-section').getByTestId(`page-${viewId}`);
+}
+
+/** Recorded runs (PLAYWRIGHT_VIDEO=on) say on screen what each step does and checks. */
+async function caption(page: Page, text: string): Promise<void> {
+  if (!RECORDING) return;
+  await page.evaluate((value) => {
+    let el = document.getElementById('bdd-caption');
+
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'bdd-caption';
+      Object.assign(el.style, {
+        position: 'fixed',
+        left: '50%',
+        bottom: '24px',
+        transform: 'translateX(-50%)',
+        zIndex: '2147483647',
+        maxWidth: '80%',
+        padding: '10px 16px',
+        borderRadius: '8px',
+        background: 'rgba(17, 24, 39, 0.9)',
+        color: '#fff',
+        font: '600 15px/1.45 system-ui, sans-serif',
+        whiteSpace: 'pre-line',
+        textAlign: 'center',
+        pointerEvents: 'none',
+      });
+      document.body.appendChild(el);
+    }
+
+    el.textContent = value;
+  }, text);
+  await page.waitForTimeout(1500);
 }
 
 function requireTemporaryGroup(page: Page): WorkspaceGroup {

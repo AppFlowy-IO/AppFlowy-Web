@@ -30,7 +30,7 @@ const mockT = (key: string, options?: Record<string, unknown>) => {
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('slate-react', () => ({ useReadOnly: () => mockReadOnly, useSlateStatic: () => mockEditor }));
 jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
-jest.mock('@/components/app/hooks/useServerInfo', () => ({ useIsOfficialHosted: () => true }));
+jest.mock('@/components/app/hooks/useServerInfo', () => ({ useIsOfficialHosted: () => true, useServerInfoState: () => ({ info: { enable_meeting: true } }) }));
 jest.mock('@/application/services/domains/billing', () => ({ getSubscriptionLink: jest.fn() }));
 jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: 'workspace', viewId: 'view' }) }));
 jest.mock('@/components/chat/request/writer-request', () => ({ WriterRequest: jest.fn().mockImplementation(() => ({ fetchAIAssistant: mockFetch })) }));
@@ -194,7 +194,7 @@ describe('AI transcript summary UI with the real generation hook and Yjs documen
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upgrade' })); });
     expect(getSubscriptionLink).toHaveBeenCalledWith('workspace', SubscriptionPlan.Pro, SubscriptionInterval.Month);
-    expect(window.open).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/test-pro-checkout', '_current');
+    expect(window.open).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/test-pro-checkout', '_self');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('status')).toBeNull();
     expect(traverseBlock(summaryId, sharedRoot)).toEqual(summaryBefore);

@@ -42,7 +42,12 @@ const FIXTURE: ModeTransitions = JSON.parse(
 function toEvent(event: FixtureEvent): DashboardModeEvent {
   switch (event.type) {
     case 'loaded':
-      return { type: 'loaded', rowsEmpty: event.rows_empty, createdThisSession: event.created_this_session };
+      return {
+        type: 'loaded',
+        rowsEmpty: event.rows_empty,
+        createdThisSession: event.created_this_session,
+        isEmbedded: false,
+      };
     case 'remote_rows':
       return { type: 'remote_rows', wasEmpty: event.was_empty, isEmpty: event.is_empty };
     case 'set_editing':

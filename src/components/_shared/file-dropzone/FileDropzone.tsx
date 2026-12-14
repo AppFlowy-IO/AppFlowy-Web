@@ -17,7 +17,17 @@ interface FileDropzoneProps {
   progress?: number;
 }
 
-function FileDropzone({ onChange, accept, multiple, disabled, placeholder, loading, progress, buttonClassName, inputRef }: FileDropzoneProps) {
+function FileDropzone({
+  onChange,
+  accept,
+  multiple,
+  disabled,
+  placeholder,
+  loading,
+  progress,
+  buttonClassName,
+  inputRef,
+}: FileDropzoneProps) {
   const { t } = useTranslation();
   const [dragging, setDragging] = useState(false);
   const internalFileInputRef = useRef<HTMLInputElement>(null);
@@ -56,7 +66,15 @@ function FileDropzone({ onChange, accept, multiple, disabled, placeholder, loadi
       const isEveryFileValid = files.every((file: File) => {
         const acceptedTypes = accept.split(',');
 
-        return acceptedTypes.some((type) => file.name.endsWith(type) || file.type === type);
+        return acceptedTypes.some((accepted) => {
+          const type = accepted.trim().toLowerCase();
+
+          return type.startsWith('.')
+            ? file.name.toLowerCase().endsWith(type)
+            : type.endsWith('/*')
+            ? file.type.toLowerCase().startsWith(type.slice(0, -1))
+            : file.type.toLowerCase() === type;
+        });
       });
 
       if (!isEveryFileValid) {
@@ -108,7 +126,9 @@ function FileDropzone({ onChange, accept, multiple, disabled, placeholder, loadi
           type='button'
           disabled={isDisabled}
           onClick={handleClick}
-          className={`flex h-full min-h-[294px] w-full cursor-pointer flex-col justify-center rounded-[8px] bg-surface-primary px-4 text-center outline-dashed outline-2 outline-border-primary hover:bg-surface-primary-hover focus-visible:outline focus-visible:outline-border-theme-thick ${buttonClassName || ''}`}
+          className={`flex h-full min-h-[294px] w-full cursor-pointer flex-col justify-center rounded-[8px] bg-surface-primary px-4 text-center outline-dashed outline-2 outline-border-primary hover:bg-surface-primary-hover focus-visible:outline focus-visible:outline-border-theme-thick ${
+            buttonClassName || ''
+          }`}
           style={{
             backgroundColor: dragging ? 'var(--fill-info-light)' : undefined,
             outlineColor: dragging ? 'var(--border-theme-thick)' : undefined,

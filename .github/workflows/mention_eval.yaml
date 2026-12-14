@@ -7,7 +7,7 @@ name: Mention ranker replay
 # gate (scripts/mention-eval/guard.ts). Desktop replays the same files through its Dart ranker.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - "main"
       - "develop"

@@ -10,10 +10,35 @@ instead of fetching it again. An inline script in `index.html` applies the
 reader's light or dark theme before the first paint, so the article does not
 flip theme when the app mounts.
 
-**It is off by default.** With no configuration, every published page gets
-byte-for-byte the response it had before this feature existed: head metadata, an
-empty `<div id="root">`, and no robots directives. This is enforced by
-`deploy/publish-golden.test.ts`.
+**It is off by default.** With no configuration, published pages get head metadata, an
+empty `<div id="root">`, and no robots directives. Landing pages carry a public error code,
+reviewed guidance and the requested page address. Upstream responses and exceptions stay
+out of the HTML in both modes. `deploy/publish-golden.test.ts` checks the default responses.
+
+For an indexable document, `serializeInlineDocument` selects the schema-1 envelope, view
+fields and document fields that the browser reads. Published block content and raw editor
+data remain intact. The upstream publication service still owns authorization and the
+visibility of everything inside those blocks.
+
+## Signed-in publishing controls
+
+The Web app requests `POST /api/workspace/{workspace_id}/publish-access` separately from the
+public page data. It batches up to 50 view IDs and uses the returned per-view `can_publish` and
+`can_manage` flags. `can_manage_site` and `has_custom_namespace` control site settings. Never
+inline those decisions in a public page or infer publisher identity from public metadata.
+The server checks every write, validates the namespace and page address, and chooses the
+default address when the user has not specified one.
+
+Deploy Cloud before Web. When `publish-access` is absent, Web uses sharing permissions for
+publishing and checks the private settings read for management. On Cloud 0.18.10 both routes
+are absent. Only a signed-in workspace owner then gets management controls, with settings
+saved through the batch PATCH.
+Both routes must return a plain HTTP 404 or 405 for that fallback. A Cloud denial or a failed
+connection keeps the affected controls disabled.
+
+Cloud 0.22.24 stores the supplied database address literally. Web sends the saved address when
+known, falling back to the previous title-and-ID address. Unless the user chose an address,
+Web also sends `use_default_publish_name: true` so newer servers can select the address.
 
 ## How a page's mode is decided
 
@@ -46,8 +71,10 @@ that line after changing them, since a misspelled variable is silently ignored.
 |---|---|---|
 | `APPFLOWY_INDEXABLE_NAMESPACES` | empty (none) | Comma-separated publish namespaces to server-render, e.g. `docs,guide`. Exact, case-sensitive match. |
 | `APPFLOWY_SSR_KILL_SWITCH` | off | `true`, `1`, `yes` or `on` disables SSR everywhere, overriding everything else. |
-| `APPFLOWY_SSR_SNAPSHOT_TIMEOUT_MS` | `1500` | Total time SSR may spend upstream: the page snapshot, then link lookups with whatever is left. A snapshot that misses it serves the shell. Clamped to 100–5000. |
-| `APPFLOWY_SSR_MAX_INLINE_BYTES` | `1048576` | Largest snapshot inlined into the page for the client to reuse. Larger pages are still server-rendered; the client fetches the snapshot itself. |
+| `APPFLOWY_SSR_SNAPSHOT_TIMEOUT_MS` | `1500` | Shared time budget for metadata, the page snapshot and link lookups. A page that exceeds the metadata or snapshot deadline loads in the client. Clamped to 100–5000. |
+| `APPFLOWY_SSR_MAX_INLINE_BYTES` | `1048576` | Largest snapshot inlined into the page for the client to reuse. Larger snapshots within the SSR read limits are still rendered. The client fetches those snapshots itself. |
+
+The server reads at most 4 MiB of decoded JSON per metadata or snapshot response and 64 KiB per linked-view lookup. It also bounds JSON depth and the number of values before processing view trees. A page that exceeds the metadata or snapshot budget loads in the client. A linked-view lookup that exceeds its budget leaves the view name as text for that render.
 
 Changing a variable requires restarting the container; it is not instant.
 

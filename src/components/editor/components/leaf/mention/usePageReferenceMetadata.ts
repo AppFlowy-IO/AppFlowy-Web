@@ -11,7 +11,8 @@ export type ReferenceError = 'not_found' | 'in_trash' | 'deleted' | 'denied' | '
 type Metadata = { pageId: string; view: View | null; error: ReferenceError | null; loading: boolean };
 type Options = Pick<EditorContextState, 'loadViewMeta' | 'eventEmitter' | 'onPageMentionNameResolved'> & { pageId: string };
 
-function referenceError(error: unknown): ReferenceError {
+/** Why a page reference could not be read, from what its lookup threw. */
+export function referenceError(error: unknown): ReferenceError {
   if (error instanceof ViewMetadataError) return error.reason;
   if (isPermissionDeniedError(error)) return 'denied';
 

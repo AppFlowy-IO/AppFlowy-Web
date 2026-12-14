@@ -191,7 +191,7 @@ test('page restoration uses the scoped catalog, retains saved options and never 
     if (config.url?.endsWith('/artifacts/deck')) return reply({ ...artifact, options });
     return route(config);
   });
-  const loaded = await loadPresentation(scope, undefined, true);
+  const loaded = await loadPresentation(scope, undefined, true, false);
 
   expect(loaded.deck?.id).toBe('deck');
   expect(loaded.deck?.options).toMatchObject({ slideCount: 13, slideCountMode: 'fixed', includeProperties: false });

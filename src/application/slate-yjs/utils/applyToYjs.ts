@@ -18,6 +18,8 @@ import { getBlock, getText } from '@/application/slate-yjs/utils/yjs';
 import { YjsEditorKey, YSharedRoot } from '@/application/types';
 import { Log } from '@/utils/log';
 
+import { serializeBlockData } from './serialize-block-data';
+
 // transform slate op to yjs op and apply it to ydoc
 export function applyToYjs(ydoc: Y.Doc, editor: Editor, op: Operation, slateContent: Descendant[]) {
   if (op.type === 'set_selection') return;
@@ -223,7 +225,7 @@ function applySetNode(ydoc: Y.Doc, editor: Editor, op: SetNodeOperation, slateCo
     const block = getBlock(blockId, sharedRoot);
 
     if ('data' in newProperties) {
-      block.set(YjsEditorKey.block_data, JSON.stringify(newProperties.data));
+      block.set(YjsEditorKey.block_data, serializeBlockData(block.get(YjsEditorKey.block_type), newProperties.data));
       return;
     }
   }

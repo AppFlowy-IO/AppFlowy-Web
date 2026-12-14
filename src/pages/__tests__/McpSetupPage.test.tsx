@@ -31,7 +31,6 @@ function renderPage() {
   return render(
     <MemoryRouter
       initialEntries={['/oauth/mcp/setup']}
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <McpSetupPage />
     </MemoryRouter>

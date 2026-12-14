@@ -97,3 +97,18 @@ test.each(['slides', 'mindmap'] as const)(
     expect(result.current.job).toBeNull();
   }
 );
+
+test('legacy mind-map selection is neither sent nor used in reusable-result identity', async () => {
+  const original = { ...input('slides'), narrative: { id: 'map', version: 3 } };
+  const { result, rerender } = renderHook(({ value }) => useReusableGeneration(value, true, 'actor'), {
+    initialProps: { value: original },
+  });
+
+  await settle();
+  expect(result.current.job).toBe(job);
+  expect(jest.mocked(findReusableResult).mock.calls[0][1]).not.toHaveProperty('narrative');
+  rerender({ value: { ...original, narrative: { id: 'another-map', version: 4 } } });
+  await settle();
+  expect(findReusableResult).toHaveBeenCalledTimes(1);
+  expect(result.current.job).toBe(job);
+});

@@ -6,6 +6,7 @@ const esModules = ['lodash-es', 'nanoid', 'uuid', 'unified', 'rehype-parse', 're
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'jsdom',
+  setupFiles: ['<rootDir>/jest.setup.cjs'],
   roots: ['<rootDir>'],
   modulePaths: [compilerOptions.baseUrl],
   moduleNameMapper: {

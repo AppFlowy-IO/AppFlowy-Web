@@ -1,6 +1,6 @@
 import { Button, Divider } from '@mui/material';
 import { PopoverProps } from '@mui/material/Popover';
-import { useCallback, useContext, useMemo, useRef } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Path, Transforms } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
@@ -22,14 +22,17 @@ import { ReactComponent as CopyLinkIcon } from '@/assets/icons/link.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { AudioBlockMenu } from '@/components/editor/components/blocks/audio/AudioBlockMenu';
 import { CodeMenu } from '@/components/editor/components/blocks/code/CodeMenu';
 import {
   createDatabaseDuplicatePlaceholderData,
   createDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
+import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
+import { BookmarkMenu } from '@/components/editor/components/blocks/link-preview/BookmarkMenu';
 import { MathEquationMenu } from '@/components/editor/components/blocks/math-equation/MathEquationMenu';
 import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlockMenu';
 import { deleteBlocksWithSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.convert';
@@ -42,6 +45,9 @@ import {
   OutlineDepthControl,
 } from '@/components/editor/components/toolbar/block-controls/OutlineControls';
 import {
+  AudioBlockNode,
+  LinkPreviewNode,
+  VideoBlockNode,
   ImageBlockNode,
   GoogleDriveBlockNode,
   PDFNode,
@@ -56,6 +62,7 @@ import {
   captureBlockCreationTarget,
   captureExistingDatabaseBlock,
 } from '@/components/editor/utils/block-creation-target';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { copyTextToClipboard } from '@/utils/copy';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -295,6 +302,24 @@ function ControlsMenu({
   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
   const selectedBlockId = selectedBlockIds?.[0];
   const node = useBlockMenuNode(selectedBlockId);
+  // A collaborator can replace or remove a bookmark while its six-dot menu is open.
+  const [bookmark] = useState(() =>
+    onlySingleBlockSelected && node?.type === BlockType.LinkPreview
+      ? { id: node.blockId, url: (node as LinkPreviewNode).data.url }
+      : undefined
+  );
+  const bookmarkChanged = bookmark && (
+    !onlySingleBlockSelected ||
+    node?.blockId !== bookmark.id ||
+    node.type !== BlockType.LinkPreview ||
+    (node as LinkPreviewNode).data.url !== bookmark.url ||
+    editor.isElementReadOnly(node)
+  );
+
+  useEffect(() => {
+    if (bookmarkChanged) onClose();
+  }, [bookmarkChanged, onClose]);
+
   const duplicateBlocked = useSlateSelector(
     useCallback(
       (current) =>
@@ -706,6 +731,8 @@ function ControlsMenu({
     }[];
   }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable]);
 
+  if (bookmarkChanged) return null;
+
   if (open && onlySingleBlockSelected && node?.type === BlockType.CodeBlock && anchorEl) {
     return (
       <CodeMenu
@@ -718,10 +745,39 @@ function ControlsMenu({
     );
   }
 
+  if (onlySingleBlockSelected && node?.type === BlockType.AudioBlock && anchorEl && open) {
+    return <AudioBlockMenu node={node as AudioBlockNode} anchorEl={anchorEl} onClose={onClose}
+      anchorOrigin={popoverProps.anchorOrigin} transformOrigin={popoverProps.transformOrigin} />;
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.LinkPreview && anchorEl && open) {
+    return (
+      <BookmarkMenu
+        node={node as LinkPreviewNode}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        anchorOrigin={popoverProps.anchorOrigin}
+        transformOrigin={popoverProps.transformOrigin}
+      />
+    );
+  }
+
   if (onlySingleBlockSelected && node?.type === BlockType.ImageBlock && anchorEl && open) {
     return (
       <ImageBlockMenu
         node={node as ImageBlockNode}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        anchorOrigin={popoverProps.anchorOrigin}
+        transformOrigin={popoverProps.transformOrigin}
+      />
+    );
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.VideoBlock && anchorEl && open) {
+    return (
+      <VideoBlockMenu
+        node={node as VideoBlockNode}
         anchorEl={anchorEl}
         onClose={onClose}
         anchorOrigin={popoverProps.anchorOrigin}
@@ -820,7 +876,11 @@ function ControlsMenu({
                 e.preventDefault();
                 onClose();
                 Promise.resolve(option.onClick()).catch((error) => {
-                  notify.error(getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage')));
+                  notifyViewCreationError(
+                    error,
+                    t,
+                    getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
+                  );
                 });
               }}
             >

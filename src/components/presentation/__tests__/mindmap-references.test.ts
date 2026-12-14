@@ -1,4 +1,8 @@
 import { resolveMapReferences } from '../mindmap-references';
+import { sourceToSnapshot } from '../server-adapter';
+
+import { cellId } from './fixtures/database-source';
+import { blockCitation, editedPageSource } from './fixtures/edited-page-source';
 
 import type { MindMap, MindMapImport, PageSnapshot, SourceBlock } from '../types';
 
@@ -122,4 +126,19 @@ test('uses the complete canonical server reference registry without inferring na
     ['page:canonical', 'page:canonical'],
     ['media:canonical', 'media:canonical'],
   ]);
+});
+
+it('finds the sources of a map made before the page was edited, and none for what the page no longer has', () => {
+  const saved: MindMap = {
+    warnings: [],
+    nodes: [
+      { id: 'root', parentId: null, label: 'Lab', summary: '', sourceIds: [cellId, blockCitation('body', 'earlier')] },
+      { id: 'gone', parentId: 'root', label: 'Removed', summary: '', sourceIds: [blockCitation('removed', 'earlier')] },
+    ],
+  };
+
+  expect(Object.fromEntries(resolveMapReferences(saved, sourceToSnapshot(editedPageSource)))).toEqual({
+    [cellId]: cellId,
+    [blockCitation('body', 'earlier')]: blockCitation('body'),
+  });
 });

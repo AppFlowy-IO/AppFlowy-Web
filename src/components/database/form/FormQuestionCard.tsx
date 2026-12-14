@@ -22,6 +22,7 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
 import { FormQuestionTitle } from './FormQuestionTitle';
+import { FormQuestionNameEditor } from './FormQuestionNameEditor';
 import { FormQuestionPlaceholder } from './FormQuestionPlaceholder';
 import { FormSelectOptionsEditor } from './FormSelectOptionsEditor';
 import type { AddFormSelectOption } from './FormSelectOptionsEditor';
@@ -279,7 +280,17 @@ function _FormQuestionCard({
         </div>
       </div>
 
-      <FormQuestionTitle name={name} fieldType={fieldType} required={required} reserveMenu />
+      <FormQuestionTitle
+        name={name}
+        fieldType={fieldType}
+        required={required}
+        reserveMenu
+        renderLabel={(label) => (
+          <FormQuestionNameEditor name={name} questionId={questionId} canWriteRef={canWriteRef}>
+            {label}
+          </FormQuestionNameEditor>
+        )}
+      />
 
       {descriptionVisible && (
         <TextareaAutosize

@@ -142,7 +142,7 @@ describe('BillingPanel', () => {
     expect(screen.getByText('Annually')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('billing-edit-payment-method'));
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_self'));
 
     fireEvent.click(screen.getByTestId('billing-edit-period'));
     const confirm = await screen.findByTestId('change-period-confirm');
@@ -180,7 +180,7 @@ describe('BillingPanel', () => {
     expect(await screen.findByText('Pro')).toBeTruthy();
     expect(screen.getByText('Annually')).toBeTruthy();
     fireEvent.click(screen.getByTestId('billing-edit-payment-method'));
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_self'));
 
     fireEvent.click(screen.getByTestId('billing-edit-period'));
     await screen.findByText('$12.5');

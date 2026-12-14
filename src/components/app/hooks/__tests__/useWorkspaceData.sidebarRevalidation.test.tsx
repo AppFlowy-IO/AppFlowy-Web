@@ -160,7 +160,7 @@ function createWrapper(
           email: typeof currentUserEmail === 'function' ? currentUserEmail() : currentUserEmail,
         },
       }}>
-        <MemoryRouter initialEntries={[window.location.pathname]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+        <MemoryRouter initialEntries={[window.location.pathname]}>
           <AuthInternalContext.Provider value={activeAuthContext}>
             <SyncInternalContext.Provider value={syncContext}>{children}</SyncInternalContext.Provider>
           </AuthInternalContext.Provider>

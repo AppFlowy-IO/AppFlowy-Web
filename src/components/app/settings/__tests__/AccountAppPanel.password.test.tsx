@@ -26,7 +26,7 @@ const authInfo = (is_non_default_password: boolean): GoTrueUserAuthInfo => ({
 
 const renderPanel = () =>
   render(
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <AccountAppPanel />
     </MemoryRouter>
   );

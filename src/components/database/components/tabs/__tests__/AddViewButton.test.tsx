@@ -100,7 +100,7 @@ describe('AddViewButton', () => {
     updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), {
       status: 'available', info: { enable_page_history: true, max_dashboard_widgets: 2 },
     });
-    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><AddViewButton databasePageId='database' onViewAdded={jest.fn()} /></MemoryRouter>);
+    render(<MemoryRouter><AddViewButton databasePageId='database' onViewAdded={jest.fn()} /></MemoryRouter>);
     const grid = screen.getByRole('button', { name: 'grid.menuName' });
 
     expect(screen.getByRole('button', { name: 'board.menuName' }).hasAttribute('disabled')).toBe(false);

@@ -3,6 +3,7 @@ import axios from 'axios';
 import { assertAtomicCreationAvailable, type AtomicCreationOwner } from '@/application/atomic-creation/owner';
 import type { CreatedRowReceipt, DefaultRowRequest } from '@/application/database-yjs/creation/row-creation-types';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
+import { serializeVideoDocumentRequest } from '@/application/slate-yjs/utils/serialize-block-data';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
 import { awaitAtomicRequest, ownedRequestConfig } from './atomic-creation-api';
@@ -16,7 +17,7 @@ export async function postRowCreation<T>(
   signal: AbortSignal,
   deadline: number
 ): Promise<T> {
-  const requestJson = JSON.stringify(request);
+  const requestJson = serializeVideoDocumentRequest(request) ?? JSON.stringify(request);
 
   for (let attempt = 0; ; attempt++) {
     assertAtomicCreationAvailable(owner);

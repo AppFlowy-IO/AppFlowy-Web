@@ -144,7 +144,7 @@ test.describe('Password Sign Up Flow', () => {
       const mockAccessToken = 'mock-access-token-' + uuidv4();
       const mockRefreshToken = 'mock-refresh-token-' + uuidv4();
 
-      await page.route(`${gotrueUrl}/signup`, (route: any) =>
+      await page.route(`${gotrueUrl}/signup?*`, (route: any) =>
         route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -235,7 +235,7 @@ test.describe('Password Sign Up Flow', () => {
       await SignUpSelectors.passwordInput(page).fill(validPassword);
       await SignUpSelectors.confirmPasswordInput(page).fill(validPassword);
 
-      const signUpPromise = page.waitForResponse(`${gotrueUrl}/signup`);
+      const signUpPromise = page.waitForResponse(`${gotrueUrl}/signup?*`);
       await expect(SignUpSelectors.submitButton(page)).not.toBeDisabled();
       await SignUpSelectors.submitButton(page).click();
 
@@ -251,11 +251,11 @@ test.describe('Password Sign Up Flow', () => {
   });
 
   test.describe('Error Handling', () => {
-    test('should handle email already registered error (422)', async ({ page }) => {
+    test('uses the check-email outcome for an already registered address', async ({ page }) => {
       const testEmail = 'existing@appflowy.io';
       const validPassword = 'ValidPass1!';
 
-      await page.route(`${gotrueUrl}/signup`, (route) =>
+      await page.route(`${gotrueUrl}/signup?*`, (route) =>
         route.fulfill({
           status: 422,
           contentType: 'application/json',
@@ -272,19 +272,19 @@ test.describe('Password Sign Up Flow', () => {
       await SignUpSelectors.emailInput(page).fill(testEmail);
       await SignUpSelectors.passwordInput(page).fill(validPassword);
       await SignUpSelectors.confirmPasswordInput(page).fill(validPassword);
-      const responsePromise = page.waitForResponse(`${gotrueUrl}/signup`);
+      const responsePromise = page.waitForResponse(`${gotrueUrl}/signup?*`);
       await SignUpSelectors.submitButton(page).click();
       await responsePromise;
 
-      await expect(page.getByText(/already registered/i)).toBeVisible();
-      await expect(page).toHaveURL(/action=signUpPassword/);
+      await expect(page).toHaveURL(/action=checkEmail/);
+      await expect(page.getByText(/already registered/i)).toHaveCount(0);
     });
 
     test('should handle rate limit error (429)', async ({ page }) => {
       const testEmail = generateRandomEmail();
       const validPassword = 'ValidPass1!';
 
-      await page.route(`${gotrueUrl}/signup`, (route) =>
+      await page.route(`${gotrueUrl}/signup?*`, (route) =>
         route.fulfill({
           status: 429,
           contentType: 'application/json',
@@ -302,7 +302,7 @@ test.describe('Password Sign Up Flow', () => {
       await SignUpSelectors.passwordInput(page).fill(validPassword);
       await SignUpSelectors.confirmPasswordInput(page).fill(validPassword);
 
-      const responsePromise429 = page.waitForResponse(`${gotrueUrl}/signup`);
+      const responsePromise429 = page.waitForResponse(`${gotrueUrl}/signup?*`);
       await SignUpSelectors.submitButton(page).click();
       await responsePromise429;
 
@@ -313,7 +313,7 @@ test.describe('Password Sign Up Flow', () => {
       const testEmail = generateRandomEmail();
       const validPassword = 'ValidPass1!';
 
-      await page.route(`${gotrueUrl}/signup`, (route) =>
+      await page.route(`${gotrueUrl}/signup?*`, (route) =>
         route.fulfill({
           status: 500,
           contentType: 'application/json',
@@ -330,7 +330,7 @@ test.describe('Password Sign Up Flow', () => {
       await SignUpSelectors.passwordInput(page).fill(validPassword);
       await SignUpSelectors.confirmPasswordInput(page).fill(validPassword);
 
-      const responsePromise500 = page.waitForResponse(`${gotrueUrl}/signup`);
+      const responsePromise500 = page.waitForResponse(`${gotrueUrl}/signup?*`);
       await SignUpSelectors.submitButton(page).click();
       await responsePromise500;
 

@@ -24,12 +24,19 @@ the server repository; this file changes presentation only.
 Use `getErrorMessage(error)` at UI boundaries. HTTP adapters also populate safe
 `.message` text for existing callers. `diagnosticMessage`, numeric `code`, actual
 `httpStatus`, request reference, and retry data remain available. Use
-`getErrorDiagnostic` for existing recovery checks and logs, and
-`userErrorSupportDetails` only for explicit copying. Do not display those details
-in toasts or dialogs. Publishing retries and legacy missing-route/view checks use
+`getErrorDiagnostic` for existing recovery checks. Use `userErrorSupportDetails`
+for the clipboard. It includes public guidance, the error source and available
+numeric codes, HTTP status, React error number and validated request reference.
+Keep raw diagnostics, exception text and request payloads out of copied details.
+Support can use the reference to look up the server log.
+
+Publishing retries and legacy missing-route/view checks use
 the retained diagnostics, including an explicitly empty diagnostic, so translated
 or server-controlled display wording cannot change recovery decisions.
 Form-sharing bootstrap retries use the same retained diagnostics for older servers.
+Cloud codes 1017 and 1020 can identify a comment awaiting document sync through
+the exact English catalog message when optional metadata is absent. Older
+installations still use the reviewed constraint match to select the same reason.
 Error rendering tolerates denied browser storage access and retains authoritative
 server hosting flags. Pass reviewed, locally authored landing-page guidance through
 the explicit `description` prop; raw server diagnostics still go through `error`.

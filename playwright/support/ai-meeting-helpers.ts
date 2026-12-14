@@ -23,7 +23,7 @@ export interface AIMeetingBlockOptions {
   summary?: string;
   notes?: string;
   speakers?: SpeakerInput[];
-  /** When true, tabs are hidden and notes are shown directly */
+  /** Desktop's notes-first flag: starts on Notes until a summary exists, without hiding tabs */
   showNotesDirectly?: boolean;
   /** Persisted tab index (0=summary, 1=notes, 2=transcript) */
   selectedTabIndex?: number;
@@ -315,7 +315,7 @@ export const AIMeetingSelectors = {
     page.locator('.MuiPopover-paper button').filter({ hasText: /^Copy (summary|notes|transcript)$/ }),
   /** Inline reference badge by number */
   refBadge: (page: Page, number: number) =>
-    page.locator('.ai-meeting-reference').filter({ hasText: String(number) }),
+    page.getByRole('button', { name: 'View sources', exact: true }).filter({ hasText: new RegExp(`^${number}$`) }),
   /** Section locators by data-block-type */
   summarySection: (page: Page) => page.locator('[data-block-type="ai_meeting_summary"]'),
   notesSection: (page: Page) => page.locator('[data-block-type="ai_meeting_notes"]'),

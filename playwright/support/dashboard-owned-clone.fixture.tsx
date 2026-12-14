@@ -20,7 +20,7 @@ import { WidgetContext, type WidgetContextValue } from '@/components/database/da
 import { WidgetMenu } from '@/components/database/dashboard/WidgetMenu';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { i18nInstance } from '@/i18n/config';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
 import '@/styles/global.css';
 
@@ -35,7 +35,7 @@ initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: ''
 saveGoTrueAuth(JSON.stringify({ access_token: 'test-owned-token', refresh_token: 'test-owned-refresh',
   expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: USER } }));
 setCurrentSession({ userId: USER, workspaceId: WORKSPACE });
-updateServerInfo(getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'), { status: 'available',
+updateServerInfo(getCloudBaseURL(), { status: 'available',
   info: { self_hosted: false, enable_page_history: true, enable_atomic_creation: true, enable_atomic_creation_defaults: true } });
 i18nInstance.addResourceBundle('en', 'translation', en, true, true);
 await i18nInstance.changeLanguage('en');

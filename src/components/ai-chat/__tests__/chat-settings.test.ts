@@ -33,6 +33,7 @@ describe('AI chat initial settings', () => {
         sourceIds: ['doc-1', 'outside-scope'],
       })
     ).toEqual({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['doc-1'],
       metadata: { initial_prompt: 'appflowy' },
@@ -53,6 +54,7 @@ describe('AI chat initial settings', () => {
     });
 
     expect(buildInitialAIChatSettings({ parent })).toEqual({
+      source_mode: 'inherited_parent',
       full_workspace: false,
       rag_ids: [],
     });
@@ -70,12 +72,13 @@ describe('AI chat initial settings', () => {
         sourceIds: ['doc-1', 'doc-1', '', 'outside-scope', 'doc-2'],
       })
     ).toEqual({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['doc-1', 'doc-2'],
     });
   });
 
-  it('uses only the parent page document children when no explicit sources are supplied', () => {
+  it('uses direct documents and mounted databases when no explicit sources are supplied', () => {
     expect(
       buildInitialAIChatSettings({
         parent: view({
@@ -86,6 +89,8 @@ describe('AI chat initial settings', () => {
               children: [view({ view_id: 'nested-child-id' })],
             }),
             view({ view_id: 'second-child-id' }),
+            view({ view_id: 'chat', layout: ViewLayout.AIChat }),
+            view({ view_id: 'space', is_space: true }),
             view({
               view_id: 'database-id',
               layout: ViewLayout.Grid,
@@ -96,8 +101,9 @@ describe('AI chat initial settings', () => {
         query: 'summarize this',
       })
     ).toEqual({
+      source_mode: 'inherited_parent',
       full_workspace: false,
-      rag_ids: ['child-id', 'second-child-id'],
+      rag_ids: ['child-id', 'second-child-id', 'database-id'],
       metadata: { initial_prompt: 'summarize this' },
     });
   });
@@ -130,6 +136,7 @@ describe('AI chat initial settings', () => {
         ],
       })
     ).toEqual({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['row-id'],
       metadata: {

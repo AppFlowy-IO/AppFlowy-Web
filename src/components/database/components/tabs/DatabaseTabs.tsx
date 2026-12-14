@@ -21,6 +21,7 @@ import { DatabaseViewTabs } from '@/components/database/components/tabs/Database
 import DeleteViewConfirm from '@/components/database/components/tabs/DeleteViewConfirm';
 import { MobileDatabaseViewPill } from '@/components/database/components/tabs/MobileDatabaseViewPill';
 import { useOpenDatabaseAsPage } from '@/components/database/hooks';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
@@ -89,6 +90,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       eventEmitter,
       updatePage: updateContainerPage,
     } = context;
+    const tabsReadOnly = Boolean(readOnly || context.tabStructureReadOnly);
     const updateDatabaseView = useUpdateDatabaseView();
     const duplicateView = useDuplicateDatabaseView();
     // Below 768px (or on a mobile browser) a view pill replaces the tab strip (WP14 W-11).
@@ -481,7 +483,9 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
           }
         } catch (error) {
           if (isCurrentDuplicateScope()) {
-            toast.error(
+            notifyViewCreationError(
+              error,
+              t,
               getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
             );
           }
@@ -600,7 +604,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
                 databasePageId={databasePageId}
                 viewNameById={viewNameById}
                 views={views}
-                readOnly={!!readOnly}
+                readOnly={tabsReadOnly}
                 onBeforeViewAdded={onBeforeViewAddedToDatabase}
                 onAfterViewAdded={onAfterViewAddedToDatabase}
                 onViewAdded={handleViewAdded}
@@ -614,13 +618,13 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
               databasePageId={databasePageId}
               viewNameById={viewNameById}
               views={views}
-              readOnly={!!readOnly}
+              readOnly={tabsReadOnly}
               visibleViewIds={viewIds}
               menuViewId={menuViewId}
               setMenuViewId={setMenuViewId}
               setDeleteConfirmOpen={setDeleteConfirmOpen}
               setRenameView={openRenameModal}
-              onDuplicateView={!readOnly && context.canWrite !== false && context.workspaceId ? duplicateDatabaseView : undefined}
+              onDuplicateView={!tabsReadOnly && context.canWrite !== false && context.workspaceId ? duplicateDatabaseView : undefined}
               duplicateDisabled={Boolean(duplicatingViewId)}
               pendingScrollToViewId={pendingScrollToViewId}
               setPendingScrollToViewId={setPendingScrollToViewId}

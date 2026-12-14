@@ -23,6 +23,7 @@ const mockAxiosInstance = {
 
 const mockAxiosCreate = jest.fn(() => mockAxiosInstance);
 const mockVerifyAndRefreshGoTrueToken = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockCaptureTokenSession = jest.fn(() => ({ generation: 1, userId: null }));
 const mockGetTokenParsed = jest.fn(() => null as { user?: { id?: string } } | null);
 
 jest.mock('axios', () => ({
@@ -43,6 +44,7 @@ jest.mock('@/application/services/js-services/http/gotrue', () => ({
 }));
 
 jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => mockCaptureTokenSession(),
   getTokenParsed: () => mockGetTokenParsed(),
   invalidToken: jest.fn(),
 }));
@@ -926,6 +928,8 @@ describe('http_api client (unit)', () => {
 
     await auth.signInWithLdap('alice', 'alice-secret-pw');
 
+    expect(mockCaptureTokenSession.mock.invocationCallOrder.at(-1)).toBeLessThan(mockAxiosInstance.post.mock.invocationCallOrder.at(-1)!);
+
     const requestLog = debugSpy.mock.calls.find(([message]) => message === '[executeAPIRequest]');
 
     expect(requestLog?.[1]).toEqual(
@@ -933,7 +937,6 @@ describe('http_api client (unit)', () => {
         method: 'POST',
         url: `${baseConfig.baseURL}/api/auth/ldap/login`,
         response_code: 0,
-        response_message: 'OK',
       })
     );
     expect(requestLog?.[1]).not.toHaveProperty('response_data');
@@ -942,8 +945,9 @@ describe('http_api client (unit)', () => {
     expect(mockAxiosInstance.post).toHaveBeenCalledWith('/api/auth/ldap/login', {
       username: 'alice',
       password: 'alice-secret-pw',
-    });
+    }, { skipSessionAuth: true });
     expect(mockVerifyAndRefreshGoTrueToken).toHaveBeenCalledWith({
+      session: { generation: 1, userId: null },
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       logContext: 'signInWithLdap',
@@ -975,7 +979,36 @@ describe('http_api client (unit)', () => {
       username: 'alice@example.com',
       password: 'alice-secret-pw',
       connection_id: 'corp-directory-id',
-    });
+    }, { skipSessionAuth: true });
+  });
+
+  it('keeps failed response bodies, request data and query strings out of default logs', async () => {
+    const core = await import('../core');
+    core.initAPIService(baseConfig);
+    const debugSpy = jest.spyOn(console, 'debug').mockImplementation(() => undefined);
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const config = { method: 'post', url: '/export?query=private-query', data: 'private-request' };
+
+    try {
+      mockAxiosInstance.post.mockResolvedValueOnce({
+        status: 200, config,
+        data: { code: 1073, message: 'private-diagnostic', data: 'private-data', request_id: 'export-1' },
+      });
+      await expect(core.executeAPIRequest(() => core.getAxios()?.post('/export'))).rejects.toMatchObject({
+        code: 1073, diagnosticMessage: 'private-diagnostic', requestId: 'export-1', httpStatus: 200,
+      });
+      expect(debugSpy).toHaveBeenCalledWith('[executeAPIRequest]', {
+        method: 'POST', url: '/export', response_code: 1073,
+      });
+
+      mockAxiosInstance.post.mockResolvedValueOnce({ status: 204, config, data: undefined });
+      await expect(core.executeAPIRequest(() => core.getAxios()?.post('/export'))).rejects.toMatchObject({ code: -1 });
+      expect(errorSpy).toHaveBeenCalledWith('[executeAPIRequest] No response data received', { method: 'POST', status: 204 });
+      expect(JSON.stringify([...debugSpy.mock.calls, ...errorSpy.mock.calls])).not.toContain('private-');
+    } finally {
+      debugSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 
   it('does not log LDAP credentials when a response has no body', async () => {
@@ -1015,9 +1048,7 @@ describe('http_api client (unit)', () => {
     expect(serializedLogs).not.toContain(credentials.password);
     expect(errorSpy).toHaveBeenCalledWith('[executeAPIRequest] No response data received', {
       method: 'POST',
-      url: `${baseConfig.baseURL}/api/auth/ldap/login`,
       status: 204,
-      statusText: 'No Content',
     });
     expect(mockVerifyAndRefreshGoTrueToken).not.toHaveBeenCalled();
 

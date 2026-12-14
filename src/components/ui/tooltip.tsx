@@ -60,8 +60,8 @@ function TooltipContent ({
         data-slot="tooltip-content"
         sideOffset={sideOffset}
         className={cn(
-          // Enter animation only
-          'animate-in fade-in-0 zoom-in-95',
+          // Radix keeps animated layers mounted. Release Escape to the active popup on close.
+          'data-[state=delayed-open]:animate-in data-[state=instant-open]:animate-in fade-in-0 zoom-in-95',
 
           // Slide-in effects based on tooltip position
           'data-[side=bottom]:slide-in-from-top-2',

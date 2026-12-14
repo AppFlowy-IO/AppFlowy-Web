@@ -60,7 +60,7 @@ describe('AI response quota upgrade action', () => {
     expect(getSubscriptionLink).toHaveBeenCalledWith('workspace', SubscriptionPlan.Pro, SubscriptionInterval.Month);
     expect(window.open).not.toHaveBeenCalled();
     await act(async () => { finish(checkoutUrl); });
-    expect(window.open).toHaveBeenCalledWith(checkoutUrl, '_current');
+    expect(window.open).toHaveBeenCalledWith(checkoutUrl, '_self');
     expect(props.onRetry).not.toHaveBeenCalled();
   });
 
@@ -74,7 +74,7 @@ describe('AI response quota upgrade action', () => {
     expect(window.open).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upgrade' })); });
     expect(getSubscriptionLink).toHaveBeenCalledTimes(2);
-    expect(window.open).toHaveBeenCalledWith(checkoutUrl, '_current');
+    expect(window.open).toHaveBeenCalledWith(checkoutUrl, '_self');
   });
 
   it.each([

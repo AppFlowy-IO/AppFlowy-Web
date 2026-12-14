@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import {
   captureDatabaseStorageFence,
+  collabIndexedDBExists,
   deleteCollabDB,
   getCachedProviderDoc,
   openCollabDB,
@@ -12,10 +13,11 @@ import { getOrCreateRowSubDoc } from '@/application/services/js-services/cache';
 import { invalidateViewCache } from '@/application/services/js-services/cached-api';
 import { fetchDatabaseCollab, fetchPageCollab, fetchRowDocumentCollab } from '@/application/services/js-services/fetch';
 import { enqueueOutboxUpdate } from '@/application/sync-outbox';
-import { Types, ViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { BlockType, Types, ViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { getDatabaseIdFromDoc, openRowSubDocument, openView } from '@/application/view-loader';
 
 jest.mock('@/application/db', () => ({
+  collabIndexedDBExists: jest.fn(),
   openCollabDB: jest.fn(),
   openCollabDBWithProvider: jest.fn(),
   deleteCollabDB: jest.fn(),
@@ -28,6 +30,7 @@ jest.mock('@/application/services/js-services/cached-api', () => ({
 }));
 
 jest.mock('@/application/services/js-services/cache', () => ({
+  getCachedRowSubDoc: jest.fn(),
   getOrCreateRowSubDoc: jest.fn(),
   hasCollabCache: jest.fn((doc: YDoc) => {
     const root = doc.getMap(YjsEditorKey.data_section);
@@ -658,7 +661,7 @@ describe('view-loader row document retry policy', () => {
       rowDocumentSource,
     });
 
-    expect(result.doc.getMap(YjsEditorKey.data_section).has(YjsEditorKey.document)).toBe(true);
+    expect(result?.doc.getMap(YjsEditorKey.data_section).has(YjsEditorKey.document)).toBe(true);
     expect(mockFetchRowDocumentCollab).toHaveBeenCalledWith('workspace-id', documentId, rowDocumentSource);
     expect(mockFetchPageCollab).not.toHaveBeenCalled();
   });
@@ -724,14 +727,14 @@ describe('view-loader row document retry policy', () => {
 
     const result = await openRowSubDocument('workspace-id', documentId, { requireServerFetch: true });
 
-    expect(result.fromCache).toBe(false);
+    expect(result?.fromCache).toBe(false);
     expect(body.get('server-version')).toBe('fresh');
     expect(mockFetchRowDocumentCollab).toHaveBeenCalledTimes(1);
     doc.destroy();
     serverDoc.destroy();
   });
 
-  it('opens a cached paragraph with authored text without fetching', async () => {
+  it.each([false, true])('opens a cached paragraph with authored text without fetching (local only=%s)', async (localOnly) => {
     const documentId = '00000000-0000-4000-8000-000000000008';
     const doc = createDocumentDoc(documentId);
     const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document) as Y.Map<unknown>;
@@ -744,13 +747,59 @@ describe('view-loader row document retry policy', () => {
     body.set(YjsEditorKey.meta, meta);
     meta.set(YjsEditorKey.text_map, textMap);
     textMap.set('paragraph', new Y.Text('Existing content'));
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
     mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
     mockFetchRowDocumentCollab.mockRejectedValue(new Error('network unavailable'));
 
-    const result = await openRowSubDocument('workspace-id', documentId);
+    const result = await openRowSubDocument('workspace-id', documentId, { localOnly });
 
-    expect(result.doc).toBe(doc);
-    expect(result.fromCache).toBe(true);
+    expect(result?.doc).toBe(doc);
+    expect(result?.fromCache).toBe(true);
+    expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
+    doc.destroy();
+  });
+
+  it('skips provider allocation for a row document never cached on this device', async () => {
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(false);
+
+    await expect(openRowSubDocument('workspace-id', 'unvisited', { localOnly: true })).resolves.toBeNull();
+
+    expect(mockGetOrCreateRowSubDoc).not.toHaveBeenCalled();
+    expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
+  });
+
+  it('returns a cache miss without fetching or evicting an offline row shell', async () => {
+    const doc = createDocumentDoc('offline-row');
+
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
+    mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
+
+    await expect(openRowSubDocument('workspace-id', doc.guid, { localOnly: true })).resolves.toBeNull();
+
+    expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
+    expect(mockDeleteCollabDB).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+    doc.destroy();
+  });
+
+  it('recognizes an authored non-text block in a minimal offline row body', async () => {
+    const doc = createDocumentDoc('offline-divider');
+    const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document) as Y.Map<unknown>;
+    const blocks = new Y.Map<Y.Map<unknown>>();
+
+    body.set(YjsEditorKey.blocks, blocks);
+    for (const type of [BlockType.Page, BlockType.DividerBlock]) {
+      const block = new Y.Map();
+
+      blocks.set(type, block);
+      block.set(YjsEditorKey.block_type, type);
+    }
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
+    mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
+
+    const result = await openRowSubDocument('workspace-id', doc.guid, { localOnly: true });
+
+    expect(result?.doc).toBe(doc);
     expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
     doc.destroy();
   });

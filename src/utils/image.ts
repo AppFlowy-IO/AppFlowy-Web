@@ -1,11 +1,9 @@
 import { getTokenParsed } from '@/application/session/token';
 import {
-  isAppFlowyAuthenticatedFileUrl,
+  resolveAuthenticatedFileRoute,
   isAppFlowyFileStorageUrl,
-  isAppFlowyPublicFormUploadUrl,
 } from '@/utils/file-storage-url';
 import { Log } from '@/utils/log';
-import { getConfigValue } from '@/utils/runtime-config';
 
 const HEIC_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence']);
 const TIFF_MIME_TYPES = new Set(['image/tiff', 'image/tif', 'image/x-tiff']);
@@ -72,11 +70,6 @@ export const transcodeIfUnsupported = async (blob: Blob, url?: string): Promise<
   }
 
   return blob;
-};
-
-const resolveImageUrl = (url: string): string => {
-  if (!url) return '';
-  return url.startsWith('http') ? url : `${getConfigValue('APPFLOWY_BASE_URL', '')}${url}`;
 };
 
 /**
@@ -200,8 +193,10 @@ export interface CheckImageOptions {
 }
 
 export const checkImage = async (url: string, options: CheckImageOptions = {}): Promise<CheckImageResult> => {
-  if (isAppFlowyAuthenticatedFileUrl(url)) {
-    return checkAppFlowyImage(url, options);
+  const route = resolveAuthenticatedFileRoute(url);
+
+  if (route) {
+    return checkAppFlowyImage(route.url, route.kind === 'form-upload', options);
   }
 
   // External URL — let the browser do its thing.
@@ -223,10 +218,11 @@ export const checkImage = async (url: string, options: CheckImageOptions = {}): 
  *
  * Instead, return a typed error so the caller can apply a sensible backoff.
  */
-async function checkAppFlowyImage(url: string, options: CheckImageOptions): Promise<CheckImageResult> {
-  const fullUrl = resolveImageUrl(url);
-  const requiresMemberAuth = isAppFlowyPublicFormUploadUrl(url);
-
+async function checkAppFlowyImage(
+  url: string,
+  requiresMemberAuth: boolean,
+  options: CheckImageOptions
+): Promise<CheckImageResult> {
   Log.debug('[checkImage] resolving authenticated AppFlowy image');
 
   const token = getTokenParsed();
@@ -241,7 +237,7 @@ async function checkAppFlowyImage(url: string, options: CheckImageOptions): Prom
   // First attempt: with bearer if we have one, anonymous otherwise.
   // Anonymous covers logged-out viewers on published / template pages where
   // the file_storage URL is publicly readable.
-  const firstAttempt = await attemptFileStorageFetch(fullUrl, url, options, token?.access_token);
+  const firstAttempt = await attemptFileStorageFetch(url, options, token?.access_token);
 
   if (firstAttempt.ok) return firstAttempt;
 
@@ -250,7 +246,7 @@ async function checkAppFlowyImage(url: string, options: CheckImageOptions): Prom
   // logged-in viewers on public/template pages don't see broken images just
   // because their local session went stale.
   if (!requiresMemberAuth && token && (firstAttempt.status === 401 || firstAttempt.status === 403)) {
-    const fallback = await attemptFileStorageFetch(fullUrl, url, options, undefined);
+    const fallback = await attemptFileStorageFetch(url, options, undefined);
 
     if (fallback.ok) return fallback;
     // If the anonymous attempt also failed with 401/403, the resource is
@@ -263,7 +259,6 @@ async function checkAppFlowyImage(url: string, options: CheckImageOptions): Prom
 
 async function attemptFileStorageFetch(
   fullUrl: string,
-  originalUrl: string,
   options: CheckImageOptions,
   accessToken: string | undefined
 ): Promise<CheckImageResult> {
@@ -306,7 +301,7 @@ async function attemptFileStorageFetch(
   }
 
   const blob = await response.blob();
-  const validatedBlob = await validateImageBlob(blob, originalUrl);
+  const validatedBlob = await validateImageBlob(blob, fullUrl);
 
   if (!validatedBlob) {
     return errorResult(406, 'Not Acceptable', 'format', 'Image fetch returned JSON instead of image');
@@ -321,17 +316,19 @@ async function attemptFileStorageFetch(
 }
 
 export const fetchImageBlob = async (url: string): Promise<Blob | null> => {
-  if (isAppFlowyAuthenticatedFileUrl(url)) {
+  const route = resolveAuthenticatedFileRoute(url);
+
+  if (route) {
     Log.debug('[fetchImageBlob] fetching authenticated AppFlowy image');
     const token = getTokenParsed();
-    const requiresMemberAuth = isAppFlowyPublicFormUploadUrl(url);
+    const requiresMemberAuth = route.kind === 'form-upload';
 
     if (requiresMemberAuth && !token) {
       Log.error('No authentication token available for image fetch');
       return null;
     }
 
-    const fullUrl = resolveImageUrl(url);
+    const fullUrl = route.url;
 
     try {
       let response = token

@@ -124,7 +124,7 @@ function createWrapper(eventEmitter: EventEmitter) {
 
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+      <MemoryRouter>
         <AuthInternalContext.Provider value={authContext}>
           <SyncInternalContext.Provider value={syncContext}>
             {children}

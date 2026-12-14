@@ -55,7 +55,8 @@ const isFlowActive = (state: AddWidgetFlowState) => state.kind !== 'idle';
 
 /** The Dashboard layout: global filters, then the widget grid (or its empty state). */
 export function Dashboard() {
-  const { paddingStart, paddingEnd, workspaceId, variant, databaseDoc, updatePage, onRendered } = useDatabaseContext();
+  const { paddingStart, paddingEnd, workspaceId, variant, databaseDoc, isDocumentBlock, updatePage, onRendered } =
+    useDatabaseContext();
   const { isEditing, canEdit, canEnterEdit, pinEditing, updateRows, hostDatabaseId, ownedViews } = useDashboardContext();
   const { rows } = useDashboardLayout();
   const { registerSourceDoc, registerSourceName } = useDashboardSourceRegistry();
@@ -287,9 +288,10 @@ export function Dashboard() {
             <DashboardLoadSchedulerProvider hostSourceId={hostDatabaseId} order={widgetOrder} scrollRef={scrollRef}>
               <div
                 // `group/dashboard`: the handles and drop zones read `data-dragging` in CSS.
-                className='group/dashboard relative flex h-full min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden bg-surface-container-layer-00'
+                className='dash-canvas group/dashboard relative flex h-full min-h-0 w-full flex-1 flex-col overflow-y-auto overflow-x-hidden'
                 data-dragging={draggingWidgetId ? 'true' : undefined}
                 data-editing={editing ? 'true' : 'false'}
+                data-embedded={isDocumentBlock}
                 data-testid='dashboard-view'
                 ref={scrollRef}
               >

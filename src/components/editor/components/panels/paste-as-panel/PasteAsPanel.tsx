@@ -8,27 +8,18 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId, getBlockEntry } from '@/application/slate-yjs/utils/editor';
-import {
-  AlignType,
-  BlockData,
-  BlockType,
-  LinkPreviewBlockData,
-  LinkPreviewType,
-  Mention,
-  MentionType,
-  VideoBlockData,
-  VideoType,
-} from '@/application/types';
+import { AudioBlockData, AudioUrlType, BlockData, BlockType, Mention, MentionType } from '@/application/types';
 import { ReactComponent as AtIcon } from '@/assets/icons/at.svg';
 import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
 import { ReactComponent as VideoIcon } from '@/assets/icons/video.svg';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import { parseAudioLink } from '@/components/editor/components/blocks/audio/audio-data';
+import { inlineLinkBlock } from '@/components/editor/components/blocks/link-preview/inline-link-block';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { parseAppFlowyPageLink, processUrl } from '@/utils/url';
-import { isValidVideoUrl, videoTypeData } from '@/utils/video-url';
 
 import { PasteAsMenuType } from './constants';
 import { resolveDatabaseRowPageMention } from './databaseRowMention';
@@ -206,19 +197,20 @@ export function PasteAsPanel() {
 
       Transforms.delete(editor);
 
-      if (type === PasteAsMenuType.Embed && isValidVideoUrl(url)) {
-        turnIntoBlock(BlockType.VideoBlock, {
-          url,
-          align: AlignType.Center,
-          ...videoTypeData(VideoType.External),
-        } as VideoBlockData);
+      const audio = type === PasteAsMenuType.Embed && parseAudioLink(url);
+
+      if (audio && audio.isAudio) {
+        turnIntoBlock(BlockType.AudioBlock, {
+          url: audio.url,
+          name: audio.name,
+          url_type: AudioUrlType.Network,
+        } as AudioBlockData);
         return;
       }
 
-      turnIntoBlock(BlockType.LinkPreview, {
-        url,
-        preview_type: type === PasteAsMenuType.Embed ? LinkPreviewType.Embed : LinkPreviewType.Bookmark,
-      } as LinkPreviewBlockData);
+      const block = inlineLinkBlock(url, type === PasteAsMenuType.Embed ? 'embed' : 'bookmark');
+
+      turnIntoBlock(block.ty, block.data);
     },
     [closePanel, editor, getPasteAsPayload, loadView, selectPasteRange, turnIntoBlock, workspaceId]
   );

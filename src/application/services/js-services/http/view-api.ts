@@ -1,6 +1,3 @@
-import axios from 'axios';
-
-import { ERROR_CODE } from '@/application/constants';
 import {
   AppOutlineResponse,
   WorkspaceDatabaseListPage,
@@ -9,6 +6,7 @@ import {
 import { CreateOrphanedViewPayload, View } from '@/application/types';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
+import { executeRetryLaterRequest } from './retry-later';
 
 const MAX_WORKSPACE_VIEW_SUBTREES_GET_URL_BYTES = 4096;
 const WORKSPACE_VIEW_SUBTREES_BATCH_CHUNK_SIZE = 50;
@@ -200,29 +198,12 @@ export const TRASH_READ_ATTEMPTS = 6;
 export async function getAppTrash(workspaceId: string) {
   const url = `/api/workspace/${workspaceId}/trash`;
 
-  for (let attempt = 0; ; attempt += 1) {
-    let retryLater = false;
+  const data = await executeRetryLaterRequest<{ views: View[] }>(
+    () => getAxios()?.get<APIResponse<{ views: View[] }>>(url),
+    { attempts: TRASH_READ_ATTEMPTS }
+  );
 
-    try {
-      const data = await executeAPIRequest<{ views: View[] }>(async () => {
-        try {
-          const response = await getAxios()?.get<APIResponse<{ views: View[] }>>(url);
-
-          retryLater = response?.data?.code === ERROR_CODE.RETRY_LATER;
-          return response;
-        } catch (error) {
-          retryLater =
-            axios.isAxiosError<APIResponse>(error) && error.response?.data?.code === ERROR_CODE.RETRY_LATER;
-          throw error;
-        }
-      });
-
-      return data.views;
-    } catch (error) {
-      if (!retryLater || attempt + 1 >= TRASH_READ_ATTEMPTS) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
-    }
-  }
+  return data.views;
 }
 
 export async function createOrphanedView(workspaceId: string, payload: CreateOrphanedViewPayload): Promise<Uint8Array> {

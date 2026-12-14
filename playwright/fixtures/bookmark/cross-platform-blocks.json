@@ -1,0 +1,37 @@
+[
+  {
+    "name": "empty",
+    "data": "{\"url\":\"\",\"preview_type\":\"bookmark\"}",
+    "flutterEditedData": "{\"url\":\"\",\"preview_type\":\"embed\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "bookmark with caption",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"bookmark\",\"caption\":\"First line\\n第二行\"}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "Flutter legacy bookmark",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"\",\"caption\":\"Caption\"}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "embed conversion",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\"}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "empty caption",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"bookmark\",\"caption\":\"\"}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "named page link",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"bookmark\",\"link_name\":\"Quarterly plan\",\"is_page_link\":true,\"caption\":\"Shared caption\"}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"link_name\":\"Quarterly plan\",\"is_page_link\":true,\"caption\":\"Edited in Flutter\\n第二行\"}"
+  },
+  {
+    "name": "embed with caption",
+    "data": "{\"url\":\"https://example.com/article\",\"preview_type\":\"embed\",\"caption\":\"Embed caption\\n第二行\"}",
+    "flutterEditedData": "{\"url\":\"https://example.com/article\",\"preview_type\":\"\",\"caption\":\"Edited in Flutter\\n第二行\"}"
+  }
+]

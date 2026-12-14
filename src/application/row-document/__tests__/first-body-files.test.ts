@@ -106,3 +106,21 @@ describe('first-body file command', () => {
     }
   });
 });
+
+it('seals a pasted video as a playable cloud video after a row card closes', async () => {
+  const { editor, uploads, publish, owner } = fixture();
+  const files = [{ name: 'meeting.MP4', type: '', size: 1234 }] as File[];
+
+  insertFirstBodyFiles(editor as ReactEditor, files);
+  owner.detach();
+  editor.disconnect();
+  uploads[0].resolve('https://example.test/meeting.mp4');
+  await flush();
+  expect(publish).toHaveBeenCalledTimes(1);
+  const actions = JSON.stringify(publish.mock.calls);
+
+  expect(actions).toContain('video');
+  expect(actions).toContain('cloud');
+  expect(actions).toContain('meeting.MP4');
+  expect(actions).not.toContain('pending_upload_id');
+});

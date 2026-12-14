@@ -1,5 +1,7 @@
 import { resolveConfigValue, type RuntimeConfig } from './runtime-config-value';
 
+declare const __APPFLOWY_PUBLIC_CONFIG__: RuntimeConfig;
+
 declare global {
   interface Window {
     __APP_CONFIG__?: RuntimeConfig;
@@ -15,7 +17,7 @@ export function getConfigValue(key: keyof RuntimeConfig, defaultValue: string): 
     key,
     defaultValue,
     typeof window === 'undefined' ? undefined : window.__APP_CONFIG__,
-    import.meta.env
+    typeof __APPFLOWY_PUBLIC_CONFIG__ === 'undefined' ? {} : __APPFLOWY_PUBLIC_CONFIG__
   );
 }
 

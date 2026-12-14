@@ -90,25 +90,30 @@ export function traverseBlock(id: string, sharedRoot: YSharedRoot): Element | un
   }
 
   try {
-    const slateDelta = delta.flatMap(deltaInsertToSlateNode);
-
-    if (slateDelta.length === 0) {
-      slateDelta.push({
-        text: '',
-      });
-    }
-
-    const textNode: Element = {
-      textId,
-      type: YjsEditorKey.text,
-      children: slateDelta,
-    };
-
-    children.unshift(textNode);
+    children.unshift(deltaToSlateTextNode(delta, textId));
     return slateNode;
   } catch (e) {
     return;
   }
+}
+
+function deltaToSlateTextNode(delta: YDelta[], textId: string | undefined): Element {
+  const leaves = delta.flatMap(deltaInsertToSlateNode);
+
+  return { type: YjsEditorKey.text, textId, children: leaves.length ? leaves : [{ text: '' }] };
+}
+
+/** Resolve the direct text row when projecting incremental block changes. */
+export function blockTextToSlateNode(
+  node: Element,
+  externalId: string | undefined,
+  root: YSharedRoot
+): Element | undefined {
+  if (!hasDirectBlockText(node.type as BlockType)) return;
+  const text = externalId ? getText(externalId, root) : undefined;
+  const delta = text ? text.toDelta() : (node.data as BlockData | undefined)?.delta;
+
+  return Array.isArray(delta) ? deltaToSlateTextNode(delta, text ? externalId : node.blockId) : undefined;
 }
 
 export function yDataToSlateContent(sharedRoot: YSharedRoot): Element | undefined {

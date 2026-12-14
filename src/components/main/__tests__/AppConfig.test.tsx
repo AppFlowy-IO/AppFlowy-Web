@@ -12,10 +12,14 @@ import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
 import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
 import { useAppLanguage } from '@/components/main/useAppLanguage';
 
+import { clearDisplaySizeImageCache } from '@/utils/display-size-image-cache';
+
 import AppConfig from '../AppConfig';
 
 let mockTokenValid = false;
 let mockUserId: string | undefined = 'user-1';
+
+jest.mock('@/utils/display-size-image-cache', () => ({ clearDisplaySizeImageCache: jest.fn() }));
 
 jest.mock('dexie-react-hooks', () => ({
   useLiveQuery: jest.fn(() => undefined),
@@ -226,6 +230,7 @@ describe('AppConfig authentication startup', () => {
     await waitFor(() => expect(mockGetCurrent).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId('authenticated-user-id').textContent).toBe('user-2');
     expect(mockClearHttpResponseCaches).toHaveBeenCalledTimes(1);
+    expect(clearDisplaySizeImageCache).toHaveBeenCalledTimes(1);
   });
 
   it('keeps user-scoped caches for a same-account token refresh from another tab', async () => {
@@ -246,6 +251,7 @@ describe('AppConfig authentication startup', () => {
     expect(screen.getByTestId('authentication-state').textContent).toBe('true');
     expect(screen.getByTestId('authenticated-user-id').textContent).toBe('user-1');
     expect(mockClearHttpResponseCaches).not.toHaveBeenCalled();
+    expect(clearDisplaySizeImageCache).not.toHaveBeenCalled();
     // Same identity: the profile effect does not re-run.
     expect(mockGetCurrent).toHaveBeenCalledTimes(1);
   });

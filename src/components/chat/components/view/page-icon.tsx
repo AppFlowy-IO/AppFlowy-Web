@@ -1,17 +1,9 @@
 import DOMPurify from 'dompurify';
 import { useEffect, useMemo, useState } from 'react';
 
-import { ReactComponent as BoardIcon } from '@/assets/icons/board.svg';
-import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
-import { ReactComponent as DashboardIcon } from '@/assets/icons/dashboard.svg';
-import { ReactComponent as FeedIcon } from '@/assets/icons/feed.svg';
-import { ReactComponent as GalleryIcon } from '@/assets/icons/gallery.svg';
-import { ReactComponent as GridIcon } from '@/assets/icons/grid.svg';
-import { ReactComponent as ListIcon } from '@/assets/icons/list.svg';
-import { ReactComponent as DocIcon } from '@/assets/icons/page.svg';
-import { ReactComponent as TimelineIcon } from '@/assets/icons/timeline.svg';
+import ViewIcon from '@/components/_shared/view-icon/ViewIcon';
 import { getIcon, renderColor } from '@/components/chat/lib/utils';
-import { View, ViewIconType, ViewLayout } from '@/components/chat/types';
+import { View, ViewIconType } from '@/components/chat/types';
 import { cn } from '@/lib/utils';
 
 function PageIcon({ view }: { view: View }) {
@@ -64,26 +56,7 @@ function PageIcon({ view }: { view: View }) {
   }, [iconColor, iconSvg]);
 
   if (!icon || !icon.value) {
-    switch (view.layout) {
-      case ViewLayout.Board:
-        return <BoardIcon className='h-5 w-5' />;
-      case ViewLayout.Calendar:
-        return <CalendarIcon className='h-5 w-5' />;
-      case ViewLayout.Grid:
-        return <GridIcon className='h-5 w-5' />;
-      case ViewLayout.List:
-        return <ListIcon className='h-5 w-5' />;
-      case ViewLayout.Gallery:
-        return <GalleryIcon className='h-5 w-5' />;
-      case ViewLayout.Feed:
-        return <FeedIcon className='h-5 w-5' />;
-      case ViewLayout.Timeline:
-        return <TimelineIcon className='h-5 w-5' />;
-      case ViewLayout.Dashboard:
-        return <DashboardIcon className='h-5 w-5' />;
-      default:
-        return <DocIcon className='h-5 w-5' />;
-    }
+    return <ViewIcon layout={Number(view.layout)} size='small' />;
   }
 
   if (isEmoji) {

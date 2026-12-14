@@ -5,7 +5,6 @@ import MainAppRoutes from '../MainAppRoutes';
 
 jest.mock('@/i18n/config', () => ({}));
 jest.mock('@/components/ui/sonner', () => ({ Toaster: () => null }));
-jest.mock('@/utils/link-preview-remote', () => ({ registerAppflowyLinkPreviewProvider: jest.fn() }));
 // The real wrapper mounts theme, config and snackbars; the routes only need a Suspense boundary.
 jest.mock('@/components/main/withAppWrapper', () => {
   const { Suspense } = jest.requireActual<typeof import('react')>('react');
@@ -35,7 +34,7 @@ jest.mock('@/components/error/NotFound', () => ({
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[path]}>
       <MainAppRoutes />
     </MemoryRouter>
   );

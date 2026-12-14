@@ -1,18 +1,11 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 
 import { TemplateSummary, TemplateCategory } from '@/application/template.type';
+import { templatePreviewUrl, usePublishedTemplateUrl } from '@/components/as-template/usePublishedTemplateUrl';
 import CreatorAvatar from '@/components/as-template/creator/CreatorAvatar';
 
 function TemplateItem({ template, category }: { template: TemplateSummary; category: TemplateCategory }) {
-  const iframeUrl = useMemo(() => {
-    const url = new URL(template.view_url);
-
-    url.searchParams.delete('v');
-    url.searchParams.set('theme', 'light');
-    url.searchParams.set('template', 'true');
-    url.searchParams.set('thumbnail', 'true');
-    return url.toString();
-  }, [template.view_url]);
+  const { url } = usePublishedTemplateUrl(template.view_id);
 
   return (
     <>
@@ -22,11 +15,11 @@ function TemplateItem({ template, category }: { template: TemplateSummary; categ
           backgroundColor: category?.bg_color,
         }}
       >
-        <iframe
+        {url && <iframe
           loading={'lazy'}
           className={'w-full h-full'}
-          src={iframeUrl}
-        />
+          src={templatePreviewUrl(url, true)}
+        />}
       </div>
       <div className={'template-info'}>
         <div className={'template-creator'}>

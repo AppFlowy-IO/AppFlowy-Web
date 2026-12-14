@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Element, Node } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
 
+import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { BlockType } from '@/application/types';
@@ -12,12 +13,22 @@ import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_tran
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as SummaryIcon } from '@/assets/icons/ai_summary_tab.svg';
 import { AIMeetingNode, EditorElementProps } from '@/components/editor/editor.type';
+import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 import { initializeMeetingSections } from './ai-meeting.import';
-import { buildCopyText, COPY_META, type CopyMeta, type TabKey, getBaseSpeakerId, parseSpeakerInfoMap } from './ai-meeting.utils';
+import {
+  buildCopyText,
+  COPY_META,
+  type CopyMeta,
+  type TabKey,
+  getBaseSpeakerId,
+  getFlutterTabKeys,
+  hasChildBlocks,
+  parseSpeakerInfoMap,
+} from './ai-meeting.utils';
 import {
   AIMeetingErrorBanner,
   AIMeetingImportActions,
@@ -66,12 +77,20 @@ const hasNodeContent = (node?: Node) => {
   return text.length > 0;
 };
 
+/** The stored tab index may be a number or a numeric string. */
+const parseTabIndex = (raw: unknown) => {
+  const index = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+
+  return typeof index === 'number' && !Number.isNaN(index) ? index : 0;
+};
+
 export const AIMeetingBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<AIMeetingNode>>(
     ({ node, children, className, ...attributes }, ref) => {
       const { t } = useTranslation();
       const editor = useSlateStatic() as YjsEditor;
       const slateReadOnly = useReadOnly();
+      const meetingEnabled = useMeetingEnabled();
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
       const { workspaceId, viewId } = useEditorContext();
@@ -134,6 +153,8 @@ export const AIMeetingBlock = memo(
       const hasTranscript = useMemo(() => hasNodeContent(sectionNodes.transcriptNode), [sectionNodes.transcriptNode]);
       const hasNotes = useMemo(() => hasNodeContent(sectionNodes.notesNode), [sectionNodes.notesNode]);
       const hasSource = hasTranscript || hasNotes;
+      // Flutter shows Summary once its section has any child block; summary text always has one.
+      const summaryHasBlocks = hasSummary || hasChildBlocks(sectionNodes.summaryNode);
       const needsSections = !sectionNodes.summaryNode || !sectionNodes.notesNode || !sectionNodes.transcriptNode;
 
       useEffect(() => {
@@ -167,16 +188,18 @@ export const AIMeetingBlock = memo(
       // --- Regenerate hook ---
       const regenerate = useAIMeetingRegenerate({
         node,
+        meetingEnabled,
       });
 
       const importer = useAIMeetingImport({
         blockId: node.blockId,
         data,
         transcriptBlockId: (sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId,
-        transcriptTabIndex: Number(Boolean(sectionNodes.notesNode)) + Number(hasSummary),
+        // Flutter's Transcript position once the imported transcript exists.
+        transcriptTabIndex: getFlutterTabKeys({ summary: summaryHasBlocks, transcript: true }).indexOf('transcript'),
         hasTranscript,
         readOnly,
-        enabled: regenerate.isAIEnabled,
+        enabled: regenerate.isAIEnabled && meetingEnabled,
         onFinished: () => {
           void regenerate.handleTranscriptReady();
         },
@@ -204,42 +227,36 @@ export const AIMeetingBlock = memo(
         });
       }, [sectionNodes, importer.busy, data.transcript_id, regenerate.isRegeneratingSummary, hasSummary, hasTranscript, hasSource, readOnly]);
 
-      const showNotesDirectly = Boolean(data.show_notes_directly);
-      const showTabs = !showWelcome && !showNotesDirectly && availableTabs.length > 1;
+      // Flutter's `show_notes_directly` only skips its welcome screen; it never hides these tabs.
+      const showTabs = !showWelcome && availableTabs.length > 1;
       const fallbackTab = availableTabs[0] ?? TAB_DEFS[1];
-
-      const selectedIndex = useMemo(() => {
-        if (readOnly) return 0;
-
-        const raw = data.selected_tab_index;
-
-        if (typeof raw === 'number' && !Number.isNaN(raw)) return raw;
-
-        if (typeof raw === 'string' && raw.trim()) {
-          const parsed = Number(raw);
-
-          if (!Number.isNaN(parsed)) return parsed;
-        }
-
-        return 0;
-      }, [readOnly, data.selected_tab_index]);
-
-      const [activeIndex, setActiveIndex] = useState(0);
+      // `selected_tab_index` is a position in Flutter's tabs. As in Flutter, work running or pending
+      // here counts toward the tab it fills: summary generation or its error keeps Summary, and an
+      // import or transcript job keeps Transcript.
+      const flutterSummaryTab = summaryHasBlocks || regenerate.isRegeneratingSummary || Boolean(regenerate.summaryError);
+      const flutterTranscriptTab = hasTranscript || hasSummary || importer.busy || Boolean(data.transcript_id);
+      const flutterTabs = useMemo(
+        () => getFlutterTabKeys({ summary: flutterSummaryTab, transcript: flutterTranscriptTab }),
+        [flutterSummaryTab, flutterTranscriptTab]
+      );
+      const storedIndex = parseTabIndex(data.selected_tab_index);
+      // Like Flutter, an index outside its tabs selects the first tab.
+      const storedTab = flutterTabs[storedIndex] ?? flutterTabs[0];
+      const storedTabIndex = availableTabs.findIndex((tab) => tab.key === storedTab);
+      const selectedIndex = readOnly || storedTabIndex < 0 ? 0 : storedTabIndex;
+      // Start on the resolved tab: syncing only in the effect would paint the first tab for a frame.
+      const [activeIndex, setActiveIndex] = useState(selectedIndex);
 
       useEffect(() => {
-        const maxIndex = Math.max(availableTabs.length - 1, 0);
-        const safeIndex = Math.min(Math.max(selectedIndex, 0), maxIndex);
-
-        setActiveIndex(safeIndex);
+        setActiveIndex(selectedIndex);
       }, [availableTabs.length, selectedIndex]);
 
-      const notesTab = TAB_DEFS.find((tab) => tab.key === 'notes') ?? fallbackTab;
-      const activeTab = showNotesDirectly ? notesTab : (availableTabs[activeIndex] ?? fallbackTab);
+      const activeTab = availableTabs[activeIndex] ?? fallbackTab;
       const activeTabKey: TabKey = activeTab?.key ?? 'notes';
 
       const handleLocalTabSwitch = useCallback(
         (tabKey?: string) => {
-          if (!tabKey || showNotesDirectly) return;
+          if (!tabKey) return;
 
           const index = availableTabs.findIndex((tab) => tab.key === tabKey);
 
@@ -247,7 +264,7 @@ export const AIMeetingBlock = memo(
 
           setActiveIndex(index);
         },
-        [availableTabs, showNotesDirectly]
+        [availableTabs]
       );
 
       // Listen for tab switch custom events (used by InlineReference in readonly mode)
@@ -277,11 +294,15 @@ export const AIMeetingBlock = memo(
       const handleTabChange = useCallback(
         (index: number) => {
           setActiveIndex(index);
-          if (!readOnly && editor && index !== selectedIndex) {
-            CustomEditor.setBlockData(editor, node.blockId, { selected_tab_index: index });
+          const tabKey = availableTabs[index]?.key;
+          // Flutter has no tab for generating a first summary, so that choice is not stored.
+          const flutterIndex = tabKey ? flutterTabs.indexOf(tabKey) : -1;
+
+          if (!readOnly && editor && flutterIndex >= 0 && flutterIndex !== storedIndex) {
+            CustomEditor.setBlockData(editor, node.blockId, { selected_tab_index: flutterIndex });
           }
         },
-        [editor, node.blockId, readOnly, selectedIndex]
+        [availableTabs, editor, flutterTabs, node.blockId, readOnly, storedIndex]
       );
 
       // --- Copy item ---
@@ -324,6 +345,7 @@ export const AIMeetingBlock = memo(
       const summaryControl = !readOnly && regenerate.isAIEnabled && !importer.busy && !regenerate.isRegeneratingSummary && (hasSource || hasSummary) ? (
         <RegenerateMenu
           action={hasSummary ? 'regenerate' : 'generate'}
+          disabledReason={meetingEnabled ? undefined : t('document.aiMeeting.notesUnavailable')}
           isRegenerating={regenerate.isRegeneratingSummary}
           menuOpen={regenerate.regenerateMenuOpen}
           onMenuOpenChange={regenerate.setRegenerateMenuOpen}
@@ -397,7 +419,7 @@ export const AIMeetingBlock = memo(
               )}
               {!hasSummary && summaryControl}
             </div>
-            {!readOnly && regenerate.isAIEnabled && workspaceId && viewId && (
+            {WEB_LIVE_MEETINGS_ENABLED && !readOnly && regenerate.isAIEnabled && meetingEnabled && workspaceId && viewId && (
               <AIMeetingRecording
                 key={`${workspaceId}:${viewId}:${node.blockId}`}
                 workspaceId={workspaceId}
@@ -405,6 +427,7 @@ export const AIMeetingBlock = memo(
                 blockId={node.blockId}
                 transcriptBlockId={(sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId}
                 pendingDuration={data.pending_billing_duration}
+                language={importer.language}
                 hideStartButton
                 onFinished={() => {
                   void regenerate.handleTranscriptReady();
@@ -472,7 +495,7 @@ export const AIMeetingBlock = memo(
               <AIMeetingErrorBanner
                 message={importer.message}
                 onRetry={
-                  importer.canRetry && !readOnly
+                  importer.canRetry && !readOnly && meetingEnabled
                     ? () => {
                         void importer.retry();
                       }
@@ -486,13 +509,17 @@ export const AIMeetingBlock = memo(
                 message={regenerate.summaryError}
                 errorCode={regenerate.summaryErrorCode}
                 workspaceId={workspaceId}
-                readOnly={readOnly}
+                readOnly={readOnly || !meetingEnabled}
                 onRetry={() => { void regenerate.handleRegenerateSummary(); }}
                 onDismiss={regenerate.dismissSummaryError}
                 dismissLabel={t('document.aiMeeting.regenerate.dismissError', { defaultValue: 'Dismiss summary error' })}
               />
             )}
-            <AIMeetingImportActions state={importer} showWelcome={showWelcome} />
+            <AIMeetingImportActions
+              state={importer}
+              showWelcome={showWelcome}
+              disabledReason={readOnly || meetingEnabled ? undefined : t('document.aiMeeting.transcriptionUnavailable')}
+            />
             {importer.busy ? (
               <AIMeetingImportProgress stage={importer.stage} progress={importer.progress} />
             ) : regenerate.isRegeneratingSummary && activeTabKey === 'summary' ? (

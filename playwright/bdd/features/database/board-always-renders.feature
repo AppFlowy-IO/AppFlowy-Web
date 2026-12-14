@@ -24,3 +24,15 @@ Feature: Board renders whenever its database opens
     Then the Board says it cannot draw its grouping by the Date property
     When I group the Board by "Type" from the Board message
     Then the Board shows its columns with every loaded card
+
+  @select-option-sync
+  Scenario: An open database preserves its select options when a collaborator's edits arrive out of order
+    Given I open a Board and switch to its Grid with populated Priority, Labels and Status cells
+    When two option edits reach the open tab before their prerequisite
+    Then the Grid shows blank chips for the missing lists and keeps the Status chip
+    When I reload the Grid while the earlier edit is still delayed
+    Then the Grid shows blank chips for the missing lists and keeps the Status chip
+    When the tab receives a sync request and I rename the Priority property
+    Then the receiving replica keeps both option lists and the property rename
+    When the missing edit reaches the open tab
+    Then the Grid shows the updated options and reopens with the same row selections

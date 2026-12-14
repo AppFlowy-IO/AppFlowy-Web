@@ -80,7 +80,7 @@ export const PendingWidgetBox = memo(function PendingWidgetBox({
         data-dock-anchor='true'
         ref={registerAnchor}
       />
-      <div className='relative flex min-h-0 w-full flex-1 flex-col rounded-400 bg-surface-primary ring-1 ring-border-primary'>
+      <div className='dash-card-surface relative flex min-h-0 w-full flex-1 flex-col rounded-400 ring-1 ring-border-primary'>
         {showWidgetTitles ? (
           <div
             className='flex min-w-0 shrink-0 items-center border-b border-border-primary'
@@ -96,7 +96,7 @@ export const PendingWidgetBox = memo(function PendingWidgetBox({
         ) : null}
         <div
           className={cn(
-            'relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-surface-primary',
+            'dash-card-surface relative flex min-h-0 w-full flex-1 flex-col overflow-hidden',
             showWidgetTitles ? 'rounded-b-400' : 'rounded-400'
           )}
           data-editing='true'

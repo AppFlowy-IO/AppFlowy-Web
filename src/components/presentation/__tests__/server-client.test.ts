@@ -70,11 +70,11 @@ beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: tr
 beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; sessionStorage.clear(); });
 
 test('generation sends IDs and version fences, never prototype authority or source snapshots', () => {
-  const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', style: undefined };
+  const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };
   const wire = generationRequest(input, id);
 
   expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'preset', slideCount: 6 } });
-  for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system']) expect(wire).not.toHaveProperty(field);
+  for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system', 'narrative']) expect(wire).not.toHaveProperty(field);
   expect(JSON.stringify(wire)).not.toContain('server snapshot');
   expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow('Reload the authorized source');
 });
@@ -100,7 +100,7 @@ test.each(['free', 'paid'] as const)('uses reported limits without reconstructin
   expect(entitlementForStatus({ ...status, plan, remainingSlides: 0 }).canGenerate).toBe(false);
 });
 
-test('all 25 business routes use authenticated Cloud paths, CAS queries and private binary reads', async () => {
+test('presentation requests use authenticated Cloud paths, CAS queries and private binary reads', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => Promise.resolve(config.responseType === 'blob'
     ? { data: new Blob(['bytes']), headers: { 'content-disposition': 'attachment; filename="project.pptx"' }, status: 200 }
     : response(null)));
@@ -112,7 +112,7 @@ test('all 25 business routes use authenticated Cloud paths, CAS queries and priv
     client.getPresentationStatus(scope), client.resolveSources(scope, assessment), client.assessSources(scope, assessment),
     client.submitGeneration(scope, { ...assessment, requestId: id, task: 'slides' }), client.getJob(scope, id), client.cancelJob(scope, id),
     client.importDeck(scope, { ...assessment, id, deck: plan }), client.listDecks(scope), client.listMaps(scope), client.listStyleRecords(scope),
-    client.importMap(scope, { ...assessment, id, map, sourceMapping: { external: 'page:block:canonical' } }), client.createStructuralMap(scope, assessment),
+    client.importMap(scope, { ...assessment, id, map, sourceMapping: { external: 'page:block:canonical' } }), client.findReusableResult(scope, { ...assessment, requestId: id, task: 'mindmap' }),
     client.editMap(scope, { id, expectedVersion: 3, map }), client.listArtifacts(scope, 'deck'), client.readArtifact(scope, id, 3), client.deleteArtifact(scope, id, 3),
     client.listArtifactVersions(scope, id, 3), client.getSession(scope), client.saveSession(scope, 2, session),
     client.uploadTemplate(scope, new File(['zip'], 'brand.pptx')), client.reviewStyle(scope, id, 1, reviewed), client.getArtifactScene(scope, id, 3),
@@ -125,7 +125,7 @@ test('all 25 business routes use authenticated Cloud paths, CAS queries and priv
 
   expect(configs.map((config) => `${config.method ?? 'GET'} ${config.url}`)).toEqual([
     `GET ${root}/status`, `POST ${root}/sources`, `POST ${root}/slides/assess`, `POST ${root}/generate`, `GET ${root}/jobs/${id}`, `DELETE ${root}/jobs/${id}`,
-    `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/map/structure`, `PUT ${root}/map/${id}`,
+    `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/reusable`, `PUT ${root}/map/${id}`,
     `GET ${root}/artifacts`, `GET ${root}/artifacts/${id}`, `DELETE ${root}/artifacts/${id}`, `GET ${root}/artifacts/${id}/versions`, `GET ${root}/session`, `PUT ${root}/session`,
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
   ]);
@@ -449,7 +449,8 @@ test('responses arriving after the login lifetime changes are not exposed to the
 test('a revoked saved preference does not hide authorized workspace data or invent a session revision', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => {
     if (config.url?.endsWith('/session')) return Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_PERMISSION_DENIED' } } });
-    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles')) return Promise.resolve(response({ items: [], nextCursor: null }));
+    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles') || config.url?.endsWith('/map'))
+      return Promise.resolve(response({ items: [], nextCursor: null }));
     return Promise.resolve(route(config));
   });
   const loaded = await loadPresentation(scope);

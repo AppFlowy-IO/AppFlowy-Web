@@ -11,6 +11,8 @@ import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { getBlocks } from '@/application/slate-yjs/utils/yjs';
 import {
   BlockType,
+  AudioBlockData,
+  VideoBlockData,
   GoogleDriveBlockData,
   ImageBlockData,
   MentionType,
@@ -19,20 +21,23 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
-import { ReactComponent as LinkArrowOverlay } from '@/assets/icons/link_arrow.svg';
 import { ReactComponent as ParagraphIcon } from '@/assets/icons/paragraph.svg';
-import PageIcon from '@/components/_shared/view-icon/PageIcon';
+import { audioName } from '@/components/editor/components/blocks/audio/audio-data';
 import { driveName } from '@/components/editor/components/blocks/google-drive/drive-data';
 import { imageName } from '@/components/editor/components/blocks/image/image-data';
 import { pdfFileName } from '@/components/editor/components/blocks/pdf/pdf-data';
+import { videoName } from '@/components/editor/components/blocks/video/video-data';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { buildFallbackLinkPreviewData } from '@/utils/link-preview';
 
+import { MentionPageIcon, pageMentionClassName, PageMentionLabel } from './MentionLabel';
 import { PageReferenceError } from './PageReferenceError';
 import { usePageReferenceMetadata } from './usePageReferenceMetadata';
 
-import './style.css';
 
 function blockReferenceText(node: Element | Text): string {
+  if (Element.isElement(node) && node.type === BlockType.AudioBlock) return audioName(node.data as AudioBlockData);
+  if (Element.isElement(node) && node.type === BlockType.VideoBlock) return videoName(node.data as VideoBlockData);
   if (Element.isElement(node) && node.type === BlockType.ImageBlock) {
     return imageName(node.data as ImageBlockData);
   }
@@ -42,6 +47,12 @@ function blockReferenceText(node: Element | Text): string {
   }
 
   if (Element.isElement(node) && node.type === BlockType.GoogleDriveBlock) return driveName(node.data as GoogleDriveBlockData);
+
+  if (Element.isElement(node) && node.type === BlockType.LinkPreview) {
+    const data = node.data as { url?: string; link_name?: string };
+
+    return data.link_name || (data.url ? buildFallbackLinkPreviewData(data.url).title : '');
+  }
 
   return CustomEditor.getBlockTextContent(node, 2);
 }
@@ -138,21 +149,10 @@ function MentionPage({
     }
 
     return (
-      <>
-        <PageIcon
-          view={{
-            icon: icon,
-            layout: meta?.layout || ViewLayout.Document,
-          }}
-          className={'ml-0.5 flex h-[1.25em] w-[1.25em] items-center text-text-primary'}
-        />
-
-        {type === MentionType.PageRef && (
-          <span className={`absolute left-0 top-0 ml-0.5 `}>
-            <LinkArrowOverlay className={' link-arrow-overlay h-[1.25em] w-[1.25em]'} />
-          </span>
-        )}
-      </>
+      <MentionPageIcon
+        view={{ icon, layout: meta?.layout || ViewLayout.Document }}
+        linked={type === MentionType.PageRef}
+      />
     );
   }, [blockId, currentViewId, icon, meta?.layout, pageId, type]);
 
@@ -205,7 +205,7 @@ function MentionPage({
       style={{
         cursor: error || (!meta && !hasCurrentBlockContent) ? 'default' : undefined,
       }}
-      className={`mention-inline cursor-pointer pr-1 underline select-none`}
+      className={`${pageMentionClassName} cursor-pointer select-none`}
       contentEditable={false}
       data-mention-id={pageId}
     >
@@ -219,11 +219,7 @@ function MentionPage({
           loadTrashViews={context.loadTrashViews}
         />
       ) : (
-        <>
-          <span className={`mention-icon`}>{mentionIcon}</span>
-
-          <span className={'mention-content max-w-[330px] truncate opacity-80'}>{content}</span>
-        </>
+        <PageMentionLabel icon={mentionIcon}>{content}</PageMentionLabel>
       )}
     </span>
   );

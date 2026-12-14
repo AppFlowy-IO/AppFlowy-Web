@@ -20,7 +20,7 @@ import { getLandingPageErrorContent } from '@/components/_shared/landing-page/er
 import { getErrorMessage } from '@/utils/errors';
 import { updateServerInfo } from '@/utils/server-info';
 
-import { getErrorDiagnostic, userFriendlyErrorMessage } from '../error-message';
+import { getErrorDiagnostic, savedPublicErrorMessage, userFriendlyErrorMessage } from '../error-message';
 import localCatalog from '../shared-error-catalog.json';
 import {
   ERROR_CATALOG_MAX_BYTES,
@@ -405,6 +405,19 @@ it('does not append an old quota remedy when a server code remapping uses an app
   expect(getErrorMessage({ code: ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED })).toBe('Andere Exporte werden ausgeführt.');
 });
 
+it('reads saved chat failure reasons in the current reader’s language', async () => {
+  const reason = 'CHAT_WORKSPACE_SYNC_REQUIRED';
+  const french = 'Les droits d’accès de l’espace de travail ne sont pas synchronisés.';
+
+  fetchMock.mockResolvedValueOnce(jsonResponse({ code: 0, data: {
+    schema_version: 1, locale: 'fr', reasons: { [reason]: french }, codes: {},
+  } }));
+  retain('fr-CA');
+  await settle();
+  expect(savedPublicErrorMessage(reason, { locale: 'fr-CA' })).toBe(french);
+  expect(savedPublicErrorMessage(reason, { locale: 'en' })).toBe(localCatalog.reasons[reason]);
+});
+
 it('resolves new Cloud codes and preserves stronger per-response metadata', async () => {
   retain();
   await settle();
@@ -469,6 +482,9 @@ it('keeps specific legacy Cloud diagnoses ahead of the full catalog generic code
   expect(getServerErrorCatalog('en')).toBeDefined();
   expect(userFriendlyErrorMessage({ code: 1008, message: 'space must keep at least one explicit owner' })).toBe(localCatalog.reasons.SPACE_OWNER_REQUIRED);
   expect(userFriendlyErrorMessage({ code: 1017, message: 'af_inline_comment violates af_inline_comment_oid_fkey' })).toBe(localCatalog.reasons.COMMENT_DOCUMENT_SYNC_REQUIRED);
+  const commentMessage = localCatalog.reasons.COMMENT_DOCUMENT_SYNC_REQUIRED;
+
+  expect(userFriendlyErrorMessage({ code: 1020, message: commentMessage })).toBe(commentMessage);
   expect(userFriendlyErrorMessage({ code: 1003, message: 'Invalid login credentials' })).toBe(localCatalog.reasons.SIGN_IN_CREDENTIALS);
 });
 

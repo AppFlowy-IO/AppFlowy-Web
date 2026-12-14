@@ -114,6 +114,7 @@ export const DatabaseContent = ({
           onChangeView={onChangeView}
           onViewAdded={onViewAdded}
           onViewIdsChanged={onViewIdsChanged}
+          tabStructureReadOnly={!onViewIdsChanged}
           showActions={true}
           paddingStart={paddingStart}
           paddingEnd={paddingEnd}

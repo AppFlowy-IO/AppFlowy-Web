@@ -14,12 +14,14 @@ import { slateContentInsertToYData, yDocToSlateContent } from '@/application/sla
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { initializeDocumentStructure, getDocument } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, CreatePagePayload, View, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
+import { useServerInfo } from '@/components/app/hooks/useServerInfo';
 import { Editor } from '@/components/editor';
 import AppTheme from '@/components/main/AppTheme';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { i18nInstance } from '@/i18n/config';
 import en from '@/@types/translations/en.json';
 import '@/styles/global.css';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 const doc = new Y.Doc() as YDoc;
@@ -31,12 +33,12 @@ else {
   const seed = new URLSearchParams(location.search).get('seed');
 
   if (seed) {
-    const block = JSON.parse(seed);
+    const blocks = JSON.parse(seed);
 
     slateContentInsertToYData(
       getDocument(doc.getMap(YjsEditorKey.data_section)).get(YjsEditorKey.page_id) as string,
       0,
-      [block],
+      Array.isArray(blocks) ? blocks : [blocks],
       doc
     );
   }
@@ -45,6 +47,7 @@ const events = new EventEmitter();
 let editor: YjsEditor;
 
 function Fixture() {
+  useServerInfo(new URLSearchParams(location.search).has('server-info'), getCloudBaseURL());
   const [readOnly, setReadOnly] = useState(false);
   const [snapshot, setSnapshot] = useState('');
   const [ready, setReady] = useState(false);

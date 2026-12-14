@@ -32,9 +32,11 @@ async function insertCode(page: Page, text = '', mermaid = false) {
   if (text) await page.keyboard.insertText(text);
 }
 async function menu(page: Page, sixDot = false) {
-  await block(page).first().hover();
+  const target = block(page).first();
+
+  await target.hover();
   if (sixDot) await page.getByTestId('drag-block').click();
-  else await page.getByTestId('code-block-options').click();
+  else await target.getByTestId('code-block-options').click();
   return page.getByTestId('code-block-menu');
 }
 async function language(page: Page, value: string) {
@@ -819,6 +821,45 @@ test('plain text suppresses highlighting; Rust auto, Delphi, Verilog, VHDL and Z
   }
   await language(page, 'plain text');
   await expect(source(page).locator('.token')).toHaveCount(0);
+});
+
+test('Wrap code is reversible and persists independently for each block', async ({ page }) => {
+  const text = 'long_identifier_'.repeat(30) + '\nreturn 42;';
+
+  await seed(page, [codeSeed(text), codeSeed(text)]);
+  await expect(source(page)).toHaveCount(2);
+
+  const first = source(page).nth(0);
+  const second = source(page).nth(1);
+  const overflows = (element: Locator) => element.evaluate((node) => node.scrollWidth > node.clientWidth + 1);
+
+  await expect.poll(() => overflows(first)).toBe(true);
+  await expect.poll(() => overflows(second)).toBe(true);
+  const originalHeight = await first.evaluate((node) => node.clientHeight);
+  const wrap = (root: Locator) => root.getByRole('menuitemcheckbox', { name: 'Wrap code' });
+  const floatingSwitch = wrap(await menu(page));
+
+  await expect(floatingSwitch).toHaveAttribute('aria-checked', 'false');
+  await floatingSwitch.locator('.code-menu-switch').click();
+  await expect(floatingSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => overflows(first)).toBe(false);
+  await expect.poll(() => overflows(second)).toBe(true);
+  await expect.poll(() => first.evaluate((node) => node.clientHeight)).toBeGreaterThan(originalHeight);
+  await expect(snapshot(page)).toContainText('"wrap_code":true');
+
+  await page.reload();
+  await expect(first).toHaveCSS('white-space', 'pre-wrap');
+  await expect(second).toHaveCSS('white-space', 'pre');
+  const handleSwitch = wrap(await menu(page, true));
+
+  await expect(handleSwitch).toHaveAttribute('aria-checked', 'true');
+  await handleSwitch.getByText('Wrap code').click();
+  await expect(handleSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => overflows(first)).toBe(true);
+  await expect.poll(() => first.evaluate((node) => node.clientHeight)).toBe(originalHeight);
+  await expect(snapshot(page)).toContainText('"wrap_code":false');
+  await expect(first).toHaveText(text);
+  await expect(second).toHaveText(text);
 });
 
 test('wrap toggles long lines, grows vertically, and preserves long reverse selections', async ({ page }) => {

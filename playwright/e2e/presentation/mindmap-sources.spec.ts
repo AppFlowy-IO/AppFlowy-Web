@@ -20,7 +20,14 @@ const input = {
         parentId: 'root',
         label: 'Pretraining data',
         summary: 'Training data improves coverage.',
-        sourceIds: ['L53', 'L62'],
+        sourceIds: ['L53', 'L62', 'row-alias'],
+      },
+      {
+        id: 'detail', parentId: 'training', label: 'Coverage details', summary: 'The same evidence across nodes.',
+        sourceIds: ['L62', 'row-alias'],
+      },
+      {
+        id: 'other', parentId: 'root', label: 'Shared evidence', summary: 'Shared row.', sourceIds: ['row-alias'],
       },
     ],
   },
@@ -28,16 +35,16 @@ const input = {
     fileName: 'article.json',
     importedAt: '2026-10-23T00:00:00Z',
     referenceKind: 'external',
-    sourceQuotes: { L1: title, L53: row, L62: paragraph },
+    sourceQuotes: { L1: title, L53: row, L62: paragraph, 'row-alias': row },
   },
 };
 
-test('imported sources exit the map, scroll the real editor to a table row or paragraph, and work repeatedly', async ({
+for (const canonical of [false, true]) test(`${canonical ? 'Canonical' : 'Imported'} sources exit the map, scroll the real editor to a table row or paragraph, and work repeatedly`, async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/presentation-source-input.json', (route) => route.fulfill({ json: input }));
+  await page.route('**/presentation-source-input.json', (route) => route.fulfill({ json: { ...input, canonical } }));
   await page.route('**/presentation-source-fixture', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -52,8 +59,20 @@ test('imported sources exit the map, scroll the real editor to a table row or pa
     })
   );
   await page.goto('/presentation-source-fixture');
-  await expect(page.getByTestId('reference-resolution')).toHaveAttribute('data-resolved', '3');
+  await expect(page.getByTestId('reference-resolution')).toHaveAttribute('data-resolved', '4');
   const resolution = JSON.parse((await page.getByTestId('reference-resolution').textContent()) ?? '{}').resolved;
+
+  await page.getByRole('button', { name: 'Present mind map', exact: true }).click();
+  await page.getByRole('button', { name: 'Shared evidence', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Sources', exact: true }).getByRole('button')).toHaveText(['2']);
+  await page.getByRole('button', { name: 'Close node details' }).click();
+  await page.getByRole('button', { name: 'Pretraining data', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Sources', exact: true }).getByRole('button')).toHaveText(['2', '3']);
+  await page.getByRole('group', { name: 'Node navigation' }).getByRole('button', { name: 'Drill down', exact: true }).click();
+  await page.getByRole('button', { name: 'Coverage details', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Sources', exact: true }).getByRole('button')).toHaveText(['3', '2']);
+  await page.getByRole('button', { name: new RegExp(`^Open source 2: ${title}`) }).click();
+  await expect(page.locator(`[data-document-id="source-navigation-page"][data-block-id="${resolution['row-alias']}"]`)).toBeInViewport();
 
   for (const [ref, number] of [
     ['L53', 2],
@@ -67,7 +86,11 @@ test('imported sources exit the map, scroll the real editor to a table row or pa
       await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
     }
     await page.getByRole('button', { name: 'Pretraining data', exact: true }).click();
-    await page.getByRole('button', { name: `Open source ${number}: ${ref}`, exact: true }).click();
+    const source = page.getByRole('button', { name: new RegExp(`^Open source ${number}: ${title}`) });
+    await source.hover();
+    await expect(page.getByRole('tooltip', { name: new RegExp(`^Source ${number} ·`) })).toContainText(ref === 'L62' ? paragraph : 'Pretraining');
+    await expect(page.getByRole('tooltip', { name: new RegExp(`^Source ${number} ·`) })).not.toContainText('Source unavailable');
+    await source.click();
     await expect(page.getByRole('region', { name: 'Interactive mind map' })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
     await expect(page.locator('html')).toHaveAttribute('data-revealed', 'true');

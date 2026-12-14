@@ -180,7 +180,7 @@ function FeatureValueCell({ text, value, inset }: { text: string | null; value?:
   return <div className={className}>{text}</div>;
 }
 
-function UpgradePlan({ open, onClose, onOpen }: { open: boolean; onClose: () => void; onOpen: () => void }) {
+function UpgradePlan() {
   const { t } = useTranslation();
   // Catalog keys are built at runtime, which the typed i18n resources cannot express.
   const translate = t as unknown as PricingTranslate;
@@ -188,14 +188,13 @@ function UpgradePlan({ open, onClose, onOpen }: { open: boolean; onClose: () => 
   const subscriptionRequest = useRef(0);
   const currentWorkspaceId = useCurrentWorkspaceId();
   const isHosted = useIsOfficialHosted();
+  const [search, setSearch] = useSearchParams();
+  const open = isHosted && search.get('action') === 'change_plan';
   const [cancelOpen, setCancelOpen] = useState(false);
   const [checkoutPending, setCheckoutPending] = useState(false);
   const checkoutRequest = useRef<object>();
   const getSubscriptions = useGetSubscriptions();
   const { catalog, isLoading, hasError, reload } = usePricingCatalog({ enabled: open });
-
-  const [search, setSearch] = useSearchParams();
-  const action = search.get('action');
 
   useEffect(() => {
     checkoutRequest.current = undefined;
@@ -204,21 +203,6 @@ function UpgradePlan({ open, onClose, onOpen }: { open: boolean; onClose: () => 
       checkoutRequest.current = undefined;
     };
   }, [open, currentWorkspaceId, isHosted]);
-
-  useEffect(() => {
-    if (!isHosted) return;
-    if (!open && action === 'change_plan') {
-      onOpen();
-    }
-
-    if (open) {
-      setSearch((prev) => {
-        prev.set('action', 'change_plan');
-        return prev;
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [action, open, setSearch, isHosted]);
 
   const loadSubscription = useCallback(async () => {
     if (!isHosted) return;
@@ -254,12 +238,13 @@ function UpgradePlan({ open, onClose, onOpen }: { open: boolean; onClose: () => 
   const handleClose = useCallback(() => {
     checkoutRequest.current = undefined;
     setCheckoutPending(false);
-    onClose();
     setSearch((prev) => {
-      prev.delete('action');
-      return prev;
+      const next = new URLSearchParams(prev);
+
+      next.delete('action');
+      return next;
     });
-  }, [onClose, setSearch]);
+  }, [setSearch]);
 
   const handleUpgrade = useCallback(
     async (planId: string) => {
@@ -282,7 +267,7 @@ function UpgradePlan({ open, onClose, onOpen }: { open: boolean; onClose: () => 
         const link = await BillingService.getSubscriptionLink(currentWorkspaceId, plan, interval);
 
         if (checkoutRequest.current !== request) return;
-        window.open(link, '_current');
+        window.open(link, '_self');
         // eslint-disable-next-line
       } catch (e: any) {
         if (checkoutRequest.current === request) notify.error(e.message);

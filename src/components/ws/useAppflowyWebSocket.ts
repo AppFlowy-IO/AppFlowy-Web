@@ -2,15 +2,14 @@ import * as random from 'lib0/random';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useWebSocket from 'react-use-websocket';
 
-import { CollabSendWindow } from '@/application/realtime/send-window';
+import { CollabSendWindow, RealtimeBackpressureError } from '@/application/realtime/send-window';
 import { isAuthRefreshFailure } from '@/application/services/js-services/http/auth-refresh-error';
+import { defaultConfig } from '@/application/services/js-services/http/cloud-config';
 import { refreshToken } from '@/application/services/js-services/http/gotrue';
 import { captureTokenSession, getTokenParsed, invalidToken, isTokenSessionCurrent } from '@/application/session/token';
 import { messages } from '@/proto/messages';
 import { Log } from '@/utils/log';
-import { getConfigValue } from '@/utils/runtime-config';
 
-const wsURL = getConfigValue('APPFLOWY_WS_BASE_URL', 'ws://localhost:8000/ws/v2');
 
 // WebSocket close code enum
 enum CloseCode {
@@ -37,6 +36,7 @@ const JITTER_FACTOR = 0.3; // 30% jitter to prevent thundering herd
 const SLOW_POLL_INTERVAL = 60000; // 60s slow-poll after exhausting fast attempts
 const RECONNECT_NONCE_COOLDOWN = 5000; // 5s minimum between nonce-based reconnections
 const WS_READY_STATE_CONNECTING = 0;
+const WS_READY_STATE_OPEN = 1;
 const WS_READY_STATE_CLOSED = 3;
 
 type ReconnectAuthStatus = 'ready' | 'auth-failed' | 'transient-failed';
@@ -113,7 +113,7 @@ export interface Options {
 }
 
 export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType => {
-  const wsUrl = options.url || wsURL;
+  const wsUrl = options.url || defaultConfig.wsURL;
   const shouldConnect = options.connect ?? true;
   const shouldConnectRef = useRef(shouldConnect);
   // Stable across re-renders: generate once via lazy initializer, not on every render.
@@ -153,6 +153,10 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
   const slowPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastNonceBumpRef = useRef(0);
   const lastCloseCodeRef = useRef<number | null>(null);
+  // The socket that opened last. A nonce reconnect changes the URL, and react-use-websocket closes
+  // the replaced shared socket without detaching its close handler: that close can arrive here
+  // after the successor opened, and must not stop the successor's sending.
+  const openSocketRef = useRef<WebSocket | null>(null);
   const retryScheduledRef = useRef(false);
   const isMountedRef = useRef(true);
 
@@ -287,7 +291,7 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       },
       // Reconnect configuration
       shouldReconnect: (closeEvent) => {
-        Log.info('Connection closed, code:', closeEvent.code, 'reason:', closeEvent.reason);
+        Log.info('Connection closed, code:', closeEvent.code);
 
         // Normal close — intentional disconnect, don't reconnect
         if (closeEvent.code === CloseCode.NormalClose) {
@@ -349,8 +353,9 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       },
 
       // Connection event callback
-      onOpen: () => {
+      onOpen: (event) => {
         Log.info('✅ WebSocket connection opened');
+        openSocketRef.current = event.target as WebSocket | null;
         sendWindow.setConnection(true, options.supportsUpdateAck === true);
         setAutomaticRetryScheduled(false);
         setReconnectAttempt(0);
@@ -365,9 +370,16 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       },
 
       onClose: (event) => {
+        const openSocket = openSocketRef.current;
+
+        if (openSocket && event.target !== openSocket && openSocket.readyState === WS_READY_STATE_OPEN) {
+          Log.debug('Replaced WebSocket closed after its successor opened', { code: event.code });
+          return;
+        }
+
         sendWindow.disconnect();
         lastCloseCodeRef.current = event.code;
-        Log.info('❌ WebSocket connection closed', event);
+        Log.info('❌ WebSocket connection closed', { code: event.code, wasClean: event.wasClean });
       },
 
       // React can coalesce lastMessage renders. Retire every transport ACK in the socket
@@ -384,8 +396,8 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
         }
       },
 
-      onError: (event) => {
-        Log.error('❌ WebSocket error', { event, deviceId });
+      onError: () => {
+        Log.error('❌ WebSocket error', { deviceId });
       },
 
       onReconnectStop: (numAttempts) => {
@@ -407,15 +419,32 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
     shouldConnect
   );
 
+  const hasOpenSocket = useCallback(
+    () => shouldConnectRef.current && getWebSocket()?.readyState === WS_READY_STATE_OPEN,
+    [getWebSocket]
+  );
+
   useLayoutEffect(() => {
     rawSendRef.current = (message, keep) => {
       const protobufMessage = messages.Message.encode(message).finish();
 
+      if (!keep && message.collabMessage?.update) {
+        // The shared socket proxy cannot send directly. Its library sender
+        // silently skips a closing socket, even while React still reports OPEN.
+        if (hasOpenSocket()) {
+          sendMessage(protobufMessage, false);
+          if (hasOpenSocket()) return;
+        }
+
+        // An uncertain handoff is safe to replay: Yjs updates are idempotent.
+        throw new RealtimeBackpressureError();
+      }
+
       sendMessage(protobufMessage, shouldConnectRef.current ? keep : false);
     };
 
-    sendWindow.setConnection(shouldConnect && readyState === 1, options.supportsUpdateAck === true);
-  }, [sendMessage, sendWindow, shouldConnect, readyState, options.supportsUpdateAck]);
+    sendWindow.setConnection(shouldConnect && readyState === WS_READY_STATE_OPEN, options.supportsUpdateAck === true);
+  }, [sendMessage, hasOpenSocket, sendWindow, shouldConnect, readyState, options.supportsUpdateAck]);
 
   useLayoutEffect(() => () => sendWindow.disconnect(), [sendWindow]);
 
@@ -484,7 +513,7 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
       Log.debug('sending sync message:', message);
 
       if (!shouldConnectRef.current) {
-        rawSendRef.current(message, false);
+        rawSendRef.current(message, keep);
         return;
       }
 
@@ -493,7 +522,10 @@ export const useAppflowyWebSocket = (options: Options): AppflowyWebSocketType =>
     [sendWindow]
   );
 
-  const canSendUpdate = useCallback((objectId?: string) => sendWindow.canSendUpdate(objectId), [sendWindow]);
+  const canSendUpdate = useCallback(
+    (objectId?: string) => hasOpenSocket() && sendWindow.canSendUpdate(objectId),
+    [hasOpenSocket, sendWindow]
+  );
   const subscribeSendReady = useCallback((listener: () => void) => sendWindow.subscribeReady(listener), [sendWindow]);
 
   const manualReconnect = useCallback(() => {

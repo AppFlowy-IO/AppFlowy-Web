@@ -13,7 +13,6 @@ import { loadSourceSnapshot } from './presentation-client';
 import { loadDocumentPresenter, loadPresentationStudio } from './presentation-preload';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationShell from './PresentationShell';
-import { forgetSavedDecks } from './saved-deck-cache';
 import { snapshotFromSlate } from './snapshot-adapter';
 import { DeckAction, Mode, PageSnapshot, SavedDeck, SourceProperty } from './types';
 import { usePresentationAccess } from './usePresentationAccess';
@@ -122,7 +121,8 @@ export default function PresentationDialog({
 
       if (mode !== 'document') {
         if (!workspaceId) throw new Error('Select a workspace before opening presentations.');
-        const resolved = await loadSourceSnapshot(workspaceId, viewId, undefined, signal);
+        // A row map may cite its properties. Read their current native revisions for the freshness check.
+        const resolved = await loadSourceSnapshot(workspaceId, viewId, isRow ? { includeProperties: true } : undefined, signal);
 
         return { kind: 'server', snapshot: isRow ? { ...resolved, kind: 'row' as const } : resolved };
       }
@@ -172,13 +172,6 @@ export default function PresentationDialog({
     };
   }, [mode, sourceReadable, identity, readSource]);
 
-  useEffect(() => {
-    const userId = user?.uid;
-
-    if (mode === 'document' || !workspaceId || !userId) return;
-    // The studio can generate decks; the Share panel must list them on its next visit.
-    return () => forgetSavedDecks(workspaceId, userId);
-  }, [mode, workspaceId, user?.uid]);
   function close() {
     onClose();
   }
@@ -236,7 +229,10 @@ export default function PresentationDialog({
       location && (location.kind === 'document' || location.kind === 'code')
         ? location.blockId ?? undefined
         : location
-        ? undefined
+        ? // An image or a file is on the page in the block that holds it.
+          resolved?.serverSource?.assets?.find(
+            (asset) => asset.assetId === location.assetId && asset.pageId === location.pageId
+          )?.blockId ?? undefined
         : referenceId === viewId || referenceId.startsWith('property:')
         ? undefined
         : referenceId;

@@ -16,12 +16,16 @@ import AppTheme from '@/components/main/AppTheme';
 import { resolveMapReferences } from '@/components/presentation/mindmap-references';
 import MindMapViewer from '@/components/presentation/MindMapViewer';
 import '@/components/presentation/presentation.css';
+import { sourceToSnapshot } from '@/components/presentation/server-adapter';
+import type { SourceEnvelope, ServerSourceBlock } from '@/components/presentation/server-contract';
+import { describeSlideSources } from '@/components/presentation/slide-sources';
+import { sourceIdentities } from '@/components/presentation/source-numbering';
 import { snapshotFromSlate } from '@/components/presentation/snapshot-adapter';
-import type { MindMap, MindMapImport } from '@/components/presentation/types';
+import type { MindMap, MindMapImport, SourceBlock } from '@/components/presentation/types';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import '@/styles/global.css';
 
-const input: { title: string; markdown: string; map: MindMap; mapImport: MindMapImport } = await fetch(
+const input: { title: string; markdown: string; map: MindMap; mapImport: MindMapImport; canonical?: boolean } = await fetch(
   '/presentation-source-input.json'
 ).then((r) => r.json());
 const blocks = parseMarkdown(input.markdown).map(parsedBlockToSlateElement);
@@ -35,6 +39,32 @@ slateContentInsertToYData(
 );
 const snapshot = snapshotFromSlate('source-navigation-page', input.title, yDocToSlateContent(doc));
 const resolved = resolveMapReferences(input.map, snapshot, input.mapImport);
+const projected = describeSlideSources(snapshot);
+// Exercise the server envelope as well as imported quote references against the real editor.
+const envelope: SourceEnvelope = {
+  schemaVersion: 1, revision: snapshot.revision, title: snapshot.title,
+  sources: [{ pageId: snapshot.pageId, title: snapshot.title, kind: 'document', revision: snapshot.revision, original: {} }],
+  blocks: snapshot.blocks.map(function toServer(block: SourceBlock): ServerSourceBlock {
+    return { id: block.id, pageId: snapshot.pageId, kind: block.type, text: block.text, semantic: null,
+      sourceIds: [`projected:${block.id}`], children: block.children.map(toServer) };
+  }),
+  references: Object.fromEntries([...resolved].map(([id, blockId]) => [id, {
+    location: { kind: 'document' as const, pageId: snapshot.pageId, revision: snapshot.revision, blockId, propertyId: null },
+    evidenceKind: 'original' as const, numeric: null,
+  }])),
+  assets: [], databaseViews: [], dependencyRevisions: [], coverage: [],
+};
+const sourceDetails = input.canonical
+  ? describeSlideSources(sourceToSnapshot(envelope))
+  : new Map([...resolved].flatMap(([id, blockId]) => {
+      const detail = projected.get(blockId);
+      return detail ? [[id, detail] as const] : [];
+    }));
+const identities = sourceIdentities(snapshot);
+const citationIdentities = input.canonical
+  ? sourceIdentities(sourceToSnapshot(envelope))
+  : new Map([...resolved].map(([id, blockId]) => [id, identities.get(blockId)!]));
+const citations = input.canonical ? resolveMapReferences(input.map, sourceToSnapshot(envelope)) : resolved;
 const refs = [...new Set(input.map.nodes.flatMap((node) => node.sourceIds))];
 function Fixture() {
   const [open, setOpen] = useState(false);
@@ -62,14 +92,18 @@ function Fixture() {
                   <div className='ps-root'>
                     <MindMapViewer
                       map={input.map}
-                      isPro
+                      canUsePaidStyles
+                      sourceDetails={sourceDetails}
+                      sourceIdentities={citationIdentities}
                       mapStyle={{ structure: 'balanced', branchLine: 'curved' }}
                       canGenerate={false}
                       onGenerate={() => undefined}
                       onSlides={() => undefined}
                       onClosePresentation={() => setOpen(false)}
                       onSource={(ref) => {
-                        const id = resolved.get(ref);
+                        const reference = citations.get(ref);
+                        const location = reference ? envelope.references[reference]?.location : undefined;
+                        const id = input.canonical ? (location?.kind === 'document' ? location.blockId : undefined) : reference;
                         if (!id) return;
                         setOpen(false);
                         document.documentElement.dataset.openedSource = id;

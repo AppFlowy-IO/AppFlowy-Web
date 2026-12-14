@@ -8,6 +8,7 @@ import {
   uploadMeetingAudio,
 } from '@/application/services/js-services/http/meeting-api';
 import { WorkspaceUsageAndLimit } from '@/application/types';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 
 import {
   AudioTranscriptionError,
@@ -126,7 +127,8 @@ export class AudioFileTranscription {
     const request: MeetingTranscriptRequest = {
       audio_url: audioUrl,
       speaker_labels: true,
-      speech_models: language ? ['universal-3-pro'] : ['universal-3-pro', 'universal-2'],
+      // Auto needs an explicit fallback for languages outside STT 3.7.
+      speech_models: language ? ['assemblyai-stt-3-7'] : ['assemblyai-stt-3-7', 'universal-2'],
       ...(language ? { language_code: language } : { language_detection: true }),
     };
 
@@ -199,15 +201,20 @@ export class AudioFileTranscription {
         if (this.source && !(this.source instanceof File) && !isDirectMediaUrl(this.source.url))
           throw new AudioTranscriptionError('unsupportedUrl');
         this.callbacks.onStage('checking');
-        const usage = await getMeetingUsage(this.workspaceId, signal);
+        // Usage and limits come from the hosted billing gateway. Self-hosted
+        // servers have no such route; their own limits apply on submission.
+        const usage = getWorkspacePlanPolicy().bypassesPlanLimits
+          ? undefined
+          : await getMeetingUsage(this.workspaceId, signal);
 
         checkCancelled(signal);
-        this.callbacks.onUsage(usage);
-        const allowance = transcriptionUsage(usage);
+        if (usage) this.callbacks.onUsage(usage);
+        const allowance = usage && transcriptionUsage(usage);
 
-        if (allowance.exhausted) throw new AudioTranscriptionError('quotaExceeded');
+        if (allowance?.exhausted) throw new AudioTranscriptionError('quotaExceeded');
         if (this.source instanceof File) {
           if (
+            usage &&
             !usage.single_upload_unlimited &&
             usage.single_upload_limit > 0 &&
             this.source.size > usage.single_upload_limit
@@ -218,7 +225,7 @@ export class AudioFileTranscription {
             checkCancelled(signal);
           }
 
-          if (allowance.remainingSeconds !== undefined && this.duration > allowance.remainingSeconds)
+          if (allowance?.remainingSeconds !== undefined && this.duration > allowance.remainingSeconds)
             throw new AudioTranscriptionError('recordingTooLong');
           if (!this.audioUrl) {
             this.callbacks.onStage('uploading', 0);

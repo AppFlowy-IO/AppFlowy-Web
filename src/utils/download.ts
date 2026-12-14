@@ -1,11 +1,7 @@
 import download from 'downloadjs';
 
 import { getTokenParsed } from '@/application/session/token';
-import {
-  isAppFlowyAuthenticatedFileUrl,
-  isAppFlowyFileStorageUrl,
-  isAppFlowyPublicFormUploadUrl,
-} from '@/utils/file-storage-url';
+import { isAppFlowyAuthenticatedFileUrl, resolveAuthenticatedFileRoute } from '@/utils/file-storage-url';
 import { openUrl } from '@/utils/url';
 
 /**
@@ -54,7 +50,13 @@ export async function downloadFile(url: string, filename?: string): Promise<void
  * file routes. A direct `window.open` cannot attach Authorization and would
  * turn accepted public-form attachments into a 401 page.
  */
-export async function openFileUrl(url: string, target = '_blank', filename?: string): Promise<void> {
+export async function openFileUrl(
+  url: string,
+  target = '_blank',
+  filename?: string,
+  signal?: AbortSignal
+): Promise<void> {
+  if (signal?.aborted) return;
   if (!isAppFlowyAuthenticatedFileUrl(url)) {
     await openUrl(url, target, target === '_blank' ? 'noopener,noreferrer' : undefined);
     return;
@@ -70,9 +72,14 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
   // A subsequently-loaded document must never retain a reference to the app.
   // This is defense in depth for the inert MIME allowlist below.
   if (ownsPopup) popup.opener = null;
+  const cancel = () => {
+    if (ownsPopup) popup.close();
+  };
+
+  signal?.addEventListener('abort', cancel, { once: true });
 
   try {
-    const response = await fetchFile(url);
+    const response = await fetchFile(url, signal);
 
     if (!response.ok) {
       throw new Error(`Open failed, the download status is: ${response.status}`);
@@ -80,6 +87,7 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
 
     const blob = await response.blob();
 
+    if (signal?.aborted) return;
     if (!canOpenBlobInline(blob)) {
       if (ownsPopup) popup.close();
       downloadInertBlob(blob, filename);
@@ -94,15 +102,20 @@ export async function openFileUrl(url: string, target = '_blank', filename?: str
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
   } catch (error) {
     if (ownsPopup) popup.close();
-    console.error(error);
+    if (!signal?.aborted) console.error(error);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
-async function fetchFile(url: string): Promise<Response> {
-  if (!isAppFlowyAuthenticatedFileUrl(url)) return fetch(url);
+export async function fetchFile(url: string, signal?: AbortSignal): Promise<Response> {
+  const get = (target: string) => (signal ? fetch(target, { signal }) : fetch(target));
+  const route = resolveAuthenticatedFileRoute(url);
+
+  if (!route) return get(url);
 
   const token = getTokenParsed();
-  const requiresMemberAuth = isAppFlowyPublicFormUploadUrl(url);
+  const requiresMemberAuth = route.kind === 'form-upload';
 
   if (requiresMemberAuth && !token) {
     throw new Error('Authentication required for AppFlowy file download');
@@ -110,9 +123,10 @@ async function fetchFile(url: string): Promise<Response> {
 
   // Regular /api/file_storage URLs may be readable anonymously on published
   // and template pages. Preserve that path for logged-out viewers.
-  if (!token) return fetch(url);
+  if (!token) return get(route.url);
 
-  const authenticated = await fetch(url, {
+  const authenticated = await fetch(route.url, {
+    signal,
     headers: {
       Authorization: `Bearer ${token.access_token}`,
       'x-platform': 'web-app',
@@ -122,8 +136,8 @@ async function fetchFile(url: string): Promise<Response> {
   // A stale session must not break an otherwise public legacy file. Durable
   // form uploads are intentionally member-only, so never retry those without
   // the bearer token.
-  if (isAppFlowyFileStorageUrl(url) && (authenticated.status === 401 || authenticated.status === 403)) {
-    return fetch(url);
+  if (route.kind === 'storage' && (authenticated.status === 401 || authenticated.status === 403)) {
+    return get(route.url);
   }
 
   return authenticated;

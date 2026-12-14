@@ -3,6 +3,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { databasePrefix } from '@/application/constants';
+import { CollabIndexeddbPersistence, persistPendingUpdates } from '@/application/db/pending-updates';
 import { appViewCacheSchema, type AppViewCacheTable } from '@/application/db/tables/app_view_cache';
 import { atomicCreationSchema, type AtomicCreationTable } from '@/application/db/tables/atomic_creation';
 import {
@@ -743,6 +744,7 @@ class SharedIndexeddbPersistence {
   private _storageEpoch: string | null = null;
   private _storageRetired = false;
   private _databaseStorageFence?: DatabaseStorageFence;
+  private readonly stopPersistingPending: () => void;
 
   constructor(name: string, doc: YDoc) {
     this.name = name;
@@ -750,6 +752,7 @@ class SharedIndexeddbPersistence {
     this.whenSynced = this.sync();
     this.destroy = this.destroy.bind(this);
 
+    this.stopPersistingPending = persistPendingUpdates(doc, this._storeUpdate);
     doc.on('update', this._storeUpdate);
     doc.on('destroy', this.destroy);
   }
@@ -976,6 +979,7 @@ class SharedIndexeddbPersistence {
     }
 
     this.doc.off('update', this._storeUpdate);
+    this.stopPersistingPending();
     this.doc.off('destroy', this.destroy);
     this._destroyed = true;
     this._listeners.clear();
@@ -1446,7 +1450,7 @@ async function _openCollabDBWithProviderInternal(
 
   await ensureYjsStores(storageName);
 
-  let provider = new IndexeddbPersistence(storageName, doc);
+  let provider = new CollabIndexeddbPersistence(storageName, doc);
   let version = await provider.get(name + '/version');
 
   if (options?.databaseRestoreId) {
@@ -1479,7 +1483,7 @@ async function _openCollabDBWithProviderInternal(
     doc = new Y.Doc({
       guid: name,
     }) as YDoc;
-    provider = new IndexeddbPersistence(storageName, doc);
+    provider = new CollabIndexeddbPersistence(storageName, doc);
 
     if (options?.expectedVersion) {
       await provider.set(name + '/version', options.expectedVersion);

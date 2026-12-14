@@ -1,16 +1,12 @@
+import { numberSourceIds } from './source-numbering';
 import { MapNode, MindMap } from './types';
 
-export function indexMap(map: MindMap) {
+export function indexMap(map: MindMap, sourceIdentities?: ReadonlyMap<string, string>) {
   const byId = new Map(map.nodes.map((node) => [node.id, node]));
   const children = new Map<string, MapNode[]>();
-  const sourceNumbers = new Map<string, number>();
+  const sourceNumbers = numberSourceIds(map.nodes.flatMap((node) => node.sourceIds), sourceIdentities);
 
   for (const node of map.nodes) {
-    // Number the complete map once, independent of visible branches or drill-down.
-    for (const id of node.sourceIds) {
-      if (!sourceNumbers.has(id)) sourceNumbers.set(id, sourceNumbers.size + 1);
-    }
-
     if (node.parentId) {
       const siblings = children.get(node.parentId) ?? [];
 
@@ -34,6 +30,14 @@ export function indexMap(map: MindMap) {
 }
 
 export type MapIndex = ReturnType<typeof indexMap>;
+/** Availability comes from the full tree, so a collapsed branch can still be drilled into. */
+export function drillDownDisabledReason(index: MapIndex, nodeId: string | undefined, rootId: string): string | undefined {
+  if (!nodeId || !index.byId.has(nodeId)) return 'Select a node to drill down';
+  if (!index.children.get(nodeId)?.length) return 'This node has no child nodes';
+  if (nodeId === rootId) return 'You are already viewing this node';
+  return undefined;
+}
+
 export type MapStructure = 'right' | 'left' | 'balanced' | 'down';
 export type MapBranchLine = 'rounded' | 'curved';
 export const MAP_NODE_WIDTH = 220;

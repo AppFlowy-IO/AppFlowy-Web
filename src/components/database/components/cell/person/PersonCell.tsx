@@ -98,28 +98,35 @@ export function PersonCell({
   );
 
   const renderedEntries = useMemo(() => {
-    return entries.map((entry) => {
-      if (entry.kind === 'anonymous') {
-        return <AnonymousPersonChip key={entry.key} />;
-      }
+    // Flutter caps each person at 200 logical pixels. Wrapped entries must also fit their column.
+    const chipClassName = cn(
+      'flex min-w-0 flex-none items-center gap-1',
+      wrap ? 'max-w-[min(100%,200px)]' : 'max-w-[200px]'
+    );
 
-      const { user } = entry;
-      const displayName = user.name || user.email || '?';
+    return entries.map((entry) => {
+      const user = entry.kind === 'member' ? entry.user : undefined;
+      const displayName = user ? user.name || user.email || '?' : 'Anonymous';
 
       return (
-        <div key={user.person_id} className='min-w-fit max-w-[120px]'>
-          <div className='flex items-center gap-1'>
-            <Avatar className='h-5 w-5'>
-              <AvatarImage src={user.avatar_url || undefined} alt={displayName} />
-              <AvatarFallback className='text-xs'>{displayName}</AvatarFallback>
-            </Avatar>
-            {/* `person-cell-name` is a hook for avatar-only renderers (List/Gallery/Feed/Timeline). */}
-            <span className='person-cell-name truncate text-sm'>{displayName}</span>
-          </div>
+        <div key={entry.kind === 'member' ? entry.user.person_id : entry.key} className={chipClassName}>
+          <Avatar className={cn('h-5 w-5', !user && 'bg-fill-content')}>
+            {user && <AvatarImage src={user.avatar_url || undefined} alt={displayName} />}
+            <AvatarFallback className={cn('text-xs', !user && 'text-text-tertiary')}>
+              {user ? displayName : '·'}
+            </AvatarFallback>
+          </Avatar>
+          {/* Compact layouts can hide the label and keep the avatar. */}
+          <span
+            className={cn('person-cell-name truncate text-sm', !user && 'text-text-tertiary')}
+            title={user ? displayName : undefined}
+          >
+            {displayName}
+          </span>
         </div>
       );
     });
-  }, [entries]);
+  }, [entries, wrap]);
 
   return (
     <div
@@ -129,7 +136,7 @@ export function PersonCell({
         'select-option-cell flex w-full items-center gap-1',
         isEmpty && placeholder ? 'text-text-tertiary' : '',
         wrap
-          ? 'flex-wrap overflow-x-hidden'
+          ? 'flex-wrap gap-x-2 overflow-x-hidden'
           : // Scrollable only while hovered or focused (or on touch screens): a
             // scroll container at rest costs Chrome two compositor layers per cell.
             'appflowy-hidden-scroller h-full w-full flex-nowrap overflow-x-hidden overflow-y-hidden hover:overflow-x-auto focus-within:overflow-x-auto [@media(hover:none)]:overflow-x-auto'
@@ -145,25 +152,6 @@ export function PersonCell({
           selectedUserIds={selectedUserIds}
         />
       ) : null}
-    </div>
-  );
-}
-
-/**
- * Notion-parity "Anonymous" chip (Image #34) — neutral pill with a
- * generic glyph + label. Visually similar to a real member entry so the
- * row stays readable, but tinted with `text-tertiary` so it doesn't
- * masquerade as an actual workspace member.
- */
-function AnonymousPersonChip() {
-  return (
-    <div className='min-w-fit max-w-[120px]'>
-      <div className='flex items-center gap-1'>
-        <Avatar className='h-5 w-5 bg-fill-content'>
-          <AvatarFallback className='text-xs text-text-tertiary'>·</AvatarFallback>
-        </Avatar>
-        <span className='person-cell-name truncate text-sm text-text-tertiary'>Anonymous</span>
-      </div>
     </div>
   );
 }

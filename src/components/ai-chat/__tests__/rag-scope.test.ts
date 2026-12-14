@@ -58,8 +58,8 @@ describe('AI chat RAG scope', () => {
     expect(collectScopedRagIds([document])).toEqual(['document-id']);
   });
 
-  it('expands full-workspace settings to the scoped document IDs', () => {
-    expect(resolveScopedRagIds(scope, { full_workspace: true, rag_ids: [] })).toEqual(['parent-id', 'child-id']);
+  it('leaves the selection empty for legacy workspace search', () => {
+    expect(resolveScopedRagIds(scope, { full_workspace: true, rag_ids: [] })).toEqual([]);
   });
 
   it('removes saved IDs outside the scope and duplicates', () => {
@@ -75,6 +75,41 @@ describe('AI chat RAG scope', () => {
     expect(areSameRagIds(['parent-id', 'child-id'], ['child-id', 'parent-id'])).toBe(true);
     expect(areSameRagIds(['parent-id'], ['parent-id', 'parent-id'])).toBe(false);
     expect(areSameRagIds(['parent-id', 'parent-id'], ['parent-id', 'child-id'])).toBe(false);
+  });
+
+  it('checks only inherited direct sources returned by the server', () => {
+    const parent = view({
+      view_id: 'parent',
+      children: [
+        view({ view_id: 'direct-document', children: [view({ view_id: 'grandchild' })] }),
+        view({ view_id: 'mounted-tab', layout: ViewLayout.Grid }),
+      ],
+    });
+
+    expect(resolveScopedRagIds([parent], {
+      source_mode: 'inherited_parent', rag_ids: ['mounted-tab', 'direct-document', 'parent', 'grandchild'],
+    })).toEqual(['direct-document', 'mounted-tab']);
+    expect(resolveScopedRagIds([parent], {
+      source_mode: 'inherited_parent', rag_ids: ['mounted-tab'],
+    })).toEqual(['mounted-tab']);
+    expect(resolveScopedRagIds([parent], {
+      source_mode: 'selected', rag_ids: ['direct-document'],
+    })).toEqual(['direct-document']);
+  });
+
+  it.each([
+    ['selected', ['parent', 'database-view']],
+    [undefined, ['parent']],
+  ] as const)('keeps a chosen database only for a server with source modes (%s)', (source_mode, ragIds) => {
+    const parent = view({
+      view_id: 'parent',
+      children: [view({ view_id: 'database-view', layout: ViewLayout.Grid })],
+    });
+
+    expect(resolveScopedRagState([parent], { source_mode, rag_ids: ['parent', 'database-view'] })).toMatchObject({
+      selectedRagIds: ragIds,
+      ragIds,
+    });
   });
 
   it('preserves a database row source when its owner belongs to the parent scope', () => {

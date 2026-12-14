@@ -2,13 +2,13 @@ import type { DashboardLayoutUpdate } from '@/application/database-yjs/dashboard
 
 /**
  * R-MODE: the local Edit preference of one open dashboard. Never persisted,
- * never synced. `auto` resolves on the first layout snapshot to `auto_on` (an
- * empty dashboard, or one created in this session: editors start building
- * right away) or `off`. `auto_on` behaves like `on` until the editor acts or
+ * never synced. `auto` resolves on the first layout snapshot to `auto_on` for
+ * a newly created dashboard or an empty standalone dashboard, and to `off`
+ * otherwise. `auto_on` behaves like `on` until the editor acts or
  * remote widgets fill an empty dashboard.
  *
- * The same reducer runs on desktop (`dashboard_mode.dart`); both are checked
- * against `dashboard-parity/mode-transitions.json`.
+ * The same reducer runs on desktop (`dashboard_mode.dart`). Both clients check
+ * standalone transitions against `dashboard-parity/mode-transitions.json`.
  */
 export type DashboardEditPreference = 'auto' | 'auto_on' | 'on' | 'off';
 
@@ -16,7 +16,7 @@ export type DashboardModeEvent =
   /** Only when a provider is reused for another dashboard view. */
   | { type: 'reset' }
   /** Once per holder, on the first layout snapshot, whatever the access. */
-  | { type: 'loaded'; rowsEmpty: boolean; createdThisSession: boolean }
+  | { type: 'loaded'; rowsEmpty: boolean; createdThisSession: boolean; isEmbedded: boolean }
   /** The stored rows changed without a write of this client. */
   | { type: 'remote_rows'; wasEmpty: boolean; isEmpty: boolean }
   /** A layout write of this client (rows, display settings, global filter structure). */
@@ -54,7 +54,7 @@ export function reduceDashboardEditPreference(
       return 'auto';
     case 'loaded':
       if (preference !== 'auto') return preference;
-      return event.createdThisSession || event.rowsEmpty ? 'auto_on' : 'off';
+      return event.createdThisSession || (event.rowsEmpty && !event.isEmbedded) ? 'auto_on' : 'off';
     case 'remote_rows':
       // Only the transition from empty to non-empty ends an automatic Edit.
       return preference === 'auto_on' && event.wasEmpty && !event.isEmpty ? 'off' : preference;

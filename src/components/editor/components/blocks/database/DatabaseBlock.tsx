@@ -26,18 +26,37 @@ import {
 import { useResizePositioning } from './hooks/useResizePositioning';
 import { useViewMeta } from './hooks/useViewMeta';
 import { useViewSelection } from './hooks/useViewSelection';
-import { getViewIds, isDatabaseDuplicatePlaceholder, replaceViewIds } from './utils/databaseBlockUtils';
+import {
+  getLegacyTabIds,
+  getViewIds,
+  hasLegacyTabMembership,
+  isDatabaseDuplicatePlaceholder,
+  isLoadingDatabaseBlock,
+  replaceViewIds,
+} from './utils/databaseBlockUtils';
 
-function DatabaseDuplicatePlaceholder() {
+type DatabasePlaceholderKind = 'duplicate' | 'loading';
+
+/** What a block shows in place of a database that is not made yet, if anything. */
+function getDatabasePlaceholderKind(data: DatabaseNode['data']): DatabasePlaceholderKind | null {
+  if (isDatabaseDuplicatePlaceholder(data)) return 'duplicate';
+  return isLoadingDatabaseBlock(data) ? 'loading' : null;
+}
+
+function DatabasePlaceholder({ kind }: { kind: DatabasePlaceholderKind }) {
   const { t } = useTranslation();
 
   return (
     <div
-      data-testid='database-duplicate-placeholder'
+      data-testid={kind === 'duplicate' ? 'database-duplicate-placeholder' : 'database-loading-placeholder'}
       className='flex min-h-12 w-full items-center gap-3 rounded border border-line-divider bg-background-primary px-3 text-sm font-medium text-text-secondary'
     >
       <CircularProgress size={16} />
-      <span>{t('document.inlineDatabase.duplicating', 'Duplicating database...')}</span>
+      <span>
+        {kind === 'duplicate'
+          ? t('document.inlineDatabase.duplicating', 'Duplicating database...')
+          : t('document.inlineDatabase.loading', 'Loading database...')}
+      </span>
     </div>
   );
 }
@@ -50,6 +69,7 @@ type DatabaseBlockBodyProps = EditorElementProps<DatabaseNode> & {
 
 function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...attributes }: DatabaseBlockBodyProps) {
   const persistedViewIds = getViewIds(node.data);
+  const legacyTabs = hasLegacyTabMembership(node.data);
   const persistedViewId = persistedViewIds[0] ?? '';
   const parentViewId = typeof node.data?.parent_id === 'string' ? node.data.parent_id : '';
   const databaseId = typeof node.data?.database_id === 'string' ? node.data.database_id : undefined;
@@ -65,7 +85,6 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
   const recoveredViewId = recoveredView?.key === recoveryKey ? recoveredView.viewId : '';
   const persistedRecoveryKeyRef = useRef('');
   const viewId = persistedViewId || recoveredViewId;
-  const allowedViewIds = persistedViewIds.length > 0 ? persistedViewIds : recoveredViewId ? [recoveredViewId] : [];
 
   const navigateToView = context?.navigateToView;
   const loadView = context?.loadView;
@@ -87,7 +106,19 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
     eventEmitter: context.eventEmitter,
   });
 
-  // 2. Visible view IDs from block data
+  const { databaseName, loadViewMeta, viewMeta } = useViewMeta({
+    viewId,
+    loadViewMeta: context.loadViewMeta,
+    includeChildren: legacyTabs,
+    ignoreMetaErrors: true,
+  });
+  const databaseCollabId = resolveEmbeddedDatabaseCollabId(databaseId, doc);
+  const blockViewIds = legacyTabs && viewMeta
+    ? getLegacyTabIds(viewMeta, databaseId ?? viewMeta.extra?.database_id ?? databaseCollabId)
+    : persistedViewIds;
+  const allowedViewIds = !blockViewIds.length && recoveredViewId ? [recoveredViewId] : blockViewIds;
+  // Saving a partial list would permanently hide the other nested tabs after reconnecting.
+  const membershipReady = !legacyTabs || Boolean(viewMeta && (!viewMeta.has_children || viewMeta.children?.length));
   const { visibleViewIds, onViewAdded: onVisibleViewAdded } = useEmbeddedVisibleViewIds({
     allowedViewIds,
   });
@@ -97,15 +128,6 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
     viewId,
     visibleViewIds,
   });
-
-  // 4. View metadata loading
-  const { databaseName, loadViewMeta } = useViewMeta({
-    viewId,
-    loadViewMeta: context?.loadViewMeta,
-    ignoreMetaErrors: true, // Embedded databases don't require meta
-    onNotFound: () => setNotFound(true),
-  });
-  const databaseCollabId = resolveEmbeddedDatabaseCollabId(databaseId, doc);
 
   // 5. Detect when the database page is deleted from (or restored to) trash.
   const deletionStatus = useDatabaseDeletionStatus({
@@ -231,7 +253,8 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
         existingViewIds.length !== nextViewIds.length ||
         existingViewIds.some((viewId, index) => viewId !== nextViewIds[index]);
 
-      if (!orderChanged) return true;
+      // Deleting the last nested tab leaves the same primary ID but still needs an explicit one-tab list.
+      if (!orderChanged && !hasLegacyTabMembership(node.data)) return true;
 
       Log.debug('[DatabaseBlock] View IDs changed', {
         addedViewIds,
@@ -376,7 +399,7 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
               onChangeView={onChangeView}
               onViewAdded={onViewAdded}
               onRendered={handleRendered}
-              onViewIdsChanged={handleViewIdsChanged}
+              onViewIdsChanged={membershipReady ? handleViewIdsChanged : undefined}
               permissionSource={{
                 sourceViewId: viewId,
                 sourceDatabaseId: databaseCollabId,
@@ -400,18 +423,18 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
 
 export const DatabaseBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<DatabaseNode>>(({ node, children, ...attributes }, ref) => {
-    const isDuplicatePlaceholder = isDatabaseDuplicatePlaceholder(node.data);
+    const placeholderKind = getDatabasePlaceholderKind(node.data);
     const editor = useSlateStatic();
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
 
-    if (isDuplicatePlaceholder) {
+    if (placeholderKind) {
       return (
         <div {...attributes} contentEditable={readOnly ? false : undefined} className='relative w-full cursor-pointer'>
           <div ref={ref} className='absolute left-0 top-0 h-full w-full caret-transparent'>
             {children}
           </div>
           <div contentEditable={false} className='container-bg relative my-1 flex w-full select-none flex-col'>
-            <DatabaseDuplicatePlaceholder />
+            <DatabasePlaceholder kind={placeholderKind} />
           </div>
         </div>
       );
@@ -430,13 +453,14 @@ export const DatabaseBlock = memo(
     const nextDatabaseId = nextProps.node.data.database_id;
     const prevParentViewId = prevProps.node.data.parent_id;
     const nextParentViewId = nextProps.node.data.parent_id;
-    const prevIsDuplicatePlaceholder = isDatabaseDuplicatePlaceholder(prevProps.node.data);
-    const nextIsDuplicatePlaceholder = isDatabaseDuplicatePlaceholder(nextProps.node.data);
+    const prevPlaceholderKind = getDatabasePlaceholderKind(prevProps.node.data);
+    const nextPlaceholderKind = getDatabasePlaceholderKind(nextProps.node.data);
 
     return (
       prevDatabaseId === nextDatabaseId &&
       prevParentViewId === nextParentViewId &&
-      prevIsDuplicatePlaceholder === nextIsDuplicatePlaceholder &&
+      prevPlaceholderKind === nextPlaceholderKind &&
+      hasLegacyTabMembership(prevProps.node.data) === hasLegacyTabMembership(nextProps.node.data) &&
       prevViewIds.length === nextViewIds.length &&
       prevViewIds.every((id, index) => id === nextViewIds[index])
     );

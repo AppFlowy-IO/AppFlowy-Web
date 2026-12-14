@@ -116,7 +116,6 @@ function Fixture() {
         canGenerate={false}
         canEdit={false}
         sourceChanged={false}
-        hasNarrative={false}
         origin='Saved presentation'
       />
     </div>

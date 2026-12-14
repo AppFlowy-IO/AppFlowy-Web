@@ -831,7 +831,7 @@ function ConfirmationScreen({
             Submit another response
           </Button>
         )}
-        {redirectUrl && (
+        {redirectUrl && validHttpUrl(redirectUrl) && (
           <Button
             onClick={() => {
               window.location.href = redirectUrl;

@@ -8,6 +8,7 @@ import { fixtureHTML, test } from '../../support/integrations-server';
 const fixturePath = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
 const assets = path.resolve('playwright/fixtures/pdfs');
 const block = (page: Page) => page.locator('[data-block-type="pdf"]');
+const delayedMenuTransition = '.MuiPopover-paper { transition-delay: 80ms !important; }';
 
 async function embed(page: Page, url: string) {
   await page.getByTestId('editor-content').click();
@@ -18,9 +19,7 @@ async function embed(page: Page, url: string) {
   await page.getByRole('button', { name: 'Embed', exact: true }).click();
 }
 
-async function more(page: Page) {
-  await block(page).first().hover();
-  await block(page).first().getByRole('button', { name: 'More', exact: true }).click();
+async function waitForPDFMenu(page: Page) {
   const menu = page.getByTestId('pdf-menu');
   const paper = menu.locator('..');
 
@@ -29,6 +28,12 @@ async function more(page: Page) {
   await expect(paper).toHaveCSS('opacity', '1');
   await expect(paper).toHaveCSS('transform', 'none');
   return menu;
+}
+
+async function more(page: Page) {
+  await block(page).first().hover();
+  await block(page).first().getByRole('button', { name: 'More', exact: true }).click();
+  return waitForPDFMenu(page);
 }
 
 test.beforeEach(async ({ page, integrationsURL }) => {
@@ -71,7 +76,7 @@ test('PDF menu caption clicks stay on their target while its opening animation i
   await expect(block(page).locator('canvas').first()).toBeVisible();
   // Reproduce the CI window in which a menu row looks stable before its enter
   // animation advances between pointer press and release.
-  await page.addStyleTag({ content: '.MuiPopover-paper { transition-delay: 80ms !important; }' });
+  await page.addStyleTag({ content: delayedMenuTransition });
   await page.evaluate(() => {
     const probe = {
       down: undefined as { label: string; opacity: string; transform: string } | undefined,
@@ -626,9 +631,13 @@ test('quick alignment and six-dot menu can move the PDF into a child page', asyn
   await block(page).getByRole('button', { name: 'Align', exact: true }).click();
   await page.getByRole('button', { name: 'Align left', exact: true }).click();
   await expect(page.getByTestId('pdf-document-snapshot')).toContainText('"align":"left"');
+  // Reproduce a pointer press and release spanning the six-dot menu's entrance.
+  await page.addStyleTag({ content: delayedMenuTransition });
   await block(page).hover({ position: { x: 12, y: 12 } });
   await page.getByTestId('drag-block').click();
-  await page.getByTestId('pdf-menu').getByRole('button', { name: 'Turn into', exact: true }).click();
+  const menu = await waitForPDFMenu(page);
+
+  await menu.getByRole('button', { name: 'Turn into', exact: true }).click({ delay: 180 });
   await page.getByRole('button', { name: 'Page', exact: true }).click();
   await expect(block(page)).toHaveCount(0);
   await expect(page.getByTestId('pdf-created-page')).toContainText('"type":"pdf"');
@@ -704,7 +713,7 @@ for (const empty of [false, true]) {
 
     await block(page).hover();
     await page.getByTestId('drag-block').click();
-    const menu = page.getByTestId('pdf-menu');
+    const menu = await waitForPDFMenu(page);
 
     await expect(menu).toBeVisible();
     const hasHighlight = () => surface.evaluate((element) => {
@@ -931,7 +940,7 @@ for (const trigger of ['toolbar', 'six-dot']) {
       await block(page).hover();
       if (trigger === 'toolbar') await block(page).getByRole('button', { name: 'More', exact: true }).click();
       else await page.getByTestId('drag-block').click();
-      const menu = page.getByTestId('pdf-menu');
+      const menu = await waitForPDFMenu(page);
 
       await expect(menu.getByRole('button', { name: 'Full screen', exact: true })).toBeDisabled();
       await expect(menu.getByRole('button', { name: 'Ask AI', exact: true })).toBeDisabled();

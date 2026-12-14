@@ -16,13 +16,15 @@ import { ERROR_CODE } from '@/application/constants';
 import { dashboardLoadStats } from '@/application/database-yjs/dashboard-load-stats';
 import {
   captureDatabaseStorageFence,
+  collabIndexedDBExists,
   deleteCollabDB,
   getCachedProviderDoc,
   openCollabDB,
   openCollabDBWithProvider,
 } from '@/application/db';
 import { isDatabaseStorageFenceCurrent, withDatabaseStorageFence } from '@/application/db/database-storage-fence';
-import { getOrCreateRowSubDoc, hasCollabCache } from '@/application/services/js-services/cache';
+import { hasYjsBlockContent } from '@/application/row-document/content';
+import { getCachedRowSubDoc, getOrCreateRowSubDoc, hasCollabCache } from '@/application/services/js-services/cache';
 import { invalidateViewCache } from '@/application/services/js-services/cached-api';
 import { fetchDatabaseCollab, fetchPageCollab, fetchRowDocumentCollab } from '@/application/services/js-services/fetch';
 import { enqueueOutboxUpdate } from '@/application/sync-outbox';
@@ -685,12 +687,22 @@ export async function openRowSubDocument(
   workspaceId: string,
   documentId: string,
   options: LoadRowDocumentOptions = {}
-): Promise<ViewLoaderResult> {
+): Promise<ViewLoaderResult | null> {
   const startedAt = Date.now();
 
   Log.debug('[ViewLoader] openRowSubDocument start', { workspaceId, documentId });
 
-  // Use cached doc to preserve sync state across reopens
+  // A never-opened row has no local body. Opening a provider here would allocate
+  // an empty IndexedDB database for every uncached row visited offline.
+  if (
+    options.localOnly &&
+    !getCachedRowSubDoc(documentId) &&
+    !getCachedProviderDoc(documentId) &&
+    !(await collabIndexedDBExists(documentId))
+  ) {
+    return null;
+  }
+
   const doc = await getOrCreateRowSubDoc(documentId);
 
   // Check cache — but also verify the cached doc has real content.
@@ -702,13 +714,11 @@ export async function openRowSubDocument(
   if (fromCache) {
     const sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot | undefined;
     const document = sharedRoot?.get(YjsEditorKey.document) as Y.Map<unknown> | undefined;
-    const blocks = document?.get(YjsEditorKey.blocks) as Y.Map<unknown> | undefined;
+    const blocks = document?.get(YjsEditorKey.blocks) as Y.Map<Y.Map<unknown>> | undefined;
     const blockCount = blocks?.size ?? 0;
 
     // initializeDocumentStructure creates exactly 2 blocks (page + empty paragraph).
-    // Treat the cache as an empty shell only when block count is minimal AND
-    // there is no real text content — this avoids re-fetching valid docs that
-    // happen to have just one paragraph of text.
+    // A single authored paragraph or a non-text block, such as a photo, also fits in two blocks.
     if (blockCount <= 2) {
       const meta = document?.get(YjsEditorKey.meta) as Y.Map<unknown> | undefined;
       const textMap = meta?.get(YjsEditorKey.text_map) as Y.Map<Y.Text> | undefined;
@@ -720,8 +730,12 @@ export async function openRowSubDocument(
           })
         : false;
 
-      if (!hasTextContent) {
-        Log.debug('[ViewLoader] rowSubDoc cache is empty shell, will fetch from server', {
+      const hasOfflineBlock = options.localOnly && Array.from(blocks?.values() ?? []).some(
+        (block) => block instanceof Y.Map && hasYjsBlockContent(block)
+      );
+
+      if (!hasTextContent && !hasOfflineBlock) {
+        Log.debug('[ViewLoader] rowSubDoc cache is an empty shell', {
           documentId,
           blockCount,
         });
@@ -740,6 +754,8 @@ export async function openRowSubDocument(
   // Retry with backoff — the server-side worker may need a moment to create
   // the document after a row duplication.
   if (!fromCache) {
+    if (options.localOnly) return null;
+
     const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? DEFAULT_ROW_DOCUMENT_MAX_ATTEMPTS));
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {

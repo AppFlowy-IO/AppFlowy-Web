@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse,
-  options = { baseURL: process.env.APPFLOWY_BASE_URL || 'https://test.appflowy.cloud' }
+  options = { baseURL: process.env.APPFLOWY_BASE_URL }
 ) {
   const controller = new AbortController();
   const abort = () => { if (!res.writableEnded) controller.abort(); };

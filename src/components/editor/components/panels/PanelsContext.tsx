@@ -72,6 +72,7 @@ export const PanelProvider = ({
   editor,
   triggers,
   triggerAtWordStart = false,
+  inlineEquations = true,
 }: {
   children: React.ReactNode;
   editor: ReactEditor;
@@ -82,6 +83,12 @@ export const PanelProvider = ({
    * address or "C++" stays text. `[[` always opens.
    */
   triggerAtWordStart?: boolean;
+  /**
+   * Whether the host turns `$…$` into an equation, so that a trigger typed after an open `$` is
+   * TeX and opens no panel. A plain-text host has no equations: there a `$` is a price, and a
+   * trigger typed after it on the same line still opens its panel.
+   */
+  inlineEquations?: boolean;
 }) => {
   const [activePanel, setActivePanel] = useState<PanelType | undefined>(undefined);
   const [activeTrigger, setActiveTrigger] = useState<PanelTrigger | undefined>(undefined);
@@ -186,7 +193,7 @@ export const PanelProvider = ({
       if (!isTriggerEnabled(panelType)) return;
       // A plus sign or slash inside a pending $...$ equation is TeX input.
       // Opening a mention panel here steals focus before the closing dollar.
-      if (Editor.hasPath(editor, selection.anchor.path)) {
+      if (inlineEquations && Editor.hasPath(editor, selection.anchor.path)) {
         const [leaf] = Editor.node(editor, selection.anchor.path);
 
         if (Text.isText(leaf) && (leaf.formula !== undefined || /(?:^|[^\\$])\${1,2}[^$\n]*$/.test(leaf.text.slice(0, selection.anchor.offset)))) return;
@@ -218,7 +225,7 @@ export const PanelProvider = ({
       };
       endSelection.current = editor.selection;
     },
-    [editor, isSlashPanelBlocked, isTriggerEnabled, showPanel, triggerAtWordStart]
+    [editor, inlineEquations, isSlashPanelBlocked, isTriggerEnabled, showPanel, triggerAtWordStart]
   );
 
   useEffect(() => {
@@ -263,6 +270,7 @@ export const PanelProvider = ({
   useEffect(() => {
     const { insertText } = editor;
 
+    // iPad Safari can deliver keydown before text input. Anchor the search after Slate inserts the trigger.
     editor.insertText = (text: string, options?: TextInsertTextOptions) => {
       insertText(text, options);
       const { selection } = editor;
@@ -336,20 +344,7 @@ export const PanelProvider = ({
       const { key } = e;
       const target = e.target;
 
-      if (!(target instanceof Node) || !ReactEditor.hasEditableTarget(editor, target)) return;
-
-      if (!openRef.current) {
-        if (!isPanelTriggerCharacter(key) || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-
-        const trigger: PanelTriggerCharacter = key;
-
-        window.setTimeout(() => {
-          if (!openRef.current) {
-            openTriggerPanel(panelTypeByTrigger[trigger], trigger);
-          }
-        }, 0);
-        return;
-      }
+      if (!openRef.current || !(target instanceof Node) || !ReactEditor.hasEditableTarget(editor, target)) return;
 
       switch (key) {
         case 'Escape':
@@ -382,7 +377,7 @@ export const PanelProvider = ({
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [closePanel, editor, openTriggerPanel]);
+  }, [closePanel, editor]);
 
   useEffect(() => {
     const handleDocumentKeyDown = (e: KeyboardEvent) => {

@@ -7,7 +7,9 @@ import { ChatSettings } from '@/components/chat/types';
 
 const SUBMISSION_CRITICAL_SETTINGS_KEYS = new Set([
   'rag_ids',
+  'source_mode',
   'full_workspace',
+  'web_search_enabled',
   `metadata.${RAG_SOURCE_OWNERS_METADATA_KEY}`,
 ]);
 
@@ -26,6 +28,7 @@ export function useChatSettingsLoader() {
       chatId,
       requestInstance,
       tail: Promise.resolve(),
+      savedSettings: null as ChatSettings | null,
       failedKeys: new Set<string>(),
       unverifiedKeys: new Set<string>(),
     }),
@@ -59,6 +62,7 @@ export function useChatSettingsLoader() {
         return;
       }
 
+      writeQueue.savedSettings = data;
       setState({ ...owner, loading: false, chatSettings: data });
       return data;
       // eslint-disable-next-line
@@ -68,10 +72,11 @@ export function useChatSettingsLoader() {
         currentOwnerRef.current.chatId === owner.chatId &&
         currentOwnerRef.current.requestInstance === owner.requestInstance
       ) {
+        writeQueue.savedSettings = null;
         setState({ ...owner, loading: false, chatSettings: null });
       }
     }
-  }, [chatId, requestInstance]);
+  }, [chatId, requestInstance, writeQueue]);
 
   const fetchChatSettings = useCallback(() => {
     // Reads participate in the queue so a refresh cannot overwrite a newer
@@ -104,26 +109,25 @@ export function useChatSettingsLoader() {
       const operation = writeQueue.tail.then(async () => {
         // Apply updates in the same order as their server writes. This prevents
         // model, web-search, and RAG metadata patches from racing each other.
-        setState((current) => {
-          if (
-            current.chatId !== owner.chatId ||
-            current.requestInstance !== owner.requestInstance ||
-            !current.chatSettings
-          ) {
-            return current;
-          }
+        const applySettings = () => {
+          const current = writeQueue.savedSettings;
 
-          const updated = { ...current.chatSettings, ...payload };
+          if (!current || !mountedRef.current || currentOwnerRef.current.chatId !== owner.chatId ||
+              currentOwnerRef.current.requestInstance !== owner.requestInstance) return;
+          const updated = { ...current, ...payload };
 
-          if (payload.metadata && current.chatSettings.metadata) {
-            updated.metadata = { ...current.chatSettings.metadata, ...payload.metadata };
-          }
+          if (payload.metadata) updated.metadata = { ...current.metadata, ...payload.metadata };
+          // A send waiting on this write may resume before React commits the render.
+          writeQueue.savedSettings = updated;
+          setState({ ...owner, loading: false, chatSettings: updated });
+        };
 
-          return { ...current, chatSettings: updated };
-        });
-
+        // The server reads the saved source and web settings for inference. Expose them to
+        // the composer once Cloud has acknowledged the change.
+        if (!criticalPayloadKeys.length) applySettings();
         try {
           await requestInstance.updateChatSettings(payload);
+          if (criticalPayloadKeys.length) applySettings();
           payloadKeys.forEach((key) => {
             writeQueue.failedKeys.delete(key);
             writeQueue.unverifiedKeys.delete(key);
@@ -195,8 +199,11 @@ export function useChatSettingsLoader() {
     [persistChatSettings]
   );
 
+  const readCurrentSettings = useCallback(() => writeQueue.savedSettings, [writeQueue]);
+
   return {
     loading,
+    readCurrentSettings,
     fetchChatSettings,
     persistChatSettings,
     waitForPendingChatSettings,

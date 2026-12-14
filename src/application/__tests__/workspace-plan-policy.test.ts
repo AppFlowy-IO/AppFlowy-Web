@@ -39,7 +39,7 @@ describe('workspace plan deployment policies', () => {
   it('does not interpret missing or unavailable server info as a self-hosted bypass', () => {
     jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     for (const status of ['loading', 'unavailable'] as const) {
-      updateServerInfo('https://test.appflowy.cloud', { status });
+      updateServerInfo(window.location.origin, { status });
       const policy = getWorkspacePlanPolicy();
 
       expect(policy.usesHostedBilling).toBe(false);
@@ -52,11 +52,11 @@ describe('workspace plan deployment policies', () => {
 
   it('uses the latest server capabilities when the active deployment changes', () => {
     jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    updateServerInfo('https://test.appflowy.cloud', {
+    updateServerInfo(window.location.origin, {
       status: 'available', info: { enable_page_history: true, self_hosted: true },
     });
     expect(() => assertViewCreationOnline(ViewLayout.Form)).not.toThrow();
-    updateServerInfo('https://test.appflowy.cloud', {
+    updateServerInfo(window.location.origin, {
       status: 'available', info: { enable_page_history: true, self_hosted: false },
     });
     expect(() => assertViewCreationOnline(ViewLayout.Form)).toThrow('Connect to the internet');

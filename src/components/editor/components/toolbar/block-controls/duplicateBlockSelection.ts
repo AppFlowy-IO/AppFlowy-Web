@@ -1,4 +1,4 @@
-import { Editor, Element, Transforms } from 'slate';
+import { Element } from 'slate';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -12,22 +12,10 @@ import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/
 import { EditorContextState } from '@/components/editor/EditorContext';
 import { containsSubpage, prepareSubpageFragment } from '@/components/editor/subpage/subpage-operations';
 import { convertSlateFragmentTo } from '@/components/editor/utils/fragment';
+import { fillPlaceholderBlock } from '@/components/editor/utils/placeholder-block';
 
 // Resolving a placeholder completes its insertion; it is not another user edit.
-const duplicateResolutionOrigin = {};
-
-export function finalizeDuplicatedBlockData(editor: YjsEditor, blockId: string, data: BlockData): boolean {
-  if (editor.readOnly || !YjsEditor.connected(editor)) return false;
-  editor.flushLocalChanges();
-  const entry = findSlateEntryByBlockId(editor, blockId);
-
-  if (!entry) return false;
-  Editor.withoutNormalizing(editor, () => {
-    Transforms.setNodes(editor, { data }, { at: entry[1] });
-    editor.flushLocalChanges(duplicateResolutionOrigin);
-  });
-  return true;
-}
+export const finalizeDuplicatedBlockData = fillPlaceholderBlock;
 
 /** Prepare asynchronous page copies before opening the menu action's history batch. */
 export async function duplicateBlockSelection(

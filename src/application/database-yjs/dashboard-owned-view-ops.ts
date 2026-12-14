@@ -18,6 +18,7 @@ import { Log } from '@/utils/log';
 
 import { seedConvertedDashboardLayout, hasDashboardWidgets } from './dashboard-convert';
 import { createOwnedDefaultDatabaseView } from './creation/create-owned-view';
+import { DashboardWidgetCopyError } from './dashboard-copy-error';
 import { DASHBOARD_LAYOUT_ORIGIN, readStoredDashboardWidgets } from './dashboard-layout';
 import {
   collectDatabaseViewNames,
@@ -417,8 +418,9 @@ export interface DuplicateDashboardOwnedWidgetsParams {
  * (same name, same database, placed next to its source) and the target's
  * layout is remapped onto the copies. Shared views stay shared. Not an undo
  * step. On any failure the copies made so far are deleted and the error is
- * rethrown, so the caller can remove the target too. Resolves to the map of
- * source view id to copy id.
+ * rethrown, so the caller can remove the target too; a widget that could not be
+ * copied is named (`DashboardWidgetCopyError`). Resolves to the map of source
+ * view id to copy id.
  *
  * The copies are made one after another (each placement reads the folder the
  * previous copy changed). Their folder owner markers are written together at
@@ -462,17 +464,25 @@ export async function duplicateDashboardOwnedWidgets(
     for (const { widget, meta, owner } of candidates) {
       if (owner !== sourceDashboardViewId) continue;
 
-      const opened = await docs.open(widget.databaseId, widget.viewId);
-      const sourceName = meta?.name || opened.database?.get(YjsDatabaseKey.views)?.get(widget.viewId)?.get(YjsDatabaseKey.name);
-      const copyId = await duplicateDatabaseViewWithOwnedWidgets(
-        anchoredDeps(deps, opened, widget.viewId),
-        widget.viewId,
-        sourceName || undefined,
-        { dashboardOwner: targetDashboardViewId, placeBeforeSource: false, writeDashboardOwnerToFolder: false }
-      );
+      let sourceName = meta?.name;
 
-      created.push({ viewId: copyId, doc: opened.doc });
-      viewIdMap[widget.viewId] = copyId;
+      try {
+        const opened = await docs.open(widget.databaseId, widget.viewId);
+
+        sourceName = sourceName || opened.database?.get(YjsDatabaseKey.views)?.get(widget.viewId)?.get(YjsDatabaseKey.name);
+        const copyId = await duplicateDatabaseViewWithOwnedWidgets(
+          anchoredDeps(deps, opened, widget.viewId),
+          widget.viewId,
+          sourceName || undefined,
+          { dashboardOwner: targetDashboardViewId, placeBeforeSource: false, writeDashboardOwnerToFolder: false }
+        );
+
+        created.push({ viewId: copyId, doc: opened.doc });
+        viewIdMap[widget.viewId] = copyId;
+      } catch (error) {
+        // A widget that is itself a dashboard already says which of its own widgets failed.
+        throw error instanceof DashboardWidgetCopyError ? error : new DashboardWidgetCopyError(sourceName || 'View', error);
+      }
     }
 
     if (created.length > 0) writeRemappedDashboardLayout(deps.databaseDoc, setting, viewIdMap, {});

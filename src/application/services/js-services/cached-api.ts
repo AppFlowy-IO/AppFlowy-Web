@@ -93,7 +93,6 @@ const publishViewInfo = new Map<
   {
     namespace: string;
     publishName: string;
-    publisherEmail: string;
     viewId: string;
     publishedAt: string;
     commentEnabled: boolean;
@@ -587,7 +586,6 @@ export async function getPublishInfoCached(viewId: string) {
     return publishViewInfo.get(viewId) as {
       namespace: string;
       publishName: string;
-      publisherEmail: string;
       viewId: string;
       publishedAt: string;
       commentEnabled: boolean;
@@ -605,7 +603,6 @@ export async function getPublishInfoCached(viewId: string) {
   const data = {
     namespace,
     publishName: info.publish_name,
-    publisherEmail: info.publisher_email,
     viewId: info.view_id,
     publishedAt: info.publish_timestamp,
     commentEnabled: info.comments_enabled,
@@ -636,7 +633,7 @@ async function finishAuthFlow(
 
     afterAuth();
   } catch (e) {
-    Log.error(`[Auth] ${logContext}: failed`, e);
+    Log.error(`[Auth] ${logContext}: failed`);
     // A failed account-switch attempt must not hide the still-valid current
     // session. Lower layers remove invalid credentials before rejecting.
     if (!isTokenValid()) {
@@ -877,7 +874,7 @@ export async function signInWithPasswordWithRedirect(params: { email: string; pa
 
 export async function signUpWithPasswordWithRedirect(params: { email: string; password: string; redirectTo: string }) {
   saveRedirectTo(params.redirectTo);
-  return finishAuthFlow('signUpWithPassword', () => signUpWithPassword(params));
+  return finishAuthFlow('signUpWithPassword', () => signUpWithPassword(params, getAuthCallbackUrl(params.redirectTo)));
 }
 
 export async function signInMagicLinkWithRedirect({ email, redirectTo }: { email: string; redirectTo: string }) {

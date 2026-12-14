@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { ViewLayout } from '@/application/types';
+import { UIVariant, ViewLayout } from '@/application/types';
 import type { View } from '@/application/types';
+import { useBreadcrumbTitle } from '@/components/_shared/breadcrumb/useBreadcrumbTitle';
 
 import ViewList, { type SearchViewListItem } from '../ViewList';
 
 const mockToView = jest.fn();
+
+jest.mock('@/components/_shared/breadcrumb/useBreadcrumbTitle', () => ({
+  useBreadcrumbTitle: jest.fn(),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -71,6 +76,21 @@ describe('ViewList', () => {
     Element.prototype.scrollIntoView = jest.fn();
   });
 
+  it('shows the primary cell for a recent row and navigates by document id', () => {
+    const row = view({
+      name: 'page-id',
+      extra: { row_document: { source: { database_id: 'db', database_view_id: 'list', row_id: 'row' } } },
+    });
+
+    jest.mocked(useBreadcrumbTitle).mockReturnValue('Dec 14 - Dec 27');
+    render(<ViewList title='Recent pages' views={[row]} loading={false} onClose={jest.fn()} />);
+
+    expect(useBreadcrumbTitle).toHaveBeenCalledWith(row, UIVariant.App);
+    expect(screen.queryByText(row.view_id)).toBeNull();
+    fireEvent.click(screen.getByText('Dec 14 - Dec 27'));
+    expect(mockToView).toHaveBeenCalledWith(row.view_id, undefined);
+  });
+
   it('shows the matched image and its text instead of the page preview', () => {
     renderList([imageResult]);
 
@@ -95,7 +115,9 @@ describe('ViewList', () => {
     // A new query keeps the item for the same page mounted, and it matched a different image.
     const forecast = '/api/file_storage/workspace-id/v1/blob/page-id/forecast.png';
 
-    rerender(list([{ ...imageResult, evidence: { kind: 'image', matchedText: 'Revenue forecast', imageUrl: forecast } }]));
+    rerender(
+      list([{ ...imageResult, evidence: { kind: 'image', matchedText: 'Revenue forecast', imageUrl: forecast } }])
+    );
     expect(screen.getByTestId('evidence-thumbnail').getAttribute('src')).toBe(forecast);
   });
 
@@ -121,6 +143,20 @@ describe('ViewList', () => {
     fireEvent.keyDown(document, { key: 'Enter', keyCode: 13, which: 13 });
 
     expect(mockToView).toHaveBeenCalledWith('page-id', 'final-image-block');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets unselected Enter submit and consumes Enter only for a keyboard-selected result', () => {
+    const onClose = renderList([imageResult]);
+    const enter = { key: 'Enter', keyCode: 13, which: 13 };
+
+    expect(fireEvent.keyDown(document, enter)).toBe(true);
+    expect(mockToView).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'ArrowDown', keyCode: 40, which: 40 });
+    expect(fireEvent.keyDown(document, { ...enter, isComposing: true })).toBe(true);
+    expect(mockToView).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(document, enter)).toBe(false);
+    expect(mockToView).toHaveBeenCalledWith('page-id', 'image-block');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

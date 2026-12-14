@@ -37,18 +37,10 @@ function isRetryableWorkspaceInfoError(error: Error): boolean {
 }
 
 /**
- * OAuth Login Flow:
- *
- * 1. User completes Google OAuth → redirects to /auth/callback#access_token=...&refresh_token=...
- * 2. LoginAuth component calls service.loginAuth()
- * 3. signInWithUrl() clears old expired token, then extracts new tokens, calls verifyToken(), then refreshToken()
- * 4. refreshToken() saves token to localStorage via saveGoTrueAuth()
- * 5. SESSION_VALID event is emitted → AppConfig sets isAuthenticated = true
- * 6. afterAuth() does full page navigation: window.location.href = '/app'
- * 7. Page reloads with token in localStorage
- * 8. AppConfig mounts with initial state: isAuthenticated = isTokenValid() (should be TRUE)
- * 9. AppAuthLayer effect runs → sees authenticated user → no logout
- * 10. AppWorkspaceRedirect component loads workspace info and redirects to /app/:workspaceId
+ * LoginAuth exchanges the browser-bound GoTrue code, verifies the candidate
+ * account with Cloud, and persists the refreshed credentials if the initiating
+ * session is still current. SESSION_VALID then lets afterAuth navigate to the
+ * saved destination or /app.
  *
  * AppConfig owns the single authentication state. This layer consumes that
  * state and redirects immediately when an app route becomes unauthenticated.

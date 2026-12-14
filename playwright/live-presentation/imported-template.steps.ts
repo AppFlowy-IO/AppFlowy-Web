@@ -9,7 +9,7 @@ import type { Artifact, PresentationStatus, ReviewedStyle, StoredSession } from 
 
 const { When, Then } = createBdd();
 
-interface State { name: string; uploads: number; analyses: number; reviews: number; style?: ReviewedStyle; secondUrl?: string }
+interface State { name: string; uploads: number; analyses: number; analysisRetries: number; reviews: number; style?: ReviewedStyle; secondUrl?: string }
 
 const states = new WeakMap<Page, State>();
 const endpoint = (response: Response, suffix: string, method: string) =>
@@ -44,7 +44,7 @@ async function openSetup(page: Page) {
 }
 
 When('the test user uploads and reviews the template fixture on a new page', async ({ page }) => {
-  const state: State = { name: `Template reuse ${Date.now()}`, uploads: 0, analyses: 0, reviews: 0 };
+  const state: State = { name: `Template reuse ${Date.now()}`, uploads: 0, analyses: 0, analysisRetries: 0, reviews: 0 };
 
   states.set(page, state);
   page.on('request', (request) => {
@@ -90,7 +90,21 @@ When('the test user uploads and reviews the template fixture on a new page', asy
 
   await expect(page.getByLabel('Template name', { exact: true })).toBeVisible();
   expect(uploadResponse.status()).toBe(200);
-  const analyzed = await data<Artifact<ReviewedStyle>>(await analysis);
+  let response = await analysis;
+  const analysisUrl = response.url();
+
+  while (state.analysisRetries < 2 && response.headers()['content-type']?.includes('json') &&
+    (await response.json()).reason === 'INVALID_MODEL_OUTPUT') {
+    await expect(page.getByRole('button', { name: 'Use this template', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Generate presentation', exact: true })).toBeDisabled();
+    state.analysisRetries++;
+    [response] = await Promise.all([
+      page.waitForResponse((r) => r.url() === analysisUrl && r.request().method() === 'POST', { timeout: 100_000 }),
+      page.getByRole('button', { name: 'Retry analysis', exact: true }).click(),
+    ]);
+  }
+
+  const analyzed = await data<Artifact<ReviewedStyle>>(response);
   const candidate = { style: analyzed.content };
 
   expect(analyzed.origin).toBe('template');
@@ -108,6 +122,9 @@ When('the test user uploads and reviews the template fixture on a new page', asy
   state.style = (await data<Artifact<ReviewedStyle>>(await review)).content;
   expect(state.style.reference).toEqual({ id: candidate.style.reference.id, version: 3 });
   expect((await data<StoredSession>(await session)).payload.style).toEqual(state.style.reference);
+  expect(state.uploads).toBe(1);
+  expect(state.analyses).toBe(1 + state.analysisRetries);
+  expect(state.reviews).toBe(1);
 });
 
 Then('the saved template is immediately selectable in the presentation dialog', async ({ page }) => {
@@ -146,15 +163,15 @@ When('the test user selects that template on another new page', async ({ page })
 });
 
 Then('reopening the second page restores the same reviewed template without another upload', async ({ page }) => {
-  const { name } = states.get(page)!;
+  const state = states.get(page)!;
 
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page).toHaveURL(states.get(page)!.secondUrl!);
+  await expect(page).toHaveURL(state.secondUrl!);
   await openSetup(page);
-  await expect(page.getByRole('button', { name: 'Saved templates', exact: true })).toHaveText(name);
+  await expect(page.getByRole('button', { name: 'Saved templates', exact: true })).toHaveText(state.name);
   await expect(page.getByLabel('Template accent color')).toHaveValue('#1f7a8c');
   await expect(page.getByRole('button', { name: 'Use this template', exact: true })).toHaveCount(0);
-  expect(states.get(page)!.uploads).toBe(1);
-  expect(states.get(page)!.analyses).toBe(1);
-  expect(states.get(page)!.reviews).toBe(1);
+  expect(state.uploads).toBe(1);
+  expect(state.analyses).toBe(1 + state.analysisRetries);
+  expect(state.reviews).toBe(1);
 });

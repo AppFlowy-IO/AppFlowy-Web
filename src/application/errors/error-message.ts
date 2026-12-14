@@ -100,7 +100,7 @@ export function readErrorIdentity(error: unknown): ErrorIdentity {
   };
 }
 
-/** Raw text is only for recovery checks, logs, and explicit support copying. */
+/** Legacy recovery checks may need raw text even when it cannot be shared. */
 export function getErrorDiagnostic(error: unknown): string {
   return readErrorIdentity(error).diagnosticMessage;
 }
@@ -147,10 +147,11 @@ function legacyCloudReason(error: ErrorIdentity): string | undefined {
     ].some((fragment) => message.includes(fragment))
   )
     return 'SPACE_OWNER_REQUIRED';
+  // New Cloud responses can carry reviewed English text even without schema-1
+  // metadata. Older installations identify the same condition by constraint name.
   if (
     (code === 1017 || code === 1020) &&
-    message.includes('af_inline_comment') &&
-    message.includes('af_inline_comment_oid_fkey')
+    (message === catalog.reasons.COMMENT_DOCUMENT_SYNC_REQUIRED || message.includes('af_inline_comment_oid_fkey'))
   ) {
     return 'COMMENT_DOCUMENT_SYNC_REQUIRED';
   }
@@ -324,15 +325,30 @@ export function userFriendlyErrorMessage(error: unknown, options: ErrorMessageOp
   return serverMessage ?? guidance(reason);
 }
 
+/** History stores stable public reasons so each reader sees the current catalog in their language. */
+export function savedPublicErrorMessage(reason: keyof typeof catalog.reasons, options?: ErrorMessageOptions): string {
+  return userFriendlyErrorMessage({
+    sourceDomain: 'appflowy.server',
+    user_error: { schema_version: 1, reason, message: catalog.reasons[reason] },
+  }, options);
+}
+
+/** Preserve the React error number without copying its URL or component arguments. */
+export function reactErrorCode(error: unknown): string | undefined {
+  return error instanceof Error ? /^Minified React error #([1-9]\d{0,4});/.exec(error.message)?.[1] : undefined;
+}
+
+/** Support can correlate the reference with server logs. Only copy public fields. */
 export function userErrorSupportDetails(error: unknown): string {
   const identity = readErrorIdentity(error);
+  const reactCode = reactErrorCode(error);
 
   return [
     userFriendlyErrorMessage(error),
     ...(identity.code === undefined ? [] : [`Code: ${identity.code}`]),
     `Source: ${identity.sourceDomain}`,
     ...(identity.httpStatus === undefined ? [] : [`HTTP: ${identity.httpStatus}`]),
-    ...(identity.diagnosticMessage ? [`Message: ${identity.diagnosticMessage}`] : []),
+    ...(reactCode ? [`React #${reactCode}`] : []),
     ...(identity.requestId && /^[a-zA-Z0-9_.-]{1,128}$/.test(identity.requestId)
       ? [`Reference: ${identity.requestId}`]
       : []),

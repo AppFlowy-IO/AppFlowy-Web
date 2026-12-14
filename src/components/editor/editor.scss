@@ -241,77 +241,51 @@ td[data-block-type="simple_table_cell"] {
   }
 
   .block-element[data-block-type="link_preview"],
-  .link-preview-block,
-  .link-preview-card,
-  .link-preview-not-found,
-  .link-preview-content {
+  .bookmark-card {
     min-width: 0;
     max-width: 100%;
-  }
-
-  .block-element[data-block-type="link_preview"],
-  .link-preview-block,
-  .link-preview-card {
     width: 100%;
     box-sizing: border-box;
   }
 
-  .link-preview-block {
-    container-type: inline-size;
+  .bookmark-card:not(.bookmark-card-embed) {
+    height: auto;
   }
 
-  .link-preview-card {
-    overflow: hidden;
-  }
-
-  .link-preview-card-bookmark {
-    gap: 8px;
-    padding: 8px;
-  }
-
-  .link-preview-card-bookmark .link-preview-image,
-  .link-preview-card-bookmark .link-preview-empty-thumb {
+  .bookmark-card:not(.bookmark-card-embed) .bookmark-thumbnail {
     width: min(96px, 40%);
+    flex: 0 1 auto;
     min-width: 0;
-    flex-shrink: 1;
+    height: auto;
   }
 
-  .link-preview-title,
-  .link-preview-description,
-  .link-preview-url {
-    overflow: hidden;
+  .bookmark-title,
+  .bookmark-description,
+  .bookmark-url {
     overflow-wrap: anywhere;
-    text-overflow: ellipsis;
-    white-space: normal !important;
-    word-break: break-word;
-  }
-
-  .link-preview-url {
     white-space: normal;
   }
 
-  .link-preview-card-embed .link-preview-embed-image {
+  .bookmark-card-embed .bookmark-thumbnail {
     max-height: 220px;
   }
 
   @container (max-width: 260px) {
-    .link-preview-card-bookmark {
-      align-items: stretch;
+    .bookmark-card {
       flex-direction: column;
     }
 
-    .link-preview-card-bookmark .link-preview-image,
-    .link-preview-card-bookmark .link-preview-empty-thumb {
+    .bookmark-card:not(.bookmark-card-embed) .bookmark-thumbnail {
       aspect-ratio: 1.91 / 1;
       flex: none;
-      height: auto;
       max-height: 160px;
       width: 100%;
     }
 
-    .link-preview-card-bookmark .link-preview-content {
+    .bookmark-details {
       flex: none;
-      justify-content: flex-start;
+      gap: 8px;
+      padding: 8px;
     }
   }
 }

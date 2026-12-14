@@ -1,3 +1,5 @@
+import { ChatMention, ChatMentionCapability } from './mention';
+
 export interface User {
   uuid: string;
   name: string;
@@ -33,14 +35,22 @@ export interface ChatMessage {
   author: {
     author_type: AuthorType;
     author_uuid: string;
+    meta?: {
+      starter_page_context_id?: string;
+      answer_failure?: { reason: string; activity?: string[] };
+      /** The pages and people a question mentions, as the server stored them. Read it with `readQuestionMentions`. */
+      mentions?: unknown;
+    };
   };
   content: string;
   created_at?: string;
   reply_message_id?: number;
-  meta_data?: ChatMessageMetadata[];
+  // Legacy uncited replies can store a JSON object or null in place of the citation array.
+  meta_data?: ChatMessageMetadata[] | Record<string, unknown> | null;
 }
 
 export interface Suggestions {
+  fallbackText?: string;
   message_id: string;
   items: SuggestionItem[];
 }
@@ -72,6 +82,12 @@ export interface ResponseFormat {
   output_content_metadata?: any;
 }
 
+/** Let ordinary chat choose the document blocks that fit the answer. */
+export const DEFAULT_CHAT_RESPONSE_FORMAT: ResponseFormat = {
+  output_layout: OutputLayout.Flex,
+  output_content: OutputContent.TEXT,
+};
+
 export enum MessageType {
   System = 0,
   User = 1,
@@ -87,6 +103,8 @@ export interface ChatMessageMetadata {
   title?: string;
   // Stable request-scoped identifier used for inline citations such as [W1].
   citation_id?: string;
+  /** Earlier servers can include retrieved passages they explicitly marked unused in the answer. */
+  cited?: boolean;
   // Optional database routing metadata for opening cited row search results.
   database_id?: string;
   database_view_id?: string;
@@ -95,9 +113,12 @@ export interface ChatMessageMetadata {
 
 export interface SendQuestionPayload {
   content: string;
+  starter_page_context_id?: string;
   message_type: MessageType;
   prompt_id?: string;
   model_name?: string;
+  /** The pages and people picked from the @ menu. An empty list is left out of the request. */
+  mentions?: ChatMention[];
 }
 
 export enum ChatInputMode {
@@ -105,12 +126,29 @@ export enum ChatInputMode {
   FormatResponse,
 }
 
+export type ChatSourceMode = 'inherited_parent' | 'selected' | 'none' | 'workspace';
+
+export interface ChatSourceReference {
+  view_id: string;
+  title: string;
+}
+
+export interface ChatSourcePreview {
+  references: ChatSourceReference[];
+  /** A text-only reply when this client cannot interpret the server's interaction. */
+  fallbackText?: string;
+}
+
 export interface ChatSettings {
+  /** Older servers only expose full_workspace and rag_ids. */
+  source_mode?: ChatSourceMode;
   name: string;
   rag_ids: string[];
   metadata: Record<string, unknown>;
   full_workspace?: boolean;
   web_search_enabled: boolean;
+  /** What the @ menu may offer this reader. Older servers leave it out: read it with `chatMentionCapability`. */
+  mentions?: ChatMentionCapability;
 }
 
 export enum SpacePermission {

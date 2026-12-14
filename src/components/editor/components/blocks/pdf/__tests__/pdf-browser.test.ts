@@ -1,5 +1,7 @@
 import { openPDFInBrowser, pdfBrowserSource } from '../pdf-browser';
 
+jest.mock('@/utils/runtime-config', () => ({ getConfigValue: () => 'https://api.example.com' }));
+
 describe('PDF browser preview', () => {
   const origin = 'https://app.example.com';
 
@@ -23,7 +25,7 @@ describe('PDF browser preview', () => {
 
   it.each([
     ['https://files.example.com/report.pdf', 'https://files.example.com/report.pdf'],
-    ['/api/file_storage/report', `${origin}/api/file_storage/report`],
+    ['/api/file_storage/report', 'https://api.example.com/api/file_storage/report'],
     [`blob:${origin}/file-id`, `blob:${origin}/file-id`],
   ])('accepts supported PDF source %s', (source, expected) => {
     expect(pdfBrowserSource(source, origin)).toBe(expected);

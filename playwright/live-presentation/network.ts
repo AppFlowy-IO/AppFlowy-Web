@@ -9,8 +9,10 @@ import type {
   GenerationRequest,
   JobStatus,
   PresentationStatus,
+  ReviewedStyle,
   ServerSlidePlan,
   SourceEnvelope,
+  StoredSession,
 } from '../../src/components/presentation/server-contract';
 import type { DeckScene } from '../../src/components/presentation/server-scene';
 
@@ -20,6 +22,7 @@ interface ObservedScene {
   version: number;
   hash: string;
   slideCount: number;
+  style: DeckScene['style'];
   firstSlideTexts: string[];
 }
 
@@ -29,7 +32,9 @@ export interface PresentationObservation {
   status: number;
   code?: number;
   reason?: string;
-  request?: Pick<GenerationRequest, 'requestId' | 'task' | 'artifact'> & { count?: number | null; countMode?: string };
+  request?: Pick<GenerationRequest, 'requestId' | 'task' | 'artifact' | 'style'> & { count?: number | null; countMode?: string };
+  reviewedStyle?: ReviewedStyle['reference'];
+  savedSelection?: StoredSession['payload']['artifact'];
   job?: JobStatus;
   artifact?: Artifact<ServerSlidePlan>;
   presentationStatus?: PresentationStatus;
@@ -87,6 +92,14 @@ export class PresentationNetwork {
     record.code = body.code;
     if (typeof body.reason === 'string' && /^[A-Z0-9_]+$/.test(body.reason)) record.reason = body.reason;
     if (body.code !== 0 || !body.data) return;
+    if (record.method === 'PUT' && record.path.endsWith('/session')) {
+      record.savedSelection = (body.data as StoredSession).payload.artifact;
+    }
+
+    if (record.method === 'PUT' && /\/styles\/[^/]+\/review$/.test(record.path)) {
+      record.reviewedStyle = (body.data as Artifact<ReviewedStyle>).content.reference;
+    }
+
     if (record.path.endsWith('/status')) record.presentationStatus = body.data as PresentationStatus;
     if (record.path.endsWith('/sources')) {
       const source = body.data as SourceEnvelope;
@@ -110,6 +123,7 @@ export class PresentationNetwork {
         version: Number(url.searchParams.get('version')),
         hash: createHash('sha256').update(JSON.stringify(scene)).digest('hex'),
         slideCount: scene.slides.length,
+        style: scene.style,
         firstSlideTexts:
           scene.slides[0]?.elements.flatMap((element) => (element.kind === 'text' ? [element.text] : [])) ?? [],
       };
@@ -129,6 +143,7 @@ export class PresentationNetwork {
         requestId: request.requestId,
         task: request.task,
         artifact: request.artifact,
+        style: request.style,
         count: request.options.slideCount,
         countMode: request.options.slideCountMode,
       };

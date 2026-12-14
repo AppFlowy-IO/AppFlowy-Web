@@ -173,6 +173,26 @@ describe('FormBody typed-answer validation', () => {
     expect(document.activeElement).toBe(firstInput);
   });
 
+  it.each([
+    ['https://example.com/thanks', true],
+    ['data:text/plain,example', false],
+    ['https://name@example.com/thanks', false],
+  ])('only offers a web destination after submission (%s)', async (redirectUrl, allowed) => {
+    const submit = jest.spyOn(formApi, 'submitPublicForm').mockResolvedValueOnce({
+      kind: 'submitted', submission_id: 'fixture', status: 'accepted',
+    });
+
+    try {
+      render(<FormBody token='shared-form' schema={{ ...schemaFor(question('text', true)), redirect_url: String(redirectUrl) }} />);
+      fireEvent.change(await questionInput('text'), { target: { value: 'Answer' } });
+      fireEvent.click(screen.getByTestId('public-form-submit'));
+      await screen.findByTestId('public-form-confirmation');
+      expect(Boolean(screen.queryByRole('button', { name: 'Continue' }))).toBe(allowed);
+    } finally {
+      submit.mockRestore();
+    }
+  });
+
   it('reveals server validation errors in authored order after locally valid answers', async () => {
     const submitResponse = jest.spyOn(formApi, 'submitPublicForm').mockResolvedValueOnce({
       kind: 'invalid',

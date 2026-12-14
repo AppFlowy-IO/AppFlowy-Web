@@ -1,5 +1,11 @@
+import axios from 'axios';
+
+import * as runtimeConfig from '@/utils/runtime-config';
+
 import {
   buildSummaryRegeneratePrompt,
+  clearSummaryRegenerateTemplateConfigCache,
+  fetchSummaryRegenerateTemplateConfig,
   DEFAULT_SUMMARY_DETAIL,
   DEFAULT_SUMMARY_LANGUAGE,
   DEFAULT_SUMMARY_TEMPLATE,
@@ -10,6 +16,27 @@ import {
 } from '../ai-meeting.summary-regenerate';
 
 describe('ai-meeting.summary-regenerate', () => {
+  it('requests history-preview templates from the configured backend when no client is injected', async () => {
+    const config = jest.spyOn(runtimeConfig, 'getConfigValue').mockReturnValue('https://workspace.example/cloud');
+    const adapter = axios.defaults.adapter;
+    const recorded: string[] = [];
+
+    axios.defaults.adapter = async (request) => {
+      recorded.push(axios.getUri(request));
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config: request };
+    };
+
+    try {
+      clearSummaryRegenerateTemplateConfigCache();
+      await fetchSummaryRegenerateTemplateConfig();
+      expect(recorded).toEqual(['https://workspace.example/cloud/api/meeting/summary_templates']);
+    } finally {
+      config.mockRestore();
+      axios.defaults.adapter = adapter;
+      clearSummaryRegenerateTemplateConfigCache();
+    }
+  });
+
   describe('getSummaryTemplateId', () => {
     it('falls back to default for invalid values', () => {
       expect(getSummaryTemplateId(undefined)).toBe(DEFAULT_SUMMARY_TEMPLATE);

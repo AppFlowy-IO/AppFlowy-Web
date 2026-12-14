@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { createEditor, Element } from 'slate';
 import { Slate, withReact } from 'slate-react';
 
+import { calendarMeetingPage } from '@/application/integrations/meeting-page';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { withYjs } from '@/application/slate-yjs';
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
@@ -12,14 +13,18 @@ import { BlockType, CollabOrigin, CreatePagePayload, YjsEditorKey } from '@/appl
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
+import { useServerInfo } from '@/components/app/hooks/useServerInfo';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
 import { AIMeetingRecording } from '@/components/editor/components/blocks/ai-meeting/AIMeetingRecording';
 import { GoogleDriveBrowser } from '@/components/editor/components/blocks/google-drive/GoogleDriveBrowser';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
 import '@/i18n/config';
 import '@/styles/global.css';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
+
+const workspace = { id: 'workspace', name: 'Test workspace', createdAt: '', databaseStorageId: '', icon: '', memberCount: 1 };
 
 type PageNode = { type: string; data?: { delta?: { insert: string }[] }; children?: PageNode[] };
 function toSlate(node: PageNode): Element {
@@ -84,6 +89,8 @@ function Recording({ payload }: { payload: CreatePagePayload }) {
 }
 
 function Fixture() {
+  // Like the app's auth layer: Calendar meetings follow the server's `enable_meeting` opt-in.
+  useServerInfo(true, getCloudBaseURL());
   const [selected, setSelected] = useState('');
   const [payload, setPayload] = useState<CreatePagePayload>();
   const [privateSpace, setPrivateSpace] = useState<number>();
@@ -108,7 +115,8 @@ function Fixture() {
   return (
     <AuthInternalContext.Provider
       value={{
-        currentWorkspaceId: 'workspace',
+        currentWorkspaceId: workspace.id,
+        userWorkspaceInfo: { userId: 'test-user', selectedWorkspace: workspace, workspaces: [workspace] },
         isAuthenticated: true,
         aiEnabled: true,
         onChangeWorkspace: async () => undefined,
@@ -137,4 +145,20 @@ function Fixture() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture />);
+const root = createRoot(document.getElementById('root')!);
+
+if (location.pathname === '/meeting-recording-fixture') {
+  const event = {
+    id: 'meeting',
+    workspaceId: workspace.id,
+    connectionId: 'calendar',
+    summary: 'Audio capture',
+    start: Date.now(),
+    meetUrl: '',
+    attendees: [],
+  };
+
+  root.render(<Recording payload={calendarMeetingPage(event, event.summary, 'Attendees')} />);
+} else {
+  root.render(<Fixture />);
+}

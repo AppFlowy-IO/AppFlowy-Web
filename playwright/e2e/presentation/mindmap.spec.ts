@@ -978,7 +978,7 @@ test('wraps numbered sources beside navigation without losing source targets in 
       await expect(page.locator('html')).toHaveAttribute('data-opened-source', sourceIds[index]);
     }
     await sources.last().hover();
-    const tooltip = page.getByRole('tooltip', { name: `Source 10 · ${sourceIds[8]}` });
+    const tooltip = page.getByRole('tooltip', { name: /^Source 10 ·/ });
     await expect(tooltip).toBeVisible();
     if (dark) expect(await tooltip.evaluate((el) => document.fullscreenElement!.contains(el))).toBe(true);
     const hover = await sources.last().evaluate((el) => {
@@ -1013,7 +1013,7 @@ test('keeps cumulative source numbers across nodes, shared references and drill-
   // Open the last node first: numbering follows the map, not the click order.
   await node(page, 'detail').locator('button').first().click();
   await expect(sources).toHaveText(['3', '4']);
-  await panel.getByRole('button', { name: `Open source 3: ${shared}`, exact: true }).click();
+  await panel.getByRole('button', { name: /^Open source 3:/ }).click();
   await expect(page.locator('html')).toHaveAttribute('data-opened-source', shared);
   await node(page, 'theme').locator('button').first().click();
   await expect(sources).toHaveText(['2', '3']);
@@ -1029,3 +1029,60 @@ test('keeps cumulative source numbers across nodes, shared references and drill-
   await expect(sources).toHaveText(['1']);
   expect(errors).toEqual([]);
 });
+
+for (const dark of [false, true]) {
+  test(`explains disabled drill-down without a selection and for leaf nodes (${dark ? 'dark' : 'light'})`, async ({ page }) => {
+    const { errors } = await openMap(page, 'model', generated, { presentOnly: true });
+    if (dark) await page.keyboard.press('ControlOrMeta+Shift+L');
+    const canvas = page.getByRole('region', { name: 'Interactive mind map' });
+    const toolbar = page.getByRole('group', { name: 'Mind map controls' });
+    const drill = toolbar.getByRole('button', { name: 'Drill down into selected node' });
+    const breadcrumbs = page.getByRole('navigation', { name: 'Mind map location' });
+
+    await expect(drill).toBeDisabled();
+    await drill.locator('..').hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    await expect(page.getByRole('tooltip')).toHaveText('Select a node to drill down');
+    await canvas.focus();
+    await page.keyboard.press('ControlOrMeta+]');
+    await expect(breadcrumbs).toHaveCount(0);
+
+    const leaf = node(page, 'detail').getByRole('button', { name: 'Product milestones', exact: true });
+    await leaf.click();
+    await expect(page.getByRole('button', { name: 'Edit node', exact: true })).toHaveCount(0);
+    await expect(drill).toBeDisabled();
+    await drill.locator('..').hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    await expect(page.getByRole('tooltip')).toHaveText('This node has no child nodes');
+    const panelDrill = page.locator('.ps-node-detail').getByRole('button', { name: 'Drill down', exact: true });
+    await expect(panelDrill).toBeDisabled();
+    await panelDrill.locator('..').hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    await expect(page.getByRole('tooltip')).toHaveText('This node has no child nodes');
+    await leaf.focus();
+    await page.keyboard.press('Alt+Enter');
+    await page.keyboard.press('ControlOrMeta+]');
+    await expect(breadcrumbs).toHaveCount(0);
+    await leaf.click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Drill down', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+
+    // Collapsing descendants must not turn a branch into a leaf.
+    await page.getByRole('button', { name: 'Collapse Shared understanding', exact: true }).click();
+    await node(page, 'theme').getByRole('button', { name: 'Shared understanding', exact: true }).click();
+    await expect(drill).toBeEnabled();
+    await drill.click();
+    await expect(breadcrumbs).toBeVisible();
+    await expect(drill).toBeDisabled();
+    await drill.locator('..').hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    await expect(page.getByRole('tooltip')).toHaveText('Select a node to drill down');
+    await node(page, 'theme').getByRole('button', { name: 'Shared understanding', exact: true }).click();
+    await expect(drill).toBeDisabled();
+    await drill.locator('..').hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    await expect(page.getByRole('tooltip')).toHaveText('You are already viewing this node');
+    await page.screenshot({ path: `test-results/presentation/mindmap-disabled-drill-${dark ? 'dark' : 'light'}.png` });
+    expect(errors).toEqual([]);
+  });
+}

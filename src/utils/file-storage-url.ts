@@ -20,36 +20,6 @@ function getFileStorageBaseUrl(): string {
   return getConfigValue('APPFLOWY_BASE_URL', '') + '/api/file_storage';
 }
 
-function resolveAppflowyOriginAndPathname(): {
-  origin: string | null;
-  pathname: string | null;
-  basePathname: string | null;
-} {
-  const baseUrl = getConfigValue('APPFLOWY_BASE_URL', '').trim();
-
-  if (baseUrl) {
-    try {
-      const parsed = new URL(baseUrl);
-
-      return {
-        origin: parsed.origin,
-        pathname: `${parsed.pathname.replace(/\/$/, '')}/api/file_storage`,
-        basePathname: parsed.pathname.replace(/\/$/, ''),
-      };
-    } catch {
-      // Configuration errors must not copy a potentially credential-bearing
-      // base URL into browser logs.
-      console.warn('Invalid APPFLOWY_BASE_URL provided');
-    }
-  }
-
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return { origin: window.location.origin, pathname: '/api/file_storage', basePathname: '' };
-  }
-
-  return { origin: null, pathname: null, basePathname: null };
-}
-
 export function isFileURL(url: string): boolean {
   if (isAppFlowyAuthenticatedFileUrl(url)) {
     return true;
@@ -65,79 +35,44 @@ export function isFileURL(url: string): boolean {
   return isURL(url);
 }
 
-/**
- * Checks if a URL is an AppFlowy file storage URL that requires authentication
- * @param url - The URL to check
- * @returns true if the URL is an AppFlowy file storage URL
- */
-export function isAppFlowyFileStorageUrl(url: string): boolean {
-  if (!url) return false;
-
-  const { origin, pathname: basePathname } = resolveAppflowyOriginAndPathname();
-
-  if (!origin || !basePathname) {
-    return false;
-  }
-
-  let parsedUrl: URL;
-
-  try {
-    parsedUrl = url.startsWith('http://') || url.startsWith('https://') ? new URL(url) : new URL(url, origin);
-  } catch {
-    // URLs can contain signed query parameters or opaque identifiers. Keep
-    // parse failures observable without persisting the input value.
-    console.warn('Failed to parse file storage URL');
-    return false;
-  }
-
-  const isFirstParty = parsedUrl.origin === origin;
-  const normalizedBasePath = basePathname.startsWith('/') ? basePathname : `/${basePathname}`;
-  const isFileStoragePath =
-    parsedUrl.pathname === normalizedBasePath || parsedUrl.pathname.startsWith(`${normalizedBasePath}/`);
-
-  return isFirstParty && parsedUrl.username === '' && parsedUrl.password === '' && isFileStoragePath;
+interface AuthenticatedFileRoute {
+  url: string;
+  kind: 'storage' | 'form-upload';
 }
 
-/**
- * Stable URLs written into accepted public-form Media cells. The endpoint
- * requires a workspace-member bearer token and redirects to a short-lived
- * object-store URL, so it must never be fetched as an anonymous external URL.
- */
-export function isAppFlowyPublicFormUploadUrl(url: string): boolean {
-  if (!url) return false;
-
-  const { origin, basePathname } = resolveAppflowyOriginAndPathname();
-
-  if (!origin || basePathname === null) return false;
+/** Parse once against the API origin; callers send credentials only to the returned URL. */
+export function resolveAuthenticatedFileRoute(value: string): AuthenticatedFileRoute | undefined {
+  if (!value || !/^(?:https?:\/\/|\/(?![/\\]))/i.test(value)) return;
+  const configured = getConfigValue('APPFLOWY_BASE_URL', '').trim();
 
   try {
-    const parsedUrl = url.startsWith('http://') || url.startsWith('https://') ? new URL(url) : new URL(url, origin);
+    const base = new URL(configured || window.location.origin);
+    const url = new URL(value, base.origin);
 
-    if (
-      parsedUrl.origin !== origin ||
-      parsedUrl.username !== '' ||
-      parsedUrl.password !== '' ||
-      parsedUrl.search !== '' ||
-      parsedUrl.hash !== '' ||
-      !parsedUrl.pathname.startsWith(basePathname)
-    ) {
-      return false;
+    if (!['https:', 'http:'].includes(url.protocol) || url.origin !== base.origin || url.username || url.password) return;
+
+    const prefix = base.pathname.replace(/\/$/, '');
+    const storage = `${prefix}/api/file_storage`;
+
+    if (url.pathname === storage || url.pathname.startsWith(`${storage}/`)) return { url: url.href, kind: 'storage' };
+    if (!url.search && !url.hash && url.pathname.startsWith(prefix) && PUBLIC_FORM_UPLOAD_PATH.test(url.pathname.slice(prefix.length))) {
+      return { url: url.href, kind: 'form-upload' };
     }
-
-    const routePath = parsedUrl.pathname.slice(basePathname.length) || '/';
-
-    return PUBLIC_FORM_UPLOAD_PATH.test(routePath);
   } catch {
-    return false;
+    // An invalid URL or configuration cannot receive credentials.
   }
 }
 
-/** First-party file routes to which the Web access token may safely be sent. */
+export function isAppFlowyFileStorageUrl(url: string): boolean {
+  return resolveAuthenticatedFileRoute(url)?.kind === 'storage';
+}
+
+export function isAppFlowyPublicFormUploadUrl(url: string): boolean {
+  return resolveAuthenticatedFileRoute(url)?.kind === 'form-upload';
+}
+
 export function isAppFlowyAuthenticatedFileUrl(url: string): boolean {
-  // Check the narrow bearer-token path before the broader legacy file-storage
-  // classifier. Neither branch logs the supplied URL because it may carry
-  // opaque identifiers or signed query parameters.
-  return isAppFlowyPublicFormUploadUrl(url) || isAppFlowyFileStorageUrl(url);
+  return resolveAuthenticatedFileRoute(url) !== undefined;
 }
 
 /** The file storage URL of a blob in its private or public namespace. */

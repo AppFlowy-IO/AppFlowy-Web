@@ -19,7 +19,7 @@ jest.mock('@/components/chat/provider/messages-handler-provider', () => ({
   useMessagesHandlerContext: () => ({ fetchAnswerStream: mockFetchAnswerStream }),
 }));
 jest.mock('@/components/chat/provider/messages-provider', () => ({
-  useChatMessagesContext: () => ({ getMessage: () => undefined }),
+  useChatMessagesContext: () => ({ getMessage: (id: number) => id === 37 ? { message_id: 37, reply_message_id: 10 } : undefined }),
 }));
 jest.mock('@/components/chat/provider/response-format-provider', () => ({ useResponseFormatContext: () => ({}) }));
 jest.mock('@/components/chat/provider/suggestions-provider', () => ({
@@ -45,14 +45,14 @@ afterEach(() => jest.restoreAllMocks());
 it.each(['writer', 'chat'])(
   'preserves self-hosted %s quota guidance and only shows the upgrade on official cloud',
   async (surface) => {
-    const view = surface === 'writer' ? <WriterError /> : <AssistantMessage id={2} isHovered={false} />;
+    const view = surface === 'writer' ? <WriterError /> : <AssistantMessage id={37} isHovered={false} />;
     const { rerender } = render(view);
 
     expect(await screen.findByText('This workspace has reached its AI response limit.')).toBeTruthy();
     expect(screen.queryByText(/responseLimit/)).toBeNull();
 
     mockOfficialHosted = true;
-    rerender(surface === 'writer' ? <WriterError /> : <AssistantMessage id={2} isHovered={false} />);
+    rerender(surface === 'writer' ? <WriterError /> : <AssistantMessage id={37} isHovered={false} />);
     expect(
       screen.getByText(surface === 'writer' ? 'chat.writer.errors.responseLimit' : 'chat.errors.responseLimit')
     ).toBeTruthy();
@@ -63,7 +63,7 @@ it.each(['writer', 'chat'])(
   'uses neutral fallback copy for a self-hosted %s error without a message',
   async (surface) => {
     mockError.message = '';
-    render(surface === 'writer' ? <WriterError /> : <AssistantMessage id={2} isHovered={false} />);
+    render(surface === 'writer' ? <WriterError /> : <AssistantMessage id={37} isHovered={false} />);
 
     expect(await screen.findByText('This workspace has reached its AI response limit.')).toBeTruthy();
     expect(screen.queryByText(/responseLimit/)).toBeNull();

@@ -1,19 +1,19 @@
-import { getErrorMessage } from '@/utils/errors';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { AuthService } from '@/application/services/domains';
 import { buildLoginUrl } from '@/application/session/sign_in';
+import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { LOGIN_ACTION } from '@/components/login/const';
+import { getPasswordErrors } from '@/components/login/password-validation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import { getPasswordErrors } from '@/components/login/password-validation';
+import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
 export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
@@ -112,7 +112,7 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
       toast.success(t('signUp.signUpSuccess'));
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      if (error.message === 'confirmation_email_sent') {
+      if (error.message === 'confirmation_email_sent' || error.errorCode === 'email_exists' || error.errorCode === 'user_already_exists') {
         // Email confirmation is required — redirect to check email page
         window.location.href = buildLoginUrl({
           action: LOGIN_ACTION.CHECK_EMAIL,
@@ -121,8 +121,7 @@ export function SignUpPassword({ redirectTo }: { redirectTo: string }) {
           type: 'signup',
         });
         return;
-      } else if (error.errorCode === 'email_exists' || error.errorCode === 'user_already_exists') {
-        setEmailError(t('signUp.emailAlreadyRegistered'));
+
       } else if (error.code === 429) {
         toast.error(t('tooManyRequests'));
       } else {

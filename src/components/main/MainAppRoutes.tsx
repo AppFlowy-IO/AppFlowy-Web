@@ -8,7 +8,6 @@ import { AUTH_CALLBACK_PATH } from '@/application/session/sign_in';
 import NotFound from '@/components/error/NotFound';
 import withAppWrapper from '@/components/main/withAppWrapper';
 import { Toaster } from '@/components/ui/sonner';
-import { registerAppflowyLinkPreviewProvider } from '@/utils/link-preview-remote';
 
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const LoginAuth = lazy(() => import('@/components/login/LoginAuth'));
@@ -20,8 +19,6 @@ const ImportPage = lazy(() => import('@/pages/ImportPage'));
 const PublishPage = lazy(() => import('@/pages/PublishPage'));
 const McpAuthorizePage = lazy(() => import('@/pages/McpAuthorizePage'));
 const McpSetupPage = lazy(() => import('@/pages/McpSetupPage'));
-
-registerAppflowyLinkPreviewProvider();
 
 const WrappedRoutes = withAppWrapper(() => {
   return (

@@ -18,6 +18,7 @@ import { AFConfigContext, defaultConfig } from '@/components/main/app.hooks';
 import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
 import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
 import { useAppLanguage } from '@/components/main/useAppLanguage';
+import { clearDisplaySizeImageCache } from '@/utils/display-size-image-cache';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
 
@@ -83,7 +84,11 @@ function AppConfig({ children }: { children: React.ReactNode }) {
       // Drop it whenever the identity this tab acts as changes (sign-in,
       // sign-out, account switch, or a token that no longer resolves to a
       // user). A same-account refresh from another tab keeps it.
-      if (nextState.userId !== authenticatedUserIdRef.current) clearHttpResponseCaches();
+      if (nextState.userId !== authenticatedUserIdRef.current) {
+        clearHttpResponseCaches();
+        clearDisplaySizeImageCache();
+      }
+
       authenticatedUserIdRef.current = nextState.userId;
       setAuthenticationState(nextState);
     };
@@ -91,6 +96,7 @@ function AppConfig({ children }: { children: React.ReactNode }) {
     const invalidateAuthenticationState = () => {
       // Always drop the cache: the same tab may sign in as another account next.
       clearHttpResponseCaches();
+      clearDisplaySizeImageCache();
       authenticatedUserIdRef.current = undefined;
       setAuthenticationState({ isAuthenticated: false });
     };

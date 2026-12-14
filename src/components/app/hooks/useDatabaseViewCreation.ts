@@ -13,7 +13,7 @@ import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitte
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { useServerHostingMode } from '@/components/app/hooks/useServerInfo';
 import { useAuthenticatedUserIdOptional, useCurrentUserOptional } from '@/components/main/app.hooks';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import {
   canManageWorkspaceBilling,
   getProAccessPlanFromSubscriptions,
@@ -142,7 +142,7 @@ export function useDatabaseViewCreation({
   const auth = useContext(AuthInternalContext);
   const eventEmitter = useContext(AppEventEmitterContext);
   const userId = useAuthenticatedUserIdOptional() ?? auth?.userWorkspaceInfo?.userId;
-  const serverUrl = getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud');
+  const serverUrl = getCloudBaseURL();
   const currentUser = useCurrentUserOptional();
   const workspace = auth?.userWorkspaceInfo?.selectedWorkspace;
   const isOwner =

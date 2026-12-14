@@ -52,7 +52,7 @@ function renderSettings(withWorkspaceMenu = false, search = '') {
   mockWorkspaceInfo = { workspaces: [{ id: 'workspace-1', role: mockRole, owner: { uid: mockOwnerUid } }] };
 
   return render(
-    <MemoryRouter initialEntries={['/' + search]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={['/' + search]}>
       {withWorkspaceMenu ? <Workspaces /> : <SettingsDialog open onClose={jest.fn()} />}
     </MemoryRouter>
   );
@@ -154,7 +154,7 @@ describe('Workspace billing entry points', () => {
     mockGetSubscriptions = jest.fn().mockResolvedValue([subscription(SubscriptionPlan.Pro)]);
     await act(async () => {
       rerender(
-        <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+        <MemoryRouter>
           <Workspaces />
         </MemoryRouter>
       );

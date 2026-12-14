@@ -5,6 +5,27 @@ AppFlowy Web requires AppFlowy Cloud as its backend. You can set up this pair in
 - **🛠️ Development Mode** (`dev.env`) - For local development and testing
 - **🚀 Production Mode** (`deploy.env`) - For production deployments with Docker
 
+## Browser configuration and public contributions
+
+The browser receives only the settings listed in
+[`public-build-settings.json`](../src/config/public-build-settings.json) plus the Web release
+version. The file maps each existing runtime name to its preferred build-time name.
+For example, use `APPFLOWY_PUBLIC_BASE_URL=https://cloud.example.com` when building Web.
+The corresponding legacy `APPFLOWY_BASE_URL` still works. An explicitly empty public value
+suppresses the legacy build value. Docker deployments continue to inject their existing URL
+settings at startup, which take priority over the build. An empty runtime MCP override lets
+Cloud advertise the MCP origin.
+
+Treat every value in this list as public. Use only browser credentials intended for the
+configured sites and APIs. Keep server credentials, internal service addresses, operational
+runbooks and incident evidence out of this repository. Document client behavior, public
+contracts and self-hosting requirements here. Use synthetic fixtures for tests and examples.
+The backend checks access independently of the UI and its feature flags.
+
+Use `pnpm build` for distribution. It checks the emitted files, including copied static
+assets, for source maps and the bundle report. `pnpm analyze` writes the report to
+`coverage/bundle/stats.html`, outside the deployment directory.
+
 ## 📋 Prerequisites
 
 Before you begin, ensure you have:
@@ -51,6 +72,20 @@ corepack enable
 pnpm install
 pnpm run dev
 ```
+
+### Test a new chat under Page ABC
+
+Run `just restart-server` in the Cloud checkout and `pnpm dev` in the Web checkout. With a chat model configured in the local installation, run this in another Web terminal.
+
+```sh
+pnpm test:e2e:bdd:page-abc
+```
+
+The scenario creates a disposable account, a document and a database under Page ABC. It opens a new chat in Chromium, selects a suggested question and checks the answer's database-row citation. The command uses Web at `http://localhost:3000`, whose development proxies forward to Cloud on port 8000 and GoTrue on port 9999. For another local Web port set `BASE_URL`. You can also override `APPFLOWY_BASE_URL`, `APPFLOWY_GOTRUE_BASE_URL` and `APPFLOWY_WS_BASE_URL` individually.
+
+The `@zero-selected-employees` scenario creates an Employees database beside Page ABC, types “How many employees do we have?” with zero selected sources, and opens the answer’s citation to verify all three named rows. Its `employee-headcount.json` test artifact contains the disposable login email, chat URL, answer, and citations. The fixture password defaults to `AppFlowy!@123`. Set `APPFLOWY_E2E_CHAT_MODEL` to a configured model name to select it in the fixture chat. An empty value uses the installation’s default.
+
+The separate `@page-starter-recording` scenario inspects the request that reaches the AI provider. For a suggested row question, it verifies that the model receives the child briefing and exactly the selected task row with its saved field values. The three blank sibling rows and the database-wide count stay out of the prompt. Set `APPFLOWY_E2E_MODEL_RECORDER_URL` to the recorder used by the test installation and run `pnpm test:e2e:bdd --grep @page-starter-recording` with its service URLs.
 
 ### Hosted plan restrictions
 

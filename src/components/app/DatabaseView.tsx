@@ -30,6 +30,8 @@ import {
   useRefreshOutline,
 } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import type { SetPanelSearch } from '@/components/app/hooks/usePanelSearch';
+import { useUnlistedDatabaseTabReadOnly } from '@/components/app/hooks/useUnlistedDatabaseTabReadOnly';
 import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
@@ -40,6 +42,9 @@ import { Log } from '@/utils/log';
 import ViewMetaPreview from 'src/components/view-meta/ViewMetaPreview';
 
 type DatabaseViewProps = ViewComponentProps & {
+  /** The tab and row to show while the URL belongs to the page beside this one. */
+  panelSearch?: URLSearchParams;
+  setPanelSearch?: SetPanelSearch;
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
@@ -77,9 +82,14 @@ async function upgradeDatabaseContainerWithRetry(workspaceId: string, databasePa
 }
 
 function DatabaseView(props: DatabaseViewProps) {
-  const { viewMeta, uploadFile } = props;
+  const { viewMeta, uploadFile, panelSearch, setPanelSearch } = props;
   const { t } = useTranslation();
-  const [search, setSearch] = useSearchParams();
+  const [routeSearch, setRouteSearch] = useSearchParams();
+  const search = panelSearch ?? routeSearch;
+  const setSearch = useCallback((update: (previous: URLSearchParams) => URLSearchParams, options?: { replace: boolean }) => {
+    if (setPanelSearch) setPanelSearch(update);
+    else setRouteSearch(update, options);
+  }, [setPanelSearch, setRouteSearch]);
   const outline = useAppOutline();
 
   /**
@@ -229,9 +239,9 @@ function DatabaseView(props: DatabaseViewProps) {
    * The currently active/selected view tab ID (Grid, Board, or Calendar).
    * Comes from URL param 'v', defaults to the route id for direct child-view
    * routes, or the first visible child when the route points at a database
-   * container.
+   * container. A panel defaults to the view it was opened for.
    */
-  const tabViewId = search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM);
+  const tabViewId = search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) ?? (panelSearch ? databasePageId : null);
   // A just-created tab can be in Yjs before folder metadata or the throttled
   // observer catches up. Keep that valid selection during restore reconciliation.
   const activeViewId = hasRestoreGeneration && tabViewId && databaseViews?.has(tabViewId)
@@ -240,6 +250,17 @@ function DatabaseView(props: DatabaseViewProps) {
       tabViewId,
       visibleViewIds: restoredVisibleViewIds,
     });
+  // The route and the Folder's tab list are already mounted. The legacy/restore fallback
+  // can also select a view that exists only inside the database content.
+  const unlistedTab = activeViewId && activeViewId !== databasePageId && !tabViewIds?.includes(activeViewId)
+    ? activeViewId : undefined;
+  const readOnlyTab = useUnlistedDatabaseTabReadOnly({
+    workspaceId: props.workspaceId,
+    databaseId: unlistedTab && databaseViews?.has(unlistedTab) ? database?.get(YjsDatabaseKey.id) : undefined,
+    viewId: props.readOnly || props.canWrite === false ? undefined : unlistedTab,
+    outline,
+    loadViewMeta: props.loadViewMeta,
+  });
 
   useLayoutEffect(() => {
     if (!props.isRouteView || !props.workspaceId || !databasePageId || !activeViewId) return;
@@ -249,7 +270,7 @@ function DatabaseView(props: DatabaseViewProps) {
   }, [props.isRouteView, props.workspaceId, databasePageId, tabViewId, activeViewId]);
 
   useLayoutEffect(() => {
-    if (!hasRestoreGeneration || !activeViewId || search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) === activeViewId) return;
+    if (!hasRestoreGeneration || !activeViewId || tabViewId === activeViewId) return;
     // Render the surviving selection with the replacement root, then reconcile
     // the route before paint so closing history never reveals a missing layout.
     setSearch((previous) => {
@@ -258,7 +279,7 @@ function DatabaseView(props: DatabaseViewProps) {
       next.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, activeViewId);
       return next;
     }, { replace: true });
-  }, [activeViewId, hasRestoreGeneration, search, setSearch]);
+  }, [activeViewId, hasRestoreGeneration, setSearch, tabViewId]);
 
   const handleChangeView = useCallback(
     (viewId: string) => {
@@ -583,6 +604,8 @@ function DatabaseView(props: DatabaseViewProps) {
           databasePageId={databasePageId || ''}
           {...props}
           activeViewId={activeViewId}
+          readOnly={props.readOnly || readOnlyTab}
+          canWrite={readOnlyTab ? false : props.canWrite}
           rowId={rowId}
           showActions={true}
           onChangeView={handleChangeView}

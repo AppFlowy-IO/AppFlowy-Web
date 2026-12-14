@@ -132,6 +132,9 @@ export enum LinkPreviewType {
 export interface LinkPreviewBlockData extends BlockData {
   url?: string;
   preview_type?: LinkPreviewType;
+  caption?: string;
+  link_name?: string;
+  is_page_link?: boolean;
 }
 
 export enum FieldURLType {
@@ -191,6 +194,16 @@ export interface VideoBlockData extends BlockData {
   video_type?: VideoType;
   url_type?: DesktopVideoUrlType;
   name?: string;
+  caption?: string;
+  size_factor?: number;
+  file_size?: number;
+  uploaded_at?: number;
+  uploaded_by?: string;
+  duration_in_second?: number;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
+  retry_local_url?: string;
+  pending_upload_id?: string;
 }
 
 export enum AudioUrlType {
@@ -200,6 +213,10 @@ export enum AudioUrlType {
 }
 
 export interface AudioBlockData extends BlockData {
+  caption?: string;
+  thumbnail?: string;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
   url?: string;
   url_type?: AudioUrlType | string;
   name?: string;
@@ -327,6 +344,8 @@ export interface DatabaseNodeData extends BlockData {
   parent_id?: ViewId;
   database_id?: string;
   is_database_duplicate_placeholder?: boolean;
+  /** The block's view is still being made. Desktop writes and reads the same key. */
+  is_loading?: boolean;
 }
 
 export interface SubpageNodeData extends BlockData {
@@ -359,6 +378,8 @@ export interface Mention {
 
   // external link
   url?: string;
+  link_name?: string;
+  is_page_link?: boolean;
   type: MentionType;
 
   // mention person
@@ -1633,6 +1654,8 @@ export type LoadView = (
 ) => Promise<YDoc>;
 
 export interface LoadRowDocumentOptions {
+  /** Read only a hydrated local row body. A cache miss returns null without making a request. */
+  localOnly?: boolean;
   maxAttempts?: number;
   /** Require a successful server fetch instead of falling back to local cached content. */
   requireServerFetch?: boolean;
@@ -2181,7 +2204,6 @@ export interface View {
   last_viewed_at?: string;
   created_at?: string;
   database_relations?: DatabaseRelations;
-  publisher_email?: string;
   publish_name?: string;
   publish_timestamp?: string;
   parent_view_id?: string;
@@ -2957,7 +2979,12 @@ export interface ShareAccessDetails {
     type: string;
     page_id?: string;
   };
-  current_user_permission?: ObjectPermission | null;
+  current_user_permission?: (ObjectPermission & Partial<Pick<CollabObjectPermission, 'can_read' | 'can_share'>>) | null;
+  /** Additional page controls returned by newer Cloud access-details responses. */
+  share_capabilities?: {
+    can_manage_full_access: boolean;
+    can_manage_group_access: boolean;
+  };
   shared_with: IPeopleWithAccessType[];
   groups?: WorkspaceGroupViewPermission[];
 }

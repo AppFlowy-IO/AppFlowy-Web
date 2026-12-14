@@ -1,7 +1,7 @@
 import { ClientValidationError } from '@/application/errors/client-validation-error';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { getCurrentOutboxSession, getCurrentOutboxSessionGeneration } from '@/application/sync-outbox';
-import { getConfigValue } from '@/utils/runtime-config';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 export interface AtomicCreationOwner {
@@ -12,7 +12,7 @@ export interface AtomicCreationOwner {
 }
 
 function serverUrl(): string {
-  return getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud');
+  return getCloudBaseURL();
 }
 
 /** Token rotation preserves this witness; logout, workspace cutover and remount do not. */

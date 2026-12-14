@@ -1145,12 +1145,6 @@
   border-radius: 0;
   box-shadow: none;
 }
-.ps-map-mode-bar {
-  padding: 18px 36px 0;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-}
 .ps-map-page {
   padding: 26px 36px;
 }
@@ -1544,6 +1538,17 @@
   font-size: 10px;
   pointer-events: none;
 }
+.ps-map-hint.ps-map-refresh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 96px);
+  background: var(--background-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  pointer-events: auto;
+  z-index: 3;
+}
 .ps-node-detail {
   position: absolute;
   width: 300px;
@@ -1891,9 +1896,6 @@
   }
   .ps-map-hint {
     display: none;
-  }
-  .ps-map-mode-bar {
-    padding-left: 15px;
   }
   .ps-presenter {
     padding: 12px;

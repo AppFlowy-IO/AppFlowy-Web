@@ -57,7 +57,7 @@ function fixture(name = 'Stale view title') {
   const operations = { loadView } as unknown as AppOperationsContextType;
   const sync = { registerSyncContext, scheduleDeferredCleanup } as unknown as SyncInternalContextType;
   const tree = (view = crumb, variant = UIVariant.App) => (
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <AppOperationsContext.Provider value={operations}>
         <SyncInternalContext.Provider value={sync}>
           <BreadcrumbItem crumb={view} variant={variant} />

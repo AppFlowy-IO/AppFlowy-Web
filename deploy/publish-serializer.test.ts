@@ -339,6 +339,13 @@ describe('links to other published pages', () => {
 
   const hrefs = new Map([[childId, '/docs/child-page']]);
 
+  it('falls back before repeated references expand beyond the SSR work budget', () => {
+    const subpage = blk('sub_page', null, { view_id: childId });
+    const snapshot = doc(Array(5).fill(subpage), '', { childViews: [{ view_id: childId, name: 'a'.repeat(1024 * 1024) }] });
+
+    expect(serializePublishedPage(snapshot)).toEqual({ ok: false, reason: 'resource_limit' });
+  });
+
   it('links sub-page blocks and page mentions when their URL resolved', () => {
     expect(render([blk('sub_page', null, { view_id: childId })], hrefs)).toBe(
       '<p><a href="/docs/child-page">Child page</a></p>'

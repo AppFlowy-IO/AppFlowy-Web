@@ -10,21 +10,24 @@ import { DatabaseNode } from '@/components/editor/editor.type';
 export function captureBlockCreationTarget(editor: YjsEditor, blockId: string) {
   const root = editor.sharedRoot;
   let currentBlockId = blockId;
-  const assertCurrent = () => {
-    if (
-      editor.sharedRoot !== root ||
-      !YjsEditor.connected(editor) ||
-      editor.readOnly ||
-      editor.firstBody ||
-      !findSlateEntryByBlockId(editor, currentBlockId)
-    ) {
-      throw new Error('Database creation target is no longer editable');
+  const notEditable = () => new Error('Database creation target is no longer editable');
+  /** Throws when the editor no longer writes to the document the target was captured in. */
+  const assertEditable = () => {
+    if (editor.sharedRoot !== root || !YjsEditor.connected(editor) || editor.readOnly || editor.firstBody) {
+      throw notEditable();
     }
+  };
+
+  const assertCurrent = () => {
+    assertEditable();
+
+    if (!findSlateEntryByBlockId(editor, currentBlockId)) throw notEditable();
   };
 
   assertCurrent();
   return {
     assertCurrent,
+    assertEditable,
     replace(replaceBlock: (targetBlockId: string) => string | undefined) {
       assertCurrent();
       const replacementId = replaceBlock(currentBlockId);
