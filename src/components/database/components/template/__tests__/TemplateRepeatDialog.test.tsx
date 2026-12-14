@@ -33,6 +33,10 @@ it('describes each invalid field independently and saves the corrected rule', as
 
   load.mockResolvedValueOnce({ rule, save });
   const close = open();
+  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  fireEvent.change(preset, { target: { value: 'custom' } });
   const interval = await screen.findByRole('spinbutton', { name: 'Interval' });
   const zone = screen.getByLabelText('Time zone');
   const start = screen.getByLabelText('First occurrence');
@@ -72,6 +76,24 @@ it('allows retry after a transient load failure', async () => {
   load.mockRejectedValueOnce({ httpStatus: 503 }).mockResolvedValueOnce({ rule: null, save: jest.fn() });
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'button.retry' }));
-  await screen.findByLabelText('Frequency');
+  await screen.findByRole('combobox', { name: 'Repeat' });
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('reopens custom schedules and resets the interval when switching back to a preset', async () => {
+  const save = jest.fn();
+  const rule = { ...defaultRule(), interval: 3, start: '2029-03-04T14:00', timezone: 'Asia/Tokyo' };
+
+  load.mockResolvedValueOnce({ rule, save });
+  const close = open();
+  const preset = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Repeat' });
+
+  expect(preset.value).toBe('custom');
+  expect(screen.getByLabelText<HTMLSelectElement>('Frequency').value).toBe(rule.frequency);
+  expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('3');
+  fireEvent.change(preset, { target: { value: 'monthly' } });
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledWith({ ...rule, frequency: 'monthly', interval: 1 });
 });

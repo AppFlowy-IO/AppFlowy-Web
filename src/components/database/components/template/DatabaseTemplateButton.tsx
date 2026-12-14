@@ -264,9 +264,11 @@ function DatabaseTemplateEditor({
 export type DatabaseTemplateButtonVariant = 'default' | 'compact' | 'icon';
 
 export function DatabaseTemplateButton({
+  databaseName,
   variant: variantProp,
   compact = false,
 }: {
+  databaseName?: string;
   variant?: DatabaseTemplateButtonVariant;
   /** Alias of `variant='compact'`. */
   compact?: boolean;
@@ -321,7 +323,7 @@ export function DatabaseTemplateButton({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
 
-  const viewName = String(currentView?.get(YjsDatabaseKey.name) || 'this view');
+  const viewName = databaseName?.trim() || String(currentView?.get(YjsDatabaseKey.name) || 'this view');
   const templateDragData = useMemo(() => templates.map((template) => ({ id: template.templateId })), [templates]);
   const reorderTemplates = useCallback(
     ({

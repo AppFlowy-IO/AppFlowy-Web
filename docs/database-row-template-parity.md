@@ -41,11 +41,38 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
 | Dates, people, properties, This page | Data `template/variables.ts`, `cell.ts`, `creation/row-template-graph-data.ts` | Data `database_editor_row_template/variables.rs`, Flutter `application/template/template_variables.dart`, `template_mentions.dart` |
 | Repeat and nested copies | Data `template/schedule.ts`, `creation/row-template-graph-data.ts` | Manager `template_schedule.rs`, `template_schedule/rule.rs`, data `form_settings_snapshot/row_templates_snapshot.rs` |
 
+## Product guide scenarios
+
+[Notion's database template guide](https://www.notion.com/help/database-templates)
+describes both entry points. **New** creates a row with defaults. A template
+inside a blank page adds content to an existing row. In AppFlowy the latter
+preserves the title, other properties, icon and cover unless the user explicitly
+selects them through **Apply template**.
+
+| Journey | Web Playwright BDD | Premium Flutter coverage |
+| --- | --- | --- |
+| Create and identify the template | The `row-template-workflows.feature` background opens **New → New template**. Editing a duplicate checks the database name in the banner and the copy title. | `row_template_workflows` creates named templates and reopens them. Tab and menu widget tests check the database name and the fallback to a standalone view. |
+| Choose a template on a blank page, then edit the result | “Start a blank page with a saved template and personalize the result” verifies the original page title and reopens the unmodified template. “Start writing without a template” checks that typing hides suggestions. | “Choose a template on a blank page and personalize the copy” and the linked-grid scenario cover a new page, the original template and a filter bound to the destination. |
+| Edit, duplicate and delete | “Manage a copy without changing the original template” checks the copy name, renaming, deletion confirmation and the source body. | Mobile BDD checks the copy title, Repeat off and original rule after deletion. Rust checks the primary cell and other defaults. |
+| Repeat, customize and stop | Reopen an every-two-weeks schedule in Paris, check the interval, start and time zone, then disable it. The leap-day case changes a custom rule in another session. | The local and Cloud repeat features and the Flutter schedule sync suite exercise editing, saving, reopening and stopping. |
+| Nest a template inside a repeating parent | Manual and scheduled copies start child schedules. A daily parent is rejected. | `row_template_workflows` and `cloud_row_template_repeat` cover a weekly plan with a daily child. See the limits on end-to-end coverage below. |
+
+The [Notion repeat walkthrough](https://www.notion.com/help/guides/automate-work-repeating-database-templates)
+also includes several weekdays in one rule. AppFlowy supports one interval
+and start per template. Use separate weekly templates for different weekdays.
+Presets represent interval one. **Custom** exposes the unit and interval.
+Both use the same serialized rule and reopen without changing the time zone.
+
 ## UI behavior to check in both clients
 
 - Check the **New** menu with and without saved templates. Saved templates
   appear before the empty row, with **New template** at the bottom. Where
   scheduling is supported, **Repeat** comes first under **•••**.
+- Open a blank page with a title. Compare `ApplyTemplate.tsx` and
+  `useTemplateDestination.ts` with `inline_template_chooser.dart` and
+  `empty_row_template_button.dart`. A body can be inserted in one click.
+  A properties-only choice opens its options. Typing hides the list. Close
+  or edit the page during a slow copy and verify nothing is overwritten.
 - Type `@` in the title, a text property and the page. **When duplicated**
   offers Today, Now, In one week and Me. Keep fixed mentions available in
   the page menu. The text opt-in belongs to title and text property picks.

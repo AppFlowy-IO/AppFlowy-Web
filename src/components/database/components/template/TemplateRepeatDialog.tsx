@@ -25,6 +25,7 @@ const timeZones =
   (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
 const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick';
 const control = 'mt-1 w-full rounded-200 max-sm:h-10 max-sm:rounded-300 max-sm:text-base';
+const selectControl = `${control} h-8 min-w-0 border border-border-primary bg-surface-layer-03 px-2 text-sm font-normal text-text-primary hover:border-border-primary-hover focus-visible:border-border-theme-thick focus-visible:outline-none disabled:bg-fill-content-hover disabled:text-text-tertiary`;
 const label = 'flex min-w-0 flex-col text-xs font-medium text-text-secondary';
 const fieldError = 'mt-1 text-xs font-normal text-text-error';
 
@@ -44,7 +45,8 @@ export function TemplateRepeatDialog({
   const parent = useContext(TemplateParentContext);
   const [session, setSession] = useState<Session>();
   const [rule, setRule] = useState(defaultRule);
-  const [enabled, setEnabled] = useState(false);
+  const [mode, setMode] = useState<'off' | 'preset' | 'custom'>('off');
+  const enabled = mode !== 'off';
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -87,7 +89,7 @@ export function TemplateRepeatDialog({
       .then((loaded) => {
         if (controller.signal.aborted) return;
         setRule(loaded.rule ?? defaultRule());
-        setEnabled(Boolean(loaded.rule));
+        setMode(!loaded.rule ? 'off' : loaded.rule.interval === 1 ? 'preset' : 'custom');
         setSession(loaded);
       })
       .catch((reason: unknown) => {
@@ -113,6 +115,12 @@ export function TemplateRepeatDialog({
       if (!controller.signal.aborted) setSaving(false);
     }
   };
+
+  const frequencyOptions = frequencies.map((item) => (
+    <option key={item} value={item}>
+      {t('grid.rowTemplate.' + item, { defaultValue: item[0].toUpperCase() + item.slice(1) })}
+    </option>
+  ));
 
   return (
     <Dialog
@@ -158,29 +166,46 @@ export function TemplateRepeatDialog({
         {!session && !failure && <div role='status'>{t('button.loading', { defaultValue: 'Loading…' })}</div>}
         {session && (
           <fieldset disabled={saving} className='flex min-w-0 flex-col gap-3'>
-            <div className='flex min-w-0 flex-col gap-3 sm:flex-row'>
-              <label className={`${label} flex-1`}>
-                {t('grid.rowTemplate.frequency', { defaultValue: 'Frequency' })}
-                <select
-                  className={`${control} h-8 min-w-0 border border-border-primary bg-surface-layer-03 px-2 text-sm font-normal text-text-primary hover:border-border-primary-hover focus-visible:border-border-theme-thick focus-visible:outline-none disabled:bg-fill-content-hover disabled:text-text-tertiary`}
-                  value={enabled ? rule.frequency : ''}
-                  data-testid='template-repeat-frequency'
-                  onChange={(event) => {
-                    const frequency = frequencies.find((item) => item === event.target.value);
+            <label className={label}>
+              {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
+              <select
+                className={selectControl}
+                data-testid='template-repeat-frequency'
+                value={mode === 'preset' ? rule.frequency : enabled ? 'custom' : ''}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  const frequency = frequencies.find((item) => item === choice);
 
-                    setEnabled(!!frequency);
-                    if (frequency) setRule({ ...rule, frequency });
-                  }}
-                >
-                  {frequencies.map((item) => (
-                    <option key={item} value={item}>
-                      {t('grid.rowTemplate.' + item, { defaultValue: item[0].toUpperCase() + item.slice(1) })}
-                    </option>
-                  ))}
-                  <option value=''>{t('grid.rowTemplate.noRepeat', { defaultValue: 'Does not repeat' })}</option>
-                </select>
-              </label>
-              {enabled && (
+                  if (frequency) {
+                    setMode('preset');
+                    setRule({ ...rule, frequency, interval: 1 });
+                  } else {
+                    setMode(choice === 'custom' ? 'custom' : 'off');
+                  }
+                }}
+              >
+                {frequencyOptions}
+                <option value='custom'>{t('datePicker.reminderOptions.custom', { defaultValue: 'Custom' })}</option>
+                <option value=''>{t('grid.rowTemplate.noRepeat', { defaultValue: 'Does not repeat' })}</option>
+              </select>
+            </label>
+            {mode === 'custom' && (
+              <div className='flex min-w-0 flex-col gap-3 sm:flex-row'>
+                <label className={`${label} flex-1`}>
+                  {t('grid.rowTemplate.frequency', { defaultValue: 'Frequency' })}
+                  <select
+                    className={selectControl}
+                    data-testid='template-repeat-custom-unit'
+                    value={rule.frequency}
+                    onChange={(event) => {
+                      const frequency = frequencies.find((item) => item === event.target.value);
+
+                      if (frequency) setRule({ ...rule, frequency });
+                    }}
+                  >
+                    {frequencyOptions}
+                  </select>
+                </label>
                 <div className={`${label} sm:w-28`}>
                   <label htmlFor={id + '-interval'}>
                     {t('grid.rowTemplate.interval', { defaultValue: 'Interval' })}
@@ -204,8 +229,8 @@ export function TemplateRepeatDialog({
                     </span>
                   )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
             {enabled && (
               <>
                 <div className={label}>

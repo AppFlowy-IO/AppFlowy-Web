@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 
 import { hasYjsBlockContent } from '@/application/row-document/content';
 import { dataStringTOJson } from '@/application/slate-yjs/utils/yjs';
-import { YjsEditorKey } from '@/application/types';
+import { BlockType, YjsEditorKey } from '@/application/types';
 
 // Wire fields from Desktop's flowy-document/src/entities.rs. Using a small
 // protobuf descriptor keeps optional/new fields compatible without bundling
@@ -84,6 +84,24 @@ export function readTemplateDocumentEmptiness(doc: Y.Doc) {
 
 export function readRowDocumentEmptiness(doc: Y.Doc) {
   return readEmptiness(doc, 'row');
+}
+
+// An empty paragraph is the editor's starting point. Preserve intentional
+// spacing, pending uploads and other user-created blocks even without text.
+export function isBlankRowPage(doc: Y.Doc) {
+  if (doc.store.pendingDs || doc.store.pendingStructs) return false;
+  const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document);
+  const blocks = body instanceof Y.Map ? body.get(YjsEditorKey.blocks) : undefined;
+
+  if (!(blocks instanceof Y.Map) || blocks.size > 2) return false;
+  for (const block of blocks.values()) {
+    if (!(block instanceof Y.Map)) return false;
+    const type = block.get(YjsEditorKey.block_type);
+
+    if (type !== BlockType.Page && type !== BlockType.Paragraph) return false;
+  }
+
+  return readRowDocumentEmptiness(doc) === true;
 }
 
 function readEmptiness(doc: Y.Doc, kind: 'row' | 'template'): boolean | undefined {

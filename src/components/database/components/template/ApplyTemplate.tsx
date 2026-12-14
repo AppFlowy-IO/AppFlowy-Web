@@ -1,111 +1,131 @@
 import { Dialog } from '@mui/material';
 import { fromBase64 } from 'lib0/buffer';
-import isEqual from 'lodash-es/isEqual';
 import { FilePlus2 } from 'lucide-react';
-import { type RefObject, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
-import { useDatabase, useDatabaseContext } from '@/application/database-yjs/context';
 import { detachedDocument } from '@/application/database-yjs/creation/row-template-graph-data';
-import { RowMetaKey } from '@/application/database-yjs/database.type';
-import { useUpdateAnyCellDispatch } from '@/application/database-yjs/dispatch/cell';
-import { useUpdateRelationCellDispatch } from '@/application/database-yjs/dispatch/relation';
-import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch/row';
-import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import {
+  type DatabaseRowTemplate,
   useDatabaseRowTemplates,
-  sanitizeTemplateCells,
-  templateCellToRawData,
-  mergeTemplateViewDecorations,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
-import { captureTemplateDestination, ChangedPageError } from '@/application/database-yjs/template/apply';
-import { copyTemplateViews } from '@/application/database-yjs/template/apply-views';
-import {
-  decodeTemplateDocumentSnapshot,
-  readTemplateDocumentEmptiness,
-} from '@/application/database-yjs/template/document';
-import { resolveTemplate, templatePage, variableFields } from '@/application/database-yjs/template/variables';
-import { getCachedProviderDoc } from '@/application/db';
-import { getCachedRowSubDoc } from '@/application/services/js-services/cache';
-import type { YjsEditor } from '@/application/slate-yjs';
-import { YDatabaseRow, YjsDatabaseKey } from '@/application/types';
-import { useCurrentUserOptional } from '@/components/main/app.hooks';
+import { decodeTemplateDocumentSnapshot, isBlankRowPage } from '@/application/database-yjs/template/document';
+import { templatePage, variableFields } from '@/application/database-yjs/template/variables';
+import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
 import { Button } from '@/components/ui/button';
-import { Log } from '@/utils/log';
 
-import type { Doc } from 'yjs';
+import { useTemplateDestination, type TemplateDestination, type TemplatePage } from './useTemplateDestination';
 
-interface Props {
-  doc: Doc;
-  editorRef: RefObject<YjsEditor>;
-  row: YDatabaseRow;
-  rowId: string;
-  documentId: string;
-  workspaceId: string;
-}
-type Destination = ReturnType<typeof captureTemplateDestination>;
 const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick';
 const action = `${focus} rounded-200 max-sm:h-10 max-sm:rounded-300 max-sm:text-base`;
 const choice = `${focus} h-4 w-4 shrink-0 accent-fill-theme-thick`;
 
-export function ApplyTemplate(props: Props) {
-  const { t } = useTranslation();
-  const { templates } = useDatabaseRowTemplates();
-  const [target, setTarget] = useState<Destination>();
+interface Selection {
+  target: TemplateDestination;
+  templateId?: string;
+}
 
-  if (!templates.length && !target) return null;
+export function ApplyTemplate(props: TemplatePage) {
+  const { t } = useTranslation();
+  const { templates, store } = useDatabaseRowTemplates();
+  const capture = useTemplateDestination(props, store);
+  const [selection, setSelection] = useState<Selection>();
+  const [inserting, setInserting] = useState(false);
+  const { doc } = props;
+  const subscribe = useCallback(
+    (update: () => void) => {
+      doc.on('update', update);
+      return () => doc.off('update', update);
+    },
+    [doc]
+  );
+  const blank = useSyncExternalStore(subscribe, () => templates.length > 0 && isBlankRowPage(doc));
+
+  if (!templates.length && !selection) return null;
+
+  const choose = async (template?: DatabaseRowTemplate) => {
+    if (inserting || selection) return;
+    try {
+      const target = capture();
+
+      if (!target) return;
+      if (template && (!target.empty || !isBlankRowPage(doc))) return;
+      if (template) {
+        setInserting(true);
+        const result = await target.apply(template);
+
+        if (result.kind === 'failed') toast.error(result.message);
+        if (result.kind !== 'options') return;
+      }
+
+      setSelection({ target, templateId: template?.templateId });
+    } catch {
+      toast.error(
+        t('grid.rowTemplate.stale', {
+          defaultValue: 'The page or template changed. Close this dialog and try again.',
+        })
+      );
+    } finally {
+      setInserting(false);
+    }
+  };
+
   return (
-    <>
+    <div className='px-[var(--row-page-inset,96px)] max-sm:px-6'>
+      {blank && (
+        <div className='-mx-2 flex max-h-56 flex-col overflow-y-auto' data-testid='blank-page-templates'>
+          <span className='px-2 py-1 text-xs font-medium text-text-secondary'>
+            {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
+          </span>
+          {templates.map((template) => (
+            <Button
+              key={template.templateId}
+              type='button'
+              variant='ghost'
+              size='sm'
+              className={`${focus} w-full shrink-0 justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
+              disabled={inserting}
+              title={template.name}
+              onClick={() => void choose(template)}
+            >
+              {template.icon ? (
+                <span aria-hidden className='w-5 shrink-0 truncate'>
+                  {template.icon}
+                </span>
+              ) : (
+                <DocumentIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />
+              )}
+              <span className='truncate'>{template.name}</span>
+            </Button>
+          ))}
+        </div>
+      )}
       <Button
         variant='ghost'
         size='sm'
-        className={`${focus} ml-3 rounded-200 px-2 text-text-secondary max-sm:h-10`}
+        className={`${focus} -ml-2 rounded-200 px-2 text-text-secondary max-sm:h-10`}
         data-testid='apply-template'
-        onClick={() => {
-          const editor = props.editorRef.current;
-
-          if (!editor || editor.readOnly || editor.sharedRoot.doc !== props.doc) return;
-          try {
-            editor.flushLocalChanges();
-            setTarget(captureTemplateDestination(props.doc));
-          } catch {
-            toast.error(
-              t('grid.rowTemplate.stale', {
-                defaultValue: 'The page or template changed. Close this dialog and try again.',
-              })
-            );
-          }
-        }}
+        disabled={inserting}
+        onClick={() => void choose()}
       >
         <FilePlus2 aria-hidden className='h-5 w-5 text-icon-secondary' />
         {t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
       </Button>
-      {target && <ApplyDialog {...props} target={target} onClose={() => setTarget(undefined)} />}
-    </>
+      {selection && <ApplyDialog {...selection} templates={templates} onClose={() => setSelection(undefined)} />}
+    </div>
   );
 }
 
 function ApplyDialog({
-  doc,
-  row,
-  rowId,
-  documentId,
-  workspaceId,
-  editorRef,
   target,
+  templateId,
+  templates,
   onClose,
-}: Props & { target: Destination; onClose: () => void }) {
+}: Selection & { templates: DatabaseRowTemplate[]; onClose: () => void }) {
   const { t } = useTranslation();
-  const context = useDatabaseContext();
-  const database = useDatabase();
-  const actor = useCurrentUserOptional();
-  const updateCell = useUpdateAnyCellDispatch();
-  const updateRelation = useUpdateRelationCellDispatch();
-  const updateMeta = useUpdateRowMetaDispatch(rowId);
-  const { templates, store } = useDatabaseRowTemplates();
-  const [id, setId] = useState(templates[0]?.templateId ?? '');
+  const [id, setId] = useState(templateId ?? templates[0]?.templateId ?? '');
   const [replace, setReplace] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [properties, setProperties] = useState(false);
@@ -116,7 +136,6 @@ function ApplyDialog({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
-  const active = useRef(false);
   const selected = templates.find((template) => template.templateId === id);
   // Older writers may have saved the wrong flag for an inline Flutter paragraph.
   // Decode only the selected archive. The submit path reports any corrupt data.
@@ -158,182 +177,16 @@ function ApplyDialog({
     wasConfirming.current = confirm;
   }, [confirm]);
 
-  const initial = useRef({
-    row,
-    doc,
-    database,
-    workspaceId,
-    rowId,
-    documentId,
-    user: actor?.uuid,
-    editor: editorRef.current,
-    restore: context.databaseDoc.databaseRestoreId,
-    version: context.databaseDoc.version,
-  });
-
-  useLayoutEffect(() => {
-    const start = initial.current;
-
-    active.current =
-      start.row === row &&
-      start.doc === doc &&
-      start.database === database &&
-      start.workspaceId === workspaceId &&
-      start.user === actor?.uuid &&
-      start.rowId === rowId &&
-      start.documentId === documentId &&
-      !context.readOnly &&
-      context.canWrite !== false;
-    return () => {
-      active.current = false;
-    };
-  }, [row, doc, database, workspaceId, actor?.uuid, rowId, documentId, context.readOnly, context.canWrite]);
-
   const apply = async () => {
     if (!selected || disabled) return;
     if (replace && !confirm) return setConfirm(true);
-    const assertWritable = () => {
-      const editor = editorRef.current;
-
-      if (
-        !active.current ||
-        !editor ||
-        editor !== initial.current.editor ||
-        editor.readOnly ||
-        editor.sharedRoot.doc !== doc ||
-        context.databaseDoc.databaseRestoreId !== initial.current.restore ||
-        context.databaseDoc.version !== initial.current.version
-      )
-        throw new ChangedPageError();
-    };
-
-    const assertCurrent = () => {
-      assertWritable();
-      editorRef.current?.flushLocalChanges();
-      target.assertCurrent();
-      if (
-        !isEqual(
-          store.read().templates.find((item) => item.templateId === id),
-          selected
-        )
-      )
-        throw new ChangedPageError();
-    };
-
     setBusy(true);
-    setError('');
-    let started = false;
-    const created = new Set<string>();
+    const result = await target.apply(selected, { properties, appearance, replace });
 
-    try {
-      assertCurrent();
-      let live;
-      const sourceId = selected.docViewId;
-
-      if (!selected.documentData?.length && !selected.isDocumentEmpty) {
-        const cached = getCachedRowSubDoc(sourceId) ?? getCachedProviderDoc(sourceId);
-
-        live =
-          cached && readTemplateDocumentEmptiness(cached) === false ? cached : await context.loadRowDocument?.(sourceId);
-        if (!live || readTemplateDocumentEmptiness(live) !== false) throw new Error('Missing template body');
-      }
-
-      const resolved = resolveTemplate(selected, documentId, actor, live ?? undefined);
-      let template = resolved.template;
-
-      if (appearance && templateDecorationsNeedResolution(template) && sourceId && context.loadViewMeta) {
-        template = mergeTemplateViewDecorations(template, await context.loadViewMeta(sourceId));
-      }
-
-      assertCurrent();
-      if (resolved.documentState) {
-        const source = detachedDocument(resolved.documentState, sourceId);
-
-        try {
-          await copyTemplateViews({
-            context,
-            database,
-            source,
-            workspaceId,
-            rowId,
-            documentId,
-            template,
-            created,
-            assertCurrent,
-            assertWritable,
-            firstBody: Boolean(editorRef.current?.firstBody),
-          });
-          assertCurrent();
-          target.commit(source, replace);
-          started = true;
-        } finally {
-          source.destroy();
-        }
-      } else if (!template.isDocumentEmpty || (!appearance && !properties) || replace) {
-        throw new Error('Missing template content');
-      }
-
-      if (properties) {
-        const fields = database.get(YjsDatabaseKey.fields);
-        const group = {};
-
-        for (const [fieldId, value] of Object.entries(sanitizeTemplateCells(database, template.defaultCells))) {
-          assertWritable();
-          const type = Number(fields.get(fieldId)?.get(YjsDatabaseKey.type));
-
-          started = true;
-          if (value.type === 'relation') {
-            const previous = getRelationRowIdsFromCell(row.get(YjsDatabaseKey.cells)?.get(fieldId));
-
-            await updateRelation(rowId, fieldId, {
-              insertedRowIds: value.value.filter((id) => !previous.includes(id)),
-              removedRowIds: previous.filter((id) => !value.value.includes(id)),
-            });
-          } else {
-            const date =
-              value.type === 'date_time'
-                ? { includeTime: !!value.includeTime, isRange: false, endTimestamp: '' }
-                : undefined;
-            const status = await updateCell(
-              rowId,
-              fieldId,
-              templateCellToRawData(value, type),
-              { historyGroup: group },
-              date
-            );
-
-            if (status !== 'written' && status !== 'noop') throw new Error('Property write failed');
-          }
-        }
-      }
-
-      if (appearance) {
-        assertWritable();
-        started = true;
-        if (template.icon !== undefined) updateMeta(RowMetaKey.IconId, template.icon);
-        if (template.cover !== undefined) updateMeta(RowMetaKey.CoverId, template.cover);
-      }
-
-      onClose();
-    } catch (reason) {
-      Log.warn('[ApplyTemplate] Failed to apply template', { name: reason instanceof Error ? reason.name : 'unknown' });
-      if (!started) await Promise.allSettled([...created].map((id) => context.deletePage?.(id)));
-      setError(
-        started
-          ? t('grid.rowTemplate.partial', {
-              defaultValue: 'Some changes were saved. Review the page before trying again.',
-            })
-          : reason instanceof ChangedPageError
-          ? t('grid.rowTemplate.stale', {
-              defaultValue: 'The page or template changed. Close this dialog and try again.',
-            })
-          : t('grid.rowTemplate.applyFailed', {
-              defaultValue: 'Could not copy the complete template. Your page is unchanged.',
-            })
-      );
-      setBusy(false);
-      setConfirm(false);
-    }
+    if (result.kind === 'applied') return onClose();
+    if (result.kind === 'failed') setError(result.message);
+    setBusy(false);
+    setConfirm(false);
   };
 
   return (

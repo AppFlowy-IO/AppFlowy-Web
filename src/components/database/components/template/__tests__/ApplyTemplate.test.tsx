@@ -9,7 +9,6 @@ import { YDatabaseRow, YDoc, YjsEditorKey } from '@/application/types';
 
 import { ApplyTemplate } from '../ApplyTemplate';
 
-
 const mockTemplate = { templateId: 'id', name: 'Weekly review', defaultCells: {}, icon: '', cover: '' };
 const mockTemplates: (typeof mockTemplate & { isDocumentEmpty: boolean; documentData?: number[] })[] = [];
 const mockDatabase = { databaseDoc: {} };
@@ -27,19 +26,25 @@ jest.mock('@/application/database-yjs/dispatch/relation', () => ({ useUpdateRela
 jest.mock('@/application/database-yjs/dispatch/row', () => ({ useUpdateRowMetaDispatch: jest.fn() }));
 jest.mock('@/application/database-yjs/template', () => ({
   ...jest.requireActual('@/application/database-yjs/template/decoration'),
-  useDatabaseRowTemplates: () => ({ templates: mockTemplates }),
+  useDatabaseRowTemplates: () => ({
+    templates: mockTemplates,
+    store: { read: () => ({ templates: mockTemplates }) },
+  }),
 }));
 jest.mock('@/application/database-yjs/template/apply', () => ({
-  captureTemplateDestination: () => ({ empty: false, commit: mockCommit }),
+  ...jest.requireActual('@/application/database-yjs/template/apply'),
+  captureTemplateDestination: (doc: Y.Doc) => ({
+    empty: doc.getMap('data').has('document'),
+    assertCurrent: jest.fn(),
+    commit: mockCommit,
+  }),
 }));
 jest.mock('@/application/database-yjs/template/apply-views', () => ({}));
 jest.mock('@/application/db', () => ({}));
 jest.mock('@/application/services/js-services/cache', () => ({}));
 jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => undefined }));
 
-function open(template: (typeof mockTemplates)[number]) {
-  mockTemplates.splice(0, mockTemplates.length, template);
-  const doc = new Y.Doc();
+function mountPage(doc: Y.Doc) {
   const editor = { sharedRoot: { doc }, flushLocalChanges: jest.fn() } as unknown as YjsEditor;
 
   render(
@@ -52,6 +57,12 @@ function open(template: (typeof mockTemplates)[number]) {
       editorRef={{ current: editor }}
     />
   );
+  return editor;
+}
+
+function open(template: (typeof mockTemplates)[number]) {
+  mockTemplates.splice(0, mockTemplates.length, template);
+  mountPage(new Y.Doc());
   fireEvent.click(screen.getByTestId('apply-template'));
 }
 
@@ -95,4 +106,49 @@ it('allows dynamic properties on an otherwise empty template', () => {
   expect(screen.queryByRole('status')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', { name: /Apply properties/ }));
   expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(false);
+});
+
+it('opens options for the chosen property-only template without writing the title', async () => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  mockTemplates.splice(
+    0,
+    mockTemplates.length,
+    { ...mockTemplate, isDocumentEmpty: false },
+    {
+      ...mockTemplate,
+      templateId: 'next',
+      name: 'Team notes',
+      isDocumentEmpty: true,
+      defaultCells: { title: { type: 'text', value: 'Team notes' } },
+    }
+  );
+  mountPage(doc);
+  fireEvent.click(screen.getByRole('button', { name: 'Team notes' }));
+  const source = await screen.findByTestId<HTMLSelectElement>('apply-template-source');
+
+  expect(source.value).toBe('next');
+  expect(screen.getByRole('checkbox', { name: /Apply properties/, checked: false })).toBeTruthy();
+  expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(true);
+  expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it('checks the live editor again after flushing local typing from an empty page', () => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  mockTemplates.splice(0, mockTemplates.length, { ...mockTemplate, isDocumentEmpty: false });
+  const editor = mountPage(doc);
+
+  jest.mocked(editor.flushLocalChanges).mockImplementationOnce(() => {
+    const { blocks, page } = templatePage(doc);
+    const paragraph = Array.from(blocks.values()).find((block) => block !== page)!;
+
+    paragraph.set(YjsEditorKey.block_type, 'heading');
+  });
+  fireEvent.click(screen.getByRole('button', { name: mockTemplate.name }));
+  expect(screen.queryByTestId('blank-page-templates')).toBeNull();
+  expect(screen.queryByTestId('apply-template-source')).toBeNull();
+  expect(mockCommit).not.toHaveBeenCalled();
 });

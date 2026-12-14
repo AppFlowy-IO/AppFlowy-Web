@@ -8,7 +8,13 @@ import { waitForGridReady } from '../../support/database-ui-helpers';
 import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
 import { createNamedGridDatabase } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetail, typeInRowDocument } from '../../support/row-detail-helpers';
-import { addDatabaseView, expectDatabaseBlockViews } from '../../support/row-template-helpers';
+import {
+  addDatabaseView,
+  editTemplate,
+  expectDatabaseBlockViews,
+  openTemplateActions,
+  openTemplateMenu,
+} from '../../support/row-template-helpers';
 import {
   action,
   body,
@@ -48,6 +54,70 @@ Given(
     await closeEditor(page);
   }
 );
+
+const suggestions = (page: Page) => modal(page).getByTestId('blank-page-templates');
+
+When('I open a page with a title and an empty body', async ({ page }) => {
+  await openRowDetail(page);
+  await expect(suggestions(page).getByText('Choose a template', { exact: true })).toBeVisible();
+  await expect(body(page)).toBeVisible();
+});
+
+When('I choose {string} from the suggestions on the page', async ({ page }, name: string) => {
+  await suggestions(page).getByRole('button', { name, exact: true }).click();
+  await expect(page.getByTestId('apply-template-source')).toHaveCount(0);
+});
+
+Then('the template suggestions disappear', async ({ page }) => {
+  await expect(suggestions(page)).toHaveCount(0);
+  await expect(modal(page).getByTestId('apply-template')).toBeVisible();
+});
+
+When('I write my own notes instead of choosing a template', async ({ page }) => {
+  await typeInRowDocument(page, 'My own notes');
+  await expect(body(page)).toContainText('My own notes');
+});
+
+When('I add {string} to the new content', async ({ page }, text: string) => {
+  await body(page).getByText('Priorities', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(text);
+  await expect(body(page)).toContainText(text);
+  await closeRowDetailWithEscape(page);
+});
+
+When('I duplicate {string} and rename the copy to {string}', async ({ page }, original: string, name: string) => {
+  await openTemplateActions(page, original);
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  const editor = await editTemplate(page, original + ' (Copy)');
+
+  await expect(editor.getByTestId('database-template-editor-banner')).toContainText('Editorial planning');
+  await expect(editor.getByTestId('row-title-input')).toHaveValue(original + ' (Copy)');
+  await expect(editor.getByTestId('editor-content')).toContainText('Priorities');
+  await editor.getByTestId('row-title-input').fill(name);
+  await closeEditor(page);
+});
+
+When('I delete the {string} template from its menu', async ({ page }, name: string) => {
+  await openTemplateActions(page, name);
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(page.getByTestId('database-template-delete-dialog')).toContainText(name);
+  await page.getByTestId('database-template-delete-confirm').click();
+  await expect(page.getByTestId('database-template-delete-dialog')).toBeHidden();
+  const menu = await openTemplateMenu(page);
+
+  await expect(menu.getByText(name, { exact: true })).toHaveCount(0);
+  await expect(menu.getByText('Weekly review', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+Then('the original template still contains only {string}', async ({ page }, text: string) => {
+  const editor = await editTemplate(page, 'Weekly review');
+
+  await expect(editor.getByTestId('editor-content')).toHaveText(text);
+  await closeEditor(page);
+});
 
 When('I open an existing row and insert the template content', async ({ page }) => {
   await openRowDetail(page);
@@ -170,7 +240,8 @@ Then("the new row shows today's date and resolved date and creator mentions", as
 
 When('I schedule the template every two weeks in Paris', async ({ page }) => {
   await action(page, 'repeat');
-  await frequency(page).selectOption('weekly');
+  await frequency(page).selectOption('custom');
+  await page.getByTestId('template-repeat-custom-unit').selectOption('weekly');
   const dialog = repeat(page);
   const interval = dialog.getByRole('spinbutton');
   const zone = dialog.getByTestId('template-repeat-zone');
@@ -188,7 +259,8 @@ When('I schedule the template every two weeks in Paris', async ({ page }) => {
 
 Then('reopening Repeat shows the saved rule', async ({ page }) => {
   await action(page, 'repeat');
-  await expect(frequency(page)).toHaveValue('weekly');
+  await expect(frequency(page)).toHaveValue('custom');
+  await expect(page.getByTestId('template-repeat-custom-unit')).toHaveValue('weekly');
   await expect(repeat(page).getByRole('spinbutton')).toHaveValue('2');
   await expect(page.getByTestId('template-repeat-start')).toHaveValue('2099-02-03T09:30');
   await expect(page.getByTestId('template-repeat-zone')).toHaveValue('Europe/Paris');

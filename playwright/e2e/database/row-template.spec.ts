@@ -368,7 +368,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
       return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
     });
-    const headerStyle = await initialMenu.getByText('Templates for Grid').evaluate((element) => {
+    const headerStyle = await initialMenu.getByText(`Templates for ${databaseName}`).evaluate((element) => {
       const style = getComputedStyle(element);
 
       return { fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight };
@@ -392,7 +392,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     const editor = await createTemplate(page, originalName);
 
-    await expect(editor.getByTestId('database-template-editor-banner')).toHaveText("You're editing a template in Grid");
+    await expect(editor.getByTestId('database-template-editor-banner')).toHaveText(`You're editing a template in ${databaseName}`);
     await expect(editor.locator('.row-properties')).toBeVisible();
     await expect(editor.getByText('New property', { exact: true })).toHaveCount(0);
     const editorBox = await editor.boundingBox();

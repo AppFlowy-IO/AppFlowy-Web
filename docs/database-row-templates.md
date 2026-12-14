@@ -3,7 +3,8 @@
 Before changing this workflow, check the [Web and Premium implementation map
 and two-way tests](database-row-template-parity.md).
 
-Open the arrow next to **New** in a database. The menu lets you create, edit,
+Open the arrow next to **New** in a database. The menu and editor banner
+show the database name when available, falling back to the tab name. The menu lets you create, edit,
 duplicate, reorder and delete templates. Its **Empty row** action bypasses the
 default once. A shared default applies to every view without an override.
 Choose **Set as default for this view** or **Start blank in this view** for a
@@ -23,11 +24,15 @@ persistent override. **Use database default in this view** clears it.
   the dynamic choice.
 - In a linked database inside a template, a relation filter targeting the parent
   database can use **This page**. Each copy resolves the filter to its own row.
+- On a blank page, pick a saved template under **Choose a template** to insert
+  its body. Editing the result leaves the source unchanged. Typing hides the list.
+  A template with only properties or appearance opens its options.
 - On an existing row, **Apply template** inserts content into an empty page or
   appends to a populated page. Replacing existing blocks requires confirmation.
   The title and properties, and the icon and cover, are separate opt-ins.
   Save the row body before applying a template with child views.
-- **Repeat** supports daily, weekly, monthly and yearly intervals, a start time
+- In **••• → Repeat**, choose Daily, Weekly, Monthly or Yearly for an interval of
+  one. Choose **Custom** to change the interval. Both allow a start time
   and a time zone. Stop a rule from the same dialog. A schedule on a template
   inside an owned database stays dormant until the parent is copied. A linked
   database keeps its own schedules. The outer template counts as level one of

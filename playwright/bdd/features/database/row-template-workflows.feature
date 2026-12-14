@@ -4,6 +4,24 @@ Feature: Use a database template in Web
     When the RowTemplate user signs in anonymously
     And I have a grid with a template called "Weekly review" containing "Priorities"
 
+  Scenario: Start a blank page with a saved template and personalize the result
+    When I open a page with a title and an empty body
+    And I choose "Weekly review" from the suggestions on the page
+    Then the page contains "Priorities" and retains its title
+    And the template suggestions disappear
+    When I add "Follow up" to the new content
+    Then the original template still contains only "Priorities"
+
+  Scenario: Start writing without a template
+    When I open a page with a title and an empty body
+    And I write my own notes instead of choosing a template
+    Then the template suggestions disappear
+
+  Scenario: Manage a copy without changing the original template
+    When I duplicate "Weekly review" and rename the copy to "Team meeting"
+    And I delete the "Team meeting" template from its menu
+    Then the original template still contains only "Priorities"
+
   Scenario: Insert, append and safely replace existing content
     When I open an existing row and insert the template content
     Then the page contains "Priorities" and retains its title

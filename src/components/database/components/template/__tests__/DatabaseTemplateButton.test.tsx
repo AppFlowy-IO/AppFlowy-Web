@@ -230,6 +230,18 @@ describe('DatabaseTemplateButton', () => {
     expect(screen.getByTestId('database-template-menu-trigger').className).toContain('w-6');
   });
 
+  it('names the database in the menu and banner when the tab has a different label', async () => {
+    const { Wrapper } = setup();
+
+    render(<DatabaseTemplateButton databaseName='Editorial planning' />, { wrapper: Wrapper });
+    await openMenu();
+    expect(await screen.findByText('Templates for Editorial planning')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('database-template-create'));
+    const banner = await screen.findByTestId('database-template-editor-banner');
+
+    expect(banner.textContent).toBe("You're editing a template in Editorial planning");
+  });
+
   it('opens a private template draft without publishing a row or document', async () => {
     const { Wrapper, context, database, view, rows, createRowDocument } = setup();
     const loadViewMeta = jest.fn().mockRejectedValue(new Error('new templates must not need a view lookup'));

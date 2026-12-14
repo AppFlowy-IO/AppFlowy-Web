@@ -164,7 +164,7 @@ Then(
     await closeEditor(page);
     await action(page, 'repeat');
     await expect(frequency(page)).toHaveValue('daily');
-    await expect(repeat(page).getByRole('spinbutton')).toHaveValue('1');
+    await expect(repeat(page).getByRole('spinbutton')).toHaveCount(0);
     await expect(page.getByTestId('template-repeat-start')).toHaveValue(start);
     await expect(page.getByTestId('template-repeat-zone')).toHaveValue('UTC');
   }
@@ -267,7 +267,8 @@ Then('reopening Web shows both resolved mentions and leaves the template variabl
 const annual = { frequency: 'yearly', interval: 365, start: '2096-02-29T08:15', timezone: 'Asia/Kathmandu' };
 
 async function expectAnnual(page: Page) {
-  await expect(frequency(page)).toHaveValue(annual.frequency);
+  await expect(frequency(page)).toHaveValue('custom');
+  await expect(page.getByTestId('template-repeat-custom-unit')).toHaveValue(annual.frequency);
   await expect(repeat(page).getByRole('spinbutton')).toHaveValue(String(annual.interval));
   await expect(page.getByTestId('template-repeat-start')).toHaveValue(annual.start);
   await expect(page.getByTestId('template-repeat-zone')).toHaveValue(annual.timezone);
@@ -278,10 +279,11 @@ When(
   async ({ page, browser, $testInfo }) => {
     await withTemplatePeer(page, browser, $testInfo, async (peer) => {
       await action(peer, 'repeat');
-      await expect(frequency(peer)).toHaveValue('weekly');
+      await expect(frequency(peer)).toHaveValue('custom');
+      await expect(peer.getByTestId('template-repeat-custom-unit')).toHaveValue('weekly');
       await expect(repeat(peer).getByRole('spinbutton')).toHaveValue('2');
       await expect(peer.getByTestId('template-repeat-zone')).toHaveValue('Europe/Paris');
-      await frequency(peer).selectOption(annual.frequency);
+      await peer.getByTestId('template-repeat-custom-unit').selectOption(annual.frequency);
       await repeat(peer).getByRole('spinbutton').fill(String(annual.interval));
       await peer.getByTestId('template-repeat-zone').fill(annual.timezone);
       await peer.getByTestId('template-repeat-start').fill(annual.start);

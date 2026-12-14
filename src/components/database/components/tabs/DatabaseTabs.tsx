@@ -69,7 +69,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       databasePageId,
       selectedViewId,
       setSelectedViewId,
-      viewName: _viewName,
+      viewName,
       onViewAddedToDatabase,
       onBeforeViewAddedToDatabase,
       onAfterViewAddedToDatabase,
@@ -640,7 +640,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
             data-testid='database-actions-container'
             style={{ opacity: readOnly || showActions ? 1 : 0 }}
           >
-            <DatabaseActions />
+            <DatabaseActions databaseName={meta?.name || viewName} />
           </div>
         </div>
 
