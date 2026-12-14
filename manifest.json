@@ -1,0 +1,562 @@
+[
+  {
+    "file": "01-assign-reviewer.mp4",
+    "title": "Assign a reviewer",
+    "scenario": "Status changes",
+    "source": "fixture",
+    "duration": 12.08,
+    "bytes": 497521
+  },
+  {
+    "file": "02-phone-prefix.mp4",
+    "title": "Fill in a state from an area code",
+    "scenario": "Property edits",
+    "source": "fixture",
+    "duration": 16.56,
+    "bytes": 569450
+  },
+  {
+    "file": "03-add-contributor.mp4",
+    "title": "Add a blog contributor",
+    "scenario": "People",
+    "source": "fixture",
+    "duration": 15.32,
+    "bytes": 595957
+  },
+  {
+    "file": "04-slack.mp4",
+    "title": "Announce new tasks in Slack",
+    "scenario": "New rows",
+    "source": "fixture",
+    "duration": 11.48,
+    "bytes": 425733
+  },
+  {
+    "file": "05-any.mp4",
+    "title": "Watch two kinds of edits",
+    "scenario": "Any trigger",
+    "source": "fixture",
+    "duration": 13.8,
+    "bytes": 510025
+  },
+  {
+    "file": "06-all.mp4",
+    "title": "Require both edits",
+    "scenario": "All triggers",
+    "source": "fixture",
+    "duration": 15.96,
+    "bytes": 552692
+  },
+  {
+    "file": "07-notify-assignee.mp4",
+    "title": "Notify a task\u2019s assignees",
+    "scenario": "Notifications",
+    "source": "fixture",
+    "duration": 13.92,
+    "bytes": 532814
+  },
+  {
+    "file": "08-deletion.mp4",
+    "title": "Track deleted tasks",
+    "scenario": "Deleted rows",
+    "source": "fixture",
+    "duration": 11.88,
+    "bytes": 413826
+  },
+  {
+    "file": "09-tags.mp4",
+    "title": "Remove a completed label",
+    "scenario": "Multiple select",
+    "source": "fixture",
+    "duration": 14.92,
+    "bytes": 472482
+  },
+  {
+    "file": "10-create.mp4",
+    "title": "Copy a task to the archive",
+    "scenario": "Cross-database rows",
+    "source": "fixture",
+    "duration": 13.88,
+    "bytes": 566562
+  },
+  {
+    "file": "11-edit-matching.mp4",
+    "title": "Update matching rows",
+    "scenario": "Cross-database edits",
+    "source": "fixture",
+    "duration": 17.52,
+    "bytes": 589671
+  },
+  {
+    "file": "12-subtasks.mp4",
+    "title": "Update linked subtasks",
+    "scenario": "Relation variables",
+    "source": "fixture",
+    "duration": 17.64,
+    "bytes": 631842
+  },
+  {
+    "file": "13-due-date.mp4",
+    "title": "Set a deadline one week out",
+    "scenario": "Date arithmetic",
+    "source": "fixture",
+    "duration": 10.8,
+    "bytes": 376351
+  },
+  {
+    "file": "14-expression.mp4",
+    "title": "Calculate an estimate",
+    "scenario": "Formula expressions",
+    "source": "fixture",
+    "duration": 11.8,
+    "bytes": 416426
+  },
+  {
+    "file": "15-email.mp4",
+    "title": "Send a workspace email",
+    "scenario": "Email",
+    "source": "fixture",
+    "duration": 12.0,
+    "bytes": 373576
+  },
+  {
+    "file": "16-gmail.mp4",
+    "title": "Send a Gmail update",
+    "scenario": "Connected accounts",
+    "source": "fixture",
+    "duration": 13.64,
+    "bytes": 492729
+  },
+  {
+    "file": "17-gmail-addresses.mp4",
+    "title": "Set copies and replies",
+    "scenario": "Gmail addressing",
+    "source": "fixture",
+    "duration": 22.0,
+    "bytes": 840844
+  },
+  {
+    "file": "18-gmail-people.mp4",
+    "title": "Email the people on a row",
+    "scenario": "Dynamic recipients",
+    "source": "fixture",
+    "duration": 18.16,
+    "bytes": 670025
+  },
+  {
+    "file": "19-webhook.mp4",
+    "title": "Send selected properties",
+    "scenario": "Webhooks",
+    "source": "fixture",
+    "duration": 11.72,
+    "bytes": 489151
+  },
+  {
+    "file": "20-register-endpoint.mp4",
+    "title": "Register a webhook",
+    "scenario": "Webhook setup",
+    "source": "fixture",
+    "duration": 18.64,
+    "bytes": 651655
+  },
+  {
+    "file": "21-recurrence.mp4",
+    "title": "Schedule a weekly check",
+    "scenario": "Recurring rules",
+    "source": "fixture",
+    "duration": 18.24,
+    "bytes": 642526
+  },
+  {
+    "file": "22-rich-text.mp4",
+    "title": "Build a personal message",
+    "scenario": "Rich text",
+    "source": "fixture",
+    "duration": 18.56,
+    "bytes": 718521
+  },
+  {
+    "file": "23-created-row.mp4",
+    "title": "Edit the row you just made",
+    "scenario": "Multiple actions",
+    "source": "fixture",
+    "duration": 18.8,
+    "bytes": 661776
+  },
+  {
+    "file": "24-duplicate.mp4",
+    "title": "Duplicate a rule",
+    "scenario": "Rule management",
+    "source": "fixture",
+    "duration": 9.52,
+    "bytes": 374672
+  },
+  {
+    "file": "25-pause.mp4",
+    "title": "Pause and resume a rule",
+    "scenario": "Rule management",
+    "source": "fixture",
+    "duration": 9.08,
+    "bytes": 318867
+  },
+  {
+    "file": "26-delete.mp4",
+    "title": "Delete a rule",
+    "scenario": "Rule management",
+    "source": "fixture",
+    "duration": 8.48,
+    "bytes": 257279
+  },
+  {
+    "file": "27-conflict.mp4",
+    "title": "Recover a concurrent edit",
+    "scenario": "Revision conflicts",
+    "source": "fixture",
+    "duration": 11.8,
+    "bytes": 546223
+  },
+  {
+    "file": "28-confirmation.mp4",
+    "title": "Confirm a Button action",
+    "scenario": "Button clicks",
+    "source": "fixture",
+    "duration": 8.04,
+    "bytes": 196347
+  },
+  {
+    "file": "29-retry.mp4",
+    "title": "Retry a Button safely",
+    "scenario": "Personal connections",
+    "source": "fixture",
+    "duration": 9.0,
+    "bytes": 200870
+  },
+  {
+    "file": "30-direct.mp4",
+    "title": "Run a Button in one click",
+    "scenario": "Button clicks",
+    "source": "fixture",
+    "duration": 6.44,
+    "bytes": 184420
+  },
+  {
+    "file": "31-button-target.mp4",
+    "title": "Open a newly created row",
+    "scenario": "Button settings",
+    "source": "fixture",
+    "duration": 11.24,
+    "bytes": 372946
+  },
+  {
+    "file": "32-row-guest.mp4",
+    "title": "Set up one shared row",
+    "scenario": "Guest editing",
+    "source": "fixture",
+    "duration": 10.96,
+    "bytes": 341299
+  },
+  {
+    "file": "33-recover.mp4",
+    "title": "Repair a failed rule",
+    "scenario": "Inbox recovery",
+    "source": "fixture",
+    "duration": 10.08,
+    "bytes": 296429
+  },
+  {
+    "file": "34-view.mp4",
+    "title": "Watch one database view",
+    "scenario": "View scope",
+    "source": "fixture",
+    "duration": 14.08,
+    "bytes": 512441
+  },
+  {
+    "file": "35-order.mp4",
+    "title": "Reorder a workflow",
+    "scenario": "Action order",
+    "source": "fixture",
+    "duration": 14.0,
+    "bytes": 526050
+  },
+  {
+    "file": "36-nested.mp4",
+    "title": "Combine filter conditions",
+    "scenario": "Conditional updates",
+    "source": "fixture",
+    "duration": 22.08,
+    "bytes": 897077
+  },
+  {
+    "file": "37-rotate.mp4",
+    "title": "Rotate a signing secret",
+    "scenario": "Webhook maintenance",
+    "source": "fixture",
+    "duration": 14.12,
+    "bytes": 573056
+  },
+  {
+    "file": "38-remove-endpoint.mp4",
+    "title": "Remove an old endpoint",
+    "scenario": "Webhook maintenance",
+    "source": "fixture",
+    "duration": 13.0,
+    "bytes": 484073
+  },
+  {
+    "file": "39-button-rule.mp4",
+    "title": "Create a Button rule",
+    "scenario": "Button setup",
+    "source": "fixture",
+    "duration": 11.68,
+    "bytes": 401106
+  },
+  {
+    "file": "40-bulk.mp4",
+    "title": "Confirm a full-database edit",
+    "scenario": "Bulk updates",
+    "source": "fixture",
+    "duration": 14.88,
+    "bytes": 520399
+  },
+  {
+    "file": "41-fraction.mp4",
+    "title": "Filter a decimal estimate",
+    "scenario": "Numeric properties",
+    "source": "fixture",
+    "duration": 13.12,
+    "bytes": 562640
+  },
+  {
+    "file": "42-combined.mp4",
+    "title": "Watch new or updated tasks",
+    "scenario": "Combined events",
+    "source": "fixture",
+    "duration": 11.24,
+    "bytes": 468524
+  },
+  {
+    "file": "43-webhook-control.mp4",
+    "title": "Control outgoing webhooks",
+    "scenario": "Workspace settings",
+    "source": "live",
+    "duration": 15.0,
+    "bytes": 551542
+  },
+  {
+    "file": "44-manual.mp4",
+    "title": "Run a row notification",
+    "scenario": "Manual runs",
+    "source": "live",
+    "duration": 19.28,
+    "bytes": 694322
+  },
+  {
+    "file": "45-history.mp4",
+    "title": "Check a run result",
+    "scenario": "Run history",
+    "source": "live",
+    "duration": 11.24,
+    "bytes": 304924
+  },
+  {
+    "file": "46-approve.mp4",
+    "title": "Approve a document",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 16.4,
+    "bytes": 625985
+  },
+  {
+    "file": "47-escalate.mp4",
+    "title": "Escalate a request",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 18.32,
+    "bytes": 618936
+  },
+  {
+    "file": "48-archive-duplicate.mp4",
+    "title": "Archive a duplicate",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 17.6,
+    "bytes": 598022
+  },
+  {
+    "file": "49-expense.mp4",
+    "title": "Assign an expense",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 18.6,
+    "bytes": 691823
+  },
+  {
+    "file": "50-habit.mp4",
+    "title": "Finish daily habits",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 16.8,
+    "bytes": 616545
+  },
+  {
+    "file": "51-wiki.mp4",
+    "title": "Verify a wiki page",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 17.92,
+    "bytes": 623639
+  },
+  {
+    "file": "52-acknowledge.mp4",
+    "title": "Confirm a submission",
+    "scenario": "Database buttons",
+    "source": "fixture",
+    "duration": 19.2,
+    "bytes": 627177
+  },
+  {
+    "file": "53-course.mp4",
+    "title": "Enroll in a new course",
+    "scenario": "Learning",
+    "source": "fixture",
+    "duration": 10.44,
+    "bytes": 350964
+  },
+  {
+    "file": "54-reading-start.mp4",
+    "title": "Record a reading start",
+    "scenario": "Reading list",
+    "source": "fixture",
+    "duration": 13.48,
+    "bytes": 356767
+  },
+  {
+    "file": "55-reading-finish.mp4",
+    "title": "Record a reading finish",
+    "scenario": "Reading list",
+    "source": "fixture",
+    "duration": 12.16,
+    "bytes": 409769
+  },
+  {
+    "file": "56-candidate.mp4",
+    "title": "Route a new candidate",
+    "scenario": "Hiring",
+    "source": "fixture",
+    "duration": 25.4,
+    "bytes": 961568
+  },
+  {
+    "file": "57-kickoff.mp4",
+    "title": "Create a kickoff meeting",
+    "scenario": "Project planning",
+    "source": "fixture",
+    "duration": 31.92,
+    "bytes": 1175265
+  },
+  {
+    "file": "58-ticket.mp4",
+    "title": "Report resolution time",
+    "scenario": "Support",
+    "source": "fixture",
+    "duration": 43.16,
+    "bytes": 1509129
+  },
+  {
+    "file": "59-sale.mp4",
+    "title": "Announce a sale",
+    "scenario": "Publication",
+    "source": "fixture",
+    "duration": 27.68,
+    "bytes": 1005839
+  },
+  {
+    "file": "60-form.mp4",
+    "title": "Triage urgent submissions",
+    "scenario": "Form intake",
+    "source": "fixture",
+    "duration": 32.04,
+    "bytes": 1204148
+  },
+  {
+    "file": "61-handoff.mp4",
+    "title": "Notify the new reviewer",
+    "scenario": "Action order",
+    "source": "fixture",
+    "duration": 18.8,
+    "bytes": 678312
+  },
+  {
+    "file": "62-button-cascade.mp4",
+    "title": "Start a rule from a Button",
+    "scenario": "Linked rules",
+    "source": "fixture",
+    "duration": 20.08,
+    "bytes": 788146
+  },
+  {
+    "file": "63-daily.mp4",
+    "title": "Schedule a daily reminder",
+    "scenario": "Calendar",
+    "source": "fixture",
+    "duration": 18.2,
+    "bytes": 608033
+  },
+  {
+    "file": "64-quarterly.mp4",
+    "title": "Schedule a quarterly check",
+    "scenario": "Calendar",
+    "source": "fixture",
+    "duration": 18.24,
+    "bytes": 602461
+  },
+  {
+    "file": "65-yearly.mp4",
+    "title": "Schedule an annual review",
+    "scenario": "Calendar",
+    "source": "fixture",
+    "duration": 18.04,
+    "bytes": 588598
+  },
+  {
+    "file": "66-page.mp4",
+    "title": "Open a workspace page",
+    "scenario": "Button settings",
+    "source": "fixture",
+    "duration": 9.96,
+    "bytes": 249710
+  },
+  {
+    "file": "67-link.mp4",
+    "title": "Offer an external link",
+    "scenario": "Button settings",
+    "source": "fixture",
+    "duration": 10.0,
+    "bytes": 243916
+  },
+  {
+    "file": "68-specific-row.mp4",
+    "title": "Edit one destination row",
+    "scenario": "Row targeting",
+    "source": "fixture",
+    "duration": 15.32,
+    "bytes": 525745
+  },
+  {
+    "file": "69-complete-subtasks.mp4",
+    "title": "Complete linked subtasks",
+    "scenario": "Relation variables",
+    "source": "fixture",
+    "duration": 21.6,
+    "bytes": 776402
+  },
+  {
+    "file": "70-plain-webhook.mp4",
+    "title": "Send a webhook message",
+    "scenario": "Webhooks",
+    "source": "fixture",
+    "duration": 11.6,
+    "bytes": 431959
+  }
+]
