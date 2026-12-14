@@ -11,6 +11,7 @@ import { Popover } from '@/components/_shared/popover';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { VideoBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { copyTextToClipboard } from '@/utils/copy';
 import { isLocalFilePath, resolveFileUrl } from '@/utils/file-storage-url';
 
@@ -203,12 +204,7 @@ export function VideoBlockMenu({
             )}
             <PDFMenuRow
               icon={pdfIcons.link}
-              onClick={() => {
-                const link = new URL(location.href);
-
-                link.searchParams.set('blockId', node.blockId);
-                copy(link.href);
-              }}
+              onClick={() => transfer(() => copyBlockLink(context.workspaceId, context.viewId, node.blockId))}
             >
               {t('document.plugins.optionAction.copyLinkToBlock')}
             </PDFMenuRow>

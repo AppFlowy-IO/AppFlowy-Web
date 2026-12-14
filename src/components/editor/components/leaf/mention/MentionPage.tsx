@@ -1,61 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Text } from 'slate';
 import { ReactEditor, useSlate } from 'slate-react';
-import smoothScrollIntoViewIfNeeded from 'smooth-scroll-into-view-if-needed';
 
 import { YjsEditor } from '@/application/slate-yjs';
-import { CustomEditor } from '@/application/slate-yjs/command';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { getBlocks } from '@/application/slate-yjs/utils/yjs';
-import {
-  BlockType,
-  AudioBlockData,
-  VideoBlockData,
-  GoogleDriveBlockData,
-  ImageBlockData,
-  MentionType,
-  PDFBlockData,
-  ViewLayout,
-  YjsEditorKey,
-  YSharedRoot,
-} from '@/application/types';
+import { MentionType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { ReactComponent as ParagraphIcon } from '@/assets/icons/paragraph.svg';
-import { audioName } from '@/components/editor/components/blocks/audio/audio-data';
-import { driveName } from '@/components/editor/components/blocks/google-drive/drive-data';
-import { imageName } from '@/components/editor/components/blocks/image/image-data';
-import { pdfFileName } from '@/components/editor/components/blocks/pdf/pdf-data';
-import { videoName } from '@/components/editor/components/blocks/video/video-data';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { buildFallbackLinkPreviewData } from '@/utils/link-preview';
+import { revealDocumentElement } from '@/components/editor/utils/reveal-document-block';
 
+import { blockReferenceText } from './block-reference-text';
 import { MentionPageIcon, pageMentionClassName, PageMentionLabel } from './MentionLabel';
 import { PageReferenceError } from './PageReferenceError';
 import { usePageReferenceMetadata } from './usePageReferenceMetadata';
-
-
-function blockReferenceText(node: Element | Text): string {
-  if (Element.isElement(node) && node.type === BlockType.AudioBlock) return audioName(node.data as AudioBlockData);
-  if (Element.isElement(node) && node.type === BlockType.VideoBlock) return videoName(node.data as VideoBlockData);
-  if (Element.isElement(node) && node.type === BlockType.ImageBlock) {
-    return imageName(node.data as ImageBlockData);
-  }
-
-  if (Element.isElement(node) && node.type === BlockType.PDFBlock) {
-    return pdfFileName(node.data as PDFBlockData);
-  }
-
-  if (Element.isElement(node) && node.type === BlockType.GoogleDriveBlock) return driveName(node.data as GoogleDriveBlockData);
-
-  if (Element.isElement(node) && node.type === BlockType.LinkPreview) {
-    const data = node.data as { url?: string; link_name?: string };
-
-    return data.link_name || (data.url ? buildFallbackLinkPreviewData(data.url).title : '');
-  }
-
-  return CustomEditor.getBlockTextContent(node, 2);
-}
 
 function MentionPage({
   pageId,
@@ -73,32 +33,41 @@ function MentionPage({
   const eventEmitter = context.eventEmitter;
 
   const { navigateToView, loadViewMeta, loadView, onPageMentionNameResolved } = context;
-  const { view: meta, error: metadataError, loading, accessRevision, retry } = usePageReferenceMetadata({
+  const {
+    view: meta,
+    error: metadataError,
+    loading,
+    accessRevision,
+    retry,
+  } = usePageReferenceMetadata({
     pageId,
     loadViewMeta,
     eventEmitter,
     onPageMentionNameResolved,
   });
-  const [externalBlock, setExternalBlock] = useState<{ pageId: string; blockId: string; text: string }>();
+  const [externalBlock, setExternalBlock] = useState<{
+    pageId: string;
+    blockId: string;
+    text: string;
+  }>();
   const metadataAvailable = Boolean(meta) && metadataError === null;
 
   const icon = meta?.icon;
   const { t } = useTranslation();
-  const currentBlock = blockId && currentViewId === pageId
-    ? findSlateEntryByBlockId(editor as YjsEditor, blockId)
-    : undefined;
+  const currentBlock =
+    blockId && currentViewId === pageId ? findSlateEntryByBlockId(editor as YjsEditor, blockId) : undefined;
   const currentBlockText = currentBlock ? blockReferenceText(currentBlock[0]) : undefined;
   // The open editor already owns this block's readable content. A separate
   // metadata failure must not hide it (including in detached editor surfaces).
   const hasCurrentBlockContent = Boolean(currentBlockText);
   const error = hasCurrentBlockContent ? null : metadataError;
   const pageName = meta?.name || t('menuAppHeader.defaultNewPageName');
-  const externalBlockText = externalBlock?.pageId === pageId && externalBlock.blockId === blockId
-    ? externalBlock.text
-    : '';
-  const content = currentViewId === pageId
-    ? currentBlockText || pageName
-    : `${pageName}${externalBlockText ? ` - ${externalBlockText}` : ''}`;
+  const externalBlockText =
+    externalBlock?.pageId === pageId && externalBlock.blockId === blockId ? externalBlock.text : '';
+  const content =
+    currentViewId === pageId
+      ? currentBlockText || pageName
+      : `${pageName}${externalBlockText ? ` - ${externalBlockText}` : ''}`;
 
   // Recovery reloads the document; renames and unrelated outline updates keep
   // the same availability/revision and retain the existing subscription.
@@ -120,9 +89,11 @@ function MentionPage({
           const node = getBlocks(sharedRoot).has(blockId) ? traverseBlock(blockId, sharedRoot) : undefined;
           const text = node ? blockReferenceText(node) : '';
 
-          setExternalBlock((previous) => previous?.pageId === pageId && previous.blockId === blockId && previous.text === text
-            ? previous
-            : { pageId, blockId, text });
+          setExternalBlock((previous) =>
+            previous?.pageId === pageId && previous.blockId === blockId && previous.text === text
+              ? previous
+              : { pageId, blockId, text }
+          );
         };
 
         sharedRoot.observeDeep(handleBlockChange);
@@ -156,27 +127,6 @@ function MentionPage({
     );
   }, [blockId, currentViewId, icon, meta?.layout, pageId, type]);
 
-  const handleScrollToBlock = useCallback(async () => {
-    if (blockId) {
-      const entry = findSlateEntryByBlockId(editor as YjsEditor, blockId);
-
-      if (entry) {
-        const [node] = entry;
-        const dom = ReactEditor.toDOMNode(editor, node);
-
-        await smoothScrollIntoViewIfNeeded(dom, {
-          behavior: 'smooth',
-          scrollMode: 'if-needed',
-        });
-
-        dom.className += ' highlight-block';
-        setTimeout(() => {
-          dom.className = dom.className.replace('highlight-block', '');
-        }, 5000);
-      }
-    }
-  }, [blockId, editor]);
-
   return (
     <span
       onClick={(e) => {
@@ -184,13 +134,13 @@ function MentionPage({
 
         // Same-page block reference: scroll to the target block
         if (hasCurrentBlockContent) {
-          void handleScrollToBlock();
+          if (currentBlock) revealDocumentElement(ReactEditor.toDOMNode(editor, currentBlock[0]));
           return;
         }
 
         if (error || !meta) return;
         if (pageId === currentViewId) {
-          void handleScrollToBlock();
+          if (currentBlock) revealDocumentElement(ReactEditor.toDOMNode(editor, currentBlock[0]));
           return;
         }
 

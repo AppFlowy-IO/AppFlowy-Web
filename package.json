@@ -67,6 +67,7 @@
     "error-catalog:check": "node scripts/sync-error-catalog.mjs --check",
     "mention:eval": "node scripts/mention-eval/run-eval.mjs --check",
     "test:e2e:code-block": "playwright test -c playwright.code-block.config.ts",
+    "test:e2e:block-link": "playwright test -c playwright.block-link.config.ts",
     "test:e2e:pdf": "playwright test -c playwright.pdf.config.ts",
     "test:e2e:video": "playwright test -c playwright.video.config.ts",
     "test:e2e:bookmark": "playwright test -c playwright.bookmark.config.ts",

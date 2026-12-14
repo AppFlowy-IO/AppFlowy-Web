@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Transforms } from 'slate';
 import { useReadOnly, useSlateSelector, useSlateStatic } from 'slate-react';
 
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
@@ -28,7 +29,6 @@ import { MathEquationNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { createSubpage } from '@/components/editor/subpage/create-subpage';
 import { Button } from '@/components/ui/button';
-import { copyTextToClipboard } from '@/utils/copy';
 
 export function MathEquationMenu({
   node,
@@ -163,13 +163,7 @@ export function MathEquationMenu({
           variant='ghost'
           className={rowClass}
           onClick={() =>
-            run(async () => {
-              const url = new URL(window.location.href);
-
-              url.searchParams.set('blockId', node.blockId);
-              await copyTextToClipboard(url.toString());
-              notify.success(t('shareAction.copyLinkToBlockSuccess'));
-            })
+            run(() => copyBlockLink(context.workspaceId, context.viewId, node.blockId))
           }
         >
           <LinkIcon width={20} height={20} />

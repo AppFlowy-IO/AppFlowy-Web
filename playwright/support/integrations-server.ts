@@ -6,6 +6,21 @@ import { test as base } from '@playwright/test';
 export const test = base.extend<object, { integrationsURL: string }>({
   integrationsURL: [
     async ({ browserName }, use, workerInfo) => {
+      // Local debugging can reuse the task's already-running Vite server. The
+      // tests still supply their own fixture HTML, storage and browser context.
+      const existingURL = process.env.PLAYWRIGHT_INTEGRATIONS_URL;
+
+      if (existingURL) {
+        const target = new URL(existingURL);
+
+        if (target.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+          throw new Error('PLAYWRIGHT_INTEGRATIONS_URL must point to a local HTTP development server.');
+        }
+
+        await use(target.origin);
+        return;
+      }
+
       const { createServer } = await import('vite');
       // Load CJS plugins natively; Playwright's ESM transform removes require.cache
       // when Vite discovers this config through its dynamic config loader.
@@ -23,6 +38,7 @@ export const test = base.extend<object, { integrationsURL: string }>({
             'playwright/support/code-block.fixture.tsx',
             'playwright/support/remote-selection.fixture.tsx',
             'playwright/support/pdf.fixture.tsx',
+            'playwright/support/block-link.fixture.tsx',
             'playwright/support/image.fixture.tsx',
             'playwright/support/video.fixture.tsx',
             'playwright/support/audio.fixture.tsx',
@@ -64,6 +80,7 @@ export function fixtureHTML(
     | 'code-block'
     | 'remote-selection'
     | 'pdf'
+    | 'block-link'
     | 'image'
     | 'video'
     | 'audio'

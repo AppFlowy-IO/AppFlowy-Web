@@ -31,3 +31,4 @@ deploy/*.integration.test.ts
 scripts/export-indexeddb-to-zip.js
 
 playwright.bookmark.config.ts
+playwright.block-link.config.ts

@@ -104,6 +104,17 @@ describe('withPasted', () => {
     expect(leaves).toContainEqual({ text: url, href: url });
   });
 
+  it('ports Flutter block-link paste without dropping the block target', () => {
+    const editor = createEditorWithEmptyParagraph();
+    const url = `http://localhost:3000/app/${workspaceId}/${databaseViewId}?blockId=linked-block`;
+
+    expect(editor.insertTextData(createPasteData(url))).toBe(true);
+    expect(paragraphLeaves(editor)).toContainEqual({
+      text: '@',
+      mention: { type: MentionType.PageRef, page_id: databaseViewId, block_id: 'linked-block' },
+    });
+  });
+
   it('keeps the Paste as range attached to a URL inserted after existing text', () => {
     jest.useFakeTimers();
     const editor = createEditorWithParagraph('Inside a Project page (example: ');

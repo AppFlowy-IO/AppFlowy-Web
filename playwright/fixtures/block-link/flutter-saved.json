@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Web block mention edited in Flutter",
+    "delta": [
+      {
+        "insert": "Before "
+      },
+      {
+        "insert": "@",
+        "attributes": {
+          "mention": {
+            "type": "page",
+            "page_id": "00000000-0000-4000-8000-000000000002",
+            "block_id": "linked-block"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Flutter block mention edited in Flutter",
+    "delta": [
+      {
+        "insert": "Before "
+      },
+      {
+        "insert": "$",
+        "attributes": {
+          "mention": {
+            "type": "page",
+            "page_id": "00000000-0000-4000-8000-000000000002",
+            "block_id": "linked-block"
+          }
+        }
+      }
+    ]
+  }
+]

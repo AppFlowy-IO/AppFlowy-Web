@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Editor, Node, Path, Transforms } from 'slate';
 import { ReactEditor, useReadOnly, useSlateSelector, useSlateStatic } from 'slate-react';
 
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
@@ -362,13 +363,7 @@ export function CodeMenu({
           })
         )}
         {row(t('document.plugins.optionAction.copyLinkToBlock'), <Icons.LinkIcon />, () =>
-          run(async () => {
-            const url = new URL(window.location.href);
-
-            url.searchParams.set('blockId', node.blockId);
-            await copyTextToClipboard(url.toString());
-            notify.success(t('shareAction.copyLinkToBlockSuccess'));
-          })
+          run(() => copyBlockLink(context.workspaceId, context.viewId, node.blockId))
         )}
         {branch(t('document.plugins.optionAction.turnInto'), <Icons.TurnIcon />, 'turn')}
         <div className='code-menu-divider' />
