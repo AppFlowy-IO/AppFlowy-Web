@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import strings from '@/@types/translations/en.json';
 import { readButtonOpenTarget, readButtonResultTarget, validButtonUrl } from '@/application/automation/button';
-import { FieldType, useDatabaseContextOptional, useFieldSelector } from '@/application/database-yjs';
+import { FieldType, useDatabaseContextOptional, useDatabaseFields, useFieldSelector, useRowOrdersSelector } from '@/application/database-yjs';
 import { useUpdateButtonTypeOption } from '@/application/database-yjs/dispatch';
 import { authorizeIntegration } from '@/application/integrations/oauth';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
@@ -87,7 +87,7 @@ jest.mock('@/application/database-yjs', () => ({
     Formula: 19,
   },
   useFieldSelector: jest.fn(),
-  useDatabaseFields: () => undefined,
+  useDatabaseFields: jest.fn(),
   useDatabaseContextOptional: jest.fn(),
   useDatabase: () => ({ get: () => 'd' }),
   useDatabaseContext: () => ({ workspaceId: 'w', databasePageId: 'page' }),
@@ -103,7 +103,7 @@ jest.mock('@/application/database-yjs', () => ({
       { id: 'title', name: 'Task title', type: 0 },
     ],
   }),
-  useRowOrdersSelector: () => [{ id: 'e5e8c286-c7c7-4c44-8e15-12f6e4987004' }],
+  useRowOrdersSelector: jest.fn(),
   useSelectFieldOptions: () => [{ id: 'done', name: 'Done' }],
   useDatabaseView: () => ({ get: () => ({ toJSON: () => [] }) }),
 }));
@@ -173,6 +173,7 @@ const caps = ruleCapabilities({
 const rule: DatabaseRule = {
   id: 'rule',
   name: 'Existing',
+  owner_uid: '52',
   revision: 5,
   enabled: true,
   status: 'active',
@@ -301,7 +302,7 @@ const extended = {
   webhookHeaders: false,
   webhookReceipts: true,
 };
-const fullManager = () => render(<RuleManager workspace='w' database='d' caps={extended} />);
+const fullManager = () => render(<RuleManager workspace='w' database='d' viewerUid='52' caps={extended} />);
 
 test.each([true, false])('workspace webhook policy filters both action choices when disabled=%s', async (disabled) => {
   api.workspaceWebhookPolicy.mockResolvedValue({ disable_automation_webhooks: disabled });
@@ -356,6 +357,38 @@ test('a failed workspace settings read keeps internal actions available', async 
   expect(choices).not.toContain('webhook_properties');
 });
 const row = 'e5e8c286-c7c7-4c44-8e15-12f6e4987004';
+
+test('only owners can invoke manual rules and manage database calendars, but row editors can schedule', async () => {
+  const mine = { ...rule, trigger: { type: 'manual' }, owner_uid: '52' };
+  const shared = { ...mine, id: 'other', name: 'Team rule', owner_uid: '53' };
+  const calendars = [mine, shared].map((r) => ({ ...r, id: r.id + '-weekly', name: r.name + ' weekly', trigger: { type: 'scheduled' } }));
+
+  api.list.mockResolvedValue({ items: [mine, shared, ...calendars] });
+  const ui = fullManager();
+
+  await screen.findByText('Team rule');
+  expect(screen.getAllByText('Run history')).toHaveLength(4);
+  expect(screen.getAllByText('Run now')).toHaveLength(1);
+  expect(screen.getAllByText('Schedule')).toHaveLength(1);
+  ui.rerender(<RuleManager workspace='w' database='d' viewerUid='52' rowScope={row} caps={extended} />);
+  await screen.findByText('Team rule');
+  expect(screen.getAllByText('Run now')).toHaveLength(1);
+  expect(screen.getAllByText('Schedule')).toHaveLength(2);
+  fireEvent.click(screen.getByText('Run now'));
+  expect(screen.getByLabelText('Row ID').value).toBe(row);
+  expect(useRowOrdersSelector).not.toHaveBeenCalled();
+});
+
+test('a row picker limits the suggestions without dropping a match beyond the initial window', async () => {
+  api.list.mockResolvedValue({ items: [{ ...rule, trigger: { type: 'manual' } }] });
+  jest.mocked(useRowOrdersSelector).mockReturnValue([...Array.from({length: 150}, (_, i) => ({id: 'a' + i})), { id: row }]);
+  fullManager();
+  fireEvent.click(await screen.findByText('Run now'));
+  expect(document.querySelectorAll('datalist option')).toHaveLength(50);
+  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: row.toUpperCase() } });
+  expect(document.querySelectorAll('datalist option')).toHaveLength(1);
+  expect(document.querySelector('datalist option')?.getAttribute('value')).toBe(row);
+});
 
 test('manual invocation retries ambiguous requests with the same key and revision', async () => {
   api.list.mockResolvedValue({ items: [{ ...rule, trigger: { type: 'manual' } }] });
@@ -507,6 +540,37 @@ test.each([true, false])('a guest opens only the exact row where the server gran
   expect(api.list.mock.calls.every((args) => args[3] === row)).toBe(true);
 });
 
+test('scheduled notifications require explicit recipients on switching triggers and adding steps', async () => {
+  api.create.mockResolvedValue(rule);
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Weekly review' } });
+  fireEvent.change(screen.getByLabelText('When'), { target: { value: 'scheduled' } });
+  expect(screen.queryByLabelText('Notify the person who made the change')).toBeNull();
+  expect(screen.getByText('Save').disabled).toBe(true);
+  const selectMember = (index: number) => {
+    const picker = screen.getAllByLabelText('Workspace members')[index];
+
+    within(picker).getByText('Morgan').selected = true;
+    fireEvent.change(picker);
+  };
+
+  selectMember(0);
+  expect(screen.getByText('Save').disabled).toBe(false);
+  fireEvent.click(screen.getByText('Add action'));
+  expect(screen.getByText('Save').disabled).toBe(true);
+  fireEvent.change(screen.getAllByLabelText('Action')[1], { target: { value: 'set_property' } });
+  fireEvent.change(screen.getAllByLabelText('Action')[1], { target: { value: 'notify' } });
+  expect(screen.getByText('Save').disabled).toBe(true);
+  selectMember(1);
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.create).toHaveBeenCalled());
+  const notification = { type: 'notify', notify_actor: false, user_ids: ['825119c1-c9e1-4bcd-b54c-b31ba43ee9de'] };
+
+  expect(api.create.mock.calls[0][3].actions).toEqual([notification, notification]);
+  expect(validRule({ ...rule, trigger: { type: 'scheduled' } })).toBe(false);
+});
+
 test('a calendar loads its current revision and saves local wall time, frequency and timezone', async () => {
   const scheduled = { ...rule, trigger: { type: 'scheduled' } };
   const base = {
@@ -562,7 +626,7 @@ test.each([false, true])(
     api.get.mockResolvedValue({ ...scheduled, revision: base.revision });
     api.getSchedule.mockResolvedValue(base);
     api.putSchedule.mockResolvedValue({ ...base, revision: 7 });
-    render(<RuleManager workspace='w' database='d' caps={{ ...extended, customRecurrence }} />);
+    render(<RuleManager workspace='w' database='d' viewerUid='52' caps={{ ...extended, customRecurrence }} />);
     fireEvent.click(await screen.findByText('Schedule'));
     if (!customRecurrence) {
       await screen.findByRole('alert');
@@ -764,7 +828,7 @@ test('custom calendars keep their anchor and selected ISO weekdays and clear wee
   api.get.mockResolvedValue({ ...scheduled, revision: base.revision });
   api.getSchedule.mockResolvedValue(base);
   api.putSchedule.mockResolvedValue(base);
-  render(<RuleManager workspace='w' database='d' caps={{ ...extended, customRecurrence: true }} />);
+  render(<RuleManager workspace='w' database='d' viewerUid='52' caps={{ ...extended, customRecurrence: true }} />);
   fireEvent.click(await screen.findByText('Schedule'));
   await waitFor(() => expect(screen.getByLabelText('Repeat interval').value).toBe('2'));
   expect(Array.from(screen.getByLabelText('Weekdays').selectedOptions, (o) => o.value)).toEqual(['1', '5']);
@@ -2486,6 +2550,35 @@ test.each(['failed', 'skipped', 'cancelled', 'unknown'])(
   }
 );
 
+test.each(['default', 'override', 'unbound'])('a Button preserves its created-row destination when editing a %s rule', async (scope) => {
+  const selected = {
+    ...rule,
+    trigger: { type: 'button', field_id: 'send' },
+    actions: [
+      { type: 'create_row', database_id: 'dest', view_id: 'grid', properties: [] },
+      { type: 'notify', notify_actor: true },
+    ],
+  };
+  const options = { automation_id: scope === 'default' ? selected.id : 'another', open_target: { type: 'created_row', action_index: 0 } };
+
+  jest.mocked(useDatabaseFields).mockReturnValue({
+    get: () => ({get: () => ({get: () => ({toJSON: () => options})})}),
+  } as unknown as ReturnType<typeof useDatabaseFields>);
+  api.list.mockResolvedValue({ items: [selected] });
+  api.get.mockResolvedValue(selected);
+  api.databases.mockResolvedValue({ databases: [], has_more: false });
+  api.fields.mockResolvedValue([]);
+  render(<RuleManager workspace='w' database='d' rowScope={scope === 'override' ? row : undefined} caps={{ ...extended, buttonInteractions: true }} />);
+  fireEvent.click(await screen.findByText('Existing'));
+  fireEvent.click(await screen.findByText('Move down'));
+  expect(screen.getByText('Save').disabled).toBe(scope !== 'unbound');
+  if (scope !== 'unbound') expect(screen.getByRole('alert').textContent).toContain('created by action 1');
+  fireEvent.click(screen.getByText('Move up'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getAllByText('Remove action')[0]);
+  expect(screen.getByText('Save').disabled).toBe(scope !== 'unbound');
+});
+
 test('navigation accepts bounded HTTP(S) destinations and non-nil stable typed targets', () => {
   expect(validButtonUrl('https://example.org/a?b=2')).toBe(true);
   for (const value of [
@@ -3014,10 +3107,55 @@ test('field refresh at the second page preserves the next destination offset', a
   expect(result.current.dbs.map((d) => Number(d.database_id))).toEqual(Array.from({ length: 150 }, (_, i) => i));
 });
 
+test('grouped events use the server limits and canonical watched properties', () => {
+  const update = (...field_ids: string[]) => ({ type: 'row_updated', field_ids });
+  const group = (triggers: ReturnType<typeof update>[]) => validRule({ ...rule, trigger: { type: 'row_events', triggers } });
+  const unique = Array.from({ length: 9 }, (_, i) => update(String(i)));
+
+  expect(group(unique.slice(0, 8))).toBe(true);
+  expect(group(unique)).toBe(false);
+  expect(group([update('a', 'b'), update('b', 'a')])).toBe(false);
+  expect(group([update('a'), update('a', 'b')])).toBe(true);
+  const watched = Array.from({ length: 33 }, (_, i) => String(i));
+
+  expect(validRule({ ...rule, trigger: update(...watched.slice(0, 32)) })).toBe(true);
+  expect(validRule({ ...rule, trigger: update(...watched) })).toBe(false);
+  expect(group([update(...watched)])).toBe(false);
+});
+
+test('group controls prevent duplicate events, view-scoped deletion and a ninth trigger', async () => {
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Project changes' } });
+  fireEvent.change(screen.getByLabelText('When'), { target: { value: 'row_events' } });
+  const view = screen.getByLabelText('View');
+  const child = screen.getAllByLabelText('When')[1];
+  const add = screen.getByText('Add trigger');
+
+  fireEvent.change(view, { target: { value: 'board' } });
+  expect(child.querySelector('option[value="row_deleted"]')).toBeNull();
+  fireEvent.change(view, { target: { value: '' } });
+  fireEvent.change(child, { target: { value: 'row_deleted' } });
+  expect(within(view).getByText('Work board').hasAttribute('disabled')).toBe(true);
+  fireEvent.change(child, { target: { value: 'row_created' } });
+  expect(within(view).getByText('Work board').hasAttribute('disabled')).toBe(false);
+  fireEvent.click(add);
+  expect(screen.getByRole('alert').textContent).toContain('duplicate trigger');
+  expect(screen.getByText('Save').hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getAllByLabelText('When')[2], { target: { value: 'row_updated' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Save').hasAttribute('disabled')).toBe(false);
+  for (let i = 2; i < 8; i++) fireEvent.click(add);
+  expect(add.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(screen.getAllByText('Remove trigger')[0]);
+  expect(add.hasAttribute('disabled')).toBe(false);
+});
+
 test('delete events in a group exclude live-row conditions and actions', () => {
   const trigger = { type: 'row_events', triggers: [{ type: 'row_created' }, { type: 'row_deleted' }] };
 
   expect(validRule({ ...rule, trigger })).toBe(true);
+  expect(validRule({ ...rule, trigger: { ...trigger, view_id: 'board' } })).toBe(false);
   expect(validRule({ ...rule, trigger, conditions: [{}] })).toBe(false);
   expect(
     validRule({

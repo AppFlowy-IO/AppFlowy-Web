@@ -13,7 +13,17 @@ import { useMentionableUsers } from '@/components/database/components/cell/perso
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-import { Capabilities, isWebhookAction, newAction, RuleField, valueKinds } from './model';
+import {
+  Capabilities,
+  includesDeletion,
+  isWebhookAction,
+  maxRowTriggers,
+  maxWatchedFields,
+  newAction,
+  repeatedEvent,
+  RuleField,
+  valueKinds,
+} from './model';
 import { PropertyEditedFields } from './PropertyEditedFields';
 import { RichActionContext } from './RichActionText';
 import { TextFields } from './TextFields';
@@ -113,6 +123,9 @@ export function TriggerFields({
             ))}
         </Choice>
       )}
+      {new Set(trigger.field_ids).size > maxWatchedFields && (
+        <p role='alert'>{t('databaseAutomation.tooManyWatched')}</p>
+      )}
       {trigger.type === 'row_events' && <EventGroup {...{ trigger, fields, caps, onChange }} />}
       {trigger.type === 'property_edited' && (
         <PropertyEditedFields trigger={trigger} fields={fields} choices={options} change={onChange} />
@@ -180,8 +193,11 @@ function EventGroup({
   const { databasePageId } = useDatabaseContext();
   const { viewIds, childViews } = useDatabaseViewsSelector(databasePageId || '');
   const children = trigger.triggers || [];
+  const hasDeletion = includesDeletion(trigger);
   const events = [
-    ...caps.triggers.filter((id) => !['row_events', 'manual', 'scheduled', 'button'].includes(id)),
+    ...caps.triggers.filter(
+      (id) => !['row_events', 'manual', 'scheduled', 'button'].includes(id) && !(trigger.view_id && id === 'row_deleted')
+    ),
     ...(caps.propertyEdited ? ['property_edited'] : []),
   ];
 
@@ -202,7 +218,7 @@ function EventGroup({
       >
         <option value=''>{t('databaseAutomation.entireDatabase')}</option>
         {viewIds.map((id, i) => (
-          <option key={id} value={id}>
+          <option key={id} value={id} disabled={hasDeletion}>
             {childViews[i]?.get(YjsDatabaseKey.name) || id}
           </option>
         ))}
@@ -226,9 +242,11 @@ function EventGroup({
           </Button>
         </div>
       ))}
+      {repeatedEvent(children) && <p role='alert'>{t('databaseAutomation.repeatedTrigger')}</p>}
       <Button
         variant='outline'
         type='button'
+        disabled={children.length >= maxRowTriggers || !events.length}
         onClick={() => onChange({ ...trigger, triggers: [...children, { type: events[0] }] })}
       >
         {t('databaseAutomation.addTrigger')}
@@ -241,6 +259,7 @@ function NotifyFields({
   action,
   fields,
   deleted,
+  scheduled,
   extended,
   previous,
   change,
@@ -248,6 +267,7 @@ function NotifyFields({
   action: RuleAction;
   fields: RuleField[];
   deleted: boolean;
+  scheduled: boolean;
   extended: boolean;
   previous: RuleAction[];
   change: (a: RuleAction) => void;
@@ -260,14 +280,16 @@ function NotifyFields({
   }, [fetchUsers]);
   return (
     <>
-      <label className='flex items-center gap-2'>
-        <input
-          type='checkbox'
-          checked={!!action.notify_actor}
-          onChange={(e) => change({ ...action, notify_actor: e.target.checked })}
-        />
-        {t('databaseAutomation.notifyActor')}
-      </label>
+      {!scheduled && (
+        <label className='flex items-center gap-2'>
+          <input
+            type='checkbox'
+            checked={!!action.notify_actor}
+            onChange={(e) => change({ ...action, notify_actor: e.target.checked })}
+          />
+          {t('databaseAutomation.notifyActor')}
+        </label>
+      )}
       <Choice
         multiple
         label={t('databaseAutomation.people')}
@@ -434,7 +456,11 @@ export function ActionFields({
 
   return (
     <RichActionContext.Provider value={{ workspace, rich: caps.richActionText, related: caps.relatedFormulaInputs }}>
-      <Choice label={t('databaseAutomation.action')} value={action.type} onChange={([type]) => change(newAction(type))}>
+      <Choice
+        label={t('databaseAutomation.action')}
+        value={action.type}
+        onChange={([type]) => change(newAction(type, scheduled))}
+      >
         {caps.actions
           .filter((a) => !deleted || a !== 'set_property')
           .filter((a) => webhooksAllowed || !isWebhookAction(a) || a === action.type)
@@ -446,6 +472,7 @@ export function ActionFields({
       </Choice>
       {action.type === 'notify' ? (
         <NotifyFields
+          scheduled={scheduled}
           action={action}
           fields={expressionRow ? fields : []}
           deleted={deleted}

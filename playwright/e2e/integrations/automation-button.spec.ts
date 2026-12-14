@@ -260,6 +260,7 @@ test('a workflow editor saves a destination step and an explicitly bound calenda
   const scheduled = {
     ...stored,
     id: 'calendar',
+    owner_uid: '52',
     name: 'Weekly update',
     trigger: { type: 'scheduled' },
     requires_source_row: true,
@@ -537,3 +538,189 @@ for (const allowed of [true, false]) {
     expect(calls).toEqual([path]);
   });
 }
+
+const reviewer = '825119c1-c9e1-4bcd-b54c-b31ba43ee9de';
+
+for (const scenario of ['phone prefix', 'blog contributor', 'review assignment', 'Slack announcement']) {
+  test(`the database toolbar saves and reopens the ${scenario} rule`, async ({ page, integrationsURL }) => {
+    const collection = '/api/workspace/team/database/tasks/automation';
+    let saved: Record<string, unknown> | undefined;
+
+    await page.route('**/__fixtures__/automation-button?toolbar', (route) =>
+      route.fulfill({ contentType: 'text/html', body: fixtureHTML('automation-button') })
+    );
+    await page.route('**/api/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } });
+
+      if (path === collection && request.method() === 'POST') {
+        saved = { ...request.postDataJSON(), revision: 1, status: 'active' };
+        return ok(saved);
+      }
+      if (path === collection) return ok({ items: saved ? [saved] : [] });
+      if (saved && path === collection + '/' + saved.id) return ok(saved);
+      if (path === '/api/workspace/team/mentionable-person')
+        return ok({ persons: [{ person_id: reviewer, name: 'Avery', uid: '52' }] });
+      if (path === '/api/integrations/connections')
+        return ok({
+          connections: [{ id: 'team', provider: 'slack', status: 'active', account_identifier: 'Team Slack' }],
+        });
+      if (path === '/api/integrations/proxy') return ok({ data: { channels: [{ id: 'C42', name: 'new-tasks' }] } });
+      return route.fulfill({ status: 404 });
+    });
+
+    await page.goto(new URL('/__fixtures__/automation-button?toolbar', integrationsURL).href, { waitUntil: 'commit' });
+    await page.getByRole('button', { name: 'Automations', exact: true }).click({ timeout: 60_000 });
+    const dialog = page.getByRole('dialog');
+    const field = (name: string) => dialog.getByLabel(name, { exact: true });
+    const action = dialog.getByRole('group', { name: 'Action 1' });
+
+    await dialog.getByRole('button', { name: 'New automation' }).click();
+    await field('Name').fill(scenario);
+    let trigger: Record<string, unknown> = { type: 'row_created' };
+    let effect: Record<string, unknown>;
+
+    if (scenario === 'review assignment') {
+      await field('When').selectOption('status_set_to');
+      await field('Property').selectOption('status');
+      await field('Option').selectOption({ label: 'Ready for review' });
+      trigger = { type: 'status_set_to', field_id: 'status', option_id: 'ready' };
+    } else if (scenario !== 'Slack announcement') {
+      const phone = scenario === 'phone prefix';
+      const predicate = {
+        type: 'property_edited',
+        field_id: phone ? 'phone' : 'title',
+        ty: 0,
+        condition: phone ? 4 : 2,
+        content: phone ? '732' : 'blog',
+      };
+
+      await field('When').selectOption('row_events');
+      await field('When').nth(1).selectOption(predicate.type);
+      await field('Property').selectOption(predicate.field_id);
+      await field('Operation').selectOption(String(predicate.condition));
+      await field('Value').fill(predicate.content);
+      trigger = { type: 'row_events', match: 'any', triggers: [predicate] };
+    }
+
+    if (scenario === 'Slack announcement') {
+      await field('Action').selectOption('slack');
+      await field('Slack connection').selectOption('team');
+      await field('Slack channel').selectOption({ label: 'new-tasks' });
+      await field('Notification message').fill('A new task is ready for triage.');
+      effect = { type: 'slack', connection_id: 'team', channel_id: 'C42', message: 'A new task is ready for triage.' };
+    } else {
+      await field('Action').selectOption('set_property');
+      if (scenario === 'phone prefix') {
+        await action.getByLabel('Property', { exact: true }).selectOption('state');
+        await action.getByLabel('Value', { exact: true }).fill('New Jersey');
+        effect = { type: 'set_property', field_id: 'state', value: { kind: 'text', value: 'New Jersey' } };
+      } else {
+        const operation = scenario === 'blog contributor' ? 'add' : 'replace';
+
+        await action.getByLabel('Property', { exact: true }).selectOption('owner');
+        await action.getByLabel('Operation').selectOption(operation);
+        await action.getByLabel('Workspace members').selectOption({ label: 'Avery' });
+        effect = {
+          type: 'set_property',
+          field_id: 'owner',
+          value: { kind: 'person', ...(operation === 'add' && { operation }), value: [reviewer] },
+        };
+      }
+    }
+
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await dialog.getByRole('button', { name: scenario, exact: true }).click();
+    expect(saved).toMatchObject({ name: scenario, enabled: true, trigger, actions: [effect] });
+    await expect(field('When').first()).toHaveValue(String(trigger.type));
+    await expect(field('Action')).toHaveValue(String(effect.type));
+    await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  });
+}
+
+test('decimal predicates submit with Enter and removing the last destination filter requires consent', async ({
+  page,
+  integrationsURL,
+}) => {
+  const base = '/api/workspace/team/database';
+  const collection = base + '/tasks/automation';
+  const saved: Record<string, unknown>[] = [];
+
+  await page.route('**/__fixtures__/automation-button?toolbar&workflow', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('automation-button') })
+  );
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } });
+
+    if (path === collection && request.method() === 'POST') {
+      const record = { ...request.postDataJSON(), revision: 1, status: 'active' };
+
+      saved.push(record);
+      return ok(record);
+    }
+    if (path === collection) return ok({ items: saved });
+    if (path === base)
+      return ok({ databases: [{ database_id: 'dest', views: [{ view_id: 'v', name: 'Tasks' }] }], has_more: false });
+    if (path === base + '/dest/fields')
+      return ok([
+        { id: 'estimate', name: 'Estimate', field_type_id: 1 },
+        { id: 'title', name: 'Title', field_type_id: 0 },
+      ]);
+    if (path.endsWith('/mentionable-person')) return ok({ persons: [] });
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(new URL('/__fixtures__/automation-button?toolbar&workflow', integrationsURL).href, {
+    waitUntil: 'commit',
+  });
+  await page.getByRole('button', { name: 'Automations', exact: true }).click({ timeout: 60_000 });
+  const dialog = page.getByRole('dialog');
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const click = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  const consent = dialog.getByRole('checkbox', { name: /edit every row/ });
+
+  await click('New automation');
+  await field('Name').fill('Check estimate');
+  await field('When').selectOption('row_events');
+  await field('When').nth(1).selectOption('property_edited');
+  await field('Property').selectOption('points');
+  await field('Value').pressSequentially('1.5');
+  await field('Value').press('Enter');
+  await expect.poll(() => saved[0]?.trigger).toMatchObject({ triggers: [{ field_id: 'points', content: '1.5' }] });
+
+  await click('New automation');
+  await field('Name').fill('Update matching rows');
+  await field('Action').selectOption('edit_row');
+  await field('Target database').selectOption('dest');
+  await field('Target row').selectOption('matching');
+  await click('Add a property');
+  await field('Property').selectOption('title');
+  await field('Value').fill('Review');
+  await expect(save).toBeDisabled();
+  await consent.check();
+  await expect(save).toBeEnabled();
+  await field('Condition property').selectOption('estimate');
+  await click('Add group');
+  await expect(save).toBeDisabled();
+  await expect(consent).toHaveCount(0);
+  await field('Value').first().fill('4');
+  await expect(save).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Remove condition' }).first().click();
+  await expect(save).toBeDisabled();
+  await click('Remove condition');
+  await expect(consent).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  expect(saved).toHaveLength(1);
+  await click('Add condition');
+  await field('Value').first().pressSequentially('2.5');
+  await field('Value').first().press('Enter');
+  await expect
+    .poll(() => saved[1]?.actions)
+    .toMatchObject([
+      { type: 'edit_row', row: { type: 'matching', conditions: [{ field_id: 'estimate', content: '2.5' }] } },
+    ]);
+});

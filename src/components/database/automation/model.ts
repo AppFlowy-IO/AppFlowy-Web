@@ -175,10 +175,10 @@ export function relationVariables(actions: RuleAction[], fields: RuleField[]) {
   return [...names];
 }
 
-export function newAction(type: string): RuleAction {
+export function newAction(type: string, scheduled = false): RuleAction {
   switch (type) {
     case 'notify':
-      return { type, notify_actor: true };
+      return { type, notify_actor: !scheduled };
     case 'set_property':
       return { type, field_id: '', value: { kind: 'text', value: '' } };
     case 'create_row':
@@ -210,7 +210,7 @@ export function newRule(caps: Capabilities): RuleDefinition {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     conditions: [],
     trigger: { type: caps.triggers[0] },
-    actions: [newAction(caps.actions[0])],
+    actions: [newAction(caps.actions[0], caps.triggers[0] === 'scheduled')],
   };
 }
 
@@ -489,6 +489,44 @@ export function compatibleCreateSteps(previous: RuleAction[], databaseId?: strin
   );
 }
 
+export const maxRowTriggers = 8;
+export const maxWatchedFields = 32;
+
+/** Mirror the server's group identity. The order of watched properties does not distinguish events. */
+export function repeatedEvent(events: RuleTrigger[]) {
+  const identities = events.map(({ type, field_id, ty, condition, content, option_id, field_ids }) =>
+    JSON.stringify([type, field_id, ty, condition, content, option_id, [...new Set(field_ids)].sort()])
+  );
+
+  return new Set(identities).size !== events.length;
+}
+
+/** An empty top-level selection is explicit only after confirmation. A blank clause or group
+ * must never collapse a partial selection into a bulk update. */
+function completeTargetCondition(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false;
+  const { filter_type, children, field_id, ty, condition, content } = node as Record<string, unknown>;
+
+  if (filter_type === 0 || filter_type === 1)
+    return Array.isArray(children) && children.length > 0 && children.every(completeTargetCondition);
+  if (
+    filter_type !== 2 ||
+    !field_id ||
+    typeof field_id !== 'string' ||
+    typeof ty !== 'number' ||
+    typeof condition !== 'number'
+  )
+    return false;
+  if (ty === FieldType.Checklist) return condition === 0 || condition === 1;
+
+  const operand = propertyOperand(ty, condition);
+
+  if (operand === 'none') return true;
+  if (!operand || typeof content !== 'string' || !content.trim()) return false;
+  if (operand === 'number') return Number.isFinite(Number(content));
+  return operand !== 'options' || content.split(',').every((id) => !!id.trim());
+}
+
 export function validRule(
   rule: RuleDefinition,
   fields: RuleField[] = [],
@@ -502,21 +540,29 @@ export function validRule(
     return false;
   if (!rule.name.trim() || !rule.timezone.trim() || rule.actions.length < 1 || rule.actions.length > 5) return false;
   const validEvent = (tr: RuleTrigger) =>
-    tr.type === 'property_edited'
+    tr.type === 'row_updated' || tr.type === 'row_created_or_updated'
+      ? new Set(tr.field_ids).size <= maxWatchedFields
+      : tr.type === 'property_edited'
       ? validPropertyEvent(tr) && fields.some((f) => f.id === tr.field_id && f.type === tr.ty)
       : tr.type !== 'status_set_to' || (!!tr.field_id && !!tr.option_id);
 
   if (
     rule.trigger.type === 'property_edited' ||
     !validEvent(rule.trigger) ||
-    (rule.trigger.type === 'row_events' && (!rule.trigger.triggers?.length || !rule.trigger.triggers.every(validEvent)))
+    (rule.trigger.type === 'row_events' &&
+      (!rule.trigger.triggers?.length ||
+        rule.trigger.triggers.length > maxRowTriggers ||
+        !rule.trigger.triggers.every(validEvent) ||
+        repeatedEvent(rule.trigger.triggers)))
   )
     return false;
   const deletesRow = includesDeletion(rule.trigger);
 
   if (
     deletesRow &&
-    (rule.conditions.length || rule.actions.some((a) => a.type === 'set_property' || a.person_field_ids?.length))
+    (rule.trigger.view_id ||
+      rule.conditions.length ||
+      rule.actions.some((a) => a.type === 'set_property' || a.person_field_ids?.length))
   )
     return false;
 
@@ -567,6 +613,7 @@ export function validRule(
       );
     };
 
+    if (a.row?.type === 'matching' && !a.row.conditions.every(completeTargetCondition)) return false;
     if (a.row?.type === 'variable' && !relationVariables(previous, fields).includes(a.row.name)) return false;
     if (a.row?.type === 'step' && !compatibleCreateSteps(previous, a.database_id).includes(a.row.action_index))
       return false;
@@ -578,7 +625,9 @@ export function validRule(
     switch (a.type) {
       case 'notify':
         return (
-          Boolean(a.notify_actor || a.user_ids?.length || a.person_field_ids?.length) &&
+          Boolean(
+            (rule.trigger.type !== 'scheduled' && a.notify_actor) || a.user_ids?.length || a.person_field_ids?.length
+          ) &&
           (a.message_template === undefined || text(a.message_template)) &&
           (typeof a.message !== 'string' || a.message.length <= 500)
         );

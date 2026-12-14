@@ -81,6 +81,7 @@ function TargetCondition({ node, field, change }: { node: Condition; field: Fiel
           <label>
             {t('databaseAutomation.value')}
             <Input
+              step='any'
               type={field.type === FieldType.Number ? 'number' : 'text'}
               value={String(node.content ?? '')}
               onChange={(e) => change({ ...node, content: e.target.value })}

@@ -8,7 +8,9 @@ import en from '@/@types/translations/en.json';
 import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { initAPIService } from '@/application/services/js-services/http/core';
-import { type User, type YDoc, YjsEditorKey } from '@/application/types';
+import { Role, type User, type YDoc, YjsEditorKey } from '@/application/types';
+import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
+import AutomationButton from '@/components/database/automation/AutomationButton';
 import { RuleManager } from '@/components/database/automation/AutomationEditor';
 import { FailureRuleDialog } from '@/components/database/automation/FailureRuleDialog';
 import { ruleCapabilities } from '@/components/database/automation/model';
@@ -23,14 +25,26 @@ const language = createInstance();
 
 await language.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } } });
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
+const toolbar = new URLSearchParams(location.search).has('toolbar');
 const workflow = new URLSearchParams(location.search).has('workflow');
 const recover = new URLSearchParams(location.search).has('recover');
 const info = {
   enable_page_history: false,
   self_hosted: true,
   enable_database_automations: true,
-  database_automation_triggers: ['row_created', 'manual', 'button', ...(workflow ? ['scheduled'] : [])],
-  database_automation_actions: ['notify', ...(workflow ? ['create_row', 'edit_row', 'define_variable'] : [])],
+  database_automation_trigger_features: toolbar ? ['property_edited_v1'] : [],
+  database_automation_triggers: [
+    'row_created',
+    'manual',
+    'button',
+    ...(workflow ? ['scheduled'] : []),
+    ...(toolbar ? ['row_events', 'status_set_to', 'row_updated', 'row_deleted'] : []),
+  ],
+  database_automation_actions: [
+    'notify',
+    ...(workflow ? ['create_row', 'edit_row', 'define_variable'] : []),
+    ...(toolbar ? ['set_property', 'define_variable', 'slack'] : []),
+  ],
   database_automation_value_features: workflow
     ? ['formula_expression_v1', 'rich_action_text_v1', 'formula_related_inputs_v1']
     : [],
@@ -50,10 +64,45 @@ const field = new Y.Map<unknown>([
   ['ty', FieldType.Button],
   ['type_option', options],
 ]);
+const fields = new Y.Map(rowSetup ? [] : [['review', field]]);
+const definitions = [
+  { id: 'title', name: 'Task name', type: FieldType.RichText },
+  { id: 'points', name: 'Points', type: FieldType.Number },
+  { id: 'phone', name: 'Phone', type: FieldType.RichText },
+  { id: 'state', name: 'State', type: FieldType.RichText },
+  { id: 'owner', name: 'Assignee', type: FieldType.Person },
+  { id: 'status', name: 'Status', type: FieldType.SingleSelect },
+];
+const workspace = {
+  id: 'team',
+  name: 'Team',
+  icon: '',
+  databaseStorageId: 'catalog',
+  memberCount: 2,
+  createdAt: '2026-01-01',
+  role: Role.Owner,
+};
+
+if (toolbar) {
+  const content = JSON.stringify({ options: [{ id: 'ready', name: 'Ready for review', color: 'Green' }] });
+
+  for (const { id, name, type } of definitions) {
+    fields.set(
+      id,
+      new Y.Map<unknown>([
+        ['id', id],
+        ['name', name],
+        ['ty', type],
+        ['type_option', new Y.Map([[String(type), new Y.Map([['content', content]])]])],
+      ])
+    );
+  }
+}
+
 const view = new Y.Map<unknown>([
   ['id', 'grid'],
   ['row_orders', new Y.Array()],
-  ['field_orders', Y.Array.from(rowSetup ? [] : [{ id: 'review' }])],
+  ['field_orders', Y.Array.from(toolbar ? definitions.map(({ id }) => ({ id })) : rowSetup ? [] : [{ id: 'review' }])],
   ['field_settings', new Y.Map()],
 ]);
 
@@ -61,7 +110,7 @@ doc.getMap(YjsEditorKey.data_section).set(
   YjsEditorKey.database,
   new Y.Map<unknown>([
     ['id', recover ? 'bcbbf78c-9f95-45a8-b79d-1573a789da37' : 'tasks'],
-    ['fields', new Y.Map(rowSetup ? [] : [['review', field]])],
+    ['fields', fields],
     ['views', new Y.Map([['grid', view]])],
   ])
 );
@@ -72,7 +121,7 @@ const context: DatabaseContextState = {
   workspaceId: 'team',
   rowMap: {},
   readOnly: rowSetup,
-  canWrite: false,
+  canWrite: toolbar,
 };
 
 createRoot(document.getElementById('root')!).render(
@@ -80,16 +129,29 @@ createRoot(document.getElementById('root')!).render(
     <AFConfigContext.Provider
       value={{
         isAuthenticated: true,
-        currentUser: { uuid: 'clicker' } as User,
+        currentUser: { uuid: 'clicker', attributionUid: '52' } as User,
         openLoginModal: () => undefined,
         updateCurrentUser: async () => undefined,
       }}
     >
       <DatabaseContext.Provider value={context}>
-        {recover ? (
-          <BrowserRouter><FailureRuleDialog /></BrowserRouter>
+        {toolbar ? (
+          <AuthInternalContext.Provider
+            value={{
+              currentWorkspaceId: 'team',
+              isAuthenticated: true,
+              userWorkspaceInfo: { userId: 'clicker', workspaces: [workspace], selectedWorkspace: workspace },
+              onChangeWorkspace: async () => undefined,
+            }}
+          >
+            <AutomationButton />
+          </AuthInternalContext.Provider>
+        ) : recover ? (
+          <BrowserRouter>
+            <FailureRuleDialog />
+          </BrowserRouter>
         ) : workflow ? (
-          <RuleManager workspace='team' database='tasks' caps={ruleCapabilities(info)} />
+          <RuleManager workspace='team' database='tasks' caps={ruleCapabilities(info)} viewerUid='52' />
         ) : rowSetup ? (
           <CenterPeekHeader rowId='second' onClose={() => undefined} />
         ) : (

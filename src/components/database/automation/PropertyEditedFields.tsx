@@ -57,6 +57,7 @@ export function PropertyEditedFields({
         <label>
           {t('databaseAutomation.value')}
           <Input
+            step='any'
             type={operand === 'number' ? 'number' : 'text'}
             value={content}
             onChange={(e) => change({ ...trigger, content: e.target.value })}

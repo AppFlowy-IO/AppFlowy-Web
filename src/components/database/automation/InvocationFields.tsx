@@ -17,6 +17,27 @@ import { toIntlLocale } from '@/i18n/intl-locale';
 import { scheduleRequiresSourceRow, validRowId } from './model';
 import { Select } from './Select';
 
+// A fixed invocation already has its authorized row. Only open pickers need to
+// subscribe to the view and render candidates for the currently typed prefix.
+function RowSuggestions({ prefix }: { prefix: string }) {
+  const rows = useRowOrdersSelector({ publish: false });
+  const ids: string[] = [];
+  const needle = prefix.toLowerCase();
+
+  for (const row of rows ?? []) {
+    if (row.id.startsWith(needle)) ids.push(row.id);
+    if (ids.length === 50) break;
+  }
+
+  return (
+    <datalist id='automation-invocation-rows'>
+      {ids.map((id) => (
+        <option key={id} value={id} />
+      ))}
+    </datalist>
+  );
+}
+
 export function InvocationFields({
   workspace,
   database,
@@ -55,8 +76,6 @@ export function InvocationFields({
   const [runId, setRunId] = useState<string>();
   const [next, setNext] = useState<string | null>();
   const requests = useRef(new Map<string, string>());
-  const rows = useRowOrdersSelector({ publish: false });
-
   useEffect(() => {
     const ac = new AbortController();
 
@@ -197,13 +216,7 @@ export function InvocationFields({
             onChange={(e) => set({ row_id: e.target.value })}
           />
         </label>
-        {!fixedRow && (
-          <datalist id='automation-invocation-rows'>
-            {rows?.map((r) => (
-              <option key={r.id} value={r.id} />
-            ))}
-          </datalist>
-        )}
+        {!fixedRow && <RowSuggestions prefix={schedule.row_id || ''} />}
         {scheduled && (
           <>
             <Select

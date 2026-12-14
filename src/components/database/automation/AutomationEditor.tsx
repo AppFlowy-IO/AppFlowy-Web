@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
-import { useDatabaseFields, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
+import { readButtonOpenTarget } from '@/application/automation/button';
+import { FieldType, useDatabaseFields, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import {
   DatabaseRule,
   isRuleConflict,
@@ -229,8 +231,7 @@ export function RuleManager({
             </span>
             {caps.triggers.includes(rule.trigger.type) &&
               ['manual', 'scheduled'].includes(rule.trigger.type) &&
-              (!rowScope ||
-                rule.trigger.type !== 'manual' ||
+              ((rowScope && rule.trigger.type === 'scheduled') ||
                 (!!viewerUid && canonicalizeUserUid(rule.owner_uid) === viewerUid)) && (
                 <Button
                   variant='ghost'
@@ -305,6 +306,8 @@ export function RuleForm({
   const [stepKeys, setStepKeys] = useState(() => draft.actions.map(() => uuid()));
   const [error, setError] = useState<'saveError' | 'conflict' | 'incompatibleOptions'>();
   const [busy, setBusy] = useState(false);
+  // A new destination, removed filter or conflict reload must require fresh consent.
+  const [confirmedAllRows, confirmAllRows] = useState<RuleDefinition>();
   const [deleting, setDeleting] = useState(false);
   const [editingConditions, setEditingConditions] = useState(false);
   const [calendarHasRow, setCalendarHasRow] = useState(false);
@@ -430,9 +433,28 @@ export function RuleForm({
     !webhooksAllowed &&
     draft.actions.some((a) => isWebhookAction(a.type)) &&
     (!original || (!original.enabled && draft.enabled));
+  // Button navigation belongs to the field. Both its default and a row override must
+  // produce the requested created row at the exact step that the field references.
+  const button =
+    caps.buttonInteractions && draft.trigger.type === 'button' && draft.trigger.field_id
+      ? getTypeOptions(sourceFields?.get(draft.trigger.field_id), FieldType.Button)?.toJSON()
+      : undefined;
+  const target = readButtonOpenTarget(button?.open_target);
+  const missingCreateStep =
+    supported &&
+    !metadataOnly &&
+    (rowScope || buttonScope || button?.automation_id === id) &&
+    target?.type === 'created_row' &&
+    draft.actions[target.action_index]?.type !== 'create_row';
+  const allRowSteps = draft.actions.flatMap((a, i) =>
+    a.type === 'edit_row' && a.row?.type === 'matching' && a.row.conditions.length === 0 ? [i + 1] : []
+  );
+  const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
   const canSave =
     error !== 'conflict' &&
+    (!needsConfirmation || confirmedAllRows === draft) &&
     !needsWebhookSetup &&
+    !missingCreateStep &&
     hasChanges &&
     !!draft.name.trim() &&
     (!supported || metadataOnly || validRule(draft, fields, boundRow, database));
@@ -472,7 +494,16 @@ export function RuleForm({
                 trigger={draft.trigger}
                 fields={fields}
                 caps={caps}
-                onChange={(trigger) => change({ trigger })}
+                onChange={(trigger) =>
+                  change({
+                    trigger,
+                    ...(trigger.type === 'scheduled' && {
+                      actions: draft.actions.map((action) =>
+                        action.type === 'notify' && action.notify_actor ? { ...action, notify_actor: false } : action
+                      ),
+                    }),
+                  })
+                }
               />
             )}
             <label>
@@ -563,7 +594,9 @@ export function RuleForm({
                 type='button'
                 onClick={() => {
                   setStepKeys([...stepKeys, uuid()]);
-                  change({ actions: [...draft.actions, newAction(actionChoices[0])] });
+                  change({
+                    actions: [...draft.actions, newAction(actionChoices[0], draft.trigger.type === 'scheduled')],
+                  });
                 }}
               >
                 {t('databaseAutomation.addAction')}
@@ -583,6 +616,20 @@ export function RuleForm({
             </Button>
           )}
         </div>
+      )}
+      {missingCreateStep && target?.type === 'created_row' && (
+        <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: target.action_index + 1 })}</p>
+      )}
+      {needsConfirmation && !deleting && (
+        <label className='flex items-start gap-2'>
+          <input
+            type='checkbox'
+            disabled={busy}
+            checked={confirmedAllRows === draft}
+            onChange={(e) => confirmAllRows(e.target.checked ? draft : undefined)}
+          />
+          {t('databaseAutomation.confirmAllRows', { steps: allRowSteps.join(', ') })}
+        </label>
       )}
       {deleting ? (
         <div>
