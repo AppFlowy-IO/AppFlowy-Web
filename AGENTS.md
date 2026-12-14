@@ -110,6 +110,11 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 - In a recording demo, show the recognized words in the actual meeting document’s Transcript tab. Verify Cloud stored the spoken text, reopen the document, and keep the saved paragraphs visible long enough to read.
 - Settings → Connections shows “Can read calendar events” for a connected Calendar account. The reminder service clears expired dismissals on its existing poll, including when offline or when another workspace starts before expiry. A valid dismissal still applies only to its original user and workspace.
 
+## Dashboard chart drill-down (2026-12-14)
+
+- Scrolling from Calendar or Up next to Platform share can dismiss the sticky calendar header after the pointer moves. Click the named donut slice at its arc midpoint relative to the SVG path. A saved viewport coordinate can miss the ring even after a successful hit test.
+- In the content calendar scenario, publish the calendar event, check Up next, then click Instagram once and verify all four posts in the drill-down and saved view. Preserve the training log phone scenario where the first tap shows a tooltip and the second opens the rows.
+
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 
 - `/Linked Dashboard` listed only databases and always created an empty dashboard view. Picking the database of an existing dashboard inserted a blank "View of <database>" in Edit mode instead of its widgets. Desktop behaves the same (`resolve_linked_view_layout_deps` seeds an empty dashboard); its port is pending.
