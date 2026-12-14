@@ -34,6 +34,7 @@ import {
   ruleChanges,
   RuleField,
   validRule,
+  validRuleName,
 } from './model';
 import { ActionFields, TriggerFields } from './RuleFields';
 import { selectAssignmentsFit } from './select-variable';
@@ -236,7 +237,7 @@ export function RuleManager({
                 <Button
                   variant='ghost'
                   size='sm'
-                  disabled={rule.trigger.type === 'manual' && !rule.enabled}
+                  disabled={loading || (rule.trigger.type === 'manual' && !rule.enabled)}
                   onClick={() => setInvoke(rule)}
                 >
                   {t(rule.trigger.type === 'manual' ? 'databaseAutomation.run' : 'databaseAutomation.schedule')}
@@ -249,7 +250,7 @@ export function RuleManager({
                   {t('databaseAutomation.duplicate')}
                 </Button>
               )}
-            <Button variant='ghost' size='sm' onClick={() => setHistory(rule)}>
+            <Button variant='ghost' size='sm' disabled={loading} onClick={() => setHistory(rule)}>
               {t('databaseAutomation.history')}
             </Button>
           </div>
@@ -456,7 +457,7 @@ export function RuleForm({
     !needsWebhookSetup &&
     !missingCreateStep &&
     hasChanges &&
-    !!draft.name.trim() &&
+    validRuleName(draft.name) &&
     (!supported || metadataOnly || validRule(draft, fields, boundRow, database));
 
   return (
@@ -470,7 +471,7 @@ export function RuleForm({
       <fieldset disabled={busy} className='flex flex-col gap-3'>
         <label>
           {t('databaseAutomation.name')}
-          <Input value={draft.name} maxLength={64} required onChange={(e) => change({ name: e.target.value })} />
+          <Input value={draft.name} required onChange={(e) => change({ name: e.target.value })} />
         </label>
         <label className='flex gap-2'>
           <input

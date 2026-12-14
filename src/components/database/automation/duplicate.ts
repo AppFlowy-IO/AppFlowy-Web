@@ -7,7 +7,7 @@ import {
   ScheduleState,
 } from '@/application/services/js-services/http/automation-api';
 
-import { canEditRule, Capabilities } from './model';
+import { canEditRule, Capabilities, maxRuleNameLength } from './model';
 
 type Copy = { source: string; id: string; definition: RuleDefinition; calendar?: RuleSchedule };
 
@@ -79,7 +79,7 @@ export async function prepareCopy(
     source,
     calendar,
     definition: {
-      name: [...nameFor(rule.name)].slice(0, 200).join(''),
+      name: [...nameFor(rule.name)].slice(0, maxRuleNameLength).join(''),
       enabled: false,
       timezone: rule.timezone,
       trigger: rule.trigger,

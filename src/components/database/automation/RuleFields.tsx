@@ -461,6 +461,9 @@ export function ActionFields({
 }) {
   const { t } = useTranslation();
 
+  const unavailable = (type: string) =>
+    (deleted && type === 'set_property') || (!webhooksAllowed && isWebhookAction(type));
+
   return (
     <RichActionContext.Provider value={{ workspace, rich: caps.richActionText, related: caps.relatedFormulaInputs }}>
       <Choice
@@ -469,10 +472,9 @@ export function ActionFields({
         onChange={([type]) => change(newAction(type, scheduled))}
       >
         {caps.actions
-          .filter((a) => !deleted || a !== 'set_property')
-          .filter((a) => webhooksAllowed || !isWebhookAction(a) || a === action.type)
+          .filter((a) => a === action.type || !unavailable(a))
           .map((a) => (
-            <option key={a} value={a} disabled={!webhooksAllowed && isWebhookAction(a)}>
+            <option key={a} value={a} disabled={unavailable(a)}>
               {t(`databaseAutomation.kinds.${a}`, { defaultValue: a })}
             </option>
           ))}

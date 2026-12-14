@@ -5,7 +5,7 @@ import { v4 as uuid } from 'uuid';
 import { ERROR_CODE } from '@/application/constants';
 import { notifyConnectionsChanged } from '@/application/integrations/connection-events';
 import { authorizeIntegration } from '@/application/integrations/oauth';
-import { ruleApi } from '@/application/services/js-services/http/automation-api';
+import { ruleApi, type WebhookCreated } from '@/application/services/js-services/http/automation-api';
 import { confirmConnection } from '@/application/services/js-services/http/integration-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -87,7 +87,18 @@ export function EndpointControls({
   const operation = pending?.kind;
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
-  const [secret, setSecret] = useState('');
+  const [receipt, setReceipt] = useState<WebhookCreated>();
+  const retired =
+    receipt &&
+    selectedEndpoint?.id === receipt.endpoint.id &&
+    selectedEndpoint.key_version !== undefined &&
+    receipt.endpoint.key_version !== undefined &&
+    selectedEndpoint.key_version > receipt.endpoint.key_version;
+
+  // A refresh can report a newer rotation by another editor. Never show the superseded key.
+  useEffect(() => {
+    if (retired) setReceipt(undefined);
+  }, [retired]);
   const [error, setError] = useState<'saveError' | 'checkEndpointAfterError'>();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -136,7 +147,7 @@ export function EndpointControls({
         const result = await ruleApi.createWebhook(workspace, name, url, headerValues, requestId);
 
         if (!mounted.current) return;
-        setSecret(result.signing_secret);
+        setReceipt(result);
         if (currentSelected.current === selected) onChanged.current(result.endpoint.id);
         else refresh();
       } else if (pending?.kind === 'rotate' && pending.id === selected) {
@@ -144,11 +155,12 @@ export function EndpointControls({
 
         if (!mounted.current) return;
 
-        setSecret(result.signing_secret);
+        setReceipt(result);
         refresh();
       } else if (pending?.kind === 'remove' && pending.id === selected) {
         await ruleApi.removeWebhook(workspace, pending.id);
         if (!mounted.current) return;
+        setReceipt((old) => (old?.endpoint.id === pending.id ? undefined : old));
         if (currentSelected.current === selected) onChanged.current('');
         else refresh();
       }
@@ -181,11 +193,11 @@ export function EndpointControls({
 
   return (
     <div className='flex flex-col gap-2'>
-      {secret && (
+      {receipt && !retired && (
         <label>
-          {t('databaseAutomation.signingSecret')}
-          <Input readOnly value={secret} />
-          <Button variant='ghost' type='button' onClick={() => setSecret('')}>
+          {t('databaseAutomation.signingSecret')} · {receipt.endpoint.name} ({receipt.endpoint.id})
+          {receipt.endpoint.id === selected && <Input readOnly value={receipt.signing_secret} />}
+          <Button variant='ghost' type='button' onClick={() => setReceipt(undefined)}>
             {t('databaseAutomation.dismissSecret')}
           </Button>
         </label>

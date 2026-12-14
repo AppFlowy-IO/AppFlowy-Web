@@ -500,6 +500,7 @@ export function compatibleCreateSteps(previous: RuleAction[], databaseId?: strin
 export const maxRowTriggers = 8;
 export const maxWatchedFields = 32;
 export const maxAssignments = 64;
+export const maxRuleNameLength = 200;
 
 /** Mirror the server's group identity. The order of watched properties does not distinguish events. */
 export function repeatedEvent(events: RuleTrigger[]) {
@@ -536,6 +537,15 @@ function completeTargetCondition(node: unknown): boolean {
   return operand !== 'options' || content.split(',').every((id) => !!id.trim());
 }
 
+/** Cloud counts Unicode scalar values after trimming, including in metadata-only changes. */
+export function validRuleName(name: string) {
+  const trimmed = name.trim();
+
+  return (
+    !!trimmed && Array.from(trimmed).length <= maxRuleNameLength && !/[\p{Cc}\u2028-\u202e\u2066-\u2069]/u.test(trimmed)
+  );
+}
+
 export function validRule(
   rule: RuleDefinition,
   fields: RuleField[] = [],
@@ -547,7 +557,8 @@ export function validRule(
     !fields.some((f) => f.type === FieldType.Button && f.id === rule.trigger.field_id)
   )
     return false;
-  if (!rule.name.trim() || !rule.timezone.trim() || rule.actions.length < 1 || rule.actions.length > 5) return false;
+  if (!validRuleName(rule.name) || !rule.timezone.trim() || rule.actions.length < 1 || rule.actions.length > 5)
+    return false;
   const validEvent = (tr: RuleTrigger) =>
     tr.type === 'row_updated' || tr.type === 'row_created_or_updated'
       ? new Set(tr.field_ids).size <= maxWatchedFields
