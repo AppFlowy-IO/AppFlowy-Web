@@ -586,16 +586,17 @@ export function signInDiscord(authUrl: string) {
 /**
  * Initiates SAML SSO login flow
  * @param authUrl - The callback URL after SSO completes
- * @param domain - The email domain to identify the SSO provider (e.g., "company.com")
+ * @param domain - The legacy route for domains with a single provider.
+ * @param providerId - An explicit managed domain selection. GoTrue accepts exactly one route.
  */
-export async function signInSaml(authUrl: string, domain: string): Promise<void> {
+export async function signInSaml(authUrl: string, domain: string, providerId?: string): Promise<void> {
   try {
     // POST to /sso endpoint with skip_http_redirect to get IdP URL in JSON
     // This avoids CORS issues from automatic redirect following
     const { callback, ...pkce } = beginLoginPKCE(authUrl);
     const response = await axiosInstance?.post<{ url: string }>('/sso', {
       ...pkce,
-      domain,
+      ...(providerId ? { provider_id: providerId } : { domain }),
       redirect_to: callback,
       skip_http_redirect: true,
     });
