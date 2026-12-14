@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 
 import { RuleForm } from './AutomationEditor';
 import { ButtonResult } from './ButtonResult';
+import { activeWebhooks } from './destinations';
 import { ConnectAccount } from './DestinationSettings';
 import { Capabilities } from './model';
 import { Item, Select } from './Select';
@@ -36,30 +37,17 @@ async function destinations(workspace: string, binding: ButtonBinding, signal: A
   const items: Destinations = {};
   const kinds = new Set(binding.connectors.map((c) => c.kind));
 
-  if (kinds.has('gmail') || kinds.has('slack')) {
-    for (const c of await listConnections(workspace, signal)) {
-      if (c.status === 'active' && (c.provider === 'gmail' || c.provider === 'slack'))
-        (items[c.provider] ??= []).push({ id: c.id, name: c.account_identifier || c.id });
-    }
+  const [connections, endpoints] = await Promise.all([
+    kinds.has('gmail') || kinds.has('slack') ? listConnections(workspace, signal) : [],
+    kinds.has('webhook') ? activeWebhooks(workspace, signal) : undefined,
+  ]);
+
+  for (const c of connections) {
+    if (c.status === 'active' && (c.provider === 'gmail' || c.provider === 'slack'))
+      (items[c.provider] ??= []).push({ id: c.id, name: c.account_identifier || c.id });
   }
 
-  if (kinds.has('webhook')) {
-    const ends: Item[] = [];
-    const seen = new Set<string>();
-    let next: string | undefined;
-
-    do {
-      const page = await ruleApi.webhooks(workspace, next, signal);
-
-      ends.push(...page.items.filter((x) => !x.disabled));
-      next = page.next_cursor;
-      if (next && seen.has(next)) throw new Error('Invalid endpoint cursor');
-      if (next) seen.add(next);
-    } while (next && !signal.aborted);
-
-    items.webhook = ends;
-  }
-
+  if (endpoints) items.webhook = endpoints;
   return items;
 }
 

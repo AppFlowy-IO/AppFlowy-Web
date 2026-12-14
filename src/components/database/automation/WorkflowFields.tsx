@@ -6,7 +6,6 @@ import {
   PropertyValue,
   RuleAction,
   recipientText,
-  ruleApi,
 } from '@/application/services/js-services/http/automation-api';
 import { listConnections, queryIntegration } from '@/application/services/js-services/http/integration-api';
 import { isQueryableDatabaseView } from '@/application/view-utils';
@@ -15,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { ConditionFields } from './ConditionFields';
+import { activeWebhooks, collectDestinations } from './destinations';
 import { DatabasePicker, useDestinationSchema, VariableSelectOptions } from './DestinationSchema';
 import { EndpointControls, ConnectAccount } from './DestinationSettings';
 import { ExpressionFields } from './ExpressionFields';
@@ -592,19 +592,7 @@ export function WorkflowFields({
     setTargets([]);
     setError(false);
     async function read() {
-      if (['webhook', 'webhook_properties'].includes(action.type)) {
-        let after: string | undefined;
-        const results: Item[] = [];
-
-        do {
-          const page = await ruleApi.webhooks(workspace, after, ac.signal);
-
-          results.push(...page.items.filter((item) => !item.disabled));
-          after = page.next_cursor;
-        } while (after && !ac.signal.aborted);
-
-        return results;
-      }
+      if (['webhook', 'webhook_properties'].includes(action.type)) return activeWebhooks(workspace, ac.signal);
 
       if (['slack', 'connected_email', 'addressed_email', 'member_addressed_email'].includes(action.type))
         return (await listConnections(workspace, ac.signal))
@@ -629,23 +617,19 @@ export function WorkflowFields({
     setChannels([]);
     async function read() {
       if (action.type !== 'slack' || !action.connection_id) return [];
-      let cursor: string | undefined;
-      const all: Item[] = [];
+      const connection = action.connection_id;
 
-      do {
+      return collectDestinations(ac.signal, async (cursor) => {
         const p = await queryIntegration<{ channels: Item[]; response_metadata?: { next_cursor?: string } }>(
           workspace,
-          action.connection_id,
+          connection,
           'conversations.list',
           { limit: '200', exclude_archived: 'true', ...(cursor ? { cursor } : {}) },
           ac.signal
         );
 
-        all.push(...p.channels);
-        cursor = p.response_metadata?.next_cursor;
-      } while (cursor && !ac.signal.aborted);
-
-      return all;
+        return { items: p.channels, next_cursor: p.response_metadata?.next_cursor };
+      });
     }
 
     void read()

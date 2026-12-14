@@ -3292,6 +3292,7 @@ test('endpoint creation recovers the same request and rotation uses the confirme
   fireEvent.click(screen.getByText('Confirm'));
   await screen.findByRole('alert');
   expect(api.rotateWebhook).toHaveBeenLastCalledWith('w', 'new', 7);
+  await waitFor(() => expect(screen.queryByDisplayValue('secret')).toBeNull());
   await waitFor(() => expect(screen.getByText('Rotate signing secret').matches(':disabled')).toBe(false));
   fireEvent.click(screen.getByText('Rotate signing secret'));
   fireEvent.click(screen.getByText('Confirm'));
@@ -3304,6 +3305,8 @@ test('endpoint creation recovers the same request and rotation uses the confirme
   expect(api.removeWebhook).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Confirm'));
   await waitFor(() => expect(api.removeWebhook).toHaveBeenCalledWith('w', 'new'));
+  expect(screen.queryByDisplayValue('rotated-key')).toBeNull();
+  expect(screen.queryByText(/Signing secret .*New/)).toBeNull();
 });
 
 test('a capability outage suspends the open draft and restores the edited form', async () => {
@@ -3584,4 +3587,145 @@ test('clearing a step reference never retargets a template to the first action',
   expect(picker.value).toBe('1');
   fireEvent.change(picker, { target: { value: '0' } });
   expect(change).toHaveBeenLastCalledWith({ parts: [{ type: 'step_row_id', action_index: 0 }] });
+});
+
+test('a repeated destination cursor stops pagination and retries from the first page', async () => {
+  api.webhooks
+    .mockResolvedValueOnce({ items: [], next_cursor: 'first' })
+    .mockResolvedValueOnce({ items: [], next_cursor: 'second' })
+    .mockResolvedValueOnce({ items: [], next_cursor: 'first' })
+    .mockResolvedValueOnce({ items: [{ id: 'recovered', name: 'Recovered', disabled: false }] });
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'webhook' } });
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+
+  expect(api.webhooks).toHaveBeenCalledTimes(3);
+  fireEvent.click(retry);
+  expect(await screen.findByText('Recovered')).toBeTruthy();
+  expect(api.webhooks.mock.calls.map((call) => call[1])).toEqual([undefined, 'first', 'second', undefined]);
+});
+
+test('opening a rule blocks competing runs, calendars and history until the edit request settles', async () => {
+  const manual = { ...rule, trigger: { type: 'manual' } };
+  const calendar = { ...rule, id: 'weekly', name: 'Weekly', trigger: { type: 'scheduled' } };
+  let complete!: (value: DatabaseRule) => void;
+
+  api.list.mockResolvedValue({ items: [manual, calendar] });
+  api.get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      })
+  );
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  for (const button of [
+    screen.getByText('Run now'),
+    screen.getByText('Schedule'),
+    ...screen.getAllByText('Run history'),
+  ]) {
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+  }
+
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(api.runs).not.toHaveBeenCalled();
+  await act(async () => complete(manual));
+  fireEvent.click(await screen.findByText('Cancel'));
+  expect(screen.getByText('Run now').disabled).toBe(false);
+  expect(screen.getByText('Schedule').disabled).toBe(false);
+  expect(screen.getAllByText('Run history').every((button) => !button.disabled)).toBe(true);
+});
+
+test.each(['row_deleted', 'row_events'])(
+  'changing to %s leaves the incompatible action visible until the user replaces it',
+  async (type) => {
+    const choices = { ...extended, actions: ['notify', 'set_property'] };
+
+    api.create.mockResolvedValue(rule);
+    render(<RuleManager workspace='w' database='d' caps={choices} />);
+    fireEvent.click(await screen.findByText('New automation'));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Record changes' } });
+    const action = screen.getByLabelText('Action');
+
+    fireEvent.change(action, { target: { value: 'set_property' } });
+    fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'stamp' } });
+    fireEvent.change(screen.getByLabelText('When'), { target: { value: type } });
+    if (type === 'row_events')
+      fireEvent.change(screen.getAllByLabelText('When')[1], { target: { value: 'row_deleted' } });
+    expect(action.value).toBe('set_property');
+    expect(action.selectedOptions[0].disabled).toBe(true);
+    expect(screen.getByText('Save').disabled).toBe(true);
+    fireEvent.change(action, { target: { value: 'notify' } });
+    expect(within(action).queryByText('Set a property')).toBeNull();
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(api.create).toHaveBeenCalled());
+    expect(api.create.mock.calls[0][3].actions).toEqual([{ type: 'notify', notify_actor: true }]);
+  }
+);
+
+test.each(['register', 'rotate'])(
+  'a delayed %s receipt belongs to its issuing endpoint across selection changes',
+  async (operation) => {
+    const issued = { id: 'sales', name: 'Sales', disabled: false, key_version: 2 };
+    const other = { id: 'support', name: 'Support', disabled: false, key_version: 7 };
+    const receipt = { endpoint: issued, signing_secret: 'sales-only-key' };
+    let complete!: (value: typeof receipt) => void;
+
+    const pending = new Promise<typeof receipt>((resolve) => {
+      complete = resolve;
+    });
+
+    api.webhooks.mockResolvedValue({ items: [other, { ...issued, key_version: 1 }] });
+    api.createWebhook.mockReturnValue(pending);
+    api.rotateWebhook.mockReturnValue(pending);
+    fullManager();
+    fireEvent.click(await screen.findByText('New automation'));
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'webhook' } });
+    const choose = (value: string) => fireEvent.change(screen.getByLabelText('Webhook endpoint'), { target: { value } });
+
+    await screen.findByRole('option', { name: 'Sales' });
+    if (operation === 'rotate') {
+      choose('sales');
+      fireEvent.click(screen.getByText('Rotate signing secret'));
+    } else {
+      fireEvent.click(screen.getByText('Register endpoint'));
+      fireEvent.change(screen.getAllByLabelText('Name')[1], { target: { value: 'Sales' } });
+      fireEvent.change(screen.getByLabelText('HTTPS URL'), { target: { value: 'https://example.org/sales' } });
+    }
+
+    fireEvent.click(screen.getByText('Confirm'));
+    choose('support');
+    api.webhooks.mockResolvedValue({ items: [other, issued] });
+    await act(async () => complete(receipt));
+    expect(screen.getByLabelText('Webhook endpoint').value).toBe('support');
+    expect(screen.queryByDisplayValue('sales-only-key')).toBeNull();
+    choose('sales');
+    expect(screen.getByDisplayValue('sales-only-key')).toBeTruthy();
+    choose('support');
+    expect(screen.queryByDisplayValue('sales-only-key')).toBeNull();
+    choose('sales');
+    fireEvent.click(screen.getByText('Hide secret'));
+    expect(screen.queryByDisplayValue('sales-only-key')).toBeNull();
+  }
+);
+
+test('rule names can use 200 Unicode characters, including when only renaming an existing rule', async () => {
+  const name = '  ' + '🚀'.repeat(200) + '  ';
+
+  expect(validRule({ ...rule, name })).toBe(true);
+  expect(validRule({ ...rule, name: name.trim() + 'x' })).toBe(false);
+  expect(validRule({ ...rule, name: 'abc\u202edef' })).toBe(false);
+  api.patch.mockResolvedValue(rule);
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  const field = await screen.findByLabelText('Name');
+
+  expect(field.hasAttribute('maxlength')).toBe(false);
+  fireEvent.change(field, { target: { value: name.trim() + 'x' } });
+  expect(screen.getByText('Save').disabled).toBe(true);
+  fireEvent.change(field, { target: { value: name } });
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { name }));
 });
