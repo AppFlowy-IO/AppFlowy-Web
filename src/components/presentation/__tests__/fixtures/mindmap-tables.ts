@@ -38,7 +38,7 @@ export const METRICS_SOURCE: PageSnapshot = {
   warnings: [],
 };
 
-/** Fixed renderer input; structural-map generation is owned and tested by Cloud. */
+/** Saved map with table values and citations for renderer tests. */
 export const METRICS_MAP: MindMap = {
   schemaVersion: 1,
   nodes: [

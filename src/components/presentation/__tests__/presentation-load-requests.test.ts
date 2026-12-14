@@ -171,7 +171,15 @@ test('a failed map catalog or artifact read is an error, and an empty authorized
   await expect(loadSavedMap(scope, null)).rejects.toMatchObject({ code: 'ARTIFACT_KIND_MISMATCH' });
 });
 
-test('a styled page structure stays a structure and does not hide this page’s saved AI map', async () => {
+test('skips a legacy structural map even when it is selected', async () => {
+  const legacy = { ...artifact('legacy', map, 1), kind: 'map', origin: 'structural' };
+
+  mockRequest.mockImplementationOnce(() => ok({ items: [legacy], nextCursor: null }));
+  await expect(loadSavedMap(scope, { id: legacy.id, version: 1 })).resolves.toBeUndefined();
+  expect(calls()).toEqual([`GET ${root}/map`]);
+});
+
+test('a style edit cannot make a legacy structural map eligible or hide this page’s saved AI map', async () => {
   let includeAI = false;
   const structure = { ...artifact('structure', map, 3), kind: 'map', origin: 'manual' };
   const ai = { ...artifact('ai', map), kind: 'map', createdAt: '2026-10-26T00:00:00Z' };
@@ -186,9 +194,22 @@ test('a styled page structure stays a structure and does not hide this page’s 
     throw new Error(`Unexpected request ${config.url}`);
   });
   const selected = { id: 'structure', version: 3 };
-  await expect(loadSavedMap(scope, selected)).resolves.toMatchObject({ id: 'structure', version: 3, origin: 'structural' });
+  await expect(loadSavedMap(scope, selected)).resolves.toBeUndefined();
+  expect(mockRequest.mock.calls.filter(([config]) => config.url.endsWith('/structure')).map(([config]) => config.params.version)).toEqual([1]);
   includeAI = true;
   await expect(loadSavedMap(scope, selected)).resolves.toMatchObject({ id: 'ai', origin: 'ai' });
+});
+
+test('a style edit on an AI map still opens the selected version', async () => {
+  const styled = { ...artifact('styled', map, 3), kind: 'map', origin: 'manual' };
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/map`) return ok({ items: [styled], nextCursor: null });
+    if (config.url === `${root}/artifacts/styled`)
+      return ok(config.params.version === 1 ? artifact('styled', map, 1) : { ...styled, version: config.params.version });
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+  await expect(loadSavedMap(scope, { id: 'styled', version: 2 })).resolves.toMatchObject({ id: 'styled', version: 2 });
 });
 
 test('a saved deck of a known version reads its artifact and scene together', async () => {

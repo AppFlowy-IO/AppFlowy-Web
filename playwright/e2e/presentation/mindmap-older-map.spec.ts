@@ -35,7 +35,7 @@ const olderMap = (page: Page) => page.evaluate(() => (window as unknown as { old
  * builds both from the blocks of the real editor. `view` is how its button opens the map:
  * presented, or in the studio's page view.
  */
-async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', remaining = 0) {
+async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', remaining = 0, origin = 'ai') {
   const errors: string[] = [];
 
   page.on('pageerror', (error) => errors.push(error.message));
@@ -54,7 +54,7 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', 
     if (path.endsWith('/styles') || path.endsWith('/decks')) return reply({ items: [], nextCursor: null });
     if (path.endsWith('/map')) {
       expect(new URL(request.url()).searchParams.get('pageId')).toBe('older-map-page');
-      return reply({ items: [{ id: 'saved-map', version: 2, origin: 'ai' }], nextCursor: null });
+      return reply({ items: [{ id: 'saved-map', kind: 'map', version: 2, origin }], nextCursor: null });
     }
     if (path.endsWith('/session')) return reply({
       workspaceId: 'workspace', actorId: 'actor', revision: 1,
@@ -63,7 +63,7 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', 
       },
     });
     if (path.endsWith('/artifacts/saved-map')) return reply({
-      id: 'saved-map', workspaceId: 'workspace', version: 2, origin: 'ai', createdAt: '2026-10-30T00:00:00Z',
+      id: 'saved-map', workspaceId: 'workspace', version: 2, origin, createdAt: '2026-10-30T00:00:00Z',
       // Not the revision of the page read: the page has been edited since.
       sourceRevision: 'envelope-earlier', options, mapStyle, content: (await olderMap(page)).map,
     });
@@ -86,6 +86,42 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', 
   await expect(page.getByRole('button', { name: 'Open mind map', exact: true })).toBeVisible({ timeout: 60_000 });
   return errors;
 }
+
+test('a legacy structural map is skipped and a failed AI request offers only an AI retry', async ({ page }) => {
+  const errors = await openEditedPage(page, 'present', 2, 'structural');
+  const { envelope, map } = await olderMap(page);
+  const attempts: string[] = [];
+  const unexpected: string[] = [];
+
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/map/structure') || path.endsWith('/artifacts/saved-map')) unexpected.push(path);
+  });
+  await page.route('**/sources', (route) => route.fulfill({ json: { code: 0, data: envelope } }));
+  await page.route('**/generate', (route) => {
+    attempts.push(route.request().postDataJSON().task);
+    const data = attempts.length === 1
+      ? { id: 'first', kind: 'mindmap', state: 'failed', errorReason: 'AI_EXECUTION_UNAVAILABLE' }
+      : { id: 'retry', kind: 'mindmap', state: 'succeeded', artifactId: 'new-map', resultVersion: 1 };
+    return route.fulfill({ json: { code: 0, data } });
+  });
+  await page.route('**/artifacts/new-map*', (route) => route.fulfill({ json: { code: 0, data: {
+    id: 'new-map', version: 1, origin: 'ai', sourceRevision: envelope.revision, options, mapStyle, content: map,
+  } } }));
+
+  await page.getByRole('button', { name: 'Open mind map', exact: true }).click();
+  const state = page.getByRole('region', { name: 'Mind map availability' });
+  await expect(state).toContainText('The AI service is unavailable');
+  await expect(page.getByText(/The AI service is unavailable/)).toHaveCount(1);
+  await expect(state).not.toContainText(/page[- ]structure/i);
+  await expect(page.getByRole('region', { name: 'Interactive mind map' })).toHaveCount(0);
+  expect(attempts).toEqual(['mindmap']);
+  await state.getByRole('button', { name: 'Retry AI mind map' }).click();
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  expect(attempts).toEqual(['mindmap', 'mindmap']);
+  expect(unexpected).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
 test('a failed update keeps the fullscreen map open and Retry shows the new map', async ({ page }) => {
   const errors = await openEditedPage(page, 'present', 2);

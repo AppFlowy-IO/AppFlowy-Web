@@ -20,7 +20,6 @@ jest.mock('../presentation-client', () => ({
   loadPresentation: jest.fn(),
   loadSavedDeck: jest.fn(),
   loadSourceSnapshot: jest.fn(),
-  loadStructuralMap: jest.fn(),
   editMap: jest.fn(),
   exportDeck: jest.fn(),
   saveSession: jest.fn(),
@@ -183,7 +182,7 @@ test('another page restores the saved imported template without writing or revie
 });
 
 test('template mode waits for a reviewed selection before looking for reusable presentations', async () => {
-  const reuse = jest.spyOn(reuseClient, 'useReusableGeneration').mockReturnValue({ checking: false, refresh: jest.fn() });
+  const reuse = jest.spyOn(reuseClient, 'useReusableGeneration').mockReturnValue({ job: undefined, error: undefined, checking: false, refresh: jest.fn() });
   const session = stored('first');
 
   session.payload.options.design = 'template';
