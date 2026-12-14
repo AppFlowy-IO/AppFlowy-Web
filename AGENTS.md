@@ -112,7 +112,7 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 
 ## Dashboard chart drill-down (2026-12-14)
 
-- Scrolling from Calendar or Up next to Platform share can dismiss the sticky calendar header after the pointer moves. Click the named donut slice at its arc midpoint relative to the SVG path. A saved viewport coordinate can miss the ring even after a successful hit test.
+- Scrolling from Calendar or Up next to Platform share can dismiss the sticky calendar header after the pointer moves. Click the named donut slice at its arc midpoint relative to the SVG path, accounting for the plot margin Recharts adds to the sector center. A saved viewport coordinate can miss the ring even after a successful hit test.
 - In the content calendar scenario, publish the calendar event, check Up next, then click Instagram once and verify all four posts in the drill-down and saved view. Preserve the training log phone scenario where the first tap shows a tooltip and the second opens the rows.
 
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)

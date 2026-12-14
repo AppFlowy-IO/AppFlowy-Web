@@ -1354,15 +1354,18 @@ export async function clickChartSegment(page: Page, widget: Locator, label: stri
   const position = await anchor.evaluate((element, selector) => {
     const surface = element.closest('svg');
     const path = surface?.querySelector(selector);
+    const ring = surface?.querySelector('[data-testid="chart-donut-ring"]');
+    const transform = surface?.getScreenCTM();
 
-    if (!surface || !path) throw new Error('Cannot locate the donut slice');
-    const chart = surface.getBoundingClientRect();
+    if (!ring || !path || !transform) throw new Error('Cannot locate the donut slice');
+    // Recharts adds the plot margin to the sector centre. The label anchors
+    // use the unshifted ring centre, which can put a thin slice out of reach.
+    const dx = Number(path.getAttribute('cx')) - Number(ring.getAttribute('cx'));
+    const dy = Number(path.getAttribute('cy')) - Number(ring.getAttribute('cy'));
+    const point = new DOMPoint(Number(element.dataset.x) + dx, Number(element.dataset.y) + dy).matrixTransform(transform);
     const sector = path.getBoundingClientRect();
 
-    return {
-      x: chart.x + Number(element.dataset.x) - sector.x,
-      y: chart.y + Number(element.dataset.y) - sector.y,
-    };
+    return { x: point.x - sector.x, y: point.y - sector.y };
   }, selector);
 
   await slice.click({ position });
