@@ -192,6 +192,10 @@ printf '%s\\n' "$GH_MERGE_BASE"
         self.assertEqual(case["env"]["APPFLOWY_TEST_REQUIRE_ROW_AUTOMATIONS"], "true")
         self.assertTrue((ROOT / "playwright/e2e/database/automation-row-editor.spec.ts").is_file())
         self.assertIn("playwright/e2e/database/automation-row-editor.spec.ts", case["run"])
+        feature = "playwright/bdd/features/database/database-automations.feature"
+        self.assertTrue((ROOT / feature).is_file())
+        self.assertLess(case["run"].index("bddgen test -c playwright.bdd.config.ts"),
+                        case["run"].index("playwright/.features-gen/" + feature + ".spec.js"))
 
     def test_workspace_webhook_policy_uses_the_paired_editor_and_requires_exact_images(self):
         select = next(step for step in WORKFLOW["jobs"]["build"]["steps"] if step.get("id") == "groups")

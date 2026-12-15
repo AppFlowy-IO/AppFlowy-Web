@@ -861,7 +861,12 @@ jobs:
           APPFLOWY_TEST_REQUIRE_ROW_AUTOMATIONS: 'true'
           APPFLOWY_TEST_REQUIRE_WORKSPACE_WEBHOOK_POLICY: ${{ inputs.require_workspace_webhook_policy }}
           BASE_URL: http://localhost:3000
-        run: pnpm exec playwright test playwright/e2e/database/automation-row-editor.spec.ts --project=chromium --workers=1 --retries=0 --reporter=list
+        run: |
+          pnpm exec playwright test playwright/e2e/database/automation-row-editor.spec.ts --project=chromium --workers=1 --retries=0 --reporter=list
+          pnpm exec bddgen test -c playwright.bdd.config.ts
+          pnpm exec playwright test -c playwright.bdd.config.ts \
+            playwright/.features-gen/playwright/bdd/features/database/database-automations.feature.spec.js \
+            --project=chromium --workers=1 --retries=0 --reporter=list --timeout=240000
 
       - name: Generate BDD tests
         if: ${{ matrix.test-group.bdd == 'true' }}
