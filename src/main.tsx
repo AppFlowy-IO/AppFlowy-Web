@@ -10,10 +10,12 @@ async function start() {
   if (keys) {
     try {
       const { selectWebSession } = await import('./utils/web-policy');
-      const enabled = await selectWebSession(keys, configuredCloudURL(), location.origin, usesWebSession());
+      const cloud = configuredCloudURL();
+      const enabled = await selectWebSession(keys, cloud, location.origin, usesWebSession());
 
       if (enabled) {
-        window.__APP_CONFIG__ = { ...window.__APP_CONFIG__, APPFLOWY_WEB_BFF_ENABLED: 'true' };
+        // Preserve a build-time API URL for canonical links stored in shared documents.
+        window.__APP_CONFIG__ = { ...window.__APP_CONFIG__, APPFLOWY_BASE_URL: cloud, APPFLOWY_WEB_BFF_ENABLED: 'true' };
       }
     } catch {
       const root = document.getElementById('root')!;

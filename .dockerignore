@@ -5,6 +5,8 @@
 
 # Node
 node_modules
+**/node_modules
+**/.npm-cache
 npm-debug.log
 yarn-error.log
 
@@ -37,6 +39,3 @@ doc
 Dockerfile
 .dockerignore
 docker-compose*.yml
-
-# The optional web session service has a separate, minimal build context.
-deploy/bff

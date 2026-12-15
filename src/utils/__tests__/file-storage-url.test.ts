@@ -58,6 +58,25 @@ describe('file-storage-url utils', () => {
     }
   });
 
+  it('keeps the configured API prefix for native links and strips it only for session requests', () => {
+    const previous = window.__APP_CONFIG__;
+    const path = '/api/file_storage/ws/v1/blob/view/image.png';
+    const base = window.location.origin + '/_af';
+
+    try {
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true', APPFLOWY_BASE_URL: mockBaseUrl + '/cloud/' };
+      mockGetConfigValue.mockReturnValue(base);
+      expect(getAppFlowyFileUrl('ws', 'view', 'image.png')).toBe(mockBaseUrl + '/cloud' + path);
+      for (const value of [mockBaseUrl + '/cloud' + path, '/cloud' + path, base + path]) {
+        expect(resolveAuthenticatedFileRoute(value)).toEqual({ kind: 'storage', url: base + path });
+      }
+      expect(resolveAuthenticatedFileRoute(mockBaseUrl + '/other' + path)).toBeUndefined();
+      expect(resolveAuthenticatedFileRoute('https://other.test/cloud' + path)).toBeUndefined();
+    } finally {
+      window.__APP_CONFIG__ = previous;
+    }
+  });
+
   describe('isLocalFilePath', () => {
     it.each([
       '/Users/example/Library/Application Support/com.appflowy.appflowy.flutter/data/images/photo.png',

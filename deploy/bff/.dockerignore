@@ -1,5 +1,0 @@
-*
-!*.mjs
-!package.json
-!package-lock.json
-!Dockerfile

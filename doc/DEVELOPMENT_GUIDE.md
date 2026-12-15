@@ -18,7 +18,7 @@ Cloud advertise the MCP origin.
 
 For deployments using signed sign-in policies, provision public Ed25519 keys with
 `APPFLOWY_WEB_POLICY_KEYS` at runtime or `APPFLOWY_PUBLIC_WEB_POLICY_KEYS` at build time.
-See [automatic Web session selection](../deploy/bff/README.md#automatic-web-session-selection)
+See [automatic Web session selection](WEB_SESSIONS.md#automatic-web-session-selection)
 for the expected key format, startup checks and rollout order.
 
 Treat every value in this list as public. Use only browser credentials intended for the

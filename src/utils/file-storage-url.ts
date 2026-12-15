@@ -22,15 +22,15 @@ function getFileStorageBaseUrl(): string {
 }
 
 // Shared document data must keep the canonical Cloud URL so it also works
-// for native clients. Only the actual Web fetch goes through the sidecar.
-function hostedCloudOrigin(): string | undefined {
+// for native clients. Only the actual Web fetch uses the session route.
+function sessionCloudBase(): URL | undefined {
   const configured = usesWebSession() && window.__APP_CONFIG__?.APPFLOWY_BASE_URL;
 
   if (!configured) return;
   try {
-    const url = new URL(configured);
+    const url = new URL(configured, window.location.origin);
 
-    if (url.protocol === 'https:' && url.pathname === '/' && !url.username && !url.password) return url.origin;
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash) return url;
   } catch {
     return;
   }
@@ -67,9 +67,17 @@ export function resolveAuthenticatedFileRoute(value: string): AuthenticatedFileR
     let url = new URL(value, base.origin);
 
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return;
-    if (usesWebSession() && (url.origin === hostedCloudOrigin() || url.origin === base.origin) &&
-        (url.pathname.startsWith('/api/file_storage/') || PUBLIC_FORM_UPLOAD_PATH.test(url.pathname))) {
-      url = new URL(prefix + url.pathname + url.search + url.hash, base.origin);
+    if (usesWebSession()) {
+      const cloud = sessionCloudBase();
+      const source = cloud?.pathname.replace(/\/+$/, '') ?? '';
+      const sameWeb = url.origin === base.origin;
+      const path = (sameWeb || url.origin === cloud?.origin) && url.pathname.startsWith(source + '/')
+        ? url.pathname.slice(source.length)
+        : sameWeb ? url.pathname : '';
+
+      if (path.startsWith('/api/file_storage/') || PUBLIC_FORM_UPLOAD_PATH.test(path)) {
+        url = new URL(prefix + path + url.search + url.hash, base.origin);
+      }
     }
 
     if (url.origin !== base.origin) return;
@@ -110,8 +118,8 @@ export function getAppFlowyBlobUrl(workspaceId: string, parentDir: string, fileI
  * @returns Complete file URL
  */
 export function getAppFlowyFileUrl(workspaceId: string, viewId: string, fileId: string): string {
-  const origin = hostedCloudOrigin();
-  const base = origin ? origin + '/api/file_storage' : getFileStorageBaseUrl();
+  const cloud = sessionCloudBase();
+  const base = cloud ? cloud.href.replace(/\/+$/, '') + '/api/file_storage' : getFileStorageBaseUrl();
 
   return `${base}/${workspaceId}/v1/blob/${viewId}/${fileId}`;
 }
