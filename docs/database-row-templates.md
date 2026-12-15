@@ -30,6 +30,12 @@ persistent override. **Use database default in this view** clears it.
   not recognize this choice can use only the saved fixed value.
 - In a linked database inside a template, a relation filter targeting the parent
   database can use **This page**. Each copy resolves the filter to its own row.
+- Choose **+ New template** on a blank page, including in a database without
+  saved templates. The editor starts a separate draft. Save it to refresh
+  the list without changing the original page.
+- In the template editor, **New property** adds a field to the database.
+  Its template value is a default for new rows. Existing rows gain the field
+  and keep their own values. Only users with write access see this action.
 - On a blank page, pick a saved template under **Choose a template** to insert
   its body. Editing the result leaves the source unchanged. Typing hides the list.
   A template with only properties or appearance opens its options.
@@ -39,7 +45,9 @@ persistent override. **Use database default in this view** clears it.
   Save the row body before applying a template with child views.
 - In **••• → Repeat**, choose Daily, Weekly, Monthly or Yearly for an interval of
   one. Choose **Custom** to change the interval. Both allow a start time
-  and a time zone. Stop a rule from the same dialog. A schedule on a template
+  and a time zone. For weekly rules, select one or more days. The interval
+  counts from Monday of the start week and skips dates before the start.
+  Stop a rule from the same dialog. A schedule on a template
   inside an owned database stays dormant until the parent is copied. A linked
   database keeps its own schedules. The outer template counts as level one of
   three. Daily templates cannot contain another template.
@@ -94,6 +102,12 @@ templates available. A lost response or a sync error surfaces in the dialog
 and can be retried. Stopping a top-level rule does not require uploading a
 fresh snapshot.
 
+Weekly rules accept a sorted `weekdays` array, for example `[2,4]` for Tuesday
+and Thursday. Use distinct ISO weekdays from Monday (1) to Sunday (7).
+Omit the array when the start weekday is the only choice. Older servers
+reject the additional field. Upgrade all Cloud replicas and editing clients
+before saving multi-day rules. Older editors can discard these days on save.
+
 Only owned, nested databases carry dormant `row_template_repeat:<template_id>`
 metadata. The copy remaps template and view IDs. Cloud activates the rule when
 the copy is published. Linked databases never acquire a second worker.
@@ -129,13 +143,15 @@ See the [server and client coverage table](database-row-template-parity.md#cloud
 ## Running the browser scenarios
 
 Use the repository's Playwright setup with a disposable Cloud workspace.
-Twelve scenarios run without the schedule flag. The other eleven require
-[Cloud Premium #1836](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1836)
-with its migrations, document storage and recurring worker running.
+The two cases in `row-template-authoring.feature` run without a schedule flag.
+The weekday case in `row-template-weekdays.feature` exercises the schedule
+endpoint, layout stability, reload and stop. Run the full suite against
+[Cloud Premium #1870](https://github.com/AppFlowy-IO/AppFlowy-Cloud-Premium/pull/1870)
+with the schedule migrations, document storage and recurring worker running.
 
 ```sh
 pnpm exec bddgen test -c playwright.bdd.config.ts
-RUN_CLOUD_TEMPLATE_SCHEDULES=1 pnpm exec playwright test -c playwright.bdd.config.ts --project=chromium --workers=2 --timeout=180000 features/database/row-template-
+RUN_CLOUD_TEMPLATE_SCHEDULES=1 RUN_CLOUD_TEMPLATE_SELF_RELATIONS=1 RUN_CLOUD_TEMPLATE_WEEKDAYS=1 pnpm exec playwright test -c playwright.bdd.config.ts --project=chromium --workers=2 --timeout=180000 features/database/row-template-
 ```
 
 The Desktop fixture in `src/application/database-yjs/template/__tests__/fixtures/desktop_owned_grid.json`

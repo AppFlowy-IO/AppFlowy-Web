@@ -35,7 +35,7 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
 | Change | Web | Premium |
 | --- | --- | --- |
 | Records, ordering, deletion, defaults | Data `template/storage.ts`, `codec.ts`, `store.ts` | Data `row_template.rs`, `database_editor_row_template/upsert.rs`, Flutter `application/template/database_row_template.dart` |
-| Body and draft lifecycle | Data `template/document.ts`, `draft.ts`, UI `DatabaseTemplateButton.tsx` | Data `database_editor_row_template/document_content.rs`, manager `template_draft.rs`, Flutter `application/template/template_draft_document_service.dart` |
+| Body and draft lifecycle | Data `template/document.ts`, `draft.ts`, UI `DatabaseTemplateButton.tsx`, `DatabaseTemplateEditor.tsx` | Data `database_editor_row_template/document_content.rs`, manager `template_draft.rs`, Flutter `application/template/template_draft_document_service.dart` |
 | Inline databases and linked views | Data `template/draft-database.ts`, `draft-layout.ts`, UI `DraftDatabaseBlock.tsx` | Data `database_snapshot.rs`, `database_editor/template_draft/linked.rs`, manager `template_draft/archive.rs` |
 | Duplicating, creating and applying | Data `template/duplicate.ts`, `creation/row-template-graph.ts`, `dispatch/row.ts`, `template/apply.ts`, UI `ApplyTemplate.tsx` | Data `database_editor_row_template/duplicate.rs`, `creation.rs`, Flutter `application/template/template_body.dart` |
 | Dates, people, properties, This page | Data `template/variables.ts`, `cell.ts`, `creation/row-template-graph-data.ts` | Data `database_editor_row_template/variables.rs`, Flutter `application/template/template_variables.dart`, `template_mentions.dart` |
@@ -52,14 +52,18 @@ selects them through **Apply template**.
 | Journey | Web Playwright BDD | Premium Flutter coverage |
 | --- | --- | --- |
 | Create and identify the template | The `row-template-workflows.feature` background opens **New → New template**. Editing a duplicate checks the database name in the banner and the copy title. | `row_template_workflows` creates named templates and reopens them. Tab and menu widget tests check the database name and the fallback to a standalone view. |
+| Start a new template inside a blank row | `row-template-authoring.feature` creates the first template, keeps the original row intact and then applies the body explicitly. | `row_template_workflows` and `mobile_row_templates` create the first template on a titled page. The blank page offers the new template after save. |
+| Add properties in the editor | The second authoring scenario creates text and self-relation fields, reopens the draft and checks the next row. | Use **New property** in the native editor. Check that the database gains the field and only copies inherit its default. |
 | Choose a template on a blank page, then edit the result | “Start a blank page with a saved template and personalize the result” verifies the original page title and reopens the unmodified template. “Start writing without a template” checks that typing hides suggestions. | “Choose a template on a blank page and personalize the copy” and the linked-grid scenario cover a new page, the original template and a filter bound to the destination. |
 | Edit, duplicate and delete | “Manage a copy without changing the original template” checks the copy name, renaming, deletion confirmation and the source body. | Mobile BDD checks the copy title, Repeat off and original rule after deletion. Rust checks the primary cell and other defaults. |
 | Repeat, customize and stop | Reopen an every-two-weeks schedule in Paris, check the interval, start and time zone, then disable it. The leap-day case changes a custom rule in another session. | The local and Cloud repeat features and the Flutter schedule sync suite exercise editing, saving, reopening and stopping. |
 | Nest a template inside a repeating parent | Manual and scheduled copies start child schedules. A daily parent is rejected. | `row_template_workflows` and `cloud_row_template_repeat` cover a weekly plan with a daily child. See the limits on end-to-end coverage below. |
 
 The [Notion repeat walkthrough](https://www.notion.com/help/guides/automate-work-repeating-database-templates)
-also includes several weekdays in one rule. AppFlowy supports one interval
-and start per template. Use separate weekly templates for different weekdays.
+includes several weekdays in one rule. In **Weekly** or **Custom → Weekly**,
+select one or more days. `row-template-weekdays.feature` saves Tuesday and
+Thursday every two weeks. Flutter's `template_schedule_sync` reopens a
+legacy rule and exchanges edits between desktop and mobile.
 Presets represent interval one. **Custom** enables the unit and interval.
 Both use the same serialized rule and reopen without changing the time zone.
 
@@ -76,7 +80,10 @@ Both use the same serialized rule and reopen without changing the time zone.
   scheduling is supported, **Repeat** comes first under **•••**.
 - Open a blank page with a title. Compare `ApplyTemplate.tsx` and
   `useTemplateDestination.ts` with `inline_template_chooser.dart` and
-  `empty_row_template_button.dart`. A body can be inserted in one click.
+  `empty_row_template_button.dart`. **+ New template** works even with no
+  saved templates. Use a fresh draft, show the database name in the banner,
+  and keep the original row unchanged when returning to it.
+  A saved body can be inserted in one click.
   A properties-only choice opens its options. Typing hides the list. Close
   or edit the page during a slow copy and verify nothing is overwritten.
 - Type `@` in the title, a text property and the page. **When duplicated**
@@ -148,6 +155,10 @@ Both use the same serialized rule and reopen without changing the time zone.
   A failed request never starts a local timer. Only Premium Local runs
   schedules on the device. Nested `row_template_repeat:<id>` entries in
   `row_templates_meta` stay dormant until an owned copy is published.
+  A weekly rule may include `weekdays`, a list of distinct ISO day numbers
+  from Monday (1) to Sunday (7). When omitted, use the start weekday.
+  Count intervals from the Monday of the start week in the rule's zone.
+  Never publish before the start. Upgrade Cloud before saving selected days.
   On template duplication, rewrite the view ID in both the
   `default_row_template_view:<id>` key and the serialized rule's `view_id`.
   Preserve explicit blank defaults, rule settings and the dormant cursor.
@@ -233,7 +244,7 @@ runs `desktop_edits_merge_with_real_web_updates` in `row_template.rs`.
 pnpm exec jest --runInBand --coverage=false 'database-yjs/template/' 'database-yjs/creation/' 'DatabaseTemplateButton'
 pnpm exec bddgen test -c playwright.bdd.config.ts
 # Use an isolated Cloud with the schedule migrations and worker for the full suite.
-RUN_CLOUD_TEMPLATE_SCHEDULES=1 pnpm exec playwright test -c playwright.bdd.config.ts --project=chromium --workers=2 --timeout=180000 features/database/row-template-
+RUN_CLOUD_TEMPLATE_SCHEDULES=1 RUN_CLOUD_TEMPLATE_SELF_RELATIONS=1 RUN_CLOUD_TEMPLATE_WEEKDAYS=1 pnpm exec playwright test -c playwright.bdd.config.ts --project=chromium --workers=2 --timeout=180000 features/database/row-template-
 ```
 
 ```sh
@@ -247,7 +258,8 @@ On macOS also run the affected Flutter BDD scenarios in
 `row_template_workflows`, `cloud_row_template_embedded_database`,
 `cloud_row_template_repeat`, `cloud_row_template_relations` and
 `cloud_row_template_filter`. Use `--dart-define=RUN_CLOUD_TEMPLATE_REPEAT=true`
-for the scheduler cases with a disposable local Cloud stack. See the
+for the scheduler cases with a disposable local Cloud stack. Add
+`--dart-define=RUN_CLOUD_TEMPLATE_WEEKDAYS=true` for the multi-day case. See the
 Cloud template Repeat section of `appflowy_flutter/integration_test/runner.md`.
 For shared Flutter changes include
 `mobile/bdd/database/mobile_row_templates.feature` under the integration

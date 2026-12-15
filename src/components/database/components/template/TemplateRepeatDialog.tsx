@@ -1,13 +1,16 @@
 import { Dialog } from '@mui/material';
 import { Repeat2 } from 'lucide-react';
-import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  canonicalRule,
   defaultRule,
   frequencies,
   LinkedTemplateError,
   openTemplateSchedule,
+  type RepeatRule,
+  selectedWeekdays,
   TemplateChangedError,
   TemplateDepthError,
   TemplateScope,
@@ -16,6 +19,7 @@ import {
 import { ReactComponent as XIcon } from '@/assets/icons/close.svg';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAppLocale } from '@/i18n/useAppLocale';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
 import { TemplateParentContext } from './TemplateParentContext';
@@ -39,6 +43,72 @@ function FieldError({ id, invalid, children }: { id: string; invalid: boolean; c
     >
       {children}
     </span>
+  );
+}
+
+function WeekdayPicker({
+  enabled,
+  rule,
+  onChange,
+}: {
+  enabled: boolean;
+  rule: RepeatRule;
+  onChange: (rule: RepeatRule) => void;
+}) {
+  const { t } = useTranslation();
+  const locale = useAppLocale();
+  const days = useMemo(() => {
+    const format = (weekday: 'long' | 'short' | 'narrow') =>
+      new Intl.DateTimeFormat(locale, { weekday, timeZone: 'UTC' });
+    const long = format('long');
+    const short = format('short');
+    const narrow = format('narrow');
+
+    return Array.from({ length: 7 }, (_, index) => {
+      const day = index + 1;
+      // January 1, 2024 was a Monday.
+      const date = Date.UTC(2024, 0, day);
+      const name = short.format(date);
+
+      return { day, full: long.format(date), compact: name.length > 3 ? narrow.format(date) : name };
+    });
+  }, [locale]);
+  const selected = enabled ? selectedWeekdays(rule) : [];
+
+  return (
+    <fieldset className='mb-3 min-w-0'>
+      <legend className={label}>{t('grid.rowTemplate.repeatOn', { defaultValue: 'Repeat on' })}</legend>
+      <div className='mt-2 grid grid-cols-7 gap-1 sm:mt-1'>
+        {days.map(({ day, full, compact }) => {
+          const pressed = selected.includes(day);
+          const last = pressed && selected.length === 1;
+
+          return (
+            <Button
+              key={day}
+              type='button'
+              variant={pressed ? 'default' : 'outline'}
+              size='sm'
+              title={full}
+              aria-label={full}
+              aria-pressed={pressed}
+              data-testid={'template-repeat-weekday-' + day}
+              disabled={!enabled || last}
+              className={`${focus} h-10 min-w-0 px-0 text-xs font-medium sm:h-8 ${
+                last ? 'disabled:bg-fill-theme-thick disabled:text-text-on-fill' : ''
+              }`}
+              onClick={() => {
+                const weekdays = pressed ? selected.filter((value) => value !== day) : [...selected, day];
+
+                onChange(canonicalRule({ ...rule, weekdays }));
+              }}
+            >
+              {compact}
+            </Button>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
@@ -119,7 +189,11 @@ export function TemplateRepeatDialog({
     setSaving(true);
     setError('');
     try {
-      await session.save(enabled ? rule : null);
+      // Keep weekday choices while trying other units in this draft.
+      const { weekdays, ...base } = rule;
+      const settings = rule.frequency === 'weekly' && weekdays ? rule : base;
+
+      await session.save(enabled ? settings : null);
       if (controller.signal.aborted) return;
       parent?.changed();
       onClose();
@@ -128,6 +202,10 @@ export function TemplateRepeatDialog({
     } finally {
       if (!controller.signal.aborted) setSaving(false);
     }
+  };
+
+  const changeFrequency = (frequency: RepeatRule['frequency'], interval = rule.interval) => {
+    setRule({ ...rule, frequency, interval });
   };
 
   const frequencyOptions = frequencies.map((item) => (
@@ -211,7 +289,7 @@ export function TemplateRepeatDialog({
 
                     if (frequency) {
                       setMode('preset');
-                      setRule({ ...rule, frequency, interval: 1 });
+                      changeFrequency(frequency, 1);
                     } else {
                       setMode(choice === 'custom' ? 'custom' : 'off');
                     }
@@ -234,7 +312,7 @@ export function TemplateRepeatDialog({
                       onChange={(event) => {
                         const frequency = frequencies.find((item) => item === event.target.value);
 
-                        if (frequency) setRule({ ...rule, frequency });
+                        if (frequency) changeFrequency(frequency);
                       }}
                     >
                       {frequencyOptions}
@@ -266,9 +344,17 @@ export function TemplateRepeatDialog({
                   </FieldError>
                 </div>
               </div>
+              <WeekdayPicker
+                rule={rule}
+                enabled={enabled && rule.frequency === 'weekly'}
+                onChange={(next) => {
+                  setError('');
+                  setRule(next);
+                }}
+              />
               <div className={label}>
                 <label htmlFor={id + '-start'}>
-                  {t('grid.rowTemplate.start', { defaultValue: 'First occurrence' })}
+                  {t('grid.rowTemplate.start', { defaultValue: 'Start date and time' })}
                 </label>
                 <Input
                   id={id + '-start'}

@@ -39,7 +39,7 @@ it('describes each invalid field independently and saves the corrected rule', as
   fireEvent.change(preset, { target: { value: 'custom' } });
   const interval = await screen.findByRole('spinbutton', { name: 'Interval' });
   const zone = screen.getByLabelText('Time zone');
-  const start = screen.getByLabelText('First occurrence');
+  const start = screen.getByLabelText('Start date and time');
   const submit = screen.getByRole('button', { name: 'Save' });
 
   for (const value of ['0', '366', '1.5', '']) {
@@ -110,7 +110,7 @@ it('keeps the same fields and draft values when switching off, but ignores disab
   const interval = screen.getByRole<HTMLInputElement>('spinbutton');
   const unit = screen.getByLabelText<HTMLSelectElement>('Frequency');
   const zone = screen.getByLabelText<HTMLInputElement>('Time zone');
-  const start = screen.getByLabelText<HTMLInputElement>('First occurrence');
+  const start = screen.getByLabelText<HTMLInputElement>('Start date and time');
   const fields = [interval, unit, zone, start];
 
   expect(fields.every((field) => field.disabled)).toBe(true);
@@ -130,4 +130,80 @@ it('keeps the same fields and draft values when switching off, but ignores disab
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith(null);
+});
+
+function day(name: string) {
+  return screen.getByRole<HTMLButtonElement>('button', { name });
+}
+
+it('follows the start weekday until days are chosen and keeps a non-empty selection in custom mode', async () => {
+  const save = jest.fn();
+  const rule = { ...defaultRule(), start: '2028-02-29T09:45' };
+
+  load.mockResolvedValueOnce({ rule, save });
+  const close = open();
+  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+
+  expect(screen.getByRole('group', { name: 'Repeat on' })).toBeTruthy();
+  expect(day('Tuesday').getAttribute('aria-pressed')).toBe('true');
+  expect(day('Tuesday').disabled).toBe(true);
+  const start = '2028-03-01T09:45';
+
+  fireEvent.change(screen.getByLabelText('Start date and time'), { target: { value: start } });
+  expect(day('Wednesday').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(day('Thursday'));
+  fireEvent.click(day('Wednesday'));
+  expect(day('Thursday').disabled).toBe(true);
+  fireEvent.click(day('Thursday'));
+  expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.change(preset, { target: { value: 'custom' } });
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2' } });
+  fireEvent.click(day('Tuesday'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledWith({ ...rule, start, interval: 2, weekdays: [2, 4] });
+});
+
+it('reopens an explicit single day and omits the field when switched back to the start weekday', async () => {
+  const save = jest.fn();
+  const rule = { ...defaultRule(), start: '2028-02-29T09:45' };
+
+  load.mockResolvedValueOnce({ rule: { ...rule, weekdays: [7] }, save });
+  const close = open();
+
+  await screen.findByRole('combobox', { name: 'Repeat' });
+  expect(day('Sunday').getAttribute('aria-pressed')).toBe('true');
+  expect(day('Tuesday').getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(day('Tuesday'));
+  fireEvent.click(day('Sunday'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save.mock.calls[0][0]).toStrictEqual(rule);
+});
+
+it('keeps controls stationary while off, restores draft days and drops them for a non-weekly unit', async () => {
+  const save = jest.fn();
+  const rule = { ...defaultRule(), interval: 2 };
+
+  load.mockResolvedValueOnce({ rule: { ...rule, weekdays: [2, 4] }, save });
+  const close = open();
+  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+  const tuesday = day('Tuesday');
+
+  fireEvent.change(preset, { target: { value: '' } });
+  expect(tuesday.isConnected && tuesday.disabled).toBe(true);
+  fireEvent.change(preset, { target: { value: 'custom' } });
+  expect(tuesday.getAttribute('aria-pressed')).toBe('true');
+  expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
+  const frequency = screen.getByLabelText('Frequency');
+
+  fireEvent.change(frequency, { target: { value: 'monthly' } });
+  expect(tuesday.isConnected && tuesday.disabled).toBe(true);
+  fireEvent.change(frequency, { target: { value: 'weekly' } });
+  expect(tuesday.getAttribute('aria-pressed')).toBe('true');
+  expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.change(frequency, { target: { value: 'monthly' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledWith({ ...rule, frequency: 'monthly' });
 });

@@ -9,12 +9,14 @@ import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type'
 import { getMetaIdMap, getRowKey } from '@/application/database-yjs/row_meta';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template';
 import ownedGrid from '@/application/database-yjs/template/__tests__/fixtures/desktop_owned_grid.json';
+import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
 import { parseDatabaseRowTemplate } from '@/application/database-yjs/template/codec';
 import { TemplateDraft } from '@/application/database-yjs/template/draft';
-import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
 import { getCachedProviderDoc } from '@/application/db';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { ensureAtomicTemplateDocument } from '@/application/row-document/template-document';
+import type { YjsEditor } from '@/application/slate-yjs';
+import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import {
   DatabaseViewLayout,
   YDatabase,
@@ -28,6 +30,8 @@ import {
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
+import { DatabaseRowProperties } from '../../database-row/DatabaseRowProperties';
+import { ApplyTemplate } from '../ApplyTemplate';
 import { DatabaseTemplateButton } from '../DatabaseTemplateButton';
 
 import type { ReactNode } from 'react';
@@ -106,6 +110,13 @@ jest.mock('@/components/database/components/database-row', () => ({
     <div data-testid='mock-template-properties' data-template-style={String(Boolean(templateStyle))}>
       {rowId}
     </div>
+  ),
+}));
+
+jest.mock('../../database-row/RowProperty', () => ({
+  __esModule: true,
+  default: ({ fieldId, isActive }: { fieldId: string; isActive: boolean }) => (
+    <div data-testid={isActive ? 'editing-property' : undefined}>{fieldId}</div>
   ),
 }));
 
@@ -287,6 +298,78 @@ describe('DatabaseTemplateButton', () => {
     expect(createRowDocument).not.toHaveBeenCalled();
     expect(ensureAtomicTemplateDocument).not.toHaveBeenCalled();
     expect(loadViewMeta).not.toHaveBeenCalled();
+  });
+
+  it('creates successive templates from an empty page without changing its document or row', async () => {
+    const { Wrapper, database, context, createRow, createRowDocument } = setup();
+    const doc = new Y.Doc() as YDoc;
+
+    initializeDocumentStructure(doc, true, doc.guid);
+    const rowDoc = new Y.Doc();
+    const row = rowDoc.getMap('row') as YDatabaseRow;
+
+    row.set(YjsDatabaseKey.id, 'existing');
+    const before = Y.encodeStateAsUpdate(doc);
+    const rowBefore = Y.encodeStateAsUpdate(rowDoc);
+    const current = { sharedRoot: { doc }, flushLocalChanges: jest.fn() } as unknown as YjsEditor;
+
+    context.loadViewMeta = jest.fn()
+      .mockResolvedValueOnce({ view_id: viewId, name: 'Grid', parent_view_id: 'parent' })
+      .mockResolvedValue({ view_id: 'parent', name: 'Team plans', extra: { is_database_container: true } });
+    render(
+      <ApplyTemplate
+        doc={doc}
+        documentId={doc.guid}
+        row={row}
+        rowId='existing'
+        workspaceId={context.workspaceId}
+        editorRef={{ current }}
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.queryByTestId('apply-template')).toBeNull();
+    const store = new DatabaseRowTemplateStore(database);
+
+    for (const count of [1, 2]) {
+      fireEvent.click(screen.getByTestId('blank-page-new-template'));
+      await screen.findByText("You're editing a template in Team plans");
+      expect(mockBody.guid).not.toBe(doc.guid);
+      expect(mockRow.guid).not.toBe('existing');
+      fireEvent.click(screen.getByTestId('database-template-editor-close'));
+      await waitFor(() => expect(screen.queryByTestId('database-template-editor')).toBeNull());
+      expect(store.read().templates).toHaveLength(count);
+      expect(within(screen.getByTestId('blank-page-templates')).getAllByRole('button')).toHaveLength(count + 1);
+      expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+      expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(rowBefore);
+    }
+
+    expect(new Set(store.read().templates.map((item) => item.templateId)).size).toBe(2);
+    expect(createRow).not.toHaveBeenCalled();
+    expect(createRowDocument).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('adds a real database field from the draft and opens its property menu without creating a row', async () => {
+    const { Wrapper, database, view, createRow } = setup();
+
+    view.set(YjsDatabaseKey.field_orders, new Y.Array());
+    view.set(YjsDatabaseKey.field_settings, new Y.Map());
+    render(<DatabaseRowProperties templateStyle rowId='draft' />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByTestId('template-new-property'));
+    const id = (await screen.findByTestId('editing-property')).textContent!;
+
+    expect(view.get(YjsDatabaseKey.field_orders).toArray()).toEqual([{ id }]);
+    expect(database.get(YjsDatabaseKey.fields).get(id)?.get(YjsDatabaseKey.type)).toBe(FieldType.RichText);
+    expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
+    expect(createRow).not.toHaveBeenCalled();
+  });
+
+  it.each([{ readOnly: true }, { canWrite: false }])('hides the template property action with %o', (permissions) => {
+    const { Wrapper, context } = setup();
+
+    Object.assign(context, permissions);
+    render(<DatabaseRowProperties templateStyle rowId='draft' />, { wrapper: Wrapper });
+    expect(screen.queryByTestId('template-new-property')).toBeNull();
   });
 
   it.each(['Discard changes', 'Retry'])(

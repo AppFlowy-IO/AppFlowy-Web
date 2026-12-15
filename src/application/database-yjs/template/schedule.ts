@@ -32,6 +32,8 @@ export interface RepeatRule {
   interval: number;
   start: string;
   timezone: string;
+  /** ISO weekdays, Monday = 1. Absent means follow the weekday of start. */
+  weekdays?: number[];
 }
 
 export function defaultRule(): RepeatRule {
@@ -43,7 +45,43 @@ export function defaultRule(): RepeatRule {
   };
 }
 
+// The wall-clock date in the configured zone already identifies its weekday.
+// Reading it as UTC keeps a browser DST gap or offset from shifting that day.
+function startWeekday(start: string) {
+  const day = new Date(start + 'Z').getUTCDay();
+
+  return day === 0 ? 7 : day;
+}
+
+export function selectedWeekdays(rule: RepeatRule): number[] {
+  if (rule.weekdays) return rule.weekdays;
+  const day = startWeekday(rule.start);
+
+  return Number.isNaN(day) ? [] : [day];
+}
+
+export function canonicalRule(rule: RepeatRule): RepeatRule {
+  const { weekdays, ...base } = rule;
+
+  // Keep the old four-field representation whenever it has the same meaning.
+  if (!weekdays || (weekdays.length === 1 && weekdays[0] === startWeekday(rule.start))) return base;
+  return { ...base, weekdays: [...weekdays].sort((a, b) => a - b) };
+}
+
 export function validRule(rule: RepeatRule) {
+  const { weekdays } = rule;
+
+  if (
+    weekdays !== undefined &&
+    (rule.frequency !== 'weekly' ||
+      !Array.isArray(weekdays) ||
+      weekdays.length === 0 ||
+      weekdays.length > 7 ||
+      new Set(weekdays).size !== weekdays.length ||
+      !weekdays.every((day) => Number.isInteger(day) && day >= 1 && day <= 7))
+  )
+    return false;
+
   if (
     !frequencies.includes(rule.frequency) ||
     !Number.isInteger(rule.interval) ||
@@ -71,7 +109,7 @@ function parseRule(value: string): RepeatRule | null {
   const rule = JSON.parse(value) as RepeatRule;
 
   if (!validRule(rule)) throw new Error('Invalid stored repeat rule');
-  return rule;
+  return canonicalRule(rule);
 }
 
 export interface TemplateParent {
@@ -288,10 +326,12 @@ export async function openTemplateSchedule(
   current();
   return {
     rule: parseRule(settings),
-    async save(rule: RepeatRule | null) {
+    async save(input: RepeatRule | null) {
       let item = current();
 
-      if (rule && !validRule(rule)) throw new Error('Invalid schedule');
+      if (input && !validRule(input)) throw new Error('Invalid schedule');
+      const rule = input && canonicalRule(input);
+
       if (rule && !item.documentData?.length && item.docViewId) item = await freezeTemplate(scope, item, signal);
       if (rule) checkTemplateNesting(item, rule.frequency, (parent?.depth ?? 0) + 1);
       const value = rule ? JSON.stringify(rule) : '';

@@ -14,6 +14,7 @@ import {
   LinkedTemplateError,
   openTemplateSchedule,
   RepeatRule,
+  selectedWeekdays,
   TemplateChangedError,
   TemplateDepthError,
   validRule,
@@ -127,6 +128,65 @@ test.each([
   { start: '2027-02-01T24:00' },
   { timezone: 'Unknown/Area' },
 ])('rejects invalid fields %p', (values) => expect(validRule({ ...rule, ...values })).toBe(false));
+
+test.each([[], [0], [8], [1.5], [2, 2], [1, 3, 1], [null], ['2'], '2', 2, null].map((weekdays) => ({ weekdays })))(
+  'rejects a malformed stored weekday selection %p',
+  async (values) => {
+    const { open } = setup();
+
+    api.mockResolvedValueOnce(JSON.stringify({ ...rule, ...values }));
+    await expect(open()).rejects.toThrow('Invalid stored repeat rule');
+  }
+);
+
+test.each(['daily', 'monthly', 'yearly'] as const)('rejects weekday selections on %s rules', async (frequency) => {
+  const { open } = setup();
+
+  api.mockResolvedValueOnce('');
+  const session = await open();
+
+  await expect(session.save({ ...rule, frequency, weekdays: [2, 4] })).rejects.toThrow('Invalid schedule');
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(sync).not.toHaveBeenCalled();
+});
+
+test('uses ISO weekdays from the wall-clock date, even across a DST gap or a large offset', () => {
+  expect(selectedWeekdays({ ...rule, start: '2028-03-26T02:30' })).toEqual([7]);
+  expect(selectedWeekdays({ ...rule, start: '2028-03-27T00:30', timezone: 'Pacific/Kiritimati' })).toEqual([1]);
+  expect(validRule({ ...rule, weekdays: [1, 2, 3, 4, 5, 6, 7] })).toBe(true);
+});
+
+test('sorts one weekly rule on read and write and detects a worker dropping the chosen weekdays', async () => {
+  const { open, viewId } = setup();
+  const unsorted = { ...rule, weekdays: [4, 2] };
+  const ordered = { ...rule, weekdays: [2, 4] };
+
+  api
+    .mockResolvedValueOnce(JSON.stringify(unsorted))
+    .mockResolvedValueOnce(JSON.stringify(ordered))
+    .mockResolvedValueOnce(JSON.stringify(rule));
+  const session = await open();
+
+  expect(session.rule).toEqual(ordered);
+  await session.save(unsorted);
+  expect(api.mock.calls[1][4]).toEqual({ view_id: viewId, settings: JSON.stringify(ordered) });
+  expect(unsorted.weekdays).toEqual([4, 2]);
+  await expect(session.save(ordered)).rejects.toThrow('Schedule was not saved');
+});
+
+test('owned schedules omit only the start weekday and keep explicit single and multiple days on reopen', async () => {
+  const { open, key, metas } = setup();
+  const session = await open(true);
+
+  for (const weekdays of [[2], [4], [4, 2]]) {
+    await session.save({ ...rule, weekdays });
+    const expected = weekdays.length === 1 && weekdays[0] === 2 ? rule : { ...rule, weekdays: [...weekdays].sort() };
+
+    expect(JSON.parse(JSON.parse(String(metas.get(key))).settings)).toEqual(expected);
+    expect((await open(true)).rule).toEqual(expected);
+  }
+  expect(api).not.toHaveBeenCalled();
+});
 
 test('reads and changes only the authenticated Cloud rule, stopping does not wait for database sync', async () => {
   const { open, owner, databaseId, item, viewId, controller, metas, key } = setup();

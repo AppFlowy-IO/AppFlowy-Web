@@ -14,8 +14,10 @@ import {
 import { decodeTemplateDocumentSnapshot, isBlankRowPage } from '@/application/database-yjs/template/document';
 import { templatePage, variableFields } from '@/application/database-yjs/template/variables';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { Button } from '@/components/ui/button';
 
+import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
 import { useTemplateDestination, type TemplateDestination, type TemplatePage } from './useTemplateDestination';
 
 const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick';
@@ -30,6 +32,7 @@ interface Selection {
 export function ApplyTemplate(props: TemplatePage) {
   const { t } = useTranslation();
   const { templates, store } = useDatabaseRowTemplates();
+  const { createTemplate, editor, readOnly } = useDatabaseTemplateEditor();
   const capture = useTemplateDestination(props, store);
   const [selection, setSelection] = useState<Selection>();
   const [inserting, setInserting] = useState(false);
@@ -41,17 +44,18 @@ export function ApplyTemplate(props: TemplatePage) {
     },
     [doc]
   );
-  const blank = useSyncExternalStore(subscribe, () => templates.length > 0 && isBlankRowPage(doc));
+  const blank = useSyncExternalStore(subscribe, () => isBlankRowPage(doc));
 
-  if (!templates.length && !selection) return null;
+  if (readOnly || (!blank && !templates.length && !selection && !editor)) return null;
 
-  const choose = async (template?: DatabaseRowTemplate) => {
+  const choose = async (template?: DatabaseRowTemplate | 'new') => {
     if (inserting || selection) return;
     try {
       const target = capture();
 
       if (!target) return;
       if (template && (!target.empty || !isBlankRowPage(doc))) return;
+      if (template === 'new') return createTemplate(store);
       if (template) {
         setInserting(true);
         const result = await target.apply(template);
@@ -76,9 +80,11 @@ export function ApplyTemplate(props: TemplatePage) {
     <div className='px-[var(--row-page-inset,96px)] max-sm:px-6'>
       {blank && (
         <div className='-mx-2 flex max-h-56 flex-col overflow-y-auto' data-testid='blank-page-templates'>
-          <span className='px-2 py-1 text-xs font-medium text-text-secondary'>
-            {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
-          </span>
+          {templates.length > 0 && (
+            <span className='px-2 py-1 text-xs font-medium text-text-secondary'>
+              {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
+            </span>
+          )}
           {templates.map((template) => (
             <Button
               key={template.templateId}
@@ -100,19 +106,33 @@ export function ApplyTemplate(props: TemplatePage) {
               <span className='truncate'>{template.name}</span>
             </Button>
           ))}
+          <Button
+            type='button'
+            variant='ghost'
+            data-testid='blank-page-new-template'
+            disabled={inserting || !!selection || !!editor}
+            className={`${action} h-8 w-full justify-start gap-2 px-2 text-sm font-normal text-text-action`}
+            onClick={() => void choose('new')}
+          >
+            <PlusIcon aria-hidden className='h-5 w-5' />
+            {t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' })}
+          </Button>
         </div>
       )}
-      <Button
-        variant='ghost'
-        size='sm'
-        className={`${focus} -ml-2 rounded-200 px-2 text-text-secondary max-sm:h-10`}
-        data-testid='apply-template'
-        disabled={inserting}
-        onClick={() => void choose()}
-      >
-        <FilePlus2 aria-hidden className='h-5 w-5 text-icon-secondary' />
-        {t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
-      </Button>
+      {templates.length > 0 && (
+        <Button
+          variant='ghost'
+          size='sm'
+          className={`${focus} -ml-2 rounded-200 px-2 text-text-secondary max-sm:h-10`}
+          data-testid='apply-template'
+          disabled={inserting}
+          onClick={() => void choose()}
+        >
+          <FilePlus2 aria-hidden className='h-5 w-5 text-icon-secondary' />
+          {t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
+        </Button>
+      )}
+      {editor}
       {selection && <ApplyDialog {...selection} templates={templates} onClose={() => setSelection(undefined)} />}
     </div>
   );

@@ -1,4 +1,4 @@
-import { expect, Page } from '@playwright/test';
+import { expect, type Locator, Page } from '@playwright/test';
 
 import { CalculationType } from '../../src/application/database-yjs/database.type';
 import { createDatabaseView, waitForGridReady } from './database-ui-helpers';
@@ -739,7 +739,7 @@ export async function getFieldTypeDirect(page: Page, fieldId: string): Promise<n
 
 /**
  * Drives the production "Add property → Relation" UI flow:
- *   1. Click + new property in the active grid.
+ *   1. Click + new property in the active grid or template.
  *   2. Hover the property type submenu trigger.
  *   3. Click the Relation option, which opens RelationCreationDialog.
  *   4. Pick the target database from the candidate list.
@@ -748,16 +748,21 @@ export async function getFieldTypeDirect(page: Page, fieldId: string): Promise<n
  */
 export async function createRelationViaCreationDialog(
   page: Page,
-  args: { fieldName?: string; relatedDatabaseId: string; relatedDatabaseName: string; reciprocalFieldName?: string }
+  args: { fieldName?: string; relatedDatabaseId: string; relatedDatabaseName: string; reciprocalFieldName?: string },
+  newPropertyButton?: Locator
 ): Promise<string> {
   const before = new Set(await getDatabaseFieldIdsDirect(page));
 
-  await PropertyMenuSelectors.newPropertyButton(page).first().scrollIntoViewIfNeeded();
-  await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="grid-new-property-button"]');
+  if (newPropertyButton) {
+    await newPropertyButton.click();
+  } else {
+    await PropertyMenuSelectors.newPropertyButton(page).first().scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="grid-new-property-button"]');
 
-    if (el) (el as HTMLElement).click();
-  });
+      if (el) (el as HTMLElement).click();
+    });
+  }
 
   const trigger = PropertyMenuSelectors.propertyTypeTrigger(page).first();
 

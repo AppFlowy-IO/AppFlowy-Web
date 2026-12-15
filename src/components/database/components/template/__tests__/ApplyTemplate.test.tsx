@@ -11,7 +11,7 @@ import { ApplyTemplate } from '../ApplyTemplate';
 
 const mockTemplate = { templateId: 'id', name: 'Weekly review', defaultCells: {}, icon: '', cover: '' };
 const mockTemplates: (typeof mockTemplate & { isDocumentEmpty: boolean; documentData?: number[] })[] = [];
-const mockDatabase = { databaseDoc: {} };
+const mockDatabase = { databaseDoc: {}, readOnly: false, canWrite: true };
 const mockCommit = jest.fn();
 
 jest.mock('react-i18next', () => ({
@@ -20,6 +20,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/application/database-yjs/context', () => ({
   useDatabase: () => mockDatabase,
   useDatabaseContext: () => mockDatabase,
+  useReadOnly: () => mockDatabase.readOnly,
 }));
 jest.mock('@/application/database-yjs/dispatch/cell', () => ({ useUpdateAnyCellDispatch: jest.fn() }));
 jest.mock('@/application/database-yjs/dispatch/relation', () => ({ useUpdateRelationCellDispatch: jest.fn() }));
@@ -150,5 +151,39 @@ it('checks the live editor again after flushing local typing from an empty page'
   fireEvent.click(screen.getByRole('button', { name: mockTemplate.name }));
   expect(screen.queryByTestId('blank-page-templates')).toBeNull();
   expect(screen.queryByTestId('apply-template-source')).toBeNull();
+  expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it.each(['readOnly', 'canWrite'] as const)('hides all template actions when %s denies editing', (permission) => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  mockTemplates.splice(0, mockTemplates.length, { ...mockTemplate, isDocumentEmpty: false });
+  mockDatabase[permission] = permission === 'readOnly';
+  try {
+    mountPage(doc);
+    expect(screen.queryByTestId('blank-page-new-template')).toBeNull();
+    expect(screen.queryByTestId('apply-template')).toBeNull();
+    expect(screen.queryByTestId('blank-page-templates')).toBeNull();
+  } finally {
+    mockDatabase[permission] = permission === 'canWrite';
+  }
+});
+
+it('hides New template when pending typing makes the page nonempty before the click', () => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  mockTemplates.splice(0);
+  const editor = mountPage(doc);
+
+  jest.mocked(editor.flushLocalChanges).mockImplementationOnce(() => {
+    const { blocks, page } = templatePage(doc);
+
+    Array.from(blocks.values()).find((block) => block !== page)!.set(YjsEditorKey.block_type, 'heading');
+  });
+  fireEvent.click(screen.getByTestId('blank-page-new-template'));
+  expect(screen.queryByTestId('blank-page-templates')).toBeNull();
+  expect(screen.queryByTestId('database-template-editor')).toBeNull();
   expect(mockCommit).not.toHaveBeenCalled();
 });
