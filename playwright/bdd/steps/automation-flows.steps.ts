@@ -13,8 +13,12 @@ import { grantTestWorkspaceProSubscription } from '../../support/subscription-te
 
 import type { RuleAction, RuleRun } from '../../../src/application/services/js-services/http/automation-api';
 
-const { Given, When, Then } = createBdd();
+const { Given, When, Then, After } = createBdd();
 const cases = new WeakMap<Page, Flow>();
+
+After({ tags: '@automation-flows' }, async ({ page, $testInfo }) => {
+  if (!$testInfo.errors.length) await cases.get(page)!.desktop('history');
+});
 
 async function start(page: Page, id: number) {
   const flow = await Flow.start(page, id);

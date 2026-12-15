@@ -4,6 +4,7 @@ import { expect, type APIRequestContext, type Browser, type Page } from '@playwr
 
 import { signInAndWaitForApp } from './auth-flow-helpers';
 import { Management } from './automation-management';
+import { desktopPeer } from './automation-peer';
 import { apiHeaders, apiPost, browserAccessToken, pressEscapeUntilHidden } from './dashboard-shared-helpers';
 import { createDatabaseView } from './database-ui-helpers';
 import { typeTextIntoCell } from './field-type-helpers';
@@ -109,6 +110,9 @@ export async function checkWebhooks(
   ]);
   const collection = new URL(response.url()).pathname;
 
+  const base = collection.slice(0, -'/automation'.length);
+
+  await desktopPeer(tasks.page, tasks.id, tasks.token, base, payload.id, 'policy', { allowed: enabled });
   await tasks.draft('Project updates', 'manual');
   for (const kind of ['webhook', 'webhook_properties']) {
     await expect(tasks.field('Action').locator('option[value="' + kind + '"]')).toHaveCount(enabled ? 1 : 0);
@@ -133,6 +137,7 @@ export async function checkWebhooks(
     await tasks.button(payload.name).click();
     await expect(tasks.field('Action')).toHaveValue('webhook');
     await expect(tasks.field('Enabled')).not.toBeChecked();
+    await desktopPeer(tasks.page, tasks.id, tasks.token, base, payload.id, 'inspect');
     await tasks.scene('The saved rule uses a webhook. It stays disabled until you enable it.');
   }
 }

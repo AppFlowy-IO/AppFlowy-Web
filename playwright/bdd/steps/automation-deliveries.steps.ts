@@ -18,6 +18,7 @@ import {
   smtpMessage,
   type Webhook,
 } from '../../support/automation-deliveries';
+import { desktopPeer } from '../../support/automation-peer';
 import { openRoute, scene } from '../../support/automation-walkthrough';
 import { createFixtureFields, type FixtureField } from '../../support/dashboard-fixture-api';
 import { apiGet, apiPost, apiPatch } from '../../support/dashboard-shared-helpers';
@@ -60,7 +61,7 @@ interface Intake {
   form?: string;
   workspace: string;
   row: string;
-  rule: string;
+  ruleId: string;
   name: string;
   id: number;
   endpoint?: Endpoint;
@@ -70,6 +71,15 @@ interface Intake {
 const workspaces = new WeakMap<Page, Intake>();
 const intake = (page: Page) => workspaces.get(page)!;
 const cue = (page: Page, text: string) => scene(page, intake(page).id, text);
+const rulePath = (state: Intake) => state.base + '/automation/' + state.ruleId;
+
+async function confirmOutcome(page: Page, caption: string) {
+  await cue(page, caption);
+  // Use the owner's session even after the anonymous form or the delivery receipt replaces the grid.
+  const { id, token, base, ruleId } = intake(page);
+
+  await desktopPeer(page, id, token, base, ruleId, 'history');
+}
 
 Given('a task grid on the isolated delivery server', async ({ page, request }) => {
   checkDeliveryServer();
@@ -97,7 +107,7 @@ Given('a task grid on the isolated delivery server', async ({ page, request }) =
     columns: {},
     workspace,
     row: '',
-    rule: '',
+    ruleId: '',
     name: '',
     id: 0,
   });
@@ -161,11 +171,12 @@ async function save(page: Page) {
 
   expect(result).toMatchObject({ code: 0, data: { name: state.name, enabled: true } });
   await expect(button(page, state.name)).toBeVisible();
-  state.rule = new URL(response.url()).pathname + '/' + result.data.id;
+  expect(new URL(response.url()).pathname).toBe(state.base + '/automation');
+  state.ruleId = result.data.id;
   await expect
     .poll(
       async () => {
-        const rule = await apiGet<{ status: string }>(page.request, state.token, state.rule);
+        const rule = await apiGet<{ status: string }>(page.request, state.token, rulePath(state));
 
         return rule.status;
       },
@@ -174,6 +185,7 @@ async function save(page: Page) {
     .toBe('active');
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
+  await desktopPeer(page, state.id, state.token, state.base, state.ruleId, 'inspect');
 }
 
 async function send(page: Page, body: string, caption: string, subject?: string) {
@@ -184,9 +196,9 @@ async function send(page: Page, body: string, caption: string, subject?: string)
 }
 
 async function receipts(page: Page, status?: string) {
-  const { token, rule, row } = intake(page);
+  const state = intake(page);
 
-  return deliveries(page, token, rule, row, status);
+  return deliveries(page, state.token, rulePath(state), state.row, status);
 }
 
 When('I create a task named {string}', async ({ page }, name: string) => {
@@ -218,7 +230,7 @@ Then('the triage channel receives exactly one announcement', async ({ page }) =>
 
   expect(posts).toEqual([expect.objectContaining({ text: message })]);
   await showReceipts(page, channelPost(posts[0] as Slack));
-  await cue(page, 'One post reached the local Slack receiver for #team-triage.');
+  await confirmOutcome(page, 'One post reached the local Slack receiver for #team-triage.');
 });
 
 When('I choose a workspace coordinator for new task emails', async ({ page }) => {
@@ -233,7 +245,7 @@ Then('the coordinator receives the assignment request by SMTP', async ({ page })
 
   expect(mail.Body).toBe('Please assign an owner.');
   await showReceipts(page, { title: 'Mailpit · SMTP inbox', entries: mail });
-  await cue(page, 'Mailpit received the assignment request at Sam’s workspace address.');
+  await confirmOutcome(page, 'Mailpit received the assignment request at Sam’s workspace address.');
 });
 
 async function gmailAccount(page: Page) {
@@ -262,7 +274,7 @@ Then('the connected Gmail account sends one private update', async ({ page }) =>
   expect(mails[0]).not.toHaveProperty('To');
   expect(mails[0]).not.toHaveProperty('Cc');
   await showReceipts(page, senderCopy(mails[0] as Gmail));
-  await cue(page, 'The local Gmail receiver confirms the sender and blind copy.');
+  await confirmOutcome(page, 'The local Gmail receiver confirms the sender and blind copy.');
 });
 
 When('I address an intake summary to the lead, team and archive', async ({ page }) => {
@@ -310,7 +322,7 @@ Then('Gmail receives all three addresses and the shared reply inbox', async ({ p
     }),
   ]);
   await showReceipts(page, senderCopy(mails[0] as Gmail));
-  await cue(page, 'The outgoing message shows all addresses, including the private copy.');
+  await confirmOutcome(page, 'The outgoing message shows all addresses, including the private copy.');
 });
 
 const hookPath = (page: Page) => '/api/workspace/' + intake(page).workspace + '/automation-webhooks';
@@ -382,7 +394,7 @@ Then('the intake receiver gets a signed message without row properties', async (
       Properties: 'None',
     },
   });
-  await cue(page, 'The signed message arrived without any row properties.');
+  await confirmOutcome(page, 'The signed message arrived without any row properties.');
 });
 
 When('I register a signed archive endpoint with an editorial header', async ({ page }) => {
@@ -420,7 +432,7 @@ Then('the archive receives a signed request with the editorial header', async ({
       Signature: 'Verified',
     },
   });
-  await cue(page, 'The archive verified the signature and received X-Team as a header.');
+  await confirmOutcome(page, 'The archive verified the signature and received X-Team as a header.');
 });
 
 When('I replace the signing secret of the intake endpoint', async ({ page }) => {
@@ -458,7 +470,7 @@ Then('only the replacement secret authenticates the new request', async ({ page 
       'Old key': 'Signature rejected',
     },
   });
-  await cue(page, 'Only the new key verified this delivery.');
+  await confirmOutcome(page, 'Only the new key verified this delivery.');
 });
 
 When('I delete the intake endpoint used by the task rule', async ({ page }) => {
@@ -488,13 +500,13 @@ When('I delete the intake endpoint used by the task rule', async ({ page }) => {
 Then('the saved rule cannot send to the retired endpoint', async ({ page }) => {
   expect(await receipts(page, 'failed')).toEqual([]);
   const state = intake(page);
-  const history = await apiGet<{ items: unknown[] }>(page.request, state.token, state.rule + '/runs');
+  const history = await apiGet<{ items: unknown[] }>(page.request, state.token, rulePath(state) + '/runs');
 
   expect(history.items).toEqual([expect.objectContaining({ reason: 'webhook_unavailable' })]);
   await page.getByRole('button', { name: 'Automations', exact: true }).click();
   await button(page, 'Run history').click();
   await expect(dialog(page)).toContainText('Failed');
-  await cue(page, 'Run history shows the unavailable endpoint. No request reached it.');
+  await confirmOutcome(page, 'Run history shows the unavailable endpoint. No request reached it.');
 });
 
 function column(name: string, type: FieldType): FixtureField {
@@ -606,7 +618,7 @@ Then('Gmail addresses the assignee and copies the editor', async ({ page }) => {
     }),
   ]);
   await showReceipts(page, senderCopy(emails[0] as Gmail));
-  await cue(page, 'The local Gmail receiver confirms Avery in To and Sam in Cc and Reply-To.');
+  await confirmOutcome(page, 'The local Gmail receiver confirms Avery in To and Sam in Cc and Reply-To.');
 });
 
 const review = 'Review the spring brief';
@@ -664,7 +676,7 @@ Then('the signed intake request contains only the two selected properties', asyn
       Signature: 'Verified',
     },
   });
-  await cue(page, 'Only the approved name and eight points reached the intake receiver.');
+  await confirmOutcome(page, 'Only the approved name and eight points reached the intake receiver.');
 });
 
 async function addAction(page: Page, type: string) {
@@ -734,7 +746,7 @@ Then('the deal is dated, only the final copy is published and Slack gets the nam
   const history = await apiGet<{ items: { event_observed_at: string }[] }>(
     page.request,
     state.token,
-    state.rule + '/runs'
+    rulePath(state) + '/runs'
   );
   const observed = Math.floor(Date.parse(history.items[0].event_observed_at) / 1000) * 1000;
 
@@ -765,7 +777,7 @@ Then('the deal is dated, only the final copy is published and Slack gets the nam
     },
     channelPost(post)
   );
-  await cue(page, 'The publisher got the public copy. Only Slack received the deal name.');
+  await confirmOutcome(page, 'The publisher got the public copy. Only Slack received the deal name.');
 });
 
 const urgent = 'Urgent request';
@@ -872,7 +884,7 @@ Then('only the urgent submission reaches the assignee and the triage channel', a
       await apiGet<{ items: { status: string; reason?: string; row_id: string }[] }>(
         page.request,
         state.token,
-        state.rule + '/runs'
+        rulePath(state) + '/runs'
       )
     ).items;
 
@@ -916,5 +928,5 @@ Then('only the urgent submission reaches the assignee and the triage channel', a
     expect.objectContaining({ kind: 'Slack', text: 'New request: ' + urgent }),
   ]);
   await showReceipts(page, senderCopy(results[0] as Gmail), channelPost(results[1] as Slack));
-  await cue(page, 'Only the urgent request reached Avery and the Slack channel.');
+  await confirmOutcome(page, 'Only the urgent request reached Avery and the Slack channel.');
 });

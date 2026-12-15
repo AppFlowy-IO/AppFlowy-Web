@@ -420,6 +420,7 @@ export async function setupButtons(page: Page, request: APIRequestContext, id: n
     names,
     primary,
     rule,
+    workspace,
     linked,
     db,
     base,

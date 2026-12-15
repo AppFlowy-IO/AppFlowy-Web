@@ -1,4 +1,4 @@
-@automation-walkthroughs
+@automation-walkthroughs @automation-management
 Feature: Manage task reminders and inspect the outcome in Cloud
   A project lead needs to see which task triggered a reminder and keep the
   correct rule active when schedules, permissions or plans change.

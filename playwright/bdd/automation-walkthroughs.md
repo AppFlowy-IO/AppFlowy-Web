@@ -44,10 +44,34 @@ captures Gmail, Slack and webhook requests from the Worker. Mailpit receives SMT
 The delivery tests verify payloads and signatures where applicable. External provider
 acceptance is outside this suite.
 
+## Run the same cases with Desktop
+
+Add the Desktop checkout to the launcher to exercise both clients on the same Cloud stack.
+Prepare its Flutter dependencies and generated files first. From the Web checkout run
+
+```sh
+PLAYWRIGHT_VIDEO=on PLAYWRIGHT_SLOW_MO=50 \
+  python3 playwright/support/automation-deliveries.py \
+  --server ../AppFlowy-Cloud-Premium --desktop ../AppFlowy-Premium --walkthroughs
+```
+
+The launcher starts the Flutter widget test in a private directory and stops it when
+Playwright finishes. Web selects the database and shares the disposable session with
+Desktop. Each client reads the same rule through its own HTTP implementation. Tests
+compare the revision, trigger, conditions, actions and time zone. For executed rules
+they also compare run IDs, rows, outcomes and notification counts.
+
+The Flutter test mounts the production automation controls. Some scenarios reopen a
+rule on Web after editing it on Desktop. The button fixture supplies the selected row
+and checks the destination passed to the navigation callback. Web verifies the resulting
+row or page. Full desktop navigation and live grid synchronization are exercised
+separately in the [side-by-side recordings](https://github.com/AppFlowy-IO/AppFlowy-Web/pull/733#issuecomment-7722731973).
+
 ## Export a clip
 
 Playwright writes a WebM and a `walkthrough.jsonl` timing file to each recorded test's output
-directory. Select a passing scenario from the test report. Check the export before sharing,
+directory. Paired runs also write client switches to `desktop.jsonl` and Flutter frames to
+`desktop/`. The same exporter automatically includes both clients. Select a passing scenario from the test report. Check the export before sharing,
 especially when testing credentials or additional pages. Keep raw recordings private.
 
 With FFmpeg, ffprobe, Python Pillow and DejaVu Sans installed, run

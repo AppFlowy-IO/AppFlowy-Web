@@ -1,4 +1,4 @@
-@automation-walkthroughs
+@automation-walkthroughs @automation-flows
 Feature: Automations that act on live team records
 
   Scenario: Route a New Jersey contact only when the phone starts with 732

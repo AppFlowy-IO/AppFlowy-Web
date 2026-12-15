@@ -19,6 +19,9 @@ def export(recording, output, title, font_dir):
     start = duration - times[-1]
     if start < 0:
         raise ValueError("Video is shorter than its cues")
+    if (recording / "desktop.jsonl").is_file():
+        from export_automation_peer import export_pair
+        return export_pair(recording, output, title, font_dir, cues, start)
     filters = ["fps=15", "pad=iw:ih+126:0:0:color=0x102337"]
     pts = "PTS-STARTPTS"
     with TemporaryDirectory() as folder:

@@ -12,6 +12,7 @@ import {
   checkNextCalendar,
   type Cadence,
 } from '../../support/automation-management-calendar';
+import { paired } from '../../support/automation-peer';
 import { openRoute } from '../../support/automation-walkthrough';
 import { apiHeaders, apiPatch } from '../../support/dashboard-shared-helpers';
 import { createDatabaseView } from '../../support/database-ui-helpers';
@@ -24,7 +25,7 @@ import { generateRandomEmail, TestConfig } from '../../support/test-config';
 
 import type { DatabaseRule } from '../../../src/application/services/js-services/http/automation-api';
 
-const { Given, When, Then } = createBdd();
+const { Given, When, Then, After } = createBdd();
 const grids = new WeakMap<Page, Management>();
 const saved = new WeakMap<Page, Rule>();
 const queued = new WeakMap<Page, string>();
@@ -42,6 +43,14 @@ function current(page: Page) {
   if (!value) throw new Error('Missing saved reminder');
   return value;
 }
+
+After({ tags: '@automation-management' }, async ({ page, $testInfo }) => {
+  if (!paired || $testInfo.errors.length) return;
+  const tasks = grid(page);
+
+  if (tasks.id === 43) return;
+  await tasks.desktop(current(page), tasks.id === 26 ? 'absent' : 'history');
+});
 
 Given('a task list for walkthrough {int}', async ({ page, request }, id: number) => {
   await openRoute(page, () => signInAndWaitForApp(page, request, generateRandomEmail(), 0));
@@ -122,6 +131,7 @@ When('I duplicate it and change the copy to a design reminder', async ({ page })
   expect(changed.actions).toMatchObject([{ message: 'Review the latest design.' }]);
   await expect(tasks.entry(changed).getByRole('button', { name: 'Run now' })).toBeDisabled();
   expect(await tasks.runs(changed)).toEqual([]);
+  await tasks.desktop(changed, 'inspect');
 });
 
 async function runOriginal(tasks: Management, rule: Rule) {
@@ -166,6 +176,7 @@ When('I pause it and try to run the disabled reminder', async ({ page }) => {
 
   expect((await response.json()).code).toBe(1008);
   expect(await tasks.runs(paused)).toEqual([]);
+  await tasks.desktop(paused, 'paused');
   saved.set(page, paused);
 });
 
@@ -184,6 +195,7 @@ When('I check its last successful run and confirm deletion by name', async ({ pa
   const rule = current(page);
 
   await runOriginal(tasks, rule);
+  await tasks.desktop(rule, 'history');
   await tasks.scene('Check the last delivery before retiring this rule.');
   await tasks.button('Back').click();
   await tasks.button(rule.name).click();
@@ -216,11 +228,14 @@ When('I save a stale deadline while a second session changes the reminder', asyn
   await tasks.button(rule.name).click();
   await tasks.field('Name').fill('Review by noon');
   await tasks.scene('A second session saves a Friday deadline while this draft is open.');
-  const newer = await apiPatch<DatabaseRule>(request, tasks.token, rule.path, {
-    expected_revision: rule.revision,
-    name: 'Review by Friday',
-    actions: [{ ...rule.actions[0], message: revisedMessage }],
-  });
+  if (paired) await tasks.desktop(rule, 'edit', { name: 'Review by Friday', message: revisedMessage });
+  const newer = paired
+    ? await tasks.get<DatabaseRule>(rule.path)
+    : await apiPatch<DatabaseRule>(request, tasks.token, rule.path, {
+        expected_revision: rule.revision,
+        name: 'Review by Friday',
+        actions: [{ ...rule.actions[0], message: revisedMessage }],
+      });
   const { result } = await tasks.submit('PATCH', rule.path, 'Save');
 
   expect(result.code).toBe(1008);
@@ -316,6 +331,7 @@ Given('a reminder to notify the assignee of a renamed task', async ({ page }) =>
 
   saved.set(page, rule);
   await tasks.active(rule);
+  await tasks.desktop(rule, 'inspect');
   await tasks.close(true);
 });
 
@@ -348,6 +364,7 @@ Then('a failure notification opens the disabled row rule', async ({ page }) => {
     metadata: { failure_code: 'definition_invalid', automation_id: rule.id, scope_row_id: tasks.rows[0] },
   });
   await tasks.showInbox(rule.name);
+  await tasks.desktop(rule, 'history');
   await tasks.scene('Open the failure notice to find the exact rule that needs repair.');
   await page.getByText(rule.name, { exact: true }).click();
   await expect(tasks.field('Name')).toHaveValue(rule.name);
@@ -426,6 +443,7 @@ async function startWatch(tasks: Management, name: string, text: string) {
 
   saved.set(tasks.page, rule);
   await tasks.active(rule);
+  await tasks.desktop(rule, 'inspect');
   await tasks.close();
   return rule;
 }

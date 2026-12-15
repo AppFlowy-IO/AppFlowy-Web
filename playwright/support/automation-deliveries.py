@@ -10,6 +10,8 @@ appflowy_worker and appflowy-migrate first. From the Web project root run
 The default build uses the server's automation-receipt-tests feature. To reuse a
 compiled libtest, pass --provider-test-bin PATH. Add --walkthroughs to run all
 70 scenarios instead of the 12 deliveries. Set PLAYWRIGHT_VIDEO=on to record.
+Add --desktop ../AppFlowy-Premium to pair each scenario with Flutter on this Cloud
+instance. Prepare the checkout's Flutter dependencies and generated files first.
 Slack channel discovery is local fixture data. The Cloud API validates example.org
 during webhook registration. Only the test worker executes deliveries. It has a
 private CA and resolves its HTTPS destinations to loopback. Mailpit captures SMTP.
@@ -34,6 +36,7 @@ from uuid import UUID
 
 BROWSER_TEST = "biz::automation_delivery::receipt_fixture::browser_automation_deliveries"
 WEB = Path(__file__).resolve().parents[2]
+DESKTOP_TEST = "test/features/database_automations/automation_peer_test.dart"
 
 
 def subject(workspace, uid, port):
@@ -203,15 +206,44 @@ def launch_web(ci, stack):
     return env
 
 
+@contextmanager
+def start_desktop(fixture, ci, stack, desktop):
+    if desktop is None:
+        yield {}
+        return
+
+    # Credentials travel only via private, short-lived job files. Flutter
+    # needs the local API origin and tooling, never the stack's admin grants.
+    jobs = stack.private / "desktop-jobs"
+    jobs.mkdir(mode=0o700)
+    peer = {"AUTOMATION_PEER_DIR": str(jobs)}
+    env = {**ci.clean_environment(), **peer, "DESKTOP_BASE_URL": stack.env["APPFLOWY_BASE_URL"]}
+    command = ["flutter", "test", "--no-pub", "-r", "expanded", DESKTOP_TEST]
+    child, _ = ci.launch_owned(command, stack.private / "desktop.log", desktop / "frontend/appflowy_flutter",
+                               env, stack.state, stack.private / "ownership.json")
+    stack.children.append(child)
+    try:
+        fixture.wait_for("Flutter automation peer", lambda: (jobs / "ready").is_file(), child, timeout=180)
+        yield peer
+    finally:
+        (jobs / "stop").touch()
+        status = child.wait(timeout=30)
+    if status:
+        raise RuntimeError("Desktop automation peer failed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True, type=Path)
+    parser.add_argument("--desktop", type=Path, help="Run the Flutter peer in this AppFlowy-Premium checkout")
     parser.add_argument("--bin-dir", type=Path)
     parser.add_argument("--provider-test-bin", type=Path)
     parser.add_argument("--walkthroughs", action="store_true",
                         help="Run all automation walkthroughs (default: delivery scenarios only)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Run another local test command after --")
     args = parser.parse_args()
+    if args.desktop and not (args.desktop / "frontend/appflowy_flutter" / DESKTOP_TEST).is_file():
+        parser.error(f"Expected frontend/appflowy_flutter/{DESKTOP_TEST} under --desktop")
     if args.walkthroughs and args.command:
         parser.error("Use --walkthroughs without a custom command")
     if not __debug__ or not sys.platform.startswith("linux"):
@@ -253,7 +285,8 @@ def main():
                     subprocess.run(["node_modules/.bin/bddgen", "test", *config], env=env, cwd=WEB, check=True)
                     command = ["node_modules/.bin/playwright", "test", *config, "--workers=1", "--retries=0",
                                "--grep", tag, "--timeout=240000"]
-                return subprocess.call(command, env=env, cwd=WEB)
+                with start_desktop(fixture, ci, stack, args.desktop) as peer:
+                    return subprocess.call(command, env={**env, **peer}, cwd=WEB)
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             signal.signal(signal.SIGINT, signal.SIG_IGN)

@@ -10,14 +10,28 @@ import {
   type ButtonExample,
 } from '../../support/automation-buttons';
 import { bindButton, createButtonRule } from '../../support/automation-buttons-ui';
+import { desktopPeer, paired } from '../../support/automation-peer';
 import { scene } from '../../support/automation-walkthrough';
+import { browserAccessToken } from '../../support/dashboard-shared-helpers';
+import { openRowDetailByRowId } from '../../support/row-detail-helpers';
 import { DatabaseGridSelectors, RowDetailSelectors } from '../../support/selectors';
 
+import type { ButtonResultTarget } from '../../../src/application/automation/button';
 import type { ButtonInvocation, RuleRun } from '../../../src/application/services/js-services/http/automation-api';
 
 const { Given, When, Then } = createBdd();
 const settled = { timeout: 45_000 };
-const grids = new WeakMap<Page, ButtonExample & { clicks: ButtonInvocation[]; source: string }>();
+
+interface DesktopButton {
+  requestId: string;
+  attempts: number;
+  target?: ButtonResultTarget;
+}
+
+const grids = new WeakMap<
+  Page,
+  ButtonExample & { clicks: ButtonInvocation[]; source: string; desktop?: DesktopButton }
+>();
 
 function board(page: Page) {
   const example = grids.get(page);
@@ -88,6 +102,35 @@ async function submit(page: Page, control: Locator) {
   expect(result, result.message).toMatchObject({ code: 0, data: reply.request().postDataJSON().request_id });
 }
 
+async function pressOnDesktop(page: Page) {
+  const example = board(page);
+  const { id, db, rule, row, ids, label, names, destination, targetPage, clicks } = example;
+  const reply: DesktopButton = await desktopPeer(page, id, await browserAccessToken(page), db, rule, 'button', {
+    row,
+    field: ids.Action,
+    binding: await example.binding(),
+    label,
+    title: names[1],
+    destinationDb: destination?.database,
+    destinationView: destination?.tab,
+    targetPage,
+  });
+
+  expect(reply).toMatchObject({ requestId: expect.any(String), attempts: id === 29 ? 2 : 1 });
+  expect(clicks).toHaveLength(0);
+  example.desktop = reply;
+}
+
+async function finish(page: Page, id: number, caption: string) {
+  await scene(page, id, caption);
+  if (!paired) return;
+  const { db, rule, linked } = board(page);
+  const token = await browserAccessToken(page);
+
+  await desktopPeer(page, id, token, db, rule, 'history');
+  if (id === 62) await desktopPeer(page, id, token, db, linked, 'history');
+}
+
 async function press(page: Page, label: string, title: string) {
   const { id, names, trigger, history, rule, linked } = board(page);
 
@@ -97,6 +140,12 @@ async function press(page: Page, label: string, title: string) {
   if (id === 62) expect(await history(linked)).toEqual([]);
   if (preview[id]) await scene(page, id, preview[id]);
   await trigger.hover();
+  if (paired) {
+    await scene(page, id, `Keep this grid open while Desktop runs ${label} on ${title}.`);
+    if (![28, 31].includes(id)) await pressOnDesktop(page);
+    return;
+  }
+
   await scene(page, id, `Click ${label} on ${title}.`);
   if ([28, 29, 31].includes(id)) await trigger.click();
   else await submit(page, trigger);
@@ -109,6 +158,13 @@ When('I click {string} on {string}', async ({ page }, label: string, name: strin
 When('I approve {string} only after checking that no run has started', async ({ page }, question: string) => {
   const { id, history, rule, clicks } = board(page);
 
+  if (paired) {
+    expect((await board(page).binding()).confirmation).toBe(question);
+    expect(await history(rule)).toEqual([]);
+    await pressOnDesktop(page);
+    return;
+  }
+
   await expect(page.getByText(question, { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open link' })).toHaveCount(0);
   await scene(page, id, 'Choose Run now to confirm and start the automation.');
@@ -120,6 +176,7 @@ When('I approve {string} only after checking that no run has started', async ({ 
 When('the response is lost after Cloud accepts the review request', async ({ page }) => {
   const { button, label, names } = board(page);
 
+  if (paired) return press(page, label, names[1]);
   // Submit to real Cloud and drop only the acknowledgement. The retry reaches Cloud normally.
   await page.route(
     '**' + button + '/run',
@@ -139,6 +196,14 @@ When('I retry the same click after the first run finishes', async ({ page }) => 
   const { id, history, rule, clicks } = board(page);
   const retry = page.getByRole('button', { name: 'Retry', exact: true });
 
+  if (paired) {
+    const { desktop } = board(page);
+
+    expect(desktop?.attempts).toBe(2);
+    expect(await history(rule)).toMatchObject([{ id: desktop?.requestId, status: 'succeeded' }]);
+    return;
+  }
+
   await expect(retry).toBeVisible();
   await expect.poll(() => history(rule), settled).toMatchObject([{ id: clicks[0].request_id, status: 'succeeded' }]);
   await scene(page, id, 'The server finished but its reply was lost. Retry the original request.');
@@ -150,7 +215,7 @@ When('I retry the same click after the first run finishes', async ({ page }) => 
 async function outcome(page: Page) {
   const { history, row, rows, rule, id, clicks, details, before } = board(page);
 
-  if (![28, 31, 66, 67].includes(id)) {
+  if (!paired && ![28, 31, 66, 67].includes(id)) {
     await expect(page.getByText('Run queued.')).toBeVisible();
     if (![29, 39].includes(id)) await scene(page, id, 'The request is queued. Return to the grid to check the result.');
     await page.keyboard.press('Escape');
@@ -159,8 +224,14 @@ async function outcome(page: Page) {
   await expect.poll(() => history(rule), settled).toMatchObject([{ row_id: row, status: 'succeeded' }]);
   const [run] = await history(rule);
 
-  expect(clicks).toHaveLength(id === 29 ? 2 : 1);
-  expect(clicks[0]).toMatchObject({ request_id: run.id, automation_id: rule });
+  if (paired) {
+    expect(clicks).toHaveLength(0);
+    expect(board(page).desktop?.requestId).toBe(run.id);
+  } else {
+    expect(clicks).toHaveLength(id === 29 ? 2 : 1);
+    expect(clicks[0]).toMatchObject({ request_id: run.id, automation_id: rule });
+  }
+
   expect(run).toMatchObject({ change: 'button', automation_id: rule, row_id: row });
   // The row-detail projection may trail a successful run. Archive only creates a destination row.
   if (id !== 31) await expect.poll(async () => (await details())[row], settled).not.toEqual(before[row]);
@@ -199,14 +270,25 @@ async function verifyLink(page: Page) {
   const { run, cells } = await outcome(page);
   const link = page.getByRole('link', { name: 'Open link', exact: true });
 
-  await expect(link).toHaveAttribute('href', guide, settled);
-  await expect(link).toHaveAttribute('target', '_blank');
+  if (paired) {
+    const { desktop, button, get } = board(page);
+
+    expect(desktop?.target).toEqual({ type: 'url', url: guide });
+    expect(await get(button + '/run/' + run.id)).toMatchObject({ status: 'succeeded', target: desktop?.target });
+  } else {
+    await expect(link).toHaveAttribute('href', guide, settled);
+    await expect(link).toHaveAttribute('target', '_blank');
+  }
+
   expect(page.url()).toBe(source);
   expect(page.context().pages()).toHaveLength(1);
   expect(cells.Requested).toBe(true);
-  await link.hover();
-  await scene(page, id, 'The request succeeded. Open link is optional and the grid stays open.');
-  await page.keyboard.press('Escape');
+  if (!paired) {
+    await link.hover();
+    await scene(page, id, 'The request succeeded. Open link is optional and the grid stays open.');
+    await page.keyboard.press('Escape');
+  }
+
   await check(page, 'Requested');
   return run;
 }
@@ -215,12 +297,12 @@ Then('the completed Button offers the review link and sends one summary', async 
   const run = await verifyLink(page);
 
   await delivered(page, run, reviewNotice);
-  await scene(page, 28, 'The inbox shows one review summary for the announcement.');
+  await finish(page, 28, 'The inbox shows one review summary for the announcement.');
 });
 
 Then('the successful request offers the guide without navigating away', async ({ page }) => {
   await verifyLink(page);
-  await scene(page, 67, 'Only the launch announcement was marked requested.');
+  await finish(page, 67, 'Only the launch announcement was marked requested.');
 });
 
 Then('only the launch announcement is marked requested and the run is not duplicated', async ({ page }) => {
@@ -228,7 +310,7 @@ Then('only the launch announcement is marked requested and the run is not duplic
 
   expect(cells.Requested).toBe(true);
   await check(page, 'Requested');
-  await scene(page, 29, 'Both attempts used the same request ID. The announcement changed once.');
+  await finish(page, 29, 'Both attempts used the same request ID. The announcement changed once.');
 });
 
 Then('the review is requested directly without a prompt', async ({ page }) => {
@@ -236,7 +318,7 @@ Then('the review is requested directly without a prompt', async ({ page }) => {
 
   expect(cells.Requested).toBe(true);
   await check(page, 'Requested');
-  await scene(page, 30, 'One click checked Requested for the announcement only.');
+  await finish(page, 30, 'One click checked Requested for the announcement only.');
 });
 
 Then('only that task is complete', async ({ page }) => {
@@ -244,15 +326,25 @@ Then('only that task is complete', async ({ page }) => {
 
   expect(cells.Complete).toBe(true);
   await check(page, 'Complete');
-  await scene(page, 39, 'The new rule checked Complete just for Launch announcement.');
+  await finish(page, 39, 'The new rule checked Complete just for Launch announcement.');
 });
 
 Then('the opened detail is the one new row in the Archive database', async ({ page }) => {
-  const { destination, base, get, button } = board(page);
+  const { destination, base, get, button, desktop, workspace } = board(page);
   const { run, initial, cells } = await outcome(page);
 
   if (!destination) throw new Error('Missing Archive database');
   expect(cells).toEqual(initial);
+  if (paired) {
+    const target = desktop?.target;
+
+    if (target?.type !== 'row') throw new Error('Expected an Archive row from Desktop');
+    expect(target).toMatchObject({ database_id: destination.database, view_id: destination.tab });
+    await scene(page, 31, 'The original task is unchanged. Open the row returned to Desktop in the Archive grid.');
+    await page.goto(`/app/${workspace}/${destination.container}`, { waitUntil: 'domcontentloaded' });
+    await openRowDetailByRowId(page, target.row_id);
+  }
+
   await expect(RowDetailSelectors.titleInput(page)).toHaveText('Launch announcement', settled);
   const path = base + '/database/' + destination.database + '/row';
   const created = (await get<{ id: string }[]>(path)).filter(
@@ -260,21 +352,43 @@ Then('the opened detail is the one new row in the Archive database', async ({ pa
   );
 
   expect(created).toHaveLength(1);
+  if (paired) expect(desktop?.target).toMatchObject({ row_id: created[0].id });
   expect(await get(button + '/run/' + run.id)).toMatchObject({
     status: 'succeeded',
     target: { type: 'row', row_id: created[0].id, database_id: destination.database, view_id: destination.tab },
   });
   expect(await get(path + '/detail?ids=' + created[0].id)).toMatchObject([{ cells: { Name: 'Launch announcement' } }]);
-  await scene(page, 31, 'The new archive row opens automatically. The original task stays in place.');
+  await finish(
+    page,
+    31,
+    paired
+      ? 'Web opened the single new Archive row returned to Desktop.'
+      : 'The new archive row opens automatically. The original task stays in place.'
+  );
 });
 
 Then('the workspace checklist opens after the request succeeds', async ({ page }) => {
   const { cells } = await outcome(page);
 
   expect(cells.Requested).toBe(true);
+  if (paired) {
+    const { desktop, targetPage, workspace } = board(page);
+
+    expect(desktop?.target).toEqual({ type: 'page', view_id: targetPage });
+    await check(page, 'Requested');
+    await scene(page, 66, 'Web now shows Requested. Open the page returned to Desktop.');
+    await page.goto(`/app/${workspace}/${targetPage}`, { waitUntil: 'domcontentloaded' });
+  }
+
   await expect(page).toHaveURL(new RegExp('/' + board(page).targetPage + '$'), settled);
   await expect(page.getByText('Check the headline and confirm the launch date.')).toBeVisible();
-  await scene(page, 66, 'The successful request opened the review checklist in this workspace.');
+  await finish(
+    page,
+    66,
+    paired
+      ? 'Web opened the same Review checklist page that Desktop received.'
+      : 'The successful request opened the review checklist in this workspace.'
+  );
 });
 
 function expectClickTime(cell: unknown, run: RuleRun, days: number) {
@@ -292,7 +406,7 @@ Then('the document is approved at the time of the click', async ({ page }) => {
   expectClickTime(cells.Completed, run, 0);
   await expect(board(page).cell('Status')).toHaveText('Approved', settled);
   await expect(board(page).cell('Completed')).toHaveText(/\d/, settled);
-  await scene(page, 46, 'Press release is approved. Completed records the time of the click.');
+  await finish(page, 46, 'Press release is approved. Completed records the time of the click.');
 });
 
 Then('Avery is assigned with a deadline exactly seven days after the click', async ({ page }) => {
@@ -304,7 +418,7 @@ Then('Avery is assigned with a deadline exactly seven days after the click', asy
   expectClickTime(cells['Due date'], run, 7);
   await expect(cell('Reviewer')).toContainText('Avery', settled);
   await expect(cell('Due date')).toHaveText(/\d/, settled);
-  await scene(page, 47, 'Avery now owns the login issue. Its deadline is seven days from the click.');
+  await finish(page, 47, 'Avery now owns the login issue. Its deadline is seven days from the click.');
 });
 
 Then('the archived issue has both Bug and Duplicate labels', async ({ page }) => {
@@ -316,7 +430,7 @@ Then('the archived issue has both Bug and Duplicate labels', async ({ page }) =>
   await expect(cell('Labels')).toContainText('Bug', settled);
   await expect(cell('Labels')).toContainText('Duplicate', settled);
   await expect(cell('Status')).toHaveText('Archived', settled);
-  await scene(page, 48, 'The issue is archived. Duplicate was added beside the original Bug label.');
+  await finish(page, 48, 'The issue is archived. Duplicate was added beside the original Bug label.');
 });
 
 Then('only this expense is assigned and linked to the Events budget', async ({ page }) => {
@@ -327,7 +441,7 @@ Then('only this expense is assigned and linked to the Events budget', async ({ p
   expect(cells).toMatchObject({ Budget: { row_ids: [destination?.initialRowIds[0]] }, Assigned: true });
   await check(page, 'Assigned');
   await expect(cell('Budget')).toContainText('Events', settled);
-  await scene(page, 49, 'Venue rental links to Events and Assigned is checked. The others are blank.');
+  await finish(page, 49, 'Venue rental links to Events and Assigned is checked. The others are blank.');
 });
 
 Then('only today has both Read and Walk checked', async ({ page }) => {
@@ -337,7 +451,7 @@ Then('only today has both Read and Walk checked', async ({ page }) => {
   expect(cells).toMatchObject({ Read: true, Walk: true });
   await check(page, 'Read');
   await check(page, 'Walk');
-  await scene(page, 50, 'Both habits are complete for today. Yesterday and tomorrow are unchanged.');
+  await finish(page, 50, 'Both habits are complete for today. Yesterday and tomorrow are unchanged.');
 });
 
 Then('the verified page has both Team and Guide categories', async ({ page }) => {
@@ -347,7 +461,7 @@ Then('the verified page has both Team and Guide categories', async ({ page }) =>
   expect(cells).toMatchObject({ Category: ['Team', 'Guide'], Verified: true });
   await check(page, 'Verified');
   await expect(board(page).cell('Category')).toContainText('Guide', settled);
-  await scene(page, 51, 'Setup notes is verified. Guide was added without removing Team.');
+  await finish(page, 51, 'Setup notes is verified. Guide was added without removing Team.');
 });
 
 Then('the submission is saved and the last editor receives one acknowledgement', async ({ page }) => {
@@ -361,7 +475,7 @@ Then('the submission is saved and the last editor receives one acknowledgement',
   await scene(page, 52, 'The first action saved Submitted. Last editor changed from Morgan to Avery.');
   await delivered(page, run, receipt);
   expect(await priorInbox()).toEqual([]);
-  await scene(page, 52, 'The second action sent one receipt to Avery. Morgan received none.');
+  await finish(page, 52, 'The second action sent one receipt to Avery. Morgan received none.');
 });
 
 Then('the Button sets Review and the status rule sends one notification', async ({ page }) => {
@@ -375,5 +489,5 @@ Then('the Button sets Review and the status rule sends one notification', async 
   await expect.poll(() => history(linked), settled).toMatchObject([{ row_id: row, status: 'succeeded' }]);
   await scene(page, 62, 'The Button changed Draft to Review. The status rule ran on the same row.');
   await delivered(page, (await history(linked))[0], reviewNotice);
-  await scene(page, 62, 'Sam received one alert from the Tell Sam rule.');
+  await finish(page, 62, 'Sam received one alert from the Tell Sam rule.');
 });

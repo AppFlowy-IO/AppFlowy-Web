@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
+import { desktopPeer, paired } from './automation-peer';
 import { scene } from './automation-walkthrough';
 import { apiGet, apiHeaders, browserAccessToken } from './dashboard-shared-helpers';
 import { getPrimaryFieldId } from './field-type-helpers';
@@ -41,6 +42,12 @@ export class Management {
 
   scene(caption: string) {
     return scene(this.page, this.id, caption);
+  }
+
+  desktop(rule: Rule, operation: Parameters<typeof desktopPeer>[5], details: Record<string, unknown> = {}) {
+    const [base, scope] = rule.path.split('/automation/')[0].split('/row/');
+
+    return desktopPeer(this.page, this.id, this.token, base, rule.id, operation, { scope, ...details });
   }
 
   get dialog() {
@@ -161,6 +168,13 @@ export class Management {
   }
 
   async run(rule: Rule, row: string) {
+    if (paired && rule.path.includes('/row/')) {
+      const reply = await this.desktop(rule, 'manual');
+
+      expect(typeof reply.requestId).toBe('string');
+      return reply.requestId as string;
+    }
+
     await this.entry(rule).getByRole('button', { name: 'Run now' }).click();
     if (!rule.path.includes('/row/')) await this.field('Row ID').fill(row);
     await expect(this.field('Row ID')).toHaveValue(row);

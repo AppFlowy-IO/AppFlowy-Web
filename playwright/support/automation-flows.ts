@@ -4,6 +4,7 @@ import { expect, type Page } from '@playwright/test';
 
 import { FieldType } from '../../src/application/database-yjs/database.type';
 
+import { desktopPeer, paired } from './automation-peer';
 import { openRoute, scene } from './automation-walkthrough';
 import { createFixtureFields, type FixtureField } from './dashboard-fixture-api';
 import { apiGet, apiHeaders, apiPatch, apiPost, readServerRowDoc } from './dashboard-shared-helpers';
@@ -192,6 +193,19 @@ export class Flow {
     await expect.poll(async () => (await this.get<DatabaseRule>(this.rule)).status, worker).toBe('active');
     await this.page.keyboard.press('Escape');
     await expect(this.dialog).toBeHidden();
+    if (paired) {
+      const saved = await this.desktop('edit');
+
+      await this.page.getByRole('button', { name: 'Automations', exact: true }).click();
+      await expect(this.dialog.getByRole('button', { name: saved.name, exact: true })).toBeVisible();
+      await this.cue('Reopen Automations on Web. The updated name from Desktop is here.');
+      await this.page.keyboard.press('Escape');
+      await expect(this.dialog).toBeHidden();
+    }
+  }
+
+  desktop(action: 'edit' | 'history') {
+    return desktopPeer(this.page, this.id, this.token, this.source.base, this.rule.split('/').pop()!, action);
   }
 
   async successful(row: string = this.source.initialRowIds[0], notices = 0) {
