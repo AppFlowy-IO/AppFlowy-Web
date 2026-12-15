@@ -1,6 +1,7 @@
 import axios, { AxiosError, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 
 import { initAPIService, getAxiosInstance } from '../core';
+import { getSamlLoginOptions } from '../auth-api';
 import { isAuthRefreshFailure } from '../auth-refresh-error';
 import { trackUnsplashDownload } from '../unsplash-api';
 import { EventType, on } from '@/application/session/event';
@@ -58,6 +59,42 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 afterAll(() => { unsubscribe(); axios.defaults.adapter = originalAdapter; });
 
+describe('SAML domain discovery', () => {
+  const providers = [
+    { id: 'a', label: 'Entra' },
+    { id: 'b', label: 'Okta' },
+  ];
+
+  it('looks up a domain without a user identifier and finds the required provider by id', async () => {
+    saveGoTrueAuth(JSON.stringify(token('old-access', 'old-refresh', 1)));
+    cloudRequest.mockImplementation(async (config) =>
+      reply(config, 200, { code: 0, data: { providers, required_provider_id: 'b' } })
+    );
+
+    await expect(getSamlLoginOptions('example.test')).resolves.toEqual({ providers, requiredProvider: providers[1] });
+    expect(cloudRequest.mock.calls[0][0].url).toBe('/api/user/sso/managed-domain');
+    expect(cloudRequest.mock.calls[0][0].params).toEqual({ domain: 'example.test' });
+    expect(cloudRequest.mock.calls[0][0].headers.Authorization).toBeUndefined();
+    expect(grantRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 405])('keeps domain-only routing on legacy HTTP %s', async (status) => {
+    cloudRequest.mockImplementation(async (config) => reply(config, status, ''));
+
+    await expect(getSamlLoginOptions('example.test')).resolves.toEqual({ providers: [], requiredProvider: undefined });
+  });
+
+  it.each([
+    { status: 200, data: { code: 0, data: { providers, required_provider_id: 'unknown' } } },
+    { status: 200, data: { code: 0, data: { providers: [providers[0], providers[0]] } } },
+    { status: 404, data: { code: 1008 } },
+    { status: 500, data: {} },
+  ])('reports malformed options and server failures (%j)', async ({ status, data }) => {
+    cloudRequest.mockImplementation(async (config) => reply(config, status, data));
+    await expect(getSamlLoginOptions('example.test')).rejects.toBeDefined();
+  });
+});
+
 describe('HTTP authentication recovery', () => {
   it('keeps the session and pending edits when Unsplash tracking returns 401', async () => {
     const stored = token();
@@ -76,6 +113,21 @@ describe('HTTP authentication recovery', () => {
     expect(purgeAllOutbox).not.toHaveBeenCalled();
     expect(getTokenParsed()).toEqual(stored);
   });
+
+  it.each(['session_expired', 'session_not_found'])(
+    'returns to sign-in when GoTrue confirms a session ended after Cloud rejected a read (%s)',
+    async (error_code) => {
+      saveGoTrueAuth(JSON.stringify(token()));
+      cloudRequest.mockImplementation(async (config) => reply(config, 401));
+      grantRequest.mockImplementation(async (config) => reply(config, 400, { error_code }));
+
+      await expect(getAxiosInstance()!.get('/api/workspace')).rejects.toBeInstanceOf(AxiosError);
+      expect(cloudRequest).toHaveBeenCalledTimes(1);
+      expect(grantRequest).toHaveBeenCalledTimes(1);
+      expect(getTokenParsed()).toBeNull();
+      expect(sessionInvalid).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('leaves anonymous 401s outside the signed-in session lifecycle', async () => {
     cloudRequest.mockImplementation(async (config) => reply(config, 401, 'No Authorization header'));
