@@ -1,0 +1,49 @@
+/* Only the automation dialog scrolls its body separately from the shared close button. */
+#body .automation-dialog > [data-slot='dialog-header'] {
+  @apply shrink-0 pe-8;
+  overflow-wrap: anywhere;
+}
+
+#body .automation-dialog [data-slot='dialog-title'] {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+#body .automation-focus:focus-visible,
+#body .automation-dialog :is(button, input[type='checkbox']):focus-visible {
+  outline: 2px solid var(--border-theme-thick);
+  outline-offset: 2px;
+}
+
+#body .automation-dialog button.automation-list-item:focus-visible {
+  background-color: var(--fill-content-hover);
+  outline-offset: -2px;
+}
+
+#body .automation-dialog button.hover\:bg-fill-content-hover:focus-visible,
+#body button.automation-focus.hover\:bg-fill-content-hover:focus-visible {
+  background-color: var(--fill-content-hover);
+}
+
+#body .automation-dialog button.hover\:bg-fill-theme-thick-hover:focus-visible,
+#body button.automation-focus.hover\:bg-fill-theme-thick-hover:focus-visible {
+  background-color: var(--fill-theme-thick-hover);
+}
+
+/* Leave room for the editor's sticky action bar when tabbing through a long rule. */
+#body .automation-dialog :focus-visible {
+  @apply scroll-mb-20;
+}
+
+#body .automation-dialog select:focus-visible {
+  border-color: var(--border-theme-thick);
+  outline: 1px solid var(--border-theme-thick);
+  outline-offset: -1px;
+}
+
+#body .automation-dialog select[aria-invalid='true'] {
+  border-color: var(--border-error-thick);
+  outline-color: var(--border-error-thick);
+}

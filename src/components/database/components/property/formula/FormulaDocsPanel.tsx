@@ -8,10 +8,10 @@ import {
   FormulaFunctionExample,
   FormulaFunctionSpec,
   formulaPropertyReference,
-  formulaTypeOfField,
   resolveFormulaField,
   typeToString,
 } from '@/application/database-yjs/fields/formula';
+import { formulaTypeOfField } from '@/application/database-yjs/fields/formula/cell-values';
 import { FieldTypeIcon } from '@/components/database/components/field/FieldTypeIcon';
 import { cn } from '@/lib/utils';
 

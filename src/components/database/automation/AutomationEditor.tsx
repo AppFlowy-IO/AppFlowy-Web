@@ -1,0 +1,1049 @@
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import { v4 as uuid } from 'uuid';
+
+import { readButtonOpenTarget } from '@/application/automation/button';
+import { FieldType, useDatabaseFields, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
+import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
+import {
+  DatabaseRule,
+  isRuleConflict,
+  ruleApi,
+  type RuleAction,
+  RuleDefinition,
+  RuleRun,
+} from '@/application/services/js-services/http/automation-api';
+import { YjsDatabaseKey } from '@/application/types';
+import { canonicalizeUserUid } from '@/application/user-uid';
+import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
+import { toIntlLocale } from '@/i18n/intl-locale';
+
+import { AutomationTooltip } from './AutomationTooltip';
+import { ConditionFields } from './ConditionFields';
+import { prepareCopy, saveCopy } from './duplicate';
+import { InvocationFields } from './InvocationFields';
+import {
+  canEditRule,
+  Capabilities,
+  hasSourceRow,
+  includesDeletion,
+  isWebhookAction,
+  newAction,
+  newRule,
+  reorderActions,
+  ruleChanges,
+  RuleField,
+  firstRuleIssue,
+  validRuleName,
+} from './model';
+import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
+import { ActionFields, TriggerFields } from './RuleFields';
+import { RuleSection, useRuleSummary } from './RuleSummary';
+import { selectAssignmentsFit } from './select-variable';
+import { TimezoneInput, validTimezone } from './TimezoneInput';
+import { useWebhookSetupAllowed } from './useAutomationCapabilities';
+
+export function RuleManager({
+  workspace,
+  database,
+  caps,
+  row,
+  rowScope,
+  viewerUid,
+  onSaving,
+}: {
+  workspace: string;
+  database: string;
+  caps: Capabilities;
+  row?: { id: string; owner: string };
+  rowScope?: string;
+  viewerUid?: string;
+  onSaving?: (busy: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const listId = useId();
+  const { properties } = usePropertiesSelector(false);
+  const webhooksAllowed = useWebhookSetupAllowed(workspace, !row && caps.workspaceWebhookPolicy);
+  const view = useDatabaseView();
+  const [query, setQuery] = useState('');
+  const summary = useRuleSummary(properties);
+  const [rules, setRules] = useState<DatabaseRule[]>();
+  const [selected, setSelected] = useState<{ id: string; base?: DatabaseRule }>();
+  const [history, setHistory] = useState<DatabaseRule>();
+  const [invoke, setInvoke] = useState<DatabaseRule>();
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const active = useRef<AbortController>();
+  const pendingCopies = useRef(new Map<string, Awaited<ReturnType<typeof prepareCopy>>>());
+  const copying = useRef(false);
+  const [copyError, setCopyError] = useState(false);
+
+  async function duplicate(rule: DatabaseRule) {
+    if (copying.current) return;
+    copying.current = true;
+    const read = new AbortController();
+
+    active.current?.abort();
+    active.current = read;
+    onSaving?.(true);
+    setLoading(true);
+    setCopyError(false);
+    try {
+      let copy = pendingCopies.current.get(rule.id);
+
+      if (!copy) {
+        copy = await prepareCopy(
+          workspace,
+          database,
+          rule.id,
+          uuid(),
+          (name) => t('databaseAutomation.copyOf', { name }),
+          caps,
+          rowScope
+        );
+        // Switching workspaces or unmounting the toolbar cancels the intent
+        // to create a copy while its definition and calendar are being read.
+        if (read.signal.aborted) return;
+        pendingCopies.current.set(rule.id, copy);
+      }
+
+      await saveCopy(workspace, database, copy, caps, rowScope);
+      pendingCopies.current.delete(rule.id);
+      setRefresh((n) => n + 1);
+    } catch {
+      setCopyError(true);
+    } finally {
+      copying.current = false;
+      onSaving?.(false);
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const ac = new AbortController();
+
+    setError(false);
+    setRules(undefined);
+    ruleApi
+      .list(workspace, database, ac.signal, rowScope)
+      .then((r) => {
+        if (!ac.signal.aborted) setRules(r.items);
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setError(true);
+      });
+    return () => {
+      ac.abort();
+      active.current?.abort();
+    };
+  }, [workspace, database, rowScope, refresh]);
+
+  async function edit(rule: DatabaseRule) {
+    active.current?.abort();
+    const ac = new AbortController();
+
+    active.current = ac;
+    setLoading(true);
+    setError(false);
+    try {
+      const base = await ruleApi.get(workspace, database, rule.id, ac.signal, rowScope);
+
+      if (!ac.signal.aborted) setSelected({ id: base.id, base });
+    } catch {
+      if (!ac.signal.aborted) setError(true);
+    } finally {
+      if (!ac.signal.aborted) setLoading(false);
+    }
+  }
+
+  const visibleRules = row
+    ? rules?.filter(
+        (rule) => rule.trigger.type === 'manual' && rule.enabled && canonicalizeUserUid(rule.owner_uid) === row.owner
+      )
+    : rules;
+
+  // Search keystrokes can reuse translated trigger and action labels.
+  const entries = useMemo(
+    () =>
+      visibleRules?.map((rule) => {
+        const headline = [summary.trigger(rule.trigger), ...rule.actions.map(summary.action)].join(' → ');
+
+        const status = t(`databaseAutomation.status.${rule.status}`, { defaultValue: rule.status });
+
+        return {
+          rule,
+          status,
+          headline,
+          searchText: [rule.name, headline].join(' ').toLocaleLowerCase(),
+        };
+      }),
+    [visibleRules, summary, t]
+  );
+  const search = query.trim().toLocaleLowerCase();
+  const results = search ? entries?.filter(({ searchText }) => searchText.includes(search)) : entries;
+
+  if (invoke)
+    return (
+      <InvocationFields
+        workspace={workspace}
+        database={database}
+        rule={invoke}
+        fixedRow={rowScope || row?.id}
+        rowScope={rowScope}
+        customRecurrence={caps.customRecurrence}
+        back={() => {
+          setInvoke(undefined);
+          setRefresh((n) => n + 1);
+        }}
+      />
+    );
+  if (history)
+    return (
+      <History
+        includeDatabase={!rowScope && caps.triggers.includes('scheduled')}
+        rowScope={rowScope}
+        workspace={workspace}
+        database={database}
+        rule={history}
+        back={() => setHistory(undefined)}
+      />
+    );
+  if (selected)
+    return (
+      <RuleForm
+        key={selected.id}
+        workspace={workspace}
+        database={database}
+        id={selected.id}
+        base={selected.base}
+        rowScope={rowScope}
+        fields={properties}
+        caps={caps}
+        workspaceWebhooksAllowed={webhooksAllowed}
+        onSaving={onSaving}
+        copyFilters={() => view?.get(YjsDatabaseKey.filters)?.toJSON() || []}
+        back={() => setSelected(undefined)}
+        saved={() => {
+          setSelected(undefined);
+          setQuery('');
+          setRules(undefined);
+          setRefresh((n) => n + 1);
+        }}
+      />
+    );
+  return (
+    <div className='flex min-w-0 flex-col gap-3 text-sm'>
+      {!!visibleRules?.length && (
+        <SearchInput
+          type='search'
+          aria-label={t('databaseAutomation.search')}
+          placeholder={t('databaseAutomation.search')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      {error ? (
+        <p role='alert'>
+          {t('databaseAutomation.loadError')}{' '}
+          <Button variant='ghost' onClick={() => setRefresh((n) => n + 1)}>
+            {t('databaseAutomation.retry')}
+          </Button>
+        </p>
+      ) : !rules ? (
+        <p role='status'>{t('databaseAutomation.loading')}</p>
+      ) : !visibleRules?.length ? (
+        <p>{t('databaseAutomation.empty')}</p>
+      ) : !results?.length ? (
+        <p role='status'>{t('databaseAutomation.noResults')}</p>
+      ) : null}
+      {!row && visibleRules?.some((rule) => rule.status === 'setting_up') && (
+        <Button className='self-start' variant='ghost' disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
+          {t('databaseAutomation.checkSetupStatus')}
+        </Button>
+      )}
+      {copyError && <p role='alert'>{t('databaseAutomation.copyError')}</p>}
+      {results?.map(({ rule, status, headline }) =>
+        row ? (
+          <AutomationTooltip key={rule.id} label={rule.name}>
+            <Button variant='ghost' onClick={() => setInvoke(rule)}>
+              <span className='truncate'>{rule.name}</span>
+            </Button>
+          </AutomationTooltip>
+        ) : (
+          <div className='flex min-w-0 items-center gap-1 border-b border-border-primary py-1.5' key={rule.id}>
+            <AutomationTooltip label={rule.name + '\n' + status + ' · ' + headline}>
+              <button
+                className='automation-list-item min-w-0 flex-1 rounded-300 px-1 py-1 text-left text-text-primary hover:bg-fill-content-hover'
+                aria-label={rule.name}
+                aria-describedby={listId + rule.id}
+                disabled={loading}
+                onClick={() => void edit(rule)}
+              >
+                <span className='block truncate font-medium'>{rule.name}</span>
+                <span id={listId + rule.id} className='block truncate text-xs text-text-secondary'>
+                  <span>{status}</span>
+                  {' · '}
+                  {headline}
+                </span>
+              </button>
+            </AutomationTooltip>
+            {caps.triggers.includes(rule.trigger.type) &&
+              ['manual', 'scheduled'].includes(rule.trigger.type) &&
+              ((rowScope && rule.trigger.type === 'scheduled') ||
+                (!!viewerUid && canonicalizeUserUid(rule.owner_uid) === viewerUid)) && (
+                <Button
+                  variant='ghost'
+                  size='sm'
+                  disabled={loading || (rule.trigger.type === 'manual' && !rule.enabled)}
+                  onClick={() => setInvoke(rule)}
+                >
+                  {t(rule.trigger.type === 'manual' ? 'databaseAutomation.run' : 'databaseAutomation.schedule')}
+                </Button>
+              )}
+            <DropdownMenu>
+              <AutomationTooltip label={t('databaseAutomation.options', { name: rule.name })}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-lg'
+                    aria-label={t('databaseAutomation.options', { name: rule.name })}
+                    disabled={loading}
+                  >
+                    <MoreIcon className='h-5 w-5' />
+                  </Button>
+                </DropdownMenuTrigger>
+              </AutomationTooltip>
+              <DropdownMenuContent align='end'>
+                <DropdownMenuItem disabled={loading} onSelect={() => setHistory(rule)}>
+                  {t('databaseAutomation.history')}
+                </DropdownMenuItem>
+                {canEditRule(rule, caps) &&
+                  !(rowScope && rule.trigger.type === 'button') &&
+                  (webhooksAllowed || !rule.actions.some((a) => isWebhookAction(a.type))) && (
+                    <DropdownMenuItem disabled={loading} onSelect={() => void duplicate(rule)}>
+                      {t('databaseAutomation.duplicate')}
+                    </DropdownMenuItem>
+                  )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )
+      )}
+      {!row && (!rowScope || (rules && !error)) && (
+        <Button className='w-full whitespace-normal' disabled={loading} onClick={() => setSelected({ id: uuid() })}>
+          {t('databaseAutomation.create')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type PendingCounts = Record<string, number>;
+
+/** Track pending local drafts by stable step identity, including across drag/reorder and unmount. */
+function ActionDrafts({
+  step,
+  update,
+  children,
+}: {
+  step: string;
+  update: Dispatch<SetStateAction<PendingCounts>>;
+  children: ReactNode;
+}) {
+  const count = useCallback(
+    (change: SetStateAction<number>) => {
+      update((current) => {
+        const next = { ...current };
+        const value = typeof change === 'function' ? change(current[step] ?? 0) : change;
+
+        if (value) next[step] = value;
+        else delete next[step];
+        return next;
+      });
+    },
+    [step, update]
+  );
+
+  return <PendingRuleFields.Provider value={count}>{children}</PendingRuleFields.Provider>;
+}
+
+export function RuleForm({
+  workspace,
+  database,
+  id,
+  base,
+  fields,
+  caps,
+  workspaceWebhooksAllowed,
+  copyFilters,
+  buttonScope,
+  onSaving,
+  rowScope = buttonScope?.row,
+  back,
+  saved,
+}: {
+  workspace: string;
+  database: string;
+  id: string;
+  base?: DatabaseRule;
+  fields: RuleField[];
+  caps: Capabilities;
+  workspaceWebhooksAllowed?: boolean;
+  copyFilters: () => unknown[];
+  onSaving?: (busy: boolean) => void;
+  buttonScope?: { row?: string; field: string };
+  rowScope?: string;
+  back: () => void;
+  saved: (removed: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const sourceFields = useDatabaseFields();
+  const standaloneWebhooksAllowed = useWebhookSetupAllowed(
+    workspace,
+    workspaceWebhooksAllowed === undefined && caps.workspaceWebhookPolicy
+  );
+  const webhooksAllowed = workspaceWebhooksAllowed ?? standaloneWebhooksAllowed;
+  const actionChoices = caps.actions.filter((type) => webhooksAllowed || !isWebhookAction(type));
+  const nameErrorId = useId();
+  const [original, setOriginal] = useState(base);
+  const [input, setDraft] = useState<RuleDefinition>(
+    () => base || { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
+  );
+  const summary = useRuleSummary(fields);
+  const suggestedName = [
+    summary.kind(input.trigger.type),
+    ...input.actions.slice(0, 1).map((a) => summary.kind(a.type)),
+  ].join(' → ');
+  // Keep the underlying draft identity stable for the whole-database consent check.
+  const draft = useMemo(
+    () => (original || input.name.trim() ? input : { ...input, name: suggestedName }),
+    [input, original, suggestedName]
+  );
+  const [stepKeys, setStepKeys] = useState(() => draft.actions.map(() => uuid()));
+  const [error, setError] = useState<'saveError' | 'conflict' | 'incompatibleOptions' | 'buttonMissingRule'>();
+  const [busy, setBusy] = useState(false);
+  // A new destination, removed filter or conflict reload must require fresh consent.
+  const [targets, setTargets] = useState(() => new Map<RuleAction, string>());
+  const [confirmedAllRows, confirmAllRows] = useState<{ draft: RuleDefinition; targets: Map<RuleAction, string> }>();
+  const [pendingFields, setPendingFields] = useState<PendingCounts>({});
+  const pendingIndex = stepKeys.findIndex((key) => pendingFields[key] > 0);
+  const stale = error === 'conflict' || error === 'buttonMissingRule';
+  const [deleting, setDeleting] = useState(false);
+  const [showTrigger, setShowTrigger] = useState(!base);
+  const [expanded, setExpanded] = useState<string | undefined>(stepKeys[0]);
+  const [editingConditions, setEditingConditions] = useState(false);
+  const [calendarHasRow, setCalendarHasRow] = useState(false);
+  const scheduledRule = !rowScope && original?.trigger.type === 'scheduled' ? original.id : undefined;
+
+  useEffect(() => {
+    setCalendarHasRow(false);
+    if (!scheduledRule) return;
+    const controller = new AbortController();
+
+    async function loadRowBinding(ruleId: string) {
+      try {
+        const calendar = await ruleApi.getSchedule(workspace, database, ruleId, controller.signal);
+
+        if (!controller.signal.aborted) setCalendarHasRow(!!calendar.row_id);
+      } catch {
+        if (!controller.signal.aborted) setCalendarHasRow(false);
+      }
+    }
+
+    void loadRowBinding(scheduledRule);
+    return () => controller.abort();
+  }, [workspace, database, scheduledRule, original?.revision]);
+
+  const running = useRef(false);
+  const verification = useRef<AbortController>();
+
+  useEffect(() => () => verification.current?.abort(), [workspace, database, id, rowScope]);
+  const supported = !original || canEditRule(original, caps);
+  const change = (changes: Partial<RuleDefinition>) => setDraft((prev) => ({ ...prev, ...changes }));
+  const updateActions = (index: number, next: RuleDefinition['actions'][number]) =>
+    setDraft((current) => ({ ...current, actions: current.actions.map((a, i) => (i === index ? next : a)) }));
+  const moveAction = (index: number, offset: number) => {
+    const actions = draft.actions.slice();
+
+    [actions[index], actions[index + offset]] = [actions[index + offset], actions[index]];
+    setStepKeys(actions.map((action) => stepKeys[draft.actions.indexOf(action)]));
+    change({ actions: reorderActions(draft.actions, actions) });
+  };
+
+  const scope: [] | [string] = rowScope ? [rowScope] : [];
+
+  async function submit(remove: boolean) {
+    if (running.current || stale || (!remove && !canSave)) return;
+    running.current = true;
+    onSaving?.(true);
+    const controller = new AbortController();
+
+    verification.current = controller;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (!remove && supported && !metadataOnly) {
+        const valid = await selectAssignmentsFit(database, draft.actions, async (destination, fieldIds) => {
+          if (destination === database) {
+            return fieldIds.flatMap((id) => {
+              const field = sourceFields?.get(id);
+
+              return field
+                ? [
+                    {
+                      id,
+                      type: Number(field.get(YjsDatabaseKey.type)),
+                      options: parseSelectOptionTypeOptions(field).options ?? [],
+                    },
+                  ]
+                : [];
+            });
+          }
+
+          const remote = await ruleApi.fields(workspace, destination, controller.signal);
+
+          return remote.map((field) => ({
+            id: field.id,
+            type: field.field_type_id,
+            options: field.type_option?.content?.options ?? [],
+          }));
+        });
+
+        if (controller.signal.aborted) return;
+        if (!valid) {
+          setError('incompatibleOptions');
+          return;
+        }
+      }
+
+      if (remove && original) await ruleApi.remove(workspace, database, id, original.revision, ...scope);
+      else if (original)
+        await ruleApi.patch(workspace, database, id, original.revision, ruleChanges(original, draft), ...scope);
+      else await ruleApi.create(workspace, database, id, draft, ...scope);
+      if (!controller.signal.aborted) saved(remove);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(isRuleConflict(e) ? 'conflict' : 'saveError');
+    } finally {
+      running.current = false;
+      onSaving?.(false);
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  async function reload() {
+    setBusy(true);
+    try {
+      const latest = rowScope
+        ? await ruleApi.get(workspace, database, id, undefined, rowScope)
+        : await ruleApi.get(workspace, database, id);
+
+      // A fixed Button editor must never overwrite a rule reassigned to a different trigger.
+      if (
+        buttonScope &&
+        (latest.id !== id || latest.trigger.type !== 'button' || latest.trigger.field_id !== buttonScope.field)
+      ) {
+        setError('buttonMissingRule');
+        setDeleting(false);
+        return;
+      }
+
+      setOriginal(latest);
+      setDraft(latest);
+      const keys = latest.actions.map(() => uuid());
+
+      setStepKeys(keys);
+      setExpanded(keys[0]);
+      setShowTrigger(false);
+      setEditingConditions(false);
+      confirmAllRows(undefined);
+      setError(undefined);
+      setDeleting(false);
+    } catch {
+      // Keep the stale revision blocked until a successful reload.
+      setError('conflict');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const changedKeys = original ? Object.keys(ruleChanges(original, draft)) : [];
+  const hasChanges = !original || changedKeys.length > 0;
+  const metadataOnly = !!original && changedKeys.every((key) => key === 'name' || (key === 'enabled' && !draft.enabled));
+  const boundRow = !!rowScope || calendarHasRow;
+  const needsWebhookSetup =
+    !webhooksAllowed &&
+    draft.actions.some((a) => isWebhookAction(a.type)) &&
+    (!original || (!original.enabled && draft.enabled));
+  // Button navigation belongs to the field. Both its default and a row override must
+  // produce the requested created row at the exact step that the field references.
+  const button =
+    caps.buttonInteractions && draft.trigger.type === 'button' && draft.trigger.field_id
+      ? getTypeOptions(sourceFields?.get(draft.trigger.field_id), FieldType.Button)?.toJSON()
+      : undefined;
+  const target = readButtonOpenTarget(button?.open_target);
+  const missingCreateStep =
+    supported &&
+    !metadataOnly &&
+    (rowScope || button?.automation_id === id) &&
+    target?.type === 'created_row' &&
+    draft.actions[target.action_index]?.type !== 'create_row';
+  const allRowSteps = draft.actions.flatMap((a, i) =>
+    a.type === 'edit_row' && a.row?.type === 'matching' && a.row.conditions.length === 0 ? [i + 1] : []
+  );
+  const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
+  const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.has(draft.actions[step - 1])) : undefined;
+  const consent = confirmedAllRows?.draft === draft && confirmedAllRows.targets === targets;
+  const invalidZone = useMemo(() => !validTimezone(draft.timezone), [draft.timezone]);
+  const issue = !validRuleName(draft.name)
+    ? 'name'
+    : pendingIndex >= 0
+    ? pendingIndex
+    : !supported || metadataOnly
+    ? undefined
+    : unverified !== undefined
+    ? unverified - 1
+    : invalidZone
+    ? 'timezone'
+    : firstRuleIssue(draft, fields, boundRow, database);
+  const triggerIssue = issue === 'trigger' || issue === 'timezone';
+  const problemAction = typeof issue === 'number' ? draft.actions[issue] : undefined;
+  const needsRecipient =
+    problemAction?.type === 'notify' &&
+    !problemAction.notify_actor &&
+    !problemAction.user_ids?.length &&
+    !problemAction.person_field_ids?.length;
+  const canSave =
+    !stale &&
+    (!needsConfirmation || consent) &&
+    !needsWebhookSetup &&
+    !missingCreateStep &&
+    hasChanges &&
+    issue === undefined;
+
+  return (
+    <form
+      className='flex min-w-0 flex-col gap-3 text-sm [&_fieldset]:min-w-0 [&_select]:min-w-0 [&_select]:max-w-full [&_select]:text-text-primary'
+      onInvalidCapture={(event) => {
+        // Browser constraint validation must be able to focus a control inside a collapsed action.
+        const element = event.target as HTMLElement;
+        const key = element.closest<HTMLElement>('[data-action-key]')?.dataset.actionKey;
+
+        if (key) setExpanded(key);
+        else setShowTrigger(true);
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit(false);
+      }}
+    >
+      <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <label className='min-w-32 flex-1'>
+            <span className='sr-only'>{t('databaseAutomation.name')}</span>
+            <Input
+              className='w-full font-medium'
+              placeholder={suggestedName}
+              value={input.name}
+              aria-invalid={issue === 'name'}
+              aria-describedby={issue === 'name' ? nameErrorId : undefined}
+              variant={issue === 'name' ? 'destructive' : 'default'}
+              required={!!original}
+              onChange={(e) => change({ name: e.target.value })}
+            />
+          </label>
+          <label className='flex cursor-pointer items-center gap-1.5 rounded-300 px-1 text-text-secondary'>
+            <input
+              type='checkbox'
+              checked={draft.enabled}
+              disabled={
+                (!supported && !original?.enabled) ||
+                (!webhooksAllowed &&
+                  original?.enabled === false &&
+                  !draft.enabled &&
+                  draft.actions.some((a) => isWebhookAction(a.type)))
+              }
+              onChange={(e) => change({ enabled: e.target.checked })}
+            />
+            {t('databaseAutomation.enabled')}
+          </label>
+        </div>
+        {issue === 'name' && (
+          <p id={nameErrorId} className='text-xs text-text-error'>
+            {t('databaseAutomation.invalidName')}
+          </p>
+        )}
+        {original?.disabled_reason && original.disabled_reason !== 'user' && !original.enabled && (
+          <p className='rounded-300 bg-fill-warning-light p-2 text-sm'>
+            {t('databaseAutomation.pausedReason', {
+              reason: t(`databaseAutomation.reasons.${original.disabled_reason}`, {
+                defaultValue: original.disabled_reason.replaceAll('_', ' '),
+              }),
+            })}
+          </p>
+        )}
+        {supported ? (
+          <>
+            <RuleSection
+              label={t('databaseAutomation.trigger')}
+              summary={[
+                buttonScope
+                  ? t('databaseAutomation.buttonRuleScope', {
+                      field:
+                        fields.find((f) => f.id === buttonScope.field)?.name || t('databaseAutomation.buttonProperty'),
+                    })
+                  : summary.trigger(draft.trigger),
+                draft.conditions.length ? t('databaseAutomation.filterCount', { count: draft.conditions.length }) : '',
+                draft.timezone,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              open={showTrigger}
+              toggle={() => setShowTrigger(!showTrigger)}
+              invalid={triggerIssue}
+            >
+              {!buttonScope && (
+                <TriggerFields
+                  trigger={draft.trigger}
+                  fields={fields}
+                  caps={caps}
+                  onChange={(trigger) =>
+                    change({
+                      trigger,
+                      ...(trigger.type === 'scheduled' && {
+                        actions: draft.actions.map((action) =>
+                          action.type === 'notify' && action.notify_actor ? { ...action, notify_actor: false } : action
+                        ),
+                      }),
+                    })
+                  }
+                />
+              )}
+              {draft.trigger.type === 'scheduled' && (
+                <p className='text-xs text-text-secondary'>{t('databaseAutomation.scheduleHelp')}</p>
+              )}
+              <TimezoneInput value={draft.timezone} change={(timezone) => change({ timezone })} />
+              <div className='flex flex-wrap items-center gap-2'>
+                <span>{t('databaseAutomation.filterCount', { count: draft.conditions.length })}</span>
+                {!buttonScope && !includesDeletion(draft.trigger) && (
+                  <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: copyFilters() })}>
+                    {t('databaseAutomation.useFilters')}
+                  </Button>
+                )}
+                {draft.conditions.length > 0 && (
+                  <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: [] })}>
+                    {t('databaseAutomation.clearFilters')}
+                  </Button>
+                )}
+              </div>
+              {!includesDeletion(draft.trigger) && (
+                <>
+                  <Button type='button' size='sm' variant='ghost' onClick={() => setEditingConditions((open) => !open)}>
+                    {t(editingConditions ? 'databaseAutomation.closeConditions' : 'databaseAutomation.editConditions')}
+                  </Button>
+                  {editingConditions && (
+                    <ConditionFields
+                      source
+                      fields={fields}
+                      conditions={draft.conditions}
+                      change={(conditions) => change({ conditions })}
+                    />
+                  )}
+                </>
+              )}
+            </RuleSection>
+            <div className='flex flex-col gap-2'>
+              <h3 className='font-medium'>{t('databaseAutomation.do')}</h3>
+              <BulkTargets.Provider value={setTargets}>
+                {draft.actions.map((action, index) => (
+                  <fieldset
+                    data-action-key={stepKeys[index]}
+                    aria-label={t('databaseAutomation.step', { n: index + 1 })}
+                    key={stepKeys[index]}
+                  >
+                    <RuleSection
+                      label={t('databaseAutomation.step', { n: index + 1 })}
+                      summary={summary.action(action)}
+                      open={expanded === stepKeys[index]}
+                      toggle={() => setExpanded(expanded === stepKeys[index] ? undefined : stepKeys[index])}
+                      invalid={issue === index}
+                    >
+                      <ActionDrafts step={stepKeys[index]} update={setPendingFields}>
+                        <ActionFields
+                          workspace={workspace}
+                          sourceDatabase={database}
+                          previous={draft.actions.slice(0, index)}
+                          action={action}
+                          fields={fields}
+                          caps={caps}
+                          webhooksAllowed={webhooksAllowed}
+                          expressionRow={hasSourceRow(draft.trigger, boundRow)}
+                          scheduled={draft.trigger.type === 'scheduled'}
+                          deleted={includesDeletion(draft.trigger)}
+                          change={(a) => updateActions(index, a)}
+                        />
+                      </ActionDrafts>
+                      {draft.actions.length > 1 && (
+                        <div className='flex flex-wrap gap-2'>
+                          {index > 0 && (
+                            <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, -1)}>
+                              {t('databaseAutomation.up')}
+                            </Button>
+                          )}
+                          {index < draft.actions.length - 1 && (
+                            <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, 1)}>
+                              {t('databaseAutomation.down')}
+                            </Button>
+                          )}
+                          <Button
+                            variant='ghost'
+                            size='sm'
+                            type='button'
+                            onClick={() => {
+                              const remaining = stepKeys.filter((_, i) => i !== index);
+
+                              setStepKeys(remaining);
+                              setExpanded(remaining[index] ?? remaining[index - 1]);
+                              change({
+                                actions: reorderActions(
+                                  draft.actions,
+                                  draft.actions.filter((_, i) => i !== index)
+                                ),
+                              });
+                            }}
+                          >
+                            {t('databaseAutomation.remove')}
+                          </Button>
+                        </div>
+                      )}
+                    </RuleSection>
+                  </fieldset>
+                ))}
+              </BulkTargets.Provider>
+              {draft.actions.length < 5 && actionChoices.length > 0 && (
+                <Button
+                  variant='outline'
+                  type='button'
+                  onClick={() => {
+                    const key = uuid();
+
+                    setStepKeys([...stepKeys, key]);
+                    setExpanded(key);
+                    setShowTrigger(false);
+                    change({
+                      actions: [...draft.actions, newAction(actionChoices[0], draft.trigger.type === 'scheduled')],
+                    });
+                  }}
+                >
+                  {t('databaseAutomation.addAction')}
+                </Button>
+              )}
+            </div>
+          </>
+        ) : (
+          <p role='status'>{t('databaseAutomation.unsupported')}</p>
+        )}
+      </fieldset>
+      <div className='sticky -bottom-4 z-10 -mb-4 flex flex-col gap-2 border-t border-border-primary bg-surface-primary pb-4 pt-3'>
+        {issue !== undefined && issue !== 'name' && !deleting && (
+          <button
+            type='button'
+            disabled={busy}
+            className='text-left text-xs text-text-error hover:underline'
+            onClick={(event) => {
+              const form = event.currentTarget.form;
+
+              if (typeof issue === 'number') setExpanded(stepKeys[issue]);
+              else setShowTrigger(true);
+              requestAnimationFrame(() => {
+                const panel =
+                  typeof issue === 'number'
+                    ? form?.querySelectorAll('[data-action-key]')[issue]
+                    : form?.querySelector('section');
+
+                const control =
+                  panel?.querySelector<HTMLElement>(
+                    '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), input[required]:placeholder-shown'
+                  ) ?? panel?.querySelector<HTMLElement>('select, input, textarea');
+
+                control?.focus();
+                control?.scrollIntoView?.({ block: 'center' });
+              });
+            }}
+          >
+            {issue === 'timezone'
+              ? t('databaseAutomation.invalidTimezone')
+              : triggerIssue
+              ? t('databaseAutomation.checkTrigger')
+              : t(
+                  pendingIndex >= 0
+                    ? 'databaseAutomation.pendingAction'
+                    : needsRecipient
+                    ? 'databaseAutomation.checkRecipient'
+                    : 'databaseAutomation.checkAction',
+                  {
+                    n: typeof issue === 'number' ? issue + 1 : 1,
+                  }
+                )}
+          </button>
+        )}
+        {error && (
+          <div role='alert' className='text-text-error'>
+            {t(`databaseAutomation.${error}`)}
+            {error === 'conflict' && (
+              <Button type='button' disabled={busy} variant='ghost' onClick={() => void reload()}>
+                {t('databaseAutomation.reload')}
+              </Button>
+            )}
+          </div>
+        )}
+        {missingCreateStep && target?.type === 'created_row' && (
+          <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: target.action_index + 1 })}</p>
+        )}
+        {needsConfirmation && !unverified && !deleting && (
+          <label className='flex items-start gap-2 rounded-300 bg-fill-warning-light p-2'>
+            <input
+              type='checkbox'
+              disabled={busy}
+              checked={consent}
+              onChange={(e) => confirmAllRows(e.target.checked ? { draft, targets } : undefined)}
+            />
+            {t('databaseAutomation.confirmAllRows', {
+              steps: allRowSteps
+                .map((step) =>
+                  [t('databaseAutomation.step', { n: step }), targets.get(draft.actions[step - 1])].join(' · ')
+                )
+                .join(', '),
+            })}
+          </label>
+        )}
+        {deleting ? (
+          <div>
+            <p>{t('databaseAutomation.confirmDelete', { name: draft.name })}</p>
+            <Button type='button' disabled={busy || stale} variant='destructive' onClick={() => void submit(true)}>
+              {t('databaseAutomation.delete')}
+            </Button>
+            <Button type='button' disabled={busy} variant='ghost' onClick={() => setDeleting(false)}>
+              {t('databaseAutomation.cancel')}
+            </Button>
+          </div>
+        ) : (
+          <div className='flex flex-wrap items-center justify-end gap-2'>
+            {original && (
+              <Button
+                type='button'
+                className='mr-auto'
+                variant='destructive-outline'
+                disabled={busy || stale}
+                onClick={() => setDeleting(true)}
+              >
+                {t('databaseAutomation.delete')}
+              </Button>
+            )}
+            <Button variant='outline' type='button' disabled={busy} onClick={back}>
+              {t('databaseAutomation.cancel')}
+            </Button>
+            <Button type='submit' disabled={busy || !canSave}>
+              {t('databaseAutomation.save')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function History({
+  includeDatabase,
+  rowScope,
+  workspace,
+  database,
+  rule,
+  back,
+}: {
+  includeDatabase: boolean;
+  rowScope?: string;
+  workspace: string;
+  database: string;
+  rule: DatabaseRule;
+  back: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [runs, setRuns] = useState<RuleRun[]>([]);
+  const [cursor, setCursor] = useState<number>();
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState(false);
+  const active = useRef<AbortController>();
+
+  async function load(before?: number) {
+    active.current?.abort();
+    const ac = new AbortController();
+
+    active.current = ac;
+    setBusy(true);
+    setError(false);
+    try {
+      const page = await ruleApi.runs(workspace, database, rule.id, before, ac.signal, includeDatabase, rowScope);
+
+      if (!ac.signal.aborted) {
+        setRuns((old) => (before === undefined ? page.items : [...old, ...page.items]));
+        setCursor(page.next_cursor);
+      }
+    } catch {
+      if (!ac.signal.aborted) setError(true);
+    } finally {
+      if (!ac.signal.aborted) setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+    return () => active.current?.abort();
+  }, [workspace, database, rule.id, includeDatabase, rowScope]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className='flex flex-col gap-3'>
+      <h3>
+        {rule.name} · {t('databaseAutomation.history')}
+      </h3>
+      {runs.map((run) => (
+        <div key={run.id} className='border-b border-border-primary py-2'>
+          <span>
+            {new Date(run.event_observed_at).toLocaleString(toIntlLocale(i18n.language))} ·{' '}
+            {t(`databaseAutomation.status.${run.status}`, { defaultValue: run.status })}
+          </span>
+          <div className='text-sm text-text-secondary'>
+            {t('databaseAutomation.runCounts', { attempts: run.attempts, count: run.notified_count })}
+            {run.reason &&
+              ` · ${t(`databaseAutomation.reasons.${run.reason}`, { defaultValue: run.reason.replaceAll('_', ' ') })}`}
+          </div>
+        </div>
+      ))}
+      {!busy && !error && !runs.length && <p>{t('databaseAutomation.noRuns')}</p>}
+      {busy && <p role='status'>{t('databaseAutomation.loading')}</p>}
+      {error && <p role='alert'>{t('databaseAutomation.loadError')}</p>}
+      {(error || cursor !== undefined) && (
+        <Button disabled={busy} variant='outline' onClick={() => void load(cursor)}>
+          {t(error ? 'databaseAutomation.retry' : 'databaseAutomation.more')}
+        </Button>
+      )}
+      <Button variant='ghost' onClick={back}>
+        {t('databaseAutomation.back')}
+      </Button>
+    </section>
+  );
+}
