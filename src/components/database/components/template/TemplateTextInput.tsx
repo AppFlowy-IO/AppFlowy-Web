@@ -162,9 +162,12 @@ const TemplateTextInput = forwardRef<HTMLTextAreaElement, Props>(
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => {
               event.stopPropagation();
-              if (event.key === 'Tab' && event.shiftKey) {
+              // Tab can move focus here before Radix registers the new
+              // popover as the top layer for its document Escape listener.
+              if (event.key === 'Escape' || (event.key === 'Tab' && event.shiftKey)) {
                 event.preventDefault();
                 match.input.focus({ preventScroll: true });
+                if (event.key === 'Escape') setMatch(undefined);
               }
             }}
           >
