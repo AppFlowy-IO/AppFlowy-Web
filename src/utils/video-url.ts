@@ -1,8 +1,13 @@
-import ReactPlayer from 'react-player/lazy';
+import * as playerPatterns from 'react-player/lib/patterns.js';
 
 import { VideoType } from '@/application/types';
 import type { DesktopVideoUrlType } from '@/application/types';
 import { processUrl } from '@/utils/url';
+
+// Document readers also run in Node (including Playwright BDD generation).
+// Load only the provider predicates. Node exposes this CJS module through
+// default, while the web bundler and Jest expose its named exports.
+const videoMatchers = Object.values(playerPatterns.canPlay ?? playerPatterns.default.canPlay);
 
 /**
  * Validates if a URL is a supported video source
@@ -24,8 +29,7 @@ export function isValidVideoUrl(url: string): boolean {
   // Exclude audio-only file URLs (ReactPlayer.canPlay returns true for audio files)
   if (AUDIO_ONLY_EXTENSIONS.test(processedUrl)) return false;
 
-  // Use react-player's built-in validation
-  return ReactPlayer.canPlay(processedUrl);
+  return videoMatchers.some((matches) => matches(processedUrl));
 }
 
 /**
