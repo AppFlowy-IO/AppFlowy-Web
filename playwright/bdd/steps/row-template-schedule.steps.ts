@@ -333,7 +333,7 @@ When('I try to switch the parent to a daily rule', async ({ page }) => {
 });
 
 Then('Repeat explains the daily nesting limit', async ({ page }) => {
-  await expect(repeat(page).getByRole('alert')).toContainText('A daily template cannot contain another template');
+  await expect(repeat(page).getByRole('alert')).toContainText('A daily template can’t contain another template');
   await repeat(page).getByRole('button', { name: 'Cancel' }).click();
 });
 

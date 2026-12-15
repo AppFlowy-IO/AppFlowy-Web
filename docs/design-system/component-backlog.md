@@ -12,7 +12,7 @@ component library and recorded interactions.
 | Single-choice field | Discuss | 3 | `TemplateSelect` uses `Label`, an outlined `Button` and `DropdownMenuRadioGroup` with selected ticks. Used twice in `TemplateRepeatDialog` and once in `ApplyTemplate`. | 2026-12-15 |
 | Labeled radio choice | Watching | 2 | `TemplateChoiceField` combines a native radio group with the shared form radio icons and `Label` for Append and Replace in `ApplyTemplate`. | 2026-12-15 |
 | Truncated label | Discuss | 7 | `TemplateLabel` uses `Tooltip` for clipped names in the template menu and editor, Repeat, Apply and the single-choice fields. It also handles keyboard focus on the enclosing control. | 2026-12-15 |
-| Weekday selector | Watching | 1 | `WeekdayPicker` in `TemplateRepeatDialog` uses seven outlined buttons with selected, disabled and focus states. It requires at least one selection and keeps the same bounds as frequency changes. | 2026-12-15 |
+| Weekday selector | Watching | 1 | `WeekdayPicker` in `TemplateRepeatDialog` uses seven outlined buttons with selected, disabled and focus states. It keeps a programmatic group label and a consistent type weight for all seven days. At least one day must stay selected. Its bounds stay fixed when the frequency changes. | 2026-12-15 |
 
 The files above are in [database templates](../../src/components/database/components/template/).
 Keep these compositions scoped to templates until their behavior has been

@@ -609,6 +609,9 @@ async function scheduleNested(page: Page, name: string, viewDefault: boolean) {
   await createNestedTemplate(page, name);
   if (viewDefault) await action(page, 'view-default', true);
   await action(page, 'repeat', true);
+  await expect(
+    repeat(page).getByText('Use up to three template levels. A daily template can’t contain another template.')
+  ).toBeVisible();
   await chooseTemplateOption(frequency(page), 'monthly');
   await page.getByTestId('template-repeat-zone').fill('UTC');
   // Activation happens when the parent copy commits. Leave time for that

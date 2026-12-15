@@ -86,7 +86,12 @@ Both use the same serialized rule and reopen without changing the time zone.
   **Does not repeat** disables the start and time zone too. Disabled draft
   values must never block stopping the schedule. Reserve space for localized
   errors, including when clearing the interval or entering an invalid zone.
-  Compare the dialog and control bounds in Playwright and Flutter BDD.
+  Compare `TemplateRepeatDialog.tsx` with `template_schedule_dialog.dart`.
+  Check the **Edit repeat schedule** title, localized interval (e.g. **2 weeks**),
+  weekday weight and server description. Show nesting guidance in nested
+  templates. Use **First occurrence** unless the selected weekdays exclude
+  the start day, in which case use **Start date**. Keep each platform's native
+  date input and font. Compare dialog and control bounds in Playwright and Flutter BDD.
   At 320 × 460, scroll to the time zone and check the full calendar icon
   and both footer buttons. Keep the 1970–2200 date range in both clients.
 - Check the **New** menu with and without saved templates. Saved templates

@@ -47,7 +47,7 @@ export function defaultRule(): RepeatRule {
 
 // The wall-clock date in the configured zone already identifies its weekday.
 // Reading it as UTC keeps a browser DST gap or offset from shifting that day.
-function startWeekday(start: string) {
+export function startWeekday(start: string) {
   const day = new Date(start + 'Z').getUTCDay();
 
   return day === 0 ? 7 : day;

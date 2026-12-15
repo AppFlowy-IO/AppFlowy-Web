@@ -160,7 +160,7 @@ export function TemplateSelect({
 
   return (
     <div className='flex min-w-0 flex-1 flex-col'>
-      <Label htmlFor={id} className={showLabel ? 'mb-2 text-text-secondary sm:mb-1' : 'sr-only'}>
+      <Label htmlFor={id} className={showLabel ? 'mb-2 font-normal text-text-secondary sm:mb-1' : 'sr-only'}>
         {label}
       </Label>
       <DropdownMenu modal={false}>

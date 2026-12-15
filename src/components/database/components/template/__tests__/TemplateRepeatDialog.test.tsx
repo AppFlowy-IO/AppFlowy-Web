@@ -55,12 +55,13 @@ it('describes each invalid field independently and saves the corrected rule', as
   await choose(preset, 'custom');
   const interval = await screen.findByRole('spinbutton', { name: 'Interval' });
   const zone = screen.getByLabelText('Time zone');
-  const start = screen.getByLabelText('Start date and time');
+  const start = screen.getByLabelText('First occurrence');
   const submit = screen.getByRole('button', { name: 'Save' });
 
   for (const value of ['0', '366', '1.5', '']) {
     fireEvent.change(interval, { target: { value } });
     expectFieldError(interval, 'Enter a whole number from 1 to 365.');
+    expect(screen.queryByText('1 week')).toBeNull();
     expect(submit.hasAttribute('disabled')).toBe(true);
   }
 
@@ -119,9 +120,11 @@ it('reopens custom schedules and resets the interval when switching back to a pr
   const preset = await screen.findByRole<HTMLButtonElement>('button', { name: 'Repeat' });
 
   expect(preset.dataset.value).toBe('custom');
+  expect(screen.getByText('3 weeks')).toBeTruthy();
   expect(screen.getByLabelText<HTMLButtonElement>('Frequency').dataset.value).toBe(rule.frequency);
   expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('3');
   await choose(preset, 'monthly');
+  expect(screen.getByText('1 month')).toBeTruthy();
   expect(screen.getByRole<HTMLInputElement>('spinbutton').disabled).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('1');
   expect(screen.getByLabelText<HTMLButtonElement>('Frequency').disabled).toBe(true);
@@ -140,10 +143,11 @@ it('keeps the same fields and draft values when switching off, but ignores disab
   const interval = screen.getByRole<HTMLInputElement>('spinbutton');
   const unit = screen.getByLabelText<HTMLButtonElement>('Frequency');
   const zone = screen.getByLabelText<HTMLInputElement>('Time zone');
-  const start = screen.getByLabelText<HTMLInputElement>('Start date and time');
+  const start = screen.getByLabelText<HTMLInputElement>('First occurrence');
   const fields = [interval, unit, zone, start];
 
   expect(fields.every((field) => field.disabled)).toBe(true);
+  expect(interval.hasAttribute('aria-describedby')).toBe(false);
   await choose(preset, 'custom');
   expect(fields.every((field) => !field.disabled)).toBe(true);
   fireEvent.change(interval, { target: { value: '' } });
@@ -179,11 +183,12 @@ it('follows the start weekday until days are chosen and keeps a non-empty select
   expect(day('Tuesday').disabled).toBe(true);
   const start = '2028-03-01T09:45';
 
-  fireEvent.change(screen.getByLabelText('Start date and time'), { target: { value: start } });
+  fireEvent.change(screen.getByLabelText('First occurrence'), { target: { value: start } });
   expect(day('Wednesday').getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(day('Thursday'));
   fireEvent.click(day('Wednesday'));
   expect(day('Thursday').disabled).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>('Start date').value).toBe(start);
   fireEvent.click(day('Thursday'));
   expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
   await choose(preset, 'custom');
@@ -236,6 +241,23 @@ it('keeps controls stationary while off, restores draft days and drops them for 
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith({ ...rule, frequency: 'monthly' });
+});
+
+it('uses the app language for the interval and removes the summary when stopped', async () => {
+  mockLanguage = 'fr-FR';
+  try {
+    load.mockResolvedValueOnce({ rule: { ...defaultRule(), interval: 2 }, save: jest.fn() });
+    open();
+    const preset = await screen.findByRole('button', { name: 'Repeat' });
+    const interval = screen.getByRole('spinbutton');
+
+    expect(screen.getByText('2 semaines').id).toBe(interval.getAttribute('aria-describedby'));
+    await choose(preset, '');
+    expect(screen.queryByText('2 semaines')).toBeNull();
+    expect(interval.hasAttribute('aria-describedby')).toBe(false);
+  } finally {
+    mockLanguage = 'en';
+  }
 });
 
 it.each(['fr-FR', 'pt-BR', 'pt-PT', 'pl-PL', 'ar-SA', 'vi-VN'])(
