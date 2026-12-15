@@ -1,7 +1,5 @@
-import { ChevronDown, LoaderCircle, Repeat2 } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
 
 import { captureAtomicCreationOwner } from '@/application/atomic-creation';
@@ -31,10 +29,21 @@ import { ReactComponent as DuplicateIcon } from '@/assets/icons/database-templat
 import { ReactComponent as EditIcon } from '@/assets/icons/database-template/edit.svg';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
-import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
+import { ReactComponent as RepeatIcon } from '@/assets/icons/repeat.svg';
+import { notify } from '@/components/_shared/notify';
 import DragItem from '@/components/database/components/drag-and-drop/DragItem';
 import { DragContext, useDragContextValue } from '@/components/database/components/drag-and-drop/useDragContext';
-import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,6 +55,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Progress } from '@/components/ui/progress';
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
@@ -136,7 +146,7 @@ export function DatabaseTemplateButton({
       await action();
     } catch (error) {
       Log.error('[DatabaseTemplateButton] action failed', { fallbackMessage, error });
-      toast.error(getErrorMessage(error));
+      notify.error(getErrorMessage(error));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -265,7 +275,7 @@ export function DatabaseTemplateButton({
               data-testid='database-new-row-button'
             >
               {busy ? (
-                <LoaderCircle aria-hidden='true' className='h-4 w-4 animate-spin' />
+                <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' />
               ) : (
                 <PlusIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__icon' />
               )}
@@ -286,7 +296,7 @@ export function DatabaseTemplateButton({
             }
             data-testid='database-new-row-button'
           >
-            {busy ? <LoaderCircle aria-hidden='true' className='h-4 w-4 animate-spin' /> : null}
+            {busy ? <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' /> : null}
             {t('grid.createView', { defaultValue: 'New' })}
           </Button>
         )}
@@ -308,7 +318,7 @@ export function DatabaseTemplateButton({
                 {iconVariant ? (
                   <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
                 ) : (
-                  <ChevronDown aria-hidden='true' className='h-4 w-4' />
+                  <ChevronDownIcon aria-hidden='true' className='h-4 w-4' />
                 )}
               </Button>
             </DropdownMenuTrigger>
@@ -326,7 +336,7 @@ export function DatabaseTemplateButton({
             </DropdownMenuLabel>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             {templates.length === 0 ? (
-              <div className='shrink-0 p-4 text-center text-[13px] leading-4 text-text-tertiary'>
+              <div className='shrink-0 p-4 text-center text-sm leading-4 text-text-tertiary'>
                 {t('grid.rowTemplate.noTemplatesYet', { defaultValue: 'No templates yet' })}
               </div>
             ) : (
@@ -414,9 +424,9 @@ export function DatabaseTemplateButton({
                               data-testid={`database-template-repeat-${template.templateId}`}
                               onSelect={() => setRepeatId(template.templateId)}
                             >
-                              <Repeat2 />
+                              <RepeatIcon aria-hidden />
                               {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
-                              <ChevronDown aria-hidden className='ml-auto text-icon-secondary' />
+                              <ChevronDownIcon aria-hidden className='ml-auto text-icon-secondary' />
                             </DropdownMenuItem>
                             {activeViewId && (
                               <DropdownMenuItem
@@ -553,27 +563,42 @@ export function DatabaseTemplateButton({
         />
       )}
       {editor}
-      <ConfirmModal
+      <AlertDialog
         open={pendingDelete !== null}
-        onClose={() => setPendingDelete(null)}
-        title={t('button.delete', { defaultValue: 'Delete' })}
-        description={
-          pendingDelete
-            ? t('grid.rowTemplate.deleteTemplateConfirmation', {
-                templateName: pendingDelete.name,
-                defaultValue: `Are you sure you want to delete "${pendingDelete.name}"?`,
-              })
-            : ''
-        }
-        cancelText={t('button.cancel', { defaultValue: 'Cancel' })}
-        confirmText={t('button.delete', { defaultValue: 'Delete' })}
-        onConfirm={() => {
-          if (pendingDelete) store.delete(pendingDelete.templateId);
-          setPendingDelete(null);
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
         }}
-        dialogTestId='database-template-delete-dialog'
-        confirmTestId='database-template-delete-confirm'
-      />
+      >
+        <AlertDialogContent data-testid='database-template-delete-dialog' className='sm:max-w-[400px]'>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('button.delete', { defaultValue: 'Delete' })}</AlertDialogTitle>
+            <AlertDialogDescription className='break-words'>
+              {pendingDelete &&
+                t('grid.rowTemplate.deleteTemplateConfirmation', {
+                  templateName: pendingDelete.name,
+                  defaultValue: `Are you sure you want to delete "${pendingDelete.name}"?`,
+                })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className='focus-visible:ring-2 focus-visible:ring-border-theme-thick'>
+              {t('button.cancel', { defaultValue: 'Cancel' })}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({
+                variant: 'destructive',
+                className: 'focus-visible:ring-2 focus-visible:ring-border-theme-thick',
+              })}
+              data-testid='database-template-delete-confirm'
+              onClick={() => {
+                if (pendingDelete) store.delete(pendingDelete.templateId);
+              }}
+            >
+              {t('button.delete', { defaultValue: 'Delete' })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

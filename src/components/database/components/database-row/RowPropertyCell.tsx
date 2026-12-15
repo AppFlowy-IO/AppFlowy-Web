@@ -9,6 +9,7 @@ import ChecklistCell from '@/components/database/components/database-row/checkli
 import FileMediaCell from '@/components/database/components/database-row/file-media/FileMediaCell';
 import { TemplatePropertyValue, useTemplateProperty } from '@/components/database/components/template/TemplateProperty';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 import Cell from 'src/components/database/components/cell/Cell';
@@ -35,7 +36,8 @@ function RowPropertyCell({
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
   const relationTarget =
     templateStyle && fieldType === FieldType.Relation && field ? parseRelationTypeOption(field).database_id : undefined;
-  const dynamic = templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person || !!relationTarget);
+  const dynamic =
+    templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person || !!relationTarget);
   const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId, relationTarget);
   const isReadOnlyCell = readOnly || isFieldEditingDisabled(fieldType);
 
@@ -87,7 +89,21 @@ function RowPropertyCell({
       )}
     >
       {property?.selected && !editing ? (
-        <TemplatePropertyValue token={property.selected} />
+        <Button
+          type='button'
+          variant='ghost'
+          size='sm'
+          aria-label={fieldName}
+          aria-haspopup='dialog'
+          disabled={isReadOnlyCell}
+          className='min-w-0 justify-start p-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+          onClick={(event) => {
+            event.stopPropagation();
+            setEditing(true);
+          }}
+        >
+          <TemplatePropertyValue token={property.selected} />
+        </Button>
       ) : (
         <CellComponent
           cell={cell}

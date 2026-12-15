@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 import { YjsEditorKey, YjsDatabaseKey } from '../../src/application/types';
 
@@ -33,6 +33,29 @@ export async function closeEditor(page: Page) {
 export const scheduleUrl = '**/v2/database/*/row-template/*/schedule';
 export const frequency = (page: Page) => page.getByTestId('template-repeat-frequency');
 export const repeat = (page: Page) => page.getByTestId('template-repeat-dialog');
+
+export async function repeatLayout(page: Page) {
+  return repeat(page).evaluate(async (form) => {
+    // DialogContent scales on entry. Compare the settled panel and all controls
+    // so that switching a selection or showing a field error cannot move them.
+    const dialog = form.closest('[role="dialog"]')!;
+
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    return [dialog, form, ...form.querySelectorAll('button, input')].map((element) =>
+      element.getBoundingClientRect().toJSON()
+    );
+  });
+}
+
+export async function chooseTemplateOption(trigger: Locator, value: string) {
+  await trigger.click();
+  const page = trigger.page();
+  const option = page.getByRole('menuitemradio').and(page.locator('[data-value="' + value + '"]'));
+
+  await option.click();
+  await expect(option).toBeHidden();
+  await expect(trigger).toHaveAttribute('data-value', value);
+}
 
 export async function saveRepeat(page: Page) {
   const saved = page.waitForResponse(

@@ -1,5 +1,3 @@
-import { Dialog } from '@mui/material';
-import { Repeat2 } from 'lucide-react';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,20 +15,23 @@ import {
   validRule,
 } from '@/application/database-yjs/template/schedule';
 import { ReactComponent as XIcon } from '@/assets/icons/close.svg';
+import { ReactComponent as RepeatIcon } from '@/assets/icons/repeat.svg';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAppLocale } from '@/i18n/useAppLocale';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
+import { focus, TemplateSelect } from './TemplateChoices';
 import { TemplateParentContext } from './TemplateParentContext';
 
 type Session = Awaited<ReturnType<typeof openTemplateSchedule>>;
 const timeZones =
   (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
-const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick';
 const action = `${focus} h-10 text-base sm:h-8 sm:text-sm`;
-const control = 'mt-2 h-10 w-full rounded-300 px-3 text-base sm:mt-1 sm:h-8 sm:rounded-200 sm:px-2 sm:text-sm';
-const selectControl = `${control} min-w-0 border border-border-primary bg-surface-layer-03 font-normal text-text-primary enabled:hover:border-border-primary-hover focus-visible:border-border-theme-thick focus-visible:outline-none disabled:bg-fill-content-hover disabled:text-text-tertiary`;
+const control = focus + ' mt-2 h-10 w-full px-3 text-base font-normal sm:mt-1 sm:h-8 sm:px-2 sm:text-sm';
 const label = 'flex min-w-0 flex-col text-xs font-medium text-text-secondary';
 
 // Size each message in the current language, even while its field is valid.
@@ -64,14 +65,28 @@ function WeekdayPicker({
     const short = format('short');
     const narrow = format('narrow');
 
-    return Array.from({ length: 7 }, (_, index) => {
+    const week = Array.from({ length: 7 }, (_, index) => {
       const day = index + 1;
       // January 1, 2024 was a Monday.
       const date = Date.UTC(2024, 0, day);
-      const name = short.format(date);
 
-      return { day, full: long.format(date), compact: name.length > 3 ? narrow.format(date) : name };
+      return {
+        day,
+        full: long.format(date),
+        short: short.format(date).replace(/\.$/u, ''),
+        narrow: narrow.format(date),
+      };
     });
+
+    // Short French and Portuguese names differ only after the first letter.
+    // Use narrow names only when they distinguish all seven days.
+    const useNarrow = week.some(({ short }) => short.length > 3) && new Set(week.map(({ narrow }) => narrow)).size === 7;
+
+    return week.map(({ day, full, short, narrow }) => ({
+      day,
+      full,
+      compact: useNarrow ? narrow : Array.from(short).slice(0, 3).join(''),
+    }));
   }, [locale]);
   const selected = enabled ? selectedWeekdays(rule) : [];
 
@@ -87,7 +102,7 @@ function WeekdayPicker({
             <Button
               key={day}
               type='button'
-              variant={pressed ? 'default' : 'outline'}
+              variant='outline'
               size='sm'
               title={full}
               aria-label={full}
@@ -95,7 +110,7 @@ function WeekdayPicker({
               data-testid={'template-repeat-weekday-' + day}
               disabled={!enabled || last}
               className={`${focus} h-10 min-w-0 px-0 text-xs font-medium sm:h-8 ${
-                last ? 'disabled:bg-fill-theme-thick disabled:text-text-on-fill' : ''
+                pressed ? 'border-border-theme-thick bg-fill-theme-select font-semibold hover:bg-fill-theme-select' : ''
               }`}
               onClick={() => {
                 const weekdays = pressed ? selected.filter((value) => value !== day) : [...selected, day];
@@ -135,6 +150,7 @@ export function TemplateRepeatDialog({
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const current = useRef<AbortController>();
+  const form = useRef<HTMLFormElement>(null);
   const failed = (reason: unknown) => {
     if (reason instanceof TemplateDepthError)
       return t('grid.rowTemplate.nesting', {
@@ -208,11 +224,10 @@ export function TemplateRepeatDialog({
     setRule({ ...rule, frequency, interval });
   };
 
-  const frequencyOptions = frequencies.map((item) => (
-    <option key={item} value={item}>
-      {t('grid.rowTemplate.' + item, { defaultValue: item[0].toUpperCase() + item.slice(1) })}
-    </option>
-  ));
+  const frequencyOptions = frequencies.map((item) => ({
+    value: item,
+    label: t('grid.rowTemplate.' + item, { defaultValue: item[0].toUpperCase() + item.slice(1) }),
+  }));
 
   const hint = parent
     ? t('grid.rowTemplate.nested', {
@@ -227,64 +242,78 @@ export function TemplateRepeatDialog({
   return (
     <Dialog
       open
-      onClose={() => !saving && onClose()}
-      aria-labelledby={id}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          className: '!m-2 w-[300px] !max-w-[calc(100vw-16px)] !rounded-500 !bg-surface-layer-03 sm:w-[400px]',
-        },
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
       }}
     >
-      <form
-        className='flex min-h-0 min-w-0 flex-col px-5 py-4 text-base text-text-primary sm:text-sm [[data-dark-mode=true]_&]:[color-scheme:dark]'
-        data-testid='template-repeat-dialog'
-        onChange={() => setError('')}
-        onSubmit={(event) => {
+      <DialogContent
+        size='sm'
+        showCloseButton={false}
+        className='flex max-h-[calc(100dvh-1rem)] flex-col transition-none'
+        onOpenAutoFocus={(event) => {
+          // The first enabled button is Close while the schedule is loading.
           event.preventDefault();
-          void save();
+          form.current?.focus({ preventScroll: true });
         }}
       >
-        <div className='mb-1 flex shrink-0 items-center gap-2'>
-          <Repeat2 aria-hidden className='h-5 w-5 text-icon-secondary' />
-          <h2 id={id} className='flex-1 text-base font-semibold'>
-            {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
-          </h2>
-          <Button
-            type='button'
-            variant='ghost'
-            size='icon'
-            className={focus}
-            aria-label={t('button.close', { defaultValue: 'Close' })}
-            disabled={saving}
-            onClick={onClose}
-          >
-            <XIcon aria-hidden className='h-5 w-5' />
-          </Button>
-        </div>
-        <div className='mb-4 shrink-0 truncate text-text-secondary' title={name}>
-          {name}
-        </div>
-        <div className='relative -mx-1 min-h-0 overflow-y-auto px-1'>
-          {!session && !failure && (
-            <div role='status' className='absolute inset-0 grid place-items-center text-text-secondary'>
-              {t('button.loading', { defaultValue: 'Loading…' })}
-            </div>
-          )}
-          {!failure && (
-            <fieldset
-              aria-hidden={!session}
-              disabled={saving || !session}
-              className={`flex min-w-0 flex-col gap-1 ${session ? '' : 'invisible'}`}
-            >
-              <label className={label}>
-                {t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
-                <select
-                  className={selectControl}
-                  data-testid='template-repeat-frequency'
+        <form
+          ref={form}
+          tabIndex={-1}
+          className='flex min-h-0 min-w-0 flex-col text-base text-text-primary outline-none sm:text-sm [[data-dark-mode=true]_&]:[color-scheme:dark]'
+          data-testid='template-repeat-dialog'
+          onChange={() => setError('')}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <div className='mb-1 flex shrink-0 items-center gap-2'>
+            <RepeatIcon aria-hidden className='h-5 w-5 text-icon-secondary' />
+            <DialogTitle className='flex-1'>{t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}</DialogTitle>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon'
+                  className={focus}
+                  aria-label={t('button.close', { defaultValue: 'Close' })}
+                  disabled={saving}
+                  onClick={onClose}
+                >
+                  <XIcon aria-hidden className='h-5 w-5' />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('button.close', { defaultValue: 'Close' })}</TooltipContent>
+            </Tooltip>
+          </div>
+          <DialogDescription className='mb-4 shrink-0 truncate text-text-secondary' title={name}>
+            {name}
+          </DialogDescription>
+          <div className='relative -mx-1 min-h-0 overflow-y-auto px-1'>
+            {!session && !failure && (
+              <div role='status' className='absolute inset-0 grid place-items-center text-text-secondary'>
+                {t('button.loading', { defaultValue: 'Loading…' })}
+              </div>
+            )}
+            {!failure && (
+              <fieldset
+                aria-hidden={!session}
+                disabled={saving || !session}
+                className={`flex min-w-0 flex-col gap-1 ${session ? '' : 'invisible'}`}
+              >
+                <TemplateSelect
+                  label={t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}
+                  testId='template-repeat-frequency'
                   value={mode === 'preset' ? rule.frequency : enabled ? 'custom' : ''}
-                  onChange={(event) => {
-                    const choice = event.target.value;
+                  choices={[
+                    ...frequencyOptions,
+                    { value: 'custom', label: t('datePicker.reminderOptions.custom', { defaultValue: 'Custom' }) },
+                    { value: '', label: t('grid.rowTemplate.noRepeat', { defaultValue: 'Does not repeat' }) },
+                  ]}
+                  disabled={!session || saving}
+                  onChange={(choice) => {
+                    setError('');
                     const frequency = frequencies.find((item) => item === choice);
 
                     if (frequency) {
@@ -294,146 +323,141 @@ export function TemplateRepeatDialog({
                       setMode(choice === 'custom' ? 'custom' : 'off');
                     }
                   }}
-                >
-                  {frequencyOptions}
-                  <option value='custom'>{t('datePicker.reminderOptions.custom', { defaultValue: 'Custom' })}</option>
-                  <option value=''>{t('grid.rowTemplate.noRepeat', { defaultValue: 'Does not repeat' })}</option>
-                </select>
-              </label>
-              <div className='mt-3'>
-                <div className='flex min-w-0 flex-col gap-4 sm:flex-row'>
-                  <label className={`${label} flex-1`}>
-                    {t('grid.rowTemplate.frequency', { defaultValue: 'Frequency' })}
-                    <select
-                      className={selectControl}
-                      disabled={!custom}
-                      data-testid='template-repeat-custom-unit'
+                />
+                <div className='mt-3'>
+                  <div className='flex min-w-0 flex-col gap-4 sm:flex-row'>
+                    <TemplateSelect
+                      label={t('grid.rowTemplate.frequency', { defaultValue: 'Frequency' })}
+                      testId='template-repeat-custom-unit'
+                      choices={frequencyOptions}
+                      disabled={!custom || saving}
                       value={rule.frequency}
-                      onChange={(event) => {
-                        const frequency = frequencies.find((item) => item === event.target.value);
+                      onChange={(value) => {
+                        setError('');
+                        const frequency = frequencies.find((item) => item === value);
 
                         if (frequency) changeFrequency(frequency);
                       }}
-                    >
-                      {frequencyOptions}
-                    </select>
-                  </label>
-                  <div className={`${label} sm:w-28`}>
-                    <label htmlFor={id + '-interval'}>
-                      {t('grid.rowTemplate.interval', { defaultValue: 'Interval' })}
-                    </label>
-                    <Input
-                      id={id + '-interval'}
-                      disabled={!custom}
-                      aria-invalid={intervalError}
-                      aria-describedby={intervalError ? id + '-interval-error' : undefined}
-                      variant={intervalError ? 'destructive' : 'default'}
-                      className={control}
-                      type='number'
-                      min={1}
-                      max={365}
-                      required
-                      value={Number.isNaN(rule.interval) ? '' : rule.interval}
-                      onChange={(event) => setRule({ ...rule, interval: event.currentTarget.valueAsNumber })}
                     />
+                    <div className={`${label} sm:w-28`}>
+                      <Label className='text-text-secondary' htmlFor={id + '-interval'}>
+                        {t('grid.rowTemplate.interval', { defaultValue: 'Interval' })}
+                      </Label>
+                      <Input
+                        id={id + '-interval'}
+                        disabled={!custom}
+                        aria-invalid={intervalError}
+                        aria-describedby={intervalError ? id + '-interval-error' : undefined}
+                        variant={intervalError ? 'destructive' : 'default'}
+                        className={control}
+                        type='number'
+                        min={1}
+                        max={365}
+                        required
+                        value={Number.isNaN(rule.interval) ? '' : rule.interval}
+                        onChange={(event) => setRule({ ...rule, interval: event.currentTarget.valueAsNumber })}
+                      />
+                    </div>
+                  </div>
+                  <div className='sm:text-right'>
+                    <FieldError id={id + '-interval-error'} invalid={intervalError}>
+                      {t('grid.rowTemplate.invalidInterval', { defaultValue: 'Enter a whole number from 1 to 365.' })}
+                    </FieldError>
                   </div>
                 </div>
-                <div className='sm:text-right'>
-                  <FieldError id={id + '-interval-error'} invalid={intervalError}>
-                    {t('grid.rowTemplate.invalidInterval', { defaultValue: 'Enter a whole number from 1 to 365.' })}
+                <WeekdayPicker
+                  rule={rule}
+                  enabled={enabled && rule.frequency === 'weekly'}
+                  onChange={(next) => {
+                    setError('');
+                    setRule(next);
+                  }}
+                />
+                <div className={label}>
+                  <Label className='text-text-secondary' htmlFor={id + '-start'}>
+                    {t('grid.rowTemplate.start', { defaultValue: 'Start date and time' })}
+                  </Label>
+                  <Input
+                    id={id + '-start'}
+                    disabled={!enabled}
+                    aria-invalid={startError}
+                    aria-describedby={startError ? id + '-start-error' : undefined}
+                    variant={startError ? 'destructive' : 'default'}
+                    className={control + ' max-[360px]:px-2 max-[360px]:text-sm'}
+                    type='datetime-local'
+                    required
+                    value={rule.start}
+                    data-testid='template-repeat-start'
+                    onChange={(event) => setRule({ ...rule, start: event.target.value })}
+                  />
+                  <FieldError id={id + '-start-error'} invalid={startError}>
+                    {t('grid.rowTemplate.invalidStart', {
+                      defaultValue: 'Enter a date and time from 1970 through 2200.',
+                    })}
                   </FieldError>
                 </div>
+                <div className={label}>
+                  <Label className='text-text-secondary' htmlFor={id + '-zone'}>
+                    {t('grid.rowTemplate.zone', { defaultValue: 'Time zone' })}
+                  </Label>
+                  <Input
+                    id={id + '-zone'}
+                    disabled={!enabled}
+                    aria-invalid={zoneError}
+                    aria-describedby={zoneError ? id + '-zone-error' : undefined}
+                    variant={zoneError ? 'destructive' : 'default'}
+                    className={control}
+                    list={id + '-zones'}
+                    required
+                    value={rule.timezone}
+                    data-testid='template-repeat-zone'
+                    onChange={(event) => setRule({ ...rule, timezone: event.target.value })}
+                  />
+                  <FieldError id={id + '-zone-error'} invalid={zoneError}>
+                    {t('grid.rowTemplate.invalidZone', { defaultValue: 'Select a time zone such as Europe/Paris.' })}
+                  </FieldError>
+                  <datalist id={id + '-zones'}>
+                    <option value='UTC' />
+                    {timeZones.map((zone) => (
+                      <option key={zone} value={zone} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className='grid text-xs'>
+                  <p className={`col-start-1 row-start-1 text-text-secondary ${error ? 'invisible' : ''}`}>{hint}</p>
+                  {error && (
+                    <p role='alert' className='col-start-1 row-start-1 text-text-error'>
+                      {error}
+                    </p>
+                  )}
+                </div>
+              </fieldset>
+            )}
+            {!!failure && (
+              <div role='alert' className='text-sm text-text-error'>
+                {failed(failure)}
               </div>
-              <WeekdayPicker
-                rule={rule}
-                enabled={enabled && rule.frequency === 'weekly'}
-                onChange={(next) => {
-                  setError('');
-                  setRule(next);
-                }}
-              />
-              <div className={label}>
-                <label htmlFor={id + '-start'}>
-                  {t('grid.rowTemplate.start', { defaultValue: 'Start date and time' })}
-                </label>
-                <Input
-                  id={id + '-start'}
-                  disabled={!enabled}
-                  aria-invalid={startError}
-                  aria-describedby={startError ? id + '-start-error' : undefined}
-                  variant={startError ? 'destructive' : 'default'}
-                  className={control}
-                  type='datetime-local'
-                  required
-                  value={rule.start}
-                  data-testid='template-repeat-start'
-                  onChange={(event) => setRule({ ...rule, start: event.target.value })}
-                />
-                <FieldError id={id + '-start-error'} invalid={startError}>
-                  {t('grid.rowTemplate.invalidStart', {
-                    defaultValue: 'Enter a date and time from 1970 through 2200.',
-                  })}
-                </FieldError>
-              </div>
-              <div className={label}>
-                <label htmlFor={id + '-zone'}>{t('grid.rowTemplate.zone', { defaultValue: 'Time zone' })}</label>
-                <Input
-                  id={id + '-zone'}
-                  disabled={!enabled}
-                  aria-invalid={zoneError}
-                  aria-describedby={zoneError ? id + '-zone-error' : undefined}
-                  variant={zoneError ? 'destructive' : 'default'}
-                  className={control}
-                  list={id + '-zones'}
-                  required
-                  value={rule.timezone}
-                  data-testid='template-repeat-zone'
-                  onChange={(event) => setRule({ ...rule, timezone: event.target.value })}
-                />
-                <FieldError id={id + '-zone-error'} invalid={zoneError}>
-                  {t('grid.rowTemplate.invalidZone', { defaultValue: 'Select a time zone such as Europe/Paris.' })}
-                </FieldError>
-                <datalist id={id + '-zones'}>
-                  <option value='UTC' />
-                  {timeZones.map((zone) => (
-                    <option key={zone} value={zone} />
-                  ))}
-                </datalist>
-              </div>
-              <div className='grid text-xs'>
-                <p className={`col-start-1 row-start-1 text-text-secondary ${error ? 'invisible' : ''}`}>{hint}</p>
-                {error && (
-                  <p role='alert' className='col-start-1 row-start-1 text-text-error'>
-                    {error}
-                  </p>
-                )}
-              </div>
-            </fieldset>
-          )}
-          {!!failure && (
-            <div role='alert' className='text-sm text-text-error'>
-              {failed(failure)}
-            </div>
-          )}
-        </div>
-        <div className='mt-4 flex shrink-0 flex-wrap justify-end gap-2'>
-          <Button className={action} type='button' variant='outline' disabled={saving} onClick={onClose}>
-            {t('button.cancel')}
-          </Button>
-          {!failure ? (
-            <Button className={action} type='submit' disabled={!session || saving || invalid} loading={saving}>
-              {t('button.save', { defaultValue: 'Save' })}
+            )}
+          </div>
+          <div className='mt-4 flex shrink-0 flex-wrap justify-end gap-2'>
+            <Button className={action} type='button' variant='outline' disabled={saving} onClick={onClose}>
+              {t('button.cancel')}
             </Button>
-          ) : (
-            !(failure instanceof LinkedTemplateError) &&
-            !isUnsupportedRouteError(failure) && (
-              <Button className={action} type='button' onClick={() => setRetry((value) => value + 1)}>
-                {t('button.retry')}
+            {!failure ? (
+              <Button className={action} type='submit' disabled={!session || saving || invalid} loading={saving}>
+                {t('button.save', { defaultValue: 'Save' })}
               </Button>
-            )
-          )}
-        </div>
-      </form>
+            ) : (
+              !(failure instanceof LinkedTemplateError) &&
+              !isUnsupportedRouteError(failure) && (
+                <Button className={action} type='button' onClick={() => setRetry((value) => value + 1)}>
+                  {t('button.retry')}
+                </Button>
+              )
+            )}
+          </div>
+        </form>
+      </DialogContent>
     </Dialog>
   );
 }

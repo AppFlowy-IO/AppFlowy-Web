@@ -1,8 +1,5 @@
-import { Dialog } from '@mui/material';
-import { Info, X } from 'lucide-react';
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
 
 import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation';
@@ -20,19 +17,19 @@ import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import type { YjsEditor } from '@/application/slate-yjs';
 import { YjsDatabaseKey } from '@/application/types';
 import { loadDatabaseDisplayView } from '@/application/view-utils';
+import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
+import { ReactComponent as InfoIcon } from '@/assets/icons/info.svg';
+import { notify } from '@/components/_shared/notify';
 import { DatabaseRowProperties } from '@/components/database/components/database-row';
 import DatabaseRowHeader from '@/components/database/components/header/DatabaseRowHeader';
 import { Editor } from '@/components/editor';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogPortal, DialogTitle } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { TemplateParentContext } from './TemplateParentContext';
-
-const TEMPLATE_EDITOR_PAPER_PROPS = {
-  className:
-    'h-[70vh] max-h-[calc(100dvh-48px)] w-[70vw] min-w-[min(320px,calc(100vw-32px))] !max-w-[calc(100vw-32px)] overflow-hidden overscroll-contain !rounded-[16px] !bg-surface-layer-02 p-0 max-sm:!m-4 max-sm:w-full',
-} as const;
 
 // New templates always get a private document and row. In particular, creating
 // one from a blank row must never copy that row's values or apply the template.
@@ -106,13 +103,14 @@ export function useDatabaseTemplateEditor(databaseName?: string) {
       openTemplate(template);
     } catch (error) {
       Log.error('[DatabaseTemplateEditor] Failed to create template', error);
-      toast.error(getErrorMessage(error));
+      notify.error(getErrorMessage(error));
     }
   };
 
-  const editor = editing && !readOnly ? (
-    <DatabaseTemplateEditor editing={editing} databaseName={databaseName} onClose={() => setEditing(null)} />
-  ) : null;
+  const editor =
+    editing && !readOnly ? (
+      <DatabaseTemplateEditor editing={editing} databaseName={databaseName} onClose={() => setEditing(null)} />
+    ) : null;
 
   return { assertWritable, readOnly, createTemplate, openTemplate, editor };
 }
@@ -153,8 +151,7 @@ function DatabaseTemplateEditor({
 
   const ancestor = useContext(TemplateParentContext);
   const editorRef = useRef<YjsEditor | null>(null);
-  const titleId = useId();
-  const descriptionId = useId();
+  const backdrop = useRef<HTMLDivElement>(null);
   const finished = useRef(false);
   const [failed, setFailed] = useState(false);
   const timer = useRef<number>();
@@ -200,7 +197,7 @@ function DatabaseTemplateEditor({
         editing.save();
       } catch (error) {
         Log.error('[DatabaseTemplateEditor] Could not save before unmount', error);
-        toast.error(saveError);
+        notify.error(saveError);
       }
     };
   }, [editing, save, saveError]);
@@ -235,83 +232,112 @@ function DatabaseTemplateEditor({
   return (
     <Dialog
       open
-      maxWidth={false}
-      onClose={close}
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      PaperProps={TEMPLATE_EDITOR_PAPER_PROPS}
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
     >
-      <div className='flex h-full min-h-0 w-full flex-col' data-testid='database-template-editor'>
-        <div id={titleId} className='sr-only'>
-          {t('grid.rowTemplate.editorTitle', { defaultValue: 'Edit database template' })}
-        </div>
-        <div id={descriptionId} className='sr-only'>
-          {t('grid.rowTemplate.editorDescription', {
-            defaultValue: 'Changes to this page and its properties are used when the template creates a new row.',
-          })}
-        </div>
-        <div
-          className='flex shrink-0 items-center gap-2 border-b border-border-primary bg-fill-warning-light px-4 py-2 text-sm text-text-primary'
-          data-testid='database-template-editor-banner'
-        >
-          <Info aria-hidden className='h-5 w-5 shrink-0 text-icon-warning-thick' />
-          <span className='min-w-0 flex-1 truncate' title={databaseName}>
-            {t('grid.rowTemplate.editingTemplateIn', {
-              databaseName,
-              defaultValue: `You're editing a template in ${databaseName}`,
+      {/* The document and database fields open their own portals. A modal
+          focus lock would intercept their inputs. Only our own backdrop
+          should dismiss the draft when a pointer lands outside the panel. */}
+      <DialogPortal>
+        <div ref={backdrop} aria-hidden className='fixed inset-0 z-50 bg-surface-overlay' />
+      </DialogPortal>
+      <DialogContent
+        onInteractOutside={(event) => {
+          if (event.target !== backdrop.current) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          const target = event.target;
+
+          if (
+            target instanceof Element &&
+            target !== document.body &&
+            !target.closest('[data-testid="database-template-editor"], [data-slot="dialog-content"]')
+          ) {
+            event.preventDefault();
+          }
+        }}
+        showCloseButton={false}
+        className='flex h-[70vh] max-h-[calc(100dvh-48px)] w-[70vw] min-w-[min(320px,calc(100vw-32px))] max-w-[calc(100vw-32px)] flex-col overflow-hidden overscroll-contain bg-surface-layer-02 p-0 max-sm:w-full sm:max-w-[calc(100vw-32px)]'
+      >
+        <div className='flex h-full min-h-0 w-full flex-col' data-testid='database-template-editor'>
+          <DialogTitle className='sr-only'>
+            {t('grid.rowTemplate.editorTitle', { defaultValue: 'Edit database template' })}
+          </DialogTitle>
+          <DialogDescription className='sr-only'>
+            {t('grid.rowTemplate.editorDescription', {
+              defaultValue: 'Changes to this page and its properties are used when the template creates a new row.',
             })}
-          </span>
-          <Button
-            variant='ghost'
-            size='icon-lg'
-            className='focus-visible:ring-2 focus-visible:ring-border-theme-thick'
-            aria-label={t('button.close', { defaultValue: 'Close' })}
-            data-testid='database-template-editor-close'
-            onClick={close}
-          >
-            <X aria-hidden className='h-5 w-5' />
-          </Button>
-        </div>
-        {failed && (
+          </DialogDescription>
           <div
-            role='alert'
-            className='flex shrink-0 flex-wrap items-center gap-2 border-b border-border-primary px-4 py-2 text-sm text-text-error'
+            className='flex shrink-0 items-center gap-2 border-b border-border-primary bg-fill-warning-light px-4 py-2 text-sm text-text-primary'
+            data-testid='database-template-editor-banner'
           >
-            <span className='min-w-[12rem] flex-1'>{saveError}</span>
-            <Button variant='outline' onClick={finish}>
-              {t('grid.rowTemplate.discard', { defaultValue: 'Discard changes' })}
-            </Button>
-            <Button onClick={close}>{t('button.retry', { defaultValue: 'Retry' })}</Button>
+            <InfoIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-warning-thick' />
+            <span className='min-w-0 flex-1 truncate' title={databaseName}>
+              {t('grid.rowTemplate.editingTemplateIn', {
+                databaseName,
+                defaultValue: `You're editing a template in ${databaseName}`,
+              })}
+            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant='ghost'
+                  size='icon-lg'
+                  className='focus-visible:ring-2 focus-visible:ring-border-theme-thick'
+                  aria-label={t('button.close', { defaultValue: 'Close' })}
+                  data-testid='database-template-editor-close'
+                  onClick={close}
+                >
+                  <CloseIcon aria-hidden className='h-5 w-5' />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('button.close', { defaultValue: 'Close' })}</TooltipContent>
+            </Tooltip>
           </div>
-        )}
-        <TemplateParentContext.Provider value={parent}>
-          <DatabaseContext.Provider value={editorContext}>
-            <div className='appflowy-scroll-container min-h-0 w-full flex-1 overflow-y-auto pb-10'>
-              <div className='mt-6'>
-                <DatabaseRowHeader rowId={editing.rowId} templateStyle />
-              </div>
-              <div className='mt-4 pl-10 pr-[60px] max-sm:px-6'>
-                <DatabaseRowProperties rowId={editing.rowId} templateStyle />
-              </div>
-              <div className='mx-[60px] mt-5 border-t border-border-primary max-sm:mx-6' />
-              <div className='mt-2 h-[clamp(260px,45vh,520px)]'>
-                <Editor
-                  {...editorContext}
-                  fullWidth
-                  contentPadding='template'
-                  workspaceId={parentContext.workspaceId}
-                  viewId={editing.doc.guid}
-                  doc={editing.doc}
-                  canComment={false}
-                  onEditorConnected={(editor) => {
-                    editorRef.current = editor;
-                  }}
-                />
-              </div>
+          {failed && (
+            <div
+              role='alert'
+              className='flex shrink-0 flex-wrap items-center gap-2 border-b border-border-primary px-4 py-2 text-sm text-text-error'
+            >
+              <span className='min-w-[12rem] flex-1'>{saveError}</span>
+              <Button variant='outline' onClick={finish}>
+                {t('grid.rowTemplate.discard', { defaultValue: 'Discard changes' })}
+              </Button>
+              <Button onClick={close}>{t('button.retry', { defaultValue: 'Retry' })}</Button>
             </div>
-          </DatabaseContext.Provider>
-        </TemplateParentContext.Provider>
-      </div>
+          )}
+          <TemplateParentContext.Provider value={parent}>
+            <DatabaseContext.Provider value={editorContext}>
+              <div className='appflowy-scroll-container min-h-0 w-full flex-1 overflow-y-auto pb-10'>
+                <div className='mt-6'>
+                  <DatabaseRowHeader rowId={editing.rowId} templateStyle />
+                </div>
+                <div className='mt-4 pl-10 pr-[60px] max-sm:px-6'>
+                  <DatabaseRowProperties rowId={editing.rowId} templateStyle />
+                </div>
+                <div className='mx-[60px] mt-5 border-t border-border-primary max-sm:mx-6' />
+                <div className='mt-2 h-[clamp(260px,45vh,520px)]'>
+                  <Editor
+                    {...editorContext}
+                    fullWidth
+                    contentPadding='template'
+                    workspaceId={parentContext.workspaceId}
+                    viewId={editing.doc.guid}
+                    doc={editing.doc}
+                    canComment={false}
+                    onEditorConnected={(editor) => {
+                      editorRef.current = editor;
+                    }}
+                  />
+                </div>
+              </div>
+            </DatabaseContext.Provider>
+          </TemplateParentContext.Provider>
+        </div>
+      </DialogContent>
     </Dialog>
   );
 }

@@ -69,12 +69,26 @@ Both use the same serialized rule and reopen without changing the time zone.
 
 ## UI behavior to check in both clients
 
+- When changing a choice, compare Web's `TemplateChoices.tsx` with
+  Flutter's `template_schedule_controls.dart` and `template_property_cell.dart`.
+  Use the shared database checkbox glyph with an accessible label and
+  keyboard behavior. Weekdays are toggle buttons. Check the pressed state,
+  disabled state and focus ring, including the last remaining weekday.
+- Check Space and Escape in the title mention menu. Escape should dismiss
+  the menu without changing the title or closing the editor. In Flutter,
+  run `mobile_template_checkbox.feature` with the keyboard open to verify
+  that tapping the far side of the field toggles the default exactly once.
+- When appending a grid to an existing page, check the original note,
+  the new database ID and the loaded cells in the copy. An empty loading
+  indicator count alone can also describe a grid that has not mounted.
 - In **Repeat**, keep the fields and action buttons in place when changing
   presets or editing values. Disable the unit and interval outside **Custom**.
   **Does not repeat** disables the start and time zone too. Disabled draft
   values must never block stopping the schedule. Reserve space for localized
   errors, including when clearing the interval or entering an invalid zone.
   Compare the dialog and control bounds in Playwright and Flutter BDD.
+  At 320 × 460, scroll to the time zone and check the full calendar icon
+  and both footer buttons. Keep the 1970–2200 date range in both clients.
 - Check the **New** menu with and without saved templates. Saved templates
   appear before the empty row, with **New template** at the bottom. Where
   scheduling is supported, **Repeat** comes first under **•••**.

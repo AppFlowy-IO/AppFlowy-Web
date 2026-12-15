@@ -156,9 +156,6 @@ Then('the template editor lists the read-only rollup property', async ({ page })
 });
 
 When('the user closes the row template editor dialog', async ({ page }) => {
-  // MUI only handles Escape while focus is inside the dialog's focus trap;
-  // closing the relation popover can drop focus back to <body>. Re-enter the
-  // dialog through its inert banner before sending Escape.
   await closeEditor(page);
 });
 

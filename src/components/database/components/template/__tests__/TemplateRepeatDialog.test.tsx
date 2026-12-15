@@ -4,8 +4,13 @@ import { defaultRule, openTemplateSchedule, type TemplateScope } from '@/applica
 
 import { TemplateRepeatDialog } from '../TemplateRepeatDialog';
 
+let mockLanguage = 'en';
+
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, options?: { defaultValue: string }) => options?.defaultValue ?? key }),
+  useTranslation: () => ({
+    i18n: { language: mockLanguage },
+    t: (key: string, options?: { defaultValue: string }) => options?.defaultValue ?? key,
+  }),
 }));
 jest.mock('@/application/db', () => ({}));
 jest.mock('@/application/database-yjs/template/schedule', () => ({
@@ -22,6 +27,17 @@ function open() {
   return close;
 }
 
+async function choose(button: HTMLElement, value: string) {
+  fireEvent.keyDown(button, { key: 'Enter' });
+  const items = await screen.findAllByRole('menuitemradio');
+  const item = items.find((item) => item.dataset.value === value);
+
+  expect(item).toBeDefined();
+  fireEvent.click(item!);
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  expect(button.dataset.value).toBe(value);
+}
+
 function expectFieldError(field: HTMLElement, message: string) {
   expect(field.getAttribute('aria-invalid')).toBe('true');
   expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe(message);
@@ -33,10 +49,10 @@ it('describes each invalid field independently and saves the corrected rule', as
 
   load.mockResolvedValueOnce({ rule, save });
   const close = open();
-  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+  const preset = await screen.findByRole('button', { name: 'Repeat' });
 
   expect(screen.getByRole<HTMLInputElement>('spinbutton').disabled).toBe(true);
-  fireEvent.change(preset, { target: { value: 'custom' } });
+  await choose(preset, 'custom');
   const interval = await screen.findByRole('spinbutton', { name: 'Interval' });
   const zone = screen.getByLabelText('Time zone');
   const start = screen.getByLabelText('Start date and time');
@@ -76,7 +92,7 @@ it('allows retry after a transient load failure', async () => {
   load.mockRejectedValueOnce({ httpStatus: 503 }).mockResolvedValueOnce({ rule: null, save: jest.fn() });
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'button.retry' }));
-  await screen.findByRole('combobox', { name: 'Repeat' });
+  await screen.findByRole('button', { name: 'Repeat' });
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -86,16 +102,16 @@ it('reopens custom schedules and resets the interval when switching back to a pr
 
   load.mockResolvedValueOnce({ rule, save });
   const close = open();
-  const preset = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Repeat' });
+  const preset = await screen.findByRole<HTMLButtonElement>('button', { name: 'Repeat' });
 
-  expect(preset.value).toBe('custom');
-  expect(screen.getByLabelText<HTMLSelectElement>('Frequency').value).toBe(rule.frequency);
+  expect(preset.dataset.value).toBe('custom');
+  expect(screen.getByLabelText<HTMLButtonElement>('Frequency').dataset.value).toBe(rule.frequency);
   expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('3');
-  fireEvent.change(preset, { target: { value: 'monthly' } });
+  await choose(preset, 'monthly');
   expect(screen.getByRole<HTMLInputElement>('spinbutton').disabled).toBe(true);
   expect(screen.getByRole<HTMLInputElement>('spinbutton').value).toBe('1');
-  expect(screen.getByLabelText<HTMLSelectElement>('Frequency').disabled).toBe(true);
-  expect(screen.getByLabelText<HTMLSelectElement>('Frequency').value).toBe('monthly');
+  expect(screen.getByLabelText<HTMLButtonElement>('Frequency').disabled).toBe(true);
+  expect(screen.getByLabelText<HTMLButtonElement>('Frequency').dataset.value).toBe('monthly');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith({ ...rule, frequency: 'monthly', interval: 1 });
@@ -106,27 +122,27 @@ it('keeps the same fields and draft values when switching off, but ignores disab
 
   load.mockResolvedValueOnce({ rule: null, save });
   const close = open();
-  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+  const preset = await screen.findByRole('button', { name: 'Repeat' });
   const interval = screen.getByRole<HTMLInputElement>('spinbutton');
-  const unit = screen.getByLabelText<HTMLSelectElement>('Frequency');
+  const unit = screen.getByLabelText<HTMLButtonElement>('Frequency');
   const zone = screen.getByLabelText<HTMLInputElement>('Time zone');
   const start = screen.getByLabelText<HTMLInputElement>('Start date and time');
   const fields = [interval, unit, zone, start];
 
   expect(fields.every((field) => field.disabled)).toBe(true);
-  fireEvent.change(preset, { target: { value: 'custom' } });
+  await choose(preset, 'custom');
   expect(fields.every((field) => !field.disabled)).toBe(true);
   fireEvent.change(interval, { target: { value: '' } });
   fireEvent.change(zone, { target: { value: 'Not/AZone' } });
   expect(screen.getAllByRole('alert')).toHaveLength(2);
-  fireEvent.change(preset, { target: { value: '' } });
+  await choose(preset, '');
   expect(fields.every((field) => field.isConnected && field.disabled)).toBe(true);
   expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.change(preset, { target: { value: 'custom' } });
+  await choose(preset, 'custom');
   expect(interval.value).toBe('');
   expect(zone.value).toBe('Not/AZone');
   expect(screen.getAllByRole('alert')).toHaveLength(2);
-  fireEvent.change(preset, { target: { value: '' } });
+  await choose(preset, '');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith(null);
@@ -142,7 +158,7 @@ it('follows the start weekday until days are chosen and keeps a non-empty select
 
   load.mockResolvedValueOnce({ rule, save });
   const close = open();
-  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+  const preset = await screen.findByRole('button', { name: 'Repeat' });
 
   expect(screen.getByRole('group', { name: 'Repeat on' })).toBeTruthy();
   expect(day('Tuesday').getAttribute('aria-pressed')).toBe('true');
@@ -156,7 +172,7 @@ it('follows the start weekday until days are chosen and keeps a non-empty select
   expect(day('Thursday').disabled).toBe(true);
   fireEvent.click(day('Thursday'));
   expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
-  fireEvent.change(preset, { target: { value: 'custom' } });
+  await choose(preset, 'custom');
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2' } });
   fireEvent.click(day('Tuesday'));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -171,7 +187,7 @@ it('reopens an explicit single day and omits the field when switched back to the
   load.mockResolvedValueOnce({ rule: { ...rule, weekdays: [7] }, save });
   const close = open();
 
-  await screen.findByRole('combobox', { name: 'Repeat' });
+  await screen.findByRole('button', { name: 'Repeat' });
   expect(day('Sunday').getAttribute('aria-pressed')).toBe('true');
   expect(day('Tuesday').getAttribute('aria-pressed')).toBe('false');
   fireEvent.click(day('Tuesday'));
@@ -187,23 +203,47 @@ it('keeps controls stationary while off, restores draft days and drops them for 
 
   load.mockResolvedValueOnce({ rule: { ...rule, weekdays: [2, 4] }, save });
   const close = open();
-  const preset = await screen.findByRole('combobox', { name: 'Repeat' });
+  const preset = await screen.findByRole('button', { name: 'Repeat' });
   const tuesday = day('Tuesday');
 
-  fireEvent.change(preset, { target: { value: '' } });
+  await choose(preset, '');
   expect(tuesday.isConnected && tuesday.disabled).toBe(true);
-  fireEvent.change(preset, { target: { value: 'custom' } });
+  await choose(preset, 'custom');
   expect(tuesday.getAttribute('aria-pressed')).toBe('true');
   expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
   const frequency = screen.getByLabelText('Frequency');
 
-  fireEvent.change(frequency, { target: { value: 'monthly' } });
+  await choose(frequency, 'monthly');
   expect(tuesday.isConnected && tuesday.disabled).toBe(true);
-  fireEvent.change(frequency, { target: { value: 'weekly' } });
+  await choose(frequency, 'weekly');
   expect(tuesday.getAttribute('aria-pressed')).toBe('true');
   expect(day('Thursday').getAttribute('aria-pressed')).toBe('true');
-  fireEvent.change(frequency, { target: { value: 'monthly' } });
+  await choose(frequency, 'monthly');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith({ ...rule, frequency: 'monthly' });
 });
+
+it.each(['fr-FR', 'pt-BR', 'pt-PT', 'pl-PL', 'ar-SA', 'vi-VN'])(
+  'shows distinct compact weekdays and full accessible names in %s',
+  async (locale) => {
+    mockLanguage = locale;
+    try {
+      load.mockResolvedValueOnce({ rule: defaultRule(), save: jest.fn() });
+      open();
+      await screen.findByRole('button', { name: 'Repeat' });
+      const days = Array.from({ length: 7 }, (_, index) => screen.getByTestId('template-repeat-weekday-' + (index + 1)));
+
+      expect(new Set(days.map((day) => day.textContent)).size).toBe(7);
+      const monday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(Date.UTC(2024, 0, 1));
+
+      expect(days[0].getAttribute('aria-label')).toBe(monday);
+      if (locale === 'fr-FR')
+        expect(days.map((day) => day.textContent)).toEqual(['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim']);
+      if (locale === 'pt-BR')
+        expect(days.map((day) => day.textContent)).toEqual(['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom']);
+    } finally {
+      mockLanguage = 'en';
+    }
+  }
+);

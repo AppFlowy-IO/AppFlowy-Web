@@ -49,7 +49,7 @@ When('I create {string} with {string} from the blank page', async ({ page }, nam
 Then('the page is unchanged and offers {string} and New template', async ({ page }, name: string) => {
   await expect(modal(page).getByTestId('row-title-input')).toHaveText('Original page');
   await expect(body(page)).toBeVisible();
-  await expect(choices(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(choices(page).getByRole('button', { name: 'Apply ' + name, exact: true })).toBeVisible();
   await expect(choices(page).getByTestId('blank-page-new-template')).toBeVisible();
 });
 

@@ -17,6 +17,7 @@ import { closeRowDetailWithEscape, openRowDetailByRowId } from '../../support/ro
 import {
   action,
   body,
+  chooseTemplateOption,
   closeEditor,
   dynamicFields,
   frequency,
@@ -58,7 +59,7 @@ async function trackRows(page: Page) {
 
 async function saveDaily(page: Page, start: string, zone: string) {
   await action(page, 'repeat');
-  await frequency(page).selectOption('daily');
+  await chooseTemplateOption(frequency(page), 'daily');
   await page.getByTestId('template-repeat-zone').fill(zone);
   await page.getByTestId('template-repeat-start').fill(start);
   return saveRepeat(page);
@@ -163,7 +164,7 @@ Then(
     await expect(editor.getByTestId('editor-content').getByText(text, { exact: true })).toBeVisible();
     await closeEditor(page);
     await action(page, 'repeat');
-    await expect(frequency(page)).toHaveValue('daily');
+    await expect(frequency(page)).toHaveAttribute('data-value', 'daily');
     await expect(repeat(page).getByRole('spinbutton')).toBeDisabled();
     await expect(repeat(page).getByRole('spinbutton')).toHaveValue('1');
     await expect(page.getByTestId('template-repeat-start')).toHaveValue(start);
@@ -274,8 +275,8 @@ Then('reopening Web shows both resolved mentions and leaves the template variabl
 const annual = { frequency: 'yearly', interval: 365, start: '2096-02-29T08:15', timezone: 'Asia/Kathmandu' };
 
 async function expectAnnual(page: Page) {
-  await expect(frequency(page)).toHaveValue('custom');
-  await expect(page.getByTestId('template-repeat-custom-unit')).toHaveValue(annual.frequency);
+  await expect(frequency(page)).toHaveAttribute('data-value', 'custom');
+  await expect(page.getByTestId('template-repeat-custom-unit')).toHaveAttribute('data-value', annual.frequency);
   await expect(repeat(page).getByRole('spinbutton')).toHaveValue(String(annual.interval));
   await expect(page.getByTestId('template-repeat-start')).toHaveValue(annual.start);
   await expect(page.getByTestId('template-repeat-zone')).toHaveValue(annual.timezone);
@@ -286,11 +287,11 @@ When(
   async ({ page, browser, $testInfo }) => {
     await withTemplatePeer(page, browser, $testInfo, async (peer) => {
       await action(peer, 'repeat');
-      await expect(frequency(peer)).toHaveValue('custom');
-      await expect(peer.getByTestId('template-repeat-custom-unit')).toHaveValue('weekly');
+      await expect(frequency(peer)).toHaveAttribute('data-value', 'custom');
+      await expect(peer.getByTestId('template-repeat-custom-unit')).toHaveAttribute('data-value', 'weekly');
       await expect(repeat(peer).getByRole('spinbutton')).toHaveValue('2');
       await expect(peer.getByTestId('template-repeat-zone')).toHaveValue('Europe/Paris');
-      await peer.getByTestId('template-repeat-custom-unit').selectOption(annual.frequency);
+      await chooseTemplateOption(peer.getByTestId('template-repeat-custom-unit'), annual.frequency);
       await repeat(peer).getByRole('spinbutton').fill(String(annual.interval));
       await peer.getByTestId('template-repeat-zone').fill(annual.timezone);
       await peer.getByTestId('template-repeat-start').fill(annual.start);
@@ -327,7 +328,7 @@ Then('the first session still reads the yearly rule after the other session retr
 
 When('I try to switch the parent to a daily rule', async ({ page }) => {
   await action(page, 'repeat');
-  await frequency(page).selectOption('daily');
+  await chooseTemplateOption(frequency(page), 'daily');
   await repeat(page).getByRole('button', { name: 'Save' }).click();
 });
 
@@ -388,7 +389,7 @@ When('I disable and re-enable the same rule within its due minute', async ({ pag
   const { start } = replays.get(page)!;
 
   await action(page, 'repeat');
-  await frequency(page).selectOption('');
+  await chooseTemplateOption(frequency(page), '');
   await saveRepeat(page);
   await saveDaily(page, start, 'UTC');
   expect(new Date().toISOString().slice(0, 16)).toBe(start);
@@ -410,7 +411,7 @@ Then('Cloud still has only the original occurrence after another worker poll', a
 
 When('the server receives edits with an invalid interval, date and zone', async ({ page }) => {
   await action(page, 'repeat');
-  await frequency(page).selectOption('monthly');
+  await chooseTemplateOption(frequency(page), 'monthly');
   // A version-skewed client may submit a rule the browser form would prevent.
   // Corrupt one field per request, keeping the real validation and response.
   for (const change of [{ interval: 366 }, { start: '2099-02-30T09:30' }, { timezone: 'Unknown/Zone' }]) {
@@ -431,7 +432,7 @@ When('the server receives edits with an invalid interval, date and zone', async 
     await repeat(page).getByRole('button', { name: 'Save' }).click();
     expect(await (await result).json()).toMatchObject({ code: 1008 }); // InvalidRequest
     await expect(repeat(page).getByRole('alert')).toBeVisible();
-    await expect(frequency(page)).toHaveValue('monthly');
+    await expect(frequency(page)).toHaveAttribute('data-value', 'monthly');
   }
 
   await repeat(page).getByRole('button', { name: 'Cancel' }).click();

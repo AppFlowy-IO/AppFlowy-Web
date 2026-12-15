@@ -42,7 +42,9 @@ jest.mock('@/application/database-yjs/creation/create-row', () => ({
   createCloudRow: jest.fn(),
 }));
 jest.mock('@/application/atomic-creation', () => ({
-  captureAtomicCreationOwner: jest.fn((_workspace: string, assertCurrent?: () => void) => ({ assertCurrent: () => assertCurrent?.() })),
+  captureAtomicCreationOwner: jest.fn((_workspace: string, assertCurrent?: () => void) => ({
+    assertCurrent: () => assertCurrent?.(),
+  })),
   assertAtomicCreationAvailable: jest.fn(),
 }));
 jest.mock('@/application/row-document/template-document', () => ({
@@ -181,18 +183,19 @@ function setup() {
     const rowDoc = await intent.registerRow();
 
     Y.applyUpdate(rowDoc, Y.encodeStateAsUpdate(intent.rowDoc));
-    if (!intent.isTemplateSource) databaseDoc.transact(() => {
-      const orders = view.get(YjsDatabaseKey.row_orders);
-      const position = intent.position;
-      const index =
-        position.kind === 'after'
-          ? orders.toArray().findIndex((order) => order.id === position.row_id) + 1
-          : position.kind === 'end'
-          ? orders.length
-          : 0;
+    if (!intent.isTemplateSource)
+      databaseDoc.transact(() => {
+        const orders = view.get(YjsDatabaseKey.row_orders);
+        const position = intent.position;
+        const index =
+          position.kind === 'after'
+            ? orders.toArray().findIndex((order) => order.id === position.row_id) + 1
+            : position.kind === 'end'
+            ? orders.length
+            : 0;
 
-      orders.insert(index, [{ id: intent.rowId, height: 36 }]);
-    }, 'remote');
+        orders.insert(index, [{ id: intent.rowId, height: 36 }]);
+      }, 'remote');
     return intent.rowId;
   };
 
@@ -276,12 +279,12 @@ describe('DatabaseTemplateButton', () => {
     fireEvent.click(screen.getByTestId('database-template-create'));
 
     const editor = await screen.findByTestId('database-template-editor');
-    const editorPaper = editor.closest('.MuiDialog-paper') as HTMLElement;
+    const editorPaper = editor.closest('[data-slot="dialog-content"]') as HTMLElement;
 
     expect(editorPaper).toBeTruthy();
     expect(editorPaper.className).toContain('h-[70vh]');
     expect(editorPaper.className).toContain('w-[70vw]');
-    expect(editorPaper.className).toContain('!rounded-[16px]');
+    expect(editorPaper.className).toContain('rounded-500');
     expect(screen.getByTestId('database-template-editor-banner').textContent).toBe("You're editing a template in Tasks");
     expect(screen.getByTestId('mock-template-header').getAttribute('data-template-style')).toBe('true');
     expect(screen.getByTestId('mock-template-properties').getAttribute('data-template-style')).toBe('true');
@@ -313,7 +316,8 @@ describe('DatabaseTemplateButton', () => {
     const rowBefore = Y.encodeStateAsUpdate(rowDoc);
     const current = { sharedRoot: { doc }, flushLocalChanges: jest.fn() } as unknown as YjsEditor;
 
-    context.loadViewMeta = jest.fn()
+    context.loadViewMeta = jest
+      .fn()
       .mockResolvedValueOnce({ view_id: viewId, name: 'Grid', parent_view_id: 'parent' })
       .mockResolvedValue({ view_id: 'parent', name: 'Team plans', extra: { is_database_container: true } });
     render(
@@ -402,7 +406,9 @@ describe('DatabaseTemplateButton', () => {
   it('rejects offline template creation before creating registry or hidden Row state', async () => {
     const { Wrapper, database, createRow } = setup();
 
-    jest.mocked(assertAtomicCreationAvailable).mockImplementationOnce(() => { throw new Error('offline'); });
+    jest.mocked(assertAtomicCreationAvailable).mockImplementationOnce(() => {
+      throw new Error('offline');
+    });
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     await openMenu();
     fireEvent.click(screen.getByTestId('database-template-create'));
@@ -501,7 +507,7 @@ describe('DatabaseTemplateButton', () => {
 
     mockFlush = () => {
       Array.from(texts.values())[0].insert(0, text);
-      blocks.forEach((block,id)=>{
+      blocks.forEach((block, id) => {
         if (id !== document.get('page_id')) block.set('ty', type);
       });
     };
@@ -563,9 +569,11 @@ describe('DatabaseTemplateButton', () => {
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     fireEvent.click(screen.getByTestId('database-new-row-button'));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      'The selected row template content is unavailable. Choose Empty row to create without a template.'
-    ));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'The selected row template content is unavailable. Choose Empty row to create without a template.'
+      )
+    );
     expect(createCloudRow).not.toHaveBeenCalled();
     expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
     expect(navigateToRow).not.toHaveBeenCalled();
@@ -719,11 +727,11 @@ describe('DatabaseTemplateButton', () => {
     const deleteDialog = screen.getByTestId('database-template-delete-dialog');
     const deleteConfirm = await screen.findByTestId('database-template-delete-confirm');
 
-    expect(deleteDialog.className).toContain('MuiDialog-root');
-    expect(within(deleteDialog).getByRole('dialog')).toBeTruthy();
+    expect(deleteDialog.getAttribute('role')).toBe('alertdialog');
     expect(within(deleteDialog).getByText(`Are you sure you want to delete "${copy.name}"?`)).toBeTruthy();
-    // NormalModal's footer uses the design-system Button; `danger` maps to the
-    // destructive variant's error fill.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(deleteDialog).getByRole('button', { name: 'Cancel' }))
+    );
     expect(deleteConfirm.className).toContain('bg-fill-error-thick');
     fireEvent.click(deleteConfirm);
     expect(store.read().templates.map((template) => template.templateId)).toEqual([first.templateId, second.templateId]);

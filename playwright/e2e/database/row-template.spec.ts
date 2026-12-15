@@ -394,7 +394,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     await expect(editor.getByTestId('database-template-editor-banner')).toHaveText(`You're editing a template in ${databaseName}`);
     await expect(editor.locator('.row-properties')).toBeVisible();
-    await expect(editor.getByText('New property', { exact: true })).toHaveCount(0);
+    await expect(editor.getByText('New property', { exact: true })).toBeVisible();
     const editorBox = await editor.boundingBox();
     const titleStyle = await editor.getByTestId('row-title-input').evaluate((element) => {
       const style = getComputedStyle(element);

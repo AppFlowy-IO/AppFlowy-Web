@@ -56,6 +56,10 @@ Feature: Use a database template in Web
     Then keyboard focus distinguishes row creation from template settings
     And I can start blank in this view without losing the database default
 
+  Scenario: Change the template mention preference with the keyboard
+    When I use the keyboard to turn on text mentions in the title
+    Then the preference stays on after reopening and Escape leaves my title intact
+
   Scenario: Dismissing the @ menu keeps the template title literal
     When I dismiss the @ menu after typing a date in the template title
     And I set it as the default for this view
@@ -95,6 +99,7 @@ Feature: Use a database template in Web
     And the user closes the row template editor dialog
     And I append the grid template to a page that already has notes
     Then a new inline database appears below my original notes
+    And all original rows in the copied grid finish loading
 
   Scenario: Resolve dynamic properties on the new row
     When I set a date property to now and a person property to the creator

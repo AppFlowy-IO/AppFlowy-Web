@@ -1,4 +1,3 @@
-import { FileText } from 'lucide-react';
 import { useCallback, useContext, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,6 +7,7 @@ import {
   variableFields,
   type TemplatePropertyToken,
 } from '@/application/database-yjs/template/variables';
+import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
 import { Button } from '@/components/ui/button';
 
 import { type TemplateChoice, TemplateMentionItems, useTemplateChoices } from './TemplateMentionItems';
@@ -58,7 +58,7 @@ function usePropertyChoices(relation: boolean): TemplateChoice<TemplatePropertyT
           kind: 'template',
           key: '@this_page',
           label: t('grid.rowTemplate.thisPage', { defaultValue: 'This page' }),
-          Icon: FileText,
+          Icon: DocumentIcon,
         },
       ]
     : choices;

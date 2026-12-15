@@ -1,9 +1,6 @@
-import { Dialog } from '@mui/material';
 import { fromBase64 } from 'lib0/buffer';
-import { FilePlus2 } from 'lucide-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
 
 import { detachedDocument } from '@/application/database-yjs/creation/row-template-graph-data';
 import {
@@ -13,16 +10,18 @@ import {
 } from '@/application/database-yjs/template';
 import { decodeTemplateDocumentSnapshot, isBlankRowPage } from '@/application/database-yjs/template/document';
 import { templatePage, variableFields } from '@/application/database-yjs/template/variables';
+import { ReactComponent as AddPageIcon } from '@/assets/icons/add_new_page.svg';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
+import { focus, rowFocus, TemplateChoiceField, TemplateSelect } from './TemplateChoices';
 import { useTemplateDestination, type TemplateDestination, type TemplatePage } from './useTemplateDestination';
 
-const focus = 'focus-visible:ring-2 focus-visible:ring-border-theme-thick';
 const action = `${focus} rounded-200 max-sm:h-10 max-sm:rounded-300 max-sm:text-base`;
-const choice = `${focus} h-4 w-4 shrink-0 accent-fill-theme-thick`;
 
 interface Selection {
   target: TemplateDestination;
@@ -60,13 +59,13 @@ export function ApplyTemplate(props: TemplatePage) {
         setInserting(true);
         const result = await target.apply(template);
 
-        if (result.kind === 'failed') toast.error(result.message);
+        if (result.kind === 'failed') notify.error(result.message);
         if (result.kind !== 'options') return;
       }
 
       setSelection({ target, templateId: template?.templateId });
     } catch {
-      toast.error(
+      notify.error(
         t('grid.rowTemplate.stale', {
           defaultValue: 'The page or template changed. Close this dialog and try again.',
         })
@@ -91,9 +90,10 @@ export function ApplyTemplate(props: TemplatePage) {
               type='button'
               variant='ghost'
               size='sm'
-              className={`${focus} w-full shrink-0 justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
+              className={`${rowFocus} w-full shrink-0 justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
               disabled={inserting}
               title={template.name}
+              aria-label={t('button.apply', { defaultValue: 'Apply' }) + ' ' + template.name}
               onClick={() => void choose(template)}
             >
               {template.icon ? (
@@ -111,7 +111,7 @@ export function ApplyTemplate(props: TemplatePage) {
             variant='ghost'
             data-testid='blank-page-new-template'
             disabled={inserting || !!selection || !!editor}
-            className={`${action} h-8 w-full justify-start gap-2 px-2 text-sm font-normal text-text-action`}
+            className={`${rowFocus} h-8 w-full justify-start gap-2 px-2 text-sm font-normal text-text-action max-sm:h-10`}
             onClick={() => void choose('new')}
           >
             <PlusIcon aria-hidden className='h-5 w-5' />
@@ -128,7 +128,7 @@ export function ApplyTemplate(props: TemplatePage) {
           disabled={inserting}
           onClick={() => void choose()}
         >
-          <FilePlus2 aria-hidden className='h-5 w-5 text-icon-secondary' />
+          <AddPageIcon aria-hidden className='h-5 w-5 text-icon-secondary' />
           {t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
         </Button>
       )}
@@ -212,93 +212,68 @@ function ApplyDialog({
   return (
     <Dialog
       open
-      onClose={() => !busy && (confirm ? setConfirm(false) : onClose())}
-      aria-labelledby={dialogId}
-      aria-describedby={confirm ? dialogId + '-warning' : undefined}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          role: confirm ? 'alertdialog' : 'dialog',
-          className: '!m-2 w-[300px] !max-w-[calc(100vw-16px)] !rounded-500 !bg-surface-layer-03 sm:w-[400px]',
-        },
+      onOpenChange={(open) => {
+        if (!open && !busy) {
+          if (confirm) setConfirm(false);
+          else onClose();
+        }
       }}
     >
-      <div className='min-w-0 px-5 py-4 text-base text-text-primary sm:text-sm [[data-dark-mode=true]_&]:[color-scheme:dark]'>
-        <h2 id={dialogId} className='mb-4 text-base font-semibold'>
+      <DialogContent
+        size='sm'
+        showCloseButton={false}
+        role={confirm ? 'alertdialog' : 'dialog'}
+        aria-describedby={confirm ? dialogId + '-warning' : undefined}
+        className='block max-h-[calc(100dvh-1rem)] min-w-0 overflow-y-auto text-base text-text-primary sm:text-sm'
+      >
+        <DialogTitle className='mb-4'>
           {confirm
             ? t('grid.rowTemplate.confirmReplace', { defaultValue: 'Replace the current content?' })
             : t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
-        </h2>
+        </DialogTitle>
         {confirm ? (
           <p id={dialogId + '-warning'}>
             {t('grid.rowTemplate.replaceWarning', { defaultValue: 'All existing blocks on this page will be removed.' })}
           </p>
         ) : (
           <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
-            <select
-              className='h-8 w-full min-w-0 max-w-full rounded-200 border border-border-primary bg-surface-layer-03 px-2 hover:border-border-primary-hover focus-visible:border-border-theme-thick focus-visible:outline-none max-sm:h-10'
-              data-testid='apply-template-source'
-              aria-label={t('grid.rowTemplate.template', { defaultValue: 'Template' })}
+            <TemplateSelect
+              testId='apply-template-source'
+              label={t('grid.rowTemplate.template', { defaultValue: 'Template' })}
+              showLabel={false}
               value={id}
-              onChange={(event) => {
-                setId(event.target.value);
+              disabled={busy}
+              choices={templates.map((item) => ({ value: item.templateId, label: item.name }))}
+              onChange={(value) => {
+                if (value === id) return;
+                setId(value);
                 setReplace(false);
                 setProperties(false);
                 setAppearance(false);
               }}
-            >
-              {templates.map((item) => (
-                <option key={item.templateId} value={item.templateId}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
+            />
             {!target.empty && (
               <fieldset className='flex min-w-0 flex-wrap gap-4'>
                 <legend className='sr-only'>{t('grid.rowTemplate.applyMode', { defaultValue: 'Page content' })}</legend>
-                <label className='flex items-center gap-2'>
-                  <input
-                    type='radio'
-                    className={choice}
-                    name={dialogId}
-                    checked={!replace}
-                    onChange={() => setReplace(false)}
-                  />
+                <TemplateChoiceField radioGroup={dialogId} checked={!replace} onChange={() => setReplace(false)}>
                   {t('grid.rowTemplate.append', { defaultValue: 'Append' })}
-                </label>
-                <label className='flex items-center gap-2'>
-                  <input
-                    type='radio'
-                    name={dialogId}
-                    className={choice}
-                    checked={replace}
-                    disabled={emptyBody}
-                    onChange={() => setReplace(true)}
-                  />
+                </TemplateChoiceField>
+                <TemplateChoiceField
+                  radioGroup={dialogId}
+                  checked={replace}
+                  disabled={emptyBody}
+                  onChange={() => setReplace(true)}
+                >
                   {t('grid.rowTemplate.replace', { defaultValue: 'Replace' })}
-                </label>
+                </TemplateChoiceField>
               </fieldset>
             )}
-            <label className='flex items-center gap-2'>
-              <input
-                type='checkbox'
-                className={choice}
-                checked={properties}
-                disabled={!hasProperties && emptyBody}
-                onChange={(event) => setProperties(event.target.checked)}
-              />
+            <TemplateChoiceField checked={properties} disabled={!hasProperties && emptyBody} onChange={setProperties}>
               {t('grid.rowTemplate.applyProperties', { defaultValue: 'Apply properties, including the title' })}
-            </label>
-            <label className='flex items-center gap-2'>
-              <input
-                type='checkbox'
-                className={choice}
-                checked={appearance}
-                disabled={!hasAppearance && emptyBody}
-                onChange={(event) => setAppearance(event.target.checked)}
-              />
+            </TemplateChoiceField>
+            <TemplateChoiceField checked={appearance} disabled={!hasAppearance && emptyBody} onChange={setAppearance}>
               {t('grid.rowTemplate.applyAppearance', { defaultValue: 'Apply icon and cover' })}
-            </label>
+            </TemplateChoiceField>
             {nothingToApply && (
               <p role='status' className='text-text-secondary'>
                 {t('grid.rowTemplate.nothingToApply', {
@@ -339,7 +314,7 @@ function ApplyDialog({
               : t('button.apply', { defaultValue: 'Apply' })}
           </Button>
         </div>
-      </div>
+      </DialogContent>
     </Dialog>
   );
 }

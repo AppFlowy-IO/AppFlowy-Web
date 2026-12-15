@@ -7,6 +7,7 @@ import type { TemplateParent } from '@/application/database-yjs/template/schedul
 import { YjsDatabaseKey } from '@/application/types';
 import RelationCellMenuContent from '@/components/database/components/cell/relation/RelationCellMenuContent';
 
+import { TemplateChoiceField } from './TemplateChoices';
 import { TemplateParentContext } from './TemplateParentContext';
 
 type Props = ComponentProps<typeof RelationCellMenuContent> & { disabled?: boolean };
@@ -48,20 +49,18 @@ function ParentFilter({ parent, disabled, ...props }: Props & { parent: Template
   return (
     <>
       {(owned || databaseId === parent.databaseId || selected) && (
-        <label className='flex items-center gap-2 p-2 text-sm text-text-primary'>
-          <input
-            type='checkbox'
-            disabled={disabled}
-            checked={selected}
-            onChange={(event) => {
-              if (disabled) return;
-              const update = event.target.checked ? props.onAddRelationRowId : props.onRemoveRelationRowId;
+        <TemplateChoiceField
+          className='p-2'
+          disabled={disabled}
+          checked={selected}
+          onChange={(checked) => {
+            const update = checked ? props.onAddRelationRowId : props.onRemoveRelationRowId;
 
-              update(TEMPLATE_PARENT_ROW);
-            }}
-          />
+            update(TEMPLATE_PARENT_ROW);
+          }}
+        >
           {t('grid.rowTemplate.thisPage', { defaultValue: 'This page' })}
-        </label>
+        </TemplateChoiceField>
       )}
       <RelationCellMenuContent
         {...props}

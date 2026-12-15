@@ -27,10 +27,12 @@ function setup(initial = '') {
     draft: { doc } as TemplateDraft,
   };
 
+  const blur = jest.fn();
+
   function Title() {
     const [value, setValue] = useState(initial);
 
-    return <DatabaseTextInput templateStyle value={value} onValueChange={setValue} />;
+    return <DatabaseTextInput templateStyle value={value} onValueChange={setValue} onBlur={blur} />;
   }
 
   render(
@@ -42,7 +44,7 @@ function setup(initial = '') {
   const enter = (value: string, end = value.length) =>
     fireEvent.change(input, { target: { value, selectionStart: end, selectionEnd: end } });
 
-  return { doc, input, enter, changed: parent.changed };
+  return { doc, input, enter, blur, changed: parent.changed };
 }
 
 it('keeps existing text literal until an explicit pick and preserves both sides of the caret', () => {
@@ -90,4 +92,45 @@ it('accepts a click and lets the author return to literal text', () => {
   fireEvent.click(screen.getByRole('checkbox'));
   expect(input.value).toBe('By @me ');
   expect(templatePage(doc).data[variablesKey]).toBeUndefined();
+});
+
+it('announces the selected suggestion, keeps focus within the field and restores the caret after a keyboard choice', () => {
+  const { input, enter, doc, blur } = setup();
+
+  input.focus();
+  enter('By @ team', 4);
+  const list = screen.getByRole('listbox', { name: 'When duplicated' });
+
+  expect(input.getAttribute('aria-controls')).toBe(list.id);
+  expect(input.getAttribute('aria-activedescendant')).toBe(screen.getByRole('option', { selected: true }).id);
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(input.getAttribute('aria-activedescendant')).toBe(screen.getByTestId('template-mention-@now').id);
+  fireEvent.keyDown(input, { key: 'Tab' });
+  const preference = screen.getByRole('checkbox');
+
+  expect(list.contains(preference)).toBe(false);
+  expect(document.activeElement).toBe(preference);
+  fireEvent.keyDown(preference, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(input);
+  fireEvent.keyDown(input, { key: 'Tab' });
+  fireEvent.click(preference);
+  expect(input.value).toBe('By  team');
+  expect(input.selectionStart).toBe(3);
+  expect(document.activeElement).toBe(input);
+  expect(templatePage(doc).data[variablesKey]).toBe(true);
+  expect(blur).not.toHaveBeenCalled();
+});
+
+it('leaves the trigger literal when Escape dismisses the preference', () => {
+  const { input, enter, doc, blur } = setup();
+
+  input.focus();
+  enter('Plan @');
+  fireEvent.keyDown(input, { key: 'Tab' });
+  fireEvent.keyDown(screen.getByRole('checkbox'), { key: 'Escape' });
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('Plan @');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(templatePage(doc).data[variablesKey]).toBeUndefined();
+  expect(blur).not.toHaveBeenCalled();
 });

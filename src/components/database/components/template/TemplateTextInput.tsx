@@ -1,10 +1,12 @@
-import { Popper } from '@mui/material';
-import { forwardRef, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { type FocusEvent, forwardRef, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { templatePage, type TemplateToken, variablesKey } from '@/application/database-yjs/template/variables';
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
 import { TextareaAutosize, type TextareaAutosizeProps } from '@/components/ui/textarea-autosize';
 
+import { TemplateChoiceField } from './TemplateChoices';
 import { matchingChoices, TemplateMentionItems, useTemplateChoices } from './TemplateMentionItems';
 import { changeTemplateData, TemplateParentContext } from './TemplateParentContext';
 
@@ -46,6 +48,11 @@ const TemplateTextInput = forwardRef<HTMLTextAreaElement, Props>(
     const choices = useTemplateChoices();
     const options = match ? matchingChoices(choices, match.query) : [];
     const selected = match && options[match.index];
+    const open = !!(match && selected && doc);
+    const listId = useId();
+    const panel = useRef<HTMLDivElement>(null);
+    const checkbox = useRef<HTMLInputElement>(null);
+    const deferredBlur = useRef<FocusEvent<HTMLTextAreaElement>>();
 
     const caret = useRef<{ input: HTMLTextAreaElement; value: string; offset: number }>();
 
@@ -53,6 +60,7 @@ const TemplateTextInput = forwardRef<HTMLTextAreaElement, Props>(
       const next = caret.current;
 
       if (!next || next.input.value !== next.value) return;
+      next.input.focus({ preventScroll: true });
       next.input.setSelectionRange(next.offset, next.offset);
       caret.current = undefined;
     }, [match, props.value]);
@@ -75,66 +83,108 @@ const TemplateTextInput = forwardRef<HTMLTextAreaElement, Props>(
     };
 
     return (
-      <>
-        <TextareaAutosize
-          {...props}
-          ref={ref}
-          onChange={(event) => {
-            onValueChange(event.currentTarget.value);
-            if (!(event.nativeEvent as InputEvent).isComposing) setMatch(findQuery(event.currentTarget));
-          }}
-          onBlur={(event) => {
-            setMatch(undefined);
-            onBlur?.(event);
-          }}
-          onClick={() => setMatch(undefined)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (match && selected && doc && ['Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-              event.preventDefault();
-              event.stopPropagation();
-              if (event.key === 'Enter') select(selected.key);
-              else if (event.key === 'Escape') setMatch(undefined);
-              else {
-                const offset = event.key === 'ArrowDown' ? 1 : -1;
-
-                setMatch({ ...match, index: (match.index + offset + options.length) % options.length });
+      <Popover open={open} onOpenChange={(open) => !open && setMatch(undefined)}>
+        <PopoverAnchor asChild>
+          <TextareaAutosize
+            {...props}
+            ref={ref}
+            aria-autocomplete='list'
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={open ? listId + '-' + match?.index : undefined}
+            onChange={(event) => {
+              onValueChange(event.currentTarget.value);
+              if (!(event.nativeEvent as InputEvent).isComposing) setMatch(findQuery(event.currentTarget));
+            }}
+            onBlur={(event) => {
+              // Entering the preference must not commit and unmount a text cell.
+              if (panel.current?.contains(event.relatedTarget)) {
+                deferredBlur.current = event;
+                return;
               }
 
-              return;
-            }
+              setMatch(undefined);
+              onBlur?.(event);
+            }}
+            onClick={() => setMatch(undefined)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'Tab' && !event.shiftKey && checkbox.current) {
+                event.preventDefault();
+                event.stopPropagation();
+                checkbox.current.focus();
+                return;
+              }
 
-            if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) setMatch(undefined);
-            onKeyDown?.(event);
-          }}
-        />
+              if (match && selected && doc && ['Enter', 'Escape', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === 'Enter') select(selected.key);
+                else if (event.key === 'Escape') setMatch(undefined);
+                else {
+                  const offset = event.key === 'ArrowDown' ? 1 : -1;
+
+                  setMatch({ ...match, index: (match.index + offset + options.length) % options.length });
+                }
+
+                return;
+              }
+
+              if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) setMatch(undefined);
+              onKeyDown?.(event);
+            }}
+          />
+        </PopoverAnchor>
         {match && selected && doc && (
-          <Popper
-            open
-            anchorEl={match.input}
-            placement='bottom-start'
-            sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
+          <PopoverContent
+            ref={panel}
+            align='start'
+            role='presentation'
+            className='max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[90vw] overflow-y-auto py-1'
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            onEscapeKeyDown={(event) => {
+              event.preventDefault();
+              match.input.focus({ preventScroll: true });
+              setMatch(undefined);
+            }}
+            onInteractOutside={(event) => {
+              if (event.target === match.input) event.preventDefault();
+            }}
+            onBlur={(event) => {
+              if (event.relatedTarget !== match.input && !event.currentTarget.contains(event.relatedTarget)) {
+                setMatch(undefined);
+                if (deferredBlur.current) onBlur?.(deferredBlur.current);
+              }
+
+              deferredBlur.current = undefined;
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === 'Tab' && event.shiftKey) {
+                event.preventDefault();
+                match.input.focus({ preventScroll: true });
+              }
+            }}
           >
-            <div
-              className='my-1 w-72 max-w-[90vw] rounded-400 border border-border-primary bg-surface-layer-04 py-1 shadow-menu'
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={(event) => event.stopPropagation()}
-            >
-              <TemplateMentionItems choices={options} selected={selected.key} onSelect={select} />
-              {!match.query && (
-                <label className='flex cursor-pointer items-center gap-2 border-t border-border-primary px-4 py-2 text-xs text-text-secondary'>
-                  <input
-                    type='checkbox'
-                    checked={templatePage(doc).data[variablesKey] === true}
-                    onChange={() => select()}
-                  />
+            <TemplateMentionItems choices={options} selected={selected.key} onSelect={select} listId={listId} />
+            {!match.query && (
+              <>
+                <Separator />
+                <TemplateChoiceField
+                  className='px-4 py-2 text-xs text-text-secondary'
+                  inputRef={checkbox}
+                  checked={templatePage(doc).data[variablesKey] === true}
+                  onChange={() => select()}
+                >
                   {t('grid.rowTemplate.expand', { defaultValue: 'Resolve text mentions when duplicated' })}
-                </label>
-              )}
-            </div>
-          </Popper>
+                </TemplateChoiceField>
+              </>
+            )}
+          </PopoverContent>
         )}
-      </>
+      </Popover>
     );
   }
 );

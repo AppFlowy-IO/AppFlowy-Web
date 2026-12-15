@@ -18,11 +18,7 @@ export async function closeTemplateEditor(page: Page): Promise<void> {
   const editor = page.getByTestId(TEMPLATE_EDITOR);
 
   if (!(await editor.isVisible().catch(() => false))) return;
-  const dialogRoot = page.locator('.MuiDialog-root').filter({ has: editor });
-  const dialogContainer = dialogRoot.locator('.MuiDialog-container');
-
-  await expect(dialogContainer).toBeVisible();
-  await dialogContainer.click({ force: true, position: { x: 5, y: 5 } });
+  await editor.getByTestId('database-template-editor-close').click();
   await expect(editor).toBeHidden({ timeout: 15000 });
 }
 
@@ -34,7 +30,7 @@ export async function createTemplate(page: Page, name: string): Promise<Locator>
 
   await expect(editor).toBeVisible({ timeout: 30000 });
   await editor.getByTestId('row-title-input').fill(name);
-  await expect(editor.getByTestId('row-title-input')).toHaveText(name);
+  await expect(editor.getByTestId('row-title-input')).toHaveValue(name);
   return editor;
 }
 

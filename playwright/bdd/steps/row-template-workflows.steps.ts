@@ -18,6 +18,7 @@ import {
 import {
   action,
   body,
+  chooseTemplateOption,
   closeEditor,
   createNestedTemplate,
   dynamicFields,
@@ -26,6 +27,7 @@ import {
   openMenu,
   projection,
   repeat,
+  repeatLayout,
   saveRepeat,
   scheduleUrl,
   setDynamicFields,
@@ -64,7 +66,9 @@ When('I open a page with a title and an empty body', async ({ page }) => {
 });
 
 When('I choose {string} from the suggestions on the page', async ({ page }, name: string) => {
-  await suggestions(page).getByRole('button', { name, exact: true }).click();
+  await suggestions(page)
+    .getByRole('button', { name: 'Apply ' + name, exact: true })
+    .click();
   await expect(page.getByTestId('apply-template-source')).toHaveCount(0);
 });
 
@@ -167,6 +171,51 @@ Then('the page has one copy of the content and the template title', async ({ pag
   await expect(modal(page).getByTestId('row-title-input')).toHaveText('Weekly review');
 });
 
+When('I use the keyboard to turn on text mentions in the title', async ({ page }) => {
+  await action(page, 'edit');
+  const title = page.getByTestId('database-template-editor').getByTestId('row-title-input');
+
+  await title.fill('Planning @');
+  const list = page.getByRole('listbox', { name: 'When duplicated' });
+
+  await expect(list).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  const active = list.getByRole('option', { selected: true });
+
+  await expect(active).toContainText('Now');
+  await expect(title).toHaveAttribute('aria-activedescendant', (await active.getAttribute('id'))!);
+  await page.keyboard.press('Tab');
+  const preference = page.getByRole('checkbox', { name: 'Resolve text mentions when duplicated' });
+
+  await expect(preference).toBeFocused();
+  await expect(preference).not.toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('Planning ');
+  await page.keyboard.type('notes');
+  await expect(title).toHaveValue('Planning notes');
+  await closeEditor(page);
+});
+
+Then('the preference stays on after reopening and Escape leaves my title intact', async ({ page }) => {
+  await action(page, 'edit');
+  const title = page.getByTestId('database-template-editor').getByTestId('row-title-input');
+
+  await expect(title).toHaveValue('Planning notes');
+  await title.press('End');
+  await page.keyboard.type(' @');
+  const preference = page.getByRole('checkbox', { name: 'Resolve text mentions when duplicated' });
+
+  await expect(preference).toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(preference).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(preference).toHaveCount(0);
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('Planning notes @');
+  await closeEditor(page);
+});
+
 When('I dismiss the @ menu after typing a date in the template title', async ({ page }) => {
   await action(page, 'edit');
   const title = page.getByTestId('database-template-editor').getByTestId('row-title-input');
@@ -238,16 +287,6 @@ Then("the new row shows today's date and resolved date and creator mentions", as
   await expect(mention).not.toBeEmpty();
 });
 
-function repeatLayout(page: Page) {
-  return repeat(page).evaluate((form) =>
-    [form, ...form.querySelectorAll('button, select, input')].map((element) => {
-      const { x, y, width, height } = element.getBoundingClientRect();
-
-      return { x, y, width, height };
-    })
-  );
-}
-
 When('I open Repeat in a narrow window in dark mode', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-dark-mode', 'true');
@@ -264,17 +303,25 @@ Then('the controls stay in place across presets, custom edits and validation', a
   const layout = await repeatLayout(page);
 
   await expect(start).toBeDisabled();
+  await frequency(page).press('Enter');
+  const current = page.getByRole('menuitemradio', { checked: true });
+
+  await expect(current).toHaveText('Does not repeat');
+  await page.keyboard.press('Escape');
+  await expect(frequency(page)).toBeFocused();
+  await expect(frequency(page)).toHaveCSS('outline-style', 'solid');
+  await expect(frequency(page)).toHaveCSS('outline-width', '2px');
   for (const choice of ['daily', 'weekly', 'monthly', 'yearly']) {
-    await frequency(page).selectOption(choice);
+    await chooseTemplateOption(frequency(page), choice);
     await expect(unit).toBeDisabled();
-    await expect(unit).toHaveValue(choice);
+    await expect(unit).toHaveAttribute('data-value', choice);
     await expect(interval).toBeDisabled();
     await expect(start).toBeEnabled();
     expect(await repeatLayout(page)).toEqual(layout);
   }
 
-  await frequency(page).selectOption('custom');
-  await unit.selectOption('monthly');
+  await chooseTemplateOption(frequency(page), 'custom');
+  await chooseTemplateOption(unit, 'monthly');
   await start.clear();
   await expect(start).toHaveAttribute('aria-invalid', 'true');
   expect(await repeatLayout(page)).toEqual(layout);
@@ -311,10 +358,10 @@ When('I schedule the template every two weeks in Paris', async ({ page }) => {
   await expect(frequency(page)).toBeEnabled();
   const layout = await repeatLayout(page);
 
-  await frequency(page).selectOption('weekly');
+  await chooseTemplateOption(frequency(page), 'weekly');
   expect(await repeatLayout(page)).toEqual(layout);
-  await frequency(page).selectOption('custom');
-  await page.getByTestId('template-repeat-custom-unit').selectOption('weekly');
+  await chooseTemplateOption(frequency(page), 'custom');
+  await chooseTemplateOption(page.getByTestId('template-repeat-custom-unit'), 'weekly');
   expect(await repeatLayout(page)).toEqual(layout);
   const dialog = repeat(page);
   const interval = dialog.getByRole('spinbutton');
@@ -337,8 +384,8 @@ When('I schedule the template every two weeks in Paris', async ({ page }) => {
 
 Then('reopening Repeat shows the saved rule', async ({ page }) => {
   await action(page, 'repeat');
-  await expect(frequency(page)).toHaveValue('custom');
-  await expect(page.getByTestId('template-repeat-custom-unit')).toHaveValue('weekly');
+  await expect(frequency(page)).toHaveAttribute('data-value', 'custom');
+  await expect(page.getByTestId('template-repeat-custom-unit')).toHaveAttribute('data-value', 'weekly');
   await expect(repeat(page).getByRole('spinbutton')).toHaveValue('2');
   await expect(page.getByTestId('template-repeat-start')).toHaveValue('2099-02-03T09:30');
   await expect(page.getByTestId('template-repeat-zone')).toHaveValue('Europe/Paris');
@@ -348,7 +395,7 @@ When('I turn off Repeat', async ({ page }) => {
   await expect(frequency(page)).toBeEnabled();
   const layout = await repeatLayout(page);
 
-  await frequency(page).selectOption('');
+  await chooseTemplateOption(frequency(page), '');
   expect(await repeatLayout(page)).toEqual(layout);
   await saveRepeat(page);
 });
@@ -356,7 +403,7 @@ When('I turn off Repeat', async ({ page }) => {
 Then('the schedule is cleared', async ({ page }) => {
   await action(page, 'repeat');
   await expect(frequency(page)).toBeEnabled();
-  await expect(frequency(page)).toHaveValue('');
+  await expect(frequency(page)).toHaveAttribute('data-value', '');
 });
 
 When('I set the same template as both the database and view default', async ({ page }) => {
@@ -374,10 +421,10 @@ Then('keyboard focus distinguishes row creation from template settings', async (
   await expect(row).toContainText('View default');
   await expect(row.getByTitle('Weekly review')).toBeVisible();
   await expect(row).toBeFocused();
-  await expect(row).not.toHaveCSS('box-shadow', 'none');
+  await expect(row).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
   await page.keyboard.press('ArrowDown');
   await expect(actions).toBeFocused();
-  await expect(actions).not.toHaveCSS('box-shadow', 'none');
+  await expect(actions).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('menuitem', { name: 'Repeat', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -467,7 +514,7 @@ Then('I can still create a row from the template', async ({ page }) => {
 
 When('I schedule the template to run this minute', async ({ page }) => {
   await action(page, 'repeat');
-  await frequency(page).selectOption('weekly');
+  await chooseTemplateOption(frequency(page), 'weekly');
   await page.getByTestId('template-repeat-zone').fill('UTC');
   // Allow the save to cross a minute boundary without missing the first tick.
   const start = new Date(Date.now() + 15000).toISOString().slice(0, 16);
@@ -516,7 +563,7 @@ async function scheduleNested(page: Page, name: string, viewDefault: boolean) {
   await createNestedTemplate(page, name);
   if (viewDefault) await action(page, 'view-default', true);
   await action(page, 'repeat', true);
-  await frequency(page).selectOption('monthly');
+  await chooseTemplateOption(frequency(page), 'monthly');
   await page.getByTestId('template-repeat-zone').fill('UTC');
   // Activation happens when the parent copy commits. Leave time for that
   // write to cross a minute boundary on the test server.
@@ -577,7 +624,7 @@ Then('the scheduled copy keeps {string} as its view default with a monthly rule'
   await expect(item).toContainText('View default');
   await page.keyboard.press('Escape');
   await openChildRepeat(page, name);
-  await expect(frequency(page)).toHaveValue('monthly');
+  await expect(frequency(page)).toHaveAttribute('data-value', 'monthly');
   await expect(page.getByTestId('template-repeat-start')).toHaveValue(childStart.get(page)!);
   await repeat(page).getByRole('button', { name: 'Cancel' }).click();
 });
@@ -588,7 +635,7 @@ When('I return to the parent database', async ({ page }) => {
 
 Then('the copied grid has a monthly Cloud rule for {string}', async ({ page }, name: string) => {
   await openChildRepeat(page, name);
-  await expect(frequency(page)).toHaveValue('monthly');
+  await expect(frequency(page)).toHaveAttribute('data-value', 'monthly');
   await expect(page.getByTestId('template-repeat-start')).toHaveValue(childStart.get(page)!);
   expect(childRequests.get(page)).toEqual(['GET']);
   await repeat(page).getByRole('button', { name: 'Cancel' }).click();
@@ -600,7 +647,12 @@ Then('all original rows in the copied grid finish loading', async ({ page }) => 
   // The scheduled fourth row may have arrived by the time the rule is read.
   const rows = grid.locator('[data-testid^="grid-row-"]:not([data-testid="grid-row-undefined"])');
 
-  await expect(rows.nth(2)).toBeVisible();
+  // The grid can remount while syncing. Look for real cells, since a missing
+  // loading indicator could also mean that no rows are mounted.
+  for (let i = 0; i < 3; i++) {
+    await expect(rows.nth(i).locator('[data-testid^="checkbox-cell-"]')).toBeVisible({ timeout: 20000 });
+  }
+
   await expect(grid.locator('[data-testid^="primary-cell-loading-"]')).toHaveCount(0, { timeout: 20000 });
 });
 
@@ -610,7 +662,7 @@ Then('Cloud creates one {string} row inside the copied grid', async ({ page }, n
   expect(await inlineDatabaseId(modal(page))).not.toBe(originalGrid.get(page));
   await expect(grid.locator('[data-testid^="grid-row-"]').filter({ hasText: name })).toHaveCount(1, { timeout: 65000 });
   await openChildRepeat(page, name);
-  await frequency(page).selectOption('');
+  await chooseTemplateOption(frequency(page), '');
   await saveRepeat(page);
 });
 
@@ -643,7 +695,7 @@ Then('a new inline database appears below my original notes', async ({ page }) =
   await expect(page.getByTestId('confirm-apply-template')).toHaveCount(0, { timeout: 30000 });
   await expect(databaseBlocks(modal(page))).toHaveCount(1, { timeout: 30000 });
   await expect(body(page).first()).toContainText('Keep this note');
-  await expect(databaseBlocks(modal(page)).locator('[data-testid^="grid-row-"]').first()).toBeVisible();
+  await expect(databaseBlocks(modal(page)).getByText('Name', { exact: true })).toBeVisible();
   expect(await inlineDatabaseId(modal(page))).not.toBe(originalGrid.get(page));
 });
 

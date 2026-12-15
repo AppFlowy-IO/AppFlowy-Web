@@ -126,10 +126,10 @@ it('opens options for the chosen property-only template without writing the titl
     }
   );
   mountPage(doc);
-  fireEvent.click(screen.getByRole('button', { name: 'Team notes' }));
-  const source = await screen.findByTestId<HTMLSelectElement>('apply-template-source');
+  fireEvent.click(screen.getByRole('button', { name: 'Apply Team notes' }));
+  const source = await screen.findByTestId<HTMLButtonElement>('apply-template-source');
 
-  expect(source.value).toBe('next');
+  expect(source.dataset.value).toBe('next');
   expect(screen.getByRole('checkbox', { name: /Apply properties/, checked: false })).toBeTruthy();
   expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(true);
   expect(mockCommit).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ it('checks the live editor again after flushing local typing from an empty page'
 
     paragraph.set(YjsEditorKey.block_type, 'heading');
   });
-  fireEvent.click(screen.getByRole('button', { name: mockTemplate.name }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply ' + mockTemplate.name }));
   expect(screen.queryByTestId('blank-page-templates')).toBeNull();
   expect(screen.queryByTestId('apply-template-source')).toBeNull();
   expect(mockCommit).not.toHaveBeenCalled();
@@ -180,10 +180,35 @@ it('hides New template when pending typing makes the page nonempty before the cl
   jest.mocked(editor.flushLocalChanges).mockImplementationOnce(() => {
     const { blocks, page } = templatePage(doc);
 
-    Array.from(blocks.values()).find((block) => block !== page)!.set(YjsEditorKey.block_type, 'heading');
+    Array.from(blocks.values())
+      .find((block) => block !== page)!
+      .set(YjsEditorKey.block_type, 'heading');
   });
   fireEvent.click(screen.getByTestId('blank-page-new-template'));
   expect(screen.queryByTestId('blank-page-templates')).toBeNull();
   expect(screen.queryByTestId('database-template-editor')).toBeNull();
   expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it('keeps native checkbox semantics and clears choices when switching templates in the menu', async () => {
+  mockTemplates.splice(
+    0,
+    mockTemplates.length,
+    { ...mockTemplate, isDocumentEmpty: false },
+    { ...mockTemplate, templateId: 'second', name: 'Team notes', isDocumentEmpty: false }
+  );
+  mountPage(new Y.Doc());
+  fireEvent.click(screen.getByTestId('apply-template'));
+  fireEvent.click(screen.getByRole('radio', { name: 'Replace' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Apply properties/ }));
+  expect(screen.getByTestId('checkbox-checked-icon')).toBeTruthy();
+  const source = screen.getByRole('button', { name: 'Template' });
+
+  fireEvent.keyDown(source, { key: 'Enter' });
+  expect(await screen.findByRole('menuitemradio', { name: 'Weekly review', checked: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Team notes' }));
+  expect(source.textContent).toContain('Team notes');
+  expect(screen.getByRole('radio', { name: 'Append', checked: true })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: /Apply properties/, checked: false })).toBeTruthy();
+  expect(screen.queryByTestId('checkbox-checked-icon')).toBeNull();
 });
