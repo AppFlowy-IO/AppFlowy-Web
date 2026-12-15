@@ -257,3 +257,107 @@ it('inserts an expression inline at the caret and retains both literal segments'
     ],
   });
 });
+
+it('recovers from an unfinished required row search and submits the confirmed row after dismissal', async () => {
+  mentions.mockResolvedValue(results(item(first, 'Review launch plan'), item(second, 'Review access')));
+  api.run.mockResolvedValue('queued');
+  render(<InvocationFields {...props} rule={manual} />);
+  const row = screen.getByRole<HTMLInputElement>('combobox', { name: 'Row' });
+  const run = screen.getByRole<HTMLButtonElement>('button', { name: 'Run now' });
+
+  fireEvent.change(row, { target: { value: 'unconfirmed' } });
+  fireEvent.blur(row);
+  expect(row.value).toBe('');
+  expect(row.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(row.getAttribute('aria-describedby')!)?.textContent).toBe(
+    strings.databaseAutomation.selectRow
+  );
+  expect(run.disabled).toBe(true);
+
+  fireEvent.focus(row);
+  fireEvent.click(await screen.findByRole('option', { name: /Review launch plan/ }));
+  expect(row.getAttribute('aria-describedby')).toBeNull();
+  expect(row.getAttribute('aria-invalid')).toBe('false');
+
+  for (const dismissal of ['Escape', 'blur']) {
+    fireEvent.change(row, { target: { value: 'Rev' } });
+    expect(row.value).toBe('Rev');
+    expect(row.getAttribute('data-row-id')).toBe(first);
+    expect(fireEvent.keyDown(row, { key: 'Enter' })).toBe(false);
+    expect(api.run).not.toHaveBeenCalled();
+    if (dismissal === 'Escape') {
+      expect(fireEvent.keyDown(row, { key: 'Escape' })).toBe(false);
+      expect(fireEvent.keyDown(row, { key: 'Escape' })).toBe(true);
+    } else {
+      fireEvent.blur(row);
+    }
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(row.value).toBe('Review launch plan');
+    expect(row.getAttribute('data-row-id')).toBe(first);
+    expect(run.disabled).toBe(false);
+  }
+
+  fireEvent.click(run);
+  await screen.findByText('Run queued.');
+  expect(api.run).toHaveBeenCalledWith('team', 'reports', rule.id, 9, first, expect.any(String));
+});
+
+it('retains a saved calendar row until explicitly cleared and toggles individual weekdays without modifiers', async () => {
+  const calendar: ScheduleState = {
+    revision: rule.revision,
+    frequency: 'weekly',
+    local_time: '09:00:00',
+    starts_on: '2027-03-01',
+    timezone: 'UTC',
+    row_id: first,
+    weekdays: [1],
+    next_due_at: '2027-03-01T09:00:00Z',
+  };
+
+  api.getSchedule.mockResolvedValue(calendar);
+  api.putSchedule.mockResolvedValue(calendar);
+  mentions.mockResolvedValue(results(item(first, 'March report')));
+  render(<InvocationFields {...props} />);
+  const row = await screen.findByDisplayValue<HTMLInputElement>('March report');
+
+  fireEvent.change(row, { target: { value: 'April' } });
+  fireEvent.blur(row);
+  expect(row.value).toBe('March report');
+  expect(screen.getByText(/^Next run/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  expect(row.value).toBe('');
+  expect(screen.queryByText(/^Next run/)).toBeNull();
+
+  const days = screen.getByRole<HTMLSelectElement>('listbox', { name: 'Weekdays' });
+  const selected = () =>
+    Array.from(days.options)
+      .filter((option) => option.selected)
+      .map((option) => option.value);
+  const click = (name: string) => {
+    const option = screen.getByRole('option', { name });
+
+    expect(fireEvent.mouseDown(option)).toBe(false);
+    fireEvent.click(option);
+  };
+
+  click('Friday');
+  click('Tuesday');
+  expect(selected()).toEqual(['1', '2', '5']);
+  click('Tuesday');
+  expect(selected()).toEqual(['1', '5']);
+  fireEvent.keyDown(days, { key: 'ArrowUp' });
+  expect(selected()).toEqual(['1', '5']);
+  expect(document.getElementById(days.getAttribute('aria-activedescendant')!)?.textContent).toBe('Monday');
+  fireEvent.keyDown(days, { key: 'Enter' });
+  expect(selected()).toEqual(['5']);
+  fireEvent.keyDown(days, { key: 'W' });
+  fireEvent.keyDown(days, { key: 'e' });
+  expect(selected()).toEqual(['5']);
+  fireEvent.keyDown(days, { key: ' ' });
+  expect(selected()).toEqual(['3', '5']);
+  expect(api.putSchedule).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.putSchedule).toHaveBeenCalledTimes(1));
+  expect(api.putSchedule.mock.calls[0][4]).toMatchObject({ row_id: undefined, weekdays: [3, 5] });
+});

@@ -263,7 +263,11 @@ export class Flow {
   created!: string;
 
   async newRecord(copy = true) {
-    const before = await getVisibleDataRowIds(this.page);
+    // Closing Automations can remount the grid. Wait for its seeded rows before
+    // counting the new record, even when virtualization briefly renders none.
+    const before: readonly string[] = this.source.initialRowIds;
+
+    await expect.poll(async () => (await getVisibleDataRowIds(this.page)).sort(), worker).toEqual([...before].sort());
 
     if (copy) {
       const row = grid.rowById(this.page, this.source.initialRowIds[0]);

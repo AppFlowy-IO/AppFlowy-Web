@@ -5,8 +5,9 @@ import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useDatabase, useDatabaseContext, useDatabaseView, usePropertiesSelector } from '@/application/database-yjs';
 import { DatabaseRule, ruleApi } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
+import { AutomationDialogContent } from './AutomationDialogContent';
 import { failureRuleFromSearch, FailureRule } from './failure-link';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
@@ -106,10 +107,7 @@ function EditableFailure({
         if (!open) close();
       }}
     >
-      <DialogContent
-        aria-describedby={undefined}
-        className='flex max-h-[85vh] min-w-0 flex-col gap-3 overflow-y-auto sm:max-w-[560px]'
-      >
+      <AutomationDialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t('databaseAutomation.title')}</DialogTitle>
         </DialogHeader>
@@ -136,7 +134,7 @@ function EditableFailure({
             </fieldset>
           </Suspense>
         )}
-      </DialogContent>
+      </AutomationDialogContent>
     </Dialog>
   );
 }

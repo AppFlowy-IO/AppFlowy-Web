@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDatabaseContextOptional, useDatabaseFields } from '@/application/database-yjs';
@@ -8,8 +8,10 @@ import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-sto
 import type { Row } from '@/application/database-yjs/selector';
 import { searchMentions } from '@/application/services/js-services/http/workspace-api';
 import { MentionTargetKind, YjsDatabaseKey } from '@/application/types';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+import { AutomationTooltip } from './AutomationTooltip';
 import { validRowId } from './model';
 
 import type { Item } from './Select';
@@ -93,13 +95,19 @@ function useRowSearch(workspace: string, database: string, id: string, query: st
 export function RowPicker({ workspace, database, value, change, required, fixed, rows }: Props & { rows?: Row[] }) {
   const { t } = useTranslation();
   const list = useId();
+  const input = useRef<HTMLInputElement>(null);
   const context = useDatabaseContextOptional();
   const fields = useDatabaseFields();
-  const [open, setOpen] = useState(false);
+  // The owning form stores a row ID, never a partial search. An empty
+  // draft means the list is open with all rows, undefined means dismissed.
+  const [draft, setDraft] = useState<string>();
+  const [touched, setTouched] = useState(false);
   const [active, setActive] = useState('');
   const [chosen, setChosen] = useState<Item>();
-  const id = validRowId(value) ? value.toLowerCase() : '';
-  const query = id ? '' : value.trim();
+  const selected = validRowId(value) ? value.toLowerCase() : '';
+  const open = draft !== undefined;
+  const id = open ? '' : selected;
+  const query = draft?.trim() ?? '';
   const result = useRowSearch(workspace, database, id, query, open);
   // Bound local reads even for a 100k-row view. The permission-filtered
   // search endpoint handles matches beyond the cached window.
@@ -131,70 +139,104 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
 
     return Array.from(items, ([id, name]) => ({ id, name }));
   }, [context, fields, rows, result, id, query, fixed]);
-  const selectedName = id && (chosen?.id === id ? chosen.name : options.find((o) => o.id === id)?.name);
+  const selectedName = id && ((chosen?.id === id && chosen.name) || options.find((o) => o.id === id)?.name);
   const highlighted = options.findIndex((o) => o.id === active);
-  const invalid = !open && !!value && !id;
+  const invalid = !selected && (!!value || (required && touched));
+  const dismiss = () => {
+    setDraft(undefined);
+    setActive('');
+  };
+
   const choose = (item: Item) => {
     change(item.id);
     setChosen(item);
-    setOpen(false);
+    dismiss();
+  };
+
+  const search = (text: string) => {
+    if (selectedName) setChosen({ id: selected, name: selectedName });
     setActive('');
+    setDraft(text);
   };
 
   return (
     <div className='flex min-w-0 flex-col gap-1'>
-      <label className='flex flex-col gap-1'>
-        {t(required ? 'databaseAutomation.rowLabel' : 'databaseAutomation.optionalRowLabel')}
-        <Input
-          required={required}
-          readOnly={fixed}
-          placeholder={t('databaseAutomation.searchRow')}
-          value={selectedName || value}
-          data-row-id={id}
-          aria-invalid={invalid}
-          role={fixed ? undefined : 'combobox'}
-          aria-expanded={fixed ? undefined : open}
-          aria-controls={open ? list : undefined}
-          aria-autocomplete={fixed ? undefined : 'list'}
-          aria-activedescendant={open && highlighted >= 0 ? list + highlighted : undefined}
-          onFocus={(e) => {
-            if (fixed) return;
-            setOpen(!id);
-            e.target.select();
-          }}
-          onClick={() => !fixed && !id && setOpen(true)}
-          onBlur={() => setOpen(false)}
-          onChange={(e) => {
-            if (fixed) return;
-            setActive('');
-            setChosen(undefined);
-            const next = e.target.value;
-            const pasted = validRowId(next);
+      <div className='flex min-w-0 items-end gap-1'>
+        <label className='flex min-w-0 flex-1 flex-col gap-1'>
+          {t(required ? 'databaseAutomation.rowLabel' : 'databaseAutomation.optionalRowLabel')}
+          <Input
+            ref={input}
+            required={required}
+            readOnly={fixed}
+            placeholder={t('databaseAutomation.searchRow')}
+            value={draft ?? (selectedName || value)}
+            data-row-id={selected}
+            variant={invalid ? 'destructive' : 'default'}
+            aria-invalid={invalid}
+            aria-describedby={invalid ? list + '-error' : undefined}
+            role={fixed ? undefined : 'combobox'}
+            aria-expanded={fixed ? undefined : open}
+            aria-controls={open ? list : undefined}
+            aria-autocomplete={fixed ? undefined : 'list'}
+            aria-activedescendant={open && highlighted >= 0 ? list + highlighted : undefined}
+            onFocus={(e) => {
+              if (fixed) return;
+              if (!selected) search('');
+              e.target.select();
+            }}
+            onClick={() => !fixed && !open && search('')}
+            onBlur={() => {
+              if (fixed) return;
+              setTouched(true);
+              dismiss();
+            }}
+            onChange={(e) => {
+              if (fixed) return;
+              const next = e.target.value;
 
-            setOpen(!pasted);
-            change(pasted ? next.toLowerCase() : next);
-          }}
-          onKeyDown={(e) => {
-            if (fixed || e.nativeEvent.isComposing) return;
-            if (e.key === 'Escape' && open) {
-              e.stopPropagation();
-              e.preventDefault();
-              setOpen(false);
-            } else if (e.key === 'Enter' && open && highlighted >= 0) {
-              e.preventDefault();
-              choose(options[highlighted]);
-            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && options.length) {
-              e.preventDefault();
-              setOpen(true);
-              const index =
-                e.key === 'ArrowDown' ? Math.min(highlighted + 1, options.length - 1) : Math.max(0, highlighted - 1);
+              if (validRowId(next)) {
+                choose({ id: next.toLowerCase(), name: '' });
+              } else {
+                search(next);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (fixed || e.nativeEvent.isComposing) return;
+              if (e.key === 'Escape' && open) {
+                e.stopPropagation();
+                e.preventDefault();
+                dismiss();
+              } else if (e.key === 'Enter' && open) {
+                // Never submit the old row while the user is searching for another.
+                e.preventDefault();
+                if (highlighted >= 0) choose(options[highlighted]);
+              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!open) search('');
+                if (!options.length) return;
+                const index =
+                  e.key === 'ArrowDown' ? Math.min(highlighted + 1, options.length - 1) : Math.max(0, highlighted - 1);
 
-              setActive(options[index].id);
-              document.getElementById(list + index)?.scrollIntoView?.({ block: 'nearest' });
-            }
-          }}
-        />
-      </label>
+                setActive(options[index].id);
+                document.getElementById(list + index)?.scrollIntoView?.({ block: 'nearest' });
+              }
+            }}
+          />
+        </label>
+        {!required && !fixed && value && (
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            onClick={() => {
+              input.current?.focus();
+              choose({ id: '', name: '' });
+            }}
+          >
+            {t('button.clear')}
+          </Button>
+        )}
+      </div>
       {open && (
         <div
           role='listbox'
@@ -202,19 +244,29 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
           className='max-h-40 overflow-auto rounded-400 border border-border-primary bg-surface-layer-04 p-1'
         >
           {options.map((item, i) => (
-            <div
-              role='option'
-              id={list + i}
+            <AutomationTooltip
               key={item.id}
-              data-row-id={item.id}
-              aria-selected={active ? item.id === active : item.id === id}
-              className='flex cursor-pointer items-center justify-between gap-2 rounded-200 px-2 py-1.5 hover:bg-fill-content-hover aria-selected:bg-fill-theme-select'
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(item)}
+              label={item.name || t('databaseAutomation.untitledRow')}
+              active={active === item.id}
             >
-              <span className='truncate'>{item.name || t('databaseAutomation.untitledRow')}</span>
-              <span className='text-xs text-text-secondary'>{item.id.slice(0, 8)}</span>
-            </div>
+              <div
+                role='option'
+                id={list + i}
+                data-row-id={item.id}
+                aria-selected={item.id === selected}
+                className={`flex cursor-pointer items-center justify-between gap-2 rounded-200 px-2 py-1.5 hover:bg-fill-content-hover aria-selected:bg-fill-theme-select ${
+                  active === item.id
+                    ? 'bg-fill-content-hover outline outline-2 -outline-offset-2 outline-border-theme-thick'
+                    : ''
+                }`}
+                onMouseMove={() => active && setActive('')}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(item)}
+              >
+                <span className='truncate'>{item.name || t('databaseAutomation.untitledRow')}</span>
+                <span className='text-xs text-text-secondary'>{item.id.slice(0, 8)}</span>
+              </div>
+            </AutomationTooltip>
           ))}
           {!options.length && (
             <p className='p-2 text-xs text-text-secondary'>
@@ -229,7 +281,11 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
           )}
         </div>
       )}
-      {invalid && <p className='text-xs text-text-error'>{t('databaseAutomation.selectRow')}</p>}
+      {invalid && (
+        <p id={list + '-error'} className='text-xs text-text-error'>
+          {t('databaseAutomation.selectRow')}
+        </p>
+      )}
     </div>
   );
 }

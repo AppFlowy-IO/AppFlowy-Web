@@ -1,9 +1,10 @@
-import { useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { AutomationText, RuleAction, TextPart } from '@/application/services/js-services/http/automation-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import { ExpressionFields } from './ExpressionFields';
 import { type RuleField, valueKinds } from './model';
@@ -17,10 +18,12 @@ export function TextFields({
   fields,
   previous,
   allowRich = true,
+  multiline = false,
   change,
 }: {
   label: string;
   allowRich?: boolean;
+  multiline?: boolean;
   value?: AutomationText;
   fields: RuleField[];
   previous: RuleAction[];
@@ -30,7 +33,12 @@ export function TextFields({
   const options = useContext(RichActionContext);
   const rich = allowRich && options.rich;
 
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const setInput = useCallback((node: HTMLInputElement | HTMLTextAreaElement | null) => {
+    input.current = node;
+  }, []);
+  const Field = multiline ? TextareaAutosize : Input;
+  const bodyProps = multiline ? { minRows: 4, maxRows: 12, className: 'w-full py-2' } : {};
   const [pending, setPending] = useState<TextPart[]>();
   const [undo, setUndo] = useState<{ parts: TextPart[]; text: string }>();
   const confirming = typeof value === 'object' && pending === value.parts;
@@ -69,8 +77,10 @@ export function TextFields({
       <div className='flex min-w-0 flex-col gap-1'>
         <label className='flex flex-col gap-1'>
           {label}
-          <Input
-            ref={input}
+          <Field
+            {...bodyProps}
+            ref={setInput}
+            aria-label={label}
             value={value || ''}
             onChange={(e) => {
               setUndo(undefined);
@@ -210,7 +220,8 @@ export function TextFields({
                 change={(part) => write(i, part)}
               />
             ) : p.type === 'text' ? (
-              <Input
+              <Field
+                {...bodyProps}
                 aria-label={t('databaseAutomation.value')}
                 value={p.value}
                 onChange={(e) => write(i, { ...p, value: e.target.value })}

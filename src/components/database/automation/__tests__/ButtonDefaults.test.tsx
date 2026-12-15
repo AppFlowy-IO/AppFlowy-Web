@@ -21,7 +21,10 @@ mockField.set(YjsDatabaseKey.type, FieldType.Button);
 mockField.set(YjsDatabaseKey.type_option, new Y.Map([[String(FieldType.Button), mockOptions]]));
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, args?: { n: number }) => (args ? 'Step ' + args.n : key) }),
+  useTranslation: () => ({
+    t: (key: string, args?: { n?: number; max?: number }) =>
+      args?.max ? key + ' ' + args.max : args ? 'Step ' + args.n : key,
+  }),
 }));
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContextOptional: () => mockContext,
@@ -97,7 +100,11 @@ it('offers only actual create steps, resolving the selected view name without re
 
   await within(picker).findByRole('option', { name: 'Step 2 · Reports archive' });
   expect(within(picker).getAllByRole('option')).toHaveLength(2);
+  expect(picker.getAttribute('aria-invalid')).toBe('true');
+  expect(picker.getAttribute('aria-describedby')).toBe(screen.getByText('databaseAutomation.chooseCreatedStep').id);
   fireEvent.change(picker, { target: { value: '1' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(picker.getAttribute('aria-describedby')).toBeNull();
   fireEvent.click(screen.getByText('databaseAutomation.save'));
   expect(mockUpdate).toHaveBeenCalledWith({ open_target: previousTarget });
 });
@@ -158,3 +165,64 @@ it('removes the current binding and row target only after deleting its rule', as
   fireEvent.click(await screen.findByText('Finish deleting'));
   expect(mockUpdate).toHaveBeenCalledWith({ automation_id: '', open_target: null });
 });
+
+it.each([
+  ['buttonLabel', 'label', 128],
+  ['confirmation', 'confirmation', 256],
+] as const)('explains invalid %s values and accepts exactly the Unicode limit', async (name, key, max) => {
+  render(<ButtonDefaults fieldId='review' />);
+  await screen.findByRole('option', { name: rule.name });
+  const input = screen.getByLabelText('databaseAutomation.' + name);
+  const save = screen.getByText('databaseAutomation.save');
+  const valid = '🌿'.repeat(max);
+
+  for (const value of [valid + 'x', 'a\tb']) {
+    fireEvent.change(input, { target: { value } });
+    const error = screen.getByRole('alert');
+
+    expect(error.textContent).toBe('databaseAutomation.invalidButtonText ' + max);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(error.id);
+    expect(input.classList.contains('border-border-error-thick')).toBe(true);
+    fireEvent.click(save);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  }
+
+  fireEvent.change(input, { target: { value: valid } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(input.getAttribute('aria-invalid')).toBe('false');
+  expect(input.getAttribute('aria-describedby')).toBeNull();
+  fireEvent.click(save);
+  expect(mockUpdate).toHaveBeenCalledWith({ [key]: valid });
+});
+
+it.each([
+  ['url', 'openKind.url', 'invalidButtonUrl', 'https://user@example.org/', { type: 'url', url: 'https://example.org/' }],
+  [
+    'page',
+    'pageId',
+    'invalidButtonPage',
+    'not a page',
+    { type: 'page', view_id: '67bed5eb-6c5a-426c-922d-13552dc1f809' },
+  ],
+] as const)(
+  'links the %s correction to the destination until it can be saved',
+  async (type, label, message, invalid, target) => {
+    render(<ButtonDefaults fieldId='review' />);
+    await screen.findByRole('option', { name: rule.name });
+    fireEvent.change(screen.getByLabelText('databaseAutomation.afterSuccess'), { target: { value: type } });
+    const input = screen.getByLabelText('databaseAutomation.' + label);
+    const save = screen.getByText('databaseAutomation.save');
+
+    fireEvent.change(input, { target: { value: invalid } });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(screen.getByText('databaseAutomation.' + message).id);
+    fireEvent.click(save);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: target.type === 'page' ? target.view_id : target.url } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+    fireEvent.click(save);
+    expect(mockUpdate).toHaveBeenCalledWith({ open_target: target });
+  }
+);

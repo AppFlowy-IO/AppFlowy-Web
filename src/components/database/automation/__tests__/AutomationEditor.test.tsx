@@ -3895,3 +3895,84 @@ test('a half-entered relation can be located after collapsing and reordering its
   expect(screen.getByText('Save').disabled).toBe(false);
   expect(api.create).not.toHaveBeenCalled();
 });
+
+test('a pending Button follows its row and account across grid remounts and resumes the original result', async () => {
+  const field = interactiveButtonField();
+  let complete!: (id: string) => void;
+
+  api.list.mockResolvedValue({ items: [] });
+  api.resolveButton
+    .mockResolvedValueOnce({ automation_id: 'bound', revision: 7, enabled: true, connectors: [], has_open_target: true })
+    .mockResolvedValue({ automation_id: 'bound', revision: 7, enabled: true, connectors: [] });
+  api.invokeButton
+    .mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          complete = done;
+        })
+    )
+    .mockResolvedValue('ok');
+  api.buttonResult.mockResolvedValue({
+    status: 'succeeded',
+    target: { type: 'url', url: 'https://example.org/report' },
+  });
+
+  function click(rowId: string, uuid: string) {
+    jest.mocked(useCurrentUserOptional).mockReturnValue({ uuid } as ReturnType<typeof useCurrentUserOptional>);
+    const view = render(<ButtonCell field={field} fieldId='send' rowId={rowId} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    return view;
+  }
+
+  const original = click('original', 'member');
+
+  await screen.findByText('Submitting run…');
+  const id = api.invokeButton.mock.calls[0][4].request_id;
+
+  original.unmount();
+  for (const [rowId, uuid] of [
+    ['other', 'member'],
+    ['original', 'another member'],
+  ]) {
+    const other = click(rowId, uuid);
+
+    await screen.findByText('Run queued.');
+    other.unmount();
+  }
+
+  click('original', 'member');
+  await screen.findByText('Submitting run…');
+  expect(api.invokeButton).toHaveBeenCalledTimes(3);
+  expect(api.resolveButton).toHaveBeenCalledTimes(3);
+  await act(async () => complete(id));
+  const link = await screen.findByRole('link', { name: 'Open link' });
+
+  expect(link.getAttribute('href')).toBe('https://example.org/report');
+  expect(api.buttonResult).toHaveBeenCalledWith(
+    'w',
+    expect.any(String),
+    'original',
+    'send',
+    id,
+    expect.any(AbortSignal)
+  );
+});
+
+test('unmounting the rule list during the Duplicate lookup prevents a later write', async () => {
+  let resolve!: (value: DatabaseRule) => void;
+
+  api.get.mockImplementationOnce(
+    () =>
+      new Promise<DatabaseRule>((done) => {
+        resolve = done;
+      })
+  );
+  const ui = fullManager();
+
+  await chooseRuleOption('Duplicate');
+  expect(api.get).toHaveBeenCalledTimes(1);
+  ui.unmount();
+  await act(async () => resolve(rule));
+  expect(api.create).not.toHaveBeenCalled();
+});

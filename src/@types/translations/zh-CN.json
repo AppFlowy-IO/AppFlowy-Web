@@ -53,6 +53,13 @@
       "person_field": "属性中的人员"
     },
     "buttonProperty": "按钮",
+    "invalidButtonText": "最多可输入 {{max}} 个字符，不能包含控制字符。",
+    "invalidButtonUrl": "请输入不含空格或登录信息的 HTTP 或 HTTPS 链接（最多 2,048 字节）。",
+    "invalidButtonPage": "请输入此工作空间中的页面链接或有效的页面 ID。",
+    "chooseCreatedStep": "请选择创建该行的步骤。",
+    "buttonSending": "正在提交运行请求…",
+    "buttonUnconfirmed": "无法确认是否已运行。请重试以检查或重新提交同一请求。",
+    "invalidRelationRow": "请输入尚未列出的有效行 ID。最多可添加 128 行。",
     "buttonTooltip": "为此行运行自动化",
     "buttonLabel": "按钮标签",
     "buttonDefault": "默认自动化",

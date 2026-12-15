@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs';
@@ -224,6 +224,8 @@ export function IdentityValue({
   const [entry, setEntry] = useState('');
   const ids = Array.isArray(value.value) ? value.value : [];
   const canAdd = !!entry && validIdentityIds([...ids, entry]);
+  const invalidEntry = !!entry && !canAdd;
+  const entryErrorId = useId();
 
   usePendingRuleField(!!entry);
   function addRelation() {
@@ -292,7 +294,9 @@ export function IdentityValue({
             {t('databaseAutomation.rowId')}
             <Input
               value={entry}
-              aria-invalid={!!entry && !canAdd}
+              aria-invalid={invalidEntry}
+              aria-describedby={invalidEntry ? entryErrorId : undefined}
+              variant={invalidEntry ? 'destructive' : 'default'}
               onChange={(e) => setEntry(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
@@ -301,6 +305,11 @@ export function IdentityValue({
               }}
             />
           </label>
+          {invalidEntry && (
+            <p className='text-xs text-text-error' id={entryErrorId}>
+              {t('databaseAutomation.invalidRelationRow')}
+            </p>
+          )}
           <Button variant='outline' type='button' disabled={!canAdd} onClick={addRelation}>
             {t('databaseAutomation.addRelation')}
           </Button>
@@ -880,6 +889,7 @@ export function WorkflowFields({
         </>
       )}
       <TextFields
+        multiline
         allowRich={action.type.endsWith('email')}
         label={t('databaseAutomation.message')}
         value={action.message}

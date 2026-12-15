@@ -10,8 +10,9 @@ import { DatabaseRule, ruleApi } from '@/application/services/js-services/http/a
 import { YjsDatabaseKey } from '@/application/types';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
+import { AutomationDialogContent } from './AutomationDialogContent';
 import { RuleForm } from './AutomationEditor';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
@@ -103,7 +104,7 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving.current && close()}>
-      <DialogContent className='flex max-h-[85vh] min-w-0 flex-col gap-3 overflow-y-auto sm:max-w-[560px]'>
+      <AutomationDialogContent>
         <DialogHeader>
           <DialogTitle>
             {t(create ? 'databaseAutomation.createButtonRule' : 'databaseAutomation.editButtonRule')}
@@ -138,7 +139,7 @@ export default function ButtonRuleDialog({ request, close }: { request: ButtonRu
         ) : (
           <p role='status'>{t('databaseAutomation.loading')}</p>
         )}
-      </DialogContent>
+      </AutomationDialogContent>
     </Dialog>
   );
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
@@ -8,9 +8,10 @@ import { Role, YjsDatabaseKey } from '@/application/types';
 import { useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 
+import { AutomationDialogContent } from './AutomationDialogContent';
 import { Capabilities } from './model';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
@@ -50,6 +51,7 @@ function AvailableAutomationButton({
   const db = useDatabase();
   const databaseId = db?.get(YjsDatabaseKey.id);
   const [open, setOpen] = useState(false);
+  const saving = useRef(false);
   const [accessKey, setAccessKey] = useState<string>();
   const eligible = !!(user && workspaceId && databaseId && rowId && dataSource?.type !== 'history');
   const key = JSON.stringify([workspaceId, databaseId, rowId, user?.uuid || owner]);
@@ -86,7 +88,12 @@ function AvailableAutomationButton({
   const label = t(scoped ? 'databaseAutomation.rowRules' : row ? 'databaseAutomation.run' : 'databaseAutomation.title');
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!saving.current) setOpen(next);
+      }}
+    >
       {rowId !== undefined && !standaloneRow ? (
         <DropdownMenuItem
           onSelect={(event) => {
@@ -102,15 +109,12 @@ function AvailableAutomationButton({
         </DropdownMenuItem>
       ) : (
         <DialogTrigger asChild>
-          <Button variant='ghost' size='sm'>
+          <Button className='automation-focus' variant='ghost' size='sm'>
             {label}
           </Button>
         </DialogTrigger>
       )}
-      <DialogContent
-        aria-describedby={undefined}
-        className='flex max-h-[85vh] min-w-0 flex-col gap-3 overflow-y-auto sm:max-w-[560px]'
-      >
+      <AutomationDialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
         </DialogHeader>
@@ -119,6 +123,9 @@ function AvailableAutomationButton({
             <fieldset className='min-w-0' disabled={waiting}>
               {waiting && <p role='status'>{t('databaseAutomation.loadError')}</p>}
               <RuleManager
+                onSaving={(busy) => {
+                  saving.current = busy;
+                }}
                 row={row}
                 viewerUid={owner || undefined}
                 rowScope={scoped ? rowId : undefined}
@@ -130,7 +137,7 @@ function AvailableAutomationButton({
             </fieldset>
           </Suspense>
         )}
-      </DialogContent>
+      </AutomationDialogContent>
     </Dialog>
   );
 }

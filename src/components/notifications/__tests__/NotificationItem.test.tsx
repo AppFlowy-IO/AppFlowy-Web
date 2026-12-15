@@ -1,13 +1,22 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createInstance } from 'i18next';
+
+import french from '@/@types/translations/fr-FR.json';
 
 import NotificationItem from '../NotificationItem';
 import { NotificationTabType } from '../types';
+
+const mockLanguage = createInstance();
+
+beforeAll(async () => {
+  await mockLanguage.init({ lng: 'fr', resources: { fr: { translation: french } } });
+});
 
 const mockToView = jest.fn(async () => undefined);
 
 jest.mock('@/components/app/app.hooks', () => ({ useToView: () => mockToView }));
 jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => undefined }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => mockLanguage }));
 
 it.each([
   [{ row_id: 'row', block_id: 'block' }, 'row'],
@@ -61,9 +70,12 @@ it('shows the automation message and opens only links in this workspace without 
   expect(markRead).toHaveBeenCalledWith(['run']);
 });
 
-it.each([undefined, 'bec03fe2-a539-43cf-b70b-44167e356507'])(
+it.each([
+  [undefined, 'definition_invalid', french.databaseAutomation.reasons.definition_invalid],
+  ['bec03fe2-a539-43cf-b70b-44167e356507', 'unknown_reason', 'Unknown Reason'],
+])(
   'opens the failed automation under its original scope (%s) and marks it read',
-  async (row) => {
+  async (row, failure, explanation) => {
     mockToView.mockClear();
     const db = 'bcbbf78c-9f95-45a8-b79d-1573a789da37';
     const id = 'bbdd71d4-01db-44d4-adb4-862f8ef55962';
@@ -71,8 +83,9 @@ it.each([undefined, 'bec03fe2-a539-43cf-b70b-44167e356507'])(
 
     render(<NotificationItem notification={{ id: 'notice', workspaceId: 'workspace', viewId: 'view',
       type: 'automation_run_failed', metadata: { database_id: db, automation_id: id, scope_row_id: row,
-        event_row_id: 'different', failure_code: 'definition_invalid' }, isRead: false, isArchived: false, createdAt: '' }}
+        event_row_id: 'different', failure_code: failure }, isRead: false, isArchived: false, createdAt: '' }}
       tab={NotificationTabType.Archived} onArchive={async () => undefined} onMarkRead={read} onClose={jest.fn()} />);
+    expect(screen.getByText(explanation)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('button')); });
     expect(mockToView).toHaveBeenCalledWith('view', undefined, new URLSearchParams({
       automationDatabase: db, automationId: id, ...(row && { automationRow: row }),

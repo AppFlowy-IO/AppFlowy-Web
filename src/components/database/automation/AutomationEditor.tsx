@@ -4,6 +4,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -32,6 +33,7 @@ import { Input } from '@/components/ui/input';
 import { SearchInput } from '@/components/ui/search-input';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
+import { AutomationTooltip } from './AutomationTooltip';
 import { ConditionFields } from './ConditionFields';
 import { prepareCopy, saveCopy } from './duplicate';
 import { InvocationFields } from './InvocationFields';
@@ -63,6 +65,7 @@ export function RuleManager({
   row,
   rowScope,
   viewerUid,
+  onSaving,
 }: {
   workspace: string;
   database: string;
@@ -70,8 +73,10 @@ export function RuleManager({
   row?: { id: string; owner: string };
   rowScope?: string;
   viewerUid?: string;
+  onSaving?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const listId = useId();
   const { properties } = usePropertiesSelector(false);
   const webhooksAllowed = useWebhookSetupAllowed(workspace, !row && caps.workspaceWebhookPolicy);
   const view = useDatabaseView();
@@ -92,6 +97,11 @@ export function RuleManager({
   async function duplicate(rule: DatabaseRule) {
     if (copying.current) return;
     copying.current = true;
+    const read = new AbortController();
+
+    active.current?.abort();
+    active.current = read;
+    onSaving?.(true);
     setLoading(true);
     setCopyError(false);
     try {
@@ -107,6 +117,9 @@ export function RuleManager({
           caps,
           rowScope
         );
+        // Switching workspaces or unmounting the toolbar cancels the intent
+        // to create a copy while its definition and calendar are being read.
+        if (read.signal.aborted) return;
         pendingCopies.current.set(rule.id, copy);
       }
 
@@ -117,6 +130,7 @@ export function RuleManager({
       setCopyError(true);
     } finally {
       copying.current = false;
+      onSaving?.(false);
       setLoading(false);
     }
   }
@@ -170,9 +184,16 @@ export function RuleManager({
       visibleRules?.map((rule) => {
         const headline = [summary.trigger(rule.trigger), ...rule.actions.map(summary.action)].join(' → ');
 
-        return { rule, headline, searchText: [rule.name, headline].join(' ').toLocaleLowerCase() };
+        const status = t(`databaseAutomation.status.${rule.status}`, { defaultValue: rule.status });
+
+        return {
+          rule,
+          status,
+          headline,
+          searchText: [rule.name, headline].join(' ').toLocaleLowerCase(),
+        };
       }),
-    [visibleRules, summary]
+    [visibleRules, summary, t]
   );
   const search = query.trim().toLocaleLowerCase();
   const results = search ? entries?.filter(({ searchText }) => searchText.includes(search)) : entries;
@@ -215,6 +236,7 @@ export function RuleManager({
         fields={properties}
         caps={caps}
         workspaceWebhooksAllowed={webhooksAllowed}
+        onSaving={onSaving}
         copyFilters={() => view?.get(YjsDatabaseKey.filters)?.toJSON() || []}
         back={() => setSelected(undefined)}
         saved={() => {
@@ -256,27 +278,31 @@ export function RuleManager({
         </Button>
       )}
       {copyError && <p role='alert'>{t('databaseAutomation.copyError')}</p>}
-      {results?.map(({ rule, headline }) =>
+      {results?.map(({ rule, status, headline }) =>
         row ? (
-          <Button key={rule.id} variant='ghost' onClick={() => setInvoke(rule)}>
-            <span className='truncate'>{rule.name}</span>
-          </Button>
+          <AutomationTooltip key={rule.id} label={rule.name}>
+            <Button variant='ghost' onClick={() => setInvoke(rule)}>
+              <span className='truncate'>{rule.name}</span>
+            </Button>
+          </AutomationTooltip>
         ) : (
           <div className='flex min-w-0 items-center gap-1 border-b border-border-primary py-1.5' key={rule.id}>
-            <button
-              className='min-w-0 flex-1 rounded-300 px-1 py-1 text-left text-text-primary hover:bg-fill-content-hover focus-visible:outline-border-theme-thick'
-              aria-label={rule.name}
-              title={rule.name}
-              disabled={loading}
-              onClick={() => void edit(rule)}
-            >
-              <span className='block truncate font-medium'>{rule.name}</span>
-              <span className='block truncate text-xs text-text-secondary'>
-                <span>{t(`databaseAutomation.status.${rule.status}`, { defaultValue: rule.status })}</span>
-                {' · '}
-                {headline}
-              </span>
-            </button>
+            <AutomationTooltip label={rule.name + '\n' + status + ' · ' + headline}>
+              <button
+                className='automation-list-item min-w-0 flex-1 rounded-300 px-1 py-1 text-left text-text-primary hover:bg-fill-content-hover'
+                aria-label={rule.name}
+                aria-describedby={listId + rule.id}
+                disabled={loading}
+                onClick={() => void edit(rule)}
+              >
+                <span className='block truncate font-medium'>{rule.name}</span>
+                <span id={listId + rule.id} className='block truncate text-xs text-text-secondary'>
+                  <span>{status}</span>
+                  {' · '}
+                  {headline}
+                </span>
+              </button>
+            </AutomationTooltip>
             {caps.triggers.includes(rule.trigger.type) &&
               ['manual', 'scheduled'].includes(rule.trigger.type) &&
               ((rowScope && rule.trigger.type === 'scheduled') ||
@@ -291,16 +317,18 @@ export function RuleManager({
                 </Button>
               )}
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant='ghost'
-                  size='icon-lg'
-                  aria-label={t('databaseAutomation.options', { name: rule.name })}
-                  disabled={loading}
-                >
-                  <MoreIcon className='h-5 w-5' />
-                </Button>
-              </DropdownMenuTrigger>
+              <AutomationTooltip label={t('databaseAutomation.options', { name: rule.name })}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-lg'
+                    aria-label={t('databaseAutomation.options', { name: rule.name })}
+                    disabled={loading}
+                  >
+                    <MoreIcon className='h-5 w-5' />
+                  </Button>
+                </DropdownMenuTrigger>
+              </AutomationTooltip>
               <DropdownMenuContent align='end'>
                 <DropdownMenuItem disabled={loading} onSelect={() => setHistory(rule)}>
                   {t('databaseAutomation.history')}
@@ -392,6 +420,7 @@ export function RuleForm({
   );
   const webhooksAllowed = workspaceWebhooksAllowed ?? standaloneWebhooksAllowed;
   const actionChoices = caps.actions.filter((type) => webhooksAllowed || !isWebhookAction(type));
+  const nameErrorId = useId();
   const [original, setOriginal] = useState(base);
   const [input, setDraft] = useState<RuleDefinition>(
     () => base || { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
@@ -632,6 +661,8 @@ export function RuleForm({
               placeholder={suggestedName}
               value={input.name}
               aria-invalid={issue === 'name'}
+              aria-describedby={issue === 'name' ? nameErrorId : undefined}
+              variant={issue === 'name' ? 'destructive' : 'default'}
               required={!!original}
               onChange={(e) => change({ name: e.target.value })}
             />
@@ -652,7 +683,11 @@ export function RuleForm({
             {t('databaseAutomation.enabled')}
           </label>
         </div>
-        {issue === 'name' && <p className='text-xs text-text-error'>{t('databaseAutomation.invalidName')}</p>}
+        {issue === 'name' && (
+          <p id={nameErrorId} className='text-xs text-text-error'>
+            {t('databaseAutomation.invalidName')}
+          </p>
+        )}
         {original?.disabled_reason && original.disabled_reason !== 'user' && !original.enabled && (
           <p className='rounded-300 bg-fill-warning-light p-2 text-sm'>
             {t('databaseAutomation.pausedReason', {
@@ -844,7 +879,7 @@ export function RuleForm({
                 const control =
                   panel?.querySelector<HTMLElement>(
                     '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), input[required]:placeholder-shown'
-                  ) ?? panel?.querySelector<HTMLElement>('select, input');
+                  ) ?? panel?.querySelector<HTMLElement>('select, input, textarea');
 
                 control?.focus();
                 control?.scrollIntoView?.({ block: 'center' });

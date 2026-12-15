@@ -21,6 +21,7 @@ import PropertyMenu from '@/components/database/components/property/PropertyMenu
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
+import '@/styles/app.scss';
 import '@/styles/global.css';
 
 const language = createInstance();

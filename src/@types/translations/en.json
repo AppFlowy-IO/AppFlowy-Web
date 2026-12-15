@@ -53,6 +53,13 @@
       "person_field": "People from a property"
     },
     "buttonProperty": "Button",
+    "invalidButtonText": "Use up to {{max}} characters without control characters.",
+    "invalidButtonUrl": "Enter an HTTP or HTTPS link without spaces or login details (up to 2,048 bytes).",
+    "invalidButtonPage": "Enter a page link from this workspace or a valid page ID.",
+    "chooseCreatedStep": "Choose the step that creates the row.",
+    "buttonSending": "Submitting run…",
+    "buttonUnconfirmed": "The run could not be confirmed. Retry to check or submit the same request.",
+    "invalidRelationRow": "Enter a valid row ID that is not already listed. You can add up to 128 rows.",
     "buttonTooltip": "Run an automation for this row",
     "buttonLabel": "Button label",
     "buttonDefault": "Default automation",

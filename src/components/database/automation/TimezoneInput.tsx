@@ -32,6 +32,7 @@ export function TimezoneInput({ value, change }: { value: string; change: (value
           required
           value={value}
           aria-invalid={invalid}
+          variant={invalid ? 'destructive' : 'default'}
           aria-describedby={invalid ? id + '-error' : undefined}
           list={id}
           onFocus={() => setFocused(true)}

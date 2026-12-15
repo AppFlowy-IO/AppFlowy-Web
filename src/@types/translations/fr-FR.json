@@ -53,6 +53,13 @@
       "person_field": "Personnes d’une propriété"
     },
     "buttonProperty": "Bouton",
+    "invalidButtonText": "Utilisez au maximum {{max}} caractères, sans caractères de contrôle.",
+    "invalidButtonUrl": "Saisissez un lien HTTP ou HTTPS sans espaces ni identifiants de connexion (2 048 octets maximum).",
+    "invalidButtonPage": "Saisissez un lien vers une page de cet espace de travail ou un identifiant de page valide.",
+    "chooseCreatedStep": "Choisissez l’étape qui crée la ligne.",
+    "buttonSending": "Envoi de la demande…",
+    "buttonUnconfirmed": "Impossible de confirmer l’exécution. Réessayez pour vérifier ou renvoyer la même demande.",
+    "invalidRelationRow": "Saisissez un identifiant de ligne valide qui ne figure pas déjà dans la liste. Vous pouvez ajouter jusqu’à 128 lignes.",
     "buttonTooltip": "Exécuter une automatisation pour cette ligne",
     "buttonLabel": "Libellé du bouton",
     "buttonDefault": "Automatisation par défaut",

@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
 
@@ -873,6 +873,21 @@ test('search and keyboard actions remain reachable with a long rule name and a n
     await fits();
   }
 
+  const rule = dialog.getByRole('button', { name, exact: true });
+  const run = dialog.getByRole('button', { name: 'Run now' });
+
+  await search.press('Tab');
+  await expect(rule).toBeFocused();
+  await expect(rule).toHaveAccessibleDescription(/Active · Run manually → Send a notification/);
+  await expect(page.getByRole('tooltip')).toContainText(name);
+  await rule.press('Tab');
+  await expect(run).toBeFocused();
+  await expect(run).toHaveCSS('outline-width', '2px');
+  await expect(run).toHaveCSS('outline-style', 'solid');
+  await expect(run).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  await run.press('Tab');
+  await expect(options).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText('Options for ' + name);
   await options.press('Enter');
   const history = page.getByRole('menuitem', { name: 'Run history' });
 
@@ -891,4 +906,215 @@ test('search and keyboard actions remain reachable with a long rule name and a n
   await dialog.getByRole('button', { name: /^When/ }).click();
   await fits();
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+
+  const zone = dialog.getByLabel('Time zone', { exact: true });
+
+  await zone.click();
+  await zone.press('ControlOrMeta+a');
+  await zone.pressSequentially('Mars/Nowhere');
+  await expect(zone).toHaveValue('Mars/Nowhere');
+  await expect(zone).toHaveAccessibleDescription('Enter a time zone such as Europe/Paris.');
+  for (const dark of [false, true]) {
+    await page.evaluate((mode) => (document.documentElement.dataset.darkMode = String(mode)), dark);
+    await zone.focus();
+    const error = await zone.evaluate((input) => {
+      const color = document.createElement('span');
+
+      color.style.color = 'var(--border-error-thick)';
+      input.after(color);
+      const token = getComputedStyle(color).color;
+
+      color.remove();
+      return token;
+    });
+
+    await expect(zone).toHaveCSS('border-color', error);
+    await zone.press('Tab');
+    await expect(zone).toHaveCSS('border-color', error);
+  }
+
+  await zone.click();
+  await zone.press('ControlOrMeta+a');
+  await zone.pressSequentially('Europe/Paris');
+  await expect(zone).toHaveValue('Europe/Paris');
+  await expect(zone).toHaveAttribute('aria-invalid', 'false');
+  await page.setViewportSize({ width: 360, height: 540 });
+  const close = dialog.getByRole('button', { name: 'Close' });
+  const title = dialog.getByRole('heading', { name: 'Automations' });
+
+  for (let i = 0; i < 4; i++) await dialog.getByRole('button', { name: 'Add action' }).click();
+  await dialog.getByRole('button', { name: 'Remove action' }).last().scrollIntoViewIfNeeded();
+  await expect(dialog.getByLabel('Name', { exact: true })).not.toBeInViewport();
+  for (const element of [title, close, dialog.getByRole('button', { name: 'Save' })]) {
+    await expect(element).toBeInViewport({ ratio: 1 });
+  }
+
+  await fits();
+  await close.click();
+  await expect(dialog).toHaveCount(0);
+});
+
+const message = 'Dear team,\n\nTomorrow at 11.\nRegards';
+const selectedRow = '53468847-d2e3-42f7-8581-8e66fa66fedb';
+
+async function openReviewRule(page: Page, integrationsURL: string, trigger: { type: string; field_ids?: string[] }) {
+  const path = '/api/workspace/team/database/tasks/automation';
+  const edits: Record<string, unknown>[] = [];
+  const runs: Record<string, unknown>[] = [];
+  const rule = {
+    id: 'review',
+    name: 'Review roadmap',
+    owner_uid: '52',
+    status: 'active',
+    revision: 1,
+    enabled: true,
+    timezone: 'UTC',
+    conditions: [],
+    trigger,
+    actions: [{ type: 'notify', notify_actor: true, message }],
+  };
+
+  await page.route('**/__fixtures__/automation-button?toolbar', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('automation-button') })
+  );
+  await page.route('**/api/**', (route) => {
+    const req = route.request();
+    const url = new URL(req.url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } });
+
+    if (url === path) return ok({ items: [rule] });
+    if (url === path + '/review') {
+      if (req.method() === 'PATCH') {
+        const edit = req.postDataJSON();
+
+        edits.push(edit);
+        Object.assign(rule, edit, { revision: rule.revision + 1 });
+      }
+
+      return ok(rule);
+    }
+
+    if (url === path + '/review/run' && req.method() === 'POST') {
+      runs.push(req.postDataJSON());
+      return ok('accepted');
+    }
+
+    if (url.endsWith('/mentionable-person')) return ok({ persons: [] });
+    if (url.endsWith('/mentions/search')) {
+      return ok({
+        sections: [
+          {
+            items: [
+              {
+                title: 'Review launch plan',
+                can_access_context: true,
+                mention: { type: 'databaseRow', database_id: 'tasks', row_id: selectedRow },
+              },
+            ],
+          },
+        ],
+      });
+    }
+
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(new URL('/__fixtures__/automation-button?toolbar', integrationsURL).href, { waitUntil: 'commit' });
+  await page.getByRole('button', { name: 'Automations', exact: true }).click({ timeout: 60_000 });
+  const dialog = page.getByRole('dialog');
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+
+  return { dialog, button, edit: () => button(rule.name).click(), edits, runs };
+}
+
+test('a multiline notification survives edits, template conversion and reopening', async ({ page, integrationsURL }) => {
+  const { dialog, button, edit, edits } = await openReviewRule(page, integrationsURL, { type: 'manual' });
+  const body = dialog.getByLabel('Notification message', { exact: true });
+
+  await edit();
+  await expect(body).toHaveValue(message);
+  await body.press('Control+End');
+  await body.press('!');
+  await button('Save').click();
+  await expect.poll(() => edits[0]?.actions).toEqual([{ type: 'notify', notify_actor: true, message: message + '!' }]);
+  await edit();
+  await expect(body).toHaveValue(message + '!');
+  await button('Use a template').click();
+  const part = dialog.getByLabel('Value', { exact: true });
+
+  await expect(part).toHaveValue(message + '!');
+  await part.press('Control+End');
+  await part.press('Enter');
+  await part.pressSequentially('QA');
+  await expect(part).toHaveValue(message + '!\nQA');
+  expect(edits).toHaveLength(1);
+  await button('Save').click();
+  await expect
+    .poll(() => edits[1]?.actions)
+    .toEqual([
+      { type: 'notify', notify_actor: true, message_template: { parts: [{ type: 'text', value: message + '!\nQA' }] } },
+    ]);
+  await edit();
+  await button('Use plain text').click();
+  await expect(body).toHaveValue(message + '!\nQA');
+});
+
+test('Tab and Escape discard a search without changing the row a manual rule runs on', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { dialog, button, runs } = await openReviewRule(page, integrationsURL, { type: 'manual' });
+
+  await button('Run now').click();
+  const input = dialog.getByRole('combobox');
+  const option = dialog.getByRole('option', { name: 'Review launch plan' });
+
+  await input.fill('Review');
+  await option.click();
+  for (const key of ['Tab', 'Escape']) {
+    await input.fill('Rev');
+    await expect(option).toBeVisible();
+    await input.press(key);
+    await expect(dialog).toBeVisible();
+    await expect(option).toHaveCount(0);
+    await expect(input).toHaveValue('Review launch plan');
+    await expect(input).toHaveAttribute('data-row-id', selectedRow);
+  }
+
+  await expect(input).toBeFocused();
+  await button('Run now').click();
+  await expect(dialog.getByRole('status')).toHaveText('Run queued.');
+  expect(runs).toEqual([{ row_id: selectedRow, expected_revision: 1, request_id: expect.any(String) }]);
+});
+
+test('ordinary clicks toggle watched properties without dropping other choices', async ({ page, integrationsURL }) => {
+  const { dialog, button, edit, edits } = await openReviewRule(page, integrationsURL, {
+    type: 'row_updated',
+    field_ids: ['title'],
+  });
+
+  await edit();
+  await dialog.getByRole('button', { name: /^When/ }).click();
+  const list = dialog.locator('select[multiple]').first();
+  const selected = () => list.evaluate((node: HTMLSelectElement) => Array.from(node.selectedOptions, (o) => o.value));
+
+  await list.scrollIntoViewIfNeeded();
+  const point = await list.evaluate((node: HTMLSelectElement) => {
+    const rect = node.getBoundingClientRect();
+
+    return { x: rect.x + 30, y: rect.y + 5, height: node.options[0].getBoundingClientRect().height };
+  });
+  const toggle = (i: number) => page.mouse.click(point.x, point.y + (i + 0.5) * point.height);
+
+  await toggle(1);
+  await expect.poll(selected).toEqual(['title', 'points']);
+  await toggle(2);
+  await expect.poll(selected).toEqual(['title', 'points', 'phone']);
+  await toggle(0);
+  await expect.poll(selected).toEqual(['points', 'phone']);
+  await list.press('ArrowDown');
+  await list.press('Enter');
+  await expect.poll(selected).toEqual(['phone']);
+  await list.press('Space');
+  await button('Save').click();
+  await expect.poll(() => edits[0]?.trigger).toEqual({ type: 'row_updated', field_ids: ['points', 'phone'] });
 });

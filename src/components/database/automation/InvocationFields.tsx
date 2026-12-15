@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
@@ -36,6 +36,8 @@ export function InvocationFields({
   rowScope?: string;
 }) {
   const { t, i18n } = useTranslation();
+  const intervalErrorId = useId();
+  const endErrorId = useId();
   const scheduled = rule.trigger.type === 'scheduled';
   const [currentRule, setCurrentRule] = useState(rule);
   const rowRequired = useMemo(() => !scheduled || scheduleRequiresSourceRow(currentRule), [currentRule, scheduled]);
@@ -235,6 +237,8 @@ export function InvocationFields({
                   <Input
                     type='number'
                     aria-invalid={invalidInterval}
+                    aria-describedby={invalidInterval ? intervalErrorId : undefined}
+                    variant={invalidInterval ? 'destructive' : 'default'}
                     min={1}
                     max={999}
                     step={1}
@@ -243,7 +247,11 @@ export function InvocationFields({
                     onChange={(e) => set({ interval: Number(e.target.value) })}
                   />
                 </label>
-                {invalidInterval && <p className='text-xs text-text-error'>{t('databaseAutomation.invalidInterval')}</p>}
+                {invalidInterval && (
+                  <p id={intervalErrorId} className='text-xs text-text-error'>
+                    {t('databaseAutomation.invalidInterval')}
+                  </p>
+                )}
               </div>
             )}
             {customRecurrence && schedule.frequency === 'weekly' && (
@@ -279,11 +287,17 @@ export function InvocationFields({
                   type='date'
                   min={schedule.starts_on}
                   aria-invalid={invalidEnd}
+                  aria-describedby={invalidEnd ? endErrorId : undefined}
+                  variant={invalidEnd ? 'destructive' : 'default'}
                   value={schedule.ends_on || ''}
                   onChange={(e) => set({ ends_on: e.target.value || undefined })}
                 />
               </label>
-              {invalidEnd && <p className='text-xs text-text-error'>{t('databaseAutomation.invalidEndDate')}</p>}
+              {invalidEnd && (
+                <p id={endErrorId} className='text-xs text-text-error'>
+                  {t('databaseAutomation.invalidEndDate')}
+                </p>
+              )}
             </div>
             <label className='flex min-w-0 flex-col gap-1'>
               {t('databaseAutomation.localTime')}

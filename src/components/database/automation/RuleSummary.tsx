@@ -5,6 +5,8 @@ import type { RuleAction, RuleTrigger } from '@/application/services/js-services
 import { ReactComponent as DownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { cn } from '@/lib/utils';
 
+import { AutomationTooltip } from './AutomationTooltip';
+
 import type { RuleField } from './model';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
@@ -64,19 +66,19 @@ export function RuleSection({
 
   return (
     <section className={cn('min-w-0 rounded-400 border border-border-primary', invalid && 'border-border-error-thick')}>
-      <button
-        type='button'
-        aria-controls={id}
-        aria-expanded={open}
-        onClick={toggle}
-        className='flex min-h-10 w-full items-center gap-2 rounded-400 px-3 py-2 text-left hover:bg-fill-content-hover focus-visible:outline-border-theme-thick'
-      >
-        <span className='shrink-0 font-medium'>{label}</span>
-        <span className='min-w-0 flex-1 truncate text-text-secondary' title={summary}>
-          {summary}
-        </span>
-        <DownIcon aria-hidden className={cn('h-4 w-4 shrink-0 text-icon-secondary', open && 'rotate-180')} />
-      </button>
+      <AutomationTooltip label={summary}>
+        <button
+          type='button'
+          aria-controls={id}
+          aria-expanded={open}
+          onClick={toggle}
+          className='flex min-h-10 w-full items-center gap-2 rounded-400 px-3 py-2 text-left hover:bg-fill-content-hover focus-visible:outline-border-theme-thick'
+        >
+          <span className='shrink-0 font-medium'>{label}</span>
+          <span className='min-w-0 flex-1 truncate text-text-secondary'>{summary}</span>
+          <DownIcon aria-hidden className={cn('h-4 w-4 shrink-0 text-icon-secondary', open && 'rotate-180')} />
+        </button>
+      </AutomationTooltip>
       <div id={id} hidden={!open}>
         <div className='flex min-w-0 flex-col gap-2 px-3 pb-3'>{children}</div>
       </div>

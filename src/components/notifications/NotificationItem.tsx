@@ -161,6 +161,8 @@ function ReminderContent({ notification }: { notification: Notification }) {
 }
 
 function GenericContent({ notification, openPage }: { notification: Notification; openPage: (view: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const failure = notification.type === 'automation_run_failed' ? pickText(notification.metadata, ['failure_code']) : '';
   const automation = notification.type === 'automation_notification' || notification.type === 'automation_run_failed';
   const message = notification.type === 'automation_notification' ? pickText(notification.metadata, ['message']) : '';
   const actor = pickText(notification.metadata, ['actor_name', 'requester_name', 'inviter_name']);
@@ -187,7 +189,11 @@ function GenericContent({ notification, openPage }: { notification: Notification
         <div className={'truncate text-xs leading-[18px] text-text-secondary'}>{secondary}</div>
       )}
       {message && <AutomationMessage message={message} workspace={notification.workspaceId} openPage={openPage} />}
-      {notification.type === 'automation_run_failed' && <div className='text-sm text-text-secondary'>{humanizeType(pickText(notification.metadata, ['failure_code']))}</div>}
+      {failure && (
+        <div className='text-sm text-text-secondary'>
+          {t(`databaseAutomation.reasons.${failure}`, { defaultValue: humanizeType(failure) })}
+        </div>
+      )}
       {detail && (
         <div className={'mt-0.5 line-clamp-2 text-sm leading-5 text-text-primary'}>{detail}</div>
       )}

@@ -8,15 +8,11 @@ import { FieldType } from '@/application/database-yjs/database.type';
 import { type YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { configuredServerUrl } from '@/utils/server-info';
 
+import { AutomationDialogContent } from './AutomationDialogContent';
+import { pendingButtonSubmission, type ButtonSubmission } from './buttonSubmission';
 import { type Capabilities } from './model';
 import { useEditorCapabilities } from './useAutomationCapabilities';
 
@@ -35,21 +31,23 @@ export function ButtonCell({ rowId, fieldId, field }: { rowId: string; fieldId: 
     t('databaseAutomation.run');
   const database = db?.get(YjsDatabaseKey.id);
   const workspace = context?.workspaceId;
-  const scope = [workspace, database, rowId, fieldId, user?.uuid].join('/');
 
   if (
     !caps.enabled ||
     !caps.triggers.includes('button') ||
-    !user ||
+    !user?.uuid ||
     !workspace ||
     !database ||
     context?.dataSource?.type === 'history'
   )
     return <span className='truncate'>{label}</span>;
-  return <ActiveButtonCell key={scope} {...{ workspace, database, rowId, fieldId, caps, label, waiting }} />;
+  const scope = JSON.stringify([configuredServerUrl(), user.uuid, workspace, database, rowId, fieldId]);
+
+  return <ActiveButtonCell key={scope} {...{ scope, workspace, database, rowId, fieldId, caps, label, waiting }} />;
 }
 
 function ActiveButtonCell({
+  scope,
   workspace,
   database,
   rowId,
@@ -58,6 +56,7 @@ function ActiveButtonCell({
   label,
   waiting,
 }: {
+  scope: string;
   workspace: string;
   database: string;
   rowId: string;
@@ -67,7 +66,7 @@ function ActiveButtonCell({
   waiting: boolean;
 }) {
   const { t } = useTranslation();
-  const [gesture, setGesture] = useState<string>();
+  const [gesture, setGesture] = useState<{ id: string; pending?: ButtonSubmission }>();
   const active = useRef(false);
   const open = gesture !== undefined;
   const dismiss = useCallback(() => {
@@ -86,6 +85,7 @@ function ActiveButtonCell({
     >
       <DialogTrigger asChild>
         <Button
+          className='automation-focus'
           size='sm'
           variant='outline'
           type='button'
@@ -95,33 +95,35 @@ function ActiveButtonCell({
             e.preventDefault();
             if (active.current) return;
             active.current = true;
-            setGesture(uuid());
+            // Capture the outstanding run at click time, before the lazy dialog loads.
+            const pending = pendingButtonSubmission(scope);
+
+            setGesture({ id: pending?.request.request_id ?? uuid(), pending });
           }}
         >
           {label}
         </Button>
       </DialogTrigger>
-      <DialogContent
-        className='flex max-h-[85vh] w-[min(36rem,94vw)] flex-col overflow-auto'
-        onClick={(e) => e.stopPropagation()}
-      >
+      <AutomationDialogContent onClick={(e) => e.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription className='sr-only'>{t('databaseAutomation.buttonTooltip')}</DialogDescription>
         </DialogHeader>
         {open && (
           <Suspense fallback={<p role='status'>{t('databaseAutomation.loading')}</p>}>
-            <fieldset disabled={waiting}>
+            <fieldset className='min-w-0' disabled={waiting}>
               {waiting && <p role='status'>{t('databaseAutomation.loadError')}</p>}
               <ButtonControl
-                initialClickId={gesture}
+                initialClickId={gesture.id}
+                initialSubmission={gesture.pending}
+                cellKey={scope}
                 onNavigated={dismiss}
                 {...{ workspace, database, row: rowId, field: fieldId, caps }}
               />
             </fieldset>
           </Suspense>
         )}
-      </DialogContent>
+      </AutomationDialogContent>
     </Dialog>
   );
 }

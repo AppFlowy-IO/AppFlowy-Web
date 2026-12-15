@@ -8,7 +8,6 @@ import {
   ButtonConnector,
   ButtonInvocation,
   DatabaseRule,
-  isRuleConflict,
   ruleApi,
 } from '@/application/services/js-services/http/automation-api';
 import { listConnections } from '@/application/services/js-services/http/integration-api';
@@ -17,6 +16,7 @@ import { Button } from '@/components/ui/button';
 
 import { RuleForm } from './AutomationEditor';
 import { ButtonResult } from './ButtonResult';
+import { releaseButtonSubmission, submitButton, type ButtonSubmission } from './buttonSubmission';
 import { activeWebhooks } from './destinations';
 import { ConnectAccount } from './DestinationSettings';
 import { Capabilities } from './model';
@@ -30,6 +30,8 @@ type Scope = {
   caps: Capabilities;
   onNavigated?: () => void;
   initialClickId?: string;
+  initialSubmission?: ButtonSubmission;
+  cellKey?: string;
 };
 type Destinations = Partial<Record<ButtonConnector['kind'], Item[]>>;
 
@@ -51,7 +53,17 @@ async function destinations(workspace: string, binding: ButtonBinding, signal: A
   return items;
 }
 
-export function ButtonControl({ workspace, database, row, field, caps, onNavigated, initialClickId }: Scope) {
+export function ButtonControl({
+  workspace,
+  database,
+  row,
+  field,
+  caps,
+  onNavigated,
+  initialClickId,
+  initialSubmission,
+  cellKey,
+}: Scope) {
   const { t } = useTranslation();
   const { properties } = usePropertiesSelector(false);
   const [reload, setReload] = useState(0);
@@ -62,41 +74,52 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
   const [editor, setEditor] = useState<{ id: string; base?: DatabaseRule }>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [sendError, setSendError] = useState<'conflict' | 'saveError'>();
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<ButtonSubmission>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  const pending = useRef<ButtonInvocation>();
+  const pending = useRef(initialSubmission);
+  const submitting = busy && !!pending.current && !sendError;
 
   const consumedClick = useRef<string>();
-  const submit = useCallback(
-    async (binding: ButtonBinding, connections: Record<number, string>, clickId?: string) => {
-      if (!binding.enabled || sending.current) return;
-      sending.current = true;
-      setBusy(true);
-      setSendError(undefined);
-      try {
-        const request = (pending.current ??= {
-          request_id: clickId ?? uuid(),
-          ...(caps.buttonInteractions &&
-            binding.presentation_digest && { presentation_digest: binding.presentation_digest }),
-          automation_id: binding.automation_id,
-          expected_revision: binding.revision,
-          connections: binding.connectors.map((c) => ({
-            action_index: c.action_index,
-            connection_id: connections[c.action_index],
-          })),
-        });
+  const follow = useCallback(async (attempt: ButtonSubmission, signal?: AbortSignal) => {
+    pending.current = attempt;
+    sending.current = true;
+    setBusy(true);
+    setSendError(undefined);
+    const result = await attempt.outcome;
 
-        await ruleApi.invokeButton(workspace, database, row, field, request);
-        setDone(true);
-      } catch (e) {
-        setSendError(isRuleConflict(e) ? 'conflict' : 'saveError');
-      } finally {
-        sending.current = false;
-        setBusy(false);
-      }
+    if (signal?.aborted) return;
+    sending.current = false;
+    setBusy(false);
+    if (result !== 'retry') pending.current = undefined;
+    if (result === 'queued') setDone(attempt);
+    else setSendError(result === 'conflict' ? 'conflict' : 'saveError');
+    return result;
+  }, []);
+
+  const submit = useCallback(
+    (binding: ButtonBinding, connections: Record<number, string>, clickId?: string) => {
+      if (!binding.enabled || sending.current) return;
+      // Retries must replay the whole request, including the connection choices and presentation.
+      const request: ButtonInvocation = pending.current?.request ?? {
+        request_id: clickId ?? uuid(),
+        ...(caps.buttonInteractions &&
+          binding.presentation_digest && { presentation_digest: binding.presentation_digest }),
+        automation_id: binding.automation_id,
+        expected_revision: binding.revision,
+        connections: binding.connectors.map((c) => ({
+          action_index: c.action_index,
+          connection_id: connections[c.action_index],
+        })),
+      };
+
+      void follow(
+        submitButton(cellKey, request, !!binding.has_open_target, () =>
+          ruleApi.invokeButton(workspace, database, row, field, request)
+        )
+      );
     },
-    [caps.buttonInteractions, workspace, database, row, field]
+    [caps.buttonInteractions, workspace, database, row, field, cellKey, follow]
   );
 
   useEffect(() => {
@@ -112,8 +135,7 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
     setSendError(undefined);
     setSelected({});
     setOptions({});
-    setDone(false);
-    pending.current = undefined;
+    setDone(undefined);
     void ruleApi
       .list(workspace, database, signal, row)
       .then((v) => publish(setRules, v.items))
@@ -123,7 +145,34 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
       });
     async function read() {
       try {
+        const resumed = pending.current;
+
+        if (resumed) {
+          consumedClick.current = initialClickId;
+          if ((await follow(resumed, signal)) !== 'retry' || signal.aborted) return;
+        }
+
         const selected = await ruleApi.resolveButton(workspace, database, row, field, signal);
+
+        if (signal.aborted) return;
+        if (resumed) {
+          const { request } = resumed;
+          const digest = caps.buttonInteractions ? selected.presentation_digest : undefined;
+
+          // Never offer an old retry under a new confirmation or a replacement rule.
+          if (
+            request.automation_id !== selected.automation_id ||
+            request.expected_revision !== selected.revision ||
+            request.presentation_digest !== digest
+          ) {
+            releaseButtonSubmission(cellKey, resumed);
+            pending.current = undefined;
+            setSendError('conflict');
+            return;
+          }
+
+          setSelected(Object.fromEntries(request.connections.map((c) => [c.action_index, c.connection_id])));
+        }
 
         if (selected.enabled) publish(setOptions, await destinations(workspace, selected, signal));
         publish(setBinding, selected);
@@ -136,7 +185,7 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
             Array.isArray(selected.connectors) &&
             !selected.connectors.length
           ) {
-            void submit(selected, {}, initialClickId);
+            submit(selected, {}, initialClickId);
           }
         }
       } catch (e) {
@@ -147,7 +196,7 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
 
     void read();
     return () => controller.abort();
-  }, [workspace, database, row, field, reload, initialClickId, caps.buttonInteractions, submit]);
+  }, [workspace, database, row, field, reload, initialClickId, caps.buttonInteractions, submit, follow, cellKey]);
 
   async function setup() {
     if (!rules || sending.current) return;
@@ -192,16 +241,16 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
           {t(loadFailed ? 'databaseAutomation.loadError' : 'databaseAutomation.conflict')}{' '}
           <Button onClick={() => setReload((n) => n + 1)}>{t('databaseAutomation.reload')}</Button>
         </p>
-      ) : binding === undefined ? (
-        <p role='status'>{t('databaseAutomation.loading')}</p>
-      ) : binding === null || !binding.enabled ? (
-        <p>{t(binding === null ? 'databaseAutomation.buttonUnconfigured' : 'databaseAutomation.buttonDisabled')}</p>
       ) : done ? (
-        caps.buttonInteractions && binding.has_open_target && pending.current ? (
-          <ButtonResult {...{ workspace, database, row, field, onNavigated }} requestId={pending.current.request_id} />
+        caps.buttonInteractions && done.hasOpenTarget ? (
+          <ButtonResult {...{ workspace, database, row, field, onNavigated }} requestId={done.request.request_id} />
         ) : (
           <p role='status'>{t('databaseAutomation.buttonQueued')}</p>
         )
+      ) : binding === undefined ? (
+        <p role='status'>{t(submitting ? 'databaseAutomation.buttonSending' : 'databaseAutomation.loading')}</p>
+      ) : binding === null || !binding.enabled ? (
+        <p>{t(binding === null ? 'databaseAutomation.buttonUnconfigured' : 'databaseAutomation.buttonDisabled')}</p>
       ) : (
         <>
           {caps.buttonInteractions && binding.confirmation && (
@@ -230,11 +279,13 @@ export function ButtonControl({ workspace, database, row, field, caps, onNavigat
               </fieldset>
             ) : null
           )}
-          {sendError && <p role='alert'>{t('databaseAutomation.saveError')}</p>}
+          {submitting && <p role='status'>{t('databaseAutomation.buttonSending')}</p>}
+          {sendError && <p role='alert'>{t('databaseAutomation.buttonUnconfirmed')}</p>}
           <Button
             type='button'
+            loading={submitting}
             disabled={busy || !binding.connectors.every((c) => selected[c.action_index])}
-            onClick={() => void submit(binding, selected)}
+            onClick={() => submit(binding, selected)}
           >
             {t(sendError ? 'databaseAutomation.retry' : 'databaseAutomation.run')}
           </Button>

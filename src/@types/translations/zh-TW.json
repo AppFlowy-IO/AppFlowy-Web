@@ -53,6 +53,13 @@
       "person_field": "屬性中的人員"
     },
     "buttonProperty": "按鈕",
+    "invalidButtonText": "最多可輸入 {{max}} 個字元，不能包含控制字元。",
+    "invalidButtonUrl": "請輸入不含空格或登入資訊的 HTTP 或 HTTPS 連結（最多 2,048 位元組）。",
+    "invalidButtonPage": "請輸入此工作區中的頁面連結或有效的頁面 ID。",
+    "chooseCreatedStep": "請選擇建立該列的步驟。",
+    "buttonSending": "正在提交執行要求…",
+    "buttonUnconfirmed": "無法確認是否已執行。請重試以檢查或重新提交相同的要求。",
+    "invalidRelationRow": "請輸入尚未列出的有效列 ID。最多可新增 128 列。",
     "buttonTooltip": "為此列執行自動化",
     "buttonLabel": "按鈕標籤",
     "buttonDefault": "預設自動化",

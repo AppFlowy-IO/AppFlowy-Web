@@ -11,7 +11,7 @@ import type { PropertyValue, RuleAction, RuleTrigger } from '@/application/servi
 import { YjsDatabaseKey } from '@/application/types';
 import { useMentionableUsers } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 
 import {
   Capabilities,
@@ -27,6 +27,7 @@ import {
 } from './model';
 import { PropertyEditedFields } from './PropertyEditedFields';
 import { RichActionContext } from './RichActionText';
+import { Select } from './Select';
 import { TextFields } from './TextFields';
 import { SourceValue, WorkflowFields } from './WorkflowFields';
 
@@ -41,13 +42,11 @@ function Choice({
   value,
   onChange,
   children,
-  multiple = false,
 }: {
   label: string;
-  value: string | string[];
+  value: string;
   onChange: (values: string[]) => void;
   children: ReactNode;
-  multiple?: boolean;
 }) {
   return (
     <label className='flex flex-col gap-1 text-sm text-text-secondary'>
@@ -55,8 +54,6 @@ function Choice({
       <select
         aria-label={label}
         className={selectClass}
-        multiple={multiple}
-        size={multiple ? 3 : undefined}
         value={value}
         onChange={(e) => onChange(selected(e.currentTarget))}
       >
@@ -181,18 +178,14 @@ export function TriggerFields({
         </>
       )}
       {['row_updated', 'row_created_or_updated'].includes(trigger.type) && (
-        <Choice
+        <Select
           multiple
+          size={3}
           label={t('databaseAutomation.watchFields')}
           value={trigger.field_ids || []}
-          onChange={(ids) => onChange({ type: trigger.type, field_ids: ids })}
-        >
-          {fields.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </Choice>
+          options={fields}
+          change={(ids) => onChange({ type: trigger.type, field_ids: ids })}
+        />
       )}
     </>
   );
@@ -312,40 +305,30 @@ function NotifyFields({
           {t('databaseAutomation.notifyActor')}
         </label>
       )}
-      <Choice
+      <Select
         multiple
+        size={3}
         label={t('databaseAutomation.people')}
         value={action.user_ids || []}
-        onChange={(user_ids) => change({ ...action, user_ids })}
-      >
-        {(action.user_ids || [])
-          .filter((id) => !users.some((p) => p.person_id === id))
-          .map((id) => (
-            <option value={id} key={id}>
-              {id}
-            </option>
-          ))}
-        {users.map((p) => (
-          <option key={p.person_id} value={p.person_id}>
-            {p.name || p.email}
-          </option>
-        ))}
-      </Choice>
+        options={[
+          ...(action.user_ids || [])
+            .filter((id) => !users.some((p) => p.person_id === id))
+            .map((id) => ({ id, name: id })),
+          ...users.map((p) => ({ id: p.person_id, name: p.name || p.email })),
+        ]}
+        change={(user_ids) => change({ ...action, user_ids })}
+      />
       {hasRow ? (
-        <Choice
+        <Select
           multiple
+          size={3}
           label={t('databaseAutomation.peopleFields')}
           value={action.person_field_ids || []}
-          onChange={(person_field_ids) => change({ ...action, person_field_ids })}
-        >
-          {fields
-            .filter((f) => [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(f.type))
-            .map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-        </Choice>
+          options={fields.filter((f) =>
+            [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(f.type)
+          )}
+          change={(person_field_ids) => change({ ...action, person_field_ids })}
+        />
       ) : (
         action.person_field_ids?.map((id) => (
           <div key={id}>
@@ -364,6 +347,7 @@ function NotifyFields({
       )}
       {extended ? (
         <TextFields
+          multiline
           label={t('databaseAutomation.message')}
           fields={hasRow ? fields : []}
           previous={previous}
@@ -383,9 +367,13 @@ function NotifyFields({
           }}
         />
       ) : (
-        <label>
+        <label className='flex min-w-0 flex-col gap-1'>
           {t('databaseAutomation.message')}
-          <Input
+          <TextareaAutosize
+            minRows={4}
+            maxRows={12}
+            aria-label={t('databaseAutomation.message')}
+            className='w-full py-2'
             value={typeof action.message === 'string' ? action.message : ''}
             onChange={(e) => change({ ...action, message: e.target.value })}
           />
