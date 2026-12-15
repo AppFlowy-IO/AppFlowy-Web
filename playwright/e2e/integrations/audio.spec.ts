@@ -314,9 +314,19 @@ test('copy actions show shared success toasts and pasted block mentions use the 
   await (await more(page)).getByRole('button', { name: 'Copy link to original', exact: true }).click();
   await expect(page.locator('[data-sonner-toast][data-type="success"]').last()).toHaveText('Copied to clipboard');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('sample-3s.mp3');
-  await (await more(page)).getByRole('button', { name: 'Copy link to block', exact: true }).click();
+  const blockId = await block(page).getAttribute('data-block-id');
+  const expected = new URL(fixturePath, page.url());
+
+  expect(blockId).toBeTruthy();
+  expected.searchParams.set('blockId', blockId!);
+  const menu = await more(page);
+
+  await menu.getByRole('button', { name: 'Copy link to block', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expected.href);
   const editor = page.getByTestId('editor-content');
   const bounds = (await editor.boundingBox())!;
+
   await editor.click({ position: { x: 20, y: bounds.height - 200 } });
   await editor.locator('[data-block-type="paragraph"]').last().click();
   await page.keyboard.press('ControlOrMeta+v');

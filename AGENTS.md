@@ -232,6 +232,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #800. Audio’s three-dot menu can start moving after Playwright first reports a stable row. Wait for the menu paper to finish entering before clicking. For Copy link to block, check menu dismissal and the exact clipboard URL for the audio block before clicking the editor and pasting its filename mention.
+
 - PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
 
 - PR #773 follow-up (2026-12-13). Both Jest failures reproduced on the tested `main` commit `82dd87776`. The mention metrics test now checks that the panel stays closed on keydown, opens when Slate inserts `+`, and reports one dismissed session. #789 moved #785's unlisted `dashboard.widget.copyFailed` to `error.widgetCopyFailed`.

@@ -37,7 +37,12 @@ export async function embed(page: Page, url = new URL('/fixtures/sample-3s.mp3',
 export async function more(page: Page) {
   await block(page).first().hover();
   await block(page).first().getByRole('button', { name: 'Audio options', exact: true }).click();
-  return page.getByTestId('audio-menu');
+  const menu = page.getByTestId('audio-menu');
+
+  // A row can pass Playwright's stability check before the Grow transition
+  // starts moving it. Wait for the menu paper to finish entering before aiming.
+  await expect(page.locator('.MuiPopover-paper').filter({ has: menu })).toHaveCSS('opacity', '1');
+  return menu;
 }
 
 // A fixture runs for every spec, including multiple specs in the same worker.
