@@ -136,6 +136,14 @@ Both use the same serialized rule and reopen without changing the time zone.
   filter on a copy. Preserve fixed values. Existing-page Apply keeps the
   destination ID. Replacement requires confirmation. Properties and
   appearance are separate writes and can fail after the body succeeds.
+- **Self-relations.** For a relation targeting the template's own database,
+  **This page** on Web and **This row** on Desktop store `@this_page` under
+  the property ID in `appflowy_template_fields`. Resolve it to each new row
+  ID, or to the existing row ID when applying properties. Mentions still use
+  the document ID. The reserved UUID for linked-view filters stays in filters.
+  Preserve the fixed choice in the archive. A supplied creation value wins.
+  Recheck the relation target when copying and verify both sides after a
+  rename and reload. An older reader can use its saved fixed default.
 - **Repeat.** Cloud owns top-level schedules for connected workspaces.
   A failed request never starts a local timer. Only Premium Local runs
   schedules on the device. Nested `row_template_repeat:<id>` entries in
@@ -158,6 +166,7 @@ assertions in the suites. Record execution results separately for each PR.
 
 | Cloud behavior | Web Playwright BDD | Desktop Flutter BDD |
 | --- | --- | --- |
+| Scheduled self-relations | Run `row-template-relation` with `RUN_CLOUD_TEMPLATE_SELF_RELATIONS=1`. Check the related row and reciprocal row against the scheduled ID. | Run `cloud_row_template_relations` with `--dart-define=RUN_CLOUD_TEMPLATE_SELF_RELATIONS=true` against a Cloud build that resolves `@this_page`. |
 | Read, edit and stop | A second browser context reads the weekly rule, changes to a yearly leap day, loses the successful response and retries. The first reads the change and stops it. | `cloud_row_template_repeat` exchanges monthly, yearly and daily edits with a separate HTTP client for the same account. |
 | Invalid edits | A request interceptor changes one field at a time. The real endpoint rejects the interval, date and zone. Reopening shows the last saved rule. | `cloud_row_template_repeat` sends invalid settings through the HTTP client and checks that the saved rule survives. |
 | Date and creator | Web leaves the app before the due minute. The test reads persisted title, date and person cells from Cloud, then reopens the row and the original template. | `cloud_row_template_repeat` checks the scheduled properties and both mentions across a UTC date boundary. |
@@ -168,6 +177,14 @@ assertions in the suites. Record execution results separately for each PR.
 | Deleted source | After a confirmed deletion, the worker retires the rule without adding a row. | `cloud_row_template_repeat` checks deletion before the due minute, retirement and unchanged row IDs. |
 | Older template writer | A simulated client updates only the ordered array, leaving the digest and per-ID record stale. Cloud publishes the new title and archived body once. Web reopens the same template ID and daily UTC rule, then stops it. | Current Desktop writes both formats. This browser scenario simulates an earlier writer. |
 | Older Cloud | Only the schedule request returns HTTP 404. Manual creation remains usable. | `test/bdd/database/template_schedule_sync.feature` uses the Flutter widget harness to check the unsupported state and offline retry on desktop and mobile. |
+
+For manual self-relations, compare the **This page** scenario in
+`row-template-relation` with the **A template relation follows each new row**
+scenario in `row_template_workflows`. Both check IDs after creating two rows
+and applying properties to an existing row. Web also renames the copies and
+reloads. Desktop checks that applying only the body leaves the relation alone.
+The Flutter widget scenario `test/bdd/database/template_self_relation.feature`
+checks which fields offer the option and switches back to the fixed value.
 
 For local workspaces, `row_template_workflows` closes the grid before
 making each of two rules due in turn. Reopening adds one row each time and

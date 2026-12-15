@@ -129,7 +129,7 @@ export class CalendarEventDraft {
     this.meta = root.get(YjsEditorKey.meta) as Y.Map<unknown>;
     const templates = readDatabaseRowTemplateState(database, undefined, source.activeViewId);
     const selected = templates.templates.find((item) => item.templateId === templates.defaultTemplateId);
-    const template = selected ? resolveTemplate(selected, rowDocumentIdFromRowId(this.id), actor).template : undefined;
+    const template = selected ? resolveTemplate(selected, { documentId: rowDocumentIdFromRowId(this.id), rowId: this.id, database }, actor).template : undefined;
 
     this.templateId = template?.templateId;
     const start = selection.allDay ? dayjs(selection.start).startOf('day').toDate() : selection.start;

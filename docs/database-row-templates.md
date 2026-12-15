@@ -22,6 +22,12 @@ persistent override. **Use database default in this view** clears it.
 - Open a date or person property to choose a dynamic value. **Saved value**
   restores the original fixed value. Setting a new fixed value also removes
   the dynamic choice.
+- If a relation points to the template's own database, open the property and
+  choose **When duplicated → This page**. Each new row links to itself. On an
+  existing page, enable **Apply properties** to link that row to itself.
+  **Saved value** restores the previous fixed selection. Two-way relations
+  update the reciprocal property too. Older clients and workers that do
+  not recognize this choice can use only the saved fixed value.
 - In a linked database inside a template, a relation filter targeting the parent
   database can use **This page**. Each copy resolves the filter to its own row.
 - On a blank page, pick a saved template under **Choose a template** to insert
@@ -145,6 +151,9 @@ each client. Check that the template still has its original title and body.
 Then edit a Desktop paragraph in Web and verify the saved text on Desktop.
 An edit can look correct in Slate even when the stored paragraph is stale.
 
-The **This page** filter has component and graph coverage. The browser relation
-scenarios cover fixed and reciprocal relations, rollups and a linked grid.
-The live **This page** browser journey is still open.
+The **This page** relation property has browser scenarios for creation, Apply,
+reload and scheduled rows. They compare both ends of each link with the
+destination's actual row ID. Set `RUN_CLOUD_TEMPLATE_SELF_RELATIONS=1` for the
+scheduled case when the worker supports this property. The linked-view
+**This page** filter has separate component and graph coverage. Its live
+browser scenario is still open.

@@ -64,6 +64,8 @@ it('keeps existing text literal until an explicit pick and preserves both sides 
 it('ignores email, partial words and IME confirmation and dismisses without enabling expansion', () => {
   const { doc, input, enter } = setup();
 
+  enter('@');
+  expect(screen.queryByTestId('template-mention-@this_page')).toBeNull();
   enter('mail@me');
   expect(screen.queryByTestId('template-mention-@me')).toBeNull();
   enter('@member', 3);

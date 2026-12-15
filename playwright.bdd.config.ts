@@ -24,6 +24,8 @@ function optInSuites(): RegExp | undefined {
   const skipped = [
     // Requires a Cloud with the durable row template worker (Cloud Premium #1836).
     ...(process.env.RUN_CLOUD_TEMPLATE_SCHEDULES === '1' ? [] : ['@cloud-template-schedules']),
+    // Requires the worker to resolve This page on scheduled relation properties.
+    ...(process.env.RUN_CLOUD_TEMPLATE_SELF_RELATIONS === '1' ? [] : ['@cloud-template-self-relations']),
     ...(process.env.RUN_LARGE_DATABASE ? [] : ['@large-database']),
     ...(process.env.RUN_DASHBOARD_PERF ? [] : ['@dashboard-perf']),
     ...(process.env.RUN_NATHAN_EMPLOYEES ? [] : ['@nathan-employees']),

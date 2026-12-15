@@ -2,7 +2,9 @@ import dayjs from 'dayjs';
 import { fromBase64 } from 'lib0/buffer';
 import * as Y from 'yjs';
 
-import { Mention, MentionType, User, YjsEditorKey } from '@/application/types';
+import { FieldType } from '@/application/database-yjs/database.type';
+import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
+import { Mention, MentionType, User, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
 import { decodeTemplateDocumentSnapshot, readTemplateDocumentEmptiness } from './document';
 
@@ -12,6 +14,8 @@ export const variablesKey = 'appflowy_template_variables';
 export const fieldsKey = 'appflowy_template_fields';
 export const tokens = ['@today', '@today+7', '@now', '@me'] as const;
 export type TemplateToken = (typeof tokens)[number];
+// This page is a property choice only. It is never a text or mention token.
+export type TemplatePropertyToken = TemplateToken | '@this_page';
 export type TemplateActor = Pick<User, 'uuid' | 'name'>;
 type Data = Record<string, unknown>;
 type Insert = { insert: string; attributes?: Data };
@@ -31,11 +35,11 @@ function isToken(value: unknown): value is TemplateToken {
   return tokens.some((token) => token === value);
 }
 
-export function variableFields(data: Data): Record<string, TemplateToken> {
+export function variableFields(data: Data): Record<string, TemplatePropertyToken> {
   const fields = data[fieldsKey];
 
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return {};
-  return Object.fromEntries(Object.entries(fields).filter(([, token]) => isToken(token)));
+  return Object.fromEntries(Object.entries(fields).filter(([, token]) => isToken(token) || token === '@this_page'));
 }
 
 export function variableMention(token: TemplateToken, now = new Date()): Mention & { template_when: TemplateToken } {
@@ -53,7 +57,7 @@ export function variableMention(token: TemplateToken, now = new Date()): Mention
 // share the same page markers and must remain reusable after each creation.
 export function resolveTemplate(
   source: DatabaseRowTemplate,
-  destination: string,
+  destination: { documentId: string; rowId: string; database: YDatabase },
   actor?: TemplateActor,
   live?: Y.Doc,
   now = new Date()
@@ -101,6 +105,24 @@ export function resolveTemplate(
     }
 
     for (const [id, token] of Object.entries(fields)) {
+      if (token === '@this_page') {
+        // Recheck the schema on every copy. A relation may have been retargeted
+        // or converted since this template was saved on another client.
+        const databaseId = destination.database.get(YjsDatabaseKey.id);
+        const field = destination.database.get(YjsDatabaseKey.fields)?.get(id);
+
+        if (
+          databaseId &&
+          field &&
+          Number(field.get(YjsDatabaseKey.type)) === FieldType.Relation &&
+          parseRelationTypeOption(field).database_id === databaseId
+        ) {
+          template.defaultCells[id] = { type: 'relation', value: [destination.rowId] };
+        }
+
+        continue;
+      }
+
       template.defaultCells[id] =
         token === '@me'
           ? { type: 'person', value: [creator().uuid] }
@@ -132,7 +154,11 @@ export function resolveTemplate(
 
       if (!isToken(token)) return op;
       if (token === '@me' && fixed.type === 'person') {
-        Object.assign(fixed, { person_id: creator().uuid, person_name: creator().name, page_id: destination });
+        Object.assign(fixed, {
+          person_id: creator().uuid,
+          person_name: creator().name,
+          page_id: destination.documentId,
+        });
       } else if (token !== '@me' && fixed.type === 'date') {
         Object.assign(fixed, { date: instant(token).format('YYYY-MM-DDTHH:mm:ss'), include_time: token === '@now' });
       } else return op;

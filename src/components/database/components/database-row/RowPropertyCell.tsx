@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FieldType, useCellSelector, useFieldSelector, useReadOnly } from '@/application/database-yjs';
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
+import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { YjsDatabaseKey } from '@/application/types';
 import ChecklistCell from '@/components/database/components/database-row/checklist/ChecklistCell';
 import FileMediaCell from '@/components/database/components/database-row/file-media/FileMediaCell';
@@ -32,8 +33,10 @@ function RowPropertyCell({
   const readOnly = useReadOnly();
   const { field, clock } = useFieldSelector(fieldId);
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
-  const dynamic = templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person);
-  const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId);
+  const relationTarget =
+    templateStyle && fieldType === FieldType.Relation && field ? parseRelationTypeOption(field).database_id : undefined;
+  const dynamic = templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person || !!relationTarget);
+  const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId, relationTarget);
   const isReadOnlyCell = readOnly || isFieldEditingDisabled(fieldType);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -138,7 +138,7 @@ export function useTemplateDestination(
           if (!live || readTemplateDocumentEmptiness(live) !== false) throw new Error('Missing template body');
         }
 
-        const resolved = resolveTemplate(selected, documentId, actor, live ?? undefined);
+        const resolved = resolveTemplate(selected, { documentId, rowId, database }, actor, live ?? undefined);
         let template = resolved.template;
 
         if (appearance && templateDecorationsNeedResolution(template) && sourceId && context.loadViewMeta) {

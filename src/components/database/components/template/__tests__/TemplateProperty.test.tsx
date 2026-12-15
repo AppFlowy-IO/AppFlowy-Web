@@ -3,13 +3,14 @@ import * as Y from 'yjs';
 
 import { FieldType } from '@/application/database-yjs';
 import type { TemplateDraft } from '@/application/database-yjs/template/draft';
-import { fieldsKey, templatePage } from '@/application/database-yjs/template/variables';
+import { fieldsKey, templatePage, variablesKey } from '@/application/database-yjs/template/variables';
 import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import { YDoc } from '@/application/types';
 
 import DateTimeCellPicker from '../../cell/date/DateTimeCellPicker';
 import PersonCellMenu from '../../cell/person/PersonCellMenu';
 import { TemplateParentContext } from '../TemplateParentContext';
+import { TemplatePropertyOptions, TemplatePropertyValue, useTemplateProperty } from '../TemplateProperty';
 
 const mockUpdate = jest.fn();
 const mockNotify = jest.fn();
@@ -111,4 +112,52 @@ it('never notifies a draft assignee, and keeps embedded row assignment unchanged
   fireEvent.click(screen.getByTestId('person-option-pat'));
   expect(mockNotify).toHaveBeenCalledTimes(1);
   expect(parent.changed).toHaveBeenCalledTimes(2);
+});
+
+it('only offers This page on a self-relation in the template row and keeps other property choices intact', () => {
+  const parent = setup();
+  const { doc } = parent.draft;
+
+  templatePage(doc).page.set('data', JSON.stringify({ [fieldsKey]: { owner: '@me' } }));
+  const close = jest.fn();
+
+  function Picker({ id, target }: { id: string; target: string }) {
+    const property = useTemplateProperty(id, 'related', target);
+
+    if (!property) return null;
+    return (
+      <>
+        {property.selected && <TemplatePropertyValue token={property.selected} />}
+        <TemplatePropertyOptions property={property} onOpenChange={close} />
+      </>
+    );
+  }
+
+  const picker = (id: string, target: string) => (
+    <TemplateParentContext.Provider value={parent}>
+      <Picker id={id} target={target} />
+    </TemplateParentContext.Provider>
+  );
+  const { rerender, unmount } = render(picker('ordinary', 'db'));
+
+  expect(screen.queryByRole('button')).toBeNull();
+  rerender(picker('draft', 'projects'));
+  expect(screen.queryByRole('button')).toBeNull();
+  rerender(picker('draft', 'db'));
+  const choice = screen.getByRole('button', { name: 'This page' });
+
+  expect(screen.queryByText('@this_page')).toBeNull();
+  expect(screen.queryByText('Today')).toBeNull();
+  fireEvent.click(choice);
+  expect(close).toHaveBeenCalledWith(false);
+  expect(choice.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getAllByText('This page')).toHaveLength(2);
+  expect(templatePage(doc).data[fieldsKey]).toEqual({ owner: '@me', related: '@this_page' });
+  expect(templatePage(doc).data[variablesKey]).toBeUndefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Saved value' }));
+  expect(choice.getAttribute('aria-pressed')).toBe('false');
+  expect(templatePage(doc).data[fieldsKey]).toEqual({ owner: '@me' });
+  expect(parent.changed).toHaveBeenCalledTimes(2);
+  unmount();
+  doc.destroy();
 });

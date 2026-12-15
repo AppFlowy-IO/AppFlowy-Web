@@ -1,7 +1,10 @@
 import * as Y from 'yjs';
 
+import { populateNewRowCells } from '@/application/database-yjs/dispatch/new-row-cells';
+import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
+import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { getChildrenArray, getTextMap } from '@/application/slate-yjs/utils/yjs';
-import { YSharedRoot } from '@/application/types';
+import { YDatabase, YDatabaseField, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 import { captureTemplateDestination, ChangedPageError } from '../apply';
 import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../document';
@@ -28,6 +31,17 @@ const root = (doc: Y.Doc) => doc.getMap('data') as YSharedRoot;
 const text = (doc: Y.Doc) => getTextMap(root(doc)).get('text')!;
 const order = (doc: Y.Doc) => getChildrenArray('page-children', root(doc)).toArray();
 const docs: Y.Doc[] = [];
+
+function destination(documentId: string) {
+  const doc = new Y.Doc();
+
+  docs.push(doc);
+  const database = doc.getMap('database') as YDatabase;
+
+  database.set(YjsDatabaseKey.id, 'tasks');
+  database.set(YjsDatabaseKey.fields, new Y.Map<YDatabaseField>());
+  return { database, documentId, rowId: '37dac487-ec5b-412d-9601-7fc5d1004bdf' };
+}
 
 function page(bytes?: Uint8Array) {
   const doc = new Y.Doc();
@@ -57,7 +71,7 @@ test.each(['live', 'archive'])('a %s template resolves its opt-in variables on t
   text(doc).insert(0, '@', { mention: variableMention('@today+7', now) });
   const before = Y.encodeStateAsUpdate(doc);
   const source = kind === 'live' ? template : { ...template, documentData: encodeTemplateDocumentSnapshot(doc) };
-  const copy = resolveTemplate(source, 'destination', actor, kind === 'live' ? doc : undefined, now);
+  const copy = resolveTemplate(source, destination('destination'), actor, kind === 'live' ? doc : undefined, now);
 
   expect(copy.template.name).toEqual('Plan 2028-02-28 with Sam');
   expect(copy.template.defaultCells).toEqual({
@@ -82,18 +96,98 @@ test.each(['live', 'archive'])('a %s template resolves its opt-in variables on t
   expect(source.name).toContain('@today');
 });
 
+test.each(['live', 'archive'])('This page uses each destination row ID and preserves fixed choices (%s)', (kind) => {
+  const doc = page();
+  const target = destination('different-document-id');
+  const fields = target.database.get(YjsDatabaseKey.fields);
+
+  fields.set('related', createRelationField('related', { database_id: 'tasks' }));
+  fields.set('fixed', createRelationField('fixed', { database_id: 'tasks' }));
+  fields.set('retargeted', createRelationField('retargeted', { database_id: 'other' }));
+  templatePage(doc).page.set(
+    'data',
+    JSON.stringify({
+      [fieldsKey]: { related: '@this_page', retargeted: '@this_page', deleted: '@this_page' },
+    })
+  );
+  const fixed = { type: 'relation' as const, value: ['7649c998-a57e-46e1-8820-3180a0956a73'] };
+  const source = {
+    ...template,
+    name: 'Literal @this_page',
+    defaultCells: { related: fixed, fixed, retargeted: fixed },
+    documentData: kind === 'archive' ? encodeTemplateDocumentSnapshot(doc) : undefined,
+  };
+  const before = Y.encodeStateAsUpdate(doc);
+
+  for (const rowId of [target.rowId, '722cdb8b-898a-493e-aebe-43ac3e917337']) {
+    const copy = resolveTemplate(source, { ...target, rowId }, actor, kind === 'live' ? doc : undefined);
+
+    expect(copy.template.defaultCells).toEqual({
+      related: { type: 'relation', value: [rowId] },
+      fixed,
+      retargeted: fixed,
+    });
+    expect(copy.template.name).toBe('Literal @this_page');
+    expect(templatePage(page(copy.documentState)).data).not.toHaveProperty(fieldsKey);
+  }
+  expect(source.defaultCells.related).toEqual(fixed);
+  expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+});
+
+test.each(['', '8942543f-9158-413a-bed2-a20454ddefab'])(
+  'an explicit relation value "%s" overrides This page for the cell and reciprocal links',
+  (explicit) => {
+    const target = destination('different-document-id');
+    const source = page();
+
+    target.database.get(YjsDatabaseKey.fields).set('related', createRelationField('related', { database_id: 'tasks' }));
+    templatePage(source).page.set('data', JSON.stringify({ [fieldsKey]: { related: '@this_page' } }));
+    const resolved = resolveTemplate(template, target, undefined, source);
+    const doc = new Y.Doc() as YDoc;
+
+    docs.push(doc);
+    initialDatabaseRow(target.rowId, 'tasks', doc);
+    const row = root(doc).get(YjsEditorKey.database_row);
+    const { relationPrefills } = populateNewRowCells({
+      row,
+      database: target.database,
+      template: resolved.template,
+      cellsData: { related: explicit },
+    });
+    const data = row.get(YjsDatabaseKey.cells).get('related')?.get(YjsDatabaseKey.data) as Y.Array<string>;
+
+    expect(data.toArray()).toEqual(explicit ? [explicit] : []);
+    expect(relationPrefills.get('related')).toEqual(explicit ? [explicit] : undefined);
+  }
+);
+
 test('legacy text and ordinary mentions stay literal, an explicitly dynamic mention still resolves', () => {
   const doc = page();
   const fixed = { type: 'person', person_id: 'existing', person_name: 'Alex' };
 
   text(doc).insert(0, '@', { mention: fixed });
   text(doc).insert(0, '@', { mention: variableMention('@me', now) });
-  expect(() => resolveTemplate(template, 'target', undefined, doc, now)).toThrow('signed-in member');
-  const copy = resolveTemplate(template, 'target', actor, doc, now);
+  expect(() => resolveTemplate(template, destination('target'), undefined, doc, now)).toThrow('signed-in member');
+  const copy = resolveTemplate(template, destination('target'), actor, doc, now);
 
   expect(copy.template.name).toBe(template.name);
   expect(copy.template.defaultCells).toEqual(template.defaultCells);
   expect(text(page(copy.documentState)).toDelta()[1]).toEqual({ insert: '@', attributes: { mention: fixed } });
+});
+
+test('a Flutter template can use This page with an empty body and no text variables', () => {
+  // TemplateVariables.write with properties: {'related': '@this_page'}, encoded with DocumentDataPB.writeToBuffer().
+  const bytes =
+    'CgZpVGlRa0ISPwoGMmtUb3ZkEjUKBjJrVG92ZBIJcGFyYWdyYXBoGgx7ImRlbHRhIjpbXX0iBmlUaVFrQioKWHI3cTBudC1LUxJXCgZpVGlRa0ISTQoGaVRpUWtCEgRwYWdlGjV7ImFwcGZsb3d5X3RlbXBsYXRlX2ZpZWxkcyI6eyJyZWxhdGVkIjoiQHRoaXNfcGFnZSJ9fSoGaVRpUWtCGhQKEgoGaVRpUWtCEggKBjJrVG92ZA==';
+  const documentData = Array.from(Buffer.from(bytes, 'base64'));
+  const target = destination('different-document-id');
+
+  target.database.get(YjsDatabaseKey.fields).set('related', createRelationField('related', { database_id: 'tasks' }));
+  const copy = resolveTemplate({ ...template, defaultCells: {}, isDocumentEmpty: true, documentData }, target);
+
+  expect(copy.template.defaultCells).toEqual({ related: { type: 'relation', value: [target.rowId] } });
+  expect(copy.documentState).toBeUndefined();
+  expect(copy.template.name).toBe(template.name);
 });
 
 test('a text-only Flutter archive survives creation and Apply even with a stale empty flag', () => {
@@ -101,7 +195,7 @@ test('a text-only Flutter archive survives creation and Apply even with a stale 
   const bytes =
     'CgZsVFRWUTgSXgoGQmpfLVpBElQKBkJqXy1aQRIJcGFyYWdyYXBoGit7ImRlbHRhIjpbeyJpbnNlcnQiOiJOb3RlcyBmcm9tIEZsdXR0ZXIifV19IgZsVFRWUTgqCnE2blNpTURuVmQSJAoGbFRUVlE4EhoKBmxUVFZROBIEcGFnZRoCe30qBmxUVFZROBoUChIKBmxUVFZROBIICgZCal8tWkE=';
   const documentData = Array.from(Buffer.from(bytes, 'base64'));
-  const resolved = resolveTemplate({ ...template, isDocumentEmpty: true, documentData }, 'target');
+  const resolved = resolveTemplate({ ...template, isDocumentEmpty: true, documentData }, destination('target'));
 
   expect(resolved.template.isDocumentEmpty).toBe(false);
   expect(resolved.documentState).toBeDefined();
@@ -122,13 +216,13 @@ test('a cleared external text overrides stale inline content and Apply protects 
 
   block.set('data', JSON.stringify({ delta: [{ insert: 'stale' }] }));
   text(doc).delete(0, text(doc).length);
-  expect(resolveTemplate(template, 'copy', actor, doc).documentState).toBeUndefined();
+  expect(resolveTemplate(template, destination('copy'), actor, doc).documentState).toBeUndefined();
   text(doc).insert(0, '  ');
-  expect(resolveTemplate(template, 'copy', actor, doc).documentState).toBeUndefined();
+  expect(resolveTemplate(template, destination('copy'), actor, doc).documentState).toBeUndefined();
   expect(captureTemplateDestination(doc).empty).toBe(false);
   getTextMap(root(doc)).delete('text');
   block.set('data', JSON.stringify({ delta: [{ insert: { mention: { page_id: 'other' } } }] }));
-  expect(resolveTemplate(template, 'copy', actor, doc).documentState).toBeDefined();
+  expect(resolveTemplate(template, destination('copy'), actor, doc).documentState).toBeDefined();
 });
 
 test('append creates standalone rich text blocks and replace leaves the page identity intact', () => {

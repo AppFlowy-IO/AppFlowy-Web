@@ -3,7 +3,7 @@ import { expect, Page } from '@playwright/test';
 import { CalculationType } from '../../src/application/database-yjs/database.type';
 import { createDatabaseView, waitForGridReady } from './database-ui-helpers';
 import { renameCurrentPage } from './duplicate-test-helpers';
-import { addFieldWithType, typeTextIntoCell } from './field-type-helpers';
+import { addFieldWithType, getFieldIdByName, typeTextIntoCell } from './field-type-helpers';
 import { expandSpaceByName } from './page-utils';
 import {
   DatabaseFilterSelectors,
@@ -748,7 +748,7 @@ export async function getFieldTypeDirect(page: Page, fieldId: string): Promise<n
  */
 export async function createRelationViaCreationDialog(
   page: Page,
-  args: { fieldName?: string; relatedDatabaseId: string; relatedDatabaseName: string }
+  args: { fieldName?: string; relatedDatabaseId: string; relatedDatabaseName: string; reciprocalFieldName?: string }
 ): Promise<string> {
   const before = new Set(await getDatabaseFieldIdsDirect(page));
 
@@ -794,8 +794,18 @@ export async function createRelationViaCreationDialog(
     await fieldNameInput.fill(args.fieldName);
   }
 
+  if (args.reciprocalFieldName) {
+    const toggle = dialog.getByTestId('relation-two-way-switch');
+
+    if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+    await dialog.getByTestId('relation-reciprocal-name-input').fill(args.reciprocalFieldName);
+  }
+
   await page.getByTestId('modal-ok-button').last().click({ force: true });
   await expect(dialog).toBeHidden({ timeout: 15000 });
+
+  // A self-relation can add two columns to this grid at once.
+  if (args.reciprocalFieldName && args.fieldName) return getFieldIdByName(page, args.fieldName);
 
   let newFieldId = '';
 

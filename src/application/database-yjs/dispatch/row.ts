@@ -690,7 +690,7 @@ export function useNewRowDispatch() {
       }
 
       const resolved = storedTemplate
-        ? resolveTemplate(storedTemplate, rowDocumentIdFromRowId(rowId), currentUser, live)
+        ? resolveTemplate(storedTemplate, { documentId: rowDocumentIdFromRowId(rowId), rowId, database }, currentUser, live)
         : undefined;
       const effectiveTemplate = resolved?.template;
       const templatePromise = (async () => {

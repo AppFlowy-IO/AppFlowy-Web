@@ -2,13 +2,13 @@ import { CalendarDays, CalendarPlus, Clock, UserRound, type LucideIcon } from 'l
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { TemplateToken } from '@/application/database-yjs/template/variables';
+import type { TemplatePropertyToken, TemplateToken } from '@/application/database-yjs/template/variables';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-export interface TemplateChoice {
+export interface TemplateChoice<Token extends TemplatePropertyToken = TemplateToken> {
   kind: 'template';
-  key: TemplateToken;
+  key: Token;
   label: string;
   Icon: LucideIcon;
 }
@@ -45,13 +45,13 @@ export function matchingChoices(choices: TemplateChoice[], query: string) {
   );
 }
 
-export function TemplateMentionItems({
+export function TemplateMentionItems<Token extends TemplatePropertyToken>({
   choices,
   onSelect,
   selected,
 }: {
-  choices: TemplateChoice[];
-  onSelect: (token: TemplateToken) => void;
+  choices: TemplateChoice<Token>[];
+  onSelect: (token: Token) => void;
   selected?: string;
 }) {
   const { t } = useTranslation();
@@ -83,7 +83,7 @@ export function TemplateMentionItems({
         >
           <Icon aria-hidden className='h-5 w-5 text-icon-secondary' />
           {label}
-          <span className='ml-auto text-text-secondary'>{key}</span>
+          {key !== '@this_page' && <span className='ml-auto text-text-secondary'>{key}</span>}
         </Button>
       ))}
     </div>

@@ -1,3 +1,4 @@
+import { FileText } from 'lucide-react';
 import { useCallback, useContext, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -5,14 +6,14 @@ import {
   fieldsKey,
   templatePage,
   variableFields,
-  type TemplateToken,
+  type TemplatePropertyToken,
 } from '@/application/database-yjs/template/variables';
 import { Button } from '@/components/ui/button';
 
-import { TemplateMentionItems, useTemplateChoices } from './TemplateMentionItems';
+import { type TemplateChoice, TemplateMentionItems, useTemplateChoices } from './TemplateMentionItems';
 import { changeTemplateData, TemplateParentContext } from './TemplateParentContext';
 
-export function useTemplateProperty(rowId: string | undefined, fieldId: string) {
+export function useTemplateProperty(rowId: string | undefined, fieldId: string, relationTarget?: string) {
   const parent = useContext(TemplateParentContext);
   // Embedded databases share the editor context, but their rows are not the draft.
   const doc = rowId && parent?.draft?.rowId === rowId ? parent.draft.doc : undefined;
@@ -29,10 +30,14 @@ export function useTemplateProperty(rowId: string | undefined, fieldId: string) 
   const selected = useSyncExternalStore(subscribe, read, read);
 
   if (!parent || !doc) return;
+  const relation = relationTarget !== undefined;
+
+  if (relation && (!relationTarget || relationTarget !== parent.databaseId)) return;
   return {
-    selected,
+    relation,
+    selected: (selected === '@this_page') === relation ? selected : undefined,
     // Only the override lives in the document. The fixed cell stays intact.
-    select(token?: TemplateToken) {
+    select(token?: TemplatePropertyToken) {
       const fields = variableFields(templatePage(doc).data);
 
       if (fields[fieldId] === token) return;
@@ -43,8 +48,24 @@ export function useTemplateProperty(rowId: string | undefined, fieldId: string) 
   };
 }
 
-export function TemplatePropertyValue({ token }: { token: TemplateToken }) {
-  const choice = useTemplateChoices().find(({ key }) => key === token);
+function usePropertyChoices(relation: boolean): TemplateChoice<TemplatePropertyToken>[] {
+  const { t } = useTranslation();
+  const choices = useTemplateChoices();
+
+  return relation
+    ? [
+        {
+          kind: 'template',
+          key: '@this_page',
+          label: t('grid.rowTemplate.thisPage', { defaultValue: 'This page' }),
+          Icon: FileText,
+        },
+      ]
+    : choices;
+}
+
+export function TemplatePropertyValue({ token }: { token: TemplatePropertyToken }) {
+  const choice = usePropertyChoices(token === '@this_page').find(({ key }) => key === token);
 
   if (!choice) return null;
   return (
@@ -65,8 +86,8 @@ export function TemplatePropertyOptions({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const choices = useTemplateChoices().filter(({ key }) => (key === '@me') === person);
-  const choose = (token?: TemplateToken) => {
+  const choices = usePropertyChoices(property.relation).filter(({ key }) => (key === '@me') === person);
+  const choose = (token?: TemplatePropertyToken) => {
     property.select(token);
     onOpenChange(false);
   };

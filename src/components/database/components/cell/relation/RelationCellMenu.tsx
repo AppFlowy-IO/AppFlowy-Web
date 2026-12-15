@@ -7,6 +7,7 @@ import LoadingDots from '@/components/_shared/LoadingDots';
 import NoDatabaseSelectedContent from '@/components/database/components/cell/relation/NoDatabaseSelectedContent';
 import RelationCellMenuContent from '@/components/database/components/cell/relation/RelationCellMenuContent';
 import { useRelationData } from '@/components/database/components/property/relation/useRelationData';
+import { TemplatePropertyOptions, useTemplateProperty } from '@/components/database/components/template/TemplateProperty';
 import {
   Popover,
   PopoverContent,
@@ -57,14 +58,17 @@ function RelationCellMenu ({
   } = useRelationData(fieldId, { enabled: hookEnabled });
 
   const updateRelationCell = useUpdateRelationCell(rowId, fieldId);
+  const property = useTemplateProperty(rowId, fieldId, relatedDatabaseId ?? '');
 
   const onAddRelationRowId = useCallback((rowId: string) => {
+    property?.select();
     void updateRelationCell({ insertedRowIds: [rowId] });
-  }, [updateRelationCell]);
+  }, [updateRelationCell, property]);
 
   const onRemoveRelationRowId = useCallback((rowId: string) => {
+    property?.select();
     void updateRelationCell({ removedRowIds: [rowId] });
-  }, [updateRelationCell]);
+  }, [updateRelationCell, property]);
 
   const handleCloseMenu = useCallback(() => {
     onOpenChange?.(false);
@@ -105,15 +109,18 @@ function RelationCellMenu ({
             />
           </fieldset>
         ) : (
-          <RelationCellMenuContent
-            relationRowIds={relationRowIds}
-            selectedView={selectedView}
-            relatedDatabaseId={relatedDatabaseId}
-            loading={loading}
-            onAddRelationRowId={onAddRelationRowId}
-            onRemoveRelationRowId={onRemoveRelationRowId}
-            onClose={handleCloseMenu}
-          />
+          <>
+            {property && <TemplatePropertyOptions property={property} onOpenChange={handleCloseMenu} />}
+            <RelationCellMenuContent
+              relationRowIds={relationRowIds}
+              selectedView={selectedView}
+              relatedDatabaseId={relatedDatabaseId}
+              loading={loading}
+              onAddRelationRowId={onAddRelationRowId}
+              onRemoveRelationRowId={onRemoveRelationRowId}
+              onClose={handleCloseMenu}
+            />
+          </>
         )}
       </PopoverContent>
     </Popover>

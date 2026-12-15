@@ -4,17 +4,22 @@ import { createBdd } from 'playwright-bdd';
 import { YjsDatabaseKey } from '../../../src/application/types';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { databaseBlocks } from '../../support/duplicate-test-helpers';
+import { typeTextIntoCell } from '../../support/field-type-helpers';
 import {
   createNamedGridDatabase,
+  createRelationViaCreationDialog,
   createOneWayRelationField,
   createRollupCountFieldDirect,
   createTwoWayRelationFields,
+  getCurrentDatabaseInfo,
   getRelationCellRowIdsDirect,
+  getRelationTypeOption,
   openGridDatabaseByPageId,
   type DatabaseFixtureInfo,
 } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetailByRowId, typeInRowDocument } from '../../support/row-detail-helpers';
-import { closeEditor, templateKeys, withTemplatePeer } from '../../support/row-template-repeat';
+import { createRowAndGetId, editTemplate, selectTemplate } from '../../support/row-template-helpers';
+import { closeEditor, modal, openMenu, templateKeys, withTemplatePeer } from '../../support/row-template-repeat';
 import { DatabaseGridSelectors, DatabaseViewSelectors, RowDetailSelectors } from '../../support/selectors';
 import { generateRandomEmail, setupPageErrorHandling } from '../../support/test-config';
 
@@ -131,6 +136,7 @@ When(
     const unlinkedLabel = page.getByText('Link another row', { exact: true });
 
     await expect(unlinkedLabel).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('template-mention-@this_page')).toHaveCount(0);
     await page.getByText(targetRowName, { exact: true }).last().click();
   }
 );
@@ -268,3 +274,116 @@ Then(
     );
   }
 );
+
+interface SelfRelation {
+  grid: DatabaseFixtureInfo;
+  fieldIds: string[];
+  created: Map<string, string>;
+}
+
+const selfRelations = new WeakMap<Page, SelfRelation>();
+
+function tasks(page: Page) {
+  const state = selfRelations.get(page);
+
+  if (!state) throw new Error('Missing Tasks grid');
+  return state;
+}
+
+When('I create a Tasks grid with a two-way relation to itself', async ({ page }) => {
+  const grid = await createNamedGridDatabase(page, 'Tasks', ['Planning', 'Research']);
+  const fieldId = await createRelationViaCreationDialog(page, {
+    fieldName: 'Related task',
+    relatedDatabaseId: grid.databaseId,
+    relatedDatabaseName: 'Tasks',
+    reciprocalFieldName: 'Linked from',
+  });
+  const { reciprocal_field_id: inverse } = await getRelationTypeOption(page, fieldId);
+
+  if (!inverse || inverse === fieldId) throw new Error('Missing reciprocal task field');
+  selfRelations.set(page, { grid, fieldIds: [fieldId, inverse], created: new Map() });
+});
+
+When('I set the {string} template to relate to This page', async ({ page }, title: string) => {
+  const editor = templateEditor(page);
+
+  await openMenu(page);
+  await page.getByTestId('database-template-create').click();
+  await editor.getByTestId('row-title-input').fill(title);
+  await editor.getByText('Add Related task', { exact: true }).click();
+  const choice = page.getByTestId('template-mention-@this_page');
+
+  await expect(choice).toHaveText('This page');
+  await choice.click();
+  await expect(editor.locator('[data-template-token="@this_page"]')).toHaveText('This page');
+  await closeEditor(page);
+});
+
+Then('the template still relates to This page when reopened', async ({ page }) => {
+  const editor = await editTemplate(page, 'Weekly review');
+  const property = editor.getByTestId('template-variable-field-' + tasks(page).fieldIds[0]);
+
+  await expect(property).toHaveText('This page');
+  await property.click();
+  await expect(page.getByTestId('template-mention-@this_page')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('template-use-saved-value').click();
+  await expect(property).toHaveText('Add Related task');
+  await property.click();
+  await page.getByTestId('template-mention-@this_page').click();
+  await closeEditor(page);
+});
+
+When('I create a task named {string} from {string}', async ({ page }, name: string, template: string) => {
+  const state = tasks(page);
+  const rowId = await createRowAndGetId(page, () => selectTemplate(page, template));
+  const { rowIds } = await getCurrentDatabaseInfo(page);
+
+  await typeTextIntoCell(page, state.grid.primaryFieldId, rowIds.indexOf(rowId), name);
+  state.created.set(rowId, name);
+});
+
+async function expectSelfLink(page: Page, rowId: string, title: string) {
+  for (const field of tasks(page).fieldIds) {
+    // Distinct UUIDs prove the picker did not save a draft or a previous copy.
+    await expect.poll(() => getRelationCellRowIdsDirect(page, field, rowId), { timeout: 20000 }).toEqual([rowId]);
+    await expect(page.getByTestId(`grid-cell-${rowId}-${field}`)).toContainText(title, { timeout: 20000 });
+  }
+}
+
+async function expectCreatedTasks(page: Page) {
+  const { created } = tasks(page);
+
+  expect(created.size).toBe(2);
+  for (const [id, title] of created) await expectSelfLink(page, id, title);
+}
+
+Then('each new task links to itself in both directions', async ({ page }) => {
+  await expectCreatedTasks(page);
+});
+
+When('I apply the template properties to an existing task', async ({ page }) => {
+  await openRowDetailByRowId(page, tasks(page).grid.rowIds[0]);
+  await modal(page).getByTestId('apply-template').click();
+  await page.getByRole('checkbox', { name: /Apply properties/ }).check();
+  await page.getByTestId('confirm-apply-template').click();
+  await expect(page.getByTestId('confirm-apply-template')).toHaveCount(0);
+  await closeRowDetailWithEscape(page);
+});
+
+Then('the existing task links to itself in both directions', async ({ page }) => {
+  await expectSelfLink(page, tasks(page).grid.rowIds[0], 'Weekly review');
+});
+
+Then('both created tasks still link to themselves after reload', async ({ page }) => {
+  await page.reload();
+  await expect(DatabaseGridSelectors.grid(page)).toBeVisible({ timeout: 30000 });
+  await expectCreatedTasks(page);
+});
+
+Then('the scheduled task links to itself in both directions', async ({ page }) => {
+  const { rowIds } = await getCurrentDatabaseInfo(page);
+  const created = rowIds.filter((id) => !tasks(page).grid.rowIds.includes(id));
+
+  expect(created).toHaveLength(1);
+  await expectSelfLink(page, created[0], 'Weekly review');
+});
