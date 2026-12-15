@@ -45,6 +45,28 @@ describe('GoTrue token storage', () => {
     emitMock.mockClear();
   });
 
+  it('requires a matching session marker pair in hosted mode and rejects markers after a rollback', () => {
+    const marker = 'afweb-' + 'a'.repeat(43);
+    const previous = window.__APP_CONFIG__;
+
+    try {
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true' };
+      expect(saveGoTrueAuth(JSON.stringify(createToken()))).toBe(false);
+      expect(saveGoTrueAuth(JSON.stringify(createToken({ access_token: marker })))).toBe(false);
+      const token = createToken({ access_token: marker, refresh_token: marker });
+
+      expect(saveGoTrueAuth(JSON.stringify(token))).toBe(true);
+      expect(getTokenParsed()).toEqual(token);
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'false' };
+      // A rollout rebuilds the SPA. Check the stored marker with a fresh module.
+      jest.isolateModules(() => {
+        expect(jest.requireActual<typeof import('../token')>('../token').getTokenParsed()).toBeNull();
+      });
+    } finally {
+      window.__APP_CONFIG__ = previous;
+    }
+  });
+
   it('saves and emits a structurally valid opaque token with stored user identity', () => {
     const token = createToken();
 

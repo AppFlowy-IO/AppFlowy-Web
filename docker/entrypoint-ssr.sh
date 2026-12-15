@@ -65,7 +65,11 @@ fi
 
 # IMPORTANT: For client-side React app, inject config into HTML
 # APPFLOWY_MCP_BASE_URL is an optional override: empty uses the mcp_url Cloud advertises in server-info.
-CONFIG_SCRIPT="<script>window.__APP_CONFIG__={APPFLOWY_BASE_URL:'${APPFLOWY_BASE_URL}',APPFLOWY_GOTRUE_BASE_URL:'${APPFLOWY_GOTRUE_BASE_URL}',APPFLOWY_WS_BASE_URL:'${APPFLOWY_WS_BASE_URL}',APPFLOWY_MCP_BASE_URL:'${APPFLOWY_MCP_BASE_URL}'};</script>"
+case "${APPFLOWY_WEB_BFF_ENABLED:-false}" in
+  true|false) ;;
+  *) echo "Invalid APPFLOWY_WEB_BFF_ENABLED" >&2; exit 1 ;;
+esac
+CONFIG_SCRIPT="<script>window.__APP_CONFIG__={APPFLOWY_WEB_BFF_ENABLED:'${APPFLOWY_WEB_BFF_ENABLED:-false}',APPFLOWY_BASE_URL:'${APPFLOWY_BASE_URL}',APPFLOWY_GOTRUE_BASE_URL:'${APPFLOWY_GOTRUE_BASE_URL}',APPFLOWY_WS_BASE_URL:'${APPFLOWY_WS_BASE_URL}',APPFLOWY_MCP_BASE_URL:'${APPFLOWY_MCP_BASE_URL}'};</script>"
 
 # Inject the config script into both nginx and Bun server locations
 sed -i "s|</head>|${CONFIG_SCRIPT}</head>|g" /usr/share/nginx/html/index.html

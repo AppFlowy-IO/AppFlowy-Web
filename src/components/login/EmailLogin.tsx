@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
+import { usesWebSession } from '@/utils/web-session';
 
 function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabled: boolean }) {
   const { t } = useTranslation();
@@ -146,16 +147,18 @@ function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabl
               t('signIn.signInWithEmail')
             )}
           </Button>
-          <Button
-            data-testid='login-password-button'
-            variant='outline'
-            onClick={() => void submit('password')}
-            size='lg'
-            className='w-[320px]'
-            disabled={loading}
-          >
-            {t('signIn.signInWithPassword')}
-          </Button>
+          {!usesWebSession() && (
+            <Button
+              data-testid='login-password-button'
+              variant='outline'
+              onClick={() => void submit('password')}
+              size='lg'
+              className='w-[320px]'
+              disabled={loading}
+            >
+              {t('signIn.signInWithPassword')}
+            </Button>
+          )}
         </>
       )}
     </div>

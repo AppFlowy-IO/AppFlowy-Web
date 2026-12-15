@@ -2,6 +2,7 @@ import { defaultConfig } from '@/application/services/js-services/http/cloud-con
 import { clearRedirectTo } from '@/application/session/sign_in';
 import { getTokenParsed, invalidToken, type GoTrueAuthToken } from '@/application/session/token';
 import { Log } from '@/utils/log';
+import { usesWebSession } from '@/utils/web-session';
 
 /** Runs for the user signing out (their id when known) before the session ends. */
 export type SignOutCleanup = (userId: string | number | null | undefined) => void;
@@ -22,14 +23,16 @@ export function registerSignOutCleanup(cleanup: SignOutCleanup): () => void {
 
 async function revokeLogin(token: GoTrueAuthToken) {
   const base = defaultConfig.gotrueURL.replace(/\/+$/, '');
+  const hosted = usesWebSession();
+  const credentials = hosted ? 'same-origin' : 'omit';
   let accessToken = token.access_token;
 
-  if (token.expires_at * 1000 <= Date.now()) {
+  if (!hosted && token.expires_at * 1000 <= Date.now()) {
     // Rotate only the captured session without installing it into storage.
     const refreshed = await fetch(`${base}/token?grant_type=refresh_token`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: token.refresh_token }), keepalive: true,
-      credentials: 'omit', redirect: 'error',
+      credentials, redirect: 'error',
     });
 
     if (!refreshed.ok) throw new Error('Session refresh failed');
@@ -44,7 +47,7 @@ async function revokeLogin(token: GoTrueAuthToken) {
 
   const response = await fetch(`${base}/logout?scope=local`, {
     method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
-    keepalive: true, credentials: 'omit', redirect: 'error',
+    keepalive: true, credentials, redirect: 'error',
   });
 
   if (!response.ok) throw new Error('Session revocation failed');

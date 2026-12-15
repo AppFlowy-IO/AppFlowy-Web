@@ -25,6 +25,7 @@ import {
 import { i18nInstance } from '@/i18n/config';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
+import { usesWebSession } from '@/utils/web-session';
 
 import { SetupPasswordDialog } from './SetupPasswordDialog';
 
@@ -109,8 +110,6 @@ export function AccountAppPanel() {
   const [language, setLanguage] = useState<string>(
     () => (currentUser?.metadata?.[MetadataKey.Language] as string) || i18nInstance.language || 'en'
   );
-  const [openSetupPassword, setOpenSetupPassword] = useState(false);
-  const [requiresCurrentPassword, setRequiresCurrentPassword] = useState(false);
   const [openLogoutConfirm, setOpenLogoutConfirm] = useState(false);
   const [openDeleteAccount, setOpenDeleteAccount] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -125,26 +124,6 @@ export function AccountAppPanel() {
     currentUserRef.current = currentUser;
     updateCurrentUserRef.current = updateCurrentUser;
   }, [currentUser, updateCurrentUser]);
-
-  const passwordStateRequestRef = useRef(0);
-  const refreshPasswordState = useCallback(async () => {
-    const request = ++passwordStateRequestRef.current;
-
-    try {
-      const authInfo = await AuthService.getUserAuthInfo();
-
-      // A slow earlier read must not overwrite the one made after a password change.
-      if (request === passwordStateRequestRef.current) {
-        setRequiresCurrentPassword(authInfo.is_non_default_password);
-      }
-    } catch {
-      // Keep the setup flow; the dialog asks for the current password if GoTrue requires it.
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshPasswordState();
-  }, [refreshPasswordState]);
 
   const debouncedUpdateProfile = useMemo(() => {
     return debounce(async () => {
@@ -306,28 +285,7 @@ export function AccountAppPanel() {
             <LanguageDropdown language={language} onSelect={handleSelectLanguage} />
           </Section>
 
-          <Divider />
-
-          <Row>
-            <div className='flex flex-col gap-1'>
-              <div className='text-sm font-semibold text-text-primary'>
-                {t('settings.accountPage.password.title')}
-              </div>
-              <div className='text-xs text-text-secondary'>
-                {t('settings.accountPage.password.description')}
-              </div>
-            </div>
-            <Button
-              variant='outline'
-              size='default'
-              onClick={() => setOpenSetupPassword(true)}
-              data-testid='setup-password-button'
-            >
-              {requiresCurrentPassword
-                ? t('settings.accountPage.password.changeButton')
-                : t('settings.accountPage.password.setupButton')}
-            </Button>
-          </Row>
+          {!usesWebSession() && <PasswordSetting />}
 
           <Divider />
 
@@ -374,12 +332,6 @@ export function AccountAppPanel() {
         </div>
       </div>
 
-      <SetupPasswordDialog
-        open={openSetupPassword}
-        requireCurrentPassword={requiresCurrentPassword}
-        onClose={() => setOpenSetupPassword(false)}
-        onSuccess={refreshPasswordState}
-      />
       <LogoutConfirm
         open={openLogoutConfirm}
         onClose={() => setOpenLogoutConfirm(false)}
@@ -392,6 +344,66 @@ export function AccountAppPanel() {
         onConfirm={handleDeleteAccount}
       />
     </div>
+  );
+}
+
+// Hosted Web sign-in has no password endpoints. Keep both the read and the
+// change dialog inside the direct-login component.
+function PasswordSetting() {
+  const { t } = useTranslation();
+  const [openSetupPassword, setOpenSetupPassword] = useState(false);
+  const [requiresCurrentPassword, setRequiresCurrentPassword] = useState(false);
+  const passwordStateRequestRef = useRef(0);
+  const refreshPasswordState = useCallback(async () => {
+    const request = ++passwordStateRequestRef.current;
+
+    try {
+      const authInfo = await AuthService.getUserAuthInfo();
+
+      // A slow earlier read must not overwrite the one made after a password change.
+      if (request === passwordStateRequestRef.current) {
+        setRequiresCurrentPassword(authInfo.is_non_default_password);
+      }
+    } catch {
+      // Keep the setup flow; the dialog asks for the current password if GoTrue requires it.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPasswordState();
+  }, [refreshPasswordState]);
+
+  return (
+    <>
+      <Divider />
+
+      <Row>
+        <div className='flex flex-col gap-1'>
+          <div className='text-sm font-semibold text-text-primary'>
+            {t('settings.accountPage.password.title')}
+          </div>
+          <div className='text-xs text-text-secondary'>
+            {t('settings.accountPage.password.description')}
+          </div>
+        </div>
+        <Button
+          variant='outline'
+          size='default'
+          onClick={() => setOpenSetupPassword(true)}
+          data-testid='setup-password-button'
+        >
+          {requiresCurrentPassword
+            ? t('settings.accountPage.password.changeButton')
+            : t('settings.accountPage.password.setupButton')}
+        </Button>
+      </Row>
+      <SetupPasswordDialog
+        open={openSetupPassword}
+        requireCurrentPassword={requiresCurrentPassword}
+        onClose={() => setOpenSetupPassword(false)}
+        onSuccess={refreshPasswordState}
+      />
+    </>
   );
 }
 

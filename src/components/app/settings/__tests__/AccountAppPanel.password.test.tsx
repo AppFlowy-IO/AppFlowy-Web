@@ -36,6 +36,22 @@ beforeEach(() => {
   changePassword.mockReset();
 });
 
+it('keeps logout available without requesting password state in a hosted Web session', async () => {
+  const previous = window.__APP_CONFIG__;
+
+  try {
+    window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true' };
+    await act(async () => {
+      renderPanel();
+    });
+    expect(getUserAuthInfo).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('setup-password-button')).toBeNull();
+    expect(screen.getByTestId('settings-logout-button')).toBeTruthy();
+  } finally {
+    window.__APP_CONFIG__ = previous;
+  }
+});
+
 it('offers to change the password once the user has chosen one', async () => {
   getUserAuthInfo.mockResolvedValueOnce(authInfo(true));
   renderPanel();

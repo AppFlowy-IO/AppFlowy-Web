@@ -36,4 +36,7 @@ doc
 # Docker
 Dockerfile
 .dockerignore
-docker-compose*.yml 
+docker-compose*.yml
+
+# The optional web session service has a separate, minimal build context.
+deploy/bff

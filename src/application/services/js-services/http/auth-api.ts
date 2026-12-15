@@ -10,6 +10,7 @@ import {
 } from '@/application/types';
 import { getErrorDiagnostic, isUnsupportedRouteError } from '@/utils/errors';
 import { Log } from '@/utils/log';
+import { usesWebSession } from '@/utils/web-session';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
 import { exchangeLoginCode, verifyAndRefreshGoTrueToken } from './gotrue';
@@ -278,9 +279,19 @@ export async function getAuthProviders(): Promise<LoginProviders> {
   const url = '/api/server-info/auth-providers';
 
   try {
-    const payload = await executeAPIRequest<AuthProvidersPayload>(() =>
+    let payload = await executeAPIRequest<AuthProvidersPayload>(() =>
       getAxios()?.get<APIResponse<AuthProvidersPayload>>(url)
     );
+
+    if (usesWebSession()) {
+      payload = {
+        ...payload,
+        providers: payload.providers.filter((id) =>
+          isUsableCustomProviderId(id) || ['google', 'github', 'apple', 'discord', 'email', 'magic_link'].includes(id.toLowerCase())
+        ),
+        ldap_providers: [],
+      };
+    }
 
     const providers = payload.providers
       .map((provider: string): LoginProviderId | null => {

@@ -1,0 +1,12 @@
+{
+  "name": "appflowy-web-bff",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node main.mjs",
+    "test": "node --test test/*.test.mjs",
+    "public-key": "node public-key.mjs"
+  },
+  "dependencies": { "@redis/client": "^5.10.0" }
+}
