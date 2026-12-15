@@ -22,6 +22,7 @@ const testDir = defineBddConfig({
 
 function optInSuites(): RegExp | undefined {
   const skipped = [
+    ...(process.env.RUN_AUTOMATION_WALKTHROUGHS === '1' ? [] : ['@automation-walkthroughs']),
     // The paired Web and Cloud job explicitly starts Worker with database automations enabled.
     ...(process.env.APPFLOWY_TEST_REQUIRE_ROW_AUTOMATIONS === 'true' ? [] : ['@database-automations']),
     ...(process.env.RUN_LARGE_DATABASE ? [] : ['@large-database']),

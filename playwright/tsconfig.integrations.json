@@ -8,6 +8,7 @@
     "bdd/steps/page-starter-questions.steps.ts",
     "bdd/steps/database-source-navigation.steps.ts",
     "bdd/steps/database-automations.steps.ts",
+    "bdd/steps/automation-*.steps.ts",
     "bdd/steps/public-chat-context.steps.ts",
     "bdd/steps/personal-wiki-source.steps.ts",
     "bdd/steps/chat-question-mentions.steps.ts",

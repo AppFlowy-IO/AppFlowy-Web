@@ -296,7 +296,14 @@ export function InvocationFields({
               {t('databaseAutomation.timezone')}
               <Input required value={schedule.timezone} onChange={(e) => set({ timezone: e.target.value })} />
             </label>
-            {next && <p>{t('databaseAutomation.nextRun', { date: new Date(next).toLocaleString() })}</p>}
+            {next && (
+              <p>
+                {t('databaseAutomation.nextRun', {
+                  date: new Date(next).toLocaleString(),
+                  interpolation: { escapeValue: false },
+                })}
+              </p>
+            )}
           </>
         )}
       </fieldset>
