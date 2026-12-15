@@ -23,6 +23,10 @@ This is a regression checklist and record of user expectations, not a claim that
 - In a block with only `view_id`, reopen the primary view and its direct database tabs in Folder order. An explicit `view_ids` list controls its own block, even when another block references the same primary.
 - Opening the document preserves the stored block. Adding a tab from a historical nested tab keeps that child in place, creates the new tab beside the primary, and saves the complete tab list with its legacy primary ID.
 
+## Rapid caret movement in the editor (2026-12-15)
+
+- Y01. After clicking inside a paragraph, press Home and immediately move right. Test End followed by Left as well. Slate can still hold the clicked position while the browser caret has moved. Check where the text lands and keep the adjacent paragraph unchanged.
+
 ## Slash menu keyboard input
 
 On iPad Safari, the slash keydown can arrive before the editor receives the character. Open the menu after Slate inserts the trigger so the first search is empty. Cover this event order when changing editor panels.
