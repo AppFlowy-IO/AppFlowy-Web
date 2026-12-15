@@ -1,6 +1,7 @@
+import { expect, snapshot, test, url } from '../../support/bookmark';
+
 import type { Page } from '@playwright/test';
 
-import { expect, snapshot, test, url } from '../../support/bookmark';
 
 const editor = (page: Page) => page.getByTestId('editor-content');
 const menu = (page: Page) => page.getByTestId('insert-hyperlink');
@@ -8,7 +9,14 @@ const menu = (page: Page) => page.getByTestId('insert-hyperlink');
 async function selectText(page: Page, text: string) {
   await editor(page).click();
   await page.keyboard.type(text);
+  await selectLine(page, text);
+}
+
+async function selectLine(page: Page, text: string) {
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('End');
   await page.keyboard.press('Shift+Home');
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe(text);
   await expect(page.getByTestId('link-button')).toBeVisible();
   await expect(page.getByTestId('selection-toolbar')).toHaveCSS('opacity', '1');
 }
@@ -89,8 +97,7 @@ test('invalid links stay editable, Escape cancels, and a URL suggestion commits 
   await expect(menu(page)).toBeHidden();
   await expect(snapshot(page)).not.toContainText('"href"');
   await editor(page).click();
-  await page.keyboard.press('End');
-  await page.keyboard.press('Shift+Home');
+  await selectLine(page, 'Link label');
   await page.getByTestId('link-button').click();
   await input.fill(url);
   await menu(page).getByRole('option', { name: url }).click();
@@ -106,13 +113,13 @@ test('a linked selection opens the existing link controls and an outside click c
   await expect(menu(page)).toBeHidden();
   await expect(snapshot(page)).not.toContainText('"href"');
   await editor(page).click();
-  await page.keyboard.press('End');
-  await page.keyboard.press('Shift+Home');
+  await selectLine(page, 'Document');
   await page.getByTestId('link-button').click();
   await menu(page).getByRole('combobox').fill(url);
   await page.keyboard.press('Enter');
   await expect(editor(page).locator('.href-link')).toHaveText('Document');
-  await page.keyboard.press('Shift+Home');
+  await editor(page).click();
+  await selectLine(page, 'Document');
   await expect(page.getByTestId('link-button')).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('link-button').click();
   await expect(page.getByRole('dialog', { name: url }).getByRole('button', { name: 'Edit link' })).toBeVisible();

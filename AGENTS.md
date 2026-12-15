@@ -246,6 +246,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #801 Playwright follow-up. After closing the Insert Link popover, click back into the editor and verify focus, the selected label and toolbar opacity before using Link again. When typing adds an outline heading, let caret scrolling settle before measuring the pre-hover position. Keep the final scroll assertion strict.
+
 - PR #801. Slate/Yjs readers also run in Playwright BDD generation under Node ESM. Keep shared video URL classification independent of the lazy player UI and use explicit file extensions for validator imports. Run `pnpm exec bddgen test -c playwright.bdd.config.ts` after changing these imports. The browser and Jest both accepted imports that blocked every BDD job. Include the ReactPlayer declaration in `tsconfig.mcp-tests.json`, which lists declarations explicitly, and run `pnpm run type-check:mcp-tests`.
 
 - PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
