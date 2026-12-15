@@ -1,5 +1,5 @@
 import { IconButton, Tooltip } from '@mui/material';
-import React, { useCallback, useRef, useState } from 'react';
+import { MouseEvent, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
@@ -31,18 +31,31 @@ const simpleTableDragIcon = <TableDragSvg className="simple-table-block-drag-ico
 
 function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: ControlActionsProps) {
   const { setSelectedBlockIds } = useEditorLocalState();
-  const [menuAnchorEl, setMenuAnchorEl] = useState<HTMLElement | null>(null);
-  const openMenu = Boolean(menuAnchorEl);
-  const menuSelection = useRef<string[]>([]);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    element: HTMLElement;
+    selection: string[];
+    divider?: { id: string; fitsLeft: boolean };
+  } | null>(null);
+  const openMenu = Boolean(menuAnchor);
+
   const dragHandleRef = useRef<HTMLButtonElement | null>(null);
 
   const editor = useSlateStatic() as YjsEditor;
-  const isSimpleTable = blockId && findSlateEntryByBlockId(editor, blockId)?.[0].type === BlockType.SimpleTableBlock;
+  const blockType = blockId && findSlateEntryByBlockId(editor, blockId)?.[0].type;
+  const isSimpleTable = blockType === BlockType.SimpleTableBlock;
+  const isDivider = blockType === BlockType.DividerBlock;
   const { t } = useTranslation();
 
   const {
     openPanel,
   } = usePanelContext();
+
+  // Access changes can unmount the controls without firing the popover's onClose.
+  useLayoutEffect(() => {
+    if (!menuAnchor?.divider) return;
+
+    return () => setSelectedBlockIds((ids) => ids === menuAnchor.selection ? [] : ids);
+  }, [menuAnchor, setSelectedBlockIds]);
 
   const onAdded = useCallback(() => {
     setTimeout(() => {
@@ -55,17 +68,15 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
 
   }, [openPanel]);
 
-  const onClickOptions = useCallback((e: React.MouseEvent) => {
+  const onClickOptions = useCallback((e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
 
     if (!blockId) return;
-    setOpenMenu?.(true);
-    setMenuAnchorEl(e.currentTarget as HTMLElement);
     const { selection } = editor;
     const entry = findSlateEntryByBlockId(editor, blockId);
 
-    if(!entry) return;
+    if (!entry) return;
 
     const [, nodePath] = entry;
 
@@ -73,11 +84,17 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
     const selectedIds = selectedPaths ? filterValidNodes(editor, selectedPaths).map(([node]) => node.blockId as string) : [];
     const ids = selectedIds.includes(blockId) ? selectedIds : [blockId];
 
-    menuSelection.current = ids;
+    // Measure on click. Allow for the 240px menu, controls and viewport gutter.
+    const divider = ids.length === 1 && entry[0].type === BlockType.DividerBlock
+      ? { id: blockId, fitsLeft: e.currentTarget.getBoundingClientRect().left >= 288 }
+      : undefined;
+
+    setMenuAnchor({ element: e.currentTarget, selection: ids, divider });
+    setOpenMenu?.(true);
     setSelectedBlockIds?.(ids);
 
-    if (entry[0].type === BlockType.SimpleTableBlock) {
-      // The table's leading structural text node is not rendered in the DOM.
+    if (entry[0].type === BlockType.SimpleTableBlock || entry[0].type === BlockType.DividerBlock) {
+      // These structural blocks have no visible caret. Let the menu own selection.
       Transforms.deselect(editor);
     } else {
       editor.select(editor.start(nodePath));
@@ -85,7 +102,7 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
 
   }, [setOpenMenu, editor, blockId, setSelectedBlockIds]);
 
-  const onClickAdd = useCallback((e: React.MouseEvent) => {
+  const onClickAdd = useCallback((e: MouseEvent) => {
     e.preventDefault();
     if (!blockId) return;
     const entry = findSlateEntryByBlockId(editor, blockId);
@@ -145,7 +162,7 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
           size={'small'}
           data-testid={'add-block'}
         >
-          <AddSvg/>
+          {isDivider ? <span aria-hidden='true' className='divider-add-icon' /> : <AddSvg/>}
         </IconButton>
       </Tooltip>
       <Tooltip
@@ -159,23 +176,23 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
           ref={dragHandleRef}
           size={'small'}
           data-testid={'drag-block'}
+          aria-expanded={isDivider ? openMenu : undefined}
           onClick={onClickOptions}
           className={`${isDragging ? 'cursor-grabbing opacity-70' : 'cursor-grab'} ${isSimpleTable ? 'simple-table-block-drag-button' : ''}`}
           onMouseDown={(event) => {
             event.stopPropagation();
           }}
         >
-          {isSimpleTable ? simpleTableDragIcon : <DragSvg />}
+          {isSimpleTable ? simpleTableDragIcon : isDivider ? <span aria-hidden='true' className='divider-drag-icon' /> : <DragSvg />}
         </IconButton>
       </Tooltip>
-      {blockId && openMenu && <ControlsMenu
+      {blockId && menuAnchor && <ControlsMenu
         open={openMenu}
-        anchorEl={menuAnchorEl}
+        anchorEl={menuAnchor.element}
+        divider={menuAnchor.divider}
         onClose={() => {
-          const owned = menuSelection.current;
-
-          setSelectedBlockIds?.((ids) => ids === owned ? [] : ids);
-          setMenuAnchorEl(null);
+          if (!menuAnchor.divider) setSelectedBlockIds?.((ids) => ids === menuAnchor.selection ? [] : ids);
+          setMenuAnchor(null);
           setOpenMenu?.(false);
         }}
       />}

@@ -268,6 +268,13 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - Docker build heap settings must reach the Node process inside both builder stages. The `web-build` job's `NODE_OPTIONS` does not configure a separate Docker build.
 - Calendar drag helpers must reveal the target inside its scroll container before measuring pointer coordinates. Use nearest-edge scrolling so revealing a clipped Sunday row does not hide Saturday's source event. Keep the real FullCalendar and mouse-drag regression.
 
+## Divider (2026-12-15)
+
+- A pending pointer dismissal must not close Page after ArrowRight moves focus into the submenu. Revoking write access while the menu is open must release its selection without clearing a newer selection. Cover both transitions in Playwright.
+
+- Keep Copy link to block in the Divider menu even though Figma omits it. Verify the clipboard targets the selected divider ID and closing the menu clears its selection. Turn into offers Page only and preserves the divider in the child document.
+- Slash and Markdown insertion must leave the caret in an editable paragraph below the divider. Test immediate typing, menu alignment, keyboard history and reload in the editor.
+
 ## Shared issues reported across embed PRs
 
 ### Menus, icons, hover, and placement

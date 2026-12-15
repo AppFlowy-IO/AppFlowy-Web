@@ -255,9 +255,13 @@ function Fixture() {
                     : new URL(`/fixtures/${file.name}`, location.href).href;
                 }}
                 addPage={async (_parent, payload) => {
+                  if (query.has('controlled-page')) await fetch('/fixtures/create-page', { method: 'POST' });
                   setCreatedPage(JSON.stringify(payload));
                   return { view_id: 'image-child-page' };
                 }}
+                deletePage={query.has('controlled-page') ? async (id) => {
+                  await fetch(`/fixtures/delete-page/${id}`, { method: 'DELETE' });
+                } : undefined}
                 onEditorConnected={(value) => {
                   editor = value;
                   setReady(true);

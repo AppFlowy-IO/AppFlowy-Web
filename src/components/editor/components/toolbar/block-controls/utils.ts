@@ -100,7 +100,7 @@ export function getBlockCssProperty(node: Element, blockElement: HTMLElement) {
     case BlockType.GalleryBlock:
       return 'my-4';
     case BlockType.DividerBlock:
-      return 'my-[-4px]';
+      return 'divider-controls';
     default:
       return 'my-2';
   }

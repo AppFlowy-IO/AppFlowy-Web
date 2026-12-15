@@ -28,10 +28,11 @@ import {
   createDatabaseDuplicatePlaceholderData,
   createDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
-import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
+import { DividerTurnInto } from '@/components/editor/components/blocks/divider/DividerTurnInto';
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
+import { imageMenuPaper, ImageMenuRow } from '@/components/editor/components/blocks/image/ImageIcons';
 import { BookmarkMenu } from '@/components/editor/components/blocks/link-preview/BookmarkMenu';
 import { MathEquationMenu } from '@/components/editor/components/blocks/math-equation/MathEquationMenu';
 import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlockMenu';
@@ -39,6 +40,7 @@ import { deleteBlocksWithSimpleTable } from '@/components/editor/components/bloc
 import { scrollSimpleTableFromMenu } from '@/components/editor/components/blocks/simple-table/SimpleTable.scroll';
 import { SimpleTableBlockControls } from '@/components/editor/components/blocks/simple-table/SimpleTableBlockControls';
 import { SimpleTableMenuIcons } from '@/components/editor/components/blocks/simple-table/SimpleTableMenuIcons';
+import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import CalloutTextColor from '@/components/editor/components/toolbar/block-controls/CalloutTextColor';
 import {
   OutlineCollapseControl,
@@ -276,7 +278,9 @@ function ControlsMenu({
   open,
   onClose,
   anchorEl,
+  divider,
 }: {
+  divider?: { id: string; fitsLeft: boolean };
   open: boolean;
   onClose: () => void;
   anchorEl: HTMLElement | null;
@@ -302,7 +306,11 @@ function ControlsMenu({
   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
   const selectedBlockId = selectedBlockIds?.[0];
   const node = useBlockMenuNode(selectedBlockId);
-  // A collaborator can replace or remove a bookmark while its six-dot menu is open.
+  // Never transfer an open menu to a replacement block.
+  const dividerChanged = divider && (
+    !onlySingleBlockSelected || node?.blockId !== divider.id || node.type !== BlockType.DividerBlock ||
+    editor.readOnly || editor.isElementReadOnly(node)
+  );
   const [bookmark] = useState(() =>
     onlySingleBlockSelected && node?.type === BlockType.LinkPreview
       ? { id: node.blockId, url: (node as LinkPreviewNode).data.url }
@@ -316,9 +324,11 @@ function ControlsMenu({
     editor.isElementReadOnly(node)
   );
 
+  const closeStaleMenu = Boolean(bookmarkChanged || dividerChanged);
+
   useEffect(() => {
-    if (bookmarkChanged) onClose();
-  }, [bookmarkChanged, onClose]);
+    if (closeStaleMenu) onClose();
+  }, [closeStaleMenu, onClose]);
 
   const duplicateBlocked = useSlateSelector(
     useCallback(
@@ -731,7 +741,7 @@ function ControlsMenu({
     }[];
   }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable]);
 
-  if (bookmarkChanged) return null;
+  if (closeStaleMenu) return null;
 
   if (open && onlySingleBlockSelected && node?.type === BlockType.CodeBlock && anchorEl) {
     return (
@@ -819,6 +829,43 @@ function ControlsMenu({
         anchorOrigin={popoverProps.anchorOrigin}
         transformOrigin={popoverProps.transformOrigin}
       />
+    );
+  }
+
+  if (divider && node && anchorEl) {
+    return (
+      <Popover
+        {...popoverProps}
+        open={open}
+        onClose={onClose}
+        anchorEl={anchorEl}
+        anchorOrigin={{ vertical: -4, horizontal: divider.fitsLeft ? -32 : 32 }}
+        transformOrigin={{ vertical: 'top', horizontal: divider.fitsLeft ? 'right' : 'left' }}
+        PaperProps={imageMenuPaper}
+      >
+        <div data-testid='controls-menu' className='w-[240px] max-w-[calc(100vw-32px)] p-2'>
+          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
+            {t('document.slashMenu.name.divider')}
+          </div>
+          {options.map(({ key, content, onClick }) => (
+            <ImageMenuRow
+              key={key}
+              data-testid={key}
+              icon={key === 'delete' ? 'delete' : key === 'duplicate' ? 'duplicate' : 'link'}
+              danger={key === 'delete'}
+              onClick={() => {
+                onClose();
+                void Promise.resolve(onClick()).catch((error) =>
+                  notify.error(key === 'copyLinkToBlock' ? t('chat.errors.copied') : getErrorMessage(error))
+                );
+              }}
+            >
+              {content}
+            </ImageMenuRow>
+          ))}
+          <DividerTurnInto blockId={node.blockId} onClose={onClose} />
+        </div>
+      </Popover>
     );
   }
 
