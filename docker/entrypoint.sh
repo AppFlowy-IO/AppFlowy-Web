@@ -63,7 +63,13 @@ case "${APPFLOWY_WEB_BFF_ENABLED:-false}" in
   true|false) ;;
   *) echo "Invalid APPFLOWY_WEB_BFF_ENABLED" >&2; exit 1 ;;
 esac
-CONFIG_SCRIPT="<script>window.__APP_CONFIG__={APPFLOWY_WEB_BFF_ENABLED:'${APPFLOWY_WEB_BFF_ENABLED:-false}',APPFLOWY_BASE_URL:'${APPFLOWY_BASE_URL}',APPFLOWY_GOTRUE_BASE_URL:'${APPFLOWY_GOTRUE_BASE_URL}',APPFLOWY_WS_BASE_URL:'${APPFLOWY_WS_BASE_URL}',APPFLOWY_MCP_BASE_URL:'${APPFLOWY_MCP_BASE_URL}'};</script>"
+# Public pins are JSON. Keep its quotes and metacharacters out of sed and the HTML parser.
+POLICY_KEYS=$(printf '%s' "${APPFLOWY_WEB_POLICY_KEYS:-}" | base64 | tr -d '\n')
+if [ -n "${APPFLOWY_WEB_POLICY_KEYS:-}" ] && [ -z "$POLICY_KEYS" ]; then
+  echo "Could not encode APPFLOWY_WEB_POLICY_KEYS" >&2
+  exit 1
+fi
+CONFIG_SCRIPT="<script>window.__APP_CONFIG__={APPFLOWY_BASE_URL:'${APPFLOWY_BASE_URL}',APPFLOWY_GOTRUE_BASE_URL:'${APPFLOWY_GOTRUE_BASE_URL}',APPFLOWY_WS_BASE_URL:'${APPFLOWY_WS_BASE_URL}',APPFLOWY_MCP_BASE_URL:'${APPFLOWY_MCP_BASE_URL}'};window.__APP_CONFIG__.APPFLOWY_WEB_BFF_ENABLED='${APPFLOWY_WEB_BFF_ENABLED:-false}';window.__APP_CONFIG__.APPFLOWY_WEB_POLICY_KEYS=atob('$POLICY_KEYS');</script>"
 
 # Inject the config script into index.html right before </head>
 sed -i "s|</head>|${CONFIG_SCRIPT}</head>|g" /usr/share/nginx/html/index.html

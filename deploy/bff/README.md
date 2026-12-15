@@ -1,8 +1,8 @@
 # Hosted Web session service
 
 This optional backend for the official Web app owns the GoTrue tokens and the private
-key that authenticates Web requests at Gateway. Leaving `APPFLOWY_WEB_BFF_ENABLED`
-unset keeps the existing direct client and self-hosted behavior.
+key that authenticates Web requests at Gateway. Leaving both `APPFLOWY_WEB_BFF_ENABLED`
+and `APPFLOWY_WEB_POLICY_KEYS` unset preserves existing direct deployments.
 
 ## Deployment
 
@@ -65,6 +65,46 @@ unset keeps the existing direct client and self-hosted behavior.
    HTTP fallback and logout before enforcing proof checks. Changing modes requires
    a fresh login. To roll back, disable enforcement at Gateway before reverting the
    Web flag and removing the sidecar.
+
+## Automatic Web session selection
+
+To let Cloud select the Web session flow, first deploy the sidecar and same-origin
+`/_af/` routes above. On the SPA container, set `APPFLOWY_WEB_POLICY_KEYS` to a
+JSON object mapping each canonical HTTPS **Cloud origin** to one to eight key IDs and raw
+32-byte Ed25519 public keys in unpadded base64url. For example, replace the placeholder
+below with a public key from your policy signer.
+
+```json
+{"https://cloud.example.test":{"release-1":"<base64url-public-key>"}}
+```
+
+Use `APPFLOWY_PUBLIC_WEB_POLICY_KEYS` for a Vite build. Never place signing secrets
+in either variable. The P-256 key on the sidecar has a separate purpose. Include
+both public policy keys before rotating the signer. Origins absent from the map
+retain their existing routing.
+
+On each page load, before initializing authentication, the SPA fetches
+`GET /api/server-info` from the configured Cloud base URL, preserving any proxy
+prefix. For separate Web and Cloud origins, allow CORS preflight for GET with
+`X-Platform: web` so discovery receives the Web projection of server information.
+The request omits credentials and referrers and rejects redirects. An explicit
+`APPFLOWY_WEB_BFF_ENABLED=true` keeps sessions mandatory and uses
+`/_af/api/server-info` for discovery. Pins still match the configured Cloud origin.
+The signed response never supplies URLs.
+
+* A verified `web_session_enabled=true` switches API, authentication and WebSocket
+  clients to the same-origin service. Native-only enforcement blocks Web sign-in.
+  Reload the page after a policy change. Existing tabs keep their original route,
+  and server-side checks continue to apply.
+* Before the first signed response, a successful, versioned legacy Cloud response
+  can preserve the configured mode. Subsequent loads require a valid 300-second
+  signature and reject timestamps over 30 seconds ahead of the browser clock.
+  Browser support for Web Crypto Ed25519 and IndexedDB is required.
+* The SPA stores the highest signed revision and its settings per Cloud origin
+  in the Web origin's IndexedDB. Increase the revision to change settings,
+  including a rollback. Clearing browser site data removes this history.
+  Network, storage and verification failures block startup without clearing
+  credentials. Restore the configuration or service and reload to retry.
 
 ## Security boundary
 
