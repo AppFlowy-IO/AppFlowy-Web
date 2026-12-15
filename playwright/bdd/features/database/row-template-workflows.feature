@@ -22,6 +22,10 @@ Feature: Use a database template in Web
     And I delete the "Team meeting" template from its menu
     Then the original template still contains only "Priorities"
 
+  Scenario: Read a long template name using the keyboard
+    When I rename the template to "Quarterly planning and decisions for the regional desktop and mobile teams"
+    Then keyboard focus reveals the full template name until I move to its actions
+
   Scenario: Insert, append and safely replace existing content
     When I open an existing row and insert the template content
     Then the page contains "Priorities" and retains its title

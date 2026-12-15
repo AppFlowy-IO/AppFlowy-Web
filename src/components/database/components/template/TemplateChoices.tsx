@@ -129,7 +129,9 @@ export function TemplateLabel({ children, id }: { children: string; id?: string 
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent sideOffset={4}>{children}</TooltipContent>
+      <TooltipContent sideOffset={4} className='break-words'>
+        {children}
+      </TooltipContent>
     </Tooltip>
   );
 }

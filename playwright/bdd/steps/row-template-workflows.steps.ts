@@ -103,6 +103,29 @@ When('I duplicate {string} and rename the copy to {string}', async ({ page }, or
   await closeEditor(page);
 });
 
+When('I rename the template to {string}', async ({ page }, name: string) => {
+  const editor = await editTemplate(page, 'Weekly review');
+
+  await editor.getByTestId('row-title-input').fill(name);
+  await closeEditor(page);
+});
+
+Then('keyboard focus reveals the full template name until I move to its actions', async ({ page }) => {
+  await page.getByTestId('database-template-menu-trigger').press('ArrowDown');
+  const row = page.getByTestId('database-template-list').getByRole('menuitem').first();
+
+  await expect(row).toBeFocused();
+  const name = await row.innerText();
+  const hint = page.getByRole('tooltip');
+
+  await expect(hint).toHaveText(name);
+  await expect(hint.locator('..')).toHaveCSS('word-break', 'normal');
+  await expect(hint.locator('..')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Actions for ' + name })).toBeFocused();
+  await expect(hint).toBeHidden();
+});
+
 When('I delete the {string} template from its menu', async ({ page }, name: string) => {
   await openTemplateActions(page, name);
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
