@@ -145,6 +145,10 @@ Then('I see two copies of the template content', async ({ page }) => {
 
 When('I choose to replace the page and include the template properties', async ({ page }) => {
   await modal(page).getByTestId('apply-template').click();
+  await expect(
+    page.getByRole('dialog', { name: 'Apply template' }).getByRole('button', { name: 'Close' })
+  ).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Append' })).toBeChecked();
   await page.getByRole('radio', { name: 'Replace' }).check();
   await page.getByRole('checkbox', { name: /Apply properties/ }).check();
   await page.getByTestId('confirm-apply-template').press('Enter');
@@ -155,6 +159,7 @@ Then('the existing blocks remain until I confirm replacement', async ({ page }) 
   const apply = page.getByTestId('confirm-apply-template');
 
   await expect(warning.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(warning.getByRole('button', { name: 'Close' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(apply).toBeFocused();
   await expect(page.getByRole('radio', { name: 'Replace' })).toBeChecked();
@@ -307,10 +312,16 @@ Then('the controls stay in place across presets, custom edits and validation', a
   const current = page.getByRole('menuitemradio', { checked: true });
 
   await expect(current).toHaveText('Does not repeat');
+  await expect(current).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(frequency(page)).toBeFocused();
-  await expect(frequency(page)).toHaveCSS('outline-style', 'solid');
-  await expect(frequency(page)).toHaveCSS('outline-width', '2px');
+  await expect(frequency(page)).not.toHaveCSS('box-shadow', 'none');
+  await frequency(page).press('ArrowDown');
+  await expect(current).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(frequency(page)).toHaveAttribute('data-value', '');
   for (const choice of ['daily', 'weekly', 'monthly', 'yearly']) {
     await chooseTemplateOption(frequency(page), choice);
     await expect(unit).toBeDisabled();
@@ -341,8 +352,20 @@ Then('I can still reach Save and Cancel in a short window', async ({ page }) => 
   await expect(save).toBeInViewport({ ratio: 1 });
   const position = await save.boundingBox();
 
+  const outline = await zone.evaluate((field) => getComputedStyle(field).outlineColor);
+
   await zone.click();
   await zone.fill('Invalid');
+  await expect(zone).toBeFocused();
+  await expect(zone).toHaveAttribute('aria-invalid', 'true');
+  await expect(zone).toHaveCSS('outline-color', outline);
+  const { border, ring } = await zone.evaluate((field) => {
+    const style = getComputedStyle(field);
+
+    return { border: style.borderColor, ring: style.boxShadow };
+  });
+
+  expect(ring).toContain(border);
   await expect(save).toBeDisabled();
   await expect(cancel).toBeInViewport({ ratio: 1 });
   expect(await save.boundingBox()).toEqual(position);
@@ -419,7 +442,7 @@ Then('keyboard focus distinguishes row creation from template settings', async (
 
   await expect(row).toContainText('Database default');
   await expect(row).toContainText('View default');
-  await expect(row.getByTitle('Weekly review')).toBeVisible();
+  await expect(row.getByText('Weekly review', { exact: true })).toBeVisible();
   await expect(row).toBeFocused();
   await expect(row).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
   await page.keyboard.press('ArrowDown');

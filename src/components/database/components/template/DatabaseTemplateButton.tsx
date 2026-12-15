@@ -56,10 +56,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
+import { focus, rowFocus, TemplateLabel } from './TemplateChoices';
 import { TemplateRepeatDialog } from './TemplateRepeatDialog';
 
 function DefaultBadge({ children }: { children: string }) {
@@ -103,6 +105,7 @@ export function DatabaseTemplateButton({
   const createNewRow = useNewRowDispatch();
   const [repeatId, setRepeatId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const cancelDelete = useRef<HTMLButtonElement>(null);
   const [pendingDelete, setPendingDelete] = useState<DatabaseRowTemplate | null>(null);
   const { templates, databaseDefaultId, viewDefaultId, store } = useDatabaseRowTemplates(
     menuOpen || editor !== null || pendingDelete !== null || repeatId !== null,
@@ -242,6 +245,8 @@ export function DatabaseTemplateButton({
 
   if (readOnly) return null;
 
+  const newRowLabel = t('grid.createView', { defaultValue: 'New' });
+  const templatesLabel = t('grid.rowTemplate.openTemplates', { defaultValue: 'Open database templates' });
   const emptyDefaultLabel =
     viewDefaultId === ''
       ? t('grid.rowTemplate.inheritDefault', { defaultValue: 'Use database default in this view' })
@@ -263,23 +268,28 @@ export function DatabaseTemplateButton({
       >
         {iconVariant ? (
           <>
-            <Button
-              aria-label={t('grid.createView', { defaultValue: 'New' })}
-              className='h-6 w-6 shrink-0 rounded-none bg-transparent p-1 text-text-on-fill hover:bg-fill-theme-thick-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill [&_svg]:h-4 [&_svg]:w-4'
-              disabled={busy}
-              onClick={() =>
-                void runBusyAction('Failed to create database row', () =>
-                  createNewRow({ tailing: true, openAfterCreate: true })
-                )
-              }
-              data-testid='database-new-row-button'
-            >
-              {busy ? (
-                <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' />
-              ) : (
-                <PlusIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__icon' />
-              )}
-            </Button>
+            <Tooltip delayDuration={500}>
+              <TooltipTrigger asChild>
+                <Button
+                  aria-label={newRowLabel}
+                  className='h-6 w-6 shrink-0 rounded-none bg-transparent p-1 text-text-on-fill hover:bg-fill-theme-thick-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill [&_svg]:h-4 [&_svg]:w-4'
+                  disabled={busy}
+                  onClick={() =>
+                    void runBusyAction('Failed to create database row', () =>
+                      createNewRow({ tailing: true, openAfterCreate: true })
+                    )
+                  }
+                  data-testid='database-new-row-button'
+                >
+                  {busy ? (
+                    <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' />
+                  ) : (
+                    <PlusIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__icon' />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{newRowLabel}</TooltipContent>
+            </Tooltip>
             <span aria-hidden='true' className='bg-text-on-fill/30 h-3 w-px shrink-0' />
           </>
         ) : (
@@ -297,42 +307,49 @@ export function DatabaseTemplateButton({
             data-testid='database-new-row-button'
           >
             {busy ? <Progress aria-hidden className='[&_svg]:h-4 [&_svg]:w-4' /> : null}
-            {t('grid.createView', { defaultValue: 'New' })}
+            {newRowLabel}
           </Button>
         )}
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           {!linkedPreview && (
-            <DropdownMenuTrigger asChild>
-              <Button
-                aria-label={t('grid.rowTemplate.openTemplates', { defaultValue: 'Open database templates' })}
-                className={
-                  iconVariant
-                    ? 'h-6 w-5 shrink-0 rounded-none bg-transparent p-0 text-text-on-fill hover:bg-fill-theme-thick-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill data-[state=open]:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
-                    : `relative ${
-                        small ? 'h-6 w-6' : 'h-7 w-7'
-                      } before:bg-text-on-fill/30 rounded-l-none p-0 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill`
-                }
-                disabled={busy}
-                data-testid='database-template-menu-trigger'
-              >
-                {iconVariant ? (
-                  <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
-                ) : (
-                  <ChevronDownIcon aria-hidden='true' className='h-4 w-4' />
-                )}
-              </Button>
-            </DropdownMenuTrigger>
+            <Tooltip delayDuration={500}>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    aria-label={templatesLabel}
+                    className={
+                      iconVariant
+                        ? 'h-6 w-5 shrink-0 rounded-none bg-transparent p-0 text-text-on-fill hover:bg-fill-theme-thick-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill aria-expanded:bg-fill-theme-thick-hover [&_svg]:h-4 [&_svg]:w-4'
+                        : `relative ${
+                            small ? 'h-6 w-6' : 'h-7 w-7'
+                          } before:bg-text-on-fill/30 rounded-l-none p-0 before:absolute before:left-0 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill`
+                    }
+                    disabled={busy}
+                    data-testid='database-template-menu-trigger'
+                  >
+                    {iconVariant ? (
+                      <ChevronDownIcon aria-hidden='true' data-parity-id='dash-widget-tool-new__chevron' />
+                    ) : (
+                      <ChevronDownIcon aria-hidden='true' className='h-4 w-4' />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{templatesLabel}</TooltipContent>
+            </Tooltip>
           )}
           <DropdownMenuContent
             align='end'
             className='flex max-h-[min(400px,var(--radix-dropdown-menu-content-available-height))] w-[300px] min-w-0 max-w-[calc(100vw-16px)] flex-col overflow-y-auto bg-surface-layer-04'
             data-testid='database-template-menu'
           >
-            <DropdownMenuLabel className='shrink-0 truncate leading-4' title={viewName}>
-              {t('grid.rowTemplate.templatesFor', {
-                databaseName: viewName,
-                defaultValue: `Templates for ${viewName}`,
-              })}
+            <DropdownMenuLabel className='shrink-0 truncate leading-4'>
+              <TemplateLabel>
+                {t('grid.rowTemplate.templatesFor', {
+                  databaseName: viewName,
+                  defaultValue: `Templates for ${viewName}`,
+                })}
+              </TemplateLabel>
             </DropdownMenuLabel>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             {templates.length === 0 ? (
@@ -391,8 +408,8 @@ export function DatabaseTemplateButton({
                         >
                           <DocumentIcon className='text-icon-secondary' data-testid='database-template-document-icon' />
                           <span className='flex min-w-0 flex-1 flex-col items-start gap-0.5'>
-                            <span className='max-w-full truncate' title={template.name}>
-                              {template.name}
+                            <span className='max-w-full'>
+                              <TemplateLabel>{template.name}</TemplateLabel>
                             </span>
                             {databaseDefaultId === template.templateId && (
                               <DefaultBadge>
@@ -415,12 +432,23 @@ export function DatabaseTemplateButton({
                             className='w-8 flex-none justify-center rounded-200 p-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick [&>svg]:hidden'
                             data-testid={`database-template-actions-${template.templateId}`}
                           >
-                            <span className='flex h-5 w-5 items-center justify-center text-icon-secondary'>
-                              <MoreIcon />
-                            </span>
+                            <Tooltip delayDuration={500}>
+                              <TooltipTrigger asChild>
+                                <span className='flex h-5 w-5 items-center justify-center text-icon-secondary'>
+                                  <MoreIcon />
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side='top'>
+                                {t('grid.rowTemplate.actionsFor', {
+                                  name: template.name,
+                                  defaultValue: `Actions for ${template.name}`,
+                                })}
+                              </TooltipContent>
+                            </Tooltip>
                           </DropdownMenuSubTrigger>
                           <DropdownMenuSubContent className='max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[260px] overflow-y-auto border border-border-primary bg-surface-layer-04'>
                             <DropdownMenuItem
+                              className={rowFocus}
                               data-testid={`database-template-repeat-${template.templateId}`}
                               onSelect={() => setRepeatId(template.templateId)}
                             >
@@ -430,6 +458,7 @@ export function DatabaseTemplateButton({
                             </DropdownMenuItem>
                             {activeViewId && (
                               <DropdownMenuItem
+                                className={rowFocus}
                                 data-testid={`database-template-view-default-${template.templateId}`}
                                 onSelect={() =>
                                   store.setViewDefault(
@@ -453,6 +482,7 @@ export function DatabaseTemplateButton({
                               </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
+                              className={rowFocus}
                               onSelect={() =>
                                 store.setDefault(
                                   databaseDefaultId === template.templateId ? undefined : template.templateId
@@ -476,6 +506,7 @@ export function DatabaseTemplateButton({
                                 : t('grid.rowTemplate.databaseDefault', { defaultValue: 'Set as database default' })}
                             </DropdownMenuItem>
                             <DropdownMenuItem
+                              className={rowFocus}
                               onSelect={() =>
                                 void runBusyAction('Failed to open database template', () => editTemplate(template))
                               }
@@ -485,6 +516,7 @@ export function DatabaseTemplateButton({
                               {t('button.edit', { defaultValue: 'Edit' })}
                             </DropdownMenuItem>
                             <DropdownMenuItem
+                              className={rowFocus}
                               onSelect={() =>
                                 void runBusyAction('Failed to duplicate database template', () =>
                                   duplicateTemplate(template)
@@ -497,6 +529,7 @@ export function DatabaseTemplateButton({
                             </DropdownMenuItem>
                             <DropdownMenuSeparator className='mx-0 my-0' />
                             <DropdownMenuItem
+                              className={rowFocus}
                               variant='destructive'
                               onSelect={() => setPendingDelete(template)}
                               data-testid={`database-template-delete-${template.templateId}`}
@@ -514,7 +547,7 @@ export function DatabaseTemplateButton({
             )}
             <div className='flex shrink-0 items-stretch gap-1'>
               <DropdownMenuItem
-                className='min-w-0 flex-1 gap-2 text-sm'
+                className={`${rowFocus} min-w-0 flex-1 gap-2 text-sm`}
                 onSelect={() =>
                   void runBusyAction('Failed to create empty database row', () =>
                     createNewRow({ skipDefaultTemplate: true, tailing: true, openAfterCreate: true })
@@ -531,20 +564,24 @@ export function DatabaseTemplateButton({
                 )}
               </DropdownMenuItem>
               {(templates.length > 0 || viewDefaultId === '') && activeViewId && (
-                <DropdownMenuItem
-                  className='w-8 shrink-0 justify-center px-0 text-icon-secondary'
-                  aria-label={emptyDefaultLabel}
-                  title={emptyDefaultLabel}
-                  data-testid='database-template-empty-default'
-                  onSelect={() => store.setViewDefault(activeViewId, viewDefaultId === '' ? undefined : '')}
-                >
-                  {viewDefaultId === '' ? <CheckCircleFilledIcon /> : <CheckCircleOutlinedIcon />}
-                </DropdownMenuItem>
+                <Tooltip delayDuration={500}>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuItem
+                      className={`${rowFocus} w-8 shrink-0 justify-center px-0 text-icon-secondary`}
+                      aria-label={emptyDefaultLabel}
+                      data-testid='database-template-empty-default'
+                      onSelect={() => store.setViewDefault(activeViewId, viewDefaultId === '' ? undefined : '')}
+                    >
+                      {viewDefaultId === '' ? <CheckCircleFilledIcon /> : <CheckCircleOutlinedIcon />}
+                    </DropdownMenuItem>
+                  </TooltipTrigger>
+                  <TooltipContent>{emptyDefaultLabel}</TooltipContent>
+                </Tooltip>
               )}
             </div>
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             <DropdownMenuItem
-              className='shrink-0 text-sm leading-4 text-text-action'
+              className={`${rowFocus} shrink-0 text-sm leading-4 text-text-action`}
               onSelect={() => createTemplate(store)}
               data-testid='database-template-create'
             >
@@ -569,9 +606,19 @@ export function DatabaseTemplateButton({
           if (!open) setPendingDelete(null);
         }}
       >
-        <AlertDialogContent data-testid='database-template-delete-dialog' className='sm:max-w-[400px]'>
+        <AlertDialogContent
+          showCloseButton
+          onOpenAutoFocus={(event) => {
+            // Radix sees two cancel actions. Give Enter to the labeled one.
+            event.preventDefault();
+            cancelDelete.current?.focus();
+          }}
+          closeLabel={t('button.close', { defaultValue: 'Close' })}
+          data-testid='database-template-delete-dialog'
+          className='sm:max-w-[400px]'
+        >
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('button.delete', { defaultValue: 'Delete' })}</AlertDialogTitle>
+            <AlertDialogTitle className='pr-8'>{t('button.delete', { defaultValue: 'Delete' })}</AlertDialogTitle>
             <AlertDialogDescription className='break-words'>
               {pendingDelete &&
                 t('grid.rowTemplate.deleteTemplateConfirmation', {
@@ -581,13 +628,15 @@ export function DatabaseTemplateButton({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className='focus-visible:ring-2 focus-visible:ring-border-theme-thick'>
-              {t('button.cancel', { defaultValue: 'Cancel' })}
+            <AlertDialogCancel asChild>
+              <Button ref={cancelDelete} variant='outline' className={focus}>
+                {t('button.cancel', { defaultValue: 'Cancel' })}
+              </Button>
             </AlertDialogCancel>
             <AlertDialogAction
               className={buttonVariants({
                 variant: 'destructive',
-                className: 'focus-visible:ring-2 focus-visible:ring-border-theme-thick',
+                className: focus,
               })}
               data-testid='database-template-delete-confirm'
               onClick={() => {

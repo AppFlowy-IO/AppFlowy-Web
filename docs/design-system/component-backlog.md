@@ -1,8 +1,8 @@
 # Component backlog
 
-These are feature compositions pending design-system review. This inventory
-uses the project component library and recorded interactions. Live Figma
-annotations were unavailable during the review.
+These are feature compositions pending design-system review. The review
+used the December 15, 2026 offline Design System 2.0 guides, the project
+component library and recorded interactions.
 
 ## Candidate components
 
@@ -10,7 +10,8 @@ annotations were unavailable during the review.
 | --- | --- | --- | --- | --- |
 | Labeled checkbox | Discuss | 4 | `TemplateChoiceField` uses `Label`, the database `CheckboxIndicator` and native input semantics. Used twice in `ApplyTemplate`, once in `TemplateTextInput` and once in `TemplateRelationFilter`. | 2026-12-15 |
 | Single-choice field | Discuss | 3 | `TemplateSelect` uses `Label`, an outlined `Button` and `DropdownMenuRadioGroup` with selected ticks. Used twice in `TemplateRepeatDialog` and once in `ApplyTemplate`. | 2026-12-15 |
-| Labeled radio choice | Watching | 2 | `TemplateChoiceField` combines a native radio group with the template check-circle icons and `Label` for Append and Replace in `ApplyTemplate`. | 2026-12-15 |
+| Labeled radio choice | Watching | 2 | `TemplateChoiceField` combines a native radio group with the shared form radio icons and `Label` for Append and Replace in `ApplyTemplate`. | 2026-12-15 |
+| Truncated label | Discuss | 7 | `TemplateLabel` uses `Tooltip` for clipped names in the template menu and editor, Repeat, Apply and the single-choice fields. It also handles keyboard focus on the enclosing control. | 2026-12-15 |
 | Weekday selector | Watching | 1 | `WeekdayPicker` in `TemplateRepeatDialog` uses seven outlined buttons with selected, disabled and focus states. It requires at least one selection and keeps the same bounds as frequency changes. | 2026-12-15 |
 
 The files above are in [database templates](../../src/components/database/components/template/).

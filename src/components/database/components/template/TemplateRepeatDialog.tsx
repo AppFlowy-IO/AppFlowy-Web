@@ -24,14 +24,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAppLocale } from '@/i18n/useAppLocale';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
-import { focus, TemplateSelect } from './TemplateChoices';
+import { focus, TemplateLabel, TemplateSelect } from './TemplateChoices';
 import { TemplateParentContext } from './TemplateParentContext';
 
 type Session = Awaited<ReturnType<typeof openTemplateSchedule>>;
 const timeZones =
   (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
 const action = `${focus} h-10 text-base sm:h-8 sm:text-sm`;
-const control = focus + ' mt-2 h-10 w-full px-3 text-base font-normal sm:mt-1 sm:h-8 sm:px-2 sm:text-sm';
+const control = 'mt-2 h-10 w-full px-3 text-base font-normal sm:mt-1 sm:h-8 sm:px-2 sm:text-sm';
 const label = 'flex min-w-0 flex-col text-xs font-medium text-text-secondary';
 
 // Size each message in the current language, even while its field is valid.
@@ -270,7 +270,7 @@ export function TemplateRepeatDialog({
           <div className='mb-1 flex shrink-0 items-center gap-2'>
             <RepeatIcon aria-hidden className='h-5 w-5 text-icon-secondary' />
             <DialogTitle className='flex-1'>{t('grid.rowTemplate.repeating', { defaultValue: 'Repeat' })}</DialogTitle>
-            <Tooltip>
+            <Tooltip delayDuration={500}>
               <TooltipTrigger asChild>
                 <Button
                   type='button'
@@ -287,8 +287,8 @@ export function TemplateRepeatDialog({
               <TooltipContent>{t('button.close', { defaultValue: 'Close' })}</TooltipContent>
             </Tooltip>
           </div>
-          <DialogDescription className='mb-4 shrink-0 truncate text-text-secondary' title={name}>
-            {name}
+          <DialogDescription className='mb-4 min-w-0 shrink-0 text-text-secondary'>
+            <TemplateLabel>{name}</TemplateLabel>
           </DialogDescription>
           <div className='relative -mx-1 min-h-0 overflow-y-auto px-1'>
             {!session && !failure && (

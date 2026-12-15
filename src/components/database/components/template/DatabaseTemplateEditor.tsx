@@ -29,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
+import { TemplateLabel } from './TemplateChoices';
 import { TemplateParentContext } from './TemplateParentContext';
 
 // New templates always get a private document and row. In particular, creating
@@ -275,13 +276,15 @@ function DatabaseTemplateEditor({
             data-testid='database-template-editor-banner'
           >
             <InfoIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-warning-thick' />
-            <span className='min-w-0 flex-1 truncate' title={databaseName}>
-              {t('grid.rowTemplate.editingTemplateIn', {
-                databaseName,
-                defaultValue: `You're editing a template in ${databaseName}`,
-              })}
+            <span className='min-w-0 flex-1'>
+              <TemplateLabel>
+                {t('grid.rowTemplate.editingTemplateIn', {
+                  databaseName,
+                  defaultValue: `You're editing a template in ${databaseName}`,
+                })}
+              </TemplateLabel>
             </span>
-            <Tooltip>
+            <Tooltip delayDuration={500}>
               <TooltipTrigger asChild>
                 <Button
                   variant='ghost'

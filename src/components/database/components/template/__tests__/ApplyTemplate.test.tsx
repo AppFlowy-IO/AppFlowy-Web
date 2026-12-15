@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { encodeTemplateDocumentSnapshot } from '@/application/database-yjs/template/document';
@@ -90,6 +90,49 @@ it('moves focus to Cancel before a destructive replacement and restores the prev
   fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
   expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
   expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it('closes a replacement warning back to the selected options, then dismisses Apply without writing', () => {
+  open({ ...mockTemplate, isDocumentEmpty: false });
+  fireEvent.click(screen.getByRole('radio', { name: 'Replace' }));
+  fireEvent.click(screen.getByTestId('confirm-apply-template'));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Close' }));
+  expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
+  expect(screen.getByRole('radio', { name: 'Replace', checked: true })).toBeTruthy();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it('reveals only a truncated template label after keyboard focus and hides it on blur', () => {
+  jest.useFakeTimers();
+  try {
+    open({ ...mockTemplate, isDocumentEmpty: false });
+    const select = screen.getByTestId('apply-template-source');
+    const label = within(select).getByText(mockTemplate.name);
+    const cancel = screen.getByRole('button', { name: 'button.cancel' });
+
+    act(() => select.focus());
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => cancel.focus());
+    Object.defineProperties(label, { scrollWidth: { value: 320 }, clientWidth: { value: 180 } });
+    act(() => select.focus());
+    act(() => {
+      jest.advanceTimersByTime(499);
+    });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(screen.getByRole('tooltip').textContent).toBe(mockTemplate.name);
+    act(() => cancel.focus());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('explains why a completely blank template cannot be applied', () => {

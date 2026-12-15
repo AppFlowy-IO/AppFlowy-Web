@@ -1,8 +1,8 @@
-import { type Ref, useId } from 'react';
+import { type Ref, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { ReactComponent as ChevronDown } from '@/assets/icons/alt_arrow_down.svg';
-import { ReactComponent as CheckedRadio } from '@/assets/icons/database-template/check-circle-filled.svg';
-import { ReactComponent as UncheckedRadio } from '@/assets/icons/database-template/check-circle-outlined.svg';
+import { ReactComponent as CheckedRadio } from '@/assets/icons/form/radio-selected.svg';
+import { ReactComponent as UncheckedRadio } from '@/assets/icons/form/radio-unselected.svg';
 import { Button } from '@/components/ui/button';
 import { CheckboxIndicator } from '@/components/ui/checkbox-indicator';
 import {
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export const focus =
@@ -44,9 +45,9 @@ export function TemplateChoiceField({
   return (
     <Label
       className={cn(
-        'cursor-pointer text-sm font-normal text-text-primary max-sm:min-h-10',
-        className,
-        disabled && 'cursor-not-allowed text-text-tertiary'
+        'group/choice cursor-pointer text-sm font-normal text-text-primary max-sm:min-h-10',
+        '[&:has(:disabled)]:cursor-not-allowed [&:has(:disabled)]:text-text-tertiary',
+        className
       )}
     >
       <span className='relative flex h-5 w-5 shrink-0 items-center justify-center'>
@@ -61,16 +62,75 @@ export function TemplateChoiceField({
             if (!disabled) onChange(event.currentTarget.checked);
           }}
         />
-        <span className='pointer-events-none flex rounded-100 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick peer-focus-visible:[outline-style:solid]'>
+        <span className='pointer-events-none flex rounded-100 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick peer-focus-visible:[outline-style:solid] peer-disabled:[&_svg]:!text-icon-tertiary'>
           {radioGroup ? (
-            <Radio aria-hidden className={cn('h-4 w-4', checked ? 'text-text-action' : 'text-icon-secondary')} />
+            <Radio
+              aria-hidden
+              className={cn(
+                'h-5 w-5',
+                checked
+                  ? 'text-fill-theme-thick [&_path:first-child]:fill-current'
+                  : 'text-border-primary group-hover/choice:text-border-primary-hover [&_path]:stroke-current'
+              )}
+            />
           ) : (
-            <CheckboxIndicator checked={checked} />
+            <CheckboxIndicator
+              checked={checked}
+              className={
+                checked ? 'group-hover/choice:text-text-action-hover' : 'group-hover/choice:text-border-primary-hover'
+              }
+            />
           )}
         </span>
       </span>
       {children}
     </Label>
+  );
+}
+
+function isTruncated(label: HTMLElement | null) {
+  return !!label && label.scrollWidth > label.clientWidth;
+}
+
+/** Keep Radix menu selection and button state on the control, with the hint anchored to its text. */
+export function TemplateLabel({ children, id }: { children: string; id?: string }) {
+  const label = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const control = label.current?.closest<HTMLElement>('button, [role^="menuitem"]');
+
+    if (!control) return;
+    let timer: number;
+
+    const focus = () => {
+      if (!control.matches(':focus-visible') || !isTruncated(label.current)) return;
+      timer = window.setTimeout(() => setOpen(true), 500);
+    };
+
+    const blur = () => {
+      window.clearTimeout(timer);
+      setOpen(false);
+    };
+
+    control.addEventListener('focus', focus);
+    control.addEventListener('blur', blur);
+    return () => {
+      window.clearTimeout(timer);
+      control.removeEventListener('focus', focus);
+      control.removeEventListener('blur', blur);
+    };
+  }, []);
+
+  return (
+    <Tooltip delayDuration={500} open={open} onOpenChange={(next) => setOpen(next && isTruncated(label.current))}>
+      <TooltipTrigger asChild>
+        <span ref={label} id={id} className='block min-w-0 truncate'>
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4}>{children}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -92,6 +152,8 @@ export function TemplateSelect({
   showLabel?: boolean;
 }) {
   const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const current = useRef<HTMLDivElement>(null);
   const selected = choices.find((choice) => choice.value === value);
 
   return (
@@ -99,8 +161,8 @@ export function TemplateSelect({
       <Label htmlFor={id} className={showLabel ? 'mb-2 text-text-secondary sm:mb-1' : 'sr-only'}>
         {label}
       </Label>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger ref={trigger} asChild>
           <Button
             type='button'
             variant='outline'
@@ -109,28 +171,39 @@ export function TemplateSelect({
             data-value={value}
             aria-describedby={id + '-value'}
             disabled={disabled}
-            className={cn(focus, 'h-10 w-full min-w-0 justify-between px-3 text-base sm:h-8 sm:px-2 sm:text-sm')}
+            className='h-10 w-full min-w-0 justify-between px-3 text-base focus-visible:border-border-theme-thick focus-visible:ring-1 focus-visible:ring-border-theme-thick data-[state=open]:border-border-theme-thick data-[state=open]:ring-1 data-[state=open]:ring-border-theme-thick sm:h-8 sm:px-2 sm:text-sm'
           >
-            <span className='truncate' id={id + '-value'}>
-              {selected?.label}
-            </span>
+            <TemplateLabel id={id + '-value'}>{selected?.label ?? ''}</TemplateLabel>
             <ChevronDown aria-hidden className='h-5 w-5 text-icon-secondary' />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align='start'
           aria-labelledby={id}
+          onFocus={(event) => {
+            if (event.target !== event.currentTarget || !current.current) return;
+            event.preventDefault();
+            current.current.focus();
+          }}
+          onKeyDownCapture={(event) => {
+            if (event.key !== 'Tab') return;
+            // Radix menus trap Tab. A field lets the browser move to the
+            // next or previous control from the trigger, dismissing the list.
+            event.stopPropagation();
+            trigger.current?.focus({ preventScroll: true });
+          }}
           className='max-h-[var(--radix-dropdown-menu-content-available-height)] w-[var(--radix-dropdown-menu-trigger-width)] min-w-0'
         >
           <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
             {choices.map((choice) => (
               <DropdownMenuRadioItem
                 key={choice.value}
+                ref={choice.value === value ? current : undefined}
                 value={choice.value}
                 data-value={choice.value}
                 className={cn(rowFocus, 'cursor-pointer gap-2 max-sm:min-h-10')}
               >
-                <span className='truncate'>{choice.label}</span>
+                <TemplateLabel>{choice.label}</TemplateLabel>
                 {choice.value === value && <DropdownMenuItemTick aria-hidden />}
               </DropdownMenuRadioItem>
             ))}

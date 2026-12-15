@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
-import { focus, rowFocus, TemplateChoiceField, TemplateSelect } from './TemplateChoices';
+import { focus, rowFocus, TemplateChoiceField, TemplateLabel, TemplateSelect } from './TemplateChoices';
 import { useTemplateDestination, type TemplateDestination, type TemplatePage } from './useTemplateDestination';
 
 const action = `${focus} rounded-200 max-sm:h-10 max-sm:rounded-300 max-sm:text-base`;
@@ -92,7 +92,6 @@ export function ApplyTemplate(props: TemplatePage) {
               size='sm'
               className={`${rowFocus} w-full shrink-0 justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
               disabled={inserting}
-              title={template.name}
               aria-label={t('button.apply', { defaultValue: 'Apply' }) + ' ' + template.name}
               onClick={() => void choose(template)}
             >
@@ -103,7 +102,7 @@ export function ApplyTemplate(props: TemplatePage) {
               ) : (
                 <DocumentIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />
               )}
-              <span className='truncate'>{template.name}</span>
+              <TemplateLabel>{template.name}</TemplateLabel>
             </Button>
           ))}
           <Button
@@ -221,74 +220,82 @@ function ApplyDialog({
     >
       <DialogContent
         size='sm'
-        showCloseButton={false}
+        showCloseButton={!busy}
+        closeLabel={t('button.close', { defaultValue: 'Close' })}
+        closeButtonClassName={focus}
         role={confirm ? 'alertdialog' : 'dialog'}
         aria-describedby={confirm ? dialogId + '-warning' : undefined}
-        className='block max-h-[calc(100dvh-1rem)] min-w-0 overflow-y-auto text-base text-text-primary sm:text-sm'
+        className='flex max-h-[calc(100dvh-1rem)] min-w-0 flex-col text-base text-text-primary transition-none sm:text-sm'
       >
-        <DialogTitle className='mb-4'>
+        <DialogTitle className='mb-4 shrink-0 pr-10'>
           {confirm
             ? t('grid.rowTemplate.confirmReplace', { defaultValue: 'Replace the current content?' })
             : t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
         </DialogTitle>
-        {confirm ? (
-          <p id={dialogId + '-warning'}>
-            {t('grid.rowTemplate.replaceWarning', { defaultValue: 'All existing blocks on this page will be removed.' })}
-          </p>
-        ) : (
-          <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
-            <TemplateSelect
-              testId='apply-template-source'
-              label={t('grid.rowTemplate.template', { defaultValue: 'Template' })}
-              showLabel={false}
-              value={id}
-              disabled={busy}
-              choices={templates.map((item) => ({ value: item.templateId, label: item.name }))}
-              onChange={(value) => {
-                if (value === id) return;
-                setId(value);
-                setReplace(false);
-                setProperties(false);
-                setAppearance(false);
-              }}
-            />
-            {!target.empty && (
-              <fieldset className='flex min-w-0 flex-wrap gap-4'>
-                <legend className='sr-only'>{t('grid.rowTemplate.applyMode', { defaultValue: 'Page content' })}</legend>
-                <TemplateChoiceField radioGroup={dialogId} checked={!replace} onChange={() => setReplace(false)}>
-                  {t('grid.rowTemplate.append', { defaultValue: 'Append' })}
-                </TemplateChoiceField>
-                <TemplateChoiceField
-                  radioGroup={dialogId}
-                  checked={replace}
-                  disabled={emptyBody}
-                  onChange={() => setReplace(true)}
-                >
-                  {t('grid.rowTemplate.replace', { defaultValue: 'Replace' })}
-                </TemplateChoiceField>
-              </fieldset>
-            )}
-            <TemplateChoiceField checked={properties} disabled={!hasProperties && emptyBody} onChange={setProperties}>
-              {t('grid.rowTemplate.applyProperties', { defaultValue: 'Apply properties, including the title' })}
-            </TemplateChoiceField>
-            <TemplateChoiceField checked={appearance} disabled={!hasAppearance && emptyBody} onChange={setAppearance}>
-              {t('grid.rowTemplate.applyAppearance', { defaultValue: 'Apply icon and cover' })}
-            </TemplateChoiceField>
-            {nothingToApply && (
-              <p role='status' className='text-text-secondary'>
-                {t('grid.rowTemplate.nothingToApply', {
-                  defaultValue: 'This template has no content, properties, icon or cover to apply.',
-                })}
-              </p>
-            )}
-          </fieldset>
-        )}
-        {error && (
-          <div role='alert' className='mt-3 text-text-error'>
-            {error}
-          </div>
-        )}
-        <div key={confirm ? 'replace' : 'apply'} className='mt-4 flex flex-wrap justify-end gap-2'>
+        <div className='-mx-1 min-h-0 overflow-y-auto px-1'>
+          {confirm ? (
+            <p id={dialogId + '-warning'}>
+              {t('grid.rowTemplate.replaceWarning', {
+                defaultValue: 'All existing blocks on this page will be removed.',
+              })}
+            </p>
+          ) : (
+            <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
+              <TemplateSelect
+                testId='apply-template-source'
+                label={t('grid.rowTemplate.template', { defaultValue: 'Template' })}
+                showLabel={false}
+                value={id}
+                disabled={busy}
+                choices={templates.map((item) => ({ value: item.templateId, label: item.name }))}
+                onChange={(value) => {
+                  if (value === id) return;
+                  setId(value);
+                  setReplace(false);
+                  setProperties(false);
+                  setAppearance(false);
+                }}
+              />
+              {!target.empty && (
+                <fieldset className='flex min-w-0 flex-wrap gap-4'>
+                  <legend className='sr-only'>
+                    {t('grid.rowTemplate.applyMode', { defaultValue: 'Page content' })}
+                  </legend>
+                  <TemplateChoiceField radioGroup={dialogId} checked={!replace} onChange={() => setReplace(false)}>
+                    {t('grid.rowTemplate.append', { defaultValue: 'Append' })}
+                  </TemplateChoiceField>
+                  <TemplateChoiceField
+                    radioGroup={dialogId}
+                    checked={replace}
+                    disabled={emptyBody}
+                    onChange={() => setReplace(true)}
+                  >
+                    {t('grid.rowTemplate.replace', { defaultValue: 'Replace' })}
+                  </TemplateChoiceField>
+                </fieldset>
+              )}
+              <TemplateChoiceField checked={properties} disabled={!hasProperties && emptyBody} onChange={setProperties}>
+                {t('grid.rowTemplate.applyProperties', { defaultValue: 'Apply properties, including the title' })}
+              </TemplateChoiceField>
+              <TemplateChoiceField checked={appearance} disabled={!hasAppearance && emptyBody} onChange={setAppearance}>
+                {t('grid.rowTemplate.applyAppearance', { defaultValue: 'Apply icon and cover' })}
+              </TemplateChoiceField>
+              {nothingToApply && (
+                <p role='status' className='text-text-secondary'>
+                  {t('grid.rowTemplate.nothingToApply', {
+                    defaultValue: 'This template has no content, properties, icon or cover to apply.',
+                  })}
+                </p>
+              )}
+            </fieldset>
+          )}
+          {error && (
+            <div role='alert' className='mt-3 text-text-error'>
+              {error}
+            </div>
+          )}
+        </div>
+        <div key={confirm ? 'replace' : 'apply'} className='mt-4 flex shrink-0 flex-wrap justify-end gap-2'>
           <Button
             ref={cancelButton}
             className={action}

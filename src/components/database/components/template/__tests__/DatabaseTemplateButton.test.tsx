@@ -271,7 +271,7 @@ describe('DatabaseTemplateButton', () => {
     expect(menu.className).toContain('p-2');
     expect(menu.className).toContain('shadow-menu');
     expect(screen.getByTestId('database-template-split-button').className).toContain('h-7');
-    expect((await screen.findByText('Templates for Tasks')).className).toContain('leading-4');
+    expect((await screen.findByText('Templates for Tasks')).parentElement?.className).toContain('leading-4');
     expect(screen.getByText('No templates yet').className).toContain('leading-4');
     expect(screen.getByTestId('database-template-create-icon')).toBeTruthy();
     expect(screen.queryByTestId('database-template-document-icon')).toBeNull();
@@ -727,6 +727,7 @@ describe('DatabaseTemplateButton', () => {
     const deleteDialog = screen.getByTestId('database-template-delete-dialog');
     const deleteConfirm = await screen.findByTestId('database-template-delete-confirm');
 
+    expect(within(deleteDialog).getByRole('button', { name: 'Close' })).toBeTruthy();
     expect(deleteDialog.getAttribute('role')).toBe('alertdialog');
     expect(within(deleteDialog).getByText(`Are you sure you want to delete "${copy.name}"?`)).toBeTruthy();
     await waitFor(() =>

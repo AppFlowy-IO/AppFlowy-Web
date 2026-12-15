@@ -81,6 +81,20 @@ it('describes each invalid field independently and saves the corrected rule', as
   expect(save).toHaveBeenCalledWith({ ...rule, interval: 2, timezone: 'Europe/Paris' });
 });
 
+it('starts keyboard navigation at the selected preset and keeps it when dismissed', async () => {
+  load.mockResolvedValueOnce({ rule: { ...defaultRule(), interval: 2 }, save: jest.fn() });
+  open();
+  const preset = await screen.findByRole('button', { name: 'Repeat' });
+
+  fireEvent.keyDown(preset, { key: 'ArrowDown' });
+  const selected = await screen.findByRole('menuitemradio', { name: 'Custom', checked: true });
+
+  await waitFor(() => expect(document.activeElement).toBe(selected));
+  fireEvent.keyDown(selected, { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement).toBe(preset));
+  expect(preset.dataset.value).toBe('custom');
+});
+
 it('explains an unsupported endpoint without suggesting a retry', async () => {
   load.mockRejectedValueOnce({ httpStatus: 404 });
   open();
