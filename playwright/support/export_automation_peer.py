@@ -7,6 +7,12 @@ from tempfile import TemporaryDirectory
 from PIL import ImageFont
 
 
+def label_text(text):
+    # FFmpeg 6.1 drawtext with text shaping can drop one trailing glyph per
+    # extra UTF-8 byte. Left-aligned captions can absorb that loss as spaces.
+    return text + " " * (len(text.encode("utf-8")) - len(text))
+
+
 def records(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
@@ -72,7 +78,7 @@ def export_pair(recording, output, title, font_dir, cues, start):
             accent = '0x74E3CE' if web else '0xA5BEFF'
             platform = 'WEB   /   PLAYWRIGHT' if web else 'DESKTOP   /   FLUTTER'
             label = Path(tmp) / f'{index}-label'
-            label.write_text(f"{cues[0]['id']:02d}    /    {title}")
+            label.write_text(label_text(f"{cues[0]['id']:02d}    /    {title}"), encoding="utf-8")
             filters.extend([
                 f'drawbox=0:900:{round(1440*(index+1)/len(chunks))}:5:{accent}:fill',
                 f'drawtext=fontfile={bold}:textfile={label}:expansion=none:fontsize=21:fontcolor={accent}:x=40:y=920',
@@ -89,7 +95,7 @@ def export_pair(recording, output, title, font_dir, cues, start):
                     if length > 7:
                         speed += f'-0.78*clip(T-{begin+3},0,{length-5})/TB'
                 path = Path(tmp) / f'{index}-{i}'
-                path.write_text(line)
+                path.write_text(label_text(line), encoding="utf-8")
                 size = 30
                 while ImageFont.truetype(str(font), size).getlength(line) > 1350:
                     size -= 1

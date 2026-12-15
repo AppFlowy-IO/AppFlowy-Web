@@ -346,6 +346,7 @@ Then('the opened detail is the one new row in the Archive database', async ({ pa
   }
 
   await expect(RowDetailSelectors.titleInput(page)).toHaveText('Launch announcement', settled);
+  await expect(page.getByTestId('row-document-loading')).toBeHidden(settled);
   const path = base + '/database/' + destination.database + '/row';
   const created = (await get<{ id: string }[]>(path)).filter(
     ({ id }) => !destination.initialRowIds.some((original) => original === id)

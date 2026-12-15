@@ -33,7 +33,7 @@ import { SourceValue, WorkflowFields } from './WorkflowFields';
 import type { ReactNode } from 'react';
 
 const selectClass =
-  'w-full rounded-300 border border-border-primary bg-surface-primary px-2 py-1 text-sm text-text-primary';
+  'min-h-8 w-full min-w-0 rounded-300 border border-border-primary bg-surface-primary px-2 py-1 text-sm text-text-primary';
 const selected = (element: HTMLSelectElement) => Array.from(element.selectedOptions, (opt) => opt.value);
 
 function Choice({
@@ -56,6 +56,7 @@ function Choice({
         aria-label={label}
         className={selectClass}
         multiple={multiple}
+        size={multiple ? 3 : undefined}
         value={value}
         onChange={(e) => onChange(selected(e.currentTarget))}
       >
@@ -127,6 +128,24 @@ export function TriggerFields({
       {new Set(trigger.field_ids).size > maxWatchedFields && (
         <p role='alert'>{t('databaseAutomation.tooManyWatched')}</p>
       )}
+      {caps.triggers.includes('row_events') &&
+        !['row_events', 'manual', 'scheduled', 'button'].includes(trigger.type) && (
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            className='self-start'
+            onClick={() => {
+              const other = caps.triggers.find(
+                (type) => ![trigger.type, 'row_events', 'manual', 'scheduled', 'button'].includes(type)
+              );
+
+              onChange({ type: 'row_events', match: 'any', triggers: [trigger, { type: other ?? trigger.type }] });
+            }}
+          >
+            {t('databaseAutomation.addTrigger')}
+          </Button>
+        )}
       {trigger.type === 'row_events' && <EventGroup {...{ trigger, fields, caps, onChange }} />}
       {trigger.type === 'property_edited' && (
         <PropertyEditedFields trigger={trigger} fields={fields} choices={options} change={onChange} />
@@ -204,14 +223,16 @@ function EventGroup({
 
   return (
     <fieldset className='flex flex-col gap-2'>
-      <Choice
-        label={t('databaseAutomation.group')}
-        value={trigger.match || 'any'}
-        onChange={([v]) => onChange({ ...trigger, match: v === 'all' ? 'all' : 'any' })}
-      >
-        <option value='any'>{t('databaseAutomation.any')}</option>
-        <option value='all'>{t('databaseAutomation.all')}</option>
-      </Choice>
+      {children.length > 1 && (
+        <Choice
+          label={t('databaseAutomation.group')}
+          value={trigger.match || 'any'}
+          onChange={([v]) => onChange({ ...trigger, match: v === 'all' ? 'all' : 'any' })}
+        >
+          <option value='any'>{t('databaseAutomation.any')}</option>
+          <option value='all'>{t('databaseAutomation.all')}</option>
+        </Choice>
+      )}
       <Choice
         label={t('databaseAutomation.view')}
         value={trigger.view_id || ''}

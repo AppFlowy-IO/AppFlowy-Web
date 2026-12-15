@@ -181,6 +181,9 @@ export class Flow {
     }
 
     await this.cue(description);
+    const step = this.dialog.getByRole('button', { name: /^Action [0-9]/ }).last();
+
+    if (await step.getAttribute('aria-expanded') === 'false') await step.click();
     await this.dialog.getByLabel('Action', { exact: true }).last().scrollIntoViewIfNeeded();
     const [result] = await Promise.all([
       this.page.waitForResponse(

@@ -6,6 +6,9 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
+from export_automation_peer import export_pair, label_text
+
+
 def export(recording, output, title, font_dir):
     cues = [json.loads(line) for line in (recording / "walkthrough.jsonl").read_text().splitlines()]
     if len(cues) < 3 or "caption" in cues[-1]:
@@ -20,14 +23,13 @@ def export(recording, output, title, font_dir):
     if start < 0:
         raise ValueError("Video is shorter than its cues")
     if (recording / "desktop.jsonl").is_file():
-        from export_automation_peer import export_pair
         return export_pair(recording, output, title, font_dir, cues, start)
     filters = ["fps=15", "pad=iw:ih+126:0:0:color=0x102337"]
     pts = "PTS-STARTPTS"
     with TemporaryDirectory() as folder:
         def label(line, content, y, color, size, bold=False, when="1", x="40"):
             path = Path(folder) / line
-            path.write_text(content)
+            path.write_text(label_text(content), encoding="utf-8")
             font = font_dir / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")
             filters.append(
                 f"drawtext=fontfile={font}:textfile={path}:expansion=none:fontsize={size}:"

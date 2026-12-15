@@ -552,13 +552,24 @@ export function validRule(
   calendarHasRow = false,
   sourceDatabase?: string
 ) {
+  return firstRuleIssue(rule, fields, calendarHasRow, sourceDatabase) === undefined;
+}
+
+/** Return the first invalid section or zero-based action index for navigation in the editor. */
+export function firstRuleIssue(
+  rule: RuleDefinition,
+  fields: RuleField[] = [],
+  calendarHasRow = false,
+  sourceDatabase?: string
+) {
   if (
     rule.trigger.type === 'button' &&
     !fields.some((f) => f.type === FieldType.Button && f.id === rule.trigger.field_id)
   )
-    return false;
-  if (!validRuleName(rule.name) || !rule.timezone.trim() || rule.actions.length < 1 || rule.actions.length > 5)
-    return false;
+    return 'trigger';
+  if (!validRuleName(rule.name)) return 'name';
+  if (!rule.timezone.trim()) return 'timezone';
+  if (rule.actions.length < 1 || rule.actions.length > 5) return 'actions';
   const validEvent = (tr: RuleTrigger) =>
     tr.type === 'row_updated' || tr.type === 'row_created_or_updated'
       ? new Set(tr.field_ids).size <= maxWatchedFields
@@ -575,16 +586,16 @@ export function validRule(
         !rule.trigger.triggers.every(validEvent) ||
         repeatedEvent(rule.trigger.triggers)))
   )
-    return false;
+    return 'trigger';
   const deletesRow = includesDeletion(rule.trigger);
 
   if (
     deletesRow &&
     (rule.trigger.view_id || rule.conditions.length || rule.actions.some((a) => a.type === 'set_property'))
   )
-    return false;
+    return 'trigger';
 
-  return rule.actions.every((a, index) => {
+  const validAction = (a: RuleAction, index: number) => {
     const previous = rule.actions.slice(0, index);
     const created = (i: number) => previous[i]?.type === 'create_row';
     const named = (name?: string) => !!name && previous.some((p) => p.type === 'define_variable' && p.name === name);
@@ -730,7 +741,11 @@ export function validRule(
       default:
         return !!a.field_id && resolved(a.value);
     }
-  });
+  };
+
+  const invalid = rule.actions.findIndex((action, index) => !validAction(action, index));
+
+  return invalid < 0 ? undefined : invalid;
 }
 
 export function validIdentityIds(ids: string[]) {

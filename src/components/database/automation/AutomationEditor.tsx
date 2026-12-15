@@ -1,4 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
@@ -10,13 +19,17 @@ import {
   DatabaseRule,
   isRuleConflict,
   ruleApi,
+  type RuleAction,
   RuleDefinition,
   RuleRun,
 } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
+import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
 import { ConditionFields } from './ConditionFields';
@@ -33,12 +46,14 @@ import {
   reorderActions,
   ruleChanges,
   RuleField,
-  validRule,
+  firstRuleIssue,
   validRuleName,
 } from './model';
-import { PendingRuleFields } from './pending-rule-fields';
+import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
 import { ActionFields, TriggerFields } from './RuleFields';
+import { RuleSection, useRuleSummary } from './RuleSummary';
 import { selectAssignmentsFit } from './select-variable';
+import { TimezoneInput, validTimezone } from './TimezoneInput';
 import { useWebhookSetupAllowed } from './useAutomationCapabilities';
 
 export function RuleManager({
@@ -60,6 +75,8 @@ export function RuleManager({
   const { properties } = usePropertiesSelector(false);
   const webhooksAllowed = useWebhookSetupAllowed(workspace, !row && caps.workspaceWebhookPolicy);
   const view = useDatabaseView();
+  const [query, setQuery] = useState('');
+  const summary = useRuleSummary(properties);
   const [rules, setRules] = useState<DatabaseRule[]>();
   const [selected, setSelected] = useState<{ id: string; base?: DatabaseRule }>();
   const [history, setHistory] = useState<DatabaseRule>();
@@ -147,6 +164,19 @@ export function RuleManager({
       )
     : rules;
 
+  // Search keystrokes can reuse translated trigger and action labels.
+  const entries = useMemo(
+    () =>
+      visibleRules?.map((rule) => {
+        const headline = [summary.trigger(rule.trigger), ...rule.actions.map(summary.action)].join(' → ');
+
+        return { rule, headline, searchText: [rule.name, headline].join(' ').toLocaleLowerCase() };
+      }),
+    [visibleRules, summary]
+  );
+  const search = query.trim().toLocaleLowerCase();
+  const results = search ? entries?.filter(({ searchText }) => searchText.includes(search)) : entries;
+
   if (invoke)
     return (
       <InvocationFields
@@ -189,13 +219,23 @@ export function RuleManager({
         back={() => setSelected(undefined)}
         saved={() => {
           setSelected(undefined);
+          setQuery('');
           setRules(undefined);
           setRefresh((n) => n + 1);
         }}
       />
     );
   return (
-    <div className='flex flex-col gap-3'>
+    <div className='flex min-w-0 flex-col gap-3 text-sm'>
+      {!!visibleRules?.length && (
+        <SearchInput
+          type='search'
+          aria-label={t('databaseAutomation.search')}
+          placeholder={t('databaseAutomation.search')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
       {error ? (
         <p role='alert'>
           {t('databaseAutomation.loadError')}{' '}
@@ -207,6 +247,8 @@ export function RuleManager({
         <p role='status'>{t('databaseAutomation.loading')}</p>
       ) : !visibleRules?.length ? (
         <p>{t('databaseAutomation.empty')}</p>
+      ) : !results?.length ? (
+        <p role='status'>{t('databaseAutomation.noResults')}</p>
       ) : null}
       {!row && visibleRules?.some((rule) => rule.status === 'setting_up') && (
         <Button className='self-start' variant='ghost' disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
@@ -214,23 +256,27 @@ export function RuleManager({
         </Button>
       )}
       {copyError && <p role='alert'>{t('databaseAutomation.copyError')}</p>}
-      {visibleRules?.map((rule) =>
+      {results?.map(({ rule, headline }) =>
         row ? (
           <Button key={rule.id} variant='ghost' onClick={() => setInvoke(rule)}>
-            {rule.name}
+            <span className='truncate'>{rule.name}</span>
           </Button>
         ) : (
-          <div className='flex items-center gap-2 border-b border-border-primary py-2' key={rule.id}>
+          <div className='flex min-w-0 items-center gap-1 border-b border-border-primary py-1.5' key={rule.id}>
             <button
-              className='min-w-0 flex-1 truncate text-left text-text-primary'
+              className='min-w-0 flex-1 rounded-300 px-1 py-1 text-left text-text-primary hover:bg-fill-content-hover focus-visible:outline-border-theme-thick'
+              aria-label={rule.name}
+              title={rule.name}
               disabled={loading}
               onClick={() => void edit(rule)}
             >
-              {rule.name}
+              <span className='block truncate font-medium'>{rule.name}</span>
+              <span className='block truncate text-xs text-text-secondary'>
+                <span>{t(`databaseAutomation.status.${rule.status}`, { defaultValue: rule.status })}</span>
+                {' · '}
+                {headline}
+              </span>
             </button>
-            <span className='text-xs text-text-secondary'>
-              {t(`databaseAutomation.status.${rule.status}`, { defaultValue: rule.status })}
-            </span>
             {caps.triggers.includes(rule.trigger.type) &&
               ['manual', 'scheduled'].includes(rule.trigger.type) &&
               ((rowScope && rule.trigger.type === 'scheduled') ||
@@ -244,26 +290,69 @@ export function RuleManager({
                   {t(rule.trigger.type === 'manual' ? 'databaseAutomation.run' : 'databaseAutomation.schedule')}
                 </Button>
               )}
-            {canEditRule(rule, caps) &&
-              !(rowScope && rule.trigger.type === 'button') &&
-              (webhooksAllowed || !rule.actions.some((a) => isWebhookAction(a.type))) && (
-                <Button variant='ghost' size='sm' disabled={loading} onClick={() => void duplicate(rule)}>
-                  {t('databaseAutomation.duplicate')}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant='ghost'
+                  size='icon-lg'
+                  aria-label={t('databaseAutomation.options', { name: rule.name })}
+                  disabled={loading}
+                >
+                  <MoreIcon className='h-5 w-5' />
                 </Button>
-              )}
-            <Button variant='ghost' size='sm' disabled={loading} onClick={() => setHistory(rule)}>
-              {t('databaseAutomation.history')}
-            </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end'>
+                <DropdownMenuItem disabled={loading} onSelect={() => setHistory(rule)}>
+                  {t('databaseAutomation.history')}
+                </DropdownMenuItem>
+                {canEditRule(rule, caps) &&
+                  !(rowScope && rule.trigger.type === 'button') &&
+                  (webhooksAllowed || !rule.actions.some((a) => isWebhookAction(a.type))) && (
+                    <DropdownMenuItem disabled={loading} onSelect={() => void duplicate(rule)}>
+                      {t('databaseAutomation.duplicate')}
+                    </DropdownMenuItem>
+                  )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )
       )}
       {!row && (!rowScope || (rules && !error)) && (
-        <Button disabled={loading} onClick={() => setSelected({ id: uuid() })}>
+        <Button className='w-full whitespace-normal' disabled={loading} onClick={() => setSelected({ id: uuid() })}>
           {t('databaseAutomation.create')}
         </Button>
       )}
     </div>
   );
+}
+
+type PendingCounts = Record<string, number>;
+
+/** Track pending local drafts by stable step identity, including across drag/reorder and unmount. */
+function ActionDrafts({
+  step,
+  update,
+  children,
+}: {
+  step: string;
+  update: Dispatch<SetStateAction<PendingCounts>>;
+  children: ReactNode;
+}) {
+  const count = useCallback(
+    (change: SetStateAction<number>) => {
+      update((current) => {
+        const next = { ...current };
+        const value = typeof change === 'function' ? change(current[step] ?? 0) : change;
+
+        if (value) next[step] = value;
+        else delete next[step];
+        return next;
+      });
+    },
+    [step, update]
+  );
+
+  return <PendingRuleFields.Provider value={count}>{children}</PendingRuleFields.Provider>;
 }
 
 export function RuleForm({
@@ -276,6 +365,7 @@ export function RuleForm({
   workspaceWebhooksAllowed,
   copyFilters,
   buttonScope,
+  onSaving,
   rowScope = buttonScope?.row,
   back,
   saved,
@@ -288,10 +378,11 @@ export function RuleForm({
   caps: Capabilities;
   workspaceWebhooksAllowed?: boolean;
   copyFilters: () => unknown[];
-  buttonScope?: { row: string; field: string };
+  onSaving?: (busy: boolean) => void;
+  buttonScope?: { row?: string; field: string };
   rowScope?: string;
   back: () => void;
-  saved: () => void;
+  saved: (removed: boolean) => void;
 }) {
   const { t } = useTranslation();
   const sourceFields = useDatabaseFields();
@@ -302,16 +393,31 @@ export function RuleForm({
   const webhooksAllowed = workspaceWebhooksAllowed ?? standaloneWebhooksAllowed;
   const actionChoices = caps.actions.filter((type) => webhooksAllowed || !isWebhookAction(type));
   const [original, setOriginal] = useState(base);
-  const [draft, setDraft] = useState<RuleDefinition>(
+  const [input, setDraft] = useState<RuleDefinition>(
     () => base || { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
   );
+  const summary = useRuleSummary(fields);
+  const suggestedName = [
+    summary.kind(input.trigger.type),
+    ...input.actions.slice(0, 1).map((a) => summary.kind(a.type)),
+  ].join(' → ');
+  // Keep the underlying draft identity stable for the whole-database consent check.
+  const draft = useMemo(
+    () => (original || input.name.trim() ? input : { ...input, name: suggestedName }),
+    [input, original, suggestedName]
+  );
   const [stepKeys, setStepKeys] = useState(() => draft.actions.map(() => uuid()));
-  const [error, setError] = useState<'saveError' | 'conflict' | 'incompatibleOptions'>();
+  const [error, setError] = useState<'saveError' | 'conflict' | 'incompatibleOptions' | 'buttonMissingRule'>();
   const [busy, setBusy] = useState(false);
   // A new destination, removed filter or conflict reload must require fresh consent.
-  const [confirmedAllRows, confirmAllRows] = useState<RuleDefinition>();
-  const [pendingFields, setPendingFields] = useState(0);
+  const [targets, setTargets] = useState(() => new Map<RuleAction, string>());
+  const [confirmedAllRows, confirmAllRows] = useState<{ draft: RuleDefinition; targets: Map<RuleAction, string> }>();
+  const [pendingFields, setPendingFields] = useState<PendingCounts>({});
+  const pendingIndex = stepKeys.findIndex((key) => pendingFields[key] > 0);
+  const stale = error === 'conflict' || error === 'buttonMissingRule';
   const [deleting, setDeleting] = useState(false);
+  const [showTrigger, setShowTrigger] = useState(!base);
+  const [expanded, setExpanded] = useState<string | undefined>(stepKeys[0]);
   const [editingConditions, setEditingConditions] = useState(false);
   const [calendarHasRow, setCalendarHasRow] = useState(false);
   const scheduledRule = !rowScope && original?.trigger.type === 'scheduled' ? original.id : undefined;
@@ -354,8 +460,9 @@ export function RuleForm({
   const scope: [] | [string] = rowScope ? [rowScope] : [];
 
   async function submit(remove: boolean) {
-    if (running.current || (!remove && !canSave)) return;
+    if (running.current || stale || (!remove && !canSave)) return;
     running.current = true;
+    onSaving?.(true);
     const controller = new AbortController();
 
     verification.current = controller;
@@ -400,11 +507,12 @@ export function RuleForm({
       else if (original)
         await ruleApi.patch(workspace, database, id, original.revision, ruleChanges(original, draft), ...scope);
       else await ruleApi.create(workspace, database, id, draft, ...scope);
-      if (!controller.signal.aborted) saved();
+      if (!controller.signal.aborted) saved(remove);
     } catch (e) {
       if (!controller.signal.aborted) setError(isRuleConflict(e) ? 'conflict' : 'saveError');
     } finally {
       running.current = false;
+      onSaving?.(false);
       if (!controller.signal.aborted) setBusy(false);
     }
   }
@@ -416,13 +524,30 @@ export function RuleForm({
         ? await ruleApi.get(workspace, database, id, undefined, rowScope)
         : await ruleApi.get(workspace, database, id);
 
+      // A fixed Button editor must never overwrite a rule reassigned to a different trigger.
+      if (
+        buttonScope &&
+        (latest.id !== id || latest.trigger.type !== 'button' || latest.trigger.field_id !== buttonScope.field)
+      ) {
+        setError('buttonMissingRule');
+        setDeleting(false);
+        return;
+      }
+
       setOriginal(latest);
       setDraft(latest);
-      setStepKeys(latest.actions.map(() => uuid()));
+      const keys = latest.actions.map(() => uuid());
+
+      setStepKeys(keys);
+      setExpanded(keys[0]);
+      setShowTrigger(false);
+      setEditingConditions(false);
+      confirmAllRows(undefined);
       setError(undefined);
       setDeleting(false);
     } catch {
-      setError('saveError');
+      // Keep the stale revision blocked until a successful reload.
+      setError('conflict');
     } finally {
       setBusy(false);
     }
@@ -446,227 +571,364 @@ export function RuleForm({
   const missingCreateStep =
     supported &&
     !metadataOnly &&
-    (rowScope || buttonScope || button?.automation_id === id) &&
+    (rowScope || button?.automation_id === id) &&
     target?.type === 'created_row' &&
     draft.actions[target.action_index]?.type !== 'create_row';
   const allRowSteps = draft.actions.flatMap((a, i) =>
     a.type === 'edit_row' && a.row?.type === 'matching' && a.row.conditions.length === 0 ? [i + 1] : []
   );
   const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
+  const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.has(draft.actions[step - 1])) : undefined;
+  const consent = confirmedAllRows?.draft === draft && confirmedAllRows.targets === targets;
+  const invalidZone = useMemo(() => !validTimezone(draft.timezone), [draft.timezone]);
+  const issue = !validRuleName(draft.name)
+    ? 'name'
+    : pendingIndex >= 0
+    ? pendingIndex
+    : !supported || metadataOnly
+    ? undefined
+    : unverified !== undefined
+    ? unverified - 1
+    : invalidZone
+    ? 'timezone'
+    : firstRuleIssue(draft, fields, boundRow, database);
+  const triggerIssue = issue === 'trigger' || issue === 'timezone';
+  const problemAction = typeof issue === 'number' ? draft.actions[issue] : undefined;
+  const needsRecipient =
+    problemAction?.type === 'notify' &&
+    !problemAction.notify_actor &&
+    !problemAction.user_ids?.length &&
+    !problemAction.person_field_ids?.length;
   const canSave =
-    pendingFields === 0 &&
-    error !== 'conflict' &&
-    (!needsConfirmation || confirmedAllRows === draft) &&
+    !stale &&
+    (!needsConfirmation || consent) &&
     !needsWebhookSetup &&
     !missingCreateStep &&
     hasChanges &&
-    validRuleName(draft.name) &&
-    (!supported || metadataOnly || validRule(draft, fields, boundRow, database));
+    issue === undefined;
 
   return (
     <form
-      className='flex flex-col gap-3 text-sm'
+      className='flex min-w-0 flex-col gap-3 text-sm [&_fieldset]:min-w-0 [&_select]:min-w-0 [&_select]:max-w-full [&_select]:text-text-primary'
+      onInvalidCapture={(event) => {
+        // Browser constraint validation must be able to focus a control inside a collapsed action.
+        const element = event.target as HTMLElement;
+        const key = element.closest<HTMLElement>('[data-action-key]')?.dataset.actionKey;
+
+        if (key) setExpanded(key);
+        else setShowTrigger(true);
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         void submit(false);
       }}
     >
-      <fieldset disabled={busy} className='flex flex-col gap-3'>
-        <label>
-          {t('databaseAutomation.name')}
-          <Input value={draft.name} required onChange={(e) => change({ name: e.target.value })} />
-        </label>
-        <label className='flex gap-2'>
-          <input
-            type='checkbox'
-            checked={draft.enabled}
-            disabled={
-              (!supported && !original?.enabled) ||
-              (!webhooksAllowed &&
-                original?.enabled === false &&
-                !draft.enabled &&
-                draft.actions.some((a) => isWebhookAction(a.type)))
-            }
-            onChange={(e) => change({ enabled: e.target.checked })}
-          />
-          {t('databaseAutomation.enabled')}
-        </label>
+      <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <label className='min-w-32 flex-1'>
+            <span className='sr-only'>{t('databaseAutomation.name')}</span>
+            <Input
+              className='w-full font-medium'
+              placeholder={suggestedName}
+              value={input.name}
+              aria-invalid={issue === 'name'}
+              required={!!original}
+              onChange={(e) => change({ name: e.target.value })}
+            />
+          </label>
+          <label className='flex cursor-pointer items-center gap-1.5 rounded-300 px-1 text-text-secondary'>
+            <input
+              type='checkbox'
+              checked={draft.enabled}
+              disabled={
+                (!supported && !original?.enabled) ||
+                (!webhooksAllowed &&
+                  original?.enabled === false &&
+                  !draft.enabled &&
+                  draft.actions.some((a) => isWebhookAction(a.type)))
+              }
+              onChange={(e) => change({ enabled: e.target.checked })}
+            />
+            {t('databaseAutomation.enabled')}
+          </label>
+        </div>
+        {issue === 'name' && <p className='text-xs text-text-error'>{t('databaseAutomation.invalidName')}</p>}
+        {original?.disabled_reason && original.disabled_reason !== 'user' && !original.enabled && (
+          <p className='rounded-300 bg-fill-warning-light p-2 text-sm'>
+            {t('databaseAutomation.pausedReason', {
+              reason: t(`databaseAutomation.reasons.${original.disabled_reason}`, {
+                defaultValue: original.disabled_reason.replaceAll('_', ' '),
+              }),
+            })}
+          </p>
+        )}
         {supported ? (
           <>
-            {!buttonScope && (
-              <TriggerFields
-                trigger={draft.trigger}
-                fields={fields}
-                caps={caps}
-                onChange={(trigger) =>
-                  change({
-                    trigger,
-                    ...(trigger.type === 'scheduled' && {
-                      actions: draft.actions.map((action) =>
-                        action.type === 'notify' && action.notify_actor ? { ...action, notify_actor: false } : action
-                      ),
-                    }),
-                  })
-                }
-              />
-            )}
-            <label>
-              {t('databaseAutomation.timezone')}
-              <Input required value={draft.timezone} onChange={(e) => change({ timezone: e.target.value })} />
-            </label>
-            <div className='flex flex-wrap items-center gap-2'>
-              <span>{t('databaseAutomation.filterCount', { count: draft.conditions.length })}</span>
-              {!buttonScope && !includesDeletion(draft.trigger) && (
-                <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: copyFilters() })}>
-                  {t('databaseAutomation.useFilters')}
-                </Button>
+            <RuleSection
+              label={t('databaseAutomation.trigger')}
+              summary={[
+                buttonScope
+                  ? t('databaseAutomation.buttonRuleScope', {
+                      field:
+                        fields.find((f) => f.id === buttonScope.field)?.name || t('databaseAutomation.buttonProperty'),
+                    })
+                  : summary.trigger(draft.trigger),
+                draft.conditions.length ? t('databaseAutomation.filterCount', { count: draft.conditions.length }) : '',
+                draft.timezone,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              open={showTrigger}
+              toggle={() => setShowTrigger(!showTrigger)}
+              invalid={triggerIssue}
+            >
+              {!buttonScope && (
+                <TriggerFields
+                  trigger={draft.trigger}
+                  fields={fields}
+                  caps={caps}
+                  onChange={(trigger) =>
+                    change({
+                      trigger,
+                      ...(trigger.type === 'scheduled' && {
+                        actions: draft.actions.map((action) =>
+                          action.type === 'notify' && action.notify_actor ? { ...action, notify_actor: false } : action
+                        ),
+                      }),
+                    })
+                  }
+                />
               )}
-              {draft.conditions.length > 0 && (
-                <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: [] })}>
-                  {t('databaseAutomation.clearFilters')}
+              {draft.trigger.type === 'scheduled' && (
+                <p className='text-xs text-text-secondary'>{t('databaseAutomation.scheduleHelp')}</p>
+              )}
+              <TimezoneInput value={draft.timezone} change={(timezone) => change({ timezone })} />
+              <div className='flex flex-wrap items-center gap-2'>
+                <span>{t('databaseAutomation.filterCount', { count: draft.conditions.length })}</span>
+                {!buttonScope && !includesDeletion(draft.trigger) && (
+                  <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: copyFilters() })}>
+                    {t('databaseAutomation.useFilters')}
+                  </Button>
+                )}
+                {draft.conditions.length > 0 && (
+                  <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: [] })}>
+                    {t('databaseAutomation.clearFilters')}
+                  </Button>
+                )}
+              </div>
+              {!includesDeletion(draft.trigger) && (
+                <>
+                  <Button type='button' size='sm' variant='ghost' onClick={() => setEditingConditions((open) => !open)}>
+                    {t(editingConditions ? 'databaseAutomation.closeConditions' : 'databaseAutomation.editConditions')}
+                  </Button>
+                  {editingConditions && (
+                    <ConditionFields
+                      source
+                      fields={fields}
+                      conditions={draft.conditions}
+                      change={(conditions) => change({ conditions })}
+                    />
+                  )}
+                </>
+              )}
+            </RuleSection>
+            <div className='flex flex-col gap-2'>
+              <h3 className='font-medium'>{t('databaseAutomation.do')}</h3>
+              <BulkTargets.Provider value={setTargets}>
+                {draft.actions.map((action, index) => (
+                  <fieldset
+                    data-action-key={stepKeys[index]}
+                    aria-label={t('databaseAutomation.step', { n: index + 1 })}
+                    key={stepKeys[index]}
+                  >
+                    <RuleSection
+                      label={t('databaseAutomation.step', { n: index + 1 })}
+                      summary={summary.action(action)}
+                      open={expanded === stepKeys[index]}
+                      toggle={() => setExpanded(expanded === stepKeys[index] ? undefined : stepKeys[index])}
+                      invalid={issue === index}
+                    >
+                      <ActionDrafts step={stepKeys[index]} update={setPendingFields}>
+                        <ActionFields
+                          workspace={workspace}
+                          sourceDatabase={database}
+                          previous={draft.actions.slice(0, index)}
+                          action={action}
+                          fields={fields}
+                          caps={caps}
+                          webhooksAllowed={webhooksAllowed}
+                          expressionRow={hasSourceRow(draft.trigger, boundRow)}
+                          scheduled={draft.trigger.type === 'scheduled'}
+                          deleted={includesDeletion(draft.trigger)}
+                          change={(a) => updateActions(index, a)}
+                        />
+                      </ActionDrafts>
+                      {draft.actions.length > 1 && (
+                        <div className='flex flex-wrap gap-2'>
+                          {index > 0 && (
+                            <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, -1)}>
+                              {t('databaseAutomation.up')}
+                            </Button>
+                          )}
+                          {index < draft.actions.length - 1 && (
+                            <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, 1)}>
+                              {t('databaseAutomation.down')}
+                            </Button>
+                          )}
+                          <Button
+                            variant='ghost'
+                            size='sm'
+                            type='button'
+                            onClick={() => {
+                              const remaining = stepKeys.filter((_, i) => i !== index);
+
+                              setStepKeys(remaining);
+                              setExpanded(remaining[index] ?? remaining[index - 1]);
+                              change({
+                                actions: reorderActions(
+                                  draft.actions,
+                                  draft.actions.filter((_, i) => i !== index)
+                                ),
+                              });
+                            }}
+                          >
+                            {t('databaseAutomation.remove')}
+                          </Button>
+                        </div>
+                      )}
+                    </RuleSection>
+                  </fieldset>
+                ))}
+              </BulkTargets.Provider>
+              {draft.actions.length < 5 && actionChoices.length > 0 && (
+                <Button
+                  variant='outline'
+                  type='button'
+                  onClick={() => {
+                    const key = uuid();
+
+                    setStepKeys([...stepKeys, key]);
+                    setExpanded(key);
+                    setShowTrigger(false);
+                    change({
+                      actions: [...draft.actions, newAction(actionChoices[0], draft.trigger.type === 'scheduled')],
+                    });
+                  }}
+                >
+                  {t('databaseAutomation.addAction')}
                 </Button>
               )}
             </div>
-            {!includesDeletion(draft.trigger) && (
-              <>
-                <Button type='button' size='sm' variant='ghost' onClick={() => setEditingConditions((open) => !open)}>
-                  {t(editingConditions ? 'databaseAutomation.closeConditions' : 'databaseAutomation.editConditions')}
-                </Button>
-                {editingConditions && (
-                  <ConditionFields
-                    source
-                    fields={fields}
-                    conditions={draft.conditions}
-                    change={(conditions) => change({ conditions })}
-                  />
-                )}
-              </>
-            )}
-            {draft.actions.map((action, index) => (
-              <fieldset
-                className='flex flex-col gap-2 rounded-400 border border-border-primary p-3'
-                key={stepKeys[index]}
-              >
-                <legend>{t('databaseAutomation.step', { n: index + 1 })}</legend>
-                <PendingRuleFields.Provider value={setPendingFields}>
-                  <ActionFields
-                    workspace={workspace}
-                    sourceDatabase={database}
-                    previous={draft.actions.slice(0, index)}
-                    action={action}
-                    fields={fields}
-                    caps={caps}
-                    webhooksAllowed={webhooksAllowed}
-                    expressionRow={hasSourceRow(draft.trigger, boundRow)}
-                    scheduled={draft.trigger.type === 'scheduled'}
-                    deleted={includesDeletion(draft.trigger)}
-                    change={(a) => updateActions(index, a)}
-                  />
-                </PendingRuleFields.Provider>
-                <div className='flex gap-2'>
-                  {index > 0 && (
-                    <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, -1)}>
-                      {t('databaseAutomation.up')}
-                    </Button>
-                  )}
-                  {index < draft.actions.length - 1 && (
-                    <Button variant='ghost' size='sm' type='button' onClick={() => moveAction(index, 1)}>
-                      {t('databaseAutomation.down')}
-                    </Button>
-                  )}
-                  <Button
-                    variant='ghost'
-                    size='sm'
-                    type='button'
-                    disabled={draft.actions.length === 1}
-                    onClick={() => {
-                      setStepKeys(stepKeys.filter((_, i) => i !== index));
-                      change({
-                        actions: reorderActions(
-                          draft.actions,
-                          draft.actions.filter((_, i) => i !== index)
-                        ),
-                      });
-                    }}
-                  >
-                    {t('databaseAutomation.remove')}
-                  </Button>
-                </div>
-              </fieldset>
-            ))}
-            {draft.actions.length < 5 && actionChoices.length > 0 && (
-              <Button
-                variant='outline'
-                type='button'
-                onClick={() => {
-                  setStepKeys([...stepKeys, uuid()]);
-                  change({
-                    actions: [...draft.actions, newAction(actionChoices[0], draft.trigger.type === 'scheduled')],
-                  });
-                }}
-              >
-                {t('databaseAutomation.addAction')}
-              </Button>
-            )}
           </>
         ) : (
           <p role='status'>{t('databaseAutomation.unsupported')}</p>
         )}
       </fieldset>
-      {error && (
-        <div role='alert' className='text-text-error'>
-          {t(`databaseAutomation.${error}`)}
-          {error === 'conflict' && (
-            <Button type='button' disabled={busy} variant='ghost' onClick={() => void reload()}>
-              {t('databaseAutomation.reload')}
-            </Button>
-          )}
-        </div>
-      )}
-      {missingCreateStep && target?.type === 'created_row' && (
-        <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: target.action_index + 1 })}</p>
-      )}
-      {needsConfirmation && !deleting && (
-        <label className='flex items-start gap-2'>
-          <input
-            type='checkbox'
-            disabled={busy}
-            checked={confirmedAllRows === draft}
-            onChange={(e) => confirmAllRows(e.target.checked ? draft : undefined)}
-          />
-          {t('databaseAutomation.confirmAllRows', { steps: allRowSteps.join(', ') })}
-        </label>
-      )}
-      {deleting ? (
-        <div>
-          <p>{t('databaseAutomation.confirmDelete', { name: draft.name })}</p>
-          <Button
+      <div className='sticky -bottom-4 z-10 -mb-4 flex flex-col gap-2 border-t border-border-primary bg-surface-primary pb-4 pt-3'>
+        {issue !== undefined && issue !== 'name' && !deleting && (
+          <button
             type='button'
-            disabled={busy || error === 'conflict'}
-            variant='destructive'
-            onClick={() => void submit(true)}
+            disabled={busy}
+            className='text-left text-xs text-text-error hover:underline'
+            onClick={(event) => {
+              const form = event.currentTarget.form;
+
+              if (typeof issue === 'number') setExpanded(stepKeys[issue]);
+              else setShowTrigger(true);
+              requestAnimationFrame(() => {
+                const panel =
+                  typeof issue === 'number'
+                    ? form?.querySelectorAll('[data-action-key]')[issue]
+                    : form?.querySelector('section');
+
+                const control =
+                  panel?.querySelector<HTMLElement>(
+                    '[aria-invalid=true], :invalid:not(fieldset), select:has(option:checked[value=""]), input[required]:placeholder-shown'
+                  ) ?? panel?.querySelector<HTMLElement>('select, input');
+
+                control?.focus();
+                control?.scrollIntoView?.({ block: 'center' });
+              });
+            }}
           >
-            {t('databaseAutomation.delete')}
-          </Button>
-          <Button type='button' disabled={busy} variant='ghost' onClick={() => setDeleting(false)}>
-            {t('databaseAutomation.cancel')}
-          </Button>
-        </div>
-      ) : (
-        <div className='flex justify-between gap-2'>
-          {original && (
-            <Button type='button' variant='destructive-outline' disabled={busy} onClick={() => setDeleting(true)}>
+            {issue === 'timezone'
+              ? t('databaseAutomation.invalidTimezone')
+              : triggerIssue
+              ? t('databaseAutomation.checkTrigger')
+              : t(
+                  pendingIndex >= 0
+                    ? 'databaseAutomation.pendingAction'
+                    : needsRecipient
+                    ? 'databaseAutomation.checkRecipient'
+                    : 'databaseAutomation.checkAction',
+                  {
+                    n: typeof issue === 'number' ? issue + 1 : 1,
+                  }
+                )}
+          </button>
+        )}
+        {error && (
+          <div role='alert' className='text-text-error'>
+            {t(`databaseAutomation.${error}`)}
+            {error === 'conflict' && (
+              <Button type='button' disabled={busy} variant='ghost' onClick={() => void reload()}>
+                {t('databaseAutomation.reload')}
+              </Button>
+            )}
+          </div>
+        )}
+        {missingCreateStep && target?.type === 'created_row' && (
+          <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: target.action_index + 1 })}</p>
+        )}
+        {needsConfirmation && !unverified && !deleting && (
+          <label className='flex items-start gap-2 rounded-300 bg-fill-warning-light p-2'>
+            <input
+              type='checkbox'
+              disabled={busy}
+              checked={consent}
+              onChange={(e) => confirmAllRows(e.target.checked ? { draft, targets } : undefined)}
+            />
+            {t('databaseAutomation.confirmAllRows', {
+              steps: allRowSteps
+                .map((step) =>
+                  [t('databaseAutomation.step', { n: step }), targets.get(draft.actions[step - 1])].join(' · ')
+                )
+                .join(', '),
+            })}
+          </label>
+        )}
+        {deleting ? (
+          <div>
+            <p>{t('databaseAutomation.confirmDelete', { name: draft.name })}</p>
+            <Button type='button' disabled={busy || stale} variant='destructive' onClick={() => void submit(true)}>
               {t('databaseAutomation.delete')}
             </Button>
-          )}
-          <Button variant='ghost' type='button' disabled={busy} onClick={back}>
-            {t('databaseAutomation.cancel')}
-          </Button>
-          <Button type='submit' disabled={busy || !canSave}>
-            {t('databaseAutomation.save')}
-          </Button>
-        </div>
-      )}
+            <Button type='button' disabled={busy} variant='ghost' onClick={() => setDeleting(false)}>
+              {t('databaseAutomation.cancel')}
+            </Button>
+          </div>
+        ) : (
+          <div className='flex flex-wrap items-center justify-end gap-2'>
+            {original && (
+              <Button
+                type='button'
+                className='mr-auto'
+                variant='destructive-outline'
+                disabled={busy || stale}
+                onClick={() => setDeleting(true)}
+              >
+                {t('databaseAutomation.delete')}
+              </Button>
+            )}
+            <Button variant='outline' type='button' disabled={busy} onClick={back}>
+              {t('databaseAutomation.cancel')}
+            </Button>
+            <Button type='submit' disabled={busy || !canSave}>
+              {t('databaseAutomation.save')}
+            </Button>
+          </div>
+        )}
+      </div>
     </form>
   );
 }

@@ -107,13 +107,16 @@ function AvailableAutomationButton({
           </Button>
         </DialogTrigger>
       )}
-      <DialogContent className='flex max-h-[85vh] w-[min(36rem,94vw)] flex-col overflow-auto'>
+      <DialogContent
+        aria-describedby={undefined}
+        className='flex max-h-[85vh] min-w-0 flex-col gap-3 overflow-y-auto sm:max-w-[560px]'
+      >
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
         </DialogHeader>
         {open && (
           <Suspense fallback={<p role='status'>{t('databaseAutomation.loading')}</p>}>
-            <fieldset disabled={waiting}>
+            <fieldset className='min-w-0' disabled={waiting}>
               {waiting && <p role='status'>{t('databaseAutomation.loadError')}</p>}
               <RuleManager
                 row={row}

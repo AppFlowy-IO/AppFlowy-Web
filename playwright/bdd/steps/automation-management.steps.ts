@@ -117,6 +117,7 @@ When('I duplicate it and change the copy to a design reminder', async ({ page })
   const rule = current(page);
 
   await tasks.scene('Duplicate the reminder to start with the same action.');
+  await tasks.button('Options for ' + reminder).click();
   const copy = await tasks.save('Copy of ' + reminder, undefined, 'Duplicate');
 
   expect(copy.id).not.toBe(rule.id);
@@ -472,12 +473,12 @@ async function eventPair(tasks: Management, mode: 'any' | 'all') {
   await tasks.scene(
     all ? 'Choose All to require two changes on one task.' : 'Choose Any to watch two independent events.'
   );
-  await tasks.draft(name, 'row_events');
-  await tasks.field('Match').selectOption(mode);
-  await tasks.field('When').nth(1).selectOption('row_updated');
+  await tasks.draft(name, 'row_updated');
   await tasks.field(watched).selectOption(due);
-  await tasks.scene(all ? 'Watch Due and Points together.' : 'Watch changes to Due or a move to Ready for review.');
   await tasks.button('Add trigger').click();
+  await expect(tasks.field(watched).first()).toHaveValues([due]);
+  await tasks.field('Match').selectOption(mode);
+  await tasks.scene(all ? 'Watch Due and Points together.' : 'Watch changes to Due or a move to Ready for review.');
   if (all) {
     await tasks.field('When').nth(2).selectOption('row_updated');
     await tasks.field(watched).nth(1).selectOption(other);

@@ -96,7 +96,9 @@ export async function checkNextCalendar(tasks: Management, rule: Rule, first: Sc
 
   await nextRun.scrollIntoViewIfNeeded();
   await expect(nextRun).toContainText(
-    await tasks.page.evaluate((iso) => new Date(iso).toLocaleString(), next.next_due_at!)
+    await tasks.page.evaluate(({ iso, timeZone }) => new Date(iso).toLocaleString('en-US', { timeZone }) + ' · ' + timeZone, {
+      iso: next.next_due_at!, timeZone: next.timezone,
+    })
   );
   await tasks.desktop(rule, 'schedule', { calendar: next });
   await tasks.scene('Next run shows when the calendar will send the following reminder.');

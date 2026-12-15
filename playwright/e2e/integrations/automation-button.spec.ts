@@ -310,7 +310,8 @@ test('a workflow editor saves a destination step and an explicitly bound calenda
     return route.fulfill({ status: 404 });
   });
   await page.goto(new URL('/__fixtures__/automation-button?workflow', integrationsURL).href, { waitUntil: 'commit' });
-  await page.getByRole('button', { name: stored.name }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: stored.name, exact: true }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Action 2/ }).click();
   const destination = page.getByLabel('Target database').last();
   const target = page.getByLabel('Target row');
 
@@ -342,7 +343,7 @@ test('a workflow editor saves a destination step and an explicitly bound calenda
 
   await page.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
-  await page.getByLabel('Row ID', { exact: true }).fill(row);
+  await page.getByLabel('Row', { exact: true }).fill(row);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => submittedSchedule?.row_id).toBe(row);
 });
@@ -406,7 +407,7 @@ test('a select variable is authored from destination property options and preser
     return route.fulfill({ status: 404 });
   });
   await page.goto(new URL('/__fixtures__/automation-button?workflow', integrationsURL).href, { waitUntil: 'commit' });
-  await page.getByRole('button', { name: stored.name }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: stored.name, exact: true }).click({ timeout: 60_000 });
   const variable = page.getByRole('group', { name: 'Action 1', exact: true });
 
   await variable.getByLabel('Value source').selectOption('single_select');
@@ -466,7 +467,7 @@ test('a notification editor saves a workspace group and inline formula through t
     return route.fulfill({ status: 404 });
   });
   await page.goto(new URL('/__fixtures__/automation-button?workflow', integrationsURL).href, { waitUntil: 'commit' });
-  await page.getByRole('button', { name: rule.name }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: rule.name, exact: true }).click({ timeout: 60_000 });
   const template = page.getByRole('group', { name: 'Notification message', exact: true });
 
   await template.getByLabel('Value source').selectOption('group');
@@ -820,4 +821,74 @@ test('pending relation and webhook edits cannot submit an empty or previous valu
   await click('Hide secret');
   await save.click();
   await expect.poll(() => saved[1]?.actions).toMatchObject([{ type: 'webhook', endpoint_id: 'b' }]);
+});
+
+test('search and keyboard actions remain reachable with a long rule name and a narrow editor', async ({
+  page,
+  integrationsURL,
+}) => {
+  const name = 'Quarterly roadmap review '.repeat(7).trim();
+  const template = {
+    id: 'review',
+    name,
+    owner_uid: '52',
+    status: 'active',
+    revision: 1,
+    enabled: true,
+    timezone: 'UTC',
+    conditions: [],
+    trigger: { type: 'manual' },
+    actions: [{ type: 'notify', notify_actor: true, message: 'Plan review' }],
+  };
+  const rules = '/api/workspace/team/database/tasks/automation';
+
+  await page.route('**/__fixtures__/automation-button?toolbar', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('automation-button') })
+  );
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (data: unknown) => route.fulfill({ json: { code: 0, data } });
+
+    if (path === rules) return ok({ items: [template, { ...template, id: 'other', name: 'Release checklist' }] });
+    if (path === rules + '/review') return ok(template);
+    if (path === rules + '/review/runs') return ok({ items: [] });
+    if (path.endsWith('/mentionable-person')) return ok({ persons: [] });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(new URL('/__fixtures__/automation-button?toolbar', integrationsURL).href, { waitUntil: 'commit' });
+  await page.getByRole('button', { name: 'Automations', exact: true }).click({ timeout: 60_000 });
+  const dialog = page.getByRole('dialog');
+  const search = dialog.getByRole('searchbox', { name: 'Search automations' });
+  const options = dialog.getByRole('button', { name: 'Options for ' + name, exact: true });
+  const fits = async () => {
+    await expect.poll(() => dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  };
+
+  await search.fill('roadmap');
+  await expect(dialog.getByRole('button', { name: 'Release checklist', exact: true })).toHaveCount(0);
+  for (const width of [1440, 720, 360]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(options).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'New automation' })).toBeInViewport({ ratio: 1 });
+    await fits();
+  }
+
+  await options.press('Enter');
+  const history = page.getByRole('menuitem', { name: 'Run history' });
+
+  await expect(history).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(options).toBeFocused();
+  await options.press('Enter');
+  await history.press('Enter');
+  await expect(dialog.getByText('This automation has not run yet.')).toBeVisible();
+  await fits();
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(search).toHaveValue('roadmap');
+  await dialog.getByRole('button', { name, exact: true }).click();
+  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue(name);
+  await fits();
+  await dialog.getByRole('button', { name: /^When/ }).click();
+  await fits();
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
 });

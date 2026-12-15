@@ -504,7 +504,8 @@ Then('the saved rule cannot send to the retired endpoint', async ({ page }) => {
 
   expect(history.items).toEqual([expect.objectContaining({ reason: 'webhook_unavailable' })]);
   await page.getByRole('button', { name: 'Automations', exact: true }).click();
-  await button(page, 'Run history').click();
+  await dialog(page).getByRole('button', { name: /^Options for / }).click();
+  await page.getByRole('menuitem', { name: 'Run history' }).click();
   await expect(dialog(page)).toContainText('Failed');
   await confirmOutcome(page, 'Run history shows the unavailable endpoint. No request reached it.');
 });

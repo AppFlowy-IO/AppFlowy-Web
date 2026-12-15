@@ -87,9 +87,9 @@ test('row automation availability and a manual notification follow server capabi
   };
 
   try {
-    await expect(dialog.getByRole('button', { name: ruleName })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: ruleName, exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Run now' }).click();
-    await expect(dialog.getByRole('textbox', { name: 'Row ID' })).toHaveValue(row);
+    await expect(dialog.getByRole('textbox', { name: 'Row', exact: true })).toHaveAttribute('data-row-id', row);
     await dialog.getByRole('button', { name: 'Run now' }).click();
     await expect(dialog.getByRole('status')).toHaveText('Run queued.');
     await expect
@@ -106,7 +106,8 @@ test('row automation availability and a manual notification follow server capabi
       )
       .toEqual([expect.objectContaining({ row_id: row, status: 'succeeded', notified_count: 1 })]);
     await dialog.getByRole('button', { name: 'Back' }).click();
-    await dialog.getByRole('button', { name: 'Run history' }).click();
+    await dialog.getByRole('button', { name: 'Options for ' + ruleName }).click();
+    await page.getByRole('menuitem', { name: 'Run history' }).click();
     await expect(dialog.getByText(/· Succeeded$/)).toBeVisible();
     await expect(dialog.getByText(/Notifications: 1$/)).toBeVisible();
   } finally {

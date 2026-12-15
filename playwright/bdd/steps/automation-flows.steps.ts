@@ -475,6 +475,7 @@ Given('a new task rule with a message before the date assignment', async ({ page
 });
 When('I move the date action up and create a task', async ({ page }) => {
   const f = cases.get(page)!;
+  await f.dialog.getByRole('button', { name: /^Action 2 Set a property/ }).click();
   const up = f.dialog.getByRole('button', { name: 'Move up', exact: true }).last();
 
   await up.scrollIntoViewIfNeeded();

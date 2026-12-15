@@ -3,8 +3,9 @@ import { useState } from 'react';
 
 import strings from '@/@types/translations/en.json';
 import { readButtonOpenTarget, readButtonResultTarget, validButtonUrl } from '@/application/automation/button';
-import { FieldType, useDatabaseContextOptional, useDatabaseFields, useFieldSelector, useRowOrdersSelector } from '@/application/database-yjs';
+import { FieldType, useDatabaseContextOptional, useDatabaseFields, useFieldSelector } from '@/application/database-yjs';
 import { useUpdateButtonTypeOption } from '@/application/database-yjs/dispatch';
+import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-store';
 import { authorizeIntegration } from '@/application/integrations/oauth';
 import type { ServerInfo } from '@/application/services/js-services/http/auth-api';
 import {
@@ -27,7 +28,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { getServerInfoSnapshot } from '@/utils/server-info';
 
 import AutomationButton from '../AutomationButton';
-import { RuleManager } from '../AutomationEditor';
+import { RuleForm, RuleManager } from '../AutomationEditor';
 import { ButtonCell } from '../ButtonCell';
 import { ButtonControl } from '../ButtonControl';
 import { ButtonDefaults } from '../ButtonDefaults';
@@ -104,11 +105,11 @@ jest.mock('@/application/database-yjs', () => ({
       { id: 'title', name: 'Task title', type: 0 },
     ],
   }),
-  useRowOrdersSelector: jest.fn(),
   useSelectFieldOptions: () => [{ id: 'done', name: 'Done' }],
   useDatabaseView: () => ({ get: () => ({ toJSON: () => [] }) }),
 }));
 jest.mock('@/application/database-yjs/dispatch', () => ({ useUpdateButtonTypeOption: jest.fn() }));
+jest.mock('@/application/database-yjs/row-orders-store', () => ({ usePublishedRowOrders: jest.fn() }));
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => {
   const fetchUsers = jest.fn();
 
@@ -276,7 +277,7 @@ test('pages run history under a POSIX locale using its cursor and deletes with t
     .mockResolvedValueOnce({ items: [result], next_cursor: 42 })
     .mockResolvedValueOnce({ items: [{ ...result, id: 'b', status: 'skipped' }] });
   manager();
-  fireEvent.click(await screen.findByText('Run history'));
+  await chooseRuleOption('Run history');
   expect((await screen.findByText(/Succeeded/)).textContent).toBe('1/15/2026, 8:00:00 AM · Succeeded');
   expect(formatter).toHaveBeenCalledWith('en-US');
   formatter.mockRestore();
@@ -368,7 +369,7 @@ test('only owners can invoke manual rules and manage database calendars, but row
   const ui = fullManager();
 
   await screen.findByText('Team rule');
-  expect(screen.getAllByText('Run history')).toHaveLength(4);
+  expect(screen.getAllByRole('button', { name: /^Options for / })).toHaveLength(4);
   expect(screen.getAllByText('Run now')).toHaveLength(1);
   expect(screen.getAllByText('Schedule')).toHaveLength(1);
   ui.rerender(<RuleManager workspace='w' database='d' viewerUid='52' rowScope={row} caps={extended} />);
@@ -376,19 +377,23 @@ test('only owners can invoke manual rules and manage database calendars, but row
   expect(screen.getAllByText('Run now')).toHaveLength(1);
   expect(screen.getAllByText('Schedule')).toHaveLength(2);
   fireEvent.click(screen.getByText('Run now'));
-  expect(screen.getByLabelText('Row ID').value).toBe(row);
-  expect(useRowOrdersSelector).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Row').value).toBe(row);
+  expect(usePublishedRowOrders).not.toHaveBeenCalled();
 });
 
 test('a row picker limits the suggestions without dropping a match beyond the initial window', async () => {
   api.list.mockResolvedValue({ items: [{ ...rule, trigger: { type: 'manual' } }] });
-  jest.mocked(useRowOrdersSelector).mockReturnValue([...Array.from({length: 150}, (_, i) => ({id: 'a' + i})), { id: row }]);
+  jest.mocked(usePublishedRowOrders).mockReturnValue({
+    published: true,
+    rows: [...Array.from({ length: 150 }, (_, i) => ({ id: 'a' + i, height: 36 })), { id: row, height: 36 }],
+  });
   fullManager();
   fireEvent.click(await screen.findByText('Run now'));
-  expect(document.querySelectorAll('datalist option')).toHaveLength(50);
-  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: row.toUpperCase() } });
-  expect(document.querySelectorAll('datalist option')).toHaveLength(1);
-  expect(document.querySelector('datalist option')?.getAttribute('value')).toBe(row);
+  fireEvent.focus(screen.getByLabelText('Row'));
+  expect(screen.getAllByRole('option')).toHaveLength(50);
+  fireEvent.change(screen.getByLabelText('Row'), { target: { value: row.toUpperCase() } });
+  expect(screen.getByLabelText('Row').getAttribute('data-row-id')).toBe(row);
+  expect(screen.queryByRole('listbox')).toBeNull();
 });
 
 test('manual invocation retries ambiguous requests with the same key and revision', async () => {
@@ -399,13 +404,13 @@ test('manual invocation retries ambiguous requests with the same key and revisio
     .mockResolvedValueOnce('the-run');
   fullManager();
   fireEvent.click(await screen.findByText('Run now'));
-  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: row } });
+  fireEvent.change(screen.getByLabelText('Row'), { target: { value: row } });
   fireEvent.click(screen.getByText('Run now'));
   await screen.findByRole('alert');
-  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: 'c9469022-17d5-4f12-9397-61814e159329' } });
+  fireEvent.change(screen.getByLabelText('Row'), { target: { value: 'c9469022-17d5-4f12-9397-61814e159329' } });
   fireEvent.click(screen.getByText('Run now'));
   await screen.findByRole('alert');
-  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: row } });
+  fireEvent.change(screen.getByLabelText('Row'), { target: { value: row } });
   fireEvent.click(screen.getByText('Run now'));
   await screen.findByText('Run queued.');
   expect(api.run.mock.calls[0]).toEqual(['w', 'd', 'rule', 5, row, expect.any(String)]);
@@ -469,7 +474,7 @@ test('a row menu runs only enabled manual rules owned by the current member and 
   expect(screen.queryByText('New automation')).toBeNull();
   expect(prepare).toHaveBeenCalledTimes(1);
   fireEvent.click(available);
-  const rowInput = screen.getByLabelText('Row ID');
+  const rowInput = screen.getByLabelText('Row');
 
   expect(rowInput.readOnly).toBe(true);
   expect(rowInput.value).toEqual(row);
@@ -674,7 +679,7 @@ test.each([true, false])('calendar uses the fresh server row requirement (%s) th
   fullManager();
   fireEvent.click(await screen.findByText('Schedule'));
   await screen.findByDisplayValue(state.starts_on);
-  const rowInput = screen.getByLabelText(required ? 'Row ID' : 'Row ID (optional)');
+  const rowInput = screen.getByLabelText(required ? 'Row' : 'Row (optional)');
 
   expect(rowInput.required).toBe(required);
   if (required) {
@@ -716,7 +721,7 @@ test('calendar reloads a concurrently edited rule before saving its new row requ
   fireEvent.click(await screen.findByText('Schedule'));
   fireEvent.click(await screen.findByText('Reload saved version'));
   await screen.findByDisplayValue(state.starts_on);
-  expect(screen.getByLabelText('Row ID').required).toBe(true);
+  expect(screen.getByLabelText('Row').required).toBe(true);
   expect(screen.getByText('Save').disabled).toBe(true);
   expect(api.putSchedule).not.toHaveBeenCalled();
 });
@@ -801,7 +806,7 @@ test('selected webhook properties require a live source row for triggers and sch
   api.putSchedule.mockResolvedValue(calendar);
   fullManager();
   fireEvent.click(await screen.findByText('Schedule'));
-  const input = await screen.findByLabelText('Row ID');
+  const input = await screen.findByLabelText('Row');
 
   await screen.findByDisplayValue(calendar.starts_on);
   expect(screen.getByText('Save').disabled).toBe(true);
@@ -870,9 +875,9 @@ test('duplicate retries the disabled scheduled copy under the same ID and never 
   });
   api.putSchedule.mockRejectedValueOnce(Error('network')).mockResolvedValue({ ...calendar, revision: 2 });
   fullManager();
-  fireEvent.click(await screen.findByText('Duplicate'));
+  await chooseRuleOption('Duplicate');
   await screen.findByRole('alert');
-  fireEvent.click(screen.getByText('Duplicate'));
+  await chooseRuleOption('Duplicate');
   await waitFor(() => expect(api.putSchedule).toHaveBeenCalledTimes(2));
   const [[, , id, draft], [, , retryId, retryDraft]] = api.create.mock.calls;
 
@@ -912,7 +917,7 @@ test('the first calendar can be saved after the API returns record not found', a
   });
   fullManager();
   fireEvent.click(await screen.findByText('Schedule'));
-  await waitFor(() => expect(screen.getByLabelText('Row ID (optional)').closest('fieldset')?.disabled).toBe(false));
+  await waitFor(() => expect(screen.getByLabelText('Row (optional)').closest('fieldset')?.disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-12-01' } });
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() =>
@@ -1188,9 +1193,10 @@ test('authors multiple row triggers in a view without losing their field identit
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Board events' } });
   fireEvent.change(screen.getByLabelText('When'), { target: { value: 'row_events' } });
   fireEvent.change(screen.getByLabelText('View'), { target: { value: 'board' } });
-  fireEvent.change(screen.getByLabelText('Match'), { target: { value: 'all' } });
+  expect(screen.queryByLabelText('Match')).toBeNull();
   fireEvent.change(screen.getAllByLabelText('When')[1], { target: { value: 'row_updated' } });
   fireEvent.click(screen.getByText('Add trigger'));
+  fireEvent.change(screen.getByLabelText('Match'), { target: { value: 'all' } });
   fireEvent.change(screen.getAllByLabelText('When')[2], { target: { value: 'status_set_to' } });
   fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'state' } });
   fireEvent.change(screen.getByLabelText('Option'), { target: { value: 'done' } });
@@ -1300,7 +1306,7 @@ test('editing a row offers only the trigger database and rows created in the sel
   fireEvent.change(destination, { target: { value: 'empty' } });
   expect(within(targetRow).queryByText('Triggering row')).toBeNull();
   expect(targetRow.value).toBe('id');
-  expect(screen.getByLabelText('Row ID').value).toBe('');
+  expect(screen.getByLabelText('Row').value).toBe('');
   expect(within(targetRow).queryByRole('option', { name: 'Row from an earlier action' })).toBeNull();
   fireEvent.change(destination, { target: { value: 'dest' } });
   expect(targetRow.value).toBe('step');
@@ -3623,7 +3629,7 @@ test('opening a rule blocks competing runs, calendars and history until the edit
   for (const button of [
     screen.getByText('Run now'),
     screen.getByText('Schedule'),
-    ...screen.getAllByText('Run history'),
+    ...screen.getAllByRole('button', { name: /^Options for / }),
   ]) {
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
@@ -3635,7 +3641,7 @@ test('opening a rule blocks competing runs, calendars and history until the edit
   fireEvent.click(await screen.findByText('Cancel'));
   expect(screen.getByText('Run now').disabled).toBe(false);
   expect(screen.getByText('Schedule').disabled).toBe(false);
-  expect(screen.getAllByText('Run history').every((button) => !button.disabled)).toBe(true);
+  expect(screen.getAllByRole('button', { name: /^Options for / }).every((button) => !button.disabled)).toBe(true);
 });
 
 test.each(['row_deleted', 'row_events'])(
@@ -3740,4 +3746,152 @@ test.each(['relation', 'person'])('%s assignments accept up to 128 distinct non-
   expect(valid([row, row.toUpperCase()])).toBe(false);
   expect(valid(['bad'])).toBe(false);
   expect(valid(['00000000-0000-0000-0000-000000000000'])).toBe(false);
+});
+
+
+async function chooseRuleOption(name: string) {
+  const options = await screen.findByRole('button', { name: 'Options for Existing' });
+
+  fireEvent.keyDown(options, { key: 'Enter' });
+  const command = await screen.findByRole('menuitem', { name });
+
+  await act(async () => {
+    fireEvent.click(command);
+  });
+}
+
+test('a new rule can use its suggested name while adding a second event preserves the first', async () => {
+  api.create.mockResolvedValue(rule);
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('When'), { target: { value: 'status_set_to' } });
+  fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'state' } });
+  fireEvent.change(screen.getByLabelText('Option'), { target: { value: 'done' } });
+  fireEvent.click(screen.getByText('Add trigger'));
+  fireEvent.change(screen.getByLabelText('Match'), { target: { value: 'all' } });
+  const suggested = screen.getByLabelText('Name').getAttribute('placeholder');
+
+  expect(suggested).toBe('Row events → Send a notification');
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][3]).toMatchObject({
+    name: suggested,
+    trigger: {
+      type: 'row_events',
+      match: 'all',
+      triggers: [{ type: 'status_set_to', field_id: 'state', option_id: 'done' }, { type: 'row_created' }],
+    },
+  });
+});
+
+test('a collapsed action retains its unsaved fields and guides the user to its missing recipient', async () => {
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Notification message'), { target: { value: 'Plan review' } });
+  fireEvent.click(screen.getByLabelText('Notify the person who made the change'));
+  fireEvent.click(screen.getByText('Add action'));
+  const first = screen.getByRole('button', { name: /^Action 1/ });
+
+  expect(first.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByText('Save').disabled).toBe(true);
+  fireEvent.click(screen.getByText('Choose a recipient in action 1.'));
+  expect(first.getAttribute('aria-expanded')).toBe('true');
+  const step = within(screen.getByRole('group', { name: 'Action 1' }));
+
+  expect(step.getByLabelText('Notification message').value).toBe('Plan review');
+  fireEvent.click(step.getByLabelText('Notify the person who made the change'));
+  expect(screen.getByText('Save').disabled).toBe(false);
+  expect(api.create).not.toHaveBeenCalled();
+});
+
+test('editing a whole-database step or its activation invalidates prior confirmation', async () => {
+  const draft: DatabaseRule = {
+    ...rule,
+    enabled: false,
+    actions: [{
+      type: 'edit_row',
+      database_id: 'tasks',
+      row: { type: 'matching', conditions: [] },
+      properties: [{ field_id: 'title', value: { kind: 'text', value: 'Reviewed' } }],
+    }],
+  };
+
+  api.list.mockResolvedValue({ items: [draft] });
+  api.get.mockResolvedValue(draft);
+  api.databases.mockResolvedValue({
+    databases: [{ database_id: 'tasks', views: [{ view_id: 'inbox', name: 'Task inbox' }] }],
+    has_more: false,
+  });
+  api.fields.mockResolvedValue([{ id: 'title', name: 'Review note', field_type_id: 0 }]);
+  fullManager();
+  fireEvent.click(await screen.findByText('Existing'));
+  await screen.findByDisplayValue('Review note');
+  expect(screen.getByText('Every row · Task inbox · Review note')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Enabled'));
+  const check = () => screen.getByLabelText(/edit every row.*Action 1 · Task inbox · Review note/);
+  const save = screen.getByText('Save');
+
+  expect(save.disabled).toBe(true);
+  fireEvent.click(check());
+  expect(save.disabled).toBe(false);
+  fireEvent.change(screen.getByDisplayValue('Reviewed'), { target: { value: 'New text' } });
+  expect(check().checked).toBe(false);
+  expect(save.disabled).toBe(true);
+  fireEvent.click(check());
+  fireEvent.click(screen.getByLabelText('Enabled'));
+  expect(check().checked).toBe(false);
+  fireEvent.submit(save.closest('form')!);
+  expect(api.patch).not.toHaveBeenCalled();
+});
+
+
+test.each([undefined, row])('a conflict reload cannot rebind the fixed Button editor to another field (%s)', async (scope) => {
+  const base = { ...rule, trigger: { type: 'button', field_id: 'send' } };
+
+  api.get.mockResolvedValue({ ...base, trigger: { type: 'button', field_id: 'another' }, revision: 6 });
+  api.patch.mockRejectedValue({ code: 1008, diagnosticMessage: 'Invalid request:automation_revision_conflict:rule:6' });
+  render(
+    <RuleForm
+      workspace='w'
+      database='d'
+      caps={extended}
+      id={rule.id}
+      fields={[{ id: 'send', name: 'Send', type: FieldType.Button }]}
+      base={base}
+      buttonScope={{ row: scope, field: 'send' }}
+      back={jest.fn()}
+      saved={jest.fn()}
+      copyFilters={() => []}
+    />
+  );
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My original Button' } });
+  fireEvent.click(screen.getByText('Save'));
+  fireEvent.click(await screen.findByText('Reload saved version'));
+  expect((await screen.findByText('Unavailable automation')).getAttribute('role')).toBe('alert');
+  expect(screen.getByLabelText('Name').value).toBe('My original Button');
+  expect(screen.getByText('Delete').disabled).toBe(true);
+  expect(screen.getByText('Save').disabled).toBe(true);
+  fireEvent.submit(screen.getByText('Save').closest('form')!);
+  expect(api.patch).toHaveBeenCalledTimes(1);
+  expect(api.remove).not.toHaveBeenCalled();
+});
+
+test('a half-entered relation can be located after collapsing and reordering its action', async () => {
+  fullManager();
+  fireEvent.click(await screen.findByText('New automation'));
+  fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'set_property' } });
+  fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'subtasks' } });
+  fireEvent.change(screen.getByLabelText('Row ID'), { target: { value: 'unfinished' } });
+  fireEvent.click(screen.getByText('Add action'));
+  fireEvent.click(screen.getByText('Move up'));
+  const issue = screen.getByText('Finish or discard the pending changes in action 2.');
+
+  expect(screen.getByText('Save').disabled).toBe(true);
+  fireEvent.click(issue);
+  const second = screen.getByRole('group', { name: 'Action 2' });
+
+  expect(within(second).getByRole('textbox', { name: 'Row ID' }).value).toBe('unfinished');
+  fireEvent.click(within(second).getByText('Remove action'));
+  expect(screen.getByText('Save').disabled).toBe(false);
+  expect(api.create).not.toHaveBeenCalled();
 });

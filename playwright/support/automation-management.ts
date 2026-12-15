@@ -111,7 +111,7 @@ export class Management {
       this.page.waitForResponse(
         (res) => res.request().method() === method && new URL(res.url()).pathname.endsWith(path)
       ),
-      this.button(button).click(),
+      (button === 'Duplicate' ? this.page.getByRole('menuitem', { name: button }) : this.button(button)).click(),
     ]);
 
     expect(response.ok()).toBeTruthy();
@@ -176,8 +176,14 @@ export class Management {
     }
 
     await this.entry(rule).getByRole('button', { name: 'Run now' }).click();
-    if (!rule.path.includes('/row/')) await this.field('Row ID').fill(row);
-    await expect(this.field('Row ID')).toHaveValue(row);
+    if (!rule.path.includes('/row/')) {
+      await this.field('Row').fill('Review launch plan');
+      const match = this.page.getByRole('option', { name: /Review launch plan/ });
+
+      await expect(match).toHaveAttribute('data-row-id', row);
+      await match.click();
+    }
+    await expect(this.field('Row')).toHaveAttribute('data-row-id', row);
     const { result } = await this.submit('POST', rule.path + '/run', 'Run now');
 
     expect(result.code).toBe(0);
@@ -239,9 +245,15 @@ export class Management {
   }
 
   async history(rule: Rule, count: number) {
-    await this.entry(rule).getByRole('button', { name: 'Run history' }).click();
+    await this.button('Options for ' + rule.name).click();
+    await this.page.getByRole('menuitem', { name: 'Run history' }).click();
     await expect(this.dialog.getByText(/· Succeeded$/)).toHaveCount(count);
     await expect(this.dialog.getByText(/Notifications: 1$/)).toHaveCount(count);
+    const latest = this.dialog.getByText(/Notifications: 1$/).first();
+
+    await expect(latest).toBeVisible();
+    // Flush the painted result before the recording switches to the Desktop peer.
+    if (this.page.video()) await latest.screenshot();
   }
 
   async showInbox(text: string) {

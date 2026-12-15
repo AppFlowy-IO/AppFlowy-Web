@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { v4 as uuid } from 'uuid';
 
 import { readButtonOpenTarget, validButtonText, type ButtonOpenTarget } from '@/application/automation/button';
 import { useDatabase, useDatabaseContextOptional, useFieldSelector } from '@/application/database-yjs';
@@ -8,16 +9,27 @@ import { useUpdateButtonTypeOption } from '@/application/database-yjs/dispatch';
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { ruleApi, DatabaseRule } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
+import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { parseAppFlowyPageLink } from '@/utils/url';
 
+import { useDestinationSchema } from './DestinationSchema';
 import { Select } from './Select';
 import { useAutomationCapabilities } from './useAutomationCapabilities';
 
-export function ButtonDefaults({ fieldId }: { fieldId: string }) {
+import type { ButtonRuleRequest } from './ButtonRuleDialog';
+
+export function ButtonDefaults({
+  fieldId,
+  onRequestEditor,
+}: {
+  fieldId: string;
+  onRequestEditor?: (request: ButtonRuleRequest) => void;
+}) {
   const { t } = useTranslation();
   const caps = useAutomationCapabilities();
+  const user = useCurrentUserOptional()?.uuid;
   const db = useDatabase();
   const context = useDatabaseContextOptional();
   const { field } = useFieldSelector(fieldId);
@@ -61,18 +73,23 @@ export function ButtonDefaults({ fieldId }: { fieldId: string }) {
         if (!ac.signal.aborted) setFailed(true);
       });
     return () => ac.abort();
-  }, [available, workspace, database, fieldId, retry]);
+  }, [available, workspace, database, fieldId, retry, user]);
   const selectedRule = rules?.find((rule) => rule.id === id);
   const steps = selectedRule
     ? selectedRule.actions.flatMap((action, i) => (action.type === 'create_row' ? [i] : []))
-    : [0, 1, 2, 3, 4];
+    : [];
+  const edited = [draftLabel, draftId, draftConfirmation, draftTarget].some((value) => value !== undefined);
+  const canOpenCreated = steps.length > 0 || target?.type === 'created_row';
   const validTarget =
     !target ||
     (!!readButtonOpenTarget(target) && (target.type !== 'created_row' || steps.includes(target.action_index)));
 
   if (!available) return null;
   return (
-    <div className='flex flex-col gap-2 p-2' onKeyDown={(e) => e.stopPropagation()}>
+    <div
+      className='flex w-[min(280px,80vw)] flex-col gap-2 p-2 text-sm [&_input]:w-full [&_select]:min-w-0 [&_select]:max-w-full'
+      onKeyDown={(e) => e.stopPropagation()}
+    >
       <label>
         {t('databaseAutomation.buttonLabel')}
         <Input value={label} onChange={(e) => setLabel(e.target.value)} />
@@ -81,11 +98,44 @@ export function ButtonDefaults({ fieldId }: { fieldId: string }) {
         label={t('databaseAutomation.buttonDefault')}
         value={id}
         options={[
-          ...(id && !rules?.some((r) => r.id === id) ? [{ id, name: id }] : []),
+          ...(id && !selectedRule
+            ? [{ id, name: t(rules ? 'databaseAutomation.buttonMissingRule' : 'databaseAutomation.loading') }]
+            : []),
           ...(rules || []).map((r) => ({ id: r.id, name: r.name })),
         ]}
-        change={([v]) => setId(v || '')}
+        change={([v]) => {
+          setId(v || '');
+          if (target?.type === 'created_row') setTarget(null);
+        }}
       />
+      {onRequestEditor && user && workspace && database && rules && (
+        <>
+          <p className='text-xs text-text-secondary'>{t('databaseAutomation.buttonDefaultHint')}</p>
+          <Button
+            type='button'
+            variant='outline'
+            disabled={edited || futureTarget}
+            onClick={() =>
+              onRequestEditor({
+                user,
+                workspace,
+                database,
+                fieldId,
+                ruleId: selectedRule?.id || uuid(),
+                create: !selectedRule,
+                previousId: id,
+                previousTarget: JSON.stringify(options?.open_target),
+              })
+            }
+          >
+            {t(selectedRule ? 'databaseAutomation.editButtonRule' : 'databaseAutomation.createButtonRule')}
+          </Button>
+          {edited && <p className='text-xs text-text-secondary'>{t('databaseAutomation.buttonSaveFirst')}</p>}
+          {!selectedRule && target?.type === 'created_row' && (
+            <p className='text-xs text-text-warning-on-fill'>{t('databaseAutomation.buttonTargetReset')}</p>
+          )}
+        </>
+      )}
       {caps.buttonInteractions && (
         <>
           <label>
@@ -99,10 +149,12 @@ export function ButtonDefaults({ fieldId }: { fieldId: string }) {
               <Select
                 label={t('databaseAutomation.afterSuccess')}
                 value={target?.type || ''}
-                options={(['url', 'page', 'created_row'] as const).map((id) => ({
-                  id,
-                  name: t(`databaseAutomation.openKind.${id}`),
-                }))}
+                options={(['url', 'page', 'created_row'] as const)
+                  .filter((id) => id !== 'created_row' || canOpenCreated)
+                  .map((id) => ({
+                    id,
+                    name: t(`databaseAutomation.openKind.${id}`),
+                  }))}
                 change={([v]) =>
                   setTarget(
                     v === 'page'
@@ -141,17 +193,18 @@ export function ButtonDefaults({ fieldId }: { fieldId: string }) {
                   />
                 </label>
               )}
-              {target?.type === 'created_row' && (
-                <Select
-                  label={t('databaseAutomation.createdStep')}
-                  value={target.action_index < 0 ? '' : String(target.action_index)}
-                  options={steps.map((i) => ({
-                    id: String(i),
-                    name: t('databaseAutomation.step', { n: i + 1 }),
-                  }))}
-                  change={([v]) => setTarget({ ...target, action_index: v ? Number(v) : -1 })}
-                />
-              )}
+              {target?.type === 'created_row' &&
+                (selectedRule && workspace && steps.length ? (
+                  <CreatedRowStep
+                    workspace={workspace}
+                    rule={selectedRule}
+                    steps={steps}
+                    value={target.action_index}
+                    change={(action_index) => setTarget({ ...target, action_index })}
+                  />
+                ) : (
+                  <p className='text-xs text-text-error'>{t('databaseAutomation.targetUnavailable')}</p>
+                ))}
             </>
           )}
         </>
@@ -187,5 +240,47 @@ export function ButtonDefaults({ fieldId }: { fieldId: string }) {
         {t('databaseAutomation.save')}
       </Button>
     </div>
+  );
+}
+
+// Fetch destination names only when an author chooses a created-row destination.
+function CreatedRowStep({
+  workspace,
+  rule,
+  steps,
+  value,
+  change,
+}: {
+  workspace: string;
+  rule: DatabaseRule;
+  steps: number[];
+  value: number;
+  change: (index: number) => void;
+}) {
+  const { t } = useTranslation();
+  const { dbs, more, loadMore } = useDestinationSchema(workspace);
+  const options = steps.map((i) => {
+    const action = rule.actions[i];
+    const views = dbs.find((db) => db.database_id === action.database_id)?.views;
+    const name = views?.find((v) => v.view_id === action.view_id)?.name || views?.[0]?.name;
+    const label = t('databaseAutomation.step', { n: i + 1 });
+
+    return { id: String(i), name: label + ' · ' + (name || t('databaseAutomation.kinds.create_row')) };
+  });
+
+  return (
+    <>
+      <Select
+        label={t('databaseAutomation.createdStep')}
+        value={steps.includes(value) ? String(value) : ''}
+        options={options}
+        change={([v]) => change(v ? Number(v) : -1)}
+      />
+      {more && steps.some((i) => !dbs.some((db) => db.database_id === rule.actions[i].database_id)) && (
+        <Button type='button' variant='ghost' onClick={loadMore}>
+          {t('databaseAutomation.more')}
+        </Button>
+      )}
+    </>
   );
 }

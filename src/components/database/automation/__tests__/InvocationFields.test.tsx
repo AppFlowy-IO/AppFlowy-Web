@@ -1,0 +1,259 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+
+import strings from '@/@types/translations/en.json';
+import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-store';
+import {
+  ruleApi,
+  type AutomationText,
+  type DatabaseRule,
+  type ScheduleState,
+  type TextPart,
+} from '@/application/services/js-services/http/automation-api';
+import { searchMentions } from '@/application/services/js-services/http/workspace-api';
+import { MentionTargetKind } from '@/application/types';
+
+import { InvocationFields } from '../InvocationFields';
+import { PendingRuleFields } from '../pending-rule-fields';
+import { RichActionContext } from '../RichActionText';
+import { TextFields } from '../TextFields';
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, args: Record<string, unknown> = {}) => {
+      const text = key.split('.').reduce<unknown>((o, name) => (o as Record<string, unknown>)?.[name], strings);
+
+      return String(text || key).replace(/{{(\w+)}}/g, (_, name) => String(args[name]));
+    },
+    i18n: { language: 'en' },
+  }),
+}));
+jest.mock('@/application/database-yjs', () => ({
+  FieldType: jest.requireActual('@/application/database-yjs/database.type').FieldType,
+  useDatabaseContextOptional: jest.fn(),
+  useDatabaseFields: jest.fn(),
+}));
+jest.mock('@/application/database-yjs/row-orders-store', () => ({ usePublishedRowOrders: jest.fn() }));
+jest.mock('@/application/services/js-services/http/automation-api', () => ({
+  ...jest.requireActual('@/application/services/js-services/http/automation-api'),
+  ruleApi: { get: jest.fn(), getSchedule: jest.fn(), putSchedule: jest.fn(), run: jest.fn() },
+}));
+jest.mock('@/application/services/js-services/http/workspace-api', () => ({
+  ...jest.requireActual('@/application/services/js-services/http/workspace-api'),
+  searchMentions: jest.fn(),
+}));
+
+const rule: DatabaseRule = {
+  id: 'annual',
+  revision: 9,
+  status: 'active',
+  name: 'Publish a new report',
+  enabled: true,
+  timezone: 'UTC',
+  trigger: { type: 'scheduled' },
+  actions: [{ type: 'create_row' }],
+  conditions: [],
+  requires_source_row: false,
+};
+const first = '11111111-0ef1-490c-884a-df8dfee92f98';
+const second = '22222222-0ef1-490c-884a-df8dfee92f98';
+const props = { rule, workspace: 'team', database: 'reports', back: jest.fn(), customRecurrence: true };
+const api = jest.mocked(ruleApi);
+const mentions = jest.mocked(searchMentions);
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  api.get.mockResolvedValue(rule);
+});
+
+it.each([
+  ['America/New_York', '2027-03-15T02:53:00Z', '3/14/2027, 10:53:00 PM'],
+  ['Europe/Paris', '2027-03-28T01:30:00Z', '3/28/2027, 3:30:00 AM'],
+  ['Europe/Paris', '2027-03-27T02:30:00Z', '3/27/2027, 3:30:00 AM'],
+])('shows the saved instant %s %s in the rule zone and clears a stale preview', async (timezone, next, expected) => {
+  const calendar: ScheduleState = {
+    revision: rule.revision,
+    frequency: 'daily',
+    local_time: timezone === 'Europe/Paris' ? '03:30:00' : '22:53:00',
+    starts_on: '2027-03-01',
+    timezone,
+    next_due_at: next,
+  };
+
+  api.getSchedule.mockResolvedValue(calendar);
+  api.putSchedule.mockResolvedValue(calendar);
+  render(<InvocationFields {...props} />);
+  await screen.findByText('Next run: ' + expected + ' · ' + timezone);
+  const save = screen.getByRole('button', { name: 'Save' });
+  const zone = screen.getByLabelText('Time zone');
+
+  fireEvent.change(zone, { target: { value: 'Invalid/Zone' } });
+  expect(screen.queryByText(/^Next run/)).toBeNull();
+  expect(zone.getAttribute('aria-invalid')).toBe('true');
+  expect(save.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(zone, { target: { value: 'UTC' } });
+  fireEvent.change(screen.getByLabelText('End date (optional)'), { target: { value: '2027-02-01' } });
+  expect(save.hasAttribute('disabled')).toBe(true);
+  fireEvent.change(screen.getByLabelText('End date (optional)'), { target: { value: '2027-05-01' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(props.back).toHaveBeenCalled());
+  expect(api.putSchedule).toHaveBeenCalledWith(
+    'team',
+    'reports',
+    'annual',
+    9,
+    expect.objectContaining({
+      timezone: 'UTC',
+      local_time: calendar.local_time,
+      ends_on: '2027-05-01',
+    })
+  );
+});
+
+const item = (row_id: string, title: string, database_id = 'reports') => ({
+  title,
+  mention: { type: MentionTargetKind.DatabaseRow, database_id, row_id },
+});
+const results = (...items: ReturnType<typeof item>[]) =>
+  ({ sections: [{ items }] } as unknown as Awaited<ReturnType<typeof searchMentions>>);
+const manual = { ...rule, trigger: { type: 'manual' } };
+
+it('chooses a duplicate title by keyboard without leaking inaccessible rows or allowing an old lookup to win', async () => {
+  let deliver!: (value: Awaited<ReturnType<typeof searchMentions>>) => void;
+
+  mentions
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          deliver = resolve;
+        })
+    )
+    .mockResolvedValueOnce(
+      results(
+        item(first, 'Report'),
+        item(second, 'Report'),
+        item(first, 'Other database', 'other'),
+        Object.assign(item(first, 'Restricted'), { can_access_context: false })
+      )
+    );
+  api.run.mockResolvedValue('queued');
+  render(<InvocationFields {...props} rule={manual} />);
+  const row = screen.getByLabelText('Row');
+
+  fireEvent.change(row, { target: { value: 'old' } });
+  await waitFor(() => expect(mentions).toHaveBeenCalledTimes(1));
+  fireEvent.change(row, { target: { value: 'Report' } });
+  await screen.findByRole('option', { name: /Report 22222222/ });
+  expect(mentions.mock.calls[0][2]?.signal?.aborted).toBe(true);
+  expect(mentions).toHaveBeenLastCalledWith(
+    'team',
+    { query: 'Report', include: ['database_row'], filter: { database_ids: ['reports'] }, limit: 20 },
+    expect.anything()
+  );
+  await act(async () => deliver(results(item(first, 'Old report'))));
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  expect(screen.getByRole('option', { name: 'Report 11111111' })).toBeTruthy();
+  fireEvent.keyDown(row, { key: 'ArrowDown' });
+  fireEvent.keyDown(row, { key: 'ArrowDown' });
+  fireEvent.keyDown(row, { key: 'Enter' });
+  expect(row.getAttribute('data-row-id')).toBe(second);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+  await screen.findByText('Run queued.');
+  expect(api.run).toHaveBeenCalledWith('team', 'reports', rule.id, 9, second, expect.any(String));
+});
+
+it('ignores retained orders from an unmounted view and runs a row found by remote search', async () => {
+  jest.mocked(usePublishedRowOrders).mockReturnValue({ published: false, rows: [{ id: first, height: 36 }] });
+  mentions.mockResolvedValue(results(item(second, 'Remote report')));
+  api.run.mockResolvedValue('queued');
+  render(<InvocationFields {...props} rule={manual} />);
+  fireEvent.focus(screen.getByLabelText('Row'));
+  const match = await screen.findByRole('option', { name: 'Remote report 22222222' });
+
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  fireEvent.click(match);
+  fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+  await screen.findByText('Run queued.');
+  expect(api.run).toHaveBeenCalledWith('team', 'reports', rule.id, 9, second, expect.any(String));
+});
+
+it('requests only the fixed row title and cannot switch the row-scoped invocation', async () => {
+  mentions.mockResolvedValue(results(item(first, 'My report'), item(second, 'Hidden report')));
+  api.run.mockResolvedValue('accepted');
+  render(<InvocationFields {...props} rule={manual} fixedRow={first} rowScope={first} />);
+  const input = await screen.findByDisplayValue('My report');
+
+  expect(usePublishedRowOrders).not.toHaveBeenCalled();
+  expect(mentions).toHaveBeenCalledWith(
+    'team',
+    {
+      query: '',
+      include: ['database_row'],
+      limit: 1,
+      filter: { database_ids: ['reports'], database_row_ids: [first] },
+    },
+    expect.anything()
+  );
+  expect(input.hasAttribute('readonly')).toBe(true);
+  fireEvent.change(input, { target: { value: second } });
+  fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+  await screen.findByText('Run queued.');
+  expect(api.run).toHaveBeenCalledWith('team', 'reports', rule.id, 9, first, expect.any(String), first);
+});
+
+function Message({ initial }: { initial: AutomationText }) {
+  const [value, change] = useState(initial);
+  const [pending, update] = useState(0);
+
+  return (
+    <PendingRuleFields.Provider value={update}>
+      <RichActionContext.Provider value={{ workspace: 'team', rich: true, related: false }}>
+        <TextFields label='Message' fields={[]} previous={[]} {...{ value, change }} />
+      </RichActionContext.Provider>
+      <output>{JSON.stringify(value)}</output>
+      <button disabled={pending > 0}>Save</button>
+    </PendingRuleFields.Provider>
+  );
+}
+
+it('protects dynamic parts during plain text conversion, cancellation and undo', () => {
+  const parts: TextPart[] = [
+    { type: 'text', value: 'Review ' },
+    { type: 'person', user_id: first },
+    { type: 'expression', expression: 'now()' },
+    { type: 'text', value: ' today' },
+  ];
+
+  render(<Message initial={{ parts }} />);
+  const exact = () => JSON.parse(screen.getByRole('status').textContent!);
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  fireEvent.click(button('Use plain text'));
+  expect(button('Save').hasAttribute('disabled')).toBe(true);
+  expect(exact()).toEqual({ parts });
+  fireEvent.click(button('Cancel'));
+  expect(exact()).toEqual({ parts });
+  expect(button('Save').hasAttribute('disabled')).toBe(false);
+  fireEvent.click(button('Use plain text'));
+  fireEvent.click(button('Convert to plain text'));
+  expect(exact()).toBe('Review  today');
+  fireEvent.click(button('Restore template'));
+  expect(exact()).toEqual({ parts });
+});
+
+it('inserts an expression inline at the caret and retains both literal segments', () => {
+  render(<Message initial='Due now' />);
+  const editor = screen.getByLabelText<HTMLInputElement>('Message');
+
+  editor.setSelectionRange(4, 4);
+  fireEvent.click(screen.getByRole('button', { name: '∑ Formula' }));
+  fireEvent.change(screen.getByLabelText('Formula expression'), { target: { value: 'today()' } });
+  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({
+    parts: [
+      { type: 'text', value: 'Due ' },
+      { type: 'expression', expression: 'today()' },
+      { type: 'text', value: 'now' },
+    ],
+  });
+});

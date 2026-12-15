@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
-import { useRowOrdersSelector } from '@/application/database-yjs';
 import {
   DatabaseRule,
   isRuleConflict,
@@ -15,28 +14,9 @@ import { Input } from '@/components/ui/input';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
 import { scheduleRequiresSourceRow, validRowId } from './model';
+import { InvocationRow } from './RowPicker';
 import { Select } from './Select';
-
-// A fixed invocation already has its authorized row. Only open pickers need to
-// subscribe to the view and render candidates for the currently typed prefix.
-function RowSuggestions({ prefix }: { prefix: string }) {
-  const rows = useRowOrdersSelector({ publish: false });
-  const ids: string[] = [];
-  const needle = prefix.toLowerCase();
-
-  for (const row of rows ?? []) {
-    if (row.id.startsWith(needle)) ids.push(row.id);
-    if (ids.length === 50) break;
-  }
-
-  return (
-    <datalist id='automation-invocation-rows'>
-      {ids.map((id) => (
-        <option key={id} value={id} />
-      ))}
-    </datalist>
-  );
-}
+import { TimezoneInput, validTimezone } from './TimezoneInput';
 
 export function InvocationFields({
   workspace,
@@ -75,6 +55,7 @@ export function InvocationFields({
   const sending = useRef(false);
   const [runId, setRunId] = useState<string>();
   const [next, setNext] = useState<string | null>();
+  const [edited, setEdited] = useState(false);
   const requests = useRef(new Map<string, string>());
 
   useEffect(() => {
@@ -113,6 +94,7 @@ export function InvocationFields({
             }
 
             setLoadedCustom(isCustomSchedule(state));
+            setEdited(false);
             setSchedule({
               row_id,
               frequency,
@@ -127,6 +109,15 @@ export function InvocationFields({
           } catch (e) {
             if (!e || typeof e !== 'object' || !('code' in e) || e.code !== -2) throw e;
             setLoadedCustom(false);
+            setNext(undefined);
+            setEdited(false);
+            setSchedule({
+              row_id: fixedRow,
+              frequency: 'daily',
+              starts_on: '',
+              local_time: '09:00:00',
+              timezone: current.timezone,
+            });
           }
         }
       } catch {
@@ -138,8 +129,11 @@ export function InvocationFields({
 
     void load();
     return () => ac.abort();
-  }, [workspace, database, rule.id, scheduled, refresh, customRecurrence, rowScope, rule.trigger.type]);
-  const set = (updates: Partial<RuleSchedule>) => setSchedule((s) => ({ ...s, ...updates }));
+  }, [workspace, database, rule.id, scheduled, refresh, customRecurrence, rowScope, rule.trigger.type, fixedRow]);
+  const set = (updates: Partial<RuleSchedule>) => {
+    setEdited(true);
+    setSchedule((s) => ({ ...s, ...updates }));
+  };
 
   async function submit() {
     if (sending.current || loading || !valid || error === 'conflict' || error === 'loadError') return;
@@ -185,17 +179,19 @@ export function InvocationFields({
     }
   }
 
+  const interval = schedule.interval ?? 1;
+  const invalidInterval = customRecurrence && (!Number.isInteger(interval) || interval < 1 || interval > 999);
+  const invalidEnd = !!schedule.ends_on && schedule.ends_on < schedule.starts_on;
+  const validZone = validTimezone(schedule.timezone);
   const valid =
     ((!rowRequired && !schedule.row_id) || validRowId(schedule.row_id)) &&
-    (!scheduled ||
-      (!!schedule.starts_on &&
-        !!schedule.local_time &&
-        !!schedule.timezone &&
-        (!customRecurrence ||
-          (Number.isInteger(schedule.interval ?? 1) &&
-            (schedule.interval ?? 1) >= 1 &&
-            (schedule.interval ?? 1) <= 999)) &&
-        (!schedule.ends_on || schedule.ends_on >= schedule.starts_on)));
+    (!scheduled || (!!schedule.starts_on && !!schedule.local_time && validZone && !invalidInterval && !invalidEnd));
+  // next_due_at is authoritative for the saved calendar only. A local edit
+  // invalidates that preview, even when changing between DST aliases.
+  const nextRun =
+    !edited && validZone && next && Number.isFinite(Date.parse(next))
+      ? new Date(next).toLocaleString(toIntlLocale(i18n.language), { timeZone: schedule.timezone })
+      : undefined;
 
   return (
     <form
@@ -205,21 +201,18 @@ export function InvocationFields({
         void submit();
       }}
     >
-      <h3>{rule.name}</h3>
-      <fieldset disabled={loading || busy || !!runId} className='flex flex-col gap-3'>
-        <label>
-          {t(rowRequired ? 'databaseAutomation.rowId' : 'databaseAutomation.optionalRow')}
-          <Input
-            readOnly={!!fixedRow}
-            list={fixedRow ? undefined : 'automation-invocation-rows'}
-            required={rowRequired}
-            value={schedule.row_id || ''}
-            onChange={(e) => set({ row_id: e.target.value })}
-          />
-        </label>
-        {!fixedRow && <RowSuggestions prefix={schedule.row_id || ''} />}
+      <h3 className='break-words font-medium'>{currentRule.name}</h3>
+      <fieldset disabled={loading || busy || !!runId} className='flex min-w-0 flex-col gap-3'>
+        <InvocationRow
+          workspace={workspace}
+          database={database}
+          required={rowRequired}
+          fixed={!!fixedRow}
+          value={schedule.row_id || ''}
+          change={(row_id) => set({ row_id })}
+        />
         {scheduled && (
-          <>
+          <div className='grid min-w-0 grid-cols-1 gap-3 rounded-400 border border-border-primary p-3 sm:grid-cols-2'>
             <Select
               label={t('databaseAutomation.frequency')}
               value={schedule.frequency}
@@ -236,35 +229,41 @@ export function InvocationFields({
               }}
             />
             {customRecurrence && (
-              <label>
-                {t('databaseAutomation.interval')}
-                <Input
-                  type='number'
-                  min={1}
-                  max={999}
-                  step={1}
-                  required
-                  value={schedule.interval === 0 ? '' : schedule.interval ?? 1}
-                  onChange={(e) => set({ interval: Number(e.target.value) })}
-                />
-              </label>
+              <div>
+                <label className='flex flex-col gap-1'>
+                  {t('databaseAutomation.interval')}
+                  <Input
+                    type='number'
+                    aria-invalid={invalidInterval}
+                    min={1}
+                    max={999}
+                    step={1}
+                    required
+                    value={schedule.interval === 0 ? '' : schedule.interval ?? 1}
+                    onChange={(e) => set({ interval: Number(e.target.value) })}
+                  />
+                </label>
+                {invalidInterval && <p className='text-xs text-text-error'>{t('databaseAutomation.invalidInterval')}</p>}
+              </div>
             )}
             {customRecurrence && schedule.frequency === 'weekly' && (
-              <Select
-                multiple
-                label={t('databaseAutomation.weekdays')}
-                value={(schedule.weekdays ?? []).map(String)}
-                options={Array.from({ length: 7 }, (_, i) => ({
-                  id: String(i + 1),
-                  name: new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
-                    weekday: 'long',
-                    timeZone: 'UTC',
-                  }).format(Date.UTC(2024, 0, i + 1)),
-                }))}
-                change={(ids) => set({ weekdays: ids.map(Number) })}
-              />
+              <div className='sm:col-span-2'>
+                <Select
+                  multiple
+                  label={t('databaseAutomation.weekdays')}
+                  value={(schedule.weekdays ?? []).map(String)}
+                  options={Array.from({ length: 7 }, (_, i) => ({
+                    id: String(i + 1),
+                    name: new Intl.DateTimeFormat(toIntlLocale(i18n.language), {
+                      weekday: 'long',
+                      timeZone: 'UTC',
+                    }).format(Date.UTC(2024, 0, i + 1)),
+                  }))}
+                  change={(ids) => set({ weekdays: ids.map(Number) })}
+                />
+              </div>
             )}
-            <label>
+            <label className='flex min-w-0 flex-col gap-1'>
               {t('databaseAutomation.startsOn')}
               <Input
                 type='date'
@@ -273,16 +272,20 @@ export function InvocationFields({
                 onChange={(e) => set({ starts_on: e.target.value })}
               />
             </label>
-            <label>
-              {t('databaseAutomation.endsOn')}
-              <Input
-                type='date'
-                min={schedule.starts_on}
-                value={schedule.ends_on || ''}
-                onChange={(e) => set({ ends_on: e.target.value || undefined })}
-              />
-            </label>
-            <label>
+            <div className='min-w-0'>
+              <label className='flex flex-col gap-1'>
+                {t('databaseAutomation.endsOn')}
+                <Input
+                  type='date'
+                  min={schedule.starts_on}
+                  aria-invalid={invalidEnd}
+                  value={schedule.ends_on || ''}
+                  onChange={(e) => set({ ends_on: e.target.value || undefined })}
+                />
+              </label>
+              {invalidEnd && <p className='text-xs text-text-error'>{t('databaseAutomation.invalidEndDate')}</p>}
+            </div>
+            <label className='flex min-w-0 flex-col gap-1'>
               {t('databaseAutomation.localTime')}
               <Input
                 type='time'
@@ -292,19 +295,18 @@ export function InvocationFields({
                 onChange={(e) => set({ local_time: e.target.value })}
               />
             </label>
-            <label>
-              {t('databaseAutomation.timezone')}
-              <Input required value={schedule.timezone} onChange={(e) => set({ timezone: e.target.value })} />
-            </label>
-            {next && (
-              <p>
-                {t('databaseAutomation.nextRun', {
-                  date: new Date(next).toLocaleString(),
-                  interpolation: { escapeValue: false },
-                })}
+            <TimezoneInput value={schedule.timezone} change={(timezone) => set({ timezone })} />
+            {(edited || nextRun) && (
+              <p className='break-words rounded-300 bg-surface-container-layer-00 px-3 py-2 text-text-secondary sm:col-span-2'>
+                {edited
+                  ? t('databaseAutomation.calendarChanged')
+                  : t('databaseAutomation.nextRun', {
+                      date: nextRun + ' · ' + schedule.timezone,
+                      interpolation: { escapeValue: false },
+                    })}
               </p>
             )}
-          </>
+          </div>
         )}
       </fieldset>
       {runId && <p role='status'>{t('databaseAutomation.queued')}</p>}
@@ -318,14 +320,16 @@ export function InvocationFields({
           )}
         </div>
       )}
-      {!runId && (
-        <Button type='submit' disabled={busy || loading || !valid || error === 'conflict' || error === 'loadError'}>
-          {t(scheduled ? 'databaseAutomation.save' : 'databaseAutomation.run')}
+      <div className='flex flex-wrap items-center justify-end gap-2'>
+        <Button type='button' disabled={busy} variant='outline' onClick={back}>
+          {t('databaseAutomation.back')}
         </Button>
-      )}
-      <Button type='button' disabled={busy} variant='ghost' onClick={back}>
-        {t('databaseAutomation.back')}
-      </Button>
+        {!runId && (
+          <Button type='submit' disabled={busy || loading || !valid || error === 'conflict' || error === 'loadError'}>
+            {t(scheduled ? 'databaseAutomation.save' : 'databaseAutomation.run')}
+          </Button>
+        )}
+      </div>
     </form>
   );
 }

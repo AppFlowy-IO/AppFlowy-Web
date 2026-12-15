@@ -1,4 +1,5 @@
 import { createInstance } from 'i18next';
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { BrowserRouter } from 'react-router-dom';
@@ -16,6 +17,7 @@ import { FailureRuleDialog } from '@/components/database/automation/FailureRuleD
 import { ruleCapabilities } from '@/components/database/automation/model';
 import { Cell } from '@/components/database/components/cell/Cell';
 import { CenterPeekHeader } from '@/components/database/components/database-row/RowPeekHeader';
+import PropertyMenu from '@/components/database/components/property/PropertyMenu';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
@@ -25,6 +27,7 @@ const language = createInstance();
 
 await language.use(initReactI18next).init({ lng: 'en', resources: { en: { translation: en } } });
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
+const property = new URLSearchParams(location.search).has('property');
 const toolbar = new URLSearchParams(location.search).has('toolbar');
 const workflow = new URLSearchParams(location.search).has('workflow');
 const recover = new URLSearchParams(location.search).has('recover');
@@ -122,8 +125,18 @@ const context: DatabaseContextState = {
   workspaceId: 'team',
   rowMap: {},
   readOnly: rowSetup,
-  canWrite: toolbar,
+  canWrite: toolbar || property,
 };
+
+function ButtonProperty() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <PropertyMenu open={open} onOpenChange={setOpen} fieldId='review'>
+      <button>Review property</button>
+    </PropertyMenu>
+  );
+}
 
 createRoot(document.getElementById('root')!).render(
   <I18nextProvider i18n={language}>
@@ -136,7 +149,9 @@ createRoot(document.getElementById('root')!).render(
       }}
     >
       <DatabaseContext.Provider value={context}>
-        {toolbar ? (
+        {property ? (
+          <ButtonProperty />
+        ) : toolbar ? (
           <AuthInternalContext.Provider
             value={{
               currentWorkspaceId: 'team',

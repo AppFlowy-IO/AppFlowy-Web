@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType } from '@/application/database-yjs';
@@ -27,7 +27,8 @@ import {
   valueKinds,
   workflowVariableChoices,
 } from './model';
-import { usePendingRuleField } from './pending-rule-fields';
+import { BulkTargets, usePendingRuleField } from './pending-rule-fields';
+import { RowPicker } from './RowPicker';
 import { Select, Item } from './Select';
 import { TextFields } from './TextFields';
 
@@ -423,6 +424,24 @@ function TargetFields({
   const assigned = new Set(props.map((p) => p.field_id));
   const writable = target.filter((field) => valueKinds(field.field_type_id).length);
 
+  const report = useContext(BulkTargets);
+  const everyRow = action.row?.type === 'matching' && !action.row.conditions.length;
+  const name = chosen?.views[0]?.name || (sourceDatabase === action.database_id ? t('grid.relation.thisDatabase') : '');
+  const labels = everyRow ? props.map((prop) => target.find((f) => f.id === prop.field_id)?.name) : [];
+  const impact = name && labels.length && labels.every(Boolean) ? [name, ...labels].join(' · ') : '';
+
+  useLayoutEffect(() => {
+    if (!report || !impact) return;
+    report((prev) => new Map(prev).set(action, impact));
+    return () =>
+      report((prev) => {
+        const next = new Map(prev);
+
+        next.delete(action);
+        return next;
+      });
+  }, [action, impact, report]);
+
   return (
     <>
       <DatabasePicker schema={schema} value={action.database_id || ''} change={selectDatabase} />
@@ -485,15 +504,20 @@ function TargetFields({
               change={(conditions) => change({ ...action, row: { type: 'matching', conditions } })}
             />
           )}
+          {everyRow && (
+            <p className='break-words rounded-300 bg-fill-warning-light px-2 py-1.5 text-sm text-text-warning-on-fill'>
+              {[t('databaseAutomation.everyRow'), impact].filter(Boolean).join(' · ')}
+            </p>
+          )}
           {action.row?.type === 'id' && (
-            <label>
-              {t('databaseAutomation.rowId')}
-              <Input
-                required
-                value={action.row.row_id}
-                onChange={(e) => change({ ...action, row: { type: 'id', row_id: e.target.value } })}
-              />
-            </label>
+            <RowPicker
+              key={action.database_id}
+              workspace={workspace}
+              database={action.database_id || ''}
+              required
+              value={action.row.row_id}
+              change={(row_id) => change({ ...action, row: { type: 'id', row_id } })}
+            />
           )}
           {action.row?.type === 'step' && (
             <Select
