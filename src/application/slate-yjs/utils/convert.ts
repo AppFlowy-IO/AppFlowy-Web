@@ -13,7 +13,8 @@ import {
   getTextMap,
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
-import { BlockData, BlockType, YDoc, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { BlockData, BlockType, LinkPreviewBlockData, LinkPreviewType, VideoType, YDoc, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { parseVideoLink, videoTypeData } from '@/utils/video-url';
 import { TableCellNode } from '@/components/editor/editor.type';
 
 export function traverseBlock(id: string, sharedRoot: YSharedRoot): Element | undefined {
@@ -141,6 +142,22 @@ export function yDocToSlateContent(doc: YDoc): Element | undefined {
   return yDataToSlateContent(sharedRoot);
 }
 
+// Keep the document portable while exposing the full Video controls in Slate.
+// A Flutter conversion to Bookmark or replacement URL must take effect immediately.
+export function webBlock<T extends string>(type: T, data: BlockData) {
+  if (type === BlockType.LinkPreview) {
+    const link = data as LinkPreviewBlockData;
+
+    if (link?.preview_type === LinkPreviewType.Embed && link.url && parseVideoLink(link.url)?.isVideo) {
+      const { preview_type: _preview, link_name, ...rest } = link;
+
+      return { type: BlockType.VideoBlock as const, data: { ...rest, ...videoTypeData(VideoType.External), ...(link_name && { name: link_name }) } };
+    }
+  }
+
+  return { type, data };
+}
+
 export function blockToSlateNode(block: BlockJson): Element {
   const data = block.data;
   let blockData;
@@ -154,8 +171,7 @@ export function blockToSlateNode(block: BlockJson): Element {
   return {
     blockId: block.id,
     relationId: block.children,
-    data: blockData,
-    type: block.ty,
+    ...webBlock(block.ty, blockData),
     children: [],
   };
 }

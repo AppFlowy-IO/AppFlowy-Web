@@ -15,10 +15,10 @@ import { EditorMarkFormat, INLINE_COMMENT_IDS_KEY } from '@/application/slate-yj
 import { getNodeAtPath } from '@/application/slate-yjs/utils/editor';
 import { calculateOffsetRelativeToParent } from '@/application/slate-yjs/utils/positions';
 import { getBlock, getText } from '@/application/slate-yjs/utils/yjs';
-import { YjsEditorKey, YSharedRoot } from '@/application/types';
+import { BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { Log } from '@/utils/log';
 
-import { serializeBlockData } from './serialize-block-data';
+import { serializeBlockData, writeVideoBlock } from './serialize-block-data';
 
 // transform slate op to yjs op and apply it to ydoc
 export function applyToYjs(ydoc: Y.Doc, editor: Editor, op: Operation, slateContent: Descendant[]) {
@@ -225,7 +225,12 @@ function applySetNode(ydoc: Y.Doc, editor: Editor, op: SetNodeOperation, slateCo
     const block = getBlock(blockId, sharedRoot);
 
     if ('data' in newProperties) {
-      block.set(YjsEditorKey.block_data, serializeBlockData(block.get(YjsEditorKey.block_type), newProperties.data));
+      if (node.type === BlockType.VideoBlock && newProperties.data) {
+        writeVideoBlock(block, newProperties.data);
+      } else {
+        block.set(YjsEditorKey.block_data, serializeBlockData(block.get(YjsEditorKey.block_type), newProperties.data));
+      }
+
       return;
     }
   }

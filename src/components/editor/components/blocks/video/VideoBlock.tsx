@@ -26,6 +26,7 @@ import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
 import { useVideoFileActions } from './useVideoFileActions';
 import { VIDEO_ACTION_EVENT, VideoAction } from './video-actions';
 import { isExternalVideo, videoName, videoWidth, videoRatio, videoAlignment, parseVideoLink } from './video-data';
+import { updateVideoMetadata } from './video-embed-history';
 import { retryVideoUpload, writableVideo } from './video-upload';
 import { clearVideoUploadError, useVideoUploadError, useVideoUploading } from './video-upload-state';
 import { VideoBlockMenu } from './VideoBlockMenu';
@@ -231,7 +232,7 @@ export const VideoBlock = memo(
                     const fallback = parseVideoLink(live.data.url || '')?.name;
 
                     if (!live.data.name || live.data.name === fallback)
-                      CustomEditor.setBlockData(editor, blockId, { name: title });
+                      updateVideoMetadata(editor, blockId, { name: title });
                   }}
                   onMetadata={(width, height, duration) => {
                     const live = writableVideo(editor, blockId);
@@ -249,7 +250,7 @@ export const VideoBlock = memo(
                     }
 
                     if (duration > 0 && duration !== live.data.duration_in_second) updates.duration_in_second = duration;
-                    if (Object.keys(updates).length) CustomEditor.setBlockData(editor, blockId, updates);
+                    if (Object.keys(updates).length) updateVideoMetadata(editor, blockId, updates);
                   }}
                 >
                   {!readOnly && (

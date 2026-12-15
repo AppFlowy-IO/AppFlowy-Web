@@ -5,7 +5,7 @@ import { useReadOnly, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType, LinkPreviewType } from '@/application/types';
+import { AlignType, BlockType, LinkPreviewType } from '@/application/types';
 import convertIcon from '@/assets/icons/bookmark/convert.svg';
 import reloadIcon from '@/assets/icons/bookmark/reload.svg';
 import removeCaptionIcon from '@/assets/icons/bookmark/remove-caption.svg';
@@ -19,6 +19,7 @@ import { useEditorContext, useEditorLocalState } from '@/components/editor/Edito
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
+import { DriveAlignItems } from '../google-drive/DriveMenuItems';
 import { pdfIcons, PDFMenuAIIcon, PDFMenuRow, pdfMenuPaper } from '../pdf/PDFMenuItems';
 
 import { bookmarkAction, BookmarkAction, bookmarkUrl, convertBookmark, writableBookmark } from './bookmark-actions';
@@ -55,8 +56,9 @@ export function BookmarkMenu({
   const menu = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const focusSubmenu = useRef(false);
-  const [sub, setSub] = useState<{ type: 'turn' | 'convert'; anchor: HTMLElement }>();
+  const [sub, setSub] = useState<{ type: 'turn' | 'convert' | 'align'; anchor: HTMLElement }>();
   const source = node.data.url && bookmarkUrl(node.data.url);
+  const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
   const hasCaption = typeof node.data.caption === 'string';
   const subAnchor = useMemo(
     () =>
@@ -109,7 +111,7 @@ export function BookmarkMenu({
     onClose();
   };
 
-  const submenu = (type: 'turn' | 'convert') => ({
+  const submenu = (type: 'turn' | 'convert' | 'align') => ({
     submenu: true,
     'aria-haspopup': 'menu' as const,
     'aria-expanded': sub?.type === type,
@@ -156,7 +158,7 @@ export function BookmarkMenu({
         data-testid='bookmark-menu'
       >
         <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
-          {t('web.bookmark.title')}
+          {isEmbed ? t('web.bookmark.embedTitle', { defaultValue: 'Web Embed' }) : t('web.bookmark.title')}
         </div>
         {!readOnly && (
           <>
@@ -231,6 +233,11 @@ export function BookmarkMenu({
             >
               {t('web.bookmark.reload')}
             </PDFMenuRow>
+            {isEmbed && (
+              <PDFMenuRow icon={pdfIcons.fullscreen} onClick={() => act('fullscreen')}>
+                {t('document.plugins.pdf.fullScreen')}
+              </PDFMenuRow>
+            )}
             {source && (
               <PDFMenuRow icon={pdfIcons.open} onClick={() => transfer(() => openUrl(source, '_blank'))}>
                 {t('document.plugins.pdf.openInBrowser')}
@@ -257,6 +264,11 @@ export function BookmarkMenu({
                       : 'document.plugins.pdf.addCaption'
                   )}
                 </PDFMenuRow>
+                {isEmbed && (
+                  <PDFMenuRow icon={pdfIcons.align} {...submenu('align')}>
+                    {t('document.plugins.optionAction.align')}
+                  </PDFMenuRow>
+                )}
                 <PDFMenuRow
                   icon={
                     <span
@@ -303,6 +315,12 @@ export function BookmarkMenu({
             <PDFMenuRow onClick={() => transfer(() => turnBookmarkIntoPage(editor, context, node.blockId))}>
               {t('editor.page')}
             </PDFMenuRow>
+          )}
+          {sub?.type === 'align' && (
+            <DriveAlignItems
+              align={node.data.align ?? AlignType.Center}
+              onChange={(align) => run(() => CustomEditor.setBlockData(editor, node.blockId, { align }))}
+            />
           )}
           {sub?.type === 'convert' && (
             <>

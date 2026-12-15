@@ -52,6 +52,20 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 - Preserve specific provider codes, HTTP status and support diagnostics, and keep arbitrary or extended diagnostics out of the UI. Retain the callback error identity so late localized catalog responses can update an open login dialog.
 - Admin's email-domain blocking and signup whitelist are independent. The `Enable Signup Whitelist` control follows the blocked-domains card in Users → Settings; verify the actual local database flag when investigating.
 
+## Pasted link toolbar and editing (2026-12-15)
+
+- React review follow-up. Workspace page mentions must skip public link-preview requests even before conversion to a card. Reload must retry a failed page cover at the same URL. Losing write access or replacing a link ends its edit session. Verify a Text property can still edit and persist its own hyperlink after the document hover actions close.
+
+- AppFlowy hyperlinks converted to Bookmark or Embed show the linked page’s cover, with the first built-in cover as a fallback for absent, inaccessible or broken artwork. Resolve same-workspace page metadata in the editor, keep custom labels and cover offsets, and never persist the preview image in the link. Verify both formats after reload and when changing workspaces or replacing the URL.
+
+- Paste as Embed, URL, mention, bookmark conversion and Web Embed replacement must all open supported videos in the Web Video player. Keep an explicit Bookmark choice. Save Flutter-compatible videos as video and other supported players as Web Embed. Check captions, local playback after reload, Flutter edits, and keyboard Undo after the player reports dimensions.
+
+- For selected plain text, Link and Cmd/Ctrl+K use Flutter's 320px Insert menu. Preselect a selected URL, dismiss any slash menu left behind by typing it, and keep the selection visible while entering a destination. Test Insert, result clicks, workspace search, cancellation and Undo/Redo. A linked selection opens its hover actions.
+
+- Match Flutter's desktop URL hover toolbar. Show the full URL on hover and use the 20px chain, pencil, conversion arrows and broken chain with Copy link, Edit link, Convert to and Remove link tooltips. Check each with real pointer movement in both themes.
+- Hovering Page or URL shows the full current address above the field without moving focus. Check the saved address and a changed draft.
+- Edit link opens with a collapsed caret at the end of Link Name. Typing immediately appends to the label without changing Page or URL. Verify reopened named links, middle edits and Cancel. Apply initial focus once so later caret movement remains intact.
+
 ## Database Text property paste (reported 2026-11-06)
 
 - Pasting a standard AppFlowy page link into a row's Text property should create a page mention. The row title shares this paste handler and needs coverage too.

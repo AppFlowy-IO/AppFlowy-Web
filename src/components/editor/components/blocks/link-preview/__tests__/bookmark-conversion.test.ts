@@ -6,8 +6,12 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { withYjs } from '@/application/slate-yjs/plugins/withYjs';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
-import { BlockType, CollabOrigin, LinkPreviewType, YDoc } from '@/application/types';
+import { serializeVideoDocumentRequest } from '@/application/slate-yjs/utils/serialize-block-data';
+import { getBlock } from '@/application/slate-yjs/utils/yjs';
+import videoFixture from '../../../../../../../playwright/fixtures/bookmark/video-embed.json';
+import { BlockType, CollabOrigin, LinkPreviewType, YDoc, YjsEditorKey } from '@/application/types';
 
+import { updateVideoMetadata } from '../../video/video-embed-history';
 import { convertBookmark } from '../bookmark-actions';
 
 jest.unmock('lodash-es/isEqual');
@@ -158,4 +162,87 @@ it('does not write when the document becomes read-only', () => {
   editor.readOnly = true;
   convertBookmark(editor, id, 'text');
   expect(yDocToSlateContent(doc)?.children).toEqual(before);
+});
+
+it.each([
+  ['https://example.com/clip.MP4?download=1', BlockType.VideoBlock],
+  ['https://youtu.be/dQw4w9WgXcQ?t=10', BlockType.VideoBlock],
+  ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', BlockType.VideoBlock],
+  ['https://vimeo.com/76979871', BlockType.LinkPreview],
+  ['https://example.com/live.m3u8', BlockType.LinkPreview],
+  ['https://example.com/live.mpd', BlockType.LinkPreview],
+])('renders %s as Video and saves a Flutter-compatible %s', (source, type) => {
+  const { editor, doc, id } = setup();
+  const block = getBlock(id, editor.sharedRoot);
+
+  CustomEditor.setBlockData(editor, id, { url: source, link_name: 'Film' });
+  editor.flushLocalChanges();
+  const before = yDocToSlateContent(doc)?.children;
+
+  convertBookmark(editor, id, 'embed');
+  const after = yDocToSlateContent(doc)?.children;
+
+  expect(after?.[0]).toMatchObject({
+    blockId: id,
+    type: BlockType.VideoBlock,
+    data: { url: source, caption: 'Caption', name: 'Film' },
+  });
+  expect(editor.children[0].type).toBe(BlockType.VideoBlock);
+  expect(block.get(YjsEditorKey.block_type)).toBe(type);
+  const data = JSON.parse(block.get(YjsEditorKey.block_data));
+
+  expect(data.preview_type).toBe(type === BlockType.LinkPreview ? 'embed' : undefined);
+  for (const key of ['ty', 'type']) {
+    const request = [{ [key]: BlockType.VideoBlock, data: after?.[0].data }];
+
+    expect(JSON.parse(serializeVideoDocumentRequest(request)!)).toEqual([{ [key]: type, data }]);
+  }
+  editor.undo();
+  expect(yDocToSlateContent(doc)?.children).toEqual(before);
+  editor.redo();
+  expect(yDocToSlateContent(doc)?.children).toEqual(after);
+});
+
+it('reopens Flutter edits and switches shared formats when the video is replaced', () => {
+  const { editor, doc, id } = setup();
+  const block = getBlock(id, editor.sharedRoot);
+  const fixture = videoFixture[0];
+  const { url: source } = JSON.parse(fixture.data);
+
+  CustomEditor.setBlockData(editor, id, { url: source });
+  editor.flushLocalChanges();
+  convertBookmark(editor, id, 'embed');
+  expect(JSON.parse(block.get(YjsEditorKey.block_data))).toEqual(JSON.parse(fixture.data));
+  for (const [link, type] of [
+    ['https://example.com/file.mp4', BlockType.VideoBlock],
+    [source, BlockType.LinkPreview],
+  ]) {
+    CustomEditor.setBlockData(editor, id, { url: link, caption: 'Updated' });
+    editor.flushLocalChanges();
+    expect(block.get(YjsEditorKey.block_type)).toBe(type);
+    expect(yDocToSlateContent(doc)?.children[0]).toMatchObject({
+      type: BlockType.VideoBlock,
+      data: { url: link, caption: 'Updated' },
+    });
+  }
+  block.set(YjsEditorKey.block_data, fixture.flutterEditedData);
+  expect(editor.children[0]).toMatchObject({ type: BlockType.LinkPreview, data: JSON.parse(fixture.flutterEditedData) });
+  expect(yDocToSlateContent(doc)?.children[0].type).toBe(BlockType.LinkPreview);
+});
+
+it('undoes delayed metadata with the conversion and keeps the next edit independent', () => {
+  const { editor, id } = setup();
+
+  CustomEditor.setBlockData(editor, id, { url: 'https://example.com/clip.mp4' });
+  editor.flushLocalChanges();
+  convertBookmark(editor, id, 'embed');
+  updateVideoMetadata(editor, id, { width: 480, height: 270 });
+  CustomEditor.setBlockData(editor, id, { caption: 'Later' });
+  editor.flushLocalChanges();
+  editor.undo();
+  expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { width: 480, caption: 'Caption' } });
+  editor.undo();
+  expect(editor.children[0]).toMatchObject({ type: BlockType.LinkPreview, data: { preview_type: 'bookmark' } });
+  editor.redo();
+  expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { width: 480, height: 270 } });
 });

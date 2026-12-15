@@ -3,6 +3,7 @@ import { ReactEditor } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { writeVideoBlock } from '@/application/slate-yjs/utils/serialize-block-data';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import {
   createBlock,
@@ -13,12 +14,15 @@ import {
   getText,
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, LinkPreviewType, MentionType, YjsEditorKey } from '@/application/types';
+import { AlignType, BlockType, LinkPreviewType, MentionType, VideoType, YjsEditorKey } from '@/application/types';
 import { LinkPreviewNode } from '@/components/editor/editor.type';
 import { processUrl } from '@/utils/url';
+import { parseVideoLink, videoTypeData } from '@/utils/video-url';
+
+import { markVideoConversion } from '../video/video-embed-history';
 
 export const BOOKMARK_ACTION_EVENT = 'appflowy:bookmark-action';
-export type BookmarkAction = 'reload' | 'caption' | 'ask';
+export type BookmarkAction = 'reload' | 'caption' | 'ask' | 'fullscreen';
 
 export function bookmarkUrl(value: string): string | undefined {
   const url = processUrl(value.trim());
@@ -48,6 +52,36 @@ export function bookmarkAction(editor: YjsEditor, blockId: string, action: Bookm
     ReactEditor.toDOMNode(editor, node).dispatchEvent(new CustomEvent(BOOKMARK_ACTION_EVENT, { detail: action }));
 }
 
+/** Change both the block kind and source in one undoable transaction.
+ * Preserve its ID, child relationships, alignment and caption. */
+export function embedBookmarkVideo(editor: YjsEditor, node: LinkPreviewNode, url: string) {
+  const link = parseVideoLink(url);
+
+  if (!link?.isVideo) return false;
+  const { caption, align, link_name } = node.data;
+  const name = url === node.data.url ? link_name : undefined;
+
+  executeOperations(
+    editor.sharedRoot,
+    [
+      () => {
+        const block = getBlock(node.blockId, editor.sharedRoot);
+
+        writeVideoBlock(block, {
+          url,
+          ...videoTypeData(VideoType.External),
+          align: align ?? AlignType.Center,
+          caption,
+          name,
+        });
+      },
+    ],
+    'embedBookmarkVideo'
+  );
+  markVideoConversion(editor, node.blockId);
+  return true;
+}
+
 /** Flutter's Convert to and Remove link are separate from Turn into Page. */
 export function convertBookmark(
   editor: YjsEditor,
@@ -63,7 +97,10 @@ export function convertBookmark(
   editor.flushLocalChanges();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   if (target === 'embed' || target === 'bookmark') {
-    CustomEditor.setBlockData(editor, blockId, { preview_type: target as LinkPreviewType });
+    if (target !== 'embed' || !embedBookmarkVideo(editor, node, node.data.url)) {
+      CustomEditor.setBlockData(editor, blockId, { preview_type: target as LinkPreviewType });
+    }
+
     const entry = findSlateEntryByBlockId(editor, blockId);
 
     if (entry) editor.select(editor.start(entry[1]));

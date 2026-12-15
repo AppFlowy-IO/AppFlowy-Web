@@ -112,6 +112,20 @@ describe('PasteAsPanel async mention resolution', () => {
     jest.restoreAllMocks();
   });
 
+  it('respects a block becoming read-only while resolving a row', async () => {
+    const resolution = deferred<Mention | null>();
+
+    mockResolveDatabaseRowPageMention.mockReturnValue(resolution.promise);
+    render(<PasteAsPanel />);
+    fireEvent.click(screen.getByTestId('paste-as-mention'));
+    mockEditor.isElementReadOnly = () => true;
+    await act(async () => {
+      resolution.resolve(null);
+      await resolution.promise;
+    });
+    expect(mockEditor.children[0].children).toEqual([{ text: rowPageUrl, href: rowPageUrl }]);
+  });
+
   it('does not mutate or refocus a detached editor after row resolution completes', async () => {
     const resolution = deferred<Mention | null>();
     const deleteSpy = jest.spyOn(Transforms, 'delete');

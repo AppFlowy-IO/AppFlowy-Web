@@ -96,14 +96,16 @@
 .bookmark-block[data-selected='true'] .bookmark-more {
   opacity: 1;
 }
-.bookmark-block[data-selected='true'] > .relative::after,
-.highlight-block > .bookmark-block > .relative::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--fill-theme-select);
-  border-radius: 12px;
-  pointer-events: none;
+:is(.bookmark-block[data-selected='true'], .highlight-block > .bookmark-block) {
+  > .relative:not(:has(.bookmark-card-embed))::after,
+  .bookmark-card-embed::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--fill-theme-select);
+    border-radius: 12px;
+    pointer-events: none;
+  }
 }
 // Navigation highlights must paint above the opaque card and its thumbnail.
 // Keep the existing five-second lifecycle, without flashing behind the card.
@@ -113,11 +115,9 @@
 .bookmark-card-embed {
   flex-direction: column;
 }
-.bookmark-card-embed .bookmark-thumbnail {
-  width: 100%;
-  flex: auto;
-  height: auto;
-  max-height: 320px;
+.bookmark-card-embed a {
+  color: inherit;
+  text-decoration: none;
 }
 .bookmark-block .drive-caption {
   width: 100%;

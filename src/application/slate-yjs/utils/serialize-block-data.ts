@@ -1,4 +1,38 @@
-import { BlockType } from '@/application/types';
+import { BlockType, LinkPreviewType, VideoBlockData, VideoType, YBlock, YjsEditorKey } from '@/application/types';
+import { VIDEO_EXTENSIONS } from '@/utils/video-file';
+import { parseVideoLink, resolveVideoType } from '@/utils/video-url';
+
+const nativeFiles = VIDEO_EXTENSIONS.split(',');
+
+// Flutter's network video reader accepts direct files and youtube_explode_dart
+// video IDs. Other players need a link_preview so older clients can open them.
+function nativeVideo(url: URL) {
+  if (nativeFiles.some((ext) => url.pathname.toLowerCase().endsWith(ext))) return true;
+  if (url.hostname === 'youtu.be') return /^\/[a-zA-Z0-9_-]{11}\/?$/.test(url.pathname);
+  if (!/(^|\.)youtube\.com$/.test(url.hostname)) return false;
+  if (url.pathname === '/watch') return /^[a-zA-Z0-9_-]{11}$/.test(url.searchParams.get('v') || '');
+  if (url.pathname.startsWith('/shorts/') && (url.search || url.hash)) return false;
+  return /^\/(embed|shorts)\/[a-zA-Z0-9_-]{11}$/.test(url.pathname);
+}
+
+export function sharedVideoBlock(data: VideoBlockData) {
+  if (data?.url && resolveVideoType(data) === VideoType.External) {
+    const link = parseVideoLink(data.url);
+
+    if (link?.isVideo && !nativeVideo(new URL(link.url))) {
+      return { type: BlockType.LinkPreview, data: { ...data, preview_type: LinkPreviewType.Embed } };
+    }
+  }
+
+  return { type: BlockType.VideoBlock, data };
+}
+
+export function writeVideoBlock(block: YBlock, data: VideoBlockData) {
+  const shared = sharedVideoBlock(data);
+
+  if (block.get(YjsEditorKey.block_type) !== shared.type) block.set(YjsEditorKey.block_type, shared.type);
+  block.set(YjsEditorKey.block_data, serializeBlockData(BlockType.VideoBlock, shared.data));
+}
 
 /** Flutter's video widget reads these attributes as double, including whole
  * numbers. JSON.stringify drops the decimal and Dart then decodes an int.
@@ -36,6 +70,14 @@ export function serializeVideoDocumentRequest(request: unknown): string | undefi
     if (Array.isArray(value)) return `[${value.map(serialize).join(',')}]`;
     const record = value as Record<string, unknown>;
     const isVideo = record.type === BlockType.VideoBlock || record.ty === BlockType.VideoBlock;
+
+    if (isVideo && record.data && typeof record.data === 'object') {
+      const shared = sharedVideoBlock(record.data);
+
+      if (record.ty === BlockType.VideoBlock) record.ty = shared.type;
+      if (record.type === BlockType.VideoBlock) record.type = shared.type;
+      record.data = shared.data;
+    }
 
     return `{${Object.entries(record)
       .map(([key, child]) => {

@@ -84,6 +84,13 @@ const linkPage = (view_id: string, name: string, overrides: Partial<View> = {}):
   is_private: false,
   ...overrides,
 });
+const loadPreviewPage = async (id: string) => {
+  const response = await fetch('/fixtures/page-meta/' + id);
+
+  if (!response.ok) throw new Error('Page unavailable');
+  return linkPage(id, 'Project plan', { extra: await response.json() });
+};
+
 const recentLinkPages = [
   linkPage('science', 'CSC - IT Center for Science Ltd'),
   linkPage('weekly', 'Weekly sync', { icon: { ty: ViewIconType.Emoji, value: '⚡' } }),
@@ -229,6 +236,7 @@ function Fixture() {
                 viewId='00000000-0000-4000-8000-000000000002'
                 readOnly={readOnly}
                 loadViews={loadLinkViews}
+                loadViewMeta={query.has('page-preview') ? loadPreviewPage : undefined}
                 openPageModal={query.has('navigation-only') ? undefined : setOpenedPage}
                 navigateToView={async (id) => setOpenedPage(id)}
                 eventEmitter={events}
