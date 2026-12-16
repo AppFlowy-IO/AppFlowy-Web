@@ -42,6 +42,10 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 
 - F-03 (2026-12-06). After reading an authored row body online, returning to the grid and reopening the row while offline must show its persisted body. Exercise a fresh grid mount so the test reads the local cache. A missing body or an empty local placeholder can show an offline read message. First-body creation requires an online, authoritative missing-record response.
 
+## Emoji in document text (2026-12-15)
+
+- Y03. An SVG-only emoji subset can load and reserve space for ✅ while painting nothing in Chromium. Check rendered pixels with and without an installed Noto Color Emoji font when changing how the site loads fonts.
+
 ## Browser automation preference — mandatory
 
 - Never inspect, attach to, or automate the user's everyday Chrome browser, its tabs, or its personal profiles. This applies to Chrome DevTools MCP, Chrome/browser plugins, computer-use tools, AppleScript, CDP, and any other automation route.
