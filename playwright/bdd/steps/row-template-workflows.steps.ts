@@ -543,6 +543,7 @@ Then('keyboard focus distinguishes row creation from template settings', async (
   const databaseDefault = row.getByText('Database default', { exact: true });
   const viewDefault = row.getByText('View default', { exact: true });
 
+  await expect(menu).toHaveCSS('opacity', '1');
   await expect(title).toBeVisible();
   await expect(databaseDefault).toHaveCSS('font-size', '12px');
   await expect(viewDefault).toHaveCSS('font-size', '12px');
@@ -552,8 +553,12 @@ Then('keyboard focus distinguishes row creation from template settings', async (
   await expect(actions).toBeFocused();
   await expect(actions).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('menuitem', { name: 'Repeat', exact: true })).toBeFocused();
-  // Hit-test the labels without moving the pointer away from the open submenu.
+  const submenu = page.getByRole('menu', { name: 'Actions for Weekly review' });
+
+  await expect(submenu.getByRole('menuitem', { name: 'Repeat', exact: true })).toBeFocused();
+  // Radix focuses Repeat before the submenu finishes animating over the parent.
+  // Verify the final layout without moving the pointer and stealing focus.
+  await expect(submenu).toHaveCSS('opacity', '1');
   for (const label of [title, databaseDefault, viewDefault]) {
     const uncovered = await label.evaluate((element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
