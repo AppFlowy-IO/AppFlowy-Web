@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 
-import { View, YDoc } from '@/application/types';
+import { View, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
 import {
   archivedRowDocument,
@@ -8,6 +8,7 @@ import {
   captureDatabaseArchive,
   databaseDocument,
   FOLDER_LAYOUTS,
+  linkedViewSettings,
   normalizeView,
   parseArchive,
   uuid as requireId,
@@ -69,16 +70,19 @@ export class DraftDatabase {
     private changed: () => void,
     original?: string
   ) {
-    this.cached = original;
+    // Editing the parent text can save the cached bytes without touching the grid.
+    // Strip old source data before it can become either a default or a saved copy.
+    const initial = linked ? linkedViewSettings(archive) : archive;
 
+    this.cached = original && initial !== archive ? JSON.stringify(initial) : original;
     this.id = archive.database_id;
     const visible = archive.views.filter((view) => !view.is_inline);
 
     if (!visible.length) throw new Error('Missing template database view');
-    const ids = new Map([...archive.rows, ...visible].map((item) => [String(item.id), String(item.id)]));
+    const ids = new Map([...initial.rows, ...visible].map((item) => [String(item.id), String(item.id)]));
 
     this.doc = databaseDocument(
-      archive,
+      initial,
       visible.map((view) => normalizeView(view, view.id, this.id)),
       this.id,
       ids
@@ -132,12 +136,14 @@ export class DraftDatabase {
     return () => {
       if (!handles.delete(handle) || handles.size || this.linkedSource !== source) return;
       source.mounts.delete(viewId);
-      if (!source.mounts.size) {
-        source.release();
-        this.linkedSource = undefined;
-      }
+      if (!source.mounts.size) this.disconnectSource();
     };
   }
+
+  private disconnectSource = () => {
+    this.linkedSource?.release();
+    this.linkedSource = undefined;
+  };
 
   private observeSource(database: Y.Map<unknown>, views: Y.Map<Y.Map<unknown>>) {
     const canonical = [...views.values()].find((view) => view.get('is_inline'));
@@ -180,27 +186,58 @@ export class DraftDatabase {
     refreshRows();
     fields.observeDeep(refreshFields);
     membership.observe(refreshRows);
+    database.doc?.on('destroy', this.disconnectSource);
     return () => {
+      database.doc?.off('destroy', this.disconnectSource);
       fields.unobserveDeep(refreshFields);
       membership.unobserve(refreshRows);
     };
   }
 
-  linkedRowIntent(intent: CloudRowCreationIntent): CloudRowCreationIntent {
+  // Pin the authorized mount before loading a template body. A replacement mount
+  // must not publish a row prepared from the previous source.
+  linkedRowSource(localId: string) {
     const source = this.linkedSource;
-    const viewId = this.permission(intent.sourceViewId);
+    const viewId = this.permission(localId);
     const handles = viewId && source?.mounts.get(viewId);
 
-    if (!source || !viewId || !handles || !this.views.has(intent.sourceViewId))
+    if (!source || !viewId || !handles || !this.views.has(localId))
       throw new Error('Linked template source is unavailable');
+    const database = source.doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const { version, databaseRestoreId } = source.doc;
+
+    return {
+      database,
+      doc: source.doc,
+      viewId,
+      assertCurrent: () => {
+        if (
+          this.closed ||
+          this.linkedSource !== source ||
+          source.doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) !== database ||
+          database?.get(YjsDatabaseKey.id) !== this.id ||
+          this.permission(localId) !== viewId ||
+          source.mounts.get(viewId) !== handles ||
+          !this.views.has(localId) ||
+          !database.get(YjsDatabaseKey.views)?.has(viewId) ||
+          source.doc.version !== version ||
+          source.doc.databaseRestoreId !== databaseRestoreId
+        )
+          throw new Error('Linked template source changed');
+      },
+    };
+  }
+
+  linkedRowIntent(intent: CloudRowCreationIntent): CloudRowCreationIntent {
+    const source = this.linkedRowSource(intent.sourceViewId);
+
     return {
       ...intent,
       databaseDoc: source.doc,
-      sourceViewId: viewId,
+      sourceViewId: source.viewId,
       assertCurrent: () => {
         intent.assertCurrent();
-        if (this.closed || source.mounts.get(viewId) !== handles || !this.views.has(intent.sourceViewId))
-          throw new Error('Linked template source changed');
+        source.assertCurrent();
       },
     };
   }
@@ -335,10 +372,7 @@ export class DraftDatabase {
       if (archive.calculations) delete archive.calculations[canonical.id];
     }
 
-    if (this.linked) {
-      delete archive.row_templates_meta;
-      return archive;
-    }
+    if (this.linked) return linkedViewSettings(archive);
 
     if (!canonical) throw new Error('Missing template database membership');
     const rows = canonical.row_orders
@@ -368,8 +402,7 @@ export class DraftDatabase {
 
   dispose() {
     this.closed = true;
-    this.linkedSource?.release();
-    this.linkedSource = undefined;
+    this.disconnectSource();
     this.doc.off('update', this.invalidate);
     this.doc.destroy();
     for (const doc of Object.values(this.rows)) {

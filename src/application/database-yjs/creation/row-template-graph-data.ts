@@ -149,6 +149,17 @@ export function parseArchive(raw: string, expectedDatabase?: string): TemplateDa
   return archive;
 }
 
+/** Links own view settings and row order only. Keep clean snapshots byte-for-byte cacheable. */
+export function linkedViewSettings(archive: TemplateDatabaseArchive): TemplateDatabaseArchive {
+  if (!archive.rows.length && archive.row_metas === undefined && archive.row_templates_meta === undefined)
+    return archive;
+  const settings = { ...archive, rows: [] };
+
+  delete settings.row_metas;
+  delete settings.row_templates_meta;
+  return settings;
+}
+
 /** Canonical active membership owns the copied bodies; trash is never a creation seed. */
 export function excludeInactiveRows(archive: TemplateDatabaseArchive): TemplateDatabaseArchive {
   const canonical = archive.views.find((view) => view.is_inline) ?? archive.views[0];

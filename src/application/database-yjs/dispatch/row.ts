@@ -59,6 +59,7 @@ import {
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
 import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
@@ -630,7 +631,10 @@ export function useNewRowDispatch() {
       if (isDatabaseHistoryDocumentImmutable(databaseDoc)) return null;
       const version = databaseDoc.version;
       const restoreId = databaseDoc.databaseRestoreId;
+      const preview = templatePreview(databaseDoc);
+      const source = preview?.linked ? preview.linkedRowSource(viewId) : undefined;
       const assertCurrent = () => {
+        source?.assertCurrent();
         const current = ownerRef.current;
 
         if (
@@ -658,9 +662,14 @@ export function useNewRowDispatch() {
         throw new Error('No createRow function');
       }
 
-      const templateState = readDatabaseRowTemplateState(database, undefined, viewId);
+      // The preview keeps its filters. Resolve template IDs on the live database
+      // without copying its catalog or repairing its projection through the draft.
+      const catalog = source?.database ?? database;
+      const templateState = readDatabaseRowTemplateState(catalog, undefined, viewId);
       const selectedTemplateId = templateId || (skipDefaultTemplate ? undefined : templateState.defaultTemplateId);
-      const storedTemplate = selectedTemplateId
+      const storedTemplate = source
+        ? templateState.templates.find((item) => item.templateId === selectedTemplateId)
+        : selectedTemplateId
         ? new DatabaseRowTemplateStore(database).prepareForRowCreation(selectedTemplateId)
         : undefined;
 
@@ -690,7 +699,12 @@ export function useNewRowDispatch() {
       }
 
       const resolved = storedTemplate
-        ? resolveTemplate(storedTemplate, { documentId: rowDocumentIdFromRowId(rowId), rowId, database }, currentUser, live)
+        ? resolveTemplate(
+            storedTemplate,
+            { documentId: rowDocumentIdFromRowId(rowId), rowId, database: catalog },
+            currentUser,
+            live
+          )
         : undefined;
       const effectiveTemplate = resolved?.template;
       const templatePromise = (async () => {

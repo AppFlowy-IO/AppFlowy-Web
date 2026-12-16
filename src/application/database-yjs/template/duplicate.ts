@@ -7,6 +7,7 @@ import {
   blockViews,
   DATABASE_BLOCKS,
   documentBlocks,
+  linkedViewSettings,
   parseArchive,
   remapReferences,
   templateJson,
@@ -40,7 +41,7 @@ export function duplicateTemplateArchive(template: DatabaseRowTemplate, id: stri
     if (!archive.views.some((view) => view.id === item.sourceViewId)) throw new Error('Missing template view');
     if (!ids.has(item.sourceViewId)) ids.set(item.sourceViewId, uuid());
     if (!linked && !ids.has(archive.database_id)) ids.set(archive.database_id, uuid());
-    return { item, archive, linked };
+    return { item, archive: linked ? linkedViewSettings(archive) : archive, linked };
   });
 
   const embeddedDatabases = sources.map(({ item, archive, linked }) => {
