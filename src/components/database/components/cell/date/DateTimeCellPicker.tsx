@@ -188,9 +188,11 @@ function DateTimeCellPicker({
     return dateRange.from;
   });
 
-  const onMonthChange = useCallback((date: Date) => {
-    setMonth(date);
-  }, []);
+  const onDateInput = (endpoint: 'from' | 'to', date?: Date) => {
+    if (date) setMonth(date);
+
+    onSelect({ from: dateRange?.from, to: dateRange?.to, [endpoint]: date });
+  };
 
   const layout = useDatabaseViewLayout();
 
@@ -234,12 +236,7 @@ function DateTimeCellPicker({
             dateFormat={typeOptionValue.dateFormat}
             date={dateRange?.from}
             includeTime={includeTime}
-            onDateChange={(date) => {
-              onSelect({
-                from: date,
-                to: dateRange?.to,
-              });
-            }}
+            onDateChange={(date) => onDateInput('from', date)}
           />
           {isRange && (
             <DateTimeInput
@@ -247,12 +244,7 @@ function DateTimeCellPicker({
               dateFormat={typeOptionValue.dateFormat}
               date={dateRange?.to}
               includeTime={includeTime}
-              onDateChange={(date) => {
-                onSelect({
-                  from: dateRange?.from,
-                  to: date,
-                });
-              }}
+              onDateChange={(date) => onDateInput('to', date)}
             />
           )}
         </div>
@@ -261,7 +253,7 @@ function DateTimeCellPicker({
             defaultMonth={dateRange?.from || currentTime}
             showOutsideDays
             month={month}
-            onMonthChange={onMonthChange}
+            onMonthChange={setMonth}
             weekStartsOn={weekStartsOn}
             {...(isRange
               ? {
