@@ -9,6 +9,7 @@ export interface SimpleTableCellPosition {
 
 export interface SimpleTableContextValue {
   tableNode: SimpleTableNode;
+  highlights?: Map<string, string>;
   cellPositionById: Map<string, SimpleTableCellPosition>;
   rowCount: number;
   columnCount: number;

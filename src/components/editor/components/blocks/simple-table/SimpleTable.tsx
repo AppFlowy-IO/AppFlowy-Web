@@ -3,6 +3,7 @@ import { Children, forwardRef, memo, useCallback, useMemo, useState } from 'reac
 import { useReadOnly } from 'slate-react';
 
 import { BlockType } from '@/application/types';
+import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
 import { useSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.hooks';
 import { SimpleTableActionButtons } from '@/components/editor/components/blocks/simple-table/SimpleTableActionButtons';
 import { SimpleTableActionOverlay } from '@/components/editor/components/blocks/simple-table/SimpleTableActionOverlay';
@@ -13,7 +14,6 @@ import {
 import { EditorElementProps, SimpleTableNode, SimpleTableRowNode } from '@/components/editor/editor.type';
 
 import './simple-table.scss';
-import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
 
 import { getSlateNodeType, isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 
@@ -81,7 +81,7 @@ const SimpleTable = memo(
           </colgroup>
         );
       }, [columns]);
-      const { isIntersection } = useSimpleTable(node);
+      const { isIntersection, highlights } = useSimpleTable(node);
 
       const className = useMemo(() => {
         const classList = ['simple-table', 'appflowy-scroller'];
@@ -118,6 +118,7 @@ const SimpleTable = memo(
       const contextValue = useMemo<SimpleTableContextValue>(
         () => ({
           tableNode: node,
+          highlights,
           cellPositionById,
           rowCount: rowNodes.length,
           columnCount,
@@ -128,7 +129,7 @@ const SimpleTable = memo(
           isMenuOpen,
           setIsMenuOpen,
         }),
-        [node, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, isMenuOpen]
+        [node, highlights, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, isMenuOpen]
       );
 
       return (

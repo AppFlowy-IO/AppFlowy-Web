@@ -9,7 +9,9 @@ import * as Y from 'yjs';
 import { BlockType, YBlock, YjsEditorKey, YBlocks, YChildrenMap, YMeta } from '@/application/types';
 import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
 
+import { YHistoryEditor } from '../plugins/withHistory';
 import { YjsEditor } from '../plugins/withYjs';
+
 import { remapColumnAttributes, remapRowAttributes } from './simple-table-attributes';
 import {
   copyBlockText,
@@ -21,6 +23,7 @@ import {
   getBlock,
   getChildrenArray,
   getDocument,
+  getText,
   updateBlockParent,
 } from './yjs';
 
@@ -771,4 +774,91 @@ export function createSimpleTable(
   executeOperations(sharedRoot, operations, 'createSimpleTable');
 
   return tableId;
+}
+
+// Keep the cell identity and the original paragraph whenever possible. Removing
+// table rows or cells for a text edit invalidates references and the grid shape.
+function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string) {
+  const children = getChildrenArray(cell.get(YjsEditorKey.block_children), root).toArray();
+  const first = children.length ? getBlock(children[0], root) : undefined;
+  let text = first && first.get(YjsEditorKey.block_type) === BlockType.Paragraph
+    ? getText(first.get(YjsEditorKey.block_external_id), root) : undefined;
+
+  for (const id of children.slice(text ? 1 : 0)) deleteBlock(root, id);
+  if (!text) {
+    const paragraph = createBlock(root, {ty: BlockType.Paragraph, data: {}});
+
+    updateBlockParent(root, paragraph, cell, 0);
+    text = getText(paragraph.get(YjsEditorKey.block_external_id), root);
+  }
+
+  if (text.length) text.delete(0, text.length);
+  if (value) text.insert(0, value);
+}
+
+export function replaceTableCells(editor: YjsEditor, ids: string[], text: string) {
+  if (editor.readOnly) return;
+  editor.flushLocalChanges();
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  const root = editor.sharedRoot;
+  const cells = ids.map(id => getBlock(id, root));
+
+  if (cells.some(cell => cell?.get(YjsEditorKey.block_type) !== BlockType.SimpleTableCellBlock)) return;
+  executeOperations(root, [() => {
+    cells.forEach((cell, i) => writeCell(root, cell, i === 0 ? text : ''));
+  }], 'replaceTableCells');
+}
+
+export function pasteTableCells(editor: YjsEditor, cellId: string, values: string[][], replaceFirst: boolean) {
+  if (editor.readOnly || !values.length) return false;
+  editor.flushLocalChanges();
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  const root = editor.sharedRoot;
+  const cell = getBlock(cellId, root);
+  const row = cell && getBlock(cell.get(YjsEditorKey.block_parent), root);
+  const tableId = row?.get(YjsEditorKey.block_parent);
+  const table = tableId && getBlock(tableId, root);
+
+  if (!table || table.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock) return false;
+  const rows = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock);
+  const top = rows.findIndex(entry => entry.block === row);
+  const left = getChildEntriesOfType(root, row, BlockType.SimpleTableCellBlock).findIndex(entry => entry.id === cellId);
+
+  if (top < 0 || left < 0) return false;
+  const width = values.reduce((max, cells) => Math.max(max, left + cells.length), getColumnCount(root, table));
+
+  executeOperations(root, [() => {
+    // Grow and fill in one transaction so replicas and Undo see a complete rectangle.
+    const targets = rows.map(entry => entry.block);
+
+    while (targets.length < top + values.length) {
+      const added = createEmptyRow(root, width);
+
+      updateBlockParent(root, added, table, getChildrenArray(table.get(YjsEditorKey.block_children), root).length);
+      targets.push(added);
+    }
+
+    targets.forEach((target, r) => {
+      const cells = getChildEntriesOfType(root, target, BlockType.SimpleTableCellBlock).map(entry => entry.block);
+
+      while (cells.length < width) {
+        const added = createEmptyCell(root);
+
+        updateBlockParent(root, added, target, getChildrenArray(target.get(YjsEditorKey.block_children), root).length);
+        cells.push(added);
+      }
+
+      values[r - top]?.forEach((value, c) => {
+        if (r !== top || c !== 0 || replaceFirst) writeCell(root, cells[left+c], value);
+      });
+    });
+  }], 'pasteTableCells');
+  // A normal paste into an editing cell inserts at its caret.
+  if (!replaceFirst) {
+    editor.insertText(values[0][0]);
+    editor.flushLocalChanges();
+  }
+
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+  return true;
 }

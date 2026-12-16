@@ -14,6 +14,7 @@ export default defineConfig(base, {
     '**/video*.spec.ts',
     '**/audio.spec.ts',
     '**/block-link.spec.ts',
+    '**/simple-table-integrity.spec.ts',
   ],
   // Each worker starts Vite; keep the local default as small as the CI default.
   workers: 1,

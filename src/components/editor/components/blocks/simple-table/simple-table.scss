@@ -354,6 +354,12 @@
 
   // Cell selection highlight — merged rectangle border matching desktop
   // Uses pseudo-elements to draw borders without affecting layout
+  // A DOM selection is linear. Paint the actual rectangle for multi-cell drags.
+  &:has(td.range-cell) {
+    td *::selection { background: transparent !important; }
+    td.range-cell::after { background: var(--fill-theme-select); }
+  }
+
   td.simple-table-cell-selected {
     position: relative;
 

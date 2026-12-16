@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Editor, Element, Path, Range } from 'slate';
-import { ReactEditor, useSlateStatic } from 'slate-react';
+import { useEffect, useMemo } from 'react';
+import { Editor, Path, Range } from 'slate';
+import { ReactEditor, useSlateSelection, useSlateStatic } from 'slate-react';
 
+import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { SimpleTableNode } from '@/components/editor/editor.type';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -16,55 +17,42 @@ import {
 
 export function useSimpleTable(node: SimpleTableNode) {
   const editor = useSlateStatic();
-  const [inCurrentTable, setInCurrentTable] = useState(false);
-  const [isIntersection, setIsIntersection] = useState(false);
-  const prevHighlightRef = useRef<Map<string, CellHighlightInfo>>(new Map());
+  const selection = useSlateSelection();
+  const { inCurrentTable, isIntersection, highlights } = useMemo(() => {
+    const cells = new Map<string, string>();
+    const outside = { inCurrentTable: false, isIntersection: false, highlights: cells };
 
-  useEffect(() => {
-    const { onChange } = editor;
+    if (!selection) return outside;
+    const path = ReactEditor.findPath(editor, node);
 
-    editor.onChange = () => {
-      onChange();
-      const { selection } = editor;
+    if (!Path.isAncestor(path, selection.anchor.path) || !Path.isAncestor(path, selection.focus.path)) {
+      return { ...outside, isIntersection: !!Range.intersection(selection, Editor.range(editor, path)) };
+    }
 
-      if (!selection) {
-        clearCellHighlights(prevHighlightRef.current);
-        prevHighlightRef.current = new Map();
-        return;
-      }
+    const rows = tableRange(editor, selection, true) ?? [];
+    const multi = rows.length > 1 || rows[0]?.length > 1;
 
-      let tablePath: Path;
+    rows.forEach((row, r) =>
+      row.forEach(({ node: cell }, c) => {
+        if (!cell.blockId) return;
+        cells.set(
+          cell.blockId,
+          [
+            'simple-table-cell-selected',
+            multi && 'range-cell',
+            r === 0 && 'sel-top',
+            r === rows.length - 1 && 'sel-bottom',
+            c === 0 && 'sel-left',
+            c === row.length - 1 && 'sel-right',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+      })
+    );
 
-      try {
-        tablePath = ReactEditor.findPath(editor, node);
-      } catch {
-        return;
-      }
-
-      const [start, end] = Editor.edges(editor, selection);
-      const isAncestor = Path.isAncestor(tablePath, end.path) && Path.isAncestor(tablePath, start.path);
-      const isIntersecting = !isAncestor && Range.intersection(selection, Editor.range(editor, tablePath));
-
-      setIsIntersection(!!isIntersecting);
-      setInCurrentTable(isAncestor);
-
-      // Highlight selected cells
-      if (isAncestor) {
-        const selectedCells = getSelectedCellHighlights(editor, selection, tablePath);
-
-        updateCellHighlights(prevHighlightRef.current, selectedCells);
-        prevHighlightRef.current = selectedCells;
-      } else {
-        clearCellHighlights(prevHighlightRef.current);
-        prevHighlightRef.current = new Map();
-      }
-    };
-
-    return () => {
-      editor.onChange = onChange;
-      clearCellHighlights(prevHighlightRef.current);
-    };
-  }, [editor, node]);
+    return { inCurrentTable: true, isIntersection: false, highlights: cells };
+  }, [editor, node, selection]);
 
   useEffect(() => {
     const editorDom = ReactEditor.toDOMNode(editor, editor);
@@ -136,118 +124,5 @@ export function useSimpleTable(node: SimpleTableNode) {
     };
   }, [editor, inCurrentTable]);
 
-  return {
-    isIntersection,
-  };
-}
-
-interface CellHighlightInfo {
-  blockId: string;
-  top: boolean;
-  bottom: boolean;
-  left: boolean;
-  right: boolean;
-}
-
-/**
- * Get the blockIds of all cells that the current selection covers,
- * with edge flags for drawing the merged rectangle border.
- */
-function getSelectedCellHighlights(editor: Editor, selection: Range, tablePath: Path): Map<string, CellHighlightInfo> {
-  const highlights = new Map<string, CellHighlightInfo>();
-
-  try {
-    const [start, end] = Editor.edges(editor, selection);
-    const tablePathLen = tablePath.length;
-
-    if (start.path.length <= tablePathLen + 1 || end.path.length <= tablePathLen + 1) {
-      return highlights;
-    }
-
-    const startRow = start.path[tablePathLen];
-    const startCol = start.path[tablePathLen + 1];
-    const endRow = end.path[tablePathLen];
-    const endCol = end.path[tablePathLen + 1];
-
-    if (startRow === undefined || startCol === undefined ||
-        endRow === undefined || endCol === undefined) {
-      return highlights;
-    }
-
-    const minRow = Math.min(startRow, endRow);
-    const maxRow = Math.max(startRow, endRow);
-    const minCol = Math.min(startCol, endCol);
-    const maxCol = Math.max(startCol, endCol);
-
-    const tableNode = Editor.node(editor, tablePath)[0] as Element;
-
-    for (let r = minRow; r <= maxRow; r++) {
-      const row = (tableNode.children as Element[])[r];
-
-      if (!row) continue;
-
-      for (let c = minCol; c <= maxCol; c++) {
-        const cell = (row.children as Element[])[c];
-
-        if (!cell) continue;
-
-        const blockId = (cell as Element & { blockId?: string }).blockId;
-
-        if (blockId) {
-          highlights.set(blockId, {
-            blockId,
-            top: r === minRow,
-            bottom: r === maxRow,
-            left: c === minCol,
-            right: c === maxCol,
-          });
-        }
-      }
-    }
-  } catch {
-    // ignore
-  }
-
-  return highlights;
-}
-
-const HIGHLIGHT_CLASSES = ['simple-table-cell-selected', 'sel-top', 'sel-bottom', 'sel-left', 'sel-right'];
-
-/**
- * Apply/remove highlight CSS classes on table cells based on selection changes.
- * Uses directional classes (sel-top/bottom/left/right) to draw a merged rectangle border.
- */
-function updateCellHighlights(prev: Map<string, CellHighlightInfo>, current: Map<string, CellHighlightInfo>) {
-  // Remove highlight from cells no longer selected
-  for (const [id] of prev) {
-    if (!current.has(id)) {
-      const el = document.querySelector(`td[data-block-cell="${id}"]`);
-
-      if (el) el.classList.remove(...HIGHLIGHT_CLASSES);
-    }
-  }
-
-  // Add/update highlight on selected cells
-  for (const [id, info] of current) {
-    const el = document.querySelector(`td[data-block-cell="${id}"]`);
-
-    if (!el) continue;
-
-    el.classList.add('simple-table-cell-selected');
-    el.classList.toggle('sel-top', info.top);
-    el.classList.toggle('sel-bottom', info.bottom);
-    el.classList.toggle('sel-left', info.left);
-    el.classList.toggle('sel-right', info.right);
-  }
-}
-
-/**
- * Remove all cell highlights.
- */
-function clearCellHighlights(prev: Map<string, CellHighlightInfo>) {
-  for (const [id] of prev) {
-    const el = document.querySelector(`td[data-block-cell="${id}"]`);
-
-    if (el) el.classList.remove(...HIGHLIGHT_CLASSES);
-  }
+  return { isIntersection, highlights };
 }

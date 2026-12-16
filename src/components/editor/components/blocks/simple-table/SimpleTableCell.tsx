@@ -6,9 +6,9 @@ import { EditorElementProps, SimpleTableCellBlockNode } from '@/components/edito
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { renderColor } from '@/utils/color';
 
+import { getSlateNodeType } from './simple-table.utils';
 import { SimpleTableColumnResizer } from './SimpleTableColumnResizer';
 import { useSimpleTableContext } from './SimpleTableContext';
-import { getSlateNodeType } from './simple-table.utils';
 
 const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<SimpleTableCellBlockNode>>(
   ({ node, children, ...attributes }, ref) => {
@@ -51,6 +51,7 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
         data-row-index={rowIndex}
         ref={ref}
         {...attributes}
+        className={context?.highlights?.get(blockId)}
         rowSpan={1}
         colSpan={1}
         data-table-cell-horizontal-align={horizontalAlign?.toLowerCase()}

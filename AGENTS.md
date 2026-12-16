@@ -296,6 +296,11 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - Docker build heap settings must reach the Node process inside both builder stages. The `web-build` job's `NODE_OPTIONS` does not configure a separate Docker build.
 - Calendar drag helpers must reveal the target inside its scroll container before measuring pointer coordinates. Use nearest-edge scrolling so revealing a clipped Sunday row does not hide Saturday's source event. Keep the real FullCalendar and mouse-drag regression.
 
+## Simple Table data integrity (2026-12-16)
+
+- Dragging across cells outlines a rectangle. Use that same rectangle for deletion, typing, copying and marks. Browser text selection may include other cells. Test both drag directions, one row and one column, keyboard Undo/Redo, and the saved grid after reload.
+- A tabular paste at the bottom right must grow both axes and retain empty rows and edge cells. Keep the first value at the editing caret. After deleting a column, clearing a row or changing table alignment, test keyboard Undo immediately, without refocusing the editor.
+
 ## Shared issues reported across embed PRs
 
 ### Menus, icons, hover, and placement

@@ -1,10 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { useSlateStatic } from 'slate-react';
+import { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
+import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { TableAlignType } from '@/application/types';
-import Popover from '@/components/_shared/popover/Popover';
+import { Popover } from '@/components/_shared/popover/Popover';
 import { Switch } from '@/components/_shared/switch/Switch';
 import { renderColor } from '@/utils/color';
 
@@ -229,7 +229,7 @@ function AlignMenuItem({ action }: { action: MenuAction }) {
  * Row grip icon — two horizontal lines inside a circle.
  * Positioned at the LEFT of the row.
  */
-const RowGripButton = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { isOpen: boolean }>(
+const RowGripButton = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { isOpen: boolean }>(
   ({ isOpen, ...props }, ref) => (
     <div
       ref={ref}
@@ -248,7 +248,7 @@ const RowGripButton = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTML
  * Column grip icon — two vertical lines inside a circle.
  * Positioned at the TOP of the column.
  */
-const ColGripButton = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { isOpen: boolean }>(
+const ColGripButton = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { isOpen: boolean }>(
   ({ isOpen, ...props }, ref) => (
     <div
       ref={ref}
@@ -287,7 +287,8 @@ export function RowActionTrigger({ rowIndex }: { rowIndex: number }) {
     context?.setIsMenuOpen(false);
     // Clear hover state so overlay recalculates on next hover
     context?.setHoveringCell(null);
-  }, [context]);
+    if (!editor.readOnly) ReactEditor.focus(editor);
+  }, [context, editor]);
 
   const tableBlockId = context?.tableNode.blockId ?? '';
   const rowCount = context?.rowCount ?? 0;
@@ -455,7 +456,8 @@ export function ColumnActionTrigger({ colIndex }: { colIndex: number }) {
     setAnchorEl(null);
     context?.setIsMenuOpen(false);
     context?.setHoveringCell(null);
-  }, [context]);
+    if (!editor.readOnly) ReactEditor.focus(editor);
+  }, [context, editor]);
 
   const tableBlockId = context?.tableNode.blockId ?? '';
   const colCount = context?.columnCount ?? 0;

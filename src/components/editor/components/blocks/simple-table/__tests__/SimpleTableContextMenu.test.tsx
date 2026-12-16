@@ -9,7 +9,7 @@ import { ColumnActionTrigger, RowActionTrigger } from '../SimpleTableContextMenu
 
 const mockEditor = {};
 
-jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor }));
+jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor, ReactEditor: { focus: jest.fn() } }));
 jest.mock('@/application/slate-yjs/command', () => ({
   CustomEditor: { updateTableData: jest.fn() },
 }));

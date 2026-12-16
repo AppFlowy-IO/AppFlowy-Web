@@ -117,6 +117,7 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
         onClick={() => {
           resizeSimpleTable(editor, blockId, 'page');
           onClose();
+          ReactEditor.focus(editor);
         }}
       >
         {SimpleTableMenuIcons.setPageWidth}
@@ -128,6 +129,7 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
         onClick={() => {
           resizeSimpleTable(editor, blockId, 'even');
           onClose();
+          ReactEditor.focus(editor);
         }}
       >
         {SimpleTableMenuIcons.distribute}
@@ -149,6 +151,7 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
 
           CustomEditor.updateTableData(editor, blockId, { row_aligns: rowAligns, column_aligns: columnAligns });
           onClose();
+          ReactEditor.focus(editor);
         }}
       />
       <Divider className='my-2' />
