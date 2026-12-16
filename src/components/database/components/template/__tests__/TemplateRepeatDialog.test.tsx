@@ -82,6 +82,21 @@ it('describes each invalid field independently and saves the corrected rule', as
   expect(save).toHaveBeenCalledWith({ ...rule, interval: 2, timezone: 'Europe/Paris' });
 });
 
+it('rejects a fixed offset while allowing a legacy rule to be disabled', async () => {
+  const save = jest.fn();
+
+  load.mockResolvedValueOnce({ rule: { ...defaultRule(), timezone: '+09:00' }, save });
+  const close = open();
+  const preset = await screen.findByRole('button', { name: 'Repeat' });
+
+  expectFieldError(screen.getByLabelText('Time zone'), 'Select a time zone such as Europe/Paris.');
+  expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
+  await choose(preset, '');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenCalledWith(null);
+});
+
 it('starts keyboard navigation at the selected preset and keeps it when dismissed', async () => {
   load.mockResolvedValueOnce({ rule: { ...defaultRule(), interval: 2 }, save: jest.fn() });
   open();

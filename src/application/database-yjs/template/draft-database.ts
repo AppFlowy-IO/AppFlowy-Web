@@ -97,7 +97,16 @@ export class DraftDatabase {
     previews.set(this.doc, this);
   }
 
-  private linkedSource?: { doc: YDoc; viewId: string };
+  private readonly permissions = new Map<string, string>();
+  private linkedSource?: { doc: YDoc; mounts: Map<string, Set<symbol>>; release: () => void };
+
+  setPermission(localId: string, sourceViewId: string) {
+    this.permissions.set(localId, sourceViewId);
+  }
+
+  permission(localId: string) {
+    return this.permissions.get(localId);
+  }
 
   // Linked drafts own only their view settings. The real source owns its rows,
   // including rows added while the editor is open. Never publish these tabs.
@@ -107,6 +116,30 @@ export class DraftDatabase {
 
     if (!this.linked || this.closed || database?.get('id') !== this.id || !views?.has(viewId))
       throw new Error('Invalid linked template source');
+    // Multiple blocks may share a database and even the same source view.
+    // Observe the backing document once and release each mount independently.
+    if (this.linkedSource && this.linkedSource.doc !== doc) throw new Error('Linked template source changed');
+    const source = (this.linkedSource ??= {
+      doc,
+      mounts: new Map<string, Set<symbol>>(),
+      release: this.observeSource(database, views),
+    });
+    const handles = source.mounts.get(viewId) ?? new Set<symbol>();
+    const handle = Symbol();
+
+    handles.add(handle);
+    source.mounts.set(viewId, handles);
+    return () => {
+      if (!handles.delete(handle) || handles.size || this.linkedSource !== source) return;
+      source.mounts.delete(viewId);
+      if (!source.mounts.size) {
+        source.release();
+        this.linkedSource = undefined;
+      }
+    };
+  }
+
+  private observeSource(database: Y.Map<unknown>, views: Y.Map<Y.Map<unknown>>) {
     const canonical = [...views.values()].find((view) => view.get('is_inline'));
 
     type RowOrder = TemplateDatabaseView['row_orders'][number];
@@ -116,7 +149,6 @@ export class DraftDatabase {
     const previewFields = target.get('fields') as typeof fields;
 
     if (!membership || !fields) throw new Error('Incomplete linked template source');
-    const source = { doc, viewId };
     const refreshRows = () => {
       if (this.closed) return;
       const live = new Map(membership.toArray().map((row) => [row.id, row]));
@@ -146,27 +178,29 @@ export class DraftDatabase {
 
     refreshFields();
     refreshRows();
-    this.linkedSource = source;
     fields.observeDeep(refreshFields);
     membership.observe(refreshRows);
     return () => {
       fields.unobserveDeep(refreshFields);
       membership.unobserve(refreshRows);
-      if (this.linkedSource === source) this.linkedSource = undefined;
     };
   }
 
   linkedRowIntent(intent: CloudRowCreationIntent): CloudRowCreationIntent {
     const source = this.linkedSource;
+    const viewId = this.permission(intent.sourceViewId);
+    const handles = viewId && source?.mounts.get(viewId);
 
-    if (!source || !this.views.has(intent.sourceViewId)) throw new Error('Linked template source is unavailable');
+    if (!source || !viewId || !handles || !this.views.has(intent.sourceViewId))
+      throw new Error('Linked template source is unavailable');
     return {
       ...intent,
       databaseDoc: source.doc,
-      sourceViewId: source.viewId,
+      sourceViewId: viewId,
       assertCurrent: () => {
         intent.assertCurrent();
-        if (this.closed || this.linkedSource !== source) throw new Error('Linked template source changed');
+        if (this.closed || source.mounts.get(viewId) !== handles || !this.views.has(intent.sourceViewId))
+          throw new Error('Linked template source changed');
       },
     };
   }
@@ -334,6 +368,7 @@ export class DraftDatabase {
 
   dispose() {
     this.closed = true;
+    this.linkedSource?.release();
     this.linkedSource = undefined;
     this.doc.off('update', this.invalidate);
     this.doc.destroy();

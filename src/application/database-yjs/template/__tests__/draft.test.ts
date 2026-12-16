@@ -73,6 +73,28 @@ function primary(preview: DraftDatabase) {
 }
 
 describe('Desktop-compatible template drafts', () => {
+  it('edits a legacy template without timestamps and still detects a real conflict', () => {
+    const { doc, metas, open, read, store } = setup();
+    const legacy = { template_id: uuid(), doc_view_id: uuid(), name: 'Old template' };
+
+    metas.set('row_templates', JSON.stringify([legacy]));
+    const time = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const draft = open();
+
+    try {
+      time.mockReturnValue(2000);
+      draft.save();
+      expect(read()).toMatchObject({ createdAtMs: 0, updatedAtMs: 2000, name: legacy.name });
+      store.upsert({ ...read(), name: 'Edited elsewhere' });
+      draft.changed();
+      expect(() => draft.save()).toThrow('Template changed on another device');
+    } finally {
+      time.mockRestore();
+      draft.dispose();
+      doc.destroy();
+    }
+  });
+
   it.each(['Web edited', ''])('saves a Slate edit of a Flutter inline paragraph as %j', (next) => {
     const { doc, open, read } = setup();
     const draft = open();
@@ -464,6 +486,71 @@ describe('Desktop-compatible template drafts', () => {
     expect(saved.rows[0].id).toBe(rowId);
     preview.dispose();
     await expect(preview.row(rowKey)).rejects.toThrow();
+  });
+
+  it.each([
+    { sameView: true, firstRemoved: 0 },
+    { sameView: true, firstRemoved: 1 },
+    { sameView: false, firstRemoved: 0 },
+    { sameView: false, firstRemoved: 1 },
+  ])('keeps sibling links usable and tied to their own permission source %j', ({ sameView, firstRemoved }) => {
+    const archive = blankTemplateDatabase(Layout.Grid, 'Source');
+    const first = archive.views[0];
+
+    archive.views.push({ ...first, id: uuid() });
+    const source = databaseDocument(
+      archive,
+      archive.views,
+      archive.database_id,
+      new Map(archive.rows.map((row) => [String(row.id), String(row.id)]))
+    ) as YDoc;
+    const { open, doc } = setup();
+    const draft = open();
+    const sources = [first.id, sameView ? first.id : archive.views[1].id];
+    const ids = sources.map((id) => draft.addLink(source, archive.database_id, id, Layout.Grid, 'Linked'));
+    const preview = draft.preview(ids[0])!;
+    const fields = source.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database).get(YjsDatabaseKey.fields);
+    const observe = jest.spyOn(fields, 'observeDeep');
+    const unobserve = jest.spyOn(fields, 'unobserveDeep');
+    const release = sources.map((id) => preview.connectSource(source, id));
+    const rowDoc = new Y.Doc() as YDoc;
+    const create = (index: number) =>
+      preview.linkedRowIntent({
+        databaseDoc: preview.doc,
+        databaseId: preview.id,
+        workspaceId: uuid(),
+        sourceViewId: ids[index],
+        rowKey: getRowKey(preview.id, rowDoc.guid),
+        rowDoc,
+        rowId: rowDoc.guid,
+        assertCurrent: jest.fn(),
+        registerRow: async () => rowDoc,
+        position: { kind: 'end' },
+      });
+
+    try {
+      expect(preview).toBe(draft.preview(ids[1]));
+      expect(observe).toHaveBeenCalledTimes(1);
+      const pending = [create(0), create(1)];
+
+      expect(pending.map((intent) => intent.sourceViewId)).toEqual(sources);
+      const remaining = 1 - firstRemoved;
+
+      release[firstRemoved]();
+      expect(unobserve).not.toHaveBeenCalled();
+      if (!sameView) expect(pending[firstRemoved].assertCurrent).toThrow();
+      pending[remaining].assertCurrent();
+      expect(create(remaining).sourceViewId).toBe(sources[remaining]);
+      release[remaining]();
+      expect(unobserve).toHaveBeenCalledTimes(1);
+      expect(pending[remaining].assertCurrent).toThrow();
+      expect(() => create(remaining)).toThrow();
+    } finally {
+      draft.dispose();
+      rowDoc.destroy();
+      source.destroy();
+      doc.destroy();
+    }
   });
 
   it('follows linked row membership without writing the source, copying row contents or activating rules', () => {

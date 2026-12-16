@@ -25,3 +25,14 @@ Feature: Author templates without leaving the row
     When the user creates a row from the row template named "Project review"
     Then only the new row has "Design" and a link to itself
     And the original template still contains only "Priorities"
+
+  Scenario Outline: Closing a template preserves an active text property
+    Given I have a grid with a template called "Weekly review" containing "Priorities"
+    When I type "Design" into a new text property and close with "<dismissal>" without leaving the field
+    And I reload the grid and reopen the "Weekly review" template
+    Then the reopened template has "Design" in its Team property
+
+    Examples:
+      | dismissal |
+      | Escape    |
+      | backdrop  |

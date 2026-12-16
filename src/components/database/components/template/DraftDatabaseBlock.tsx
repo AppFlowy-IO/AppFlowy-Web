@@ -35,7 +35,7 @@ export function DraftDatabaseBlock({
   const preview = draft.preview(primary);
   const initialRows = useMemo(() => (preview && !preview.linked ? { ...preview.rows } : undefined), [preview]);
   const active = ids.includes(selected) ? selected : primary;
-  const source = draft.permission(primary);
+  const source = preview?.permission(active);
   const { loadViewMeta } = context;
   const meta = useCallback(
     async (id: string) => preview?.view(id) ?? (await loadViewMeta?.(id)) ?? null,
@@ -65,6 +65,7 @@ export function DraftDatabaseBlock({
       databaseName={preview.view(primary)?.name ?? ''}
       onChangeView={setSelected}
       onViewAdded={(id) => {
+        if (source) preview.setPermission(id, source);
         setIds([...ids, id]);
         setSelected(id);
       }}

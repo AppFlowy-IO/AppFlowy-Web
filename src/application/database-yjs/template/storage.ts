@@ -61,6 +61,31 @@ function readEntries(metas?: Y.Map<unknown>): Map<string, PersistedTemplateRecor
   return entries;
 }
 
+export function isTemplateRecordKey(key: string) {
+  return key === DATABASE_ROW_TEMPLATES_KEY || key === PROJECTION_HASH_KEY || key.startsWith(TEMPLATE_PREFIX);
+}
+
+// A populated row only needs to know whether to offer Apply. The projected
+// array and live entries normally agree. Resolve tombstones and legacy edits
+// through the normal reader only when the two representations disagree.
+export function hasTemplateRecords(metas?: Y.Map<unknown>): boolean {
+  if (!metas) return false;
+  const raw = projection(metas);
+  const projected = !!raw && raw !== '[]';
+  let hasEntries = false;
+
+  for (const [key, value] of metas.entries()) {
+    if (!key.startsWith(TEMPLATE_PREFIX)) continue;
+    hasEntries = true;
+    if (typeof value === 'string' && value !== 'null') {
+      return projected || !wasWrittenByLegacyClient(metas, raw);
+    }
+  }
+
+  if (!projected) return false;
+  return hasEntries ? readTemplateRecords(metas).length > 0 : parseProjection(raw).length > 0;
+}
+
 /** Read without mutating Yjs: this also serves React's external-store getter. */
 export function readTemplateRecords(metas?: Y.Map<unknown>): PersistedTemplateRecord[] {
   const json = projection(metas);

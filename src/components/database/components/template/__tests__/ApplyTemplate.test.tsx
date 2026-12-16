@@ -11,7 +11,8 @@ import { ApplyTemplate } from '../ApplyTemplate';
 
 const mockTemplate = { templateId: 'id', name: 'Weekly review', defaultCells: {}, icon: '', cover: '' };
 const mockTemplates: (typeof mockTemplate & { isDocumentEmpty: boolean; documentData?: number[] })[] = [];
-const mockDatabase = { databaseDoc: {}, readOnly: false, canWrite: true };
+const mockUpdateRelation = jest.fn();
+const mockDatabase = { get: () => new Map(), databaseDoc: {}, readOnly: false, canWrite: true };
 const mockCommit = jest.fn();
 
 jest.mock('react-i18next', () => ({
@@ -23,10 +24,14 @@ jest.mock('@/application/database-yjs/context', () => ({
   useReadOnly: () => mockDatabase.readOnly,
 }));
 jest.mock('@/application/database-yjs/dispatch/cell', () => ({ useUpdateAnyCellDispatch: jest.fn() }));
-jest.mock('@/application/database-yjs/dispatch/relation', () => ({ useUpdateRelationCellDispatch: jest.fn() }));
+jest.mock('@/application/database-yjs/dispatch/relation', () => ({
+  useUpdateRelationCellDispatch: () => mockUpdateRelation,
+}));
 jest.mock('@/application/database-yjs/dispatch/row', () => ({ useUpdateRowMetaDispatch: jest.fn() }));
 jest.mock('@/application/database-yjs/template', () => ({
   ...jest.requireActual('@/application/database-yjs/template/decoration'),
+  sanitizeTemplateCells: (_database: unknown, cells: unknown) => cells,
+  useHasDatabaseRowTemplates: () => mockTemplates.length > 0,
   useDatabaseRowTemplates: () => ({
     templates: mockTemplates,
     store: { read: () => ({ templates: mockTemplates }) },
@@ -264,4 +269,14 @@ it('keeps native checkbox semantics and clears choices when switching templates 
   expect(screen.getByRole('button', { name: 'Append content' })).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: /Apply saved properties/, checked: false })).toBeTruthy();
   expect(screen.queryByTestId('checkbox-checked-icon')).toBeNull();
+});
+
+it('keeps Apply open if a two-way target is unavailable', async () => {
+  mockUpdateRelation.mockResolvedValueOnce('cancelled');
+  open({ ...mockTemplate, isDocumentEmpty: true, defaultCells: { links: { type: 'relation', value: ['missing'] } } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /Apply saved properties/ }));
+  fireEvent.click(screen.getByTestId('confirm-apply-template'));
+  expect((await screen.findByRole('alert')).textContent).toContain('Your page is unchanged');
+  expect(mockUpdateRelation).toHaveBeenCalledWith('row', 'links', { insertedRowIds: ['missing'], removedRowIds: [] });
+  expect(screen.getByRole('dialog')).toBeTruthy();
 });

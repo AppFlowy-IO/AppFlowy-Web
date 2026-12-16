@@ -42,6 +42,11 @@ export function variableFields(data: Data): Record<string, TemplatePropertyToken
   return Object.fromEntries(Object.entries(fields).filter(([, token]) => isToken(token) || token === '@this_page'));
 }
 
+export function templatePropertyType(token: TemplatePropertyToken) {
+  if (token === '@this_page') return FieldType.Relation;
+  return token === '@me' ? FieldType.Person : FieldType.DateTime;
+}
+
 export function variableMention(token: TemplateToken, now = new Date()): Mention & { template_when: TemplateToken } {
   return token === '@me'
     ? { type: MentionType.Person, template_when: token, person_name: token, person_id: '' }
@@ -105,18 +110,14 @@ export function resolveTemplate(
     }
 
     for (const [id, token] of Object.entries(fields)) {
-      if (token === '@this_page') {
-        // Recheck the schema on every copy. A relation may have been retargeted
-        // or converted since this template was saved on another client.
-        const databaseId = destination.database.get(YjsDatabaseKey.id);
-        const field = destination.database.get(YjsDatabaseKey.fields)?.get(id);
+      // A conversion can leave an old marker alongside a new fixed value.
+      const field = destination.database.get(YjsDatabaseKey.fields)?.get(id);
 
-        if (
-          databaseId &&
-          field &&
-          Number(field.get(YjsDatabaseKey.type)) === FieldType.Relation &&
-          parseRelationTypeOption(field).database_id === databaseId
-        ) {
+      if (!field || Number(field.get(YjsDatabaseKey.type)) !== templatePropertyType(token)) continue;
+      if (token === '@this_page') {
+        const databaseId = destination.database.get(YjsDatabaseKey.id);
+
+        if (databaseId && parseRelationTypeOption(field).database_id === databaseId) {
           template.defaultCells[id] = { type: 'relation', value: [destination.rowId] };
         }
 

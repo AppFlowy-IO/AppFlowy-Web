@@ -2,6 +2,7 @@ import { fromBase64 } from 'lib0/buffer';
 import isEqual from 'lodash-es/isEqual';
 import * as Y from 'yjs';
 
+import type { AtomicCreationOwner } from '@/application/atomic-creation/owner';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { hasDirectBlockText, TEXT_BLOCK_TYPES } from '@/application/slate-yjs/command/const';
 import { generateBlockId, getTextMap, initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
@@ -33,6 +34,7 @@ import {
 } from './document';
 import { DraftDatabase } from './draft-database';
 import { blankTemplateDatabase, makeDraftView } from './draft-layout';
+import { checkNewChildTemplate, LinkedTemplateError } from './schedule';
 import { DatabaseRowTemplateStore } from './store';
 
 import type { DatabaseRowTemplate, TemplateEmbeddedDatabaseSnapshot } from './types';
@@ -86,8 +88,8 @@ export class TemplateDraft {
   readonly rowDoc: YDoc;
   readonly databaseId: string;
   private readonly databases = new Map<string, DraftDatabase>();
-  private readonly permissions = new Map<string, string>();
   private readonly store: DatabaseRowTemplateStore;
+  private readonly lifetime = new AbortController();
   private baseline: DatabaseRowTemplate;
   private closed = false;
   private dirty = false;
@@ -137,7 +139,7 @@ export class TemplateDraft {
         }
 
         if (db.linked !== linked || !db.view(item.sourceViewId)) throw new Error('Missing template database view');
-        if (linked) this.permissions.set(item.sourceViewId, item.permissionSourceViewId ?? item.sourceViewId);
+        if (linked) db.setPermission(item.sourceViewId, item.permissionSourceViewId ?? item.sourceViewId);
       }
 
       this.rowDoc.on('update', this.rowChanged);
@@ -179,16 +181,22 @@ export class TemplateDraft {
     for (const database of this.databases.values()) if (database.view(id)) return database;
   };
 
-  permission = (id: string) => {
-    const preview = this.preview(id);
-
-    if (!preview?.linked) return;
-    return this.permissions.get(id) ?? preview.viewIds.map((other) => this.permissions.get(other)).find(Boolean);
-  };
-
   private check() {
     this.assertWritable();
     if (this.closed) throw new Error('Template draft closed');
+  }
+
+  // New and Duplicate both enter through the owning draft. Check the
+  // parent before writing any child metadata, including the initial blank
+  // template that would otherwise trigger the parent's autosave.
+  async addChildTemplate(owner: AtomicCreationOwner, depth: number, database: YDatabase, child: DatabaseRowTemplate) {
+    this.check();
+    const preview = this.databases.get(database.get(YjsDatabaseKey.id));
+
+    if (!preview || preview.linked || preview.doc !== database.doc) throw new LinkedTemplateError();
+    await checkNewChildTemplate(owner, this.database, this.templateId, depth, child, this.lifetime.signal);
+    this.check();
+    return new DatabaseRowTemplateStore(database).upsert(child);
   }
 
   addPage = async (parent: string, payload: CreatePagePayload) => {
@@ -230,7 +238,7 @@ export class TemplateDraft {
       preview.insertView(view);
     }
 
-    this.permissions.set(view.id, sourceViewId);
+    preview.setPermission(view.id, sourceViewId);
     return view.id;
   }
 
@@ -256,7 +264,7 @@ export class TemplateDraft {
           name: view.name,
           rawData: db.snapshot(),
           isLinked: db.linked,
-          permissionSourceViewId: this.permission(id),
+          permissionSourceViewId: db.permission(id),
         });
       }
     }
@@ -306,6 +314,7 @@ export class TemplateDraft {
   dispose() {
     if (this.closed) return;
     this.closed = true;
+    this.lifetime.abort();
     this.doc.off('update', this.changed);
     this.rowDoc.off('update', this.rowChanged);
     this.doc.destroy();

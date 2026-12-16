@@ -120,3 +120,29 @@ Then('only the new row has {string} and a link to itself', async ({ page }, valu
   await expect(page.getByTestId(`grid-cell-${rowIds[0]}-${team}`)).toHaveText('');
   expect(await getRelationCellRowIdsDirect(page, related, rowIds[0])).toEqual([]);
 });
+
+When(
+  'I type {string} into a new text property and close with {string} without leaving the field',
+  async ({ page }, value: string, dismissal: string) => {
+    const draft = await editTemplate(page, 'Weekly review');
+
+    await draft.getByTestId('template-new-property').click();
+    const input = page.getByTestId('property-name-input');
+
+    await input.fill('Team');
+    await input.press('Enter');
+    const property = templateProperty(draft, 'Team');
+
+    await property.getByText('Empty', { exact: true }).click();
+    await page.keyboard.type(value);
+    await expect(property.locator('textarea:visible')).toBeFocused();
+    if (dismissal === 'backdrop') await page.mouse.click(10, 10);
+    else await page.keyboard.press('Escape');
+    await expect(draft).toHaveCount(0);
+  }
+);
+
+Then('the reopened template has {string} in its Team property', async ({ page }, value: string) => {
+  await expect(templateProperty(editor(page), 'Team').getByText(value, { exact: true })).toBeVisible();
+  await closeEditor(page);
+});

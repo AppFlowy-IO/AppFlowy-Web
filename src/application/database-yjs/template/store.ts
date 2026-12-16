@@ -5,12 +5,8 @@ import { YDatabase, YDatabaseMetas, YjsDatabaseKey } from '@/application/types';
 import { sanitizeTemplateCells } from './cell';
 import { parseDatabaseRowTemplate, parseDatabaseRowTemplateState, serializeDatabaseRowTemplate } from './codec';
 import { NESTED_REPEAT_PREFIX, VIEW_DEFAULT_PREFIX } from './metadata';
-import { readTemplateRecords, repairTemplateProjection, writeTemplateRecords } from './storage';
-import {
-  DATABASE_DEFAULT_ROW_TEMPLATE_KEY,
-  DatabaseRowTemplate,
-  DatabaseRowTemplateState,
-} from './types';
+import { isTemplateRecordKey, readTemplateRecords, repairTemplateProjection, writeTemplateRecords } from './storage';
+import { DATABASE_DEFAULT_ROW_TEMPLATE_KEY, DatabaseRowTemplate, DatabaseRowTemplateState } from './types';
 
 function sanitizeEmbeddedDatabases(
   snapshots: DatabaseRowTemplate['embeddedDatabases']
@@ -123,15 +119,30 @@ export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null, view
   ]);
 }
 
-export function subscribeDatabaseRowTemplates(database: YDatabase, onStoreChange: () => void): () => void {
+export function subscribeDatabaseRowTemplates(
+  database: YDatabase,
+  onStoreChange: () => void,
+  recordsOnly = false
+): () => void {
   let metas = database.get(YjsDatabaseKey.metas);
-  let fields = database.get(YjsDatabaseKey.fields);
+  let fields = recordsOnly ? undefined : database.get(YjsDatabaseKey.fields);
 
-  const onMetasChange = () => onStoreChange();
+  const onMetasChange = (event: Y.YMapEvent<unknown>) => {
+    for (const key of event.keysChanged) {
+      if (
+        isTemplateRecordKey(key) ||
+        (!recordsOnly && (key === DATABASE_DEFAULT_ROW_TEMPLATE_KEY || key.startsWith(VIEW_DEFAULT_PREFIX)))
+      ) {
+        onStoreChange();
+        return;
+      }
+    }
+  };
+
   const onFieldsChange = () => onStoreChange();
   const onDatabaseChange = () => {
     const nextMetas = database.get(YjsDatabaseKey.metas);
-    const nextFields = database.get(YjsDatabaseKey.fields);
+    const nextFields = recordsOnly ? undefined : database.get(YjsDatabaseKey.fields);
 
     if (nextMetas !== metas) {
       metas?.unobserve(onMetasChange);

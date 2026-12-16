@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useCellSelector, useDatabaseViewId, useFieldSelector, usePrimaryFieldId } from '@/application/database-yjs';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { WorkspaceService } from '@/application/services/domains';
 import { YjsDatabaseKey } from '@/application/types';
@@ -31,7 +32,7 @@ interface PersonCellMenuProps {
 
 function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }: PersonCellMenuProps) {
   const { field } = useFieldSelector(fieldId);
-  const property = useTemplateProperty(rowId, fieldId);
+  const property = useTemplateProperty(rowId, fieldId, FieldType.Person);
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const workspaceId = useCurrentWorkspaceId();
   const viewId = useDatabaseViewId();
@@ -121,7 +122,7 @@ function PersonCellMenu({ open, onOpenChange, fieldId, rowId, selectedUserIds }:
         className={'w-[280px] overflow-hidden p-0'}
       >
         {property ? (
-          <TemplatePropertyOptions person property={property} onOpenChange={onOpenChange} />
+          <TemplatePropertyOptions property={property} onOpenChange={onOpenChange} />
         ) : (
           <div className={'p-2'}>
             <div

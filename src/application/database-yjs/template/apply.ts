@@ -14,16 +14,17 @@ import { CollabOrigin, YjsEditorKey as Key, YSharedRoot } from '@/application/ty
 
 import { detachedDocument, documentBlocks } from '../creation/row-template-graph-data';
 
-import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from './document';
+import { isBlankRowPage, readRowDocumentEmptiness, readTemplateDocumentEmptiness } from './document';
 
 export class ChangedPageError extends Error {}
 
 // Capture the exact body, including deletions (which do not advance a Yjs
 // state vector). A remote edit while the picker is open retires this apply.
 export function captureTemplateDestination(doc: Y.Doc) {
-  const empty = readRowDocumentEmptiness(doc);
-
-  if (empty === undefined || doc.store.pendingDs || doc.store.pendingStructs) throw new ChangedPageError();
+  if (doc.store.pendingDs || doc.store.pendingStructs || readRowDocumentEmptiness(doc) === undefined)
+    throw new ChangedPageError();
+  // Only the initial placeholder may be removed without explicit confirmation.
+  const empty = isBlankRowPage(doc);
   const original = Y.encodeStateAsUpdate(doc);
   const assertCurrent = () => {
     if (doc.store.pendingDs || doc.store.pendingStructs || !isEqual(original, Y.encodeStateAsUpdate(doc)))

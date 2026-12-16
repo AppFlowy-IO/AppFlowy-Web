@@ -1,13 +1,14 @@
 import * as Y from 'yjs';
 
+import { FieldType } from '@/application/database-yjs/database.type';
 import { populateNewRowCells } from '@/application/database-yjs/dispatch/new-row-cells';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
-import { getChildrenArray, getTextMap } from '@/application/slate-yjs/utils/yjs';
+import { getChildrenArray, getChildrenMap, getTextMap } from '@/application/slate-yjs/utils/yjs';
 import { YDatabase, YDatabaseField, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 import { captureTemplateDestination, ChangedPageError } from '../apply';
-import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../document';
+import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot, isBlankRowPage } from '../document';
 import { DatabaseRowTemplate } from '../types';
 import { resolveTemplate, templatePage, variableMention, variablesKey, fieldsKey } from '../variables';
 
@@ -43,6 +44,13 @@ function destination(documentId: string) {
   return { database, documentId, rowId: '37dac487-ec5b-412d-9601-7fc5d1004bdf' };
 }
 
+function setFieldType(database: YDatabase, id: string, type: FieldType) {
+  const field = new Y.Map() as YDatabaseField;
+
+  field.set(YjsDatabaseKey.type, type);
+  database.get(YjsDatabaseKey.fields).set(id, field);
+}
+
 function page(bytes?: Uint8Array) {
   const doc = new Y.Doc();
 
@@ -71,7 +79,12 @@ test.each(['live', 'archive'])('a %s template resolves its opt-in variables on t
   text(doc).insert(0, '@', { mention: variableMention('@today+7', now) });
   const before = Y.encodeStateAsUpdate(doc);
   const source = kind === 'live' ? template : { ...template, documentData: encodeTemplateDocumentSnapshot(doc) };
-  const copy = resolveTemplate(source, destination('destination'), actor, kind === 'live' ? doc : undefined, now);
+  const target = destination('destination');
+
+  setFieldType(target.database, 'due', FieldType.DateTime);
+  setFieldType(target.database, 'started', FieldType.DateTime);
+  setFieldType(target.database, 'member', FieldType.Person);
+  const copy = resolveTemplate(source, target, actor, kind === 'live' ? doc : undefined, now);
 
   expect(copy.template.name).toEqual('Plan 2028-02-28 with Sam');
   expect(copy.template.defaultCells).toEqual({
@@ -94,6 +107,25 @@ test.each(['live', 'archive'])('a %s template resolves its opt-in variables on t
   ]);
   expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
   expect(source.name).toContain('@today');
+});
+
+test('an obsolete marker cannot overwrite a new fixed value or require the creator for a removed field', () => {
+  const target = destination('destination');
+  const doc = page();
+
+  templatePage(doc).page.set('data', JSON.stringify({ [fieldsKey]: { due: '@now', member: '@me', removed: '@me' } }));
+  setFieldType(target.database, 'due', FieldType.RichText);
+  setFieldType(target.database, 'member', FieldType.DateTime);
+  const source: DatabaseRowTemplate = {
+    ...template,
+    documentData: encodeTemplateDocumentSnapshot(doc),
+    defaultCells: {
+      due: { type: 'text', value: 'This week' },
+      member: { type: 'date_time', value: 1750000000 },
+    },
+  };
+
+  expect(resolveTemplate(source, target).template.defaultCells).toEqual(source.defaultCells);
 });
 
 test.each(['live', 'archive'])('This page uses each destination row ID and preserves fixed choices (%s)', (kind) => {
@@ -270,4 +302,25 @@ test('an empty target loses only its placeholder, and a corrupt source leaves ev
   getChildrenArray('page-children', root(source)).push(['missing']);
   expect(() => captureTemplateDestination(target).commit(source, true)).toThrow();
   expect(Y.encodeStateAsUpdate(target)).toEqual(before);
+});
+
+test('keep two blank paragraphs without Replace', () => {
+  const target = page();
+  text(target).delete(0, text(target).length);
+  const blocks = templatePage(target).blocks;
+  const paragraph = blocks.get('paragraph')!.clone();
+  paragraph.set('id', 'another');
+  paragraph.set('children', 'another');
+  paragraph.set('external_id', 'another');
+  blocks.set('another', paragraph);
+  getChildrenMap(root(target)).set('another', new Y.Array<string>());
+  getTextMap(root(target)).set('another', new Y.Text());
+  getChildrenArray('page-children', root(target)).push(['another']);
+  expect(isBlankRowPage(target)).toBe(false);
+  expect(order(target)).toEqual(['paragraph', 'another']);
+  const picker = captureTemplateDestination(target);
+  picker.commit(page(), false);
+  expect(order(target)).toHaveLength(3);
+  expect(order(target)).toContain('paragraph');
+  expect(order(target)).toContain('another');
 });

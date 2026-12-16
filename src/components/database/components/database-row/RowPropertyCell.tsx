@@ -41,7 +41,7 @@ function RowPropertyCell({
     templateStyle && fieldType === FieldType.Relation && field ? parseRelationTypeOption(field).database_id : undefined;
   const dynamic =
     templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person || !!relationTarget);
-  const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId, relationTarget);
+  const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId, fieldType, relationTarget);
   const isReadOnlyCell = readOnly || isFieldEditingDisabled(fieldType);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps

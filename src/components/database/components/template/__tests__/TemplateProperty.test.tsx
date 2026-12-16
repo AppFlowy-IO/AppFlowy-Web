@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import * as Y from 'yjs';
 
-import { FieldType } from '@/application/database-yjs';
+import { FieldType } from '@/application/database-yjs/database.type';
 import type { TemplateDraft } from '@/application/database-yjs/template/draft';
 import { fieldsKey, templatePage, variablesKey } from '@/application/database-yjs/template/variables';
 import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
@@ -91,6 +91,21 @@ it('lets a template switch dates and return to the saved cell without rewriting 
   expect(close).toHaveBeenLastCalledWith(false);
 });
 
+it('shows the fixed choice after converting a date with an existing marker to a person', () => {
+  const parent = setup();
+
+  templatePage(parent.draft.doc).page.set('data', JSON.stringify({ [fieldsKey]: { owner: '@now' } }));
+  render(
+    <TemplateParentContext.Provider value={parent}>
+      <PersonCellMenu open fieldId='owner' rowId='draft' onOpenChange={jest.fn()} selectedUserIds={[]} />
+    </TemplateParentContext.Provider>
+  );
+  expect(screen.getByRole('button', { name: 'Use a fixed value', pressed: true })).toBeTruthy();
+  expect(screen.queryByText('Now')).toBeNull();
+  fireEvent.click(screen.getByTestId('template-mention-@me'));
+  expect(templatePage(parent.draft.doc).data[fieldsKey]).toEqual({ owner: '@me' });
+});
+
 it('never notifies a draft assignee, and keeps embedded row assignment unchanged', () => {
   const parent = setup();
   const picker = (rowId: string) => (
@@ -126,7 +141,7 @@ it('only offers This row on a self-relation in the template row and keeps other 
   const close = jest.fn();
 
   function Picker({ id, target }: { id: string; target: string }) {
-    const property = useTemplateProperty(id, 'related', target);
+    const property = useTemplateProperty(id, 'related', FieldType.Relation, target);
 
     if (!property) return null;
     return (

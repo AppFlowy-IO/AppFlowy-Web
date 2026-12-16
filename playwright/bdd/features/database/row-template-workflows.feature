@@ -209,3 +209,28 @@ Feature: Use a database template in Web
   Scenario: Deleting a scheduled template retires its rule
     When I delete the template before its first scheduled occurrence
     Then Cloud retires the missing template rule without publishing a row
+
+  Scenario: Reject a synced change while confirming replacement
+    Given another session can open this database
+    When I open a page with a title and an empty body
+    And I write my own notes instead of choosing a template
+    And I choose to replace the page and include the template properties
+    And the other session changes the selected template while I confirm
+    And I confirm replacement
+    Then Apply warns me about the change and keeps my notes and title
+
+  Scenario: Appending preserves two intentional blank paragraphs
+    When I open a page with a title and an empty body
+    And I add a second empty paragraph
+    And I append the template to the same page
+    Then the two original paragraphs precede the appended template
+
+  @cloud-template-schedules
+  Scenario: Protect an existing Daily schedule when adding a nested template
+    When I schedule the template daily for a future date
+    And I add a new inline grid to the template
+    And I try to create a template in the daily template's grid
+    Then the nesting warning appears and the grid still has no child template
+    And the Daily schedule is unchanged after closing the editor
+    When I turn off Repeat
+    Then the schedule is cleared

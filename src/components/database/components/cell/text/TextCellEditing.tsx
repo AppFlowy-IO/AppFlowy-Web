@@ -1,8 +1,9 @@
-import { forwardRef, memo, useState, type Ref } from 'react';
+import { forwardRef, memo, useContext, useState, type Ref } from 'react';
 
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
 import { FieldId } from '@/application/types';
 import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
 import { isDatabaseHistoryHotkey } from '@/components/database/hooks/useDatabaseRowHistoryHotkeys';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -30,6 +31,7 @@ function TextCellEditing(
   ref: Ref<HTMLTextAreaElement>
 ) {
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
+  const inTemplate = useContext(TemplateParentContext)?.draft?.rowId === rowId;
 
   const [inputValue, setInputValue] = useState<string>(defaultValue);
   const [prevDefaultValue, setPrevDefaultValue] = useState<string>(defaultValue);
@@ -58,6 +60,9 @@ function TextCellEditing(
       value={inputValue}
       onValueChange={(value) => {
         setInputValue(value);
+        // The dialog can close on Escape capture or backdrop pointer-down,
+        // before blur. Keep its private row current, as the title does.
+        if (inTemplate) void onUpdateCell(value);
         onChange?.(value);
       }}
       onKeyDown={(e) => {
@@ -68,7 +73,7 @@ function TextCellEditing(
         }
 
         if (isEnterHotkey(e.nativeEvent) || isEscapeHotkey(e.nativeEvent)) {
-          if (inputValue !== defaultValue) {
+          if (!inTemplate && inputValue !== defaultValue) {
             void onUpdateCell(inputValue);
           }
 
@@ -76,7 +81,7 @@ function TextCellEditing(
         }
       }}
       onBlur={() => {
-        if (inputValue !== defaultValue) {
+        if (!inTemplate && inputValue !== defaultValue) {
           void onUpdateCell(inputValue);
         }
 

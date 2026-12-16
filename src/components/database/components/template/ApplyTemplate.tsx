@@ -6,6 +6,7 @@ import { detachedDocument } from '@/application/database-yjs/creation/row-templa
 import {
   type DatabaseRowTemplate,
   useDatabaseRowTemplates,
+  useHasDatabaseRowTemplates,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
 import { decodeTemplateDocumentSnapshot, isBlankRowPage } from '@/application/database-yjs/template/document';
@@ -36,9 +37,7 @@ interface Selection {
 
 export function ApplyTemplate(props: TemplatePage) {
   const { t } = useTranslation();
-  const { templates, store } = useDatabaseRowTemplates();
   const { createTemplate, editor, readOnly } = useDatabaseTemplateEditor();
-  const capture = useTemplateDestination(props, store);
   const [selection, setSelection] = useState<Selection>();
   const [inserting, setInserting] = useState(false);
   const { doc } = props;
@@ -51,7 +50,13 @@ export function ApplyTemplate(props: TemplatePage) {
   );
   const blank = useSyncExternalStore(subscribe, () => isBlankRowPage(doc));
 
-  if (readOnly || (!blank && !templates.length && !selection && !editor)) return null;
+  const needList = blank || !!selection;
+  const { templates, store } = useDatabaseRowTemplates(needList);
+  const hasRecords = useHasDatabaseRowTemplates(!needList);
+  const showApply = needList ? templates.length > 0 : hasRecords;
+  const capture = useTemplateDestination(props, store);
+
+  if (readOnly || (!blank && !showApply && !selection && !editor)) return null;
 
   const choose = async (trigger: HTMLButtonElement, template?: DatabaseRowTemplate | 'new') => {
     if (inserting || selection) return;
@@ -128,7 +133,7 @@ export function ApplyTemplate(props: TemplatePage) {
           </Button>
         </div>
       )}
-      {templates.length > 0 && (
+      {showApply && (
         <Button
           variant='ghost'
           size='sm'
@@ -159,7 +164,10 @@ function ApplyDialog({
   // hidden from assistive technology when the centered row dialog opens.
   const [container] = useState(() => trigger.closest<HTMLElement>('.row-peek'));
   const [id, setId] = useState(templateId ?? templates[0]?.templateId ?? '');
-  const [confirm, setConfirm] = useState(false);
+  // Keep the exact revision the user chose. A synced edit while this warning is
+  // visible must reach the destination's stale-source check with the old value.
+  const [replacement, setReplacement] = useState<DatabaseRowTemplate>();
+  const confirm = replacement !== undefined;
   const [properties, setProperties] = useState(false);
   const [appearance, setAppearance] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -168,7 +176,7 @@ function ApplyDialog({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
-  const selected = templates.find((template) => template.templateId === id);
+  const selected = replacement ?? templates.find((template) => template.templateId === id);
   // Older writers may have saved the wrong flag for an inline Flutter paragraph.
   // Decode only the selected archive. The submit path reports any corrupt data.
   const { emptyBody, hasProperties } = useMemo(() => {
@@ -219,7 +227,7 @@ function ApplyDialog({
     if (result.kind === 'applied') return onClose();
     if (result.kind === 'failed') setError(result.message);
     setBusy(false);
-    setConfirm(false);
+    setReplacement(undefined);
   };
 
   return (
@@ -227,7 +235,7 @@ function ApplyDialog({
       open
       onOpenChange={(open) => {
         if (!open && !busy) {
-          if (confirm) setConfirm(false);
+          if (confirm) setReplacement(undefined);
           else onClose();
         }
       }}
@@ -322,7 +330,7 @@ function ApplyDialog({
               className={actions}
               variant='destructive-outline'
               disabled={disabled}
-              onClick={() => setConfirm(true)}
+              onClick={() => setReplacement(selected)}
             >
               {t('grid.rowTemplate.replace', { defaultValue: 'Replace content' })}
             </Button>
@@ -332,7 +340,7 @@ function ApplyDialog({
             className={actions}
             variant='outline'
             disabled={busy}
-            onClick={() => (confirm ? setConfirm(false) : onClose())}
+            onClick={() => (confirm ? setReplacement(undefined) : onClose())}
           >
             {t('button.cancel')}
           </Button>

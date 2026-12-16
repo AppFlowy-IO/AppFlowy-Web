@@ -20,7 +20,10 @@ import { ReactComponent as DateSvg } from '@/assets/icons/date.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import DateTimeFormatMenu from '@/components/database/components/cell/date/DateTimeFormatMenu';
 import DateTimeInput from '@/components/database/components/cell/date/DateTimeInput';
-import { TemplatePropertyOptions, useTemplateProperty } from '@/components/database/components/template/TemplateProperty';
+import {
+  TemplatePropertyOptions,
+  useTemplateProperty,
+} from '@/components/database/components/template/TemplateProperty';
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { Calendar } from '@/components/ui/calendar';
 import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
@@ -50,7 +53,7 @@ function DateTimeCellPicker({
   const currentUser = useCurrentUser();
   const { t } = useTranslation();
   const { templateEditingRowId } = useDatabaseContext();
-  const property = useTemplateProperty(rowId, fieldId);
+  const property = useTemplateProperty(rowId, fieldId, FieldType.DateTime);
   // Isolated row editors stage cell values, not database-wide date formats.
   const canEditFieldFormat = templateEditingRowId !== rowId;
 

@@ -1,6 +1,9 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import { useDatabase } from '@/application/database-yjs/context';
+import { YjsDatabaseKey } from '@/application/types';
+
+import { hasTemplateRecords } from './storage';
 
 import {
   DatabaseRowTemplateStore,
@@ -10,6 +13,17 @@ import {
 } from './store';
 
 const DISABLED_TEMPLATE_SNAPSHOT = '["","",[]]';
+
+export function useHasDatabaseRowTemplates(enabled: boolean) {
+  const database = useDatabase();
+  const subscribe = useCallback(
+    (update: () => void) => (enabled ? subscribeDatabaseRowTemplates(database, update, true) : () => undefined),
+    [database, enabled]
+  );
+  const read = () => enabled && hasTemplateRecords(database.get(YjsDatabaseKey.metas));
+
+  return useSyncExternalStore(subscribe, read, read);
+}
 
 export function useDatabaseRowTemplates(enabled = true, viewId?: string) {
   const database = useDatabase();

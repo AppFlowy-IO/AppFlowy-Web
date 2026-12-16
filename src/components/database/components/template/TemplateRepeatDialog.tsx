@@ -8,12 +8,15 @@ import {
   LinkedTemplateError,
   openTemplateSchedule,
   type RepeatRule,
+  scheduleTimeZone,
+  scheduleTimeZones,
   selectedWeekdays,
   startWeekday,
   TemplateChangedError,
   TemplateDepthError,
   TemplateScope,
-  validRule,
+  validInterval,
+  validStart,
 } from '@/application/database-yjs/template/schedule';
 import { ReactComponent as XIcon } from '@/assets/icons/close.svg';
 import { Button } from '@/components/ui/button';
@@ -28,8 +31,6 @@ import { focus, templateDialogAction, TemplateLabel, TemplateSelect } from './Te
 import { TemplateParentContext } from './TemplateParentContext';
 
 type Session = Awaited<ReturnType<typeof openTemplateSchedule>>;
-const timeZones =
-  (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
 const control = 'mt-2 h-10 w-full px-3 text-base font-normal sm:mt-1 sm:h-8 sm:px-2 sm:text-sm';
 const label = 'flex min-w-0 flex-col text-xs font-normal text-text-secondary';
 const intervalUnits = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const;
@@ -178,10 +179,10 @@ export function TemplateRepeatDialog({
   const [failure, setFailure] = useState<unknown>();
 
   // Validate each field independently with the same rules used to save a schedule.
-  const defaults = defaultRule();
-  const intervalError = enabled && !validRule({ ...defaults, interval: rule.interval });
-  const startError = enabled && !validRule({ ...defaults, start: rule.start });
-  const zoneError = enabled && !validRule({ ...defaults, timezone: rule.timezone });
+  const intervalError = enabled && !validInterval(rule.interval);
+  const startError = enabled && !validStart(rule.start);
+  const zone = useMemo(() => scheduleTimeZone(rule.timezone), [rule.timezone]);
+  const zoneError = enabled && !zone;
   const invalid = intervalError || startError || zoneError;
 
   useEffect(() => {
@@ -445,7 +446,7 @@ export function TemplateRepeatDialog({
                   </FieldError>
                   <datalist id={id + '-zones'}>
                     <option value='UTC' />
-                    {timeZones.map((zone) => (
+                    {scheduleTimeZones.map((zone) => (
                       <option key={zone} value={zone} />
                     ))}
                   </datalist>

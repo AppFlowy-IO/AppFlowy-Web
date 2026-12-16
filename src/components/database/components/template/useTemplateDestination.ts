@@ -185,14 +185,16 @@ export function useTemplateDestination(
             assertWritable();
             const type = Number(fields.get(fieldId)?.get(YjsDatabaseKey.type));
 
-            started = true;
             if (value.type === 'relation') {
               const previous = getRelationRowIdsFromCell(row.get(YjsDatabaseKey.cells)?.get(fieldId));
 
-              await updateRelation(rowId, fieldId, {
+              const status = await updateRelation(rowId, fieldId, {
                 insertedRowIds: value.value.filter((id) => !previous.includes(id)),
                 removedRowIds: previous.filter((id) => !value.value.includes(id)),
               });
+
+              if (status !== 'written' && status !== 'noop') throw new Error('Relation write failed');
+              if (status === 'written') started = true;
             } else {
               const date =
                 value.type === 'date_time'
@@ -207,6 +209,7 @@ export function useTemplateDestination(
               );
 
               if (status !== 'written' && status !== 'noop') throw new Error('Property write failed');
+              if (status === 'written') started = true;
             }
           }
         }

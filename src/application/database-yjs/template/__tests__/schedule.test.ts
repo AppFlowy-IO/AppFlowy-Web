@@ -8,12 +8,15 @@ import { YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/typ
 import { TemplateSources } from '../../creation/row-template-graph-sources';
 import { waitForDatabaseViewSource } from '../../creation/source-readiness';
 import { serializeDatabaseRowTemplate } from '../codec';
+import { blankTemplateBody, TemplateDraft } from '../draft';
 import { NESTED_REPEAT_PREFIX } from '../metadata';
 import {
   checkTemplateNesting,
+  checkNewChildTemplate,
   LinkedTemplateError,
   openTemplateSchedule,
   RepeatRule,
+  scheduleTimeZone,
   selectedWeekdays,
   TemplateChangedError,
   TemplateDepthError,
@@ -21,6 +24,8 @@ import {
 } from '../schedule';
 import { DatabaseRowTemplateStore } from '../store';
 import { DatabaseRowTemplate } from '../types';
+
+import ownedGrid from './fixtures/desktop_owned_grid.json';
 
 jest.unmock('lodash-es/isEqual');
 jest.mock('@/application/atomic-creation/owner', () => ({ captureAtomicCreationOwner: jest.fn() }));
@@ -281,4 +286,118 @@ test('three levels are supported, but fourth-level and daily ownership are rejec
   expect(() => checkTemplateNesting(tree, 'daily')).toThrow(TemplateDepthError);
   tree.embeddedDatabases[0].isLinked = true;
   expect(() => checkTemplateNesting(tree, 'daily')).not.toThrow();
+});
+
+test.each(['Asia/Kathmandu', 'Asia/Katmandu', 'Europe/Kyiv', 'Etc/GMT+9', 'UTC'])(
+  'retains the server spelling for %s independently of the browser zone database',
+  (zone) => {
+    expect(scheduleTimeZone(zone)).toBe(zone);
+    expect(scheduleTimeZone(zone.toLowerCase())).toBe(zone);
+  }
+);
+
+test.each([true, false])('writes only named, normalized time zones (nested %s)', async (nested) => {
+  const { open, key, metas } = setup();
+
+  api.mockResolvedValueOnce('').mockResolvedValueOnce(JSON.stringify(rule));
+  const session = await open(nested);
+
+  for (const timezone of ['+09:00', '-0530', '+08', 'Factory', 'America/Coyhaique', 'america/coyhaique']) {
+    await expect(session.save({ ...rule, timezone })).rejects.toThrow('Invalid schedule');
+  }
+  expect(api).toHaveBeenCalledTimes(nested ? 0 : 1);
+  expect(metas.has(key)).toBe(false);
+
+  await session.save({ ...rule, timezone: 'europe/paris' });
+  const saved = nested ? JSON.parse(String(metas.get(key))).settings : api.mock.calls[1][4]?.settings;
+
+  expect(saved).toEqual(JSON.stringify(rule));
+});
+
+test.each(['+09:00', 'America/Coyhaique'])('allows a stored dormant rule in %s to be switched off', async (timezone) => {
+  const { open, key, metas } = setup();
+  const stored = { ...rule, timezone };
+
+  metas.set(key, JSON.stringify({ settings: JSON.stringify(stored) }));
+  const session = await open(true);
+
+  expect(session.rule).toEqual(stored);
+  await expect(session.save(stored)).rejects.toThrow('Invalid schedule');
+  expect(JSON.parse(String(metas.get(key))).settings).toBe(JSON.stringify(stored));
+  await session.save(null);
+  expect(metas.has(key)).toBe(false);
+});
+
+test('a Daily parent remains runnable after rejecting a new template in its owned grid', async () => {
+  const { owner, scope, metas, store, controller } = setup();
+
+  metas.clear();
+  metas.set('row_templates', JSON.stringify(ownedGrid));
+  scope.database.set(YjsDatabaseKey.fields, new Y.Map());
+  const parent = store.read().templates[0];
+  const daily = { ...rule, frequency: 'daily' } as const;
+
+  api.mockResolvedValueOnce('').mockResolvedValue(JSON.stringify(daily));
+  const session = await openTemplateSchedule(scope, parent.templateId, null, controller.signal);
+
+  await session.save(daily);
+  const draft = new TemplateDraft(scope.database, parent, scope.assertCurrent);
+  const doc = draft.preview(parent.embeddedDatabases[0].sourceViewId)!.doc;
+  const childDatabase = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+  const child = template();
+
+  child.documentData = blankTemplateBody(child.docViewId);
+  try {
+    await expect(draft.addChildTemplate(owner, 1, childDatabase, child)).rejects.toThrow(TemplateDepthError);
+    draft.save();
+    expect(store.read().templates[0]).toEqual(parent);
+    expect(new DatabaseRowTemplateStore(childDatabase).read().templates).toHaveLength(0);
+    expect(() => checkTemplateNesting(store.read().templates[0], 'daily')).not.toThrow();
+
+    // The same open draft can add a child once the parent stops repeating daily.
+    api.mockResolvedValue(JSON.stringify(rule));
+    await draft.addChildTemplate(owner, 1, childDatabase, child);
+    draft.save();
+    expect(() => checkTemplateNesting(store.read().templates[0], 'daily')).toThrow(TemplateDepthError);
+    expect(() => checkTemplateNesting(store.read().templates[0], 'weekly')).not.toThrow();
+    expect(api).toHaveBeenCalledTimes(4);
+  } finally {
+    draft.dispose();
+  }
+});
+
+test('checks the actual dormant parent and total depth before adding a nested child', async () => {
+  const { owner, scope, item, controller, metas, key } = setup();
+  const add = (depth: number, child = template()) =>
+    checkNewChildTemplate(owner, scope.database, item.templateId, depth, child, controller.signal);
+
+  metas.set(key, JSON.stringify({ settings: JSON.stringify({ ...rule, frequency: 'daily' }) }));
+  await expect(add(2)).rejects.toThrow(TemplateDepthError);
+  metas.delete(key);
+  await expect(add(2)).resolves.toBeUndefined();
+  await expect(add(3)).rejects.toThrow(TemplateDepthError);
+  await expect(add(2, template(template()))).rejects.toThrow(TemplateDepthError);
+  expect(api).not.toHaveBeenCalled();
+});
+
+test('supports adding children on older Cloud without masking permission, sync or cancellation errors', async () => {
+  const { owner, scope, item, controller } = setup();
+  const add = () => checkNewChildTemplate(owner, scope.database, item.templateId, 1, template(), controller.signal);
+
+  api.mockRejectedValueOnce({ httpStatus: 404 });
+  await expect(add()).resolves.toBeUndefined();
+  for (const error of [
+    { httpStatus: 404, code: 1001 },
+    { httpStatus: 403 },
+    { httpStatus: 503 },
+    new Error('offline'),
+  ]) {
+    api.mockRejectedValueOnce(error);
+    await expect(add()).rejects.toBe(error);
+  }
+  api.mockResolvedValueOnce('');
+  const pending = add();
+
+  controller.abort();
+  await expect(pending).rejects.toThrow(TemplateChangedError);
 });

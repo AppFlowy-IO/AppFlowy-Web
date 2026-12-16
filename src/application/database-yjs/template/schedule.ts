@@ -7,6 +7,7 @@ import { captureDatabaseStorageFence, matchesDatabaseStorageFence } from '@/appl
 import { readCollabStates } from '@/application/services/js-services/http/collab-api';
 import { templateScheduleRequest } from '@/application/services/js-services/http/template-schedule-api';
 import { Types, YDatabase, YDoc, YjsDatabaseKey } from '@/application/types';
+import { isUnsupportedRouteError } from '@/utils/errors';
 
 import { LegacyTemplateSnapshots } from '../creation/legacy-template-snapshots';
 import { detachedDocument, parseArchive } from '../creation/row-template-graph-data';
@@ -19,6 +20,7 @@ import {
 
 import { readTemplateDocumentEmptiness } from './document';
 import { templatePreview } from './draft-database';
+import scheduleTimeZones from './schedule-time-zones.json';
 import { NESTED_REPEAT_PREFIX } from './metadata';
 import { parseDatabaseRowTemplate } from './codec';
 import { readTemplateRecords } from './storage';
@@ -68,7 +70,32 @@ export function canonicalRule(rule: RepeatRule): RepeatRule {
   return { ...base, weekdays: [...weekdays].sort((a, b) => a - b) };
 }
 
-export function validRule(rule: RepeatRule) {
+// Match chrono_tz::TZ_VARIANTS on Premium (0.10.0), the common set with
+// Cloud. Browser ICU versions disagree on aliases such as Asia/Kathmandu.
+// Only normalize case, preserving the exact zone used by the other client.
+export { scheduleTimeZones };
+
+let zonesByName: Map<string, string> | undefined;
+
+export function scheduleTimeZone(input: string): string | undefined {
+  if (typeof input !== 'string') return;
+  zonesByName ??= new Map(scheduleTimeZones.map((zone) => [zone.toLowerCase(), zone]));
+  return zonesByName.get(input.toLowerCase());
+}
+
+export function validInterval(interval: number) {
+  return Number.isInteger(interval) && interval >= 1 && interval <= 365;
+}
+
+export function validStart(start: string) {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(start) || start < '1970' || start >= '2201') return false;
+  // Validate the wall clock independently of the browser's DST transitions.
+  const date = new Date(start + 'Z');
+
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 16) === start;
+}
+
+function validTiming(rule: RepeatRule) {
   const { weekdays } = rule;
 
   if (
@@ -82,33 +109,22 @@ export function validRule(rule: RepeatRule) {
   )
     return false;
 
-  if (
-    !frequencies.includes(rule.frequency) ||
-    !Number.isInteger(rule.interval) ||
-    rule.interval < 1 ||
-    rule.interval > 365 ||
-    !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(rule.start) ||
-    rule.start < '1970' ||
-    rule.start >= '2201' ||
-    !rule.timezone
-  )
-    return false;
-  try {
-    // Validate the wall clock independently of the browser's DST transitions.
-    return (
-      new Date(rule.start + 'Z').toISOString().slice(0, 16) === rule.start &&
-      Boolean(new Intl.DateTimeFormat('en', { timeZone: rule.timezone }))
-    );
-  } catch {
-    return false;
-  }
+  return frequencies.includes(rule.frequency) && validInterval(rule.interval) && validStart(rule.start);
 }
 
-function parseRule(value: string): RepeatRule | null {
+export function validRule(rule: RepeatRule) {
+  return validTiming(rule) && !!scheduleTimeZone(rule.timezone);
+}
+
+function parseRule(value: string, allowZoneRepair = false): RepeatRule | null {
   if (value === '') return null;
   const rule = JSON.parse(value) as RepeatRule;
 
-  if (!validRule(rule)) throw new Error('Invalid stored repeat rule');
+  // A stored zone may be an older offset or newer than this client's
+  // zone data. Reopen it for correction or cancellation without rewriting it.
+  const valid = allowZoneRepair ? typeof rule.timezone === 'string' && validTiming(rule) : validRule(rule);
+
+  if (!valid) throw new Error('Invalid stored repeat rule');
   return canonicalRule(rule);
 }
 
@@ -120,6 +136,44 @@ export interface TemplateParent {
 export class LinkedTemplateError extends Error {}
 export class TemplateChangedError extends Error {}
 export class TemplateDepthError extends Error {}
+
+function nestedSettings(raw: unknown): string {
+  return raw === undefined ? '' : JSON.parse(String(raw)).settings;
+}
+
+// Check only when introducing a child, not on every edit or autosave. A
+// top-level rule is authoritative in Cloud. A nested rule is local to the
+// owning draft, even when the workspace is connected.
+export async function checkNewChildTemplate(
+  owner: AtomicCreationOwner,
+  database: YDatabase,
+  templateId: string,
+  depth: number,
+  child: DatabaseRowTemplate,
+  signal: AbortSignal
+) {
+  checkTemplateNesting(child, undefined, depth + 1);
+  let settings: string;
+
+  if (depth > 1) {
+    const metas = database.get(YjsDatabaseKey.metas) as Y.Map<unknown>;
+
+    settings = nestedSettings(metas.get(NESTED_REPEAT_PREFIX + templateId));
+  } else {
+    try {
+      settings = await templateScheduleRequest(owner, database.get(YjsDatabaseKey.id), templateId, signal);
+    } catch (error) {
+      // Older Cloud servers have no schedules. A permission, sync or
+      // transport error cannot prove that a running series is absent.
+      if (!isUnsupportedRouteError(error)) throw error;
+      settings = '';
+    }
+  }
+
+  if (signal.aborted) throw new TemplateChangedError();
+  owner.assertCurrent();
+  if (parseRule(settings, true)?.frequency === 'daily') throw new TemplateDepthError();
+}
 
 // Mirror Cloud's three levels, counting the outer template as level one.
 // Linked databases keep their own schedules. Repeated mounts of the same
@@ -151,7 +205,7 @@ export function checkTemplateNesting(
 
         if (!item) throw new Error('Nested template is incomplete');
         const rule = metadata[NESTED_REPEAT_PREFIX + item.templateId];
-        const schedule = typeof rule === 'string' ? parseRule(JSON.parse(rule).settings) : null;
+        const schedule = parseRule(nestedSettings(rule));
 
         checkTemplateNesting(item, schedule?.frequency, depth + 1);
       }
@@ -317,20 +371,22 @@ export async function openTemplateSchedule(
   // A nested rule stays dormant in the owned backing until publication.
   // A normal Cloud rule is never read from or written to the local metadata.
   let raw = parent ? metadata().get(key) : undefined;
-  const settings = parent
-    ? raw === undefined
-      ? ''
-      : JSON.parse(String(raw)).settings
-    : await templateScheduleRequest(owner, id, templateId, signal);
+  const settings = parent ? nestedSettings(raw) : await templateScheduleRequest(owner, id, templateId, signal);
 
   current();
   return {
-    rule: parseRule(settings),
+    rule: parseRule(settings, true),
     async save(input: RepeatRule | null) {
       let item = current();
 
-      if (input && !validRule(input)) throw new Error('Invalid schedule');
-      const rule = input && canonicalRule(input);
+      let rule: RepeatRule | null = null;
+
+      if (input) {
+        const timezone = scheduleTimeZone(input.timezone);
+
+        if (!timezone || !validTiming(input)) throw new Error('Invalid schedule');
+        rule = canonicalRule({ ...input, timezone });
+      }
 
       if (rule && !item.documentData?.length && item.docViewId) item = await freezeTemplate(scope, item, signal);
       if (rule) checkTemplateNesting(item, rule.frequency, (parent?.depth ?? 0) + 1);

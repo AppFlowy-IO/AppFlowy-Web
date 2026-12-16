@@ -6,7 +6,7 @@ import { createBdd } from 'playwright-bdd';
 import { YjsEditorKey, type YDatabaseRow } from '../../../src/application/types';
 import { waitForGridReady } from '../../support/database-ui-helpers';
 import { databaseBlocks, insertInlineGridViaSlash } from '../../support/duplicate-test-helpers';
-import { createNamedGridDatabase } from '../../support/relation-test-helpers';
+import { createNamedGridDatabase, getCurrentDatabaseInfo } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetail, typeInRowDocument } from '../../support/row-detail-helpers';
 import {
   addDatabaseView,
@@ -192,12 +192,17 @@ async function appendTemplate(page: Page) {
   const viewport = page.viewportSize();
 
   if (viewport && viewport.width >= 640) {
-    const bounds = await Promise.all(actions.map((button) => button.boundingBox()));
+    // Measure the whole row in one frame while the dialog is animating.
+    const bounds = await actions[0]
+      .or(actions[1])
+      .or(actions[2])
+      .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
 
-    expect(bounds[1]?.y).toBe(bounds[0]?.y);
-    expect(bounds[2]?.y).toBe(bounds[0]?.y);
-    expect(bounds[0]!.x + bounds[0]!.width).toBeLessThan(bounds[1]!.x);
-    expect(bounds[1]!.x + bounds[1]!.width).toBeLessThan(bounds[2]!.x);
+    expect(bounds).toHaveLength(3);
+    expect(bounds[1].y).toBe(bounds[0].y);
+    expect(bounds[2].y).toBe(bounds[0].y);
+    expect(bounds[0].right).toBeLessThan(bounds[1].left);
+    expect(bounds[1].right).toBeLessThan(bounds[2].left);
   }
 
   await append.click();
@@ -680,6 +685,8 @@ const childRequests = new WeakMap<Page, string[]>();
 const childStart = new WeakMap<Page, string>();
 
 When('I add a new inline grid to the template', async ({ page }) => {
+  const { databaseId } = await getCurrentDatabaseInfo(page);
+
   await action(page, 'edit');
   const editor = page.getByTestId('database-template-editor');
   const content = editor.getByTestId('editor-content');
@@ -697,7 +704,11 @@ When('I add a new inline grid to the template', async ({ page }) => {
 
   childRequests.set(page, requests);
   page.on('request', (request) => {
-    if (request.url().endsWith('/schedule')) requests.push(request.method());
+    // Creating a child checks the parent's rule. The draft itself must never
+    // read or publish a live child rule until a real copy exists.
+    if (!request.url().endsWith('/schedule')) return;
+    if (request.method() === 'GET' && request.url().includes('/database/' + databaseId + '/')) return;
+    requests.push(request.method());
   });
 });
 
@@ -1135,4 +1146,81 @@ Then('the linked grid shows the new title using the same source', async ({ page 
   expect(await inlineDatabaseId(editor)).toBe(originalGrid.get(page));
   await closeEditor(page);
   expect(await page.evaluate(() => document.body.dataset.draftSpinner)).toBeUndefined();
+});
+
+When('the other session changes the selected template while I confirm', async ({ page, browser, $testInfo }) => {
+  await expect(replaceWarning(page)).toBeVisible();
+  await withTemplatePeer(
+    page,
+    browser,
+    $testInfo,
+    async (peer) => {
+      if (await modal(peer).isVisible()) await closeRowDetailWithEscape(peer);
+      const draft = await editTemplate(peer, 'Weekly review');
+
+      await draft.getByTestId('row-title-input').fill('Changed on another device');
+      await draft.getByText('Priorities', { exact: true }).click();
+      await peer.keyboard.press('End');
+      await peer.keyboard.type(' from a collaborator');
+      await closeEditor(peer);
+      await syncTemplates(peer);
+    },
+    peerLogin.get(page)
+  );
+  await expect.poll(() => projection(page), { timeout: 30000 }).toContain('Changed on another device');
+});
+
+Then('Apply warns me about the change and keeps my notes and title', async ({ page }) => {
+  await expect(applyDialog(page).getByRole('alert')).toContainText('The page or template changed');
+  await applyDialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(body(page)).toHaveText('My own notes');
+  await expect(modal(page).getByTestId('row-title-input')).toHaveText('Original page');
+});
+
+When('I add a second empty paragraph', async ({ page }) => {
+  const paragraphs = body(page).locator('[data-block-type="paragraph"]');
+
+  await paragraphs.first().click();
+  await page.keyboard.press('Enter');
+  await expect(paragraphs).toHaveCount(2);
+  await expect(suggestions(page)).toHaveCount(0);
+});
+
+Then('the two original paragraphs precede the appended template', async ({ page }) => {
+  const paragraphs = body(page).locator('[data-block-type="paragraph"]');
+
+  await expect(paragraphs).toHaveCount(3);
+  await expect(paragraphs.last()).toContainText('Priorities');
+});
+
+When('I schedule the template daily for a future date', async ({ page }) => {
+  await action(page, 'repeat');
+  await chooseTemplateOption(frequency(page), 'daily');
+  await page.getByTestId('template-repeat-zone').fill('UTC');
+  await page.getByTestId('template-repeat-start').fill('2099-01-01T09:00');
+  await saveRepeat(page);
+});
+
+When("I try to create a template in the daily template's grid", async ({ page }) => {
+  await page.getByTestId('database-template-editor').getByTestId('database-template-menu-trigger').click();
+  await page.getByTestId('database-template-create').click();
+});
+
+Then('the nesting warning appears and the grid still has no child template', async ({ page }) => {
+  await expect(page.getByText(/A daily template can’t contain another template/).first()).toBeVisible();
+  const parent = page.getByTestId('database-template-editor');
+
+  await expect(parent).toHaveCount(1);
+  await parent.getByTestId('database-template-menu-trigger').click();
+  await expect(page.getByTestId('database-template-menu')).toBeVisible();
+  await expect(page.getByTestId('database-template-list')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await closeEditor(page);
+});
+
+Then('the Daily schedule is unchanged after closing the editor', async ({ page }) => {
+  await syncTemplates(page);
+  await action(page, 'repeat');
+  await expect(frequency(page)).toHaveAttribute('data-value', 'daily');
+  await expect(page.getByTestId('template-repeat-start')).toHaveValue('2099-01-01T09:00');
 });

@@ -453,7 +453,7 @@ describe('two-way relation: cell edits', () => {
           );
 
           await jest.advanceTimersByTimeAsync(3000);
-          await pending;
+          expect(await pending).toBe(operation === 'missing-insertion' ? 'cancelled' : 'written');
         });
         expect(readRelationCell(source, RELATION_FIELD_ID)).toEqual(
           operation === 'replace' ? ['new'] : operation === 'remove' ? [] : ['old']

@@ -107,7 +107,8 @@ export function DatabaseTemplateButton({
   const currentView = useDatabaseView();
   const { activeViewId, loadRowDocument, loadViewMeta, workspaceId, databaseDoc } = useDatabaseContext();
   const viewName = databaseName?.trim() || String(currentView?.get(YjsDatabaseKey.name) || 'this view');
-  const { assertWritable, readOnly, createTemplate, openTemplate, editor } = useDatabaseTemplateEditor(viewName);
+  const { assertWritable, readOnly, createTemplate, insertTemplate, openTemplate, editor } =
+    useDatabaseTemplateEditor(viewName);
   const linkedPreview = templatePreview(databaseDoc)?.linked;
   const createNewRow = useNewRowDispatch();
   const [repeatId, setRepeatId] = useState<string | null>(null);
@@ -240,12 +241,12 @@ export function DatabaseTemplateButton({
         updatedAtMs: now,
       };
 
-      store.upsert(duplicate);
+      if (!(await insertTemplate(store, duplicate))) return;
       const following = templates[templates.findIndex((item) => item.templateId === source.templateId) + 1];
 
       if (following) store.move(templateId, following.templateId);
     },
-    [database, prepareArchive, store, t, templates]
+    [database, insertTemplate, prepareArchive, store, t, templates]
   );
 
   const repeatTemplate = templates.find((item) => item.templateId === repeatId);
@@ -593,7 +594,7 @@ export function DatabaseTemplateButton({
             <DropdownMenuSeparator className='mx-0 my-0 shrink-0' />
             <DropdownMenuItem
               className={`${rowFocus} shrink-0 text-sm text-text-action`}
-              onSelect={() => createTemplate(store)}
+              onSelect={() => void runBusyAction('Failed to create database template', () => createTemplate(store))}
               onPointerLeave={keepSubmenuFocus}
               data-testid='database-template-create'
             >

@@ -1,8 +1,10 @@
 import { useCallback, useContext, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { FieldType } from '@/application/database-yjs/database.type';
 import {
   fieldsKey,
+  templatePropertyType,
   templatePage,
   variableFields,
   type TemplatePropertyToken,
@@ -16,7 +18,12 @@ import { rowFocus } from './TemplateChoices';
 import { type TemplateChoice, TemplateMentionItems, useTemplateChoices } from './TemplateMentionItems';
 import { changeTemplateData, TemplateParentContext } from './TemplateParentContext';
 
-export function useTemplateProperty(rowId: string | undefined, fieldId: string, relationTarget?: string) {
+export function useTemplateProperty(
+  rowId: string | undefined,
+  fieldId: string,
+  fieldType: FieldType,
+  relationTarget?: string | null
+) {
   const parent = useContext(TemplateParentContext);
   // Embedded databases share the editor context, but their rows are not the draft.
   const doc = rowId && parent?.draft?.rowId === rowId ? parent.draft.doc : undefined;
@@ -33,12 +40,13 @@ export function useTemplateProperty(rowId: string | undefined, fieldId: string, 
   const selected = useSyncExternalStore(subscribe, read, read);
 
   if (!parent || !doc) return;
-  const relation = relationTarget !== undefined;
+  const relation = fieldType === FieldType.Relation;
 
   if (relation && (!relationTarget || relationTarget !== parent.databaseId)) return;
   return {
     relation,
-    selected: (selected === '@this_page') === relation ? selected : undefined,
+    fieldType,
+    selected: selected && templatePropertyType(selected) === fieldType ? selected : undefined,
     // Only the override lives in the document. The fixed cell stays intact.
     select(token?: TemplatePropertyToken) {
       const fields = variableFields(templatePage(doc).data);
@@ -79,15 +87,15 @@ export function TemplatePropertyValue({ token }: { token: TemplatePropertyToken 
 
 export function TemplatePropertyOptions({
   property,
-  person = false,
   onOpenChange,
 }: {
   property: NonNullable<ReturnType<typeof useTemplateProperty>>;
-  person?: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const choices = usePropertyChoices(property.relation).filter(({ key }) => (key === '@me') === person);
+  const choices = usePropertyChoices(property.relation).filter(
+    ({ key }) => templatePropertyType(key) === property.fieldType
+  );
   const choose = (token?: TemplatePropertyToken) => {
     property.select(token);
     onOpenChange(false);

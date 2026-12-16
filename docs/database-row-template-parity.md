@@ -143,7 +143,9 @@ Both use the same serialized rule and reopen without changing the time zone.
   unrelated records and test a delete followed by a reopen. Open the same
   template in Web after Desktop autosaves. Close Desktop's editor, then
   save in Web. A newer timestamp alone must allow the save. A changed
-  snapshot or deletion must still block it.
+  snapshot or deletion must still block it. For legacy records, read missing
+  creation time as zero and missing update time as the creation time.
+  Reopening a template must never generate a new revision from the clock.
 - **Defaults.** Missing `default_row_template_view:<view_id>` inherits
   `default_row_template`. An empty value explicitly starts blank. An ID
   selects a template. One-off **Empty row** changes neither setting.
@@ -163,12 +165,22 @@ Both use the same serialized rule and reopen without changing the time zone.
   views keep their authorized source, with `permission_source_view_id`
   distinct from the archived `source_view_id`. Never copy live rows into
   the link. Verify a source field rename and restoring a trashed row in its
-  original position. Check legacy archives without `is_linked`.
+  original position. Open two linked grids for the same source, remove one
+  and use **New** in the other. Check legacy archives without `is_linked`.
 - **Resolution.** Resolve `appflowy_template_variables`,
   `appflowy_template_fields`, `template_when` and the **This row** relation
   filter on a copy. Preserve fixed values. Existing-page Apply keeps the
   destination ID. Replacement requires confirmation. Properties and
   appearance are separate writes and can fail after the body succeeds.
+  Check each marker against the current property type on Web, Desktop
+  and the Cloud worker. After a conversion, retain the new fixed value.
+  Resolve `@now` with its time in Calendar as well as on a normal row.
+  While authoring, choosing a person in the draft must not notify them.
+- **Existing pages.** Confirm only the version that the user selected.
+  Reject an unseen change or keep the captured version. Check the page
+  again after asynchronous work. Preserve intentional blank paragraphs
+  on Append and report missing two-way relation targets. On a populated
+  row, defer reading template bodies until the picker opens.
 - **Self-relations.** For a relation targeting the template's own database,
   both clients label the choice **This row** and store `@this_page` under
   the property ID in `appflowy_template_fields`. Resolve it to each new row
@@ -185,6 +197,15 @@ Both use the same serialized rule and reopen without changing the time zone.
   from Monday (1) to Sunday (7). When omitted, use the start weekday.
   Count intervals from the Monday of the start week in the rule's zone.
   Never publish before the start. Upgrade Cloud before saving selected days.
+  Test both orders of the Daily restriction. Reject Daily on a template
+  with owned children and reject creating or duplicating a child while
+  Daily is active. Check the parent before writing child metadata, even
+  for a blank child. A draft child has no published schedule endpoint.
+  Normalize case without changing a supported time zone alias. When
+  upgrading tzdata, refresh Web's `template/schedule-time-zones.json`
+  from the sorted names in `chrono_tz::TZ_VARIANTS` on Premium. Compare
+  with Flutter's `latest_all` and Cloud's `chrono_tz` before adding names.
+  When an old zone cannot be saved, allow correction or disabling the rule.
   On template duplication, rewrite the view ID in both the
   `default_row_template_view:<id>` key and the serialized rule's `view_id`.
   Preserve explicit blank defaults, rule settings and the dormant cursor.

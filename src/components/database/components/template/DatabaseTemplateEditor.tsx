@@ -13,6 +13,7 @@ import {
 import { getPrimaryFieldId } from '@/application/database-yjs/selector';
 import type { DatabaseRowTemplate, DatabaseRowTemplateStore } from '@/application/database-yjs/template';
 import { blankTemplateBody, TemplateDraft } from '@/application/database-yjs/template/draft';
+import { TemplateDepthError } from '@/application/database-yjs/template/schedule';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import type { YjsEditor } from '@/application/slate-yjs';
 import { YjsDatabaseKey } from '@/application/types';
@@ -38,6 +39,7 @@ import '@/components/database/row-peek/row-peek.css';
 // one from a blank row must never copy that row's values or apply the template.
 export function useDatabaseTemplateEditor(databaseName?: string) {
   const { t } = useTranslation();
+  const parent = useContext(TemplateParentContext);
   const viewReadOnly = useReadOnly();
   const database = useDatabase();
   const { activeViewId, canWrite, workspaceId, databaseDoc } = useDatabaseContext();
@@ -79,7 +81,28 @@ export function useDatabaseTemplateEditor(databaseName?: string) {
     [assertWritable, database]
   );
 
-  const createTemplate = (store: DatabaseRowTemplateStore) => {
+  const insertTemplate = useCallback(
+    async (store: DatabaseRowTemplateStore, item: DatabaseRowTemplate) => {
+      assertWritable();
+      if (!parent?.draft) return store.upsert(item);
+      const owner = captureAtomicCreationOwner(workspaceId, assertWritable);
+
+      try {
+        return await parent.draft.addChildTemplate(owner, parent.depth, database, item);
+      } catch (error) {
+        if (!mountedRef.current) return;
+        if (!(error instanceof TemplateDepthError)) throw error;
+        notify.error(
+          t('grid.rowTemplate.nesting', {
+            defaultValue: 'Use up to three template levels. A daily template can’t contain another template.',
+          })
+        );
+      }
+    },
+    [assertWritable, database, parent, t, workspaceId]
+  );
+
+  const createTemplate = async (store: DatabaseRowTemplateStore) => {
     if (readOnly || editing) return;
     try {
       assertWritable();
@@ -89,7 +112,7 @@ export function useDatabaseTemplateEditor(databaseName?: string) {
       const now = Date.now();
       const primary = getPrimaryFieldId(database);
       const name = t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' });
-      const template = store.upsert({
+      const template = await insertTemplate(store, {
         templateId,
         documentData: blankTemplateBody(docViewId),
         name,
@@ -103,7 +126,7 @@ export function useDatabaseTemplateEditor(databaseName?: string) {
         updatedAtMs: now,
       });
 
-      openTemplate(template);
+      if (template) openTemplate(template);
     } catch (error) {
       Log.error('[DatabaseTemplateEditor] Failed to create template', error);
       notify.error(getErrorMessage(error));
@@ -115,7 +138,7 @@ export function useDatabaseTemplateEditor(databaseName?: string) {
       <DatabaseTemplateEditor editing={editing} databaseName={databaseName} onClose={() => setEditing(null)} />
     ) : null;
 
-  return { assertWritable, readOnly, createTemplate, openTemplate, editor };
+  return { assertWritable, readOnly, createTemplate, insertTemplate, openTemplate, editor };
 }
 
 function DatabaseTemplateEditor({
