@@ -10,6 +10,7 @@ import {
   getDatabaseIdFromExtra,
   isDatabaseContainer,
   isEmbeddedDatabaseViewWithoutChildren,
+  loadDatabaseDisplayView,
 } from '@/application/view-utils';
 import { ReactComponent as RelationIcon } from '@/assets/icons/relation.svg';
 import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
@@ -69,7 +70,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       databasePageId,
       selectedViewId,
       setSelectedViewId,
-      viewName: _viewName,
+      viewName,
       onViewAddedToDatabase,
       onBeforeViewAddedToDatabase,
       onAfterViewAddedToDatabase,
@@ -152,27 +153,9 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       if (!loadViewMeta) return;
 
       try {
-        const current = await loadViewMeta(databasePageId);
+        const current = await loadDatabaseDisplayView(databasePageId, loadViewMeta);
 
         if (!current) return;
-
-        // Prefer the database container meta when this view is inside a container.
-        if (isDatabaseContainer(current)) {
-          setMeta(current);
-          return current;
-        }
-
-        const parentId = current.parent_view_id;
-
-        if (parentId) {
-          const parent = await loadViewMeta(parentId);
-
-          if (isDatabaseContainer(parent)) {
-            setMeta(parent);
-            return parent;
-          }
-        }
-
         setMeta(current);
         return current;
       } catch (e) {
@@ -640,7 +623,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
             data-testid='database-actions-container'
             style={{ opacity: readOnly || showActions ? 1 : 0 }}
           >
-            <DatabaseActions />
+            <DatabaseActions databaseName={meta?.name || viewName} />
           </div>
         </div>
 

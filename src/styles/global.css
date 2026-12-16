@@ -1,3 +1,5 @@
+/* Keep this in CSS. The CDN rewrites HTML font links to SVG-only glyphs that Chromium leaves blank. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap");
 @import "./tailwind.css";
 @import "tw-animate-css";
 
@@ -5,6 +7,12 @@
 @import "./variables/semantic.dark.css";
 @import "./dashboard-tokens.css";
 @import "./template.css";
+
+/* Try the installed font before fetching a matching subset. */
+@font-face {
+    font-family: "Noto Color Emoji";
+    src: local("Noto Color Emoji"), local("NotoColorEmoji");
+}
 
 :root {
     --shadow-color: rgba(31, 35, 41, 0.10);

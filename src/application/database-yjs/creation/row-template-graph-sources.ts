@@ -1,4 +1,3 @@
-import { v5 as uuidv5 } from 'uuid';
 import * as Y from 'yjs';
 
 import { atomicRead } from '@/application/atomic-creation';
@@ -6,15 +5,17 @@ import { readCollabStates } from '@/application/services/js-services/http/collab
 import { Types, View } from '@/application/types';
 import { isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
 
-import { detachedDocument, excludeInactiveRows, GRAPH_LIMIT, record, templateJson, uuid } from './row-template-graph-data';
+import {
+  detachedDocument,
+  excludeInactiveRows,
+  GRAPH_LIMIT,
+  captureArchiveRows,
+  captureDatabaseArchive,
+  uuid,
+} from './row-template-graph-data';
 import { ORIGINAL_DATABASE_RESTORE_ID } from './source-readiness';
 
-import type {
-  TemplateDatabaseArchive,
-  TemplateDatabaseView,
-  TemplateRecord,
-  TemplateRowGraphInput,
-} from './row-template-graph-types';
+import type { TemplateDatabaseArchive, TemplateRowGraphInput } from './row-template-graph-types';
 
 interface SourceDatabase {
   archive: TemplateDatabaseArchive;
@@ -131,25 +132,7 @@ export class TemplateSources {
         throw new Error('Template database restore generation changed');
       }
 
-      const rowMetas: Record<string, TemplateRecord> = {};
-      const values = rows.map((doc) => {
-        const root = doc.getMap('data').get('data');
-        const meta = doc.getMap('data').get('meta');
-
-        if (!(root instanceof Y.Map) || root.get('id') !== doc.guid || root.get('database_id') !== id)
-          throw new Error('Template row belongs to another database');
-        rowMetas[doc.guid] = {
-          is_document_empty: !(meta instanceof Y.Map) || meta.get(uuidv5('is_document_empty', doc.guid)) !== false,
-          icon_url: meta instanceof Y.Map ? meta.get(uuidv5('icon_id', doc.guid)) ?? null : null,
-          cover:
-            meta instanceof Y.Map && meta.get(uuidv5('cover_id', doc.guid))
-              ? JSON.parse(String(meta.get(uuidv5('cover_id', doc.guid))))
-              : null,
-        };
-        return record(templateJson(root.toJSON()), 'row');
-      });
-
-      return { ...archive, rows: values, row_metas: rowMetas };
+      return captureArchiveRows(archive, rows);
     } finally {
       rows.forEach((doc) => doc.destroy());
     }
@@ -221,54 +204,13 @@ export class TemplateSources {
     );
 
     try {
-      const root = doc.getMap('data').get('database');
-
-      if (!(root instanceof Y.Map) || root.get('id') !== id) throw new Error('Template database identity changed');
-      const value = record(templateJson(root.toJSON()), 'database');
-      const views = Object.values(record(value.views, 'database views')).map((view): TemplateDatabaseView => {
-        const source = record(view, 'database view');
-
-        return {
-          ...source,
-          id: uuid(source.id, 'database view'),
-          database_id: id,
-          name: String(source.name ?? ''),
-          layout: Number(source.layout),
-          row_orders: source.row_orders as TemplateDatabaseView['row_orders'],
-          field_orders: source.field_orders as TemplateDatabaseView['field_orders'],
-          group_settings: source.groups ?? [],
-        };
-      });
-      const fields = Object.values(record(value.fields, 'database fields')).map((field) => {
-        const source = record(field, 'database field');
-
-        return {
-          id: source.id,
-          name: source.name ?? '',
-          icon: source.icon ?? '',
-          is_primary: source.is_primary ?? false,
-          field_type: source.ty,
-          type_options: source.type_option ?? {},
-        };
-      });
+      const archive = captureDatabaseArchive(doc, id);
       const after = await this.restore(id);
 
       if (JSON.stringify(state) !== JSON.stringify(after))
         throw new Error('Template database restore generation changed');
       return {
-        archive: {
-          database_id: id,
-          views,
-          fields,
-          rows: [],
-          form_field_settings: Object.fromEntries(
-            views.map((view) => [view.id, record(view.form_field_settings ?? {}, 'Form settings')])
-          ),
-          calculations: Object.fromEntries(
-            views.map((view) => [view.id, (view.calculations ?? []) as TemplateRecord[]])
-          ),
-          row_templates_meta: record(value.metas ?? {}, 'database metadata'),
-        },
+        archive,
         restoreId: state.database_restore_id ?? ORIGINAL_DATABASE_RESTORE_ID,
       };
     } finally {

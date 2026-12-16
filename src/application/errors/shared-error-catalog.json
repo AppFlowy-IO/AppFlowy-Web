@@ -156,6 +156,7 @@
     "SIGN_UP_DISABLED": "Sign-ups are disabled. Contact your administrator to request access.",
     "SIGN_UP_RESTRICTED": "Sign-up is not allowed for this email address. Contact your administrator to request access.",
     "ACCOUNT_SUSPENDED": "Your account is suspended. Contact support for help.",
+    "SAML_SSO_REQUIRED": "Your organization requires single sign-on. Sign in with SSO using your work email.",
     "SAML_PROVISIONING_REQUIRED": "Your account has not been provisioned for this sign-in method. Contact your administrator.",
     "SAML_IDENTITY_CONFLICT": "Your sign-in identity does not match the provisioned account. Contact your administrator.",
     "CURRENT_PASSWORD_INCORRECT": "Your current password is incorrect. Try again."
@@ -722,6 +723,7 @@
     "user_already_exists": "EMAIL_ALREADY_REGISTERED",
     "signup_disabled": "SIGN_UP_DISABLED",
     "user_banned": "ACCOUNT_SUSPENDED",
+    "saml_sso_required": "SAML_SSO_REQUIRED",
     "saml_scim_provisioning_required": "SAML_PROVISIONING_REQUIRED",
     "saml_scim_identity_conflict": "SAML_IDENTITY_CONFLICT",
     "bad_jwt": "SIGN_IN_REQUIRED",

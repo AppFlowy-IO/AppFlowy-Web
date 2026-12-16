@@ -386,6 +386,17 @@ When('I append outline document heading {string}', async ({ page }, text: string
 
   await editor.locator('.text-element').last().click();
   await page.keyboard.press('ControlOrMeta+End');
+  // Ctrl+End scrolls asynchronously. Reach its target before Enter changes
+  // the editor height and the next step records the pre-hover scroll position.
+  await expect
+    .poll(() =>
+      editor.evaluate((element) => {
+        const scroller = element.closest('.appflowy-scroll-container');
+
+        return element.getBoundingClientRect().bottom - (scroller?.getBoundingClientRect().bottom ?? window.innerHeight);
+      })
+    )
+    .toBeLessThan(1);
   await page.keyboard.press('Enter');
   await page.keyboard.type(`# ${text}`);
   await expect(editor.locator('[data-block-type="heading"]').filter({ hasText: text })).toBeVisible();

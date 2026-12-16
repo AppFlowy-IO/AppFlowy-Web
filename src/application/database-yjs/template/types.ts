@@ -7,7 +7,7 @@ export type TemplateCellValue =
   | { type: 'text'; value: string }
   | { type: 'number'; value: string }
   | { type: 'checkbox'; value: boolean }
-  | { type: 'date_time'; value: number }
+  | { type: 'date_time'; value: number; includeTime?: boolean }
   | { type: 'time'; value: number }
   | { type: 'url'; value: string }
   | { type: 'select'; value: string[] }
@@ -92,4 +92,6 @@ export interface DatabaseRowTemplate {
 export interface DatabaseRowTemplateState {
   templates: DatabaseRowTemplate[];
   defaultTemplateId?: string;
+  databaseDefaultId?: string;
+  viewDefaultId?: string;
 }

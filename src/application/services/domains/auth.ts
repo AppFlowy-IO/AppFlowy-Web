@@ -1,4 +1,11 @@
-export { signInWithUrl, verifyToken, getServerInfo, getAuthProviders } from '../js-services/http/auth-api';
+export {
+  signInWithUrl,
+  verifyToken,
+  getServerInfo,
+  getAuthProviders,
+  getSamlLoginOptions,
+  type SamlLoginProvider,
+} from '../js-services/http/auth-api';
 export { getUserAuthInfo, resetPassword, type GoTrueUserAuthInfo } from '../js-services/http/gotrue';
 export {
   loginAuth as login,

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -56,6 +56,17 @@ export function DateTimeCell({
   );
 
   const hasReminder = !!cell?.reminderId;
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [showFullDate, setShowFullDate] = useState(false);
+  const showCopy = isHovering && !!dateStr;
+  const displayValue = cell?.data ? dateStr : placeholder || null;
+
+  const handleTooltipChange = (open: boolean) => {
+    const label = labelRef.current;
+
+    // Measure on demand so mounting a grid never forces layout for every date.
+    setShowFullDate(open && !!label && label.scrollWidth > label.clientWidth);
+  };
 
   const handleOpenChange = useCallback(
     (status: boolean) => {
@@ -75,14 +86,27 @@ export function DateTimeCell({
       data-testid={`datetime-cell-${rowId}-${fieldId}`}
       style={style}
       className={cn(
-        'flex gap-1',
+        'flex min-w-0 gap-1',
+        // Wrapped rows need stable space for the button so hovering cannot change their height.
+        isHovering !== undefined && dateStr && (isHovering || wrap) && 'pr-7',
         !cell?.data && 'text-text-tertiary',
         readOnly ? 'cursor-text' : 'cursor-pointer',
         wrap ? 'flex-wrap whitespace-pre-wrap break-words' : 'flex-nowrap'
       )}
     >
-      {cell?.data ? dateStr : placeholder || null}
-      {hasReminder && <ReminderSvg className={'h-5 w-5'} />}
+      {cell?.data && dateStr && !wrap ? (
+        <Tooltip open={showFullDate && !editing} onOpenChange={handleTooltipChange}>
+          <TooltipTrigger asChild>
+            <span ref={labelRef} className='truncate'>
+              {dateStr}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>{dateStr}</TooltipContent>
+        </Tooltip>
+      ) : (
+        displayValue
+      )}
+      {hasReminder && <ReminderSvg className={'h-5 w-5 shrink-0'} />}
       {editing ? (
         <DateTimeCellPicker
           onCellUpdated={onCellUpdated}
@@ -94,7 +118,7 @@ export function DateTimeCell({
           updateCell={saveCell}
         />
       ) : null}
-      {isHovering && dateStr && (
+      {showCopy && (
         <div className={'absolute right-1 top-1'}>
           <Tooltip>
             <TooltipTrigger asChild>

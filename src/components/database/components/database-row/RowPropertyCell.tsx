@@ -3,10 +3,16 @@ import { useTranslation } from 'react-i18next';
 
 import { FieldType, useCellSelector, useFieldSelector, useReadOnly } from '@/application/database-yjs';
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
+import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { YjsDatabaseKey } from '@/application/types';
+import { ReactComponent as ChevronDown } from '@/assets/icons/alt_arrow_down.svg';
 import ChecklistCell from '@/components/database/components/database-row/checklist/ChecklistCell';
 import FileMediaCell from '@/components/database/components/database-row/file-media/FileMediaCell';
+import { rowFocus } from '@/components/database/components/template/TemplateChoices';
+import { TemplatePropertyValue, useTemplateProperty } from '@/components/database/components/template/TemplateProperty';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 import Cell from 'src/components/database/components/cell/Cell';
@@ -31,6 +37,11 @@ function RowPropertyCell({
   const readOnly = useReadOnly();
   const { field, clock } = useFieldSelector(fieldId);
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
+  const relationTarget =
+    templateStyle && fieldType === FieldType.Relation && field ? parseRelationTypeOption(field).database_id : undefined;
+  const dynamic =
+    templateStyle && (fieldType === FieldType.DateTime || fieldType === FieldType.Person || !!relationTarget);
+  const property = useTemplateProperty(dynamic ? rowId : undefined, fieldId, fieldType, relationTarget);
   const isReadOnlyCell = readOnly || isFieldEditingDisabled(fieldType);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,29 +66,16 @@ function RowPropertyCell({
   const placeholder = useMemo(() => {
     if (fieldType === FieldType.Rollup) return '';
     if (fieldType === FieldType.Formula) return t('grid.formula.editFormula', { defaultValue: 'Edit formula' });
+    if (templateStyle) return t('grid.row.textPlaceholder', { defaultValue: 'Empty' });
     return `${t('button.add')} ${fieldName}`;
-  }, [fieldName, t, fieldType]);
+  }, [fieldName, t, fieldType, templateStyle]);
 
-  return (
-    <div
-      onClick={() => {
-        if (isReadOnlyCell) return;
-        setEditing(true);
-      }}
-      onMouseEnter={() => {
-        if (isReadOnlyCell) return;
-        setHovering(true);
-      }}
-      onMouseLeave={() => {
-        if (isReadOnlyCell) return;
-        setHovering(false);
-      }}
-      className={cn(
-        'relative flex h-fit min-h-[36px] flex-1 flex-wrap items-center overflow-x-hidden rounded-300 px-2 py-2 pr-1 text-sm',
-        !isReadOnlyCell && !isChecklist && 'cursor-pointer hover:bg-fill-content-hover',
-        templateStyle && 'min-h-[30px] py-1.5'
-      )}
-    >
+  const pickerLabel =
+    property && `${fieldName} · ${t('grid.rowTemplate.whenDuplicated', { defaultValue: 'When duplicated' })}`;
+  const content =
+    property?.selected && !editing ? (
+      <TemplatePropertyValue token={property.selected} />
+    ) : (
       <CellComponent
         cell={cell}
         placeholder={placeholder}
@@ -96,6 +94,56 @@ function RowPropertyCell({
             }
           : undefined)}
       />
+    );
+
+  return (
+    <div
+      data-testid={property ? 'template-variable-field-' + fieldId : undefined}
+      data-template-token={property?.selected}
+      onClick={() => {
+        if (isReadOnlyCell) return;
+        setEditing(true);
+      }}
+      onMouseEnter={() => {
+        if (isReadOnlyCell) return;
+        setHovering(true);
+      }}
+      onMouseLeave={() => {
+        if (isReadOnlyCell) return;
+        setHovering(false);
+      }}
+      className={cn(
+        'relative flex h-fit min-h-[36px] flex-1 flex-wrap items-center overflow-x-hidden rounded-300 px-2 py-2 pr-1 text-sm',
+        !isReadOnlyCell && !isChecklist && 'cursor-pointer hover:bg-fill-content-hover',
+        templateStyle && 'min-h-[30px] py-1.5',
+        property && 'min-w-0 flex-nowrap gap-1 py-1'
+      )}
+    >
+      {property && !isReadOnlyCell ? (
+        <>
+          <div className='relative min-w-0 flex-1'>{content}</div>
+          <Tooltip delayDuration={500}>
+            <TooltipTrigger asChild>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon-sm'
+                className={rowFocus}
+                aria-label={pickerLabel}
+                aria-expanded={editing}
+                aria-haspopup='dialog'
+              >
+                <ChevronDown aria-hidden className='h-5 w-5 text-icon-secondary' />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4} className='max-w-xs break-words'>
+              {pickerLabel}
+            </TooltipContent>
+          </Tooltip>
+        </>
+      ) : (
+        content
+      )}
     </div>
   );
 }

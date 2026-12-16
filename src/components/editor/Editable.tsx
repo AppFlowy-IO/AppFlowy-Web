@@ -11,6 +11,7 @@ import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { BlockType } from '@/application/types';
 import { registerSharedAutoScroll } from '@/components/_shared/reorder/sharedAutoScroll';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import BlockPopover from '@/components/editor/components/block-popover';
 import { BlockPopoverProvider } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { useDecorate } from '@/components/editor/components/blocks/code/useDecorate';
@@ -74,6 +75,7 @@ const EditorEditable = () => {
   const { decorateState } = useEditorLocalState();
   const { getMatchDecorations } = useFindReplaceDecorations();
   const editor = useSlate();
+  const isTemplate = useIsTemplateDocument((editor as YjsEditor).sharedRoot?.doc);
   const contentPaddingClassName =
     contentPadding === 'template' ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6';
 
@@ -117,14 +119,15 @@ const EditorEditable = () => {
 
   const { onKeyDown } = useShortcuts(editor);
 
-  const onPaste = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
-    // Slate can handle plain text directly on paste, before its throttled
-    // selectionchange listener has seen the click. Keep insertion in Slate.
+  // Paste and navigation can run before Slate's throttled selectionchange.
+  // Templates also need the caret immediately after mouse-up and Home/End.
+  const syncDOMSelection = useCallback((event: React.SyntheticEvent) => {
     if (ReactEditor.isComposing(editor)) return;
     const selection = event.currentTarget.ownerDocument.getSelection();
 
     if (
       !selection?.rangeCount ||
+      (event.type === 'click' && !selection.isCollapsed) ||
       !ReactEditor.hasSelectableTarget(editor, selection.anchorNode) ||
       !ReactEditor.hasSelectableTarget(editor, selection.focusNode)
     ) return;
@@ -175,19 +178,24 @@ const EditorEditable = () => {
 
       if (e.clientY > bottomArea && e.clientY < bottomArea + 56) {
         const lastBlock = editor.children[editor.children.length - 1] as SlateElement;
+
+        if (!lastBlock) return;
         const isEmptyLine = CustomEditor.getBlockTextContent(lastBlock) === '';
         const type = lastBlock.type;
 
-        if (!lastBlock) return;
         if (isEmptyLine && type === BlockType.Paragraph) {
           editor.select(editor.end([editor.children.length - 1]));
           return;
         }
 
         CustomEditor.addBelowBlock(editor as YjsEditor, lastBlock.blockId as string, BlockType.Paragraph, {});
+      } else if (e.detail === 1 && !e.defaultPrevented && ReactEditor.hasEditableTarget(editor, e.target)) {
+        // Commit the click now. A delayed render could otherwise restore the clicked
+        // offset after the browser has already handled Home or End.
+        syncDOMSelection(e);
       }
     },
-    [editor]
+    [editor, syncDOMSelection]
   );
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -266,7 +274,15 @@ const EditorEditable = () => {
               onCompositionStart={readOnly ? undefined : onCompositionStart}
               onCompositionEnd={() => (editor as YjsEditor).firstBody?.endComposition()}
               onCut={onCut}
-              onPaste={readOnly ? undefined : onPaste}
+              onPaste={readOnly ? undefined : syncDOMSelection}
+              onMouseUp={!readOnly && isTemplate ? syncDOMSelection : undefined}
+              onKeyUp={
+                !readOnly && isTemplate
+                  ? (event) => {
+                      if (event.key === 'End' || event.key === 'Home') syncDOMSelection(event);
+                    }
+                  : undefined
+              }
               onKeyDown={readOnly ? undefined : onKeyDown}
               onMouseDown={handleMouseDown}
               onClick={readOnly ? undefined : handleClick}

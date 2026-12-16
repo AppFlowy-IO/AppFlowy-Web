@@ -12,7 +12,7 @@
  */
 
 import dayjs from 'dayjs';
-import { fromBase64 } from 'lib0/buffer';
+import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
@@ -58,10 +58,7 @@ import {
   readDatabaseRowTemplateState,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
-import {
-  decodeTemplateDocumentSnapshot,
-  readTemplateDocumentEmptiness,
-} from '@/application/database-yjs/template/document';
+import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
@@ -661,7 +658,7 @@ export function useNewRowDispatch() {
         throw new Error('No createRow function');
       }
 
-      const templateState = readDatabaseRowTemplateState(database);
+      const templateState = readDatabaseRowTemplateState(database, undefined, viewId);
       const selectedTemplateId = templateId || (skipDefaultTemplate ? undefined : templateState.defaultTemplateId);
       const storedTemplate = selectedTemplateId
         ? new DatabaseRowTemplateStore(database).prepareForRowCreation(selectedTemplateId)
@@ -671,13 +668,31 @@ export function useNewRowDispatch() {
         throw new Error('templateId does not match any row template');
       }
 
-      // Decode before creating even an unpublished row. Snapshot bytes are
-      // authoritative when legacy isDocumentEmpty metadata is stale.
-      const documentSnapshot = decodeTemplateDocumentSnapshot(storedTemplate?.documentData);
-      const effectiveTemplate =
-        storedTemplate && documentSnapshot
-          ? { ...storedTemplate, isDocumentEmpty: documentSnapshot.isDocumentEmpty }
-          : storedTemplate;
+      const rowId = draft?.id ?? uuidv4();
+      let live: YDoc | undefined;
+
+      if (storedTemplate && !storedTemplate.documentData?.length && !storedTemplate.isDocumentEmpty) {
+        const id = storedTemplate.docViewId;
+        const cached = getCachedRowSubDoc(id) ?? getCachedProviderDoc(id);
+
+        try {
+          live =
+            cached && readTemplateDocumentEmptiness(cached) !== undefined
+              ? cached
+              : (await loadRowDocument?.(id, { maxAttempts: 1 })) ?? undefined;
+        } catch (error) {
+          if (isRecordNotFoundError(error)) throw new ClientValidationError('ROW_TEMPLATE_CONTENT_UNAVAILABLE');
+          throw error;
+        }
+
+        assertCurrent();
+        if (!live) throw new Error('Template document is unavailable');
+      }
+
+      const resolved = storedTemplate
+        ? resolveTemplate(storedTemplate, { documentId: rowDocumentIdFromRowId(rowId), rowId, database }, currentUser, live)
+        : undefined;
+      const effectiveTemplate = resolved?.template;
       const templatePromise = (async () => {
         if (!effectiveTemplate) return undefined;
 
@@ -699,8 +714,6 @@ export function useNewRowDispatch() {
 
         return effectiveTemplate;
       })();
-
-      const rowId = draft?.id ?? uuidv4();
 
       // A reciprocal-link failure may occur after publication. A retry still
       // applies the latest draft and repairs links, without duplicating the row.
@@ -772,42 +785,6 @@ export function useNewRowDispatch() {
         });
 
         if (!alreadyPublished) {
-          let documentState: Uint8Array | undefined;
-
-          if (selectedTemplate && !selectedTemplate.isDocumentEmpty) {
-            let sourceDocument: YDoc | null | undefined;
-
-            try {
-              // An established template is a copy source, not a new row body
-              // awaiting materialization. Let the user retry or choose Empty row.
-              if (!documentSnapshot) {
-                const cachedDocument =
-                  getCachedRowSubDoc(selectedTemplate.docViewId) ?? getCachedProviderDoc(selectedTemplate.docViewId);
-
-                // A failed read leaves a cached shell. Its presence alone does
-                // not establish that the template body can be copied.
-                sourceDocument =
-                  cachedDocument && readTemplateDocumentEmptiness(cachedDocument) !== undefined
-                    ? cachedDocument
-                    : await loadRowDocument?.(selectedTemplate.docViewId, { maxAttempts: 1 });
-              }
-            } catch (error) {
-              if (isRecordNotFoundError(error)) {
-                throw new ClientValidationError('ROW_TEMPLATE_CONTENT_UNAVAILABLE');
-              }
-
-              throw error;
-            }
-
-            assertCurrent();
-            documentState = documentSnapshot
-              ? fromBase64(documentSnapshot.encodedState)
-              : sourceDocument
-              ? Y.encodeStateAsUpdate(sourceDocument)
-              : undefined;
-            if (!documentState) throw new Error('Template document is unavailable');
-          }
-
           if (!workspaceId) throw new Error('A workspace is required to create a row');
           await createCloudRow({
             workspaceId,
@@ -825,7 +802,7 @@ export function useNewRowDispatch() {
             assertCurrent,
             registerRow: () => createRow(rowKey),
             template: selectedTemplate,
-            documentState,
+            documentState: resolved?.documentState,
             historyGroup,
           });
           committed = true;
@@ -877,6 +854,7 @@ export function useNewRowDispatch() {
     [
       bindViewSync,
       calendarSetting,
+      currentUser,
       actorUid,
       createRow,
       currentView,
@@ -981,7 +959,7 @@ export function useDuplicateRowDispatch() {
         let documentState: Uint8Array | undefined;
 
         const cachedDocument = getCachedRowSubDoc(sourceMeta.documentId) ?? getCachedProviderDoc(sourceMeta.documentId);
-        const hasCachedContent = cachedDocument && readTemplateDocumentEmptiness(cachedDocument) === false;
+        const hasCachedContent = cachedDocument && readRowDocumentEmptiness(cachedDocument) === false;
         // Legacy rows may have neither emptiness metadata nor a materialized body.
         // Only an explicit absence result can skip loading an unknown document.
         const needsDocument =
@@ -1005,7 +983,7 @@ export function useDuplicateRowDispatch() {
 
           assertCurrent();
           if (!sourceDoc) throw new Error('Source Row document is unavailable');
-          const empty = readTemplateDocumentEmptiness(sourceDoc);
+          const empty = readRowDocumentEmptiness(sourceDoc);
 
           if (empty === undefined) throw new Error('Source Row document is incomplete');
           if (empty && sourceMeta.isEmptyDocument === false) throw new Error('Source Row document is still empty');
