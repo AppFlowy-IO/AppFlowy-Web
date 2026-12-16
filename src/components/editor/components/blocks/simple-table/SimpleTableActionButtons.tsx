@@ -6,6 +6,7 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 
 import { revealSimpleTableRow } from './SimpleTable.scroll';
 import { useSimpleTableContext } from './SimpleTableContext';
+import { useTableDrag } from './useTableDrag';
 
 function PlusIcon({ className }: { className?: string }) {
   return (
@@ -153,6 +154,11 @@ export function SimpleTableActionButtons() {
     scrollToRight();
   }, [editor, tableBlockId, scrollToRight]);
 
+  const drag = useTableDrag((rows,columns) => {
+    revealAddedRow.current = rows > 0;
+    if (columns > 0) scrollToRight();
+  });
+
   if (!context || context.readOnly) return null;
 
   return (
@@ -162,12 +168,14 @@ export function SimpleTableActionButtons() {
       contentEditable={false}
       onMouseDown={(event) => event.preventDefault()}
     >
+      {drag.indicator}
       {layout && (
         <>
           {/* Add Row — horizontal bar below table, spans visible width */}
           <div
             className="simple-table-add-row-btn"
-            onClick={handleAddRow}
+            onPointerDown={event=>drag.start(event,{axis:'row'})}
+            onClick={event=>{if (!drag.dragged.current || !event.detail) handleAddRow(event);}}
             title="Click to add a new row"
             style={{
               left: layout.scrollLeft,
@@ -181,7 +189,8 @@ export function SimpleTableActionButtons() {
           {/* Add Column — vertical bar at right of visible area */}
           <div
             className="simple-table-add-col-btn"
-            onClick={handleAddCol}
+            onPointerDown={event=>drag.start(event,{axis:'column'})}
+            onClick={event=>{if (!drag.dragged.current || !event.detail) handleAddCol(event);}}
             title="Click to add a new column"
             style={{
               left: layout.scrollLeft + layout.scrollWidth,
@@ -195,7 +204,8 @@ export function SimpleTableActionButtons() {
           {/* Add Corner — bottom-right of visible area */}
           <div
             className="simple-table-add-corner-btn"
-            onClick={handleAddBoth}
+            onPointerDown={event=>drag.start(event,{axis:'both'})}
+            onClick={event=>{if (!drag.dragged.current || !event.detail) handleAddBoth(event);}}
             title="Click to add a new row and column"
             style={{
               left: layout.scrollLeft + layout.scrollWidth,

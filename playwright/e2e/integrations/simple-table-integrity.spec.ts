@@ -331,3 +331,200 @@ test.describe('multiple tables', () => {
     await check(page, initial);
   });
 });
+
+test.describe('table interactions', () => {
+  const button = (page: Page, name: string) =>
+    page.locator('.simple-table-context-menu').getByRole('button', { name, exact: true });
+
+  async function open(page: Page, kind: string, r = 1, c = 1) {
+    await cell(page, r, c).hover();
+    await table(page)
+      .getByRole('button', { name: kind + ' actions', exact: true })
+      .click();
+    await expect(page.locator('.simple-table-context-menu')).toBeVisible();
+  }
+
+  async function pull(page: Page, selector: string, dx: number, dy: number, cancel = false) {
+    const handle = table(page).locator(selector);
+
+    await handle.hover();
+    const rect = await handle.boundingBox();
+
+    if (!rect) throw Error('Missing handle');
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 20 });
+    await expect(table(page).locator('.simple-table-drag-preview')).toBeVisible();
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(table(page).locator('.simple-table-drag-preview')).toHaveCount(0);
+    await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+  }
+
+  for (const row of [true, false]) {
+    test('reorder ' + (row ? 'row' : 'column') + ' keeps IDs and supports immediate history', async ({ page }) => {
+      const source = cell(page, 0, 0);
+      const id = await source.getAttribute('data-block-cell');
+
+      await source.hover();
+      await pull(
+        page,
+        row ? '.simple-table-row-trigger-container button' : '.simple-table-col-trigger-container button',
+        row ? 0 : 340,
+        row ? 84 : 0
+      );
+      const expected = row ? [initial[1], initial[2], initial[0]] : initial.map(([a, b, c]) => [b, c, a]);
+
+      await check(page, expected);
+      await expect(cell(page, row ? 2 : 0, row ? 0 : 2)).toHaveAttribute('data-block-cell', id!);
+      await undo(page);
+      await check(page, initial);
+      await redo(page);
+      await check(page, expected);
+      await page.reload();
+      await check(page, expected);
+    });
+  }
+
+  test('corner expands and shrinks only empty edges in one history step', async ({ page }) => {
+    const handle = '.simple-table-add-corner-btn';
+    const expanded = [...initial.map((row) => [...row, '', '']), Array(5).fill(''), Array(5).fill('')];
+
+    await cell(page, 2, 2).hover();
+    await pull(page, handle, 320, 73);
+    await check(page, expanded);
+    await undo(page);
+    await check(page, initial);
+    await redo(page);
+    await check(page, expanded);
+    await pull(page, handle, -480, -110);
+    await check(page, initial);
+    await undo(page);
+    await check(page, expanded);
+    await redo(page);
+    await page.reload();
+    await check(page, initial);
+  });
+
+  test('add bars resize independently and Escape cancels a drag', async ({ page }) => {
+    await cell(page, 1, 1).hover();
+    await pull(page, '.simple-table-add-row-btn', 0, 75, true);
+    await check(page, initial);
+    await pull(page, '.simple-table-add-row-btn', 0, 75);
+    const taller = [...initial, ['', '', ''], ['', '', '']];
+
+    await check(page, taller);
+    await pull(page, '.simple-table-add-col-btn', 160, 0);
+    await check(
+      page,
+      taller.map((row) => [...row, ''])
+    );
+    await pull(page, '.simple-table-add-row-btn', 0, -74);
+    await check(
+      page,
+      initial.map((row) => [...row, ''])
+    );
+    await pull(page, '.simple-table-add-col-btn', -160, 0);
+    await check(page, initial);
+  });
+
+  test('latest axis alignment wins, individual alignment stays local', async ({ page }) => {
+    const align = async (kind: string, name: string) => {
+      await open(page, kind);
+      await button(page, 'Align').hover();
+      await page.getByRole('menuitemradio', { name, exact: true }).click();
+    };
+
+    const aligned = (r: number, c: number, value: string) =>
+      expect(cell(page, r, c)).toHaveAttribute('data-table-cell-horizontal-align', value);
+
+    await align('Column', 'Center');
+    await aligned(1, 1, 'center');
+    await align('Row', 'Right');
+    await aligned(1, 1, 'right');
+    await aligned(0, 1, 'center');
+    await align('Column', 'Left');
+    await aligned(1, 1, 'left');
+    await aligned(1, 0, 'right');
+    await align('Cell', 'Right');
+    await aligned(1, 1, 'right');
+    await align('Row', 'Center');
+    await page.reload();
+    await aligned(1, 1, 'right');
+    await aligned(1, 0, 'center');
+    await align('Cell', 'Default');
+    await aligned(1, 1, 'center');
+  });
+
+  test('cell colors and Clear contents leave neighbors intact', async ({ page }) => {
+    const target = cell(page, 1, 1);
+    const style = () => target.evaluate((el) => [el.style.color, el.style.backgroundColor]);
+
+    for (const name of ['Text color', 'Cell background color']) {
+      await open(page, 'Cell');
+      await button(page, name).click();
+      await page.getByRole('menuitemradio', { name: 'Purple' }).click();
+    }
+
+    const colors = await style();
+
+    expect(colors.every(Boolean)).toBe(true);
+    const ink = (r:number,c:number) => cell(page,r,c).locator('[data-slate-string]').evaluate(el=>getComputedStyle(el).color);
+
+    expect(await ink(1,1)).not.toBe(await ink(1,0));
+    await open(page, 'Cell');
+    await button(page, 'Clear contents').click();
+    await check(page, [initial[0], ['Delta', '', 'Fox'], initial[2]]);
+    await undo(page);
+    await check(page, initial);
+    await page.reload();
+    await check(page, initial);
+    expect(await style()).toEqual(colors);
+    await page.getByRole('checkbox', { name: 'Read only' }).check();
+    await target.hover();
+    await expect(
+      table(page).locator('.simple-table-action-btn,.simple-table-cell-actions,.simple-table-add-row-btn')
+    ).toHaveCount(0);
+  });
+
+  test('first row menu uses shared controls and keyboard navigation', async ({ page }) => {
+    await open(page, 'Row', 0, 0);
+    const toggle = page.getByRole('switch', { name: 'Header row' });
+
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(table(page)).toHaveClass(/enable-header-row/);
+    await expect(button(page, 'Delete').locator('.simple-table-menu-icon')).toHaveCSS('width', '20px');
+    await button(page, 'Align').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Align')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+  });
+
+  test.describe('wide grid', () => {
+    test.use({ grid: { rows: initial.map((row) => [...row, ...row, ...row]) } });
+    test('fit uses all available width, preserves content and supports history', async ({ page, grid }) => {
+      const overflow = () =>
+        table(page)
+          .locator('.simple-table-scroll-container')
+          .evaluate((el) => el.scrollWidth - el.clientWidth);
+
+      expect(await overflow()).toBeGreaterThan(0);
+      await open(page, 'Column');
+      await button(page, 'Set to page width').click();
+      await expect.poll(overflow).toBe(0);
+      await undo(page);
+      await expect.poll(overflow).toBeGreaterThan(0);
+      await redo(page);
+      await page.reload();
+      await check(page, grid.rows);
+      await expect.poll(overflow).toBe(0);
+    });
+  });
+});

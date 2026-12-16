@@ -70,12 +70,12 @@ describe('Simple table header menus', () => {
     const { openMenu, setIsMenuOpen } = renderMenu(type);
 
     openMenu();
-    const control = screen.getByRole<HTMLInputElement>('switch', { name: label });
+    const control = screen.getByRole<HTMLButtonElement>('switch', { name: label });
 
-    expect(control.checked).toBe(false);
+    expect(control.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByText(label));
     expect(mockUpdateTableData).toHaveBeenLastCalledWith(mockEditor, 'table', { [flag]: true });
-    expect(control.checked).toBe(true);
+    expect(control.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('switch', { name: label })).toBe(control);
     expect(setIsMenuOpen).not.toHaveBeenCalledWith(false);
 
@@ -83,12 +83,12 @@ describe('Simple table header menus', () => {
     await waitFor(() => expect(screen.queryByRole('switch', { name: label })).toBeNull());
     openMenu();
 
-    const reopenedControl = screen.getByRole<HTMLInputElement>('switch', { name: label });
+    const reopenedControl = screen.getByRole<HTMLButtonElement>('switch', { name: label });
 
-    expect(reopenedControl.checked).toBe(true);
+    expect(reopenedControl.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(reopenedControl);
     expect(mockUpdateTableData).toHaveBeenLastCalledWith(mockEditor, 'table', { [flag]: false });
-    expect(reopenedControl.checked).toBe(false);
+    expect(reopenedControl.getAttribute('aria-checked')).toBe('false');
     expect(mockUpdateTableData).toHaveBeenCalledTimes(2);
   });
 

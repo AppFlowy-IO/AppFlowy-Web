@@ -20,7 +20,10 @@ export function resizeSimpleTable(editor: YjsEditor, blockId: string, mode: 'pag
 
   if (!width || !count) return;
   const columnWidth = Math.max(MIN_WIDTH, Math.floor(width / count));
-  const columnWidths = Object.fromEntries(Array.from({ length: count }, (_, index) => [index, columnWidth]));
+  const remainder = Math.max(0, Math.floor(width) - count * columnWidth);
+  const columnWidths = Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [index, columnWidth + (index < remainder ? 1 : 0)])
+  );
 
   CustomEditor.updateTableData(editor, blockId, { column_widths: columnWidths });
 }

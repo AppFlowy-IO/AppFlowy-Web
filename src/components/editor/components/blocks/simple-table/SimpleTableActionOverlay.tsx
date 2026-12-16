@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useSimpleTableContext } from './SimpleTableContext';
-import { ColumnActionTrigger, RowActionTrigger } from './SimpleTableContextMenu';
+import { CellActionTrigger, ColumnActionTrigger, RowActionTrigger } from './SimpleTableContextMenu';
 
 interface ElementBounds {
   top: number;
@@ -43,7 +43,7 @@ export function SimpleTableActionOverlay() {
   const tableBlockId = context?.tableNode.blockId;
 
   useEffect(() => {
-    if (!tableBlockId) {
+    if (!tableBlockId || readOnly) {
       setPos({ viewport: null, table: null, row: null, col: null });
       return;
     }
@@ -136,7 +136,7 @@ export function SimpleTableActionOverlay() {
       scrollContainer.removeEventListener('scroll', schedulePosition);
       if (positionFrame !== null) cancelAnimationFrame(positionFrame);
     };
-  }, [hoveringRow, hoveringColumn, tableBlockId]);
+  }, [hoveringRow, hoveringColumn, tableBlockId, readOnly, context?.tableNode]);
 
   if (!context) return null;
   const viewportLeft = pos.viewport?.left ?? 0;
@@ -159,6 +159,11 @@ export function SimpleTableActionOverlay() {
           )}
         </div>
       </div>
+      {!readOnly && pos.row && hoveringCell && visibleColumnWidth >= 32 && (
+        <div className="absolute pointer-events-auto" style={{left:columnRight - 30,top:pos.row.top + 5}}>
+          <CellActionTrigger row={hoveringCell.row} column={hoveringCell.col}/>
+        </div>
+      )}
       {!readOnly && pos.row && hoveringCell && (
         <div
           className="simple-table-row-trigger-container"

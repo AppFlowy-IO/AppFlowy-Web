@@ -298,6 +298,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## Simple Table data integrity (2026-12-16)
 
+- Phase 2. Move existing child IDs and project changes into Slate on all replicas, including Undo/Redo. Keep drag shrinking limited to empty trailing cells and preserve at least one row and column. Fit to the available width down to Flutter’s 36px column minimum.
+- For conflicting row and column alignment, the latest Web action wins. Cell overrides take priority until reset. Keep the tie-breaker with the cell because Flutter remaps its known axis maps only. Check the Web → Flutter reorder → Web return path and distinguish native display from preservation.
 - Copying a rectangle and pasting its HTML into another row must preserve leading and trailing spaces. Check both clipboard formats and the destination values. Switching tables must clear the old highlights and handle Tab exactly once.
 - Dragging across cells outlines a rectangle. Use that same rectangle for deletion, typing, copying and marks. Browser text selection may include other cells. Test both drag directions, one row and one column, keyboard Undo/Redo, and the saved grid after reload.
 - A tabular paste at the bottom right must grow both axes and retain empty rows and edge cells. Keep the first value at the editing caret. After deleting a column, clearing a row or changing table alignment, test keyboard Undo immediately, without refocusing the editor.

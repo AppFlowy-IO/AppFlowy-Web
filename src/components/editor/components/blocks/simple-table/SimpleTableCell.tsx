@@ -7,6 +7,7 @@ import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { renderColor } from '@/utils/color';
 
 import { getSlateNodeType } from './simple-table.utils';
+import { effectiveAlign } from './SimpleTable.styles';
 import { SimpleTableColumnResizer } from './SimpleTableColumnResizer';
 import { useSimpleTableContext } from './SimpleTableContext';
 
@@ -34,14 +35,15 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
       [children, node.children]
     );
 
-    const horizontalAlign = tableData?.column_aligns?.[colIndex];
-    const bgColor = tableData?.column_colors?.[colIndex];
+    const horizontalAlign = effectiveAlign(tableData ?? {}, rowIndex, colIndex, node.data);
+    const bgColor = node.data?.bgColor || tableData?.column_colors?.[colIndex];
     const width = tableData?.column_widths?.[colIndex] || DEFAULT_COLUMN_WIDTH;
 
     // Report hover state to parent context
     const handleMouseEnter = useCallback(() => {
+      if (readOnly || context?.isMenuOpen) return;
       context?.setHoveringCell({ row: rowIndex, col: colIndex });
-    }, [context, rowIndex, colIndex]);
+    }, [context, rowIndex, colIndex, readOnly]);
 
     return (
       <td
@@ -58,6 +60,7 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
         onMouseEnter={handleMouseEnter}
         style={{
           ...attributes.style,
+          color: node.data?.font_color ? renderColor(node.data.font_color) : undefined,
           backgroundColor: bgColor ? renderColor(bgColor) : undefined,
           minWidth: width ? `${width}px` : undefined,
           width: width ? `${width}px` : undefined,

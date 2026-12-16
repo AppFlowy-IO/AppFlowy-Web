@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
+import { Target, uniformAlignment } from './SimpleTable.styles';
 
 const choices = [
   [TableAlignType.Left, Left],
@@ -25,38 +25,61 @@ const choices = [
   [TableAlignType.Right, Right],
 ] as const;
 
-function tableAlignment(table: SimpleTableNode | null) {
-  if (!table) return;
-  const { column_aligns, row_aligns } = table.data;
-  const rows = table.children.filter(isSimpleTableRowNode);
-  const columns = rows[0]?.children.filter(isSimpleTableCellNode) ?? [];
-  const first = column_aligns?.[0] ?? row_aligns?.[0] ?? TableAlignType.Left;
-
-  // Cells override their row. Only consult the rows for columns without an override.
-  if (columns.some((_, i) => column_aligns?.[i] && column_aligns[i] !== first)) return;
-  if (
-    columns.some((_, i) => !column_aligns?.[i]) &&
-    rows.some((_, i) => (row_aligns?.[i] ?? TableAlignType.Left) !== first)
-  )
-    return;
-  return first;
-}
-
 export function TableAlignmentMenu({
   label,
+  target,
+  reset,
   table,
   onSelect,
 }: {
   label: string;
+  target?: Target;
+  reset?: () => void;
   table: SimpleTableNode | null;
   onSelect: (align: TableAlignType) => void;
 }) {
   const { t } = useTranslation();
+  const current = table ? uniformAlignment(table, target) : undefined;
+
+  return (
+    <TableSubmenu label={label} icon={<Left className='h-5 w-5 text-icon-primary' />}>
+      <DropdownMenuRadioGroup value={current ?? ''}>
+        {choices.map(([value, Icon]) => (
+          <DropdownMenuRadioItem
+            key={value}
+            value={value}
+            className='cursor-pointer gap-2 rounded-300 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick'
+            onSelect={() => onSelect(value)}
+          >
+            <Icon className='h-5 w-5 text-icon-primary' />
+            {t(`document.plugins.googleDrive.align${value}`)}
+            {value === current && <DropdownMenuItemTick />}
+          </DropdownMenuRadioItem>
+        ))}
+        {reset && (
+          <DropdownMenuRadioItem value='default' onSelect={reset} className='cursor-pointer rounded-300'>
+            {t('colors.default', 'Default')}
+          </DropdownMenuRadioItem>
+        )}
+      </DropdownMenuRadioGroup>
+    </TableSubmenu>
+  );
+}
+
+export function TableSubmenu({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const [mode, setMode] = useState<'hover' | 'focus' | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const current = mode ? tableAlignment(table) : undefined;
+
   const cancelClose = () => clearTimeout(timer.current);
 
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -80,7 +103,7 @@ export function TableAlignmentMenu({
         <Button
           ref={trigger}
           variant='ghost'
-          className='justify-start data-[state=open]:bg-fill-content-hover'
+          className='simple-table-menu-item justify-start data-[state=open]:bg-fill-content-hover'
           onMouseEnter={() => {
             cancelClose();
             setMode((previous) => previous ?? 'hover');
@@ -97,12 +120,13 @@ export function TableAlignmentMenu({
             }
           }}
         >
-          <Left className='h-5 w-5 text-icon-primary' />
+          {icon}
           {label}
           <Chevron className='ml-auto h-5 w-5 text-icon-tertiary [&_path]:stroke-current' />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        ref={panel}
         side='right'
         sideOffset={12}
         align='start'
@@ -122,20 +146,7 @@ export function TableAlignmentMenu({
           }
         }}
       >
-        <DropdownMenuRadioGroup ref={panel} value={current ?? ''}>
-          {choices.map(([value, Icon]) => (
-            <DropdownMenuRadioItem
-              key={value}
-              value={value}
-              className='cursor-pointer gap-2 rounded-300 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick'
-              onSelect={() => onSelect(value)}
-            >
-              <Icon className='h-5 w-5 text-icon-primary' />
-              {t(`document.plugins.googleDrive.align${value}`)}
-              {value === current && <DropdownMenuItemTick />}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+        {children}
       </DropdownMenuContent>
     </DropdownMenu>
   );

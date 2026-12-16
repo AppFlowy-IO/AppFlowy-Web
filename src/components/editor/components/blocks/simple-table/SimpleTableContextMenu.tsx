@@ -1,19 +1,26 @@
-import { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { TableAlignType } from '@/application/types';
-import { Popover } from '@/components/_shared/popover/Popover';
-import { Switch } from '@/components/_shared/switch/Switch';
+import { alignTableAxis, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import { AlignType } from '@/application/types';
+import { ReactComponent as More } from '@/assets/icons/more.svg';
+import { ReactComponent as Palette } from '@/assets/icons/palette.svg';
+import { Button } from '@/components/ui/button';
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
 import { renderColor } from '@/utils/color';
 
+import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 import { resizeSimpleTable } from './SimpleTable.layout';
-import { scrollSimpleTableFromMenu } from './SimpleTable.scroll';
 import { useSimpleTableContext } from './SimpleTableContext';
-import { SimpleTableMenuIcons } from './SimpleTableMenuIcons';
+import { SimpleTableMenuIcons as icons } from './SimpleTableMenuIcons';
+import { TableAlignmentMenu, TableSubmenu } from './TableAlignmentMenu';
+import { tableCommand, useTableDrag } from './useTableDrag';
 
-// Background color palette matching desktop Flutter (free tier)
 const TABLE_BG_COLORS = [
   { id: '', label: 'Default' },
   { id: 'bg-color-14', label: 'Purple' },
@@ -27,576 +34,263 @@ const TABLE_BG_COLORS = [
   { id: 'bg-color-12', label: 'Blue' },
 ];
 
-// ============================================================================
-// Menu components
-// ============================================================================
-
-export interface MenuAction {
+function Colors({
+  label,
+  value,
+  onChange,
+  text = false,
+}: {
   label: string;
-  icon?: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  destructive?: boolean;
-  divider?: boolean;
-  colorPicker?: boolean;
-  onSelectColor?: (colorId: string) => void;
-  selectedColor?: string;
-  alignPicker?: boolean;
-  onSelectAlign?: (align: TableAlignType) => void;
-  selectedAlign?: TableAlignType;
-  checked?: boolean;
-  onCheckedChange?: (checked: boolean) => void;
-}
+  value?: string;
+  onChange: (id: string) => void;
+  text?: boolean;
+}) {
+  const { t } = useTranslation();
 
-function MenuDivider() {
-  return <div className="simple-table-menu-divider" />;
-}
+  return (
+    <TableSubmenu label={label} icon={<Palette className='h-5 w-5 text-icon-primary' />}>
+      <div className='simple-table-color-picker p-2'>
+        <div className='mb-2 text-xs text-text-secondary'>
+          {text ? label : t('document.plugins.table.bgColor', 'Background color')}
+        </div>
+        <DropdownMenuRadioGroup className='grid grid-cols-5 gap-1' value={value || 'default'}>
+          {TABLE_BG_COLORS.map(({ id, label: name }) => {
+            const color = text ? id.replace('bg-', 'text-') : id;
+            const title = t('colors.' + name.toLowerCase(), name);
+            const paint = color ? renderColor(color) : undefined;
 
-export function SimpleTableMenuItem({ action }: { action: MenuAction }) {
-  if (action.colorPicker) {
-    return <ColorMenuItem action={action} />;
-  }
-
-  if (action.alignPicker) {
-    return <AlignMenuItem action={action} />;
-  }
-
-  if (action.onCheckedChange) {
-    return (
-      <label className="simple-table-menu-item simple-table-menu-toggle">
-        {action.icon && <span className="simple-table-menu-item-icon">{action.icon}</span>}
-        <span>{action.label}</span>
-        <Switch
-          size="small"
-          className="simple-table-menu-switch"
-          checked={action.checked ?? false}
-          onChange={(_, checked) => action.onCheckedChange?.(checked)}
-          inputProps={{ role: 'switch', 'aria-label': action.label }}
-          sx={(theme) => ({
-            '& .MuiSwitch-track': {
-              backgroundColor: '#e0e0e0',
-              ...theme.applyStyles('dark', { backgroundColor: '#39393d' }),
-            },
+            return (
+              <DropdownMenuRadioItem
+                key={name}
+                value={color || 'default'}
+                title={title}
+                aria-label={title}
+                className='simple-table-color-swatch h-7 w-7 cursor-pointer justify-center rounded-300 border border-border-primary p-0 data-[state=checked]:border-border-theme-thick'
+                style={text ? { color: paint } : { backgroundColor: paint }}
+                onSelect={() => onChange(color)}
+              >
+                {text ? 'A' : !color ? '∅' : null}
+              </DropdownMenuRadioItem>
+            );
           })}
-        />
-      </label>
-    );
-  }
-
-  return (
-    <button
-      className={`simple-table-menu-item ${action.destructive ? 'simple-table-menu-delete' : ''}`}
-      onClick={action.onClick}
-      disabled={action.disabled}
-    >
-      {action.icon && <span className="simple-table-menu-item-icon">{action.icon}</span>}
-      <span>{action.label}</span>
-    </button>
+        </DropdownMenuRadioGroup>
+      </div>
+    </TableSubmenu>
   );
 }
-
-function ColorMenuItem({ action }: { action: MenuAction }) {
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const ref = useRef<HTMLButtonElement>(null);
-  const isOpen = Boolean(anchorEl);
-
-  return (
-    <>
-      <button
-        ref={ref}
-        className="simple-table-menu-item"
-        onClick={() => setAnchorEl(ref.current)}
-      >
-        {action.icon && <span className="simple-table-menu-item-icon">{action.icon}</span>}
-        <span>{action.label}</span>
-        {SimpleTableMenuIcons.submenuArrow}
-      </button>
-      <Popover
-        open={isOpen}
-        anchorEl={anchorEl}
-        onClose={() => setAnchorEl(null)}
-        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-        slotProps={{ paper: { className: 'simple-table-context-menu' } }}
-      >
-        <div className="simple-table-color-picker">
-          <div className="simple-table-color-picker-title">Background color</div>
-          <div className="simple-table-color-picker-grid">
-            {TABLE_BG_COLORS.map((color) => {
-              const bgValue = color.id ? renderColor(color.id) : 'transparent';
-              const isSelected = action.selectedColor === color.id ||
-                (!action.selectedColor && !color.id);
-
-              return (
-                <button
-                  key={color.id || 'default'}
-                  className={`simple-table-color-swatch ${isSelected ? 'selected' : ''}`}
-                  title={color.label}
-                  style={{ backgroundColor: bgValue }}
-                  onClick={() => {
-                    action.onSelectColor?.(color.id);
-                    setAnchorEl(null);
-                  }}
-                />
-              );
-            })}
-          </div>
-        </div>
-      </Popover>
-    </>
-  );
-}
-
-function AlignLeftIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
-      <path d="M3 4h10M3 8h6M3 12h8" />
-    </svg>
-  );
-}
-
-function AlignCenterIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
-      <path d="M3 4h10M5 8h6M4 12h8" />
-    </svg>
-  );
-}
-
-function AlignRightIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
-      <path d="M3 4h10M7 8h6M5 12h8" />
-    </svg>
-  );
-}
-
-function AlignMenuItem({ action }: { action: MenuAction }) {
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const ref = useRef<HTMLButtonElement>(null);
-  const isOpen = Boolean(anchorEl);
-
-  const alignOptions = [
-    { value: TableAlignType.Left, label: 'Left', icon: <AlignLeftIcon /> },
-    { value: TableAlignType.Center, label: 'Center', icon: <AlignCenterIcon /> },
-    { value: TableAlignType.Right, label: 'Right', icon: <AlignRightIcon /> },
-  ];
-
-  return (
-    <>
-      <button
-        ref={ref}
-        className="simple-table-menu-item"
-        onClick={() => setAnchorEl(ref.current)}
-      >
-        {action.icon && <span className="simple-table-menu-item-icon">{action.icon}</span>}
-        <span>{action.label}</span>
-        {SimpleTableMenuIcons.submenuArrow}
-      </button>
-      <Popover
-        open={isOpen}
-        anchorEl={anchorEl}
-        onClose={() => setAnchorEl(null)}
-        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-        slotProps={{ paper: { className: 'simple-table-context-menu' } }}
-      >
-        <div className="simple-table-menu-list" style={{ minWidth: '140px' }}>
-          {alignOptions.map((opt) => (
-            <button
-              key={opt.value}
-              className={`simple-table-menu-item ${action.selectedAlign === opt.value ? 'active' : ''}`}
-              onClick={() => {
-                action.onSelectAlign?.(opt.value);
-                setAnchorEl(null);
-              }}
-            >
-              <span className="simple-table-menu-item-icon">{opt.icon}</span>
-              <span>{opt.label}</span>
-            </button>
-          ))}
-        </div>
-      </Popover>
-    </>
-  );
-}
-
-// ============================================================================
-// Action trigger icon buttons
-// ============================================================================
-
-/**
- * Row grip icon — two horizontal lines inside a circle.
- * Positioned at the LEFT of the row.
- */
-const RowGripButton = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { isOpen: boolean }>(
-  ({ isOpen, ...props }, ref) => (
-    <div
-      ref={ref}
-      {...props}
-      contentEditable={false}
-      className={`simple-table-action-btn ${isOpen ? 'active' : ''}`}
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <path d="M4 5.5h6M4 8.5h6" />
-      </svg>
-    </div>
-  ),
-);
-
-/**
- * Column grip icon — two vertical lines inside a circle.
- * Positioned at the TOP of the column.
- */
-const ColGripButton = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { isOpen: boolean }>(
-  ({ isOpen, ...props }, ref) => (
-    <div
-      ref={ref}
-      {...props}
-      contentEditable={false}
-      className={`simple-table-action-btn ${isOpen ? 'active' : ''}`}
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <path d="M5.5 4v6M8.5 4v6" />
-      </svg>
-    </div>
-  ),
-);
-
-// ============================================================================
-// Row action trigger
-// ============================================================================
 
 export function RowActionTrigger({ rowIndex }: { rowIndex: number }) {
-  const context = useSimpleTableContext();
-  const editor = useSlateStatic() as YjsEditor;
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const buttonRef = useRef<HTMLDivElement>(null);
-
-  const isOpen = Boolean(anchorEl);
-
-  const handleClick = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setAnchorEl(buttonRef.current);
-    context?.setIsMenuOpen(true);
-  }, [context]);
-
-  const handleClose = useCallback(() => {
-    setAnchorEl(null);
-    context?.setIsMenuOpen(false);
-    // Clear hover state so overlay recalculates on next hover
-    context?.setHoveringCell(null);
-    if (!editor.readOnly) ReactEditor.focus(editor);
-  }, [context, editor]);
-
-  const tableBlockId = context?.tableNode.blockId ?? '';
-  const rowCount = context?.rowCount ?? 0;
-
-  const actions = useMemo<MenuAction[]>(() => {
-    const items: MenuAction[] = [
-      {
-        label: 'Insert above',
-        icon: SimpleTableMenuIcons.insertRowAbove,
-        onClick: () => {
-          CustomEditor.insertTableRow(editor, tableBlockId, rowIndex);
-          handleClose();
-        },
-      },
-      {
-        label: 'Insert below',
-        icon: SimpleTableMenuIcons.insertRowBelow,
-        onClick: () => {
-          CustomEditor.insertTableRow(editor, tableBlockId, rowIndex + 1);
-          handleClose();
-        },
-      },
-      { label: '', divider: true, onClick: () => undefined },
-      ...(rowIndex === 0
-        ? [{
-            label: 'Header row',
-            icon: SimpleTableMenuIcons.headerRow,
-            checked: context?.tableNode.data.enable_header_row ?? false,
-            onCheckedChange: (checked: boolean) => {
-              CustomEditor.updateTableData(editor, tableBlockId, { enable_header_row: checked });
-            },
-            onClick: () => undefined,
-          }]
-        : []),
-      {
-        label: 'Color',
-        icon: SimpleTableMenuIcons.color,
-        colorPicker: true,
-        selectedColor: (context?.tableNode.data.row_colors?.[rowIndex] as string) || '',
-        onSelectColor: (colorId: string) => {
-          const rowColors = { ...(context?.tableNode.data.row_colors || {}) };
-
-          if (colorId) {
-            rowColors[rowIndex] = colorId;
-          } else {
-            delete rowColors[rowIndex];
-          }
-
-          CustomEditor.updateTableData(editor, tableBlockId, { row_colors: rowColors });
-          handleClose();
-        },
-        onClick: () => undefined,
-      },
-      {
-        label: 'Align',
-        icon: SimpleTableMenuIcons.align,
-        alignPicker: true,
-        selectedAlign: context?.tableNode.data.row_aligns?.[rowIndex],
-        onSelectAlign: (align: TableAlignType) => {
-          const rowAligns = { ...(context?.tableNode.data.row_aligns || {}) };
-
-          rowAligns[rowIndex] = align;
-          CustomEditor.updateTableData(editor, tableBlockId, { row_aligns: rowAligns });
-          handleClose();
-        },
-        onClick: () => undefined,
-      },
-      { label: '', divider: true, onClick: () => undefined },
-      {
-        label: 'Set to page width',
-        icon: SimpleTableMenuIcons.setPageWidth,
-        onClick: () => {
-          resizeSimpleTable(editor, tableBlockId, 'page');
-          handleClose();
-        },
-      },
-      {
-        label: 'Distribute columns evenly',
-        icon: SimpleTableMenuIcons.distribute,
-        onClick: () => {
-          resizeSimpleTable(editor, tableBlockId, 'even');
-          handleClose();
-        },
-      },
-      { label: '', divider: true, onClick: () => undefined },
-      {
-        label: 'Duplicate',
-        icon: SimpleTableMenuIcons.duplicate,
-        onClick: () => {
-          CustomEditor.duplicateTableRow(editor, tableBlockId, rowIndex);
-          handleClose();
-        },
-      },
-      {
-        label: 'Clear contents',
-        icon: SimpleTableMenuIcons.clearContents,
-        onClick: () => {
-          CustomEditor.clearTableRowContent(editor, tableBlockId, rowIndex);
-          handleClose();
-        },
-      },
-      {
-        label: 'Delete',
-        icon: SimpleTableMenuIcons.deleteRow,
-        destructive: true,
-        onClick: () => {
-          CustomEditor.deleteTableRow(editor, tableBlockId, rowIndex);
-          handleClose();
-        },
-        disabled: rowCount <= 1,
-      },
-    ];
-
-    return items;
-  }, [editor, tableBlockId, rowIndex, rowCount, context, handleClose]);
-
-  if (!context || context.readOnly) return null;
-
-  return (
-    <>
-      <RowGripButton ref={buttonRef} isOpen={isOpen} onClick={handleClick} />
-      <Popover
-        open={isOpen}
-        anchorEl={anchorEl}
-        onClose={handleClose}
-        onWheel={(event) => scrollSimpleTableFromMenu(event, buttonRef.current?.closest('.simple-table') ?? null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-        slotProps={{
-          paper: {
-            className: 'simple-table-context-menu',
-          },
-        }}
-      >
-        <div className="simple-table-menu-list">
-          {actions.map((action, i) =>
-            action.divider ? <MenuDivider key={i} /> : <SimpleTableMenuItem key={i} action={action} />,
-          )}
-        </div>
-      </Popover>
-    </>
-  );
+  return <Actions axis='row' index={rowIndex} />;
 }
 
-// ============================================================================
-// Column action trigger
-// ============================================================================
-
 export function ColumnActionTrigger({ colIndex }: { colIndex: number }) {
+  return <Actions axis='column' index={colIndex} />;
+}
+
+export function CellActionTrigger({ row, column }: { row: number; column: number }) {
+  return <Actions axis='cell' index={row} column={column} />;
+}
+
+const divider = <div className='my-1 border-t border-border-primary' />;
+
+function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; index: number; column?: number }) {
   const context = useSimpleTableContext();
   const editor = useSlateStatic() as YjsEditor;
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const buttonRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const drag = useTableDrag();
+  const setMenu = context?.setIsMenuOpen;
 
-  const isOpen = Boolean(anchorEl);
-
-  const handleClick = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setAnchorEl(buttonRef.current);
-    context?.setIsMenuOpen(true);
-  }, [context]);
-
-  const handleClose = useCallback(() => {
-    setAnchorEl(null);
-    context?.setIsMenuOpen(false);
-    context?.setHoveringCell(null);
-    if (!editor.readOnly) ReactEditor.focus(editor);
-  }, [context, editor]);
-
-  const tableBlockId = context?.tableNode.blockId ?? '';
-  const colCount = context?.columnCount ?? 0;
-
-  const actions = useMemo<MenuAction[]>(() => {
-    const items: MenuAction[] = [
-      {
-        label: 'Insert left',
-        icon: SimpleTableMenuIcons.insertColumnLeft,
-        onClick: () => {
-          CustomEditor.insertTableColumn(editor, tableBlockId, colIndex);
-          handleClose();
-        },
-      },
-      {
-        label: 'Insert right',
-        icon: SimpleTableMenuIcons.insertColumnRight,
-        onClick: () => {
-          CustomEditor.insertTableColumn(editor, tableBlockId, colIndex + 1);
-          handleClose();
-        },
-      },
-      { label: '', divider: true, onClick: () => undefined },
-      ...(colIndex === 0
-        ? [{
-            label: 'Header column',
-            icon: SimpleTableMenuIcons.headerColumn,
-            checked: context?.tableNode.data.enable_header_column ?? false,
-            onCheckedChange: (checked: boolean) => {
-              CustomEditor.updateTableData(editor, tableBlockId, { enable_header_column: checked });
-            },
-            onClick: () => undefined,
-          }]
-        : []),
-      {
-        label: 'Color',
-        icon: SimpleTableMenuIcons.color,
-        colorPicker: true,
-        selectedColor: (context?.tableNode.data.column_colors?.[colIndex] as string) || '',
-        onSelectColor: (colorId: string) => {
-          const colColors = { ...(context?.tableNode.data.column_colors || {}) };
-
-          if (colorId) {
-            colColors[colIndex] = colorId;
-          } else {
-            delete colColors[colIndex];
-          }
-
-          CustomEditor.updateTableData(editor, tableBlockId, { column_colors: colColors });
-          handleClose();
-        },
-        onClick: () => undefined,
-      },
-      {
-        label: 'Align',
-        icon: SimpleTableMenuIcons.align,
-        alignPicker: true,
-        selectedAlign: context?.tableNode.data.column_aligns?.[colIndex],
-        onSelectAlign: (align: TableAlignType) => {
-          const colAligns = { ...(context?.tableNode.data.column_aligns || {}) };
-
-          colAligns[colIndex] = align;
-          CustomEditor.updateTableData(editor, tableBlockId, { column_aligns: colAligns });
-          handleClose();
-        },
-        onClick: () => undefined,
-      },
-      { label: '', divider: true, onClick: () => undefined },
-      {
-        label: 'Set to page width',
-        icon: SimpleTableMenuIcons.setPageWidth,
-        onClick: () => {
-          resizeSimpleTable(editor, tableBlockId, 'page');
-          handleClose();
-        },
-      },
-      {
-        label: 'Distribute columns evenly',
-        icon: SimpleTableMenuIcons.distribute,
-        onClick: () => {
-          resizeSimpleTable(editor, tableBlockId, 'even');
-          handleClose();
-        },
-      },
-      { label: '', divider: true, onClick: () => undefined },
-      {
-        label: 'Duplicate',
-        icon: SimpleTableMenuIcons.duplicate,
-        onClick: () => {
-          CustomEditor.duplicateTableColumn(editor, tableBlockId, colIndex);
-          handleClose();
-        },
-      },
-      {
-        label: 'Clear contents',
-        icon: SimpleTableMenuIcons.clearContents,
-        onClick: () => {
-          CustomEditor.clearTableColumnContent(editor, tableBlockId, colIndex);
-          handleClose();
-        },
-      },
-      {
-        label: 'Delete',
-        icon: SimpleTableMenuIcons.deleteColumn,
-        destructive: true,
-        onClick: () => {
-          CustomEditor.deleteTableColumn(editor, tableBlockId, colIndex);
-          handleClose();
-        },
-        disabled: colCount <= 1,
-      },
-    ];
-
-    return items;
-  }, [editor, tableBlockId, colIndex, colCount, context, handleClose]);
+  useEffect(() => {
+    if (open) return () => setMenu?.(false);
+  }, [open, setMenu]);
 
   if (!context || context.readOnly) return null;
+  const { tableNode: table, rowCount, columnCount } = context;
+  const id = table.blockId;
+  const row = axis === 'row';
+  const cell =
+    axis === 'cell'
+      ? table.children.filter(isSimpleTableRowNode)[index]?.children.filter(isSimpleTableCellNode)[column ?? 0]
+      : undefined;
+
+  if (axis === 'cell' && !cell) return null;
+  const target = row ? { row: index } : cell ? { row: index, column } : { column: index };
+  const header = row ? 'enable_header_row' : 'enable_header_column';
+  const colorKey = row ? 'row_colors' : 'column_colors';
+  const label = (key: string, fallback: string) => t('document.plugins.simpleTable.moreActions.' + key, fallback);
+  const headerLabel = row ? label('headerRow', 'Header row') : label('headerColumn', 'Header column');
+  const insert = row ? CustomEditor.insertTableRow : CustomEditor.insertTableColumn;
+  const duplicate = row ? CustomEditor.duplicateTableRow : CustomEditor.duplicateTableColumn;
+  const clear = row ? CustomEditor.clearTableRowContent : CustomEditor.clearTableColumnContent;
+  const remove = row ? CustomEditor.deleteTableRow : CustomEditor.deleteTableColumn;
+  const update = (data: Record<string, unknown>) => CustomEditor.updateTableData(editor, cell?.blockId ?? id, data);
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    setMenu?.(next);
+    if (!next) context.setHoveringCell(null);
+  };
+
+  const run = (command: () => void) => {
+    tableCommand(editor, command);
+    toggle(false);
+    if (!editor.readOnly) ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
+  };
+
+  const item = (title: string, icon: React.ReactNode, command: () => void, danger = false, disabled = false) => (
+    <Button
+      variant='ghost'
+      danger={danger}
+      className='simple-table-menu-item justify-start'
+      disabled={disabled}
+      onClick={() => run(command)}
+    >
+      {icon}
+      {title}
+    </Button>
+  );
 
   return (
     <>
-      <ColGripButton ref={buttonRef} isOpen={isOpen} onClick={handleClick} />
-      <Popover
-        open={isOpen}
-        anchorEl={anchorEl}
-        onClose={handleClose}
-        onWheel={(event) => scrollSimpleTableFromMenu(event, buttonRef.current?.closest('.simple-table') ?? null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'center' }}
-        slotProps={{
-          paper: {
-            className: 'simple-table-context-menu',
-          },
-        }}
-      >
-        <div className="simple-table-menu-list">
-          {actions.map((action, i) =>
-            action.divider ? <MenuDivider key={i} /> : <SimpleTableMenuItem key={i} action={action} />,
+      {drag.indicator}
+      <Popover open={open} onOpenChange={toggle} modal={false}>
+        <PopoverTrigger asChild>
+          <Button
+            variant='ghost'
+            size='icon-sm'
+            aria-label={row ? 'Row actions' : cell ? 'Cell actions' : 'Column actions'}
+            className={
+              cell
+                ? 'simple-table-cell-actions bg-surface-layer-03'
+                : 'simple-table-action-btn ' + (open ? 'active' : '')
+            }
+            onPointerDown={(e) => {
+              if (axis !== 'cell') drag.start(e, { axis, index });
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (drag.dragged.current && e.detail) e.preventDefault();
+            }}
+          >
+            {cell ? (
+              <More />
+            ) : (
+              <svg
+                width='14'
+                height='14'
+                viewBox='0 0 14 14'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='1.5'
+                strokeLinecap='round'
+              >
+                <path d={row ? 'M4 5.5h6M4 8.5h6' : 'M5.5 4v6M8.5 4v6'} />
+              </svg>
+            )}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align={row ? 'start' : 'center'}
+          sideOffset={4}
+          collisionPadding={8}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+          onKeyDown={(event) => {
+            if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !event.currentTarget.contains(event.target as Node))
+              return;
+            event.preventDefault();
+            const controls = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+            const i = controls.indexOf(document.activeElement as HTMLButtonElement);
+
+            controls[(i + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length]?.focus();
+          }}
+          className='simple-table-context-menu simple-table-block-menu z-[1400] flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto bg-surface-layer-04 p-2'
+        >
+          {!cell && (
+            <>
+              {item(
+                row ? label('insertAbove', 'Insert above') : label('insertLeft', 'Insert left'),
+                row ? icons.insertRowAbove : icons.insertColumnLeft,
+                () => insert(editor, id, index)
+              )}
+              {item(
+                row ? label('insertBelow', 'Insert below') : label('insertRight', 'Insert right'),
+                row ? icons.insertRowBelow : icons.insertColumnRight,
+                () => insert(editor, id, index + 1)
+              )}
+              {divider}
+              {index === 0 && (
+                <label className='simple-table-menu-item flex cursor-pointer items-center gap-2 rounded-300 px-2 py-1.5 text-sm text-text-primary hover:bg-fill-content-hover'>
+                  {row ? icons.headerRow : icons.headerColumn}
+                  {headerLabel}
+                  <Switch
+                    className='ml-auto'
+                    checked={!!table.data[header]}
+                    aria-label={headerLabel}
+                    onCheckedChange={(checked) => tableCommand(editor, () => update({ [header]: checked }))}
+                  />
+                </label>
+              )}
+            </>
           )}
-        </div>
+          {cell && (
+            <Colors
+              text
+              label={label('textColor', 'Text color')}
+              value={cell.data?.font_color}
+              onChange={(value) => run(() => update({ font_color: value || undefined }))}
+            />
+          )}
+          <Colors
+            label={cell ? label('cellBackgroundColor', 'Cell background color') : label('color', 'Color')}
+            value={cell ? cell.data?.bgColor : table.data[colorKey]?.[index]}
+            onChange={(value) =>
+              run(() =>
+                update(
+                  cell
+                    ? { bgColor: value || undefined }
+                    : { [colorKey]: { ...table.data[colorKey], [index]: value || undefined } }
+                )
+              )
+            }
+          />
+          <TableAlignmentMenu
+            table={table}
+            target={target}
+            reset={cell?.data?.align ? () => run(() => update({ align: undefined })) : undefined}
+            label={label('align', 'Align')}
+            onSelect={(align) =>
+              run(() =>
+                axis === 'cell'
+                  ? update({ align: align.toLowerCase() as AlignType })
+                  : alignTableAxis(editor, id, axis, index, align)
+              )
+            }
+          />
+          {divider}
+          {!cell && (
+            <>
+              {item(label('setToPageWidth', 'Set to page width'), icons.setPageWidth, () =>
+                resizeSimpleTable(editor, id, 'page')
+              )}
+              {item(label('distributeColumnsWidth', 'Distribute columns evenly'), icons.distribute, () =>
+                resizeSimpleTable(editor, id, 'even')
+              )}
+              {divider}
+              {item(label('duplicate', 'Duplicate'), icons.duplicate, () => duplicate(editor, id, index))}
+            </>
+          )}
+          {item(label('clearContents', 'Clear contents'), icons.clearContents, () =>
+            cell ? replaceTableCells(editor, [cell.blockId], '') : clear(editor, id, index)
+          )}
+          {!cell &&
+            item(
+              label('delete', 'Delete'),
+              row ? icons.deleteRow : icons.deleteColumn,
+              () => remove(editor, id, index),
+              true,
+              (row ? rowCount : columnCount) <= 1
+            )}
+        </PopoverContent>
       </Popover>
     </>
   );
