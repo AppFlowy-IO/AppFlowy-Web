@@ -22,7 +22,6 @@ jest.mock('../PresentationSettingsDropdown', () => ({
     {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
   </select></label>,
 }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => children,
@@ -163,10 +162,10 @@ test('restored unreviewed selections cannot generate and can still be reviewed',
   expect(screen.getByRole('button', { name: 'Use this template' })).toBeTruthy();
 });
 
-test('switching from a saved template to a built-in design clears its reference', async () => {
+test('switching from a saved template to automatic design clears its reference', async () => {
   render(<Setup initialStyle={saved} />);
   await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'AppFlowy themes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));
   await settle();
   expect(selected).toHaveBeenLastCalledWith(builtin);
   expect(assessPresentation).not.toHaveBeenCalled();

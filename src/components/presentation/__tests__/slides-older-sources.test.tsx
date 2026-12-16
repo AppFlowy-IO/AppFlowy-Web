@@ -61,11 +61,9 @@ function preview(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProp
     styles: [style],
     style,
     plan: { title: 'Story', slides: [slide] },
-    onPlan: () => undefined,
     onStage: () => undefined,
     stage: 'preview',
-    canEdit: false,
-    hasOutlineChanges: false,
+    canRegenerate: false,
     sourceChanged: true,
     origin: 'Saved presentation',
   } as unknown as SlidesWorkflowProps;

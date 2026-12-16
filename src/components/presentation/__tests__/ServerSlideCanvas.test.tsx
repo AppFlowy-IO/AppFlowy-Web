@@ -190,3 +190,40 @@ test('narrow charts keep label proportions and wrap each complete label inside i
     });
   }
 });
+
+test.each([
+  ['4AAFF5', 'rgb(0, 0, 0)'],
+  ['112233', 'rgb(255, 255, 255)'],
+])('keeps table headers readable on %s in both preview sizes', async (accent, headerInk) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [
+      {
+        ...scene.slides[0],
+        background: '112233',
+        elements: [
+          {
+            kind: 'table',
+            id: 'metrics',
+            bounds: { x: 64, y: 280, width: 1152, height: 330 },
+            columns: ['Measure', 'Target'],
+            rows: [['Delivery', '95%']],
+            font: 'Arial',
+            color: 'FFFFFF',
+            accent,
+          },
+        ],
+      },
+    ],
+  });
+  render(<Preview />);
+  const headers = await screen.findAllByRole('columnheader', { name: 'Target' });
+
+  expect(headers).toHaveLength(2);
+  for (const header of headers) {
+    expect(header.closest('thead')?.style.color).toBe(headerInk);
+    expect(header.closest('table')?.style.color).toBe('rgb(0, 0, 0)');
+  }
+
+  expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
+});

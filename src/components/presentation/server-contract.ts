@@ -103,7 +103,7 @@ export interface AssessmentResponse {
 }
 export interface GenerationRequest extends AssessmentInput {
   requestId: string; task: 'slides' | 'mindmap'; artifact?: VersionedId | null;
-  storyPlan?: ServerSlidePlan | null; storyPlanSourceRevision?: string | null; targetSlideIds?: string[] | null;
+  targetSlideIds?: string[] | null;
 }
 export interface JobStatus {
   id: string; state: 'queued' | 'running' | 'validating' | 'succeeded' | 'failed' | 'canceled';

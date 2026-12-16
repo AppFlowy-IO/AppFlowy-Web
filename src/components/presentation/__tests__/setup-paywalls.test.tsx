@@ -9,7 +9,6 @@ import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { GenerationOptions } from '../types';
 
 jest.mock('../presentation-client', () => ({ assessPresentation: jest.fn() }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 
 const upgrade = jest.fn();

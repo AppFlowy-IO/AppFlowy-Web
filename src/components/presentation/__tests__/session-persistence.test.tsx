@@ -28,6 +28,7 @@ jest.mock('../SlidesWorkflow', () => ({
   __esModule: true,
   default: (props: SlidesWorkflowProps) => (
     <div>
+      <span data-testid='design'>{props.options.designMode}</span>
       <span data-testid='style'>{props.style.id}</span>
       <span data-testid='saved-styles'>{props.styles.filter((style) => style.serverStyle).map((style) => style.id).join(',')}</span>
       <button onClick={() => props.onStyle(mockReviewedTemplate)}>Save reviewed template</button>
@@ -149,12 +150,13 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-test('reopening restores the saved built-in theme and writes nothing back', async () => {
+test('legacy preset sessions use automatic design in setup without rewriting the saved style', async () => {
   jest
     .mocked(loadPresentation)
     .mockResolvedValue({ status, session: stored('chosen'), styles: [], warnings: [] } as never);
   open();
   await advance(2000);
+  expect(screen.getByTestId('design').textContent).toBe('auto');
   expect(screen.getByTestId('style').textContent).toBe('chosen');
   expect(saveSession).not.toHaveBeenCalled();
 });
@@ -278,6 +280,19 @@ test('opening and editing preferences preserves a saved deck, stale narrative an
   expect(saveSession).toHaveBeenCalledTimes(1);
   expect(jest.mocked(saveSession).mock.calls[0][2]).toEqual({
     ...saved.payload,
-    options: { ...saved.payload.options, allowWebSearch: true },
+    options: { ...saved.payload.options, design: 'auto', slideCountMode: 'auto', slideCount: null, allowWebSearch: true },
   });
+});
+
+test('automatic design ignores a stale template reference without rewriting the session', async () => {
+  const session = stored('chosen');
+
+  session.payload.style = mockReviewedTemplate.serverStyle.reference;
+  session.payload.options.design = 'auto';
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session, styles: [mockReviewedTemplate], warnings: [] } as never);
+  open();
+  await advance(1000);
+  expect(screen.getByTestId('style').textContent).toBe('chosen');
+  expect(screen.getByTestId('saved-styles').textContent).toBe('saved-template');
+  expect(saveSession).not.toHaveBeenCalled();
 });

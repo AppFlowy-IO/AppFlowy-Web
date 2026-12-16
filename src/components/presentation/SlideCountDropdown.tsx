@@ -1,4 +1,3 @@
-import Tooltip from '@mui/material/Tooltip';
 import { useEffect, useRef, useState } from 'react';
 
 import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_down.svg';
@@ -10,6 +9,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { CUSTOM_SLIDE_MESSAGE } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
@@ -53,23 +54,28 @@ export default function SlideCountDropdown({
       }}
       modal={false}
     >
-      <Tooltip title={disabled ? 'Load workspace limits to choose a custom count' : ''} placement='top' describeChild>
-        <span className='ps-ppt-custom-count' tabIndex={disabled ? 0 : undefined}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={triggerRef}
-              type='button'
-              variant='outline'
-              disabled={disabled}
-              aria-label='Custom'
-              aria-pressed={value !== undefined}
-              className='focus-visible:border-border-theme-thick focus-visible:outline-none aria-pressed:border-border-theme-thick aria-pressed:bg-fill-theme-select aria-pressed:text-text-action data-[state=open]:border-border-theme-thick'
-            >
-              {value === undefined ? 'Custom' : `Custom · ${value}`}
-              <ChevronIcon aria-hidden='true' />
-            </Button>
-          </DropdownMenuTrigger>
-        </span>
+      <Tooltip delayDuration={500}>
+        <TooltipTrigger asChild>
+          <span className='ps-ppt-custom-count' tabIndex={disabled ? 0 : undefined}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={triggerRef}
+                type='button'
+                variant='outline'
+                disabled={disabled}
+                aria-label='Custom'
+                aria-pressed={value !== undefined}
+                className='w-full gap-1 data-[state=open]:border-border-theme-thick'
+              >
+                {value === undefined ? 'Custom' : `Custom · ${value}`}
+                <ChevronIcon className='h-5 w-5' aria-hidden='true' />
+              </Button>
+            </DropdownMenuTrigger>
+          </span>
+        </TooltipTrigger>
+        {disabled && (
+          <TooltipContent side='top' className='z-[1500]'>Load workspace limits to choose a custom count</TooltipContent>
+        )}
       </Tooltip>
       <DropdownMenuContent
         align='start'

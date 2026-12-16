@@ -4,7 +4,7 @@ import {
   createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate,
 } from '../presentation-client';
-import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, toServerPlan, uiOptions } from '../server-adapter';
+import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
 import * as client from '../server-client';
 import { templateUploadLimit } from '../presentation-policy';
 import type { Artifact, JobStatus, PresentationStatus, ReviewedStyle, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
@@ -220,17 +220,11 @@ test('unknown AI accounting never becomes zero or unlimited', () => {
   expect(entitlementForStatus({ ...status, aiResponses: { metered: true, accountingReady: true, committed: 55, reserved: 1, limit: null, remaining: null } }).canGenerateMap).toBe(true);
 });
 
-test('canonical references and schema-v2 media survive source and plan projections', () => {
+test('canonical references survive source projection', () => {
   const snapshot = sourceToSnapshot(source);
 
   expect(snapshot.serverSource).toBe(source);
   expect(snapshot.blocks[0].id).toBe('page:block:canonical');
-  expect(toServerPlan(plan)).toEqual(plan);
-  const changed = toServerPlan({ ...plan, slides: plan.slides.map((slide) => ({ ...slide, title: 'Edited' })) });
-
-  expect(changed.slides[0].assets).toEqual(plan.slides[0].assets);
-  expect(changed.slides[0].sourceIds).toEqual(['page:block:canonical']);
-  expect(changed.schemaVersion).toBe(2);
 });
 
 test('database evidence keeps zero, false, missing and canonical cell IDs distinct', () => {

@@ -104,7 +104,7 @@ export default function PresentationDialog({
     async (signal?: AbortSignal): Promise<SourceRead> => {
       if (!sourceReadable) throw new Error('You no longer have access to this source page.');
       if (mode === 'slides') {
-        // Saved decks carry their own scene. Prepare current evidence only after Generate.
+        // Open the scene immediately. The studio resolves citations once it knows the saved deck.
         return {
           kind: 'server',
           snapshot: {

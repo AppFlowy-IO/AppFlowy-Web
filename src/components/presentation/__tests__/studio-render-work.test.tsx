@@ -13,7 +13,6 @@ import {
 } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
 import { flattenBlocks } from '../source';
-import { hasStoryPlanChanges } from '../story-plan';
 
 import type { JobStatus } from '../server-contract';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
@@ -61,21 +60,13 @@ jest.mock('../SlidesWorkflow', () => {
           <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: !props.options.allowWebSearch })}>
             Toggle web search
           </button>
-          <button disabled={!props.canEdit} onClick={() => props.onStage('story')}>Edit story</button>
           <button onClick={props.onCancel}>Cancel setup</button>
-          <button onClick={() => props.onPlan((plan) => ({ ...plan, title: 'Edited title' }))}>Change story</button>
-          <span data-testid='outline-changed'>{String(props.hasOutlineChanges)}</span>
         </div>
       );
     },
   };
 });
 jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: () => [] }));
-jest.mock('../story-plan', () => {
-  const actual = jest.requireActual('../story-plan');
-
-  return { ...actual, hasStoryPlanChanges: jest.fn(actual.hasStoryPlanChanges) };
-});
 jest.mock('../DocumentPresenter', () => ({ __esModule: true, default: () => null, BlockContent: () => null }));
 jest.mock('../DocumentContentProvider', () => ({
   __esModule: true,
@@ -191,7 +182,6 @@ test('job polls that repeat the shown state do not render the studio again', asy
   });
   open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
-  fireEvent.click(screen.getByText('Edit story'));
   fireEvent.click(generateButton());
   await waitFor(() => expect(run).toHaveBeenCalled());
   act(() => report(job));
@@ -228,30 +218,13 @@ test('source content is not looked up while no source dialog is open', async () 
   expect(flattenBlocks).not.toHaveBeenCalled();
 });
 
-test('story plans are compared when the draft changes, not on unrelated renders', async () => {
-  open(deck);
-  await waitFor(() => expect(generateButton().disabled).toBe(false));
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('outline-changed').textContent).toBe('false');
-  const comparisons = jest.mocked(hasStoryPlanChanges).mock.calls.length;
-
-  fireEvent.click(screen.getByText('Toggle web search'));
-  expect(hasStoryPlanChanges).toHaveBeenCalledTimes(comparisons);
-  // An updater edits the latest draft.
-  fireEvent.click(screen.getByText('Change story'));
-  expect(screen.getByTestId('outline-changed').textContent).toBe('true');
-  expect(hasStoryPlanChanges).toHaveBeenCalledTimes(comparisons + 1);
-});
-
 test('the setup stage reaches the dialog before any stage paints', async () => {
   open(deck);
   await waitFor(() => expect(generateButton().disabled).toBe(false));
   fireEvent.click(screen.getByText('Regenerate'));
-  fireEvent.click(screen.getByText('Edit story'));
   expect(mockStageReports).toEqual([
     ['preview', false],
     ['setup', true],
-    ['story', false],
   ]);
 });
 

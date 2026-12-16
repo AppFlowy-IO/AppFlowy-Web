@@ -14,7 +14,6 @@ jest.mock('../presentation-client', () => ({
   reviewPresentationTemplate: jest.fn(),
 }));
 jest.mock('../server-client', () => ({ findReusableResult: jest.fn() }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
@@ -45,7 +44,7 @@ function setupProps(): SlidesWorkflowProps {
       serverSource: {},
     },
     options: {
-      designMode: 'theme',
+      designMode: 'auto',
       audience: '',
       slideCount: 6,
       slideCountMode: 'auto',
@@ -134,7 +133,7 @@ test('a failed source preparation can be retried without assessing or submitting
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry analysis' })); });
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
-  expect(base.onGenerate).toHaveBeenCalledWith(undefined, {
+  expect(base.onGenerate).toHaveBeenCalledWith({
     source: base.snapshot, options: base.options, style: base.style,
   });
 });

@@ -109,7 +109,7 @@ Upgrade for a new AI mind map; unknown, unmetered and unlimited accounting never
 exhaustion claim. Explicit `aiResponses.unlimited: true` overrides stale finite/zero counters.
 Left-facing, two-sided, top-down and curved map edits are paid. After downgrade,
 the viewer uses right-facing/rounded rendering without rewriting saved map content or preferences.
-Saved opening, previews, presenting, outline editing and ordinary template uploads remain usable
+Saved opening, previews, presenting and ordinary template uploads remain usable
 at zero generated slides. An unused export still works then; retrying an existing export receipt
 does not consume a second export.
 
@@ -130,7 +130,7 @@ Space activation on buttons and ignore handled events, modified keys and other d
 
 ## Editing and compatibility
 
-Story-plan editing preserves the saved artifact version and source revision. Accepting an unchanged initial outline opens the already-generated artifact. Applying a changed outline regenerates through Cloud. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
+Generation and regeneration open the finished preview directly. Count changes update settings without requesting an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
 
 Reopening an imported-template deck restores its exact immutable style version, including layouts,
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new

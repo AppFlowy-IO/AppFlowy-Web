@@ -195,7 +195,7 @@ export interface GenerationOptions {
   templateReuse?: 'auto' | 'style-only';
 }
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
-export type SlidesStage = 'setup' | 'preview' | 'story' | 'outline';
+export type SlidesStage = 'setup' | 'preview';
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */

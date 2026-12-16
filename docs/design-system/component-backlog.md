@@ -18,9 +18,19 @@ The files above are in [database templates](../../src/components/database/compon
 Keep these compositions scoped to templates until their behavior has been
 reviewed for wider use.
 
+## Presentation settings
+
+| Candidate | Status | Web uses | Composition and locations | First logged |
+| --- | --- | --- | --- | --- |
+| Selectable button group | Watching | 2 | Design and slide count in `SlideGenerationSetup` use outlined buttons with pressed states and semantic selection colors. | 2026-12-16 |
+| Presentation checkboxes | Watching | 2 | Template reuse and database properties use `Label`, native checkbox semantics and `CheckboxIndicator`. | 2026-12-16 |
+
 ## Component gaps
 
 | Component | Gap | Current treatment |
 | --- | --- | --- |
 | `CheckboxIndicator` | Only the visible check mark is shared. | Keep native form behavior, label association, focus, Space and disabled handling in the feature. |
 | `Button` | No selectable variant or built-in keyboard focus treatment. | Add an offset focus outline on the standalone action and an inset outline for list items. Weekdays use the theme selection fill with primary text. |
+| Resizable instructions | `TextareaAutosize` controls height and disables manual resizing. | Keep the native three-row textarea with Web field tokens and vertical resizing. |
+| Template upload and palette | File selection and native color inputs have no equivalent shared controls. | Preserve the native pickers and use existing Web tokens and icons. |
+| Presentation disclosures | No shared disclosure with native details behavior. | Keep `details` and `summary` with the AppFlowy chevron for More settings. |

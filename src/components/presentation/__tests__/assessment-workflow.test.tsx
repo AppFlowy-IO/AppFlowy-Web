@@ -13,7 +13,6 @@ jest.mock('../presentation-client', () => ({
   analyzePresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('../SlideCountDropdown', () => ({
   __esModule: true,
   default: ({ onValueChange }: { onValueChange: (value: number) => void }) => (
@@ -102,7 +101,7 @@ function setupProps(overrides: Partial<SlidesWorkflowProps> = {}): SlidesWorkflo
       serverSource: {},
     },
     options: {
-      designMode: 'theme',
+      designMode: 'auto',
       audience: '',
       slideCount: 8,
       slideCountMode: 'auto',
@@ -216,7 +215,7 @@ const template: PresentationStyle = {
   },
 };
 
-test.each(['design', 'workspace', 'unmount'] as const)(
+test.each(['design', 'workspace', 'permission', 'unmount'] as const)(
   'discards a pending template upload after a %s change',
   async (change) => {
     jest.useFakeTimers();
@@ -238,7 +237,9 @@ test.each(['design', 'workspace', 'unmount'] as const)(
       });
       const signal = jest.mocked(importPresentationTemplate).mock.calls.at(-1)![2]!;
 
-      if (change === 'design') fireEvent.click(screen.getByRole('button', { name: 'AppFlowy themes' }));
+      if (change === 'design') fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));
+      else if (change === 'permission')
+        rendered.rerender(<SlideGenerationSetup props={{ ...props, canImportTemplates: false }} scope={{ workspaceId: 'first', pageId: 'page' }} />);
       else if (change === 'workspace')
         rendered.rerender(<SlideGenerationSetup props={props} scope={{ workspaceId: 'second', pageId: 'page' }} />);
       else rendered.unmount();
@@ -473,4 +474,20 @@ test('changing a submitted selection cancels its analysis and ignores the late r
   expect(props.onGenerate).not.toHaveBeenCalled();
   expect(props.assessmentCache?.size).toBe(0);
   jest.useRealTimers();
+});
+
+test('new and saved presentations skip story editing', () => {
+  const props = setupProps({});
+  const plan = { title: 'Saved story', slides: [] };
+  const activeDeck = {
+    id: 'saved', version: 1, style: props.style, plan, sourceRevision: props.snapshot.revision, createdAt: '',
+  };
+  const scope = { workspaceId: 'workspace', pageId: 'page' };
+  const { rerender } = render(<SlideGenerationSetup props={props} scope={scope} />);
+
+  expect(screen.queryByText(/story plan/i)).toBeNull();
+  rerender(<SlideGenerationSetup props={{ ...props, activeDeck, plan }} scope={scope} />);
+  fireEvent.click(screen.getByText('More settings'));
+  expect(screen.queryByText(/story plan/i)).toBeNull();
+  expect(props.onGenerate).not.toHaveBeenCalled();
 });
