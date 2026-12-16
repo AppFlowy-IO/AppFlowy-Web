@@ -255,9 +255,14 @@ test('clicking anywhere on a linked image opens its destination while controls s
     route.fulfill({ contentType: 'text/html', body: '<p>Image link destination</p>' })
   );
   await embed(page);
-  await (await more(page)).getByRole('button', { name: 'Embed link', exact: true }).click();
-  await page.getByTestId('image-link-popover').getByRole('combobox').fill(destination);
-  await page.getByTestId('image-link-popover').getByRole('combobox').press('Enter');
+  const menu = await more(page);
+  const input = page.getByTestId('image-link-popover').getByRole('combobox');
+
+  await menu.getByRole('button', { name: 'Embed link', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(input).toBeFocused();
+  await input.fill(destination);
+  await input.press('Enter');
   const surface = block(page).getByRole('button', { name: 'Open image link' });
   const image = block(page).locator('.image-content > img');
   const size = await image.boundingBox();
