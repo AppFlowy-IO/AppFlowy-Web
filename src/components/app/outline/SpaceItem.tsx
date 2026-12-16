@@ -1,9 +1,11 @@
 import { Tooltip } from '@mui/material';
 import React, { useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { View } from '@/application/types';
 import { canReorderWithinParent } from '@/application/view-utils';
 import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
+import OutlineIcon from '@/components/_shared/outline/OutlineIcon';
 import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { useReorderableItem } from '@/components/_shared/reorder/useReorderableItem';
@@ -44,6 +46,7 @@ function SpaceItem({
   /** Shared scope for page reparenting in the workspace sidebar. */
   pageTreeScopeId?: symbol;
 }) {
+  const { t } = useTranslation();
   const [hovered, setHovered] = React.useState<boolean>(false);
   const rowRef = useRef<HTMLDivElement>(null);
   const workspaceId = useCurrentWorkspaceIdOptional();
@@ -75,6 +78,7 @@ function SpaceItem({
     if (!view) return null;
     const extra = view?.extra;
     const name = view?.name || '';
+    const hasChildren = Boolean(view.has_children || view.children?.length);
     const hasHomePage = extra?.has_space_home_page === true;
     const canOpenHomePage = Boolean(hasHomePage && onClickView && !onClickSpace);
 
@@ -116,7 +120,7 @@ function SpaceItem({
               <button
                 type='button'
                 data-testid='space-name'
-                aria-expanded={isExpanded}
+                aria-expanded={hasChildren ? isExpanded : undefined}
                 className='truncate rounded-100 text-left font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-theme-thick'
               >
                 {name}
@@ -127,6 +131,16 @@ function SpaceItem({
               </div>
             )}
 
+            {hasChildren && (
+              <OutlineIcon
+                level={0}
+                label={t('sideBar.spacePages', { name })}
+                isExpanded={isExpanded}
+                setIsExpanded={(expanded) => {
+                  if (!shouldSuppressClick()) toggleExpand(view.view_id, expanded);
+                }}
+              />
+            )}
             {isPrivate && (
               <div className={'min-h-5 min-w-5 text-base text-text-primary opacity-80'}>
                 <PrivateIcon className='h-5 w-5' />
@@ -146,6 +160,7 @@ function SpaceItem({
     onClickView,
     renderExtra,
     shouldSuppressClick,
+    t,
     toggleExpand,
     view,
     width,

@@ -2,6 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
+import { readOutlineExpansion, seedOutlineExpansion } from '../../support/outline-expansion';
 import { PageSelectors, SpaceSelectors } from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 
@@ -277,6 +278,10 @@ test.describe('Outline navigation from notification', () => {
     await expect(SpaceSelectors.names(page).filter({ hasText: 'Navigation fixture space' })).toBeVisible({
       timeout: 30000,
     });
+    // The initial page is now revealed on entry. Start both notification cases from a closed space.
+    await expect(PageSelectors.nameContaining(page, 'Initial cached page')).toBeVisible();
+    await page.getByTestId(`space-${spaceId}`).getByTestId('space-name').click();
+    await expect(page.getByTestId(`space-${spaceId}`)).toHaveAttribute('data-expanded', 'false');
     await expect(PageSelectors.nameContaining(page, 'Mention target')).toHaveCount(0);
 
     await page
@@ -302,9 +307,7 @@ test.describe('Outline navigation from notification', () => {
     const workspaceId = extractWorkspaceId(page);
 
     await installNavigationFixture(page, workspaceId);
-    await page.evaluate(() => {
-      window.localStorage.removeItem('outline_expanded');
-    });
+    await seedOutlineExpansion(page, workspaceId, []);
 
     await openMentionNotification(page, workspaceId);
     await expect(page).toHaveURL(new RegExp(`/app/${workspaceId}/${targetId}`));
@@ -317,17 +320,8 @@ test.describe('Outline navigation from notification', () => {
 
     await expect
       .poll(async () => {
-        return page.evaluate(
-          ([spaceViewId, rootViewId, parentViewId]) => {
-            const expanded = JSON.parse(window.localStorage.getItem('outline_expanded') || '{}') as Record<
-              string,
-              boolean
-            >;
-
-            return [expanded[spaceViewId], expanded[rootViewId], expanded[parentViewId]];
-          },
-          [spaceId, rootId, parentId]
-        );
+        const expanded = await readOutlineExpansion(page, workspaceId);
+        return [expanded[spaceId], expanded[rootId], expanded[parentId]];
       })
       .toEqual([true, true, true]);
   });
@@ -341,26 +335,15 @@ test.describe('Outline navigation from notification', () => {
     const workspaceId = extractWorkspaceId(page);
 
     await installNavigationFixture(page, workspaceId, { denyTargetAccess: true });
-    await page.evaluate(() => {
-      window.localStorage.removeItem('outline_expanded');
-    });
+    await seedOutlineExpansion(page, workspaceId, []);
 
     await openMentionNotification(page, workspaceId);
 
     await expect(PageSelectors.nameContaining(page, 'Mention target')).toHaveCount(0);
     await expect
       .poll(async () => {
-        return page.evaluate(
-          ([spaceViewId, rootViewId, parentViewId]) => {
-            const expanded = JSON.parse(window.localStorage.getItem('outline_expanded') || '{}') as Record<
-              string,
-              boolean
-            >;
-
-            return [expanded[spaceViewId], expanded[rootViewId], expanded[parentViewId]];
-          },
-          [spaceId, rootId, parentId]
-        );
+        const expanded = await readOutlineExpansion(page, workspaceId);
+        return [expanded[spaceId], expanded[rootId], expanded[parentId]];
       })
       .toEqual([undefined, undefined, undefined]);
   });

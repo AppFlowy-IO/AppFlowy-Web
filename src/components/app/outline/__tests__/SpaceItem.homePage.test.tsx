@@ -10,6 +10,8 @@ const mockOnClickView = jest.fn();
 const mockToggleExpand = jest.fn();
 const mockShouldSuppressClick = jest.fn();
 
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
 jest.mock('@/components/app/app.hooks', () => ({
   useCurrentWorkspaceIdOptional: () => 'workspace-id',
 }));
@@ -57,14 +59,25 @@ const child: View = {
   is_published: false,
 };
 
-function SpaceHarness({ hasHomePage, onClickSpace }: { hasHomePage?: boolean; onClickSpace?: (id: string) => void }) {
+function SpaceHarness({
+  hasHomePage,
+  onClickSpace,
+  childViews = [child],
+  hasChildren,
+}: {
+  hasHomePage?: boolean;
+  onClickSpace?: (id: string) => void;
+  childViews?: View[];
+  hasChildren?: boolean;
+}) {
   const [expandIds, setExpandIds] = useState<string[]>([]);
   const space: View = {
     ...child,
     view_id: 'space-id',
     name: 'Test Space',
     extra: { is_space: true, has_space_home_page: hasHomePage },
-    children: [child],
+    children: childViews,
+    has_children: hasChildren,
   };
 
   return (
@@ -140,6 +153,20 @@ describe('SpaceItem home page navigation', () => {
     expect(mockToggleExpand).toHaveBeenCalledTimes(1);
     expect(mockToggleExpand).toHaveBeenCalledWith('space-id', true);
     expect(mockOnClickView).not.toHaveBeenCalled();
+  });
+
+  it('shows a disclosure for unloaded children and keeps it independent of the space home', () => {
+    const { rerender } = render(<SpaceHarness hasHomePage hasChildren childViews={[]} />);
+    const toggle = screen.getByTestId('outline-toggle-expand');
+
+    fireEvent.click(toggle);
+    expect(mockToggleExpand).toHaveBeenCalledWith('space-id', true);
+    expect(mockOnClickView).not.toHaveBeenCalled();
+    expect(screen.getByTestId('outline-toggle-collapse').getAttribute('aria-expanded')).toBe('true');
+
+    rerender(<SpaceHarness hasHomePage hasChildren={false} childViews={[]} />);
+    expect(screen.queryByTestId('outline-toggle-collapse')).toBeNull();
+    expect(screen.getByTestId('space-name')).toBeTruthy();
   });
 
   it('does not open or expand the home page from a suppressed post-drag click', () => {

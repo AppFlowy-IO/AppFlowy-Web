@@ -2,6 +2,7 @@ import { expect, type Page, type Route } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
+import { seedOutlineExpansion } from '../../support/outline-expansion';
 import { generateRandomEmail } from '../../support/test-config';
 
 const { Given, When, Then, After } = createBdd();
@@ -163,12 +164,7 @@ Given('I have expanded sidebar branches for permission refresh testing', async (
     await route.continue();
   });
 
-  await page.evaluate(
-    (expandedIds) => {
-      localStorage.setItem('outline_expanded', JSON.stringify(Object.fromEntries(expandedIds.map((id) => [id, true]))));
-    },
-    [ids.space, ids.changed, ids.sibling, ids.otherSpace]
-  );
+  await seedOutlineExpansion(page, workspaceId, [ids.space, ids.changed, ids.sibling, ids.otherSpace]);
   await page.reload({ waitUntil: 'domcontentloaded' });
   for (const id of [ids.oldChild, ids.siblingChild, ids.otherChild]) {
     await expect(page.getByTestId(`page-${id}`)).toBeVisible({ timeout: 30000 });

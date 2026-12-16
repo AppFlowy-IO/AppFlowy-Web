@@ -121,7 +121,7 @@
   },
   {
     "name": "space-permissions-bdd",
-    "spec": "playwright/.features-gen/playwright/bdd/features/workspace/create-space-draft.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/space-custom-permissions.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/space-group-permission-resolution.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/space-permission-matrix-management.feature.spec.js playwright/.features-gen/playwright/bdd/features/page/shared-with-me-own-removal.feature.spec.js playwright/.features-gen/playwright/bdd/features/page/eva-more-actions-permissions.feature.spec.js",
+    "spec": "playwright/.features-gen/playwright/bdd/features/workspace/workspace-sidebar-expansion.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/create-space-draft.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/space-custom-permissions.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/space-group-permission-resolution.feature.spec.js playwright/.features-gen/playwright/bdd/features/workspace/space-permission-matrix-management.feature.spec.js playwright/.features-gen/playwright/bdd/features/page/shared-with-me-own-removal.feature.spec.js playwright/.features-gen/playwright/bdd/features/page/eva-more-actions-permissions.feature.spec.js",
     "shard": "",
     "description": "Create, manage, member, group, and action permission scenarios for spaces",
     "bdd": "true"

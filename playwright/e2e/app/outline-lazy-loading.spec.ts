@@ -1,4 +1,5 @@
 import { test, expect, type Request } from '@playwright/test';
+import { readOutlineExpansion, seedOutlineExpansion } from '../../support/outline-expansion';
 import { PageSelectors } from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
@@ -176,32 +177,14 @@ test.describe('Outline Lazy Loading', () => {
     validSpaceId = extractViewId(spaceTestId, 'space-');
 
     // Set localStorage with valid and invalid IDs
-    await page.evaluate(
-      ({ validId, invalidId }) => {
-        window.localStorage.setItem(
-          'outline_expanded',
-          JSON.stringify({
-            [validId]: true,
-            [invalidId]: true,
-          })
-        );
-      },
-      { validId: validSpaceId, invalidId: INVALID_VIEW_ID }
-    );
+    const workspaceId = new URL(page.url()).pathname.split('/')[2];
+    await seedOutlineExpansion(page, workspaceId, [validSpaceId, INVALID_VIEW_ID]);
 
     await page.reload();
     await waitForSidebarReady(page);
 
-    // Wait for the outline restore/pruning logic to complete
-    await page.waitForTimeout(3000);
-
-    const expanded = await page.evaluate(() => {
-      const expandedRaw = window.localStorage.getItem('outline_expanded');
-      return expandedRaw ? (JSON.parse(expandedRaw) as Record<string, boolean>) : {};
-    });
-
-    expect(expanded[INVALID_VIEW_ID]).toBeUndefined();
-    expect(expanded[validSpaceId]).toBe(true);
+    await expect.poll(() => readOutlineExpansion(page, workspaceId)).toMatchObject({ [validSpaceId]: true });
+    await expect.poll(async () => (await readOutlineExpansion(page, workspaceId))[INVALID_VIEW_ID]).toBeUndefined();
     expect(fakeIdRequested).toBe(false);
   });
 
@@ -234,14 +217,7 @@ test.describe('Outline Lazy Loading', () => {
     }
 
     // Set localStorage for batch loading
-    const expandedMap: Record<string, boolean> = {};
-    spaceIds.forEach((id) => {
-      expandedMap[id] = true;
-    });
-
-    await page.evaluate((expanded) => {
-      window.localStorage.setItem('outline_expanded', JSON.stringify(expanded));
-    }, expandedMap);
+    await seedOutlineExpansion(page, new URL(page.url()).pathname.split('/')[2], spaceIds);
 
     // Reload to trigger batch loading
     await page.reload();
