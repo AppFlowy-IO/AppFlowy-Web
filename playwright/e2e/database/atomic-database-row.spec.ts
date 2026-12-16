@@ -1,6 +1,7 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import * as Y from 'yjs';
 import { writeFile } from 'node:fs/promises';
+
+import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import * as Y from 'yjs';
 
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { createDatabaseView, waitForGridReady } from '../../support/database-ui-helpers';
@@ -125,6 +126,7 @@ test('new row waits for one cloud command, is durable before editing, and surviv
       row.destroy();
       database.destroy();
     }
+
     await route.fulfill({ response });
   });
   const footer = page.getByTestId('grid-new-row');
@@ -184,6 +186,7 @@ test('refusal and offline clicks leave no partial row; a lost reply retries the 
   } finally {
     await page.context().setOffline(false);
   }
+
   await page.unroute(rowRoute);
   const commands: string[] = [];
 
@@ -216,6 +219,7 @@ test('a template with an owned inline database commits its complete row graph be
   );
   const { RowDetailSelectors } = await import('../../support/selectors');
   const templateName = 'Atomic inline template';
+
   await page.getByTestId('database-template-menu-trigger').click();
   await page.getByTestId('database-template-create').click();
   const template = page.getByTestId('database-template-editor');
@@ -238,9 +242,11 @@ test('a template with an owned inline database commits its complete row graph be
   await page.getByTestId('database-template-create').click();
   await expect(page.getByTestId('database-template-editor')).toHaveCount(2);
   const nestedTemplate = page.getByTestId('database-template-editor').last();
+
   await expect(nestedTemplate).toBeVisible();
   await nestedTemplate.getByTestId('row-title-input').fill('Nested legacy template');
   const nestedEditor = nestedTemplate.getByTestId('editor-content').first();
+
   await expect(nestedEditor).toBeVisible();
   await expect(nestedEditor).not.toHaveAttribute('id', `editor-${documentId}`);
   await nestedEditor.click();
@@ -283,9 +289,11 @@ test('a template with an owned inline database commits its complete row graph be
   await expect.poll(() => firstGridCellText(createdBlock), { timeout: 30_000 }).toBe('Owned template value');
   const copiedDatabase = result.data.result.collabs.find((item: { kind: string }) => item.kind === 'database');
   const canonicalCopy = await readCollab(page, copiedDatabase.object_id, 1);
+
   try {
     const database = canonicalCopy.getMap('data').get('database') as Y.Map<unknown>;
     const templates = JSON.parse(String((database.get('metas') as Y.Map<unknown>).get('row_templates')));
+
     expect(templates).toHaveLength(1);
     expect(templates[0].name).toBe('Nested legacy template');
     expect(templates[0].doc_data.length).toBeGreaterThan(0);
@@ -306,8 +314,11 @@ test('a self-linked template keeps one shared database and includes the committe
 }) => {
   test.setTimeout(180_000);
   const databaseId = await createGrid(page, request);
-  const { databaseBlocks, insertLinkedGridViaSlash, editFirstGridCell, firstGridCellText, renameCurrentPage } =
-    await import('../../support/duplicate-test-helpers');
+  const { databaseBlocks, editFirstGridCell, firstGridCellText, renameCurrentPage } = await import(
+    '../../support/duplicate-test-helpers'
+  );
+  const { typeInRowDocument } = await import('../../support/row-detail-helpers');
+  const { closeEditor, projection } = await import('../../support/row-template-repeat');
   const { RowDetailSelectors } = await import('../../support/selectors');
   const sourceName = `Self-linked atomic ${Date.now()}`;
   const templateName = 'Atomic self-linked template';
@@ -323,16 +334,34 @@ test('a self-linked template keeps one shared database and includes the committe
   const editor = template.getByTestId('editor-content').first();
 
   await expect(editor).toBeVisible();
-  const documentId = (await editor.getAttribute('id'))!.replace('editor-', '');
+  // A linked template previews the source privately. Only creating the row
+  // should publish a new view through the compound operation.
+  const draftCommands: string[] = [];
+  const recordCreation = (req: Request) => {
+    const path = new URL(req.url()).pathname;
 
-  await insertLinkedGridViaSlash(page, documentId, sourceName);
-  await expect.poll(() => firstGridCellText(databaseBlocks(editor).first())).toBe('Shared source value');
-  await page
-    .locator('.MuiDialog-root')
-    .filter({ has: template })
-    .locator('.MuiDialog-container')
-    .click({ force: true, position: { x: 5, y: 5 } });
-  await expect(template).toBeHidden();
+    if (req.method() === 'POST' && /\/(v2\/page-view\/|page-view\/[^/]+\/database-view$)/.test(path)) {
+      draftCommands.push(path);
+    }
+  };
+
+  page.on('request', recordCreation);
+  await typeInRowDocument(page, '/');
+  await page.getByTestId('slash-menu-linkedGrid').click();
+  const picker = page.locator('.MuiPopover-paper').last();
+
+  await picker.getByText(sourceName, { exact: false }).first().click();
+  await expect(databaseBlocks(editor)).toHaveCount(1);
+  await expect.poll(() => firstGridCellText(databaseBlocks(editor)), { timeout: 30_000 }).toBe('Shared source value');
+  await closeEditor(page);
+  page.off('request', recordCreation);
+  expect(draftCommands).toEqual([]);
+  const [savedTemplate] = JSON.parse(String(await projection(page)));
+
+  expect(savedTemplate.embedded_databases).toEqual([
+    expect.objectContaining({ is_linked: true, source_database_id: databaseId }),
+  ]);
+  expect(JSON.parse(savedTemplate.embedded_databases[0].raw_data).rows).toEqual([]);
   const finalized = page.waitForResponse(
     async (item) =>
       item.request().method() === 'POST' &&
@@ -360,6 +389,9 @@ test('a self-linked template keeps one shared database and includes the committe
     const views = (database.getMap('data').get('database') as Y.Map<unknown>).get('views') as Y.Map<Y.Map<unknown>>;
 
     expect(views.size).toBeGreaterThan(2);
+    const committedViews = result.data.result.view_ids as string[];
+
+    expect(committedViews.filter((id) => views.has(id))).toHaveLength(1);
     views.forEach((view) =>
       expect(
         (view.get('row_orders') as Y.Array<{ id: string }>).toArray().filter((item) => item.id === rowId)
@@ -368,6 +400,7 @@ test('a self-linked template keeps one shared database and includes the committe
   } finally {
     database.destroy();
   }
+
   await editFirstGridCell(page, block, 'Shared after row creation');
   await page.keyboard.press('Escape');
   await expect.poll(() => firstGridCellText(page.getByTestId('database-grid'))).toBe('Shared after row creation');

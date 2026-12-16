@@ -78,9 +78,9 @@ const boundRelatedDocs = new WeakSet<YDoc>();
 
 // Different cell hosts can edit the same source cell. Share their queue by
 // database doc and cell identity so hydration cannot reorder those edits.
-const pendingRelationWrites = new WeakMap<YDoc, Map<string, Promise<void>>>();
+const pendingRelationWrites = new WeakMap<YDoc, Map<string, Promise<CellWriteStatus>>>();
 
-function queueRelationCellWrite(databaseDoc: YDoc, rowId: RowId, fieldId: FieldId, write: () => Promise<void>) {
+function queueRelationCellWrite(databaseDoc: YDoc, rowId: RowId, fieldId: FieldId, write: () => Promise<CellWriteStatus>) {
   let pending = pendingRelationWrites.get(databaseDoc);
 
   if (!pending) {
@@ -209,7 +209,7 @@ export function setRelationCellRowIds(
   actorUid?: AttributionUid,
   limit = RelationLimit.NoLimit
 ): CellWriteStatus {
-  let status: CellWriteStatus = 'written';
+  let status: CellWriteStatus = 'cancelled';
 
   runDatabaseRowAction(rowDoc, { type: 'relation.update-cell', fieldId, fieldType: FieldType.Relation }, () => {
     const row = getRowFromDoc(rowDoc);
@@ -258,6 +258,7 @@ export function setRelationCellRowIds(
       if (data.length > ids.length) data.delete(ids.length, data.length - ids.length);
     }
 
+    status = 'written';
     setCellStoredType(cell, FieldType.Relation);
     // Drop any leftover source-type marker — getRelationRowIdsFromCell uses it
     // to ignore preserved-on-conversion payloads, but we just wrote canonical
@@ -279,13 +280,13 @@ function applyRelationCellChanges(
   const existing = getRelationRowIdsFromCell(getRowFromDoc(rowDoc)?.get(YjsDatabaseKey.cells)?.get(fieldId));
   const result = applyRelationCellChangeset(existing, changes, limit);
 
-  // A refused cell changes nothing, so its reciprocal side must not change either.
-  if (setRelationCellRowIds(rowDoc, fieldId, result.nextRowIds, actorUid, limit) === 'refused-rich-text-newer') {
-    notifyRichTextNewer();
-    return { insertedRowIds: [], removedRowIds: [] };
-  }
+  const status = setRelationCellRowIds(rowDoc, fieldId, result.nextRowIds, actorUid, limit);
 
-  return result.effectiveChanges;
+  if (status === 'refused-rich-text-newer') notifyRichTextNewer();
+  // A refused cell changes nothing, so its reciprocal side must not change either.
+  const effective = status === 'written' ? result.effectiveChanges : { insertedRowIds: [], removedRowIds: [] };
+
+  return { ...effective, status };
 }
 
 function ensureRelationTypeOptionMap(field: YDatabaseField): YMapFieldTypeOption {
@@ -762,10 +763,10 @@ export function useUpdateRelationCellDispatch() {
   const actorUid = resolveUserAttributionUid(currentUser);
 
   const update = useCallback(
-    async (rowId: RowId, fieldId: FieldId, changes: RelationCellChanges) => {
+    async (rowId: RowId, fieldId: FieldId, changes: RelationCellChanges): Promise<CellWriteStatus> => {
       const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-      if (!field) return;
+      if (!field || Number(field.get(YjsDatabaseKey.type)) !== FieldType.Relation) return 'cancelled';
 
       const typeOption = parseRelationTypeOption(field);
       const sourceRowDoc = await loadRowDoc({
@@ -775,21 +776,17 @@ export function useUpdateRelationCellDispatch() {
         createRow,
       });
 
-      if (!sourceRowDoc) return;
+      if (!sourceRowDoc) return 'cancelled';
 
       // The template editor edits a hidden source row that never joins
       // row_orders; reciprocal links would point real rows at that phantom
       // row id. The default is applied to real rows created from the
       // template, whose reciprocals are backfilled by useNewRowDispatch.
-      if (
-        !typeOption.is_two_way ||
-        !typeOption.database_id ||
-        !typeOption.reciprocal_field_id ||
-        context.templateEditingRowId === rowId
-      ) {
-        applyRelationCellChanges(sourceRowDoc, fieldId, changes, typeOption.source_limit, actorUid);
-        return;
+      if (!typeOption.is_two_way || context.templateEditingRowId === rowId) {
+        return applyRelationCellChanges(sourceRowDoc, fieldId, changes, typeOption.source_limit, actorUid).status;
       }
+
+      if (!typeOption.database_id || !typeOption.reciprocal_field_id) return 'cancelled';
 
       const relatedDoc = await loadRelatedDatabaseDoc({
         sourceDatabase: database,
@@ -800,13 +797,14 @@ export function useUpdateRelationCellDispatch() {
         bindViewSync,
       });
 
-      if (!relatedDoc) return;
+      if (!relatedDoc) return 'cancelled';
 
       const relatedDatabase = getDatabaseFromDoc(relatedDoc);
       const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(typeOption.reciprocal_field_id);
-      const reciprocalLimit = reciprocalField
-        ? parseRelationTypeOption(reciprocalField).source_limit
-        : RelationLimit.NoLimit;
+
+      if (!reciprocalField || Number(reciprocalField.get(YjsDatabaseKey.type)) !== FieldType.Relation)
+        return 'cancelled';
+      const reciprocalLimit = parseRelationTypeOption(reciprocalField).source_limit;
 
       // Hydrate every participant before writing. Rebuild the plan after each
       // await so remote edits during hydration cannot leave a stale plan.
@@ -891,7 +889,7 @@ export function useUpdateRelationCellDispatch() {
           continue;
         }
 
-        if (unavailable) return;
+        if (unavailable) return 'cancelled';
 
         for (const [doc, fields] of plan) {
           for (const [id, { rowIds }] of fields) {
@@ -902,17 +900,24 @@ export function useUpdateRelationCellDispatch() {
               }) === 'refuse'
             ) {
               notifyRichTextNewer();
-              return;
+              return 'refused-rich-text-newer';
             }
           }
         }
 
         // No await between the final checks and the writes to either side.
+        let changed = false;
+
         for (const [doc, fields] of plan) {
-          for (const [id, { rowIds, limit }] of fields) setRelationCellRowIds(doc, id, rowIds, actorUid, limit);
+          for (const [id, { rowIds, limit }] of fields) {
+            const status = setRelationCellRowIds(doc, id, rowIds, actorUid, limit);
+
+            if (status !== 'written' && status !== 'noop') return status;
+            if (status === 'written') changed = true;
+          }
         }
 
-        return;
+        return changed ? 'written' : 'noop';
       }
     },
     [actorUid, bindViewSync, context, createRow, database, getViewIdFromDatabaseId, loadView, rowMap]

@@ -63,16 +63,19 @@ async function expectRowEmptyFlag(page: Page, rowId: string, isEmpty: boolean): 
     await expect(rowIcon(page, rowId)).toBeVisible();
   }
 
-  // The body and Row metadata are separate collabs. A saved body does not
-  // mean the Row update has left the persistent outbox yet.
-  const drained = await page.evaluate(async () => {
-    const flush = (window as Window & { __TEST_FLUSH_ALL_SYNC__?: () => Promise<boolean> }).__TEST_FLUSH_ALL_SYNC__;
+  // The body and row metadata are separate collabs. A burst of keystrokes can
+  // outlast a single five-second outbox drain even after Cloud has the text.
+  const drain = () =>
+    page.evaluate(async () => {
+      const flush = (window as Window & { __TEST_FLUSH_ALL_SYNC__?: () => Promise<boolean> }).__TEST_FLUSH_ALL_SYNC__;
 
-    if (!flush) throw new Error('The app sync drain is unavailable');
-    return flush();
-  });
+      if (!flush) throw new Error('The app sync drain is unavailable');
+      return flush();
+    });
 
-  expect(drained, 'deliver pending row metadata before checking its server snapshot').toBe(true);
+  await expect
+    .poll(drain, { timeout: 30_000, message: 'deliver pending row metadata before checking its server snapshot' })
+    .toBe(true);
   await expect.poll(() => readRowEmptyFlag(page, rowId)).toBe(isEmpty);
 }
 

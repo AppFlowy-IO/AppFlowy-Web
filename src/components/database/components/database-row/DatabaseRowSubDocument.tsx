@@ -38,6 +38,7 @@ import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/ut
 import { EditorSkeleton } from '@/components/_shared/skeleton/EditorSkeleton';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
+import { ApplyTemplate } from '@/components/database/components/template/ApplyTemplate';
 import { Editor } from '@/components/editor';
 import type { EditorContentPadding } from '@/components/editor/EditorContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
@@ -777,21 +778,34 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   const { openPageModal: _openPageModal, ...editorContext } = context;
 
   return (
-    <Editor
-      {...editorContext}
-      fullWidth
-      contentPadding={contentPadding}
-      workspaceId={workspaceId}
-      viewId={documentId}
-      doc={doc}
-      readOnly={context.readOnly}
-      canComment={context.canComment ?? false}
-      canWrite={context.canWrite ?? !context.readOnly}
-      mentionContext={mentionContext}
-      mentionLocalRows={mentionLocalRows}
-      getMoreAIContext={getMoreAIContext}
-      onEditorConnected={handleEditorConnected}
-    />
+    <>
+      {!context.readOnly && context.canWrite !== false && !context.templateEditingRowId && (
+        <ApplyTemplate
+          key={documentId}
+          doc={doc}
+          editorRef={editorRef}
+          rowId={rowId}
+          row={row}
+          documentId={documentId}
+          workspaceId={workspaceId}
+        />
+      )}
+      <Editor
+        {...editorContext}
+        fullWidth
+        contentPadding={contentPadding}
+        workspaceId={workspaceId}
+        viewId={documentId}
+        doc={doc}
+        readOnly={context.readOnly}
+        canComment={context.canComment ?? false}
+        canWrite={context.canWrite ?? !context.readOnly}
+        mentionContext={mentionContext}
+        mentionLocalRows={mentionLocalRows}
+        getMoreAIContext={getMoreAIContext}
+        onEditorConnected={handleEditorConnected}
+      />
+    </>
   );
 });
 
