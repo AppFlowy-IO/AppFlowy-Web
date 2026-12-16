@@ -249,6 +249,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #804 after merging #806. The Connections fixture imports global CSS, which requests the Noto Color Emoji stylesheet. Fulfill just that stylesheet locally and keep rejecting unexpected external requests in all three browsers.
+
 - PR #804. In the linked-image test, Embed link received focus but the Image options menu stayed open. Wait for the matching menu paper to finish entering before clicking a row. Verify the menu closes and the link field receives focus before entering the destination.
 
 - PR #794 (2026-12-14). In the three-heading outline test, Ctrl+End was still scrolling when the test recorded the article position. The CI trace showed 63 px at measurement and 65 px before the pointer reached the outline. Wait for the editor's bottom edge to come into view before pressing Enter. Keep the checks for unchanged width, left edge and scroll position after hover.

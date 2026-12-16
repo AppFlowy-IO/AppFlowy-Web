@@ -70,6 +70,12 @@ export const test = base.extend<{ connectionApp: ConnectionApp }>({
       unexpectedRequests.push(`${route.request().method()} ${url.origin}${url.pathname}`);
       await route.abort('blockedbyclient');
     });
+    // global.css imports the emoji stylesheet. Keep the fixture offline and
+    // reject every other unmocked request, including real Google OAuth calls.
+    await context.route('https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap', (route) => {
+      if (route.request().method() !== 'GET' || route.request().resourceType() !== 'stylesheet') return route.fallback();
+      return route.fulfill({ contentType: 'text/css', body: '' });
+    });
     await context.route(`${appOrigin}/connections-fixture`, (route) =>
       route.fulfill({
         contentType: 'text/html',
