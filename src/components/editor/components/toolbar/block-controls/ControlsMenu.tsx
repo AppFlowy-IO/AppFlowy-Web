@@ -28,7 +28,6 @@ import {
   createDatabaseDuplicatePlaceholderData,
   createDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
-import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
@@ -38,7 +37,7 @@ import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlock
 import { deleteBlocksWithSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.convert';
 import { scrollSimpleTableFromMenu } from '@/components/editor/components/blocks/simple-table/SimpleTable.scroll';
 import { SimpleTableBlockControls } from '@/components/editor/components/blocks/simple-table/SimpleTableBlockControls';
-import { SimpleTableMenuIcons } from '@/components/editor/components/blocks/simple-table/SimpleTableMenuIcons';
+import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import CalloutTextColor from '@/components/editor/components/toolbar/block-controls/CalloutTextColor';
 import {
   OutlineCollapseControl,
@@ -700,7 +699,7 @@ function ControlsMenu({
       {
         key: 'delete',
         content: t('button.delete'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.deleteRow : <DeleteIcon />,
+        icon: <DeleteIcon />,
         onClick: () => {
           const blockIds = selectedBlockIds ?? [];
 
@@ -716,13 +715,13 @@ function ControlsMenu({
       {
         key: 'duplicate',
         content: t('button.duplicate'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.duplicate : <DuplicateIcon />,
+        icon: <DuplicateIcon />,
         onClick: duplicateSelectedBlocks,
       },
       onlySingleBlockSelected && {
         key: 'copyLinkToBlock',
         content: t('document.plugins.optionAction.copyLinkToBlock'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.copyLink : <CopyLinkIcon />,
+        icon: <CopyLinkIcon />,
         onClick: async () => {
           const blockId = selectedBlockIds?.[0];
 
@@ -735,7 +734,7 @@ function ControlsMenu({
       icon: JSX.Element;
       onClick: () => void | Promise<void>;
     }[];
-  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable, editorContext.workspaceId, editorContext.viewId]);
+  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, editorContext.workspaceId, editorContext.viewId]);
 
   if (bookmarkChanged) return null;
 
@@ -877,7 +876,7 @@ function ControlsMenu({
               startIcon={option.icon}
               size={'small'}
               color={'inherit'}
-              className={`justify-start ${isSimpleTable && option.key === 'delete' ? 'simple-table-menu-delete' : ''}`}
+              className='justify-start'
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();

@@ -1,9 +1,10 @@
-import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
-import { expect, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+
 const nativeFixtures: {
   delta: { insert: string; attributes: { mention: { type: string; page_id: string; block_id: string } } }[];
 }[] = JSON.parse(readFileSync(path.resolve('playwright/fixtures/block-link/mentions.json'), 'utf8'));
@@ -162,18 +163,81 @@ for (const index of [0, 1, 2, 3]) {
   });
 }
 
-test('Flutter empty simple table uses block icon and page fallback; a populated cell updates its label', async ({
-  page,
-}) => {
+async function insertSimpleTable(page: Page) {
   await blocks(page).last().click();
   await page.keyboard.type('/table');
   await page.getByRole('button', { name: 'Table', exact: true }).click();
-  const table = page.locator('[data-block-type="simple_table"]');
+  await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
+  return page.locator('[data-block-type="simple_table"]');
+}
 
+async function openTableMenu(page: Page, table: Locator) {
   await table.hover();
   await expect(page.getByTestId('hover-controls')).toHaveCSS('pointer-events', 'auto');
   await page.getByTestId('drag-block').click();
-  await page.getByTestId('copyLinkToBlock').click();
+  const menu = page.getByTestId('controls-menu');
+
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('..')).toHaveCSS('opacity', '1');
+  return menu;
+}
+
+test('simple table block menu shares row styles and supports hover and keyboard alignment', async ({ page }) => {
+  const table = await insertSimpleTable(page);
+  const menu = await openTableMenu(page, table);
+  const align = menu.getByRole('button', { name: 'Align', exact: true });
+  const left = page.getByRole('menuitemradio', { name: 'Left' });
+  const center = page.getByRole('menuitemradio', { name: 'Center' });
+
+  await expect(menu.getByRole('button')).toHaveCount(8);
+  for (const row of await menu.getByRole('button').all()) {
+    await expect(row).toHaveCSS('min-height', '32px');
+    await expect(row).toHaveCSS('padding', '6px 8px');
+    await expect(row).toHaveCSS('font-weight', '400');
+    await expect(row.locator('svg, .simple-table-menu-icon').first()).toHaveCSS('width', '20px');
+  }
+
+  await align.hover();
+  await expect(left).toBeChecked();
+  await center.hover();
+  await expect(center).toBeVisible();
+  await menu.getByTestId('duplicate').hover();
+  await expect(center).toBeHidden();
+  await align.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(left).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(align).toBeFocused();
+  await expect(left).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  await expect(left).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(center).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeHidden();
+  await expect(table.locator('td').first()).toHaveAttribute('data-table-cell-horizontal-align', 'center');
+  await openTableMenu(page, table);
+  await align.click();
+  await expect(center).toBeChecked();
+  await expect(center.locator('[data-slot="dropdown-menu-tick"]')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(align).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+test('Flutter empty simple table uses block icon and page fallback; a populated cell updates its label', async ({
+  page,
+}) => {
+  const table = await insertSimpleTable(page);
+  const menu = await openTableMenu(page, table);
+  const id = await table.getAttribute('data-block-id');
+
+  await menu.getByTestId('copyLinkToBlock').click();
+  await expect(menu).toBeHidden();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `${new URL(page.url()).origin}${fixturePath}?blockId=${id}`
+  );
   // Keep the reference outside the table it points at.
   await blocks(page).first().click();
   await page.keyboard.press('End');
@@ -347,33 +411,41 @@ test('six-dot menus share the desktop appearance and copy the selected block acr
       await page.getByTestId('drag-block').first().click({ timeout: 15_000 });
       const menu = page.getByTestId(item.menu ?? 'controls-menu');
       const paper = page.locator('.MuiPopover-paper:visible').first();
+
       await expect(menu).toBeVisible();
       await expect(paper).toHaveCSS('opacity', '1');
       await expect(paper).toHaveCSS('transform', 'none');
       if (item.title) await expect(menu.getByText(item.title, { exact: true })).toBeVisible();
       const copy = menu.locator('button').filter({ hasText: /^Copy link to block$/ });
+
       await expect(copy).toHaveCSS('font-size', '14px');
       await expect(copy).toHaveCSS('font-weight', '400');
       await expect(copy).toHaveCSS('height', '32px');
       const icon = copy.locator('svg, .image-block-icon, [data-drive-icon], .pdf-menu-icon').first();
+
       await expect(icon).toHaveCSS('width', '20px');
       await expect(icon).toHaveCSS('height', '20px');
       if (!item.menu) {
         await expect(paper).toHaveCSS('border-radius', '12px');
         await expect(paper).toHaveCSS('width', '240px');
         const deleteButton = menu.getByTestId('delete');
+
         await deleteButton.hover();
         const errorColor = await deleteButton.evaluate((element) => {
           const probe = document.createElement('span');
+
           probe.style.color = 'var(--text-error)';
           element.append(probe);
           const value = getComputedStyle(probe).color;
+
           probe.remove();
           return value;
         });
+
         await expect(deleteButton).toHaveCSS('color', errorColor);
         await expect(deleteButton.locator('svg')).toHaveCSS('color', errorColor);
       }
+
       if (index === 0) await page.screenshot({ path: info.outputPath('bookmark-six-dot-menu.png') });
       await copy.click();
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -389,6 +461,7 @@ test('document link blocks support background color, keyboard history, reset and
   const seed = ['sub_page', 'linked_page'].map((type) => ({
     type, data: { view_id: second }, children: [{ type: 'text', children: [{ text: '' }] }],
   }));
+
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${new URL(fixturePath, page.url()).href}?seed=${encodeURIComponent(JSON.stringify(seed))}`);
   await expect(page.getByTestId('snapshot')).toHaveAttribute('data-ready', 'true');
@@ -406,8 +479,10 @@ test('document link blocks support background color, keyboard history, reset and
       await page.getByTestId('controls-menu').getByRole('button', { name: 'Background color', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Mauve', exact: true })).toBeVisible();
     };
+
     const savedColor = async () => page.evaluate((blockId) => {
       const data = JSON.parse(document.querySelector('[data-testid="snapshot"]')!.textContent!);
+
       return data.children.find((node: { blockId: string }) => node.blockId === blockId)?.data?.bgColor ?? null;
     }, id);
 
@@ -422,11 +497,13 @@ test('document link blocks support background color, keyboard history, reset and
       await page.keyboard.press('ControlOrMeta+Shift+Z');
       await expect.poll(savedColor).toBe('appflowy_them_color_tint1');
     }
+
     // A selected atomic block uses blue selection fill. Reveal its saved tint
     // by moving the caret to the following paragraph after testing history.
     await blocks(page).last().click();
     await expect(surface).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const color = await surface.evaluate((element) => getComputedStyle(element).backgroundColor);
+
     await openPalette();
     await expect(page.getByRole('button', { name: 'Mauve', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'Default', exact: true }).click();
@@ -439,6 +516,7 @@ test('document link blocks support background color, keyboard history, reset and
     await expect(surface).toHaveCSS('background-color', color);
     await expect(block.locator('[data-mention-id]')).toContainText('Project Notes');
   }
+
   await page.screenshot({ path: info.outputPath('colored-document-blocks.png') });
   await page.getByRole('checkbox', { name: 'Read only', exact: true }).check();
   await expect(editor(page)).toHaveAttribute('contenteditable', 'false');

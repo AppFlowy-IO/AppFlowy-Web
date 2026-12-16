@@ -5,6 +5,7 @@
     "e2e/editor/ai-meeting/*.spec.ts",
     "e2e/auth/oauth-errors.spec.ts",
     "e2e/chat/page-starter-questions.spec.ts",
+    "bdd/steps/simple-table-block-actions.steps.ts",
     "bdd/steps/page-starter-questions.steps.ts",
     "bdd/steps/database-source-navigation.steps.ts",
     "bdd/steps/public-chat-context.steps.ts",

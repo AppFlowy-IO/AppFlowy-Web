@@ -132,7 +132,7 @@ When('I resize the first simple table column by {int} pixels', async ({ page }, 
 });
 
 When('I choose simple table alignment {string}', async ({ page }, alignment: string) => {
-  await page.locator('.simple-table-context-menu:visible').getByRole('button', { name: alignment, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: alignment, exact: true }).click();
 });
 
 Then('the simple table block menu offers all design actions', async ({ page }) => {

@@ -192,7 +192,7 @@
 }
 
 // Both MUI and UI buttons are used here; keep their icon slots and row spacing identical.
-#body .block-controls-menu:not(.simple-table-block-menu),
+#body .block-controls-menu,
 #body .block-turn-into-menu {
   > button {
     min-height: 32px;
