@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import * as Y from 'yjs';
 
@@ -7,6 +7,7 @@ import { templatePage, variablesKey } from '@/application/database-yjs/template/
 import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import { YDoc } from '@/application/types';
 
+import { TemplateLabel } from '../TemplateChoices';
 import { TemplateParentContext } from '../TemplateParentContext';
 import { DatabaseTextInput } from '../TemplateTextInput';
 
@@ -133,4 +134,23 @@ it('leaves the trigger literal when Escape dismisses the preference', () => {
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(templatePage(doc).data[variablesKey]).toBeUndefined();
   expect(blur).not.toHaveBeenCalled();
+});
+
+it('reveals a clipped editor banner on keyboard focus without adding a stop for short names', async () => {
+  const { rerender } = render(<TemplateLabel multiline>Tasks</TemplateLabel>);
+  const label = screen.getByText('Tasks');
+
+  expect(label.tabIndex).toBe(-1);
+  // jsdom has no layout. Model the two visible lines of a longer database name.
+  Object.defineProperty(label, 'clientHeight', { value: 40 });
+  Object.defineProperty(label, 'scrollHeight', { value: 60 });
+  const name = 'Planning for the next quarter and team review';
+
+  rerender(<TemplateLabel multiline>{name}</TemplateLabel>);
+  expect(label.tabIndex).toBe(0);
+  act(() => label.focus());
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect((await screen.findByRole('tooltip')).textContent).toBe(name);
+  act(() => label.blur());
+  expect(screen.queryByRole('tooltip')).toBeNull();
 });

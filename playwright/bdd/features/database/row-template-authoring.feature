@@ -16,12 +16,12 @@ Feature: Author templates without leaving the row
     When I open a page with a title and an empty body
     And I start a new template called "Project review" from the blank page
     And I add a "Team" text property with "Design" in the template editor
-    And I add a relation to This page in the template editor
+    And I add a relation to This row in the template editor
     And the user closes the row template editor dialog
     Then the page is unchanged and offers "Project review" and New template
     And the new fields are empty on the original row
     When I reload the grid and reopen the "Project review" template
-    Then the template still has "Design" and the This page relation
+    Then the template still has "Design" and a relation to This row
     When the user creates a row from the row template named "Project review"
     Then only the new row has "Design" and a link to itself
     And the original template still contains only "Priorities"

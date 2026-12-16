@@ -59,7 +59,7 @@ function ParentFilter({ parent, disabled, ...props }: Props & { parent: Template
             update(TEMPLATE_PARENT_ROW);
           }}
         >
-          {t('grid.rowTemplate.thisPage', { defaultValue: 'This page' })}
+          {t('grid.rowTemplate.thisPage', { defaultValue: 'This row' })}
         </TemplateChoiceField>
       )}
       <RelationCellMenuContent

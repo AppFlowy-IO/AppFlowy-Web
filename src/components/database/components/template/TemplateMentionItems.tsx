@@ -7,6 +7,7 @@ import { ReactComponent as DateIcon } from '@/assets/icons/date.svg';
 import { ReactComponent as ClockIcon } from '@/assets/icons/reminder_clock.svg';
 import { ReactComponent as UserIcon } from '@/assets/icons/user.svg';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItemTick } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 
 import { rowFocus } from './TemplateChoices';
@@ -55,11 +56,13 @@ export function TemplateMentionItems<Token extends TemplatePropertyToken>({
   onSelect,
   selected,
   listId,
+  showCheck = false,
 }: {
   choices: TemplateChoice<Token>[];
   onSelect: (token: Token) => void;
   selected?: string;
   listId?: string;
+  showCheck?: boolean;
 }) {
   const { t } = useTranslation();
 
@@ -73,7 +76,7 @@ export function TemplateMentionItems<Token extends TemplatePropertyToken>({
       aria-label={listId ? heading : undefined}
       className='flex flex-col gap-0.5 px-2 py-1'
     >
-      <div aria-hidden={listId ? true : undefined} className='px-2 py-1 text-xs font-medium text-text-secondary'>
+      <div aria-hidden={listId ? true : undefined} className='px-2 py-1 text-xs font-normal text-text-secondary'>
         {heading}
       </div>
       {choices.map(({ key, label, Icon }, index) => (
@@ -100,9 +103,11 @@ export function TemplateMentionItems<Token extends TemplatePropertyToken>({
             onSelect(key);
           }}
         >
-          <Icon aria-hidden className='h-5 w-5 text-icon-secondary' />
-          {label}
-          {key !== '@this_page' && <span className='ml-auto text-text-secondary'>{key}</span>}
+          {!showCheck && <Icon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />}
+          <span className='min-w-0 whitespace-normal break-words text-start'>{label}</span>
+          {showCheck
+            ? selected === key && <DropdownMenuItemTick aria-hidden />
+            : key !== '@this_page' && <span className='ml-auto text-text-secondary'>{key}</span>}
         </Button>
       ))}
     </div>

@@ -19,7 +19,14 @@ import {
 } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetailByRowId, typeInRowDocument } from '../../support/row-detail-helpers';
 import { createRowAndGetId, editTemplate, selectTemplate } from '../../support/row-template-helpers';
-import { closeEditor, modal, openMenu, templateKeys, withTemplatePeer } from '../../support/row-template-repeat';
+import {
+  closeEditor,
+  modal,
+  openMenu,
+  templateKeys,
+  templateProperty,
+  withTemplatePeer,
+} from '../../support/row-template-repeat';
 import { DatabaseGridSelectors, DatabaseViewSelectors, RowDetailSelectors } from '../../support/selectors';
 import { generateRandomEmail, setupPageErrorHandling } from '../../support/test-config';
 
@@ -129,9 +136,7 @@ When(
     await expect(title).toBeVisible({ timeout: 10_000 });
     await title.fill(templateName);
 
-    // An empty relation property renders its "Add <field>" placeholder;
-    // clicking the property opens the real relation picker.
-    await editor.getByText(`Add ${relationFieldName}`, { exact: true }).click();
+    await templateProperty(editor, relationFieldName).getByText('Empty', { exact: true }).click();
 
     const unlinkedLabel = page.getByText('Link another row', { exact: true });
 
@@ -150,9 +155,7 @@ Then('the template editor lists the read-only rollup property', async ({ page })
   const editor = templateEditor(page);
 
   await expect(editor.getByText(rollupFieldName, { exact: true })).toBeVisible({ timeout: 10_000 });
-  // Rollups are computed, so the template editor must not offer an editable
-  // "Add <field>" affordance for them.
-  await expect(editor.getByText(`Add ${rollupFieldName}`, { exact: true })).toHaveCount(0);
+  await expect(templateProperty(editor, rollupFieldName).getByText('Empty', { exact: true })).toHaveCount(0);
 });
 
 When('the user closes the row template editor dialog', async ({ page }) => {
@@ -301,30 +304,40 @@ When('I create a Tasks grid with a two-way relation to itself', async ({ page })
   selfRelations.set(page, { grid, fieldIds: [fieldId, inverse], created: new Map() });
 });
 
-When('I set the {string} template to relate to This page', async ({ page }, title: string) => {
+When('I set the {string} template to relate to This row', async ({ page }, title: string) => {
   const editor = templateEditor(page);
 
   await openMenu(page);
   await page.getByTestId('database-template-create').click();
   await editor.getByTestId('row-title-input').fill(title);
-  await editor.getByText('Add Related task', { exact: true }).click();
+  await templateProperty(editor, 'Related task').getByText('Empty', { exact: true }).click();
   const choice = page.getByTestId('template-mention-@this_page');
 
-  await expect(choice).toHaveText('This page');
+  await expect(choice).toHaveText('This row');
   await choice.click();
-  await expect(editor.locator('[data-template-token="@this_page"]')).toHaveText('This page');
+  await expect(editor.locator('[data-template-token="@this_page"]')).toHaveText('This row');
   await closeEditor(page);
 });
 
-Then('the template still relates to This page when reopened', async ({ page }) => {
+Then('the template still relates to This row when reopened', async ({ page }) => {
   const editor = await editTemplate(page, 'Weekly review');
   const property = editor.getByTestId('template-variable-field-' + tasks(page).fieldIds[0]);
+  const trigger = property.getByRole('button', { name: 'Related task · When duplicated' });
 
-  await expect(property).toHaveText('This page');
-  await property.click();
-  await expect(page.getByTestId('template-mention-@this_page')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('template-use-saved-value').click();
-  await expect(property).toHaveText('Add Related task');
+  await expect(property).toHaveText('This row');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const selected = page.getByTestId('template-mention-@this_page');
+
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected.locator('[data-slot="dropdown-menu-tick"]')).toBeVisible();
+  const fixedValue = page.getByTestId('template-use-saved-value');
+
+  await expect(fixedValue).toHaveAccessibleName('Use a fixed value');
+  await expect(fixedValue).toHaveAttribute('aria-pressed', 'false');
+  await fixedValue.click();
+  await expect(property).toHaveText('Empty');
   await property.click();
   await page.getByTestId('template-mention-@this_page').click();
   await closeEditor(page);
@@ -361,8 +374,14 @@ Then('each new task links to itself in both directions', async ({ page }) => {
 When('I apply the template properties to an existing task', async ({ page }) => {
   await openRowDetailByRowId(page, tasks(page).grid.rowIds[0]);
   await modal(page).getByTestId('apply-template').click();
-  await page.getByRole('checkbox', { name: /Apply properties/ }).check();
-  await page.getByTestId('confirm-apply-template').click();
+  const dialog = page.getByRole('dialog', { name: 'Apply template', exact: true });
+  const apply = dialog.getByTestId('confirm-apply-template');
+
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'Apply saved properties', exact: true }).check();
+  await expect(dialog.getByRole('button', { name: 'Replace content' })).toHaveCount(0);
+  await expect(apply).toHaveAccessibleName('Apply');
+  await apply.click();
   await expect(page.getByTestId('confirm-apply-template')).toHaveCount(0);
   await closeRowDetailWithEscape(page);
 });

@@ -1,8 +1,6 @@
 import { type Ref, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { ReactComponent as ChevronDown } from '@/assets/icons/alt_arrow_down.svg';
-import { ReactComponent as CheckedRadio } from '@/assets/icons/form/radio-selected.svg';
-import { ReactComponent as UncheckedRadio } from '@/assets/icons/form/radio-unselected.svg';
 import { Button } from '@/components/ui/button';
 import { CheckboxIndicator } from '@/components/ui/checkbox-indicator';
 import {
@@ -14,11 +12,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { preventTooltipOnFocus, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 export const focus =
   'focus-visible:[outline-style:solid] focus-visible:outline-2 focus-visible:outline-border-theme-thick focus-visible:outline-offset-2';
+export const templateDialogAction = `${focus} h-10 text-base sm:h-8 sm:min-w-20 sm:text-sm`;
 export const rowFocus =
   'focus-visible:[outline-style:solid] focus-visible:outline-2 focus-visible:outline-border-theme-thick focus-visible:-outline-offset-2';
 
@@ -27,7 +26,7 @@ export function TemplateChoiceField({
   checked,
   disabled,
   onChange,
-  radioGroup,
+  descriptionId,
   inputRef,
   className,
   children,
@@ -35,13 +34,11 @@ export function TemplateChoiceField({
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
-  radioGroup?: string;
+  descriptionId?: string;
   inputRef?: Ref<HTMLInputElement>;
   className?: string;
   children: string;
 }) {
-  const Radio = checked ? CheckedRadio : UncheckedRadio;
-
   return (
     <Label
       className={cn(
@@ -53,9 +50,9 @@ export function TemplateChoiceField({
       <span className='relative flex h-5 w-5 shrink-0 items-center justify-center'>
         <input
           ref={inputRef}
+          aria-describedby={descriptionId}
           className='peer absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed'
-          type={radioGroup ? 'radio' : 'checkbox'}
-          name={radioGroup}
+          type='checkbox'
           checked={checked}
           disabled={disabled}
           onChange={(event) => {
@@ -63,24 +60,12 @@ export function TemplateChoiceField({
           }}
         />
         <span className='pointer-events-none flex rounded-100 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick peer-focus-visible:[outline-style:solid] peer-disabled:[&_svg]:!text-icon-tertiary'>
-          {radioGroup ? (
-            <Radio
-              aria-hidden
-              className={cn(
-                'h-5 w-5',
-                checked
-                  ? 'text-fill-theme-thick [&_path:first-child]:fill-current'
-                  : 'text-border-primary group-hover/choice:text-border-primary-hover [&_path]:stroke-current'
-              )}
-            />
-          ) : (
-            <CheckboxIndicator
-              checked={checked}
-              className={
-                checked ? 'group-hover/choice:text-text-action-hover' : 'group-hover/choice:text-border-primary-hover'
-              }
-            />
-          )}
+          <CheckboxIndicator
+            checked={checked}
+            className={
+              checked ? 'group-hover/choice:text-text-action-hover' : 'group-hover/choice:text-border-primary-hover'
+            }
+          />
         </span>
       </span>
       {children}
@@ -89,23 +74,53 @@ export function TemplateChoiceField({
 }
 
 function isTruncated(label: HTMLElement | null) {
-  return !!label && label.scrollWidth > label.clientWidth;
+  return !!label && (label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight);
 }
 
 /** Keep Radix menu selection and button state on the control, with the hint anchored to its text. */
-export function TemplateLabel({ children, id }: { children: string; id?: string }) {
+export function TemplateLabel({
+  children,
+  id,
+  multiline = false,
+}: {
+  children: string;
+  id?: string;
+  multiline?: boolean;
+}) {
   const label = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
+  const [focusable, setFocusable] = useState(false);
+
+  // The editor banner has no enclosing control. Only add a Tab stop when
+  // the database name no longer fits, including after a window resize.
+  useLayoutEffect(() => {
+    const text = label.current;
+
+    if (!multiline || !text) return;
+    const measure = () => {
+      const clipped = isTruncated(text);
+
+      setFocusable(clipped);
+      if (!clipped) setOpen(false);
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [children, multiline]);
 
   useLayoutEffect(() => {
-    const control = label.current?.closest<HTMLElement>('button, [role^="menuitem"]');
+    const control = multiline ? label.current : label.current?.closest<HTMLElement>('button, [role^="menuitem"]');
 
     if (!control) return;
     let timer: number;
 
     const focus = () => {
       if (!control.matches(':focus-visible') || !isTruncated(label.current)) return;
-      timer = window.setTimeout(() => setOpen(true), 500);
+      timer = window.setTimeout(() => setOpen(isTruncated(label.current)), 500);
     };
 
     const blur = () => {
@@ -120,16 +135,21 @@ export function TemplateLabel({ children, id }: { children: string; id?: string 
       control.removeEventListener('focus', focus);
       control.removeEventListener('blur', blur);
     };
-  }, []);
+  }, [multiline]);
 
   return (
     <Tooltip delayDuration={500} open={open} onOpenChange={(next) => setOpen(next && isTruncated(label.current))}>
-      <TooltipTrigger asChild>
-        <span ref={label} id={id} className='block min-w-0 truncate'>
+      <TooltipTrigger asChild onFocus={multiline ? preventTooltipOnFocus : undefined}>
+        <span
+          ref={label}
+          id={id}
+          tabIndex={focusable ? 0 : undefined}
+          className={multiline ? cn('line-clamp-2 min-w-0 break-words', focus) : 'block min-w-0 truncate'}
+        >
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent sideOffset={4} className='break-words'>
+      <TooltipContent sideOffset={4} className='max-w-xs break-words'>
         {children}
       </TooltipContent>
     </Tooltip>

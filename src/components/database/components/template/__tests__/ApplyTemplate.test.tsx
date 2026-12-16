@@ -69,36 +69,45 @@ function open(template: (typeof mockTemplates)[number]) {
 
 it('moves focus to Cancel before a destructive replacement and restores the previous controls', () => {
   open({ ...mockTemplate, isDocumentEmpty: false });
-  const radio = screen.getByRole('radio', { name: 'Replace' });
+  const replace = screen.getByRole('button', { name: 'Replace content' });
+  const append = screen.getByRole('button', { name: 'Append content' });
 
-  expect(radio.getAttribute('name')).toBe(screen.getByRole('radio', { name: 'Append' }).getAttribute('name'));
-  fireEvent.click(radio);
-  const apply = screen.getByTestId('confirm-apply-template');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(within(replace.parentElement!).getAllByRole('button')).toEqual([
+    replace,
+    screen.getByRole('button', { name: 'button.cancel' }),
+    append,
+  ]);
+  const checkbox = screen.getByRole('checkbox', { name: 'Apply saved properties' });
 
-  apply.focus();
-  fireEvent.click(apply);
-  const confirmation = screen.getByRole('alertdialog', { name: 'Replace the current content?' });
+  fireEvent.click(checkbox);
+  expect(document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent).toContain('title');
+  replace.focus();
+  fireEvent.click(replace);
+  const confirmation = screen.getByRole('alertdialog', { name: 'Replace this page’s content?' });
   const cancel = within(confirmation).getByRole('button', { name: 'button.cancel' });
 
   expect(document.activeElement).toBe(cancel);
-  expect(document.getElementById(confirmation.getAttribute('aria-describedby') ?? '')?.textContent).toContain('removed');
-  expect(confirmation.contains(apply)).toBe(false);
+  expect(document.getElementById(confirmation.getAttribute('aria-describedby') ?? '')?.textContent).toContain(
+    'all current blocks'
+  );
+  expect(confirmation.contains(append)).toBe(false);
   fireEvent.click(cancel);
-  expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
-  expect(screen.getByRole('radio', { name: 'Replace', checked: true })).toBeTruthy();
-  fireEvent.click(screen.getByTestId('confirm-apply-template'));
+  const restored = screen.getByRole('button', { name: 'Replace content' });
+
+  expect(document.activeElement).toBe(restored);
+  expect(screen.getByRole('checkbox', { name: 'Apply saved properties', checked: true })).toBeTruthy();
+  fireEvent.click(restored);
   fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });
-  expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Replace content' }));
   expect(mockCommit).not.toHaveBeenCalled();
 });
 
 it('closes a replacement warning back to the selected options, then dismisses Apply without writing', () => {
   open({ ...mockTemplate, isDocumentEmpty: false });
-  fireEvent.click(screen.getByRole('radio', { name: 'Replace' }));
-  fireEvent.click(screen.getByTestId('confirm-apply-template'));
+  fireEvent.click(screen.getByRole('button', { name: 'Replace content' }));
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Close' }));
-  expect(document.activeElement).toBe(screen.getByTestId('confirm-apply-template'));
-  expect(screen.getByRole('radio', { name: 'Replace', checked: true })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Replace content' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(mockCommit).not.toHaveBeenCalled();
@@ -138,6 +147,8 @@ it('reveals only a truncated template label after keyboard focus and hides it on
 it('explains why a completely blank template cannot be applied', () => {
   open({ ...mockTemplate, isDocumentEmpty: true });
   expect(screen.getByRole('status').textContent).toContain('no content');
+  expect(screen.queryByRole('button', { name: 'Replace content' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Append content' })).toBeNull();
   expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(true);
 });
 
@@ -148,7 +159,7 @@ it('allows dynamic properties on an otherwise empty template', () => {
   templatePage(doc).page.set(YjsEditorKey.block_data, JSON.stringify({ [fieldsKey]: { date: '@today' } }));
   open({ ...mockTemplate, isDocumentEmpty: true, documentData: encodeTemplateDocumentSnapshot(doc) });
   expect(screen.queryByRole('status')).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Apply properties/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Apply saved properties/ }));
   expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(false);
 });
 
@@ -173,7 +184,7 @@ it('opens options for the chosen property-only template without writing the titl
   const source = await screen.findByTestId<HTMLButtonElement>('apply-template-source');
 
   expect(source.dataset.value).toBe('next');
-  expect(screen.getByRole('checkbox', { name: /Apply properties/, checked: false })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: /Apply saved properties/, checked: false })).toBeTruthy();
   expect(screen.getByTestId('confirm-apply-template').hasAttribute('disabled')).toBe(true);
   expect(mockCommit).not.toHaveBeenCalled();
 });
@@ -242,8 +253,7 @@ it('keeps native checkbox semantics and clears choices when switching templates 
   );
   mountPage(new Y.Doc());
   fireEvent.click(screen.getByTestId('apply-template'));
-  fireEvent.click(screen.getByRole('radio', { name: 'Replace' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: /Apply properties/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Apply saved properties/ }));
   expect(screen.getByTestId('checkbox-checked-icon')).toBeTruthy();
   const source = screen.getByRole('button', { name: 'Template' });
 
@@ -251,7 +261,7 @@ it('keeps native checkbox semantics and clears choices when switching templates 
   expect(await screen.findByRole('menuitemradio', { name: 'Weekly review', checked: true })).toBeTruthy();
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'Team notes' }));
   expect(source.textContent).toContain('Team notes');
-  expect(screen.getByRole('radio', { name: 'Append', checked: true })).toBeTruthy();
-  expect(screen.getByRole('checkbox', { name: /Apply properties/, checked: false })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Append content' })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: /Apply saved properties/, checked: false })).toBeTruthy();
   expect(screen.queryByTestId('checkbox-checked-icon')).toBeNull();
 });

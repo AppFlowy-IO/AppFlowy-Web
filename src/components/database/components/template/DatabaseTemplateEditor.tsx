@@ -29,8 +29,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
-import { TemplateLabel } from './TemplateChoices';
+import { focus, TemplateLabel } from './TemplateChoices';
 import { TemplateParentContext } from './TemplateParentContext';
+
+import '@/components/database/row-peek/row-peek.css';
 
 // New templates always get a private document and row. In particular, creating
 // one from a blank row must never copy that row's values or apply the template.
@@ -272,12 +274,12 @@ function DatabaseTemplateEditor({
             })}
           </DialogDescription>
           <div
-            className='flex shrink-0 items-center gap-2 border-b border-border-primary bg-fill-warning-light px-4 py-2 text-sm text-text-primary'
+            className='flex shrink-0 items-center gap-2 border-b border-border-primary bg-fill-warning-light px-3 py-1 text-sm font-normal text-text-warning-on-fill'
             data-testid='database-template-editor-banner'
           >
             <InfoIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-warning-thick' />
             <span className='min-w-0 flex-1'>
-              <TemplateLabel>
+              <TemplateLabel multiline>
                 {t('grid.rowTemplate.editingTemplateIn', {
                   databaseName,
                   defaultValue: `You're editing a template in ${databaseName}`,
@@ -288,8 +290,8 @@ function DatabaseTemplateEditor({
               <TooltipTrigger asChild>
                 <Button
                   variant='ghost'
-                  size='icon-lg'
-                  className='focus-visible:ring-2 focus-visible:ring-border-theme-thick'
+                  size='icon'
+                  className={focus}
                   aria-label={t('button.close', { defaultValue: 'Close' })}
                   data-testid='database-template-editor-close'
                   onClick={close}
@@ -297,7 +299,7 @@ function DatabaseTemplateEditor({
                   <CloseIcon aria-hidden className='h-5 w-5' />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{t('button.close', { defaultValue: 'Close' })}</TooltipContent>
+              <TooltipContent sideOffset={4}>{t('button.close', { defaultValue: 'Close' })}</TooltipContent>
             </Tooltip>
           </div>
           {failed && (
@@ -306,10 +308,12 @@ function DatabaseTemplateEditor({
               className='flex shrink-0 flex-wrap items-center gap-2 border-b border-border-primary px-4 py-2 text-sm text-text-error'
             >
               <span className='min-w-[12rem] flex-1'>{saveError}</span>
-              <Button variant='outline' onClick={finish}>
-                {t('grid.rowTemplate.discard', { defaultValue: 'Discard changes' })}
+              <Button className={focus} variant='outline' onClick={finish}>
+                {t('grid.rowTemplate.discard', { defaultValue: 'Discard my changes' })}
               </Button>
-              <Button onClick={close}>{t('button.retry', { defaultValue: 'Retry' })}</Button>
+              <Button className={focus} onClick={close}>
+                {t('button.retry', { defaultValue: 'Retry' })}
+              </Button>
             </div>
           )}
           <TemplateParentContext.Provider value={parent}>

@@ -10,7 +10,7 @@ import {
 } from '../../support/relation-test-helpers';
 import { closeRowDetailWithEscape, openRowDetail } from '../../support/row-detail-helpers';
 import { editTemplate } from '../../support/row-template-helpers';
-import { body, closeEditor, modal, syncTemplates } from '../../support/row-template-repeat';
+import { body, closeEditor, modal, syncTemplates, templateProperty } from '../../support/row-template-repeat';
 import { DatabaseGridSelectors } from '../../support/selectors';
 
 const { Given, Then, When } = createBdd();
@@ -28,8 +28,13 @@ async function startTemplate(page: Page, name: string) {
   await choices(page).getByRole('button', { name: 'New template', exact: true }).click();
   const draft = editor(page);
 
+  const title = draft.getByTestId('row-title-input');
+
   await expect(draft.getByTestId('database-template-editor-banner')).toContainText('Editorial planning');
-  await draft.getByTestId('row-title-input').fill(name);
+  await expect(title).toHaveCSS('font-size', '28px');
+  await expect(title).toHaveCSS('font-weight', '600');
+  await expect(title).toHaveCSS('line-height', '40px');
+  await title.fill(name);
 }
 
 When('I start a new template called {string} from the blank page', async ({ page }, name: string) => {
@@ -53,21 +58,24 @@ Then('the page is unchanged and offers {string} and New template', async ({ page
   await expect(choices(page).getByTestId('blank-page-new-template')).toBeVisible();
 });
 
-When('I add a {string} text property with {string} in the template editor', async ({ page }, name: string, value: string) => {
-  const draft = editor(page);
+When(
+  'I add a {string} text property with {string} in the template editor',
+  async ({ page }, name: string, value: string) => {
+    const draft = editor(page);
 
-  await draft.getByTestId('template-new-property').click();
-  const input = page.getByTestId('property-name-input');
+    await draft.getByTestId('template-new-property').click();
+    const input = page.getByTestId('property-name-input');
 
-  await input.fill(name);
-  await input.press('Enter');
-  await draft.getByText('Add ' + name, { exact: true }).click();
-  await page.keyboard.type(value);
-  await page.keyboard.press('Enter');
-  await expect(draft.getByText(value, { exact: true })).toBeVisible();
-});
+    await input.fill(name);
+    await input.press('Enter');
+    await templateProperty(draft, name).getByText('Empty', { exact: true }).click();
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+    await expect(draft.getByText(value, { exact: true })).toBeVisible();
+  }
+);
 
-When('I add a relation to This page in the template editor', async ({ page }) => {
+When('I add a relation to This row in the template editor', async ({ page }) => {
   const { databaseId } = await getCurrentDatabaseInfo(page);
   const draft = editor(page);
 
@@ -76,9 +84,9 @@ When('I add a relation to This page in the template editor', async ({ page }) =>
     { fieldName: 'Related task', relatedDatabaseId: databaseId, relatedDatabaseName: 'Editorial planning' },
     draft.getByTestId('template-new-property')
   );
-  await draft.getByText('Add Related task', { exact: true }).click();
+  await templateProperty(draft, 'Related task').getByText('Empty', { exact: true }).click();
   await page.getByTestId('template-mention-@this_page').click();
-  await expect(draft.locator('[data-template-token="@this_page"]')).toHaveText('This page');
+  await expect(draft.locator('[data-template-token="@this_page"]')).toHaveText('This row');
 });
 
 Then('the new fields are empty on the original row', async ({ page }) => {
@@ -94,9 +102,9 @@ When('I reload the grid and reopen the {string} template', async ({ page }, name
   await editTemplate(page, name);
 });
 
-Then('the template still has {string} and the This page relation', async ({ page }, value: string) => {
+Then('the template still has {string} and a relation to This row', async ({ page }, value: string) => {
   await expect(editor(page).getByText(value, { exact: true })).toBeVisible();
-  await expect(editor(page).locator('[data-template-token="@this_page"]')).toHaveText('This page');
+  await expect(editor(page).locator('[data-template-token="@this_page"]')).toHaveText('This row');
   await closeEditor(page);
 });
 

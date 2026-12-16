@@ -24,13 +24,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAppLocale } from '@/i18n/useAppLocale';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
-import { focus, TemplateLabel, TemplateSelect } from './TemplateChoices';
+import { focus, templateDialogAction, TemplateLabel, TemplateSelect } from './TemplateChoices';
 import { TemplateParentContext } from './TemplateParentContext';
 
 type Session = Awaited<ReturnType<typeof openTemplateSchedule>>;
 const timeZones =
   (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
-const action = `${focus} h-10 text-base sm:h-8 sm:min-w-20 sm:text-sm`;
 const control = 'mt-2 h-10 w-full px-3 text-base font-normal sm:mt-1 sm:h-8 sm:px-2 sm:text-sm';
 const label = 'flex min-w-0 flex-col text-xs font-normal text-text-secondary';
 const intervalUnits = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' } as const;
@@ -100,27 +99,32 @@ function WeekdayPicker({
           const last = pressed && selected.length === 1;
 
           return (
-            <Button
-              key={day}
-              type='button'
-              variant='outline'
-              size='sm'
-              title={full}
-              aria-label={full}
-              aria-pressed={pressed}
-              data-testid={'template-repeat-weekday-' + day}
-              disabled={!enabled || last}
-              className={`${focus} h-10 min-w-0 px-0 text-xs font-medium sm:h-8 sm:text-sm ${
-                pressed ? 'border-border-theme-thick bg-fill-theme-select hover:bg-fill-theme-select' : ''
-              }`}
-              onClick={() => {
-                const weekdays = pressed ? selected.filter((value) => value !== day) : [...selected, day];
+            <Tooltip key={day} delayDuration={500}>
+              <TooltipTrigger asChild>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  aria-label={full}
+                  aria-pressed={pressed}
+                  data-testid={'template-repeat-weekday-' + day}
+                  disabled={!enabled || last}
+                  className={`${focus} h-10 min-w-0 px-0 text-xs font-medium sm:h-8 sm:text-sm ${
+                    pressed
+                      ? 'border-border-theme-thick bg-fill-theme-select hover:bg-fill-theme-select disabled:bg-fill-theme-select disabled:text-text-primary'
+                      : ''
+                  }`}
+                  onClick={() => {
+                    const weekdays = pressed ? selected.filter((value) => value !== day) : [...selected, day];
 
-                onChange(canonicalRule({ ...rule, weekdays }));
-              }}
-            >
-              {compact}
-            </Button>
+                    onChange(canonicalRule({ ...rule, weekdays }));
+                  }}
+                >
+                  {compact}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{full}</TooltipContent>
+            </Tooltip>
           );
         })}
       </div>
@@ -463,17 +467,22 @@ export function TemplateRepeatDialog({
             )}
           </div>
           <div className='mt-3 flex shrink-0 flex-wrap justify-end gap-3'>
-            <Button className={action} type='button' variant='outline' disabled={saving} onClick={onClose}>
+            <Button className={templateDialogAction} type='button' variant='outline' disabled={saving} onClick={onClose}>
               {t('button.cancel')}
             </Button>
             {!failure ? (
-              <Button className={action} type='submit' disabled={!session || saving || invalid} loading={saving}>
+              <Button
+                className={templateDialogAction}
+                type='submit'
+                disabled={!session || saving || invalid}
+                loading={saving}
+              >
                 {t('button.save', { defaultValue: 'Save' })}
               </Button>
             ) : (
               !(failure instanceof LinkedTemplateError) &&
               !isUnsupportedRouteError(failure) && (
-                <Button className={action} type='button' onClick={() => setRetry((value) => value + 1)}>
+                <Button className={templateDialogAction} type='button' onClick={() => setRetry((value) => value + 1)}>
                   {t('button.retry')}
                 </Button>
               )

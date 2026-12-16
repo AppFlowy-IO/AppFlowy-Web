@@ -77,7 +77,11 @@ it('lets a template switch dates and return to the saved cell without rewriting 
   for (const token of ['@today', '@now', '@today+7']) {
     fireEvent.click(screen.getByTestId('template-mention-' + token));
     expect(read()).toEqual({ date: token });
-    expect(screen.getByTestId('template-mention-' + token).getAttribute('aria-pressed')).toBe('true');
+    const selected = screen.getByTestId('template-mention-' + token);
+
+    expect(selected.getAttribute('aria-pressed')).toBe('true');
+    expect(selected.querySelector('[data-slot="dropdown-menu-tick"]')).toBeTruthy();
+    expect(document.querySelectorAll('[data-slot="dropdown-menu-tick"]')).toHaveLength(1);
   }
 
   fireEvent.click(screen.getByTestId('template-use-saved-value'));
@@ -114,7 +118,7 @@ it('never notifies a draft assignee, and keeps embedded row assignment unchanged
   expect(parent.changed).toHaveBeenCalledTimes(2);
 });
 
-it('only offers This page on a self-relation in the template row and keeps other property choices intact', () => {
+it('only offers This row on a self-relation in the template row and keeps other property choices intact', () => {
   const parent = setup();
   const { doc } = parent.draft;
 
@@ -144,17 +148,22 @@ it('only offers This page on a self-relation in the template row and keeps other
   rerender(picker('draft', 'projects'));
   expect(screen.queryByRole('button')).toBeNull();
   rerender(picker('draft', 'db'));
-  const choice = screen.getByRole('button', { name: 'This page' });
+  const choice = screen.getByRole('button', { name: 'This row' });
+  const fixed = screen.getByRole('button', { name: 'Use a fixed value', pressed: true });
+
+  expect(fixed.querySelector('[data-slot="dropdown-menu-tick"]')).toBeTruthy();
 
   expect(screen.queryByText('@this_page')).toBeNull();
   expect(screen.queryByText('Today')).toBeNull();
   fireEvent.click(choice);
   expect(close).toHaveBeenCalledWith(false);
   expect(choice.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getAllByText('This page')).toHaveLength(2);
+  expect(screen.getAllByText('This row')).toHaveLength(2);
   expect(templatePage(doc).data[fieldsKey]).toEqual({ owner: '@me', related: '@this_page' });
   expect(templatePage(doc).data[variablesKey]).toBeUndefined();
-  fireEvent.click(screen.getByRole('button', { name: 'Saved value' }));
+  expect(fixed.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(fixed);
+  expect(fixed.getAttribute('aria-pressed')).toBe('true');
   expect(choice.getAttribute('aria-pressed')).toBe('false');
   expect(templatePage(doc).data[fieldsKey]).toEqual({ owner: '@me' });
   expect(parent.changed).toHaveBeenCalledTimes(2);

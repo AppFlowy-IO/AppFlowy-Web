@@ -38,7 +38,7 @@ Paths below start at these directories. `Web` means AppFlowy-Web and
 | Body and draft lifecycle | Data `template/document.ts`, `draft.ts`, UI `DatabaseTemplateButton.tsx`, `DatabaseTemplateEditor.tsx` | Data `database_editor_row_template/document_content.rs`, manager `template_draft.rs`, Flutter `application/template/template_draft_document_service.dart` |
 | Inline databases and linked views | Data `template/draft-database.ts`, `draft-layout.ts`, UI `DraftDatabaseBlock.tsx` | Data `database_snapshot.rs`, `database_editor/template_draft/linked.rs`, manager `template_draft/archive.rs` |
 | Duplicating, creating and applying | Data `template/duplicate.ts`, `creation/row-template-graph.ts`, `dispatch/row.ts`, `template/apply.ts`, UI `ApplyTemplate.tsx` | Data `database_editor_row_template/duplicate.rs`, `creation.rs`, Flutter `application/template/template_body.dart` |
-| Dates, people, properties, This page | Data `template/variables.ts`, `cell.ts`, `creation/row-template-graph-data.ts` | Data `database_editor_row_template/variables.rs`, Flutter `application/template/template_variables.dart`, `template_mentions.dart` |
+| Dates, people, properties, This row | Data `template/variables.ts`, `cell.ts`, `creation/row-template-graph-data.ts` | Data `database_editor_row_template/variables.rs`, Flutter `application/template/template_variables.dart`, `template_mentions.dart` |
 | Repeat and nested copies | Data `template/schedule.ts`, `creation/row-template-graph-data.ts` | Manager `template_schedule.rs`, `template_schedule/rule.rs`, data `form_settings_snapshot/row_templates_snapshot.rs` |
 
 ## Product guide scenarios
@@ -121,8 +121,15 @@ Both use the same serialized rule and reopen without changing the time zone.
   Close and reopen the template before checking their positions.
 - Exercise a failed save on a long template. Keep recovery actions visible while
   scrolling. Discard must never retry a write, including during editor teardown.
-- Choose Replace on a populated page. Cancel should receive initial focus. Verify
-  that cancelling preserves the original content, then explicitly confirm replacement.
+- Apply a template with a body to a populated page. Check **Replace content**,
+  **Cancel** and **Append content** in that order. Keep the three actions on one
+  line at desktop width. Check the title warning when applying saved properties.
+  Confirm that replacement requires a second step and gives **Cancel** initial
+  focus. Press Enter and verify the original page stays intact. Check the same
+  initial focus for template deletion. Explicitly confirm each action separately.
+- In both editors, check long names in the banner and menu with the mouse
+  and keyboard. Only clipped names should reveal a tooltip. Check the selected
+  value and the saved fixed value in date, person and self-relation menus.
 - Reopen a UTC repeat rule at 02:30 on a day when that time is skipped in the
   device's time zone. Preserve the wall time. Test invalid fields, a delayed save,
   transient errors and a server without the schedule endpoint.
@@ -158,12 +165,12 @@ Both use the same serialized rule and reopen without changing the time zone.
   the link. Verify a source field rename and restoring a trashed row in its
   original position. Check legacy archives without `is_linked`.
 - **Resolution.** Resolve `appflowy_template_variables`,
-  `appflowy_template_fields`, `template_when` and the **This page** relation
+  `appflowy_template_fields`, `template_when` and the **This row** relation
   filter on a copy. Preserve fixed values. Existing-page Apply keeps the
   destination ID. Replacement requires confirmation. Properties and
   appearance are separate writes and can fail after the body succeeds.
 - **Self-relations.** For a relation targeting the template's own database,
-  **This page** on Web and **This row** on Desktop store `@this_page` under
+  both clients label the choice **This row** and store `@this_page` under
   the property ID in `appflowy_template_fields`. Resolve it to each new row
   ID, or to the existing row ID when applying properties. Mentions still use
   the document ID. The reserved UUID for linked-view filters stays in filters.
@@ -202,7 +209,7 @@ assertions in the suites. Record execution results separately for each PR.
 | Date and creator | Web leaves the app before the due minute. The test reads persisted title, date and person cells from Cloud, then reopens the row and the original template. | `cloud_row_template_repeat` checks the scheduled properties and both mentions across a UTC date boundary. |
 | Repeated saves and stop/start | The filtered row keeps its ID across a repeated save and a stop/start in the same minute. The test checks Cloud through another worker poll. | `cloud_row_template_repeat` replays the weekly rule, re-enables it and checks that the original occurrence stays unique. |
 | Nested defaults and schedules | Manual and scheduled parent copies activate independent monthly rules. A daily parent edit is rejected. The scheduled copy keeps the child view default. | `cloud_row_template_repeat` checks the daily restriction, weekly parent, daily child, template order, remapped defaults, explicit blank override and independent child stop. |
-| Relations and linked views | `row-template-relation` checks both relation directions, the rollup and the original database and row order in a second browser context. | `cloud_row_template_relations` checks both persisted cells, the original grid and a linked filter combining **This page** with a fixed row. |
+| Relations and linked views | `row-template-relation` checks both relation directions, the rollup and the original database and row order in a second browser context. | `cloud_row_template_relations` checks both persisted cells, the original grid and a linked filter combining **This row** with a fixed row. |
 | View filters | The Done filter wins over an explicitly unchecked default. | `cloud_row_template_filter` checks the conflicting default, a second unchanged property and the body. |
 | Deleted source | After a confirmed deletion, the worker retires the rule without adding a row. | `cloud_row_template_repeat` checks deletion before the due minute, retirement and unchanged row IDs. |
 | Older template writer | A simulated client updates only the ordered array, leaving the digest and per-ID record stale. Cloud publishes the new title and archived body once. Web reopens the same template ID and daily UTC rule, then stops it. | Current Desktop writes both formats. This browser scenario simulates an earlier writer. |

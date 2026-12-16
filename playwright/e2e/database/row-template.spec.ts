@@ -17,7 +17,13 @@ import {
 } from '../../support/duplicate-test-helpers';
 import { signInAndCreateDatabaseView, waitForGridReady } from '../../support/database-ui-helpers';
 import { addFieldWithType, clickFieldHeaderById } from '../../support/field-type-helpers';
-import { closeRowDetailWithEscape, getVisibleDataRowIds, openRowDetailByRowId } from '../../support/row-detail-helpers';
+import {
+  closeRowDetailWithEscape,
+  getVisibleDataRowIds,
+  openRowDetail,
+  openRowDetailByRowId,
+  typeInRowDocument,
+} from '../../support/row-detail-helpers';
 import {
   DatabaseGallerySelectors,
   DatabaseGridSelectors,
@@ -28,7 +34,18 @@ import {
   RowDetailSelectors,
 } from '../../support/selectors';
 import { generateRandomEmail, setupPageErrorHandling, TestConfig } from '../../support/test-config';
-import { openTemplateMenu, closeTemplateEditor, createTemplate, openTemplateActions, editTemplate, selectTemplate, createRowAndGetId, addDatabaseView, expectDatabaseBlockViews, setDefaultTemplate } from '../../support/row-template-helpers';
+import {
+  openTemplateMenu,
+  closeTemplateEditor,
+  createTemplate,
+  openTemplateActions,
+  editTemplate,
+  selectTemplate,
+  createRowAndGetId,
+  addDatabaseView,
+  expectDatabaseBlockViews,
+  setDefaultTemplate,
+} from '../../support/row-template-helpers';
 
 // A draft and its tabs belong to the parent database archive until applied.
 // Neither the legacy Folder API nor the atomic creation API should see them.
@@ -37,7 +54,10 @@ function watchDraftViewCreation(page: Page) {
   const onRequest = (request: Request) => {
     const path = new URL(request.url()).pathname;
 
-    if (request.method() === 'POST' && /\/page-view\/(?:[^/]+\/database-view|database-view\/default|database\/default)$/.test(path)) {
+    if (
+      request.method() === 'POST' &&
+      /\/page-view\/(?:[^/]+\/database-view|database-view\/default|database\/default)$/.test(path)
+    ) {
       unexpected.push(path);
     }
   };
@@ -261,7 +281,6 @@ async function addTemplateCover(editor: Locator): Promise<void> {
   await expect(editor.locator('.row-header-cover img')).toBeVisible({ timeout: 15000 });
 }
 
-
 async function expectRowCover(page: Page, rowId: string): Promise<void> {
   await openRowDetailByRowId(page, rowId);
   const rowDialog = RowDetailSelectors.modal(page);
@@ -328,7 +347,11 @@ async function waitForTemplateRowsOnServer(page: Page, rowIds: string[]): Promis
             }
           })
         ),
-      { timeout: 30000, intervals: [250, 500, 1000], message: 'Waiting for template rows and row order to reach the server' }
+      {
+        timeout: 30000,
+        intervals: [250, 500, 1000],
+        message: 'Waiting for template rows and row order to reach the server',
+      }
     )
     .toEqual(snapshots.map(() => 'persisted'));
 }
@@ -385,29 +408,36 @@ test.describe('Database row templates (Desktop parity)', () => {
     expect(initialMenuSize.height).toBeLessThanOrEqual(400);
     await expect(initialMenu).toHaveCSS('padding', '8px');
     await expect(initialMenu.getByTestId('database-template-empty-row')).toHaveCSS('min-height', '32px');
-    expect(headerStyle).toEqual({ fontSize: '12px', fontWeight: '500', lineHeight: '16px' });
-    expect(emptyLineHeight).toBe('16px');
-    expect(footerLineHeight).toBe('16px');
+    expect(headerStyle).toEqual({ fontSize: '12px', fontWeight: '400', lineHeight: '16px' });
+    expect(emptyLineHeight).toBe('20px');
+    expect(footerLineHeight).toBe('20px');
     await page.keyboard.press('Escape');
 
     const editor = await createTemplate(page, originalName);
 
-    await expect(editor.getByTestId('database-template-editor-banner')).toHaveText(`You're editing a template in ${databaseName}`);
+    await expect(editor.getByTestId('database-template-editor-banner')).toHaveText(
+      `You're editing a template in ${databaseName}`
+    );
     await expect(editor.locator('.row-properties')).toBeVisible();
     await expect(editor.getByText('New property', { exact: true })).toBeVisible();
-    const editorBox = await editor.boundingBox();
+    // The dialog scales during its opening animation. Measure the layout
+    // dimensions so a frame in that transition cannot change the result.
+    const editorBox = await editor.evaluate((element) => ({
+      width: element.clientWidth,
+      height: element.clientHeight,
+    }));
     const titleStyle = await editor.getByTestId('row-title-input').evaluate((element) => {
       const style = getComputedStyle(element);
 
       return { fontSize: style.fontSize, fontWeight: style.fontWeight };
     });
 
-    expect(editorBox?.width).toBeGreaterThanOrEqual(1000);
-    expect(editorBox?.width).toBeLessThanOrEqual(1010);
-    expect(editorBox?.height).toBeGreaterThanOrEqual(625);
-    expect(editorBox?.height).toBeLessThanOrEqual(635);
+    expect(editorBox.width).toBeGreaterThanOrEqual(1000);
+    expect(editorBox.width).toBeLessThanOrEqual(1010);
+    expect(editorBox.height).toBeGreaterThanOrEqual(625);
+    expect(editorBox.height).toBeLessThanOrEqual(635);
     expect(titleStyle.fontSize).toBe('28px');
-    expect(['400', 'normal']).toContain(titleStyle.fontWeight);
+    expect(titleStyle.fontWeight).toBe('600');
     await closeTemplateEditor(page);
 
     const reopened = await editTemplate(page, originalName);
@@ -500,6 +530,62 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     await expect(copiedRowEditor).toContainText(copiedTemplateBody, { timeout: 30000 });
     await closeRowDetailWithEscape(page);
+  });
+
+  test('Escape leaves the existing page intact after opening Replace content in a compact window', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120000);
+    await signInAndCreateDatabaseView(page, request, generateRandomEmail(), 'Grid', { verify: waitForGridReady });
+    const draft = await createTemplate(page, 'Weekly review');
+
+    await typeInRowDocument(page, 'Template notes');
+    await expect(draft.getByTestId('editor-content')).toContainText('Template notes');
+    await closeTemplateEditor(page);
+    await openRowDetail(page);
+    const row = RowDetailSelectors.modal(page);
+    const openApply = row.getByRole('button', { name: 'Apply template', exact: true });
+
+    await expect(row).toHaveAttribute('data-peek-mode', 'side');
+    await typeInRowDocument(page, 'Keep these notes');
+    await expect(row.getByTestId('editor-content')).toContainText('Keep these notes');
+    await openApply.click();
+    const dialog = page.getByRole('dialog', { name: 'Apply template', exact: true });
+    const replace = dialog.getByRole('button', { name: 'Replace content' });
+    const properties = dialog.getByRole('checkbox', { name: 'Apply saved properties', exact: true });
+
+    await properties.check();
+    await expect(replace).toBeInViewport({ ratio: 1 });
+    // The center dialog hides its siblings from assistive technology. Keep
+    // querying by role so a visible but aria-hidden Apply dialog fails here.
+    await page.setViewportSize({ width: 320, height: 460 });
+    await expect(row).toHaveAttribute('data-peek-mode', 'center');
+    await expect(properties).toBeFocused();
+    await expect(properties).toBeChecked();
+    for (const name of ['Replace content', 'Cancel', 'Append content']) {
+      await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+
+    await replace.press('Enter');
+    const warning = page.getByRole('alertdialog', { name: 'Replace this page’s content?' });
+
+    await expect(warning.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(replace).toBeFocused();
+    await expect(properties).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(openApply).toBeFocused();
+    await expect(row.getByTestId('editor-content')).toHaveText('Keep these notes');
+
+    await openApply.click();
+    await expect(properties).not.toBeChecked();
+    await expect(replace).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(openApply).toBeFocused();
+    await expect(row.getByTestId('editor-content')).toHaveText('Keep these notes');
   });
 
   test('template properties persist values and follow field additions and deletions', async ({ page, request }) => {

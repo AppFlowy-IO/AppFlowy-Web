@@ -10,21 +10,27 @@ import {
 } from '@/application/database-yjs/template';
 import { decodeTemplateDocumentSnapshot, isBlankRowPage } from '@/application/database-yjs/template/document';
 import { templatePage, variableFields } from '@/application/database-yjs/template/variables';
-import { ReactComponent as AddPageIcon } from '@/assets/icons/add_new_page.svg';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { ReactComponent as TableIcon } from '@/assets/icons/table.svg';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
-import { focus, rowFocus, TemplateChoiceField, TemplateLabel, TemplateSelect } from './TemplateChoices';
+import {
+  focus,
+  rowFocus,
+  TemplateChoiceField,
+  templateDialogAction,
+  TemplateLabel,
+  TemplateSelect,
+} from './TemplateChoices';
 import { useTemplateDestination, type TemplateDestination, type TemplatePage } from './useTemplateDestination';
-
-const action = `${focus} rounded-200 max-sm:h-10 max-sm:rounded-300 max-sm:text-base`;
 
 interface Selection {
   target: TemplateDestination;
+  trigger: HTMLButtonElement;
   templateId?: string;
 }
 
@@ -47,7 +53,7 @@ export function ApplyTemplate(props: TemplatePage) {
 
   if (readOnly || (!blank && !templates.length && !selection && !editor)) return null;
 
-  const choose = async (template?: DatabaseRowTemplate | 'new') => {
+  const choose = async (trigger: HTMLButtonElement, template?: DatabaseRowTemplate | 'new') => {
     if (inserting || selection) return;
     try {
       const target = capture();
@@ -63,7 +69,7 @@ export function ApplyTemplate(props: TemplatePage) {
         if (result.kind !== 'options') return;
       }
 
-      setSelection({ target, templateId: template?.templateId });
+      setSelection({ target, trigger, templateId: template?.templateId });
     } catch {
       notify.error(
         t('grid.rowTemplate.stale', {
@@ -78,42 +84,46 @@ export function ApplyTemplate(props: TemplatePage) {
   return (
     <div className='px-[var(--row-page-inset,96px)] max-sm:px-6'>
       {blank && (
-        <div className='-mx-2 flex max-h-56 flex-col overflow-y-auto' data-testid='blank-page-templates'>
+        <div className='-mx-2 flex flex-col' data-testid='blank-page-templates'>
           {templates.length > 0 && (
-            <span className='px-2 py-1 text-xs font-medium text-text-secondary'>
-              {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
-            </span>
+            <>
+              <span className='px-2 py-1.5 text-xs font-normal text-text-secondary'>
+                {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
+              </span>
+              <div className='max-h-36 overflow-y-auto overscroll-contain'>
+                {templates.map((template) => (
+                  <Button
+                    key={template.templateId}
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className={`${rowFocus} h-8 w-full justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
+                    disabled={inserting}
+                    aria-label={t('button.apply', { defaultValue: 'Apply' }) + ' ' + template.name}
+                    onClick={(event) => void choose(event.currentTarget, template)}
+                  >
+                    {template.icon ? (
+                      <span aria-hidden className='w-5 shrink-0 truncate'>
+                        {template.icon}
+                      </span>
+                    ) : (
+                      <DocumentIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />
+                    )}
+                    <TemplateLabel>{template.name}</TemplateLabel>
+                  </Button>
+                ))}
+              </div>
+            </>
           )}
-          {templates.map((template) => (
-            <Button
-              key={template.templateId}
-              type='button'
-              variant='ghost'
-              size='sm'
-              className={`${rowFocus} w-full shrink-0 justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
-              disabled={inserting}
-              aria-label={t('button.apply', { defaultValue: 'Apply' }) + ' ' + template.name}
-              onClick={() => void choose(template)}
-            >
-              {template.icon ? (
-                <span aria-hidden className='w-5 shrink-0 truncate'>
-                  {template.icon}
-                </span>
-              ) : (
-                <DocumentIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />
-              )}
-              <TemplateLabel>{template.name}</TemplateLabel>
-            </Button>
-          ))}
           <Button
             type='button'
             variant='ghost'
             data-testid='blank-page-new-template'
             disabled={inserting || !!selection || !!editor}
             className={`${rowFocus} h-8 w-full justify-start gap-2 px-2 text-sm font-normal text-text-action max-sm:h-10`}
-            onClick={() => void choose('new')}
+            onClick={(event) => void choose(event.currentTarget, 'new')}
           >
-            <PlusIcon aria-hidden className='h-5 w-5' />
+            <PlusIcon aria-hidden className='h-5 w-5 text-icon-info-thick' />
             {t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' })}
           </Button>
         </div>
@@ -122,12 +132,12 @@ export function ApplyTemplate(props: TemplatePage) {
         <Button
           variant='ghost'
           size='sm'
-          className={`${focus} -ml-2 rounded-200 px-2 text-text-secondary max-sm:h-10`}
+          className={`${focus} -ml-2 h-8 rounded-200 px-2 max-sm:h-10`}
           data-testid='apply-template'
           disabled={inserting}
-          onClick={() => void choose()}
+          onClick={(event) => void choose(event.currentTarget)}
         >
-          <AddPageIcon aria-hidden className='h-5 w-5 text-icon-secondary' />
+          <TableIcon aria-hidden className='h-5 w-5 text-icon-secondary' />
           {t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
         </Button>
       )}
@@ -138,14 +148,17 @@ export function ApplyTemplate(props: TemplatePage) {
 }
 
 function ApplyDialog({
+  trigger,
   target,
   templateId,
   templates,
   onClose,
 }: Selection & { templates: DatabaseRowTemplate[]; onClose: () => void }) {
   const { t } = useTranslation();
+  // RowPeekSurface moves this element when resizing. A body portal becomes
+  // hidden from assistive technology when the centered row dialog opens.
+  const [container] = useState(() => trigger.closest<HTMLElement>('.row-peek'));
   const [id, setId] = useState(templateId ?? templates[0]?.templateId ?? '');
-  const [replace, setReplace] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [properties, setProperties] = useState(false);
   const [appearance, setAppearance] = useState(false);
@@ -153,7 +166,7 @@ function ApplyDialog({
   const [error, setError] = useState('');
   const dialogId = useId();
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const submitButton = useRef<HTMLButtonElement>(null);
+  const replaceButton = useRef<HTMLButtonElement>(null);
   const wasConfirming = useRef(false);
   const selected = templates.find((template) => template.templateId === id);
   // Older writers may have saved the wrong flag for an inline Flutter paragraph.
@@ -184,23 +197,24 @@ function ApplyDialog({
   const hasAppearance =
     !!selected && (!!selected.icon || !!selected.cover || templateDecorationsNeedResolution(selected));
   const nothingToApply = emptyBody && !hasProperties && !hasAppearance;
+  const canReplace = !target.empty && !emptyBody;
+  const actions = canReplace && !confirm ? `${templateDialogAction} sm:min-w-0 sm:px-2` : templateDialogAction;
   const disabled =
     busy ||
     !selected ||
     !!error ||
-    (emptyBody && (replace || !((properties && hasProperties) || (appearance && hasAppearance))));
+    (emptyBody && (confirm || !((properties && hasProperties) || (appearance && hasAppearance))));
 
   useLayoutEffect(() => {
     if (confirm) cancelButton.current?.focus();
-    else if (wasConfirming.current) submitButton.current?.focus();
+    else if (wasConfirming.current) replaceButton.current?.focus();
     wasConfirming.current = confirm;
   }, [confirm]);
 
   const apply = async () => {
     if (!selected || disabled) return;
-    if (replace && !confirm) return setConfirm(true);
     setBusy(true);
-    const result = await target.apply(selected, { properties, appearance, replace });
+    const result = await target.apply(selected, { properties, appearance, replace: confirm });
 
     if (result.kind === 'applied') return onClose();
     if (result.kind === 'failed') setError(result.message);
@@ -219,24 +233,31 @@ function ApplyDialog({
       }}
     >
       <DialogContent
+        container={container}
+        onCloseAutoFocus={(event) => {
+          if (!trigger.isConnected) return;
+          event.preventDefault();
+          trigger.focus({ preventScroll: true });
+        }}
         size='sm'
         showCloseButton={!busy}
         closeLabel={t('button.close', { defaultValue: 'Close' })}
-        closeButtonClassName={focus}
+        closeButtonClassName={`${focus} h-6 w-6 [&_svg]:h-4 [&_svg]:w-4`}
         role={confirm ? 'alertdialog' : 'dialog'}
         aria-describedby={confirm ? dialogId + '-warning' : undefined}
         className='flex max-h-[calc(100dvh-1rem)] min-w-0 flex-col text-base text-text-primary transition-none sm:text-sm'
       >
         <DialogTitle className='mb-4 shrink-0 pr-10'>
           {confirm
-            ? t('grid.rowTemplate.confirmReplace', { defaultValue: 'Replace the current content?' })
+            ? t('grid.rowTemplate.confirmReplace', { defaultValue: 'Replace this page’s content?' })
             : t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
         </DialogTitle>
         <div className='-mx-1 min-h-0 overflow-y-auto px-1'>
           {confirm ? (
             <p id={dialogId + '-warning'}>
               {t('grid.rowTemplate.replaceWarning', {
-                defaultValue: 'All existing blocks on this page will be removed.',
+                defaultValue:
+                  'The template will replace all current blocks in this row. Other changes are limited to the options you selected.',
               })}
             </p>
           ) : (
@@ -251,32 +272,28 @@ function ApplyDialog({
                 onChange={(value) => {
                   if (value === id) return;
                   setId(value);
-                  setReplace(false);
                   setProperties(false);
                   setAppearance(false);
                 }}
               />
-              {!target.empty && (
-                <fieldset className='flex min-w-0 flex-wrap gap-4'>
-                  <legend className='sr-only'>
-                    {t('grid.rowTemplate.applyMode', { defaultValue: 'Page content' })}
-                  </legend>
-                  <TemplateChoiceField radioGroup={dialogId} checked={!replace} onChange={() => setReplace(false)}>
-                    {t('grid.rowTemplate.append', { defaultValue: 'Append' })}
-                  </TemplateChoiceField>
-                  <TemplateChoiceField
-                    radioGroup={dialogId}
-                    checked={replace}
-                    disabled={emptyBody}
-                    onChange={() => setReplace(true)}
-                  >
-                    {t('grid.rowTemplate.replace', { defaultValue: 'Replace' })}
-                  </TemplateChoiceField>
-                </fieldset>
-              )}
-              <TemplateChoiceField checked={properties} disabled={!hasProperties && emptyBody} onChange={setProperties}>
-                {t('grid.rowTemplate.applyProperties', { defaultValue: 'Apply properties, including the title' })}
-              </TemplateChoiceField>
+              <div>
+                <TemplateChoiceField
+                  checked={properties}
+                  disabled={!hasProperties && emptyBody}
+                  onChange={setProperties}
+                  descriptionId={properties ? dialogId + '-properties' : undefined}
+                >
+                  {t('grid.rowTemplate.applyProperties', { defaultValue: 'Apply saved properties' })}
+                </TemplateChoiceField>
+                {properties && (
+                  <p id={dialogId + '-properties'} className='mt-1 ps-7 text-xs text-text-secondary'>
+                    {t('grid.rowTemplate.overwriteWarning', {
+                      defaultValue:
+                        'Saved properties include the title. Matching values on this row will be overwritten.',
+                    })}
+                  </p>
+                )}
+              </div>
               <TemplateChoiceField checked={appearance} disabled={!hasAppearance && emptyBody} onChange={setAppearance}>
                 {t('grid.rowTemplate.applyAppearance', { defaultValue: 'Apply icon and cover' })}
               </TemplateChoiceField>
@@ -295,10 +312,24 @@ function ApplyDialog({
             </div>
           )}
         </div>
-        <div key={confirm ? 'replace' : 'apply'} className='mt-4 flex shrink-0 flex-wrap justify-end gap-2'>
+        <div
+          key={confirm ? 'replace' : 'apply'}
+          className='mt-4 flex shrink-0 flex-col justify-end gap-2 sm:flex-row sm:flex-wrap'
+        >
+          {!confirm && canReplace && (
+            <Button
+              ref={replaceButton}
+              className={actions}
+              variant='destructive-outline'
+              disabled={disabled}
+              onClick={() => setConfirm(true)}
+            >
+              {t('grid.rowTemplate.replace', { defaultValue: 'Replace content' })}
+            </Button>
+          )}
           <Button
             ref={cancelButton}
-            className={action}
+            className={actions}
             variant='outline'
             disabled={busy}
             onClick={() => (confirm ? setConfirm(false) : onClose())}
@@ -306,8 +337,7 @@ function ApplyDialog({
             {t('button.cancel')}
           </Button>
           <Button
-            ref={submitButton}
-            className={action}
+            className={actions}
             variant={confirm ? 'destructive' : 'default'}
             disabled={disabled}
             loading={busy}
@@ -315,7 +345,9 @@ function ApplyDialog({
             data-testid='confirm-apply-template'
           >
             {confirm
-              ? t('grid.rowTemplate.replace', { defaultValue: 'Replace' })
+              ? t('grid.rowTemplate.replace', { defaultValue: 'Replace content' })
+              : canReplace
+              ? t('grid.rowTemplate.append', { defaultValue: 'Append content' })
               : target.empty && !properties && !appearance
               ? t('grid.rowTemplate.insert', { defaultValue: 'Insert content' })
               : t('button.apply', { defaultValue: 'Apply' })}

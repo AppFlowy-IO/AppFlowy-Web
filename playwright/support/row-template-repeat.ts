@@ -11,6 +11,10 @@ export const modal = (page: Page) => RowDetailSelectors.modal(page).last();
 export const body = (page: Page) => modal(page).getByTestId('editor-content');
 export const openMenu = (page: Page) => page.getByTestId('database-template-menu-trigger').click();
 
+export function templateProperty(editor: Locator, name: string) {
+  return editor.locator('.row-property').filter({ has: editor.page().getByText(name, { exact: true }) });
+}
+
 export async function action(page: Page, action: string, nested = false) {
   if (nested) await page.getByTestId('database-template-editor').getByTestId('database-template-menu-trigger').click();
   else await openMenu(page);
@@ -120,8 +124,11 @@ export async function setDynamicFields(page: Page) {
   await page.getByTestId('datetime-picker-popover').getByTestId('template-mention-@now').click();
   await expect(dateCell).toHaveText('Now');
   await personCell.click();
-  await page.getByTestId('person-cell-menu').getByTestId('template-mention-@me').click();
-  await expect(personCell).toHaveText('Me');
+  const creator = page.getByTestId('person-cell-menu').getByTestId('template-mention-@me');
+
+  await expect(creator).toHaveText('Person creating the row');
+  await creator.click();
+  await expect(personCell).toHaveText('Person creating the row');
   await closeEditor(page);
 }
 

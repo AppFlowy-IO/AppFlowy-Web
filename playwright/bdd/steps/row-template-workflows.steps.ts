@@ -61,7 +61,11 @@ const suggestions = (page: Page) => modal(page).getByTestId('blank-page-template
 
 When('I open a page with a title and an empty body', async ({ page }) => {
   await openRowDetail(page);
-  await expect(suggestions(page).getByText('Choose a template', { exact: true })).toBeVisible();
+  const choices = suggestions(page);
+
+  await expect(choices.getByText('Choose a template', { exact: true })).toBeVisible();
+  await expect(choices.getByRole('button', { name: 'Apply Weekly review' })).toHaveCSS('height', '32px');
+  await expect(choices.getByTestId('blank-page-new-template')).toBeInViewport({ ratio: 1 });
   await expect(body(page)).toBeVisible();
 });
 
@@ -129,8 +133,22 @@ Then('keyboard focus reveals the full template name until I move to its actions'
 When('I delete the {string} template from its menu', async ({ page }, name: string) => {
   await openTemplateActions(page, name);
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-  await expect(page.getByTestId('database-template-delete-dialog')).toContainText(name);
-  await page.getByTestId('database-template-delete-confirm').click();
+  const dialog = page.getByRole('alertdialog', { name: 'Delete template?' });
+
+  await expect(dialog).toContainText(name);
+  await expect(dialog.getByRole('heading')).toHaveCSS('font-size', '16px');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const viewport = page.viewportSize();
+  const confirm = dialog.getByRole('button', { name: 'Delete', exact: true });
+
+  if (viewport) {
+    await page.setViewportSize({ width: 320, height: 460 });
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize(viewport);
+  }
+
+  await confirm.click();
   await expect(page.getByTestId('database-template-delete-dialog')).toBeHidden();
   const menu = await openTemplateMenu(page);
 
@@ -146,10 +164,53 @@ Then('the original template still contains only {string}', async ({ page }, text
   await closeEditor(page);
 });
 
+const applyDialog = (page: Page) => page.getByRole('dialog', { name: 'Apply template', exact: true });
+const replaceWarning = (page: Page) => page.getByRole('alertdialog', { name: 'Replace this page’s content?' });
+const propertiesWarning = 'Saved properties include the title. Matching values on this row will be overwritten.';
+
+async function openApplyDialog(page: Page) {
+  await modal(page).getByTestId('apply-template').click();
+  const dialog = applyDialog(page);
+
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+  return dialog;
+}
+
+async function appendTemplate(page: Page) {
+  const dialog = await openApplyDialog(page);
+  const append = dialog.getByTestId('confirm-apply-template');
+
+  await expect(append).toHaveAccessibleName('Append content');
+  await expect(dialog.getByRole('button', { name: 'Replace content' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
+  const actions = [
+    dialog.getByRole('button', { name: 'Replace content' }),
+    dialog.getByRole('button', { name: 'Cancel' }),
+    append,
+  ];
+  const viewport = page.viewportSize();
+
+  if (viewport && viewport.width >= 640) {
+    const bounds = await Promise.all(actions.map((button) => button.boundingBox()));
+
+    expect(bounds[1]?.y).toBe(bounds[0]?.y);
+    expect(bounds[2]?.y).toBe(bounds[0]?.y);
+    expect(bounds[0]!.x + bounds[0]!.width).toBeLessThan(bounds[1]!.x);
+    expect(bounds[1]!.x + bounds[1]!.width).toBeLessThan(bounds[2]!.x);
+  }
+
+  await append.click();
+}
+
 When('I open an existing row and insert the template content', async ({ page }) => {
   await openRowDetail(page);
-  await modal(page).getByTestId('apply-template').click();
-  await page.getByTestId('confirm-apply-template').click();
+  const dialog = await openApplyDialog(page);
+  const insert = dialog.getByTestId('confirm-apply-template');
+
+  await expect(insert).toHaveAccessibleName('Insert content');
+  await expect(dialog.getByRole('button', { name: 'Replace content' })).toHaveCount(0);
+  await insert.click();
 });
 
 Then('the page contains {string} and retains its title', async ({ page }, text: string) => {
@@ -158,8 +219,7 @@ Then('the page contains {string} and retains its title', async ({ page }, text: 
 });
 
 When('I append the template to the same page', async ({ page }) => {
-  await modal(page).getByTestId('apply-template').click();
-  await page.getByTestId('confirm-apply-template').click();
+  await appendTemplate(page);
 });
 
 Then('I see two copies of the template content', async ({ page }) => {
@@ -167,31 +227,47 @@ Then('I see two copies of the template content', async ({ page }) => {
 });
 
 When('I choose to replace the page and include the template properties', async ({ page }) => {
-  await modal(page).getByTestId('apply-template').click();
-  await expect(
-    page.getByRole('dialog', { name: 'Apply template' }).getByRole('button', { name: 'Close' })
-  ).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Append' })).toBeChecked();
-  await page.getByRole('radio', { name: 'Replace' }).check();
-  await page.getByRole('checkbox', { name: /Apply properties/ }).check();
-  await page.getByTestId('confirm-apply-template').press('Enter');
+  const dialog = await openApplyDialog(page);
+  const properties = dialog.getByRole('checkbox', { name: 'Apply saved properties', exact: true });
+
+  await expect(properties).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Apply icon and cover', exact: true })).not.toBeChecked();
+  await expect(dialog.getByText(propertiesWarning)).toHaveCount(0);
+  await properties.check();
+  await expect(dialog.getByText(propertiesWarning)).toBeVisible();
+  await expect(properties).toHaveAccessibleDescription(propertiesWarning);
+  await dialog.getByRole('button', { name: 'Replace content' }).press('Enter');
 });
 
-Then('the existing blocks remain until I confirm replacement', async ({ page }) => {
-  const warning = page.getByRole('alertdialog', { name: 'Replace the current content?' });
-  const apply = page.getByTestId('confirm-apply-template');
+When('I cancel replacement with the keyboard', async ({ page }) => {
+  const warning = replaceWarning(page);
 
   await expect(warning.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(warning.getByRole('button', { name: 'Close' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(apply).toBeFocused();
-  await expect(page.getByRole('radio', { name: 'Replace' })).toBeChecked();
-  await page.getByTestId('confirm-apply-template').click();
+  await page.keyboard.press('Enter');
+});
+
+Then('focus returns to Replace content with my page and choices intact', async ({ page }) => {
+  const dialog = applyDialog(page);
+
+  await expect(dialog.getByRole('button', { name: 'Replace content' })).toBeFocused();
+  await expect(dialog.getByRole('checkbox', { name: 'Apply saved properties', exact: true })).toBeChecked();
+  await expect(dialog.getByText(propertiesWarning)).toBeVisible();
+  await expect(body(page).getByText('Priorities', { exact: true })).toHaveCount(2);
+  await expect(modal(page).getByTestId('row-title-input')).toHaveText('Original page');
+});
+
+When('I press Replace content again', async ({ page }) => {
+  await page.keyboard.press('Enter');
+});
+
+Then('the existing blocks remain until I confirm replacement', async ({ page }) => {
+  await expect(replaceWarning(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
   await expect(body(page).getByText('Priorities', { exact: true })).toHaveCount(2);
 });
 
 When('I confirm replacement', async ({ page }) => {
-  await page.getByTestId('confirm-apply-template').click();
+  await replaceWarning(page).getByRole('button', { name: 'Replace content', exact: true }).click();
 });
 
 Then('the page has one copy of the content and the template title', async ({ page }) => {
@@ -463,9 +539,13 @@ Then('keyboard focus distinguishes row creation from template settings', async (
   const row = menu.getByTestId('database-template-list').getByRole('menuitem').first();
   const actions = menu.getByRole('menuitem', { name: 'Actions for Weekly review' });
 
-  await expect(row).toContainText('Database default');
-  await expect(row).toContainText('View default');
-  await expect(row.getByText('Weekly review', { exact: true })).toBeVisible();
+  const title = row.getByText('Weekly review', { exact: true });
+  const databaseDefault = row.getByText('Database default', { exact: true });
+  const viewDefault = row.getByText('View default', { exact: true });
+
+  await expect(title).toBeVisible();
+  await expect(databaseDefault).toHaveCSS('font-size', '12px');
+  await expect(viewDefault).toHaveCSS('font-size', '12px');
   await expect(row).toBeFocused();
   await expect(row).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
   await page.keyboard.press('ArrowDown');
@@ -473,8 +553,19 @@ Then('keyboard focus distinguishes row creation from template settings', async (
   await expect(actions).toHaveCSS('box-shadow', /inset.*2px|2px.*inset/);
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('menuitem', { name: 'Repeat', exact: true })).toBeFocused();
+  // Hit-test the labels without moving the pointer away from the open submenu.
+  for (const label of [title, databaseDefault, viewDefault]) {
+    const uncovered = await label.evaluate((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+
+    expect(uncovered).toBe(true);
+  }
+
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('menuitem', { name: 'Use database default in this view' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Use database default', exact: true })).toBeFocused();
   await expect(page.getByRole('menuitem', { name: 'Clear database default' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(actions).toBeFocused();
@@ -736,8 +827,7 @@ When('I append the grid template to a page that already has notes', async ({ pag
   await openRowDetail(page);
   await typeInRowDocument(page, 'Keep this note');
   await expect(body(page)).toContainText('Keep this note');
-  await modal(page).getByTestId('apply-template').click();
-  await page.getByTestId('confirm-apply-template').click();
+  await appendTemplate(page);
 });
 
 Then('a new inline database appears below my original notes', async ({ page }) => {

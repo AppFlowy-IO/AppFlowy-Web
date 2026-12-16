@@ -5,11 +5,14 @@ import { FieldType, useCellSelector, useFieldSelector, useReadOnly } from '@/app
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { YjsDatabaseKey } from '@/application/types';
+import { ReactComponent as ChevronDown } from '@/assets/icons/alt_arrow_down.svg';
 import ChecklistCell from '@/components/database/components/database-row/checklist/ChecklistCell';
 import FileMediaCell from '@/components/database/components/database-row/file-media/FileMediaCell';
+import { rowFocus } from '@/components/database/components/template/TemplateChoices';
 import { TemplatePropertyValue, useTemplateProperty } from '@/components/database/components/template/TemplateProperty';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 import Cell from 'src/components/database/components/cell/Cell';
@@ -63,8 +66,35 @@ function RowPropertyCell({
   const placeholder = useMemo(() => {
     if (fieldType === FieldType.Rollup) return '';
     if (fieldType === FieldType.Formula) return t('grid.formula.editFormula', { defaultValue: 'Edit formula' });
+    if (templateStyle) return t('grid.row.textPlaceholder', { defaultValue: 'Empty' });
     return `${t('button.add')} ${fieldName}`;
-  }, [fieldName, t, fieldType]);
+  }, [fieldName, t, fieldType, templateStyle]);
+
+  const pickerLabel =
+    property && `${fieldName} · ${t('grid.rowTemplate.whenDuplicated', { defaultValue: 'When duplicated' })}`;
+  const content =
+    property?.selected && !editing ? (
+      <TemplatePropertyValue token={property.selected} />
+    ) : (
+      <CellComponent
+        cell={cell}
+        placeholder={placeholder}
+        fieldId={fieldId}
+        rowId={rowId}
+        readOnly={isReadOnlyCell}
+        isHovering={hovering}
+        editing={editing}
+        setEditing={setEditing}
+        wrap={true}
+        onCellUpdated={onCellUpdated}
+        {...([FieldType.LastEditedTime, FieldType.CreatedTime].includes(fieldType)
+          ? {
+              attrName:
+                fieldType === FieldType.LastEditedTime ? YjsDatabaseKey.last_modified : YjsDatabaseKey.created_at,
+            }
+          : undefined)}
+      />
+    );
 
   return (
     <div
@@ -85,44 +115,34 @@ function RowPropertyCell({
       className={cn(
         'relative flex h-fit min-h-[36px] flex-1 flex-wrap items-center overflow-x-hidden rounded-300 px-2 py-2 pr-1 text-sm',
         !isReadOnlyCell && !isChecklist && 'cursor-pointer hover:bg-fill-content-hover',
-        templateStyle && 'min-h-[30px] py-1.5'
+        templateStyle && 'min-h-[30px] py-1.5',
+        property && 'min-w-0 flex-nowrap gap-1 py-1'
       )}
     >
-      {property?.selected && !editing ? (
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          aria-label={fieldName}
-          aria-haspopup='dialog'
-          disabled={isReadOnlyCell}
-          className='min-w-0 justify-start p-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
-          onClick={(event) => {
-            event.stopPropagation();
-            setEditing(true);
-          }}
-        >
-          <TemplatePropertyValue token={property.selected} />
-        </Button>
+      {property && !isReadOnlyCell ? (
+        <>
+          <div className='relative min-w-0 flex-1'>{content}</div>
+          <Tooltip delayDuration={500}>
+            <TooltipTrigger asChild>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon-sm'
+                className={rowFocus}
+                aria-label={pickerLabel}
+                aria-expanded={editing}
+                aria-haspopup='dialog'
+              >
+                <ChevronDown aria-hidden className='h-5 w-5 text-icon-secondary' />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4} className='max-w-xs break-words'>
+              {pickerLabel}
+            </TooltipContent>
+          </Tooltip>
+        </>
       ) : (
-        <CellComponent
-          cell={cell}
-          placeholder={placeholder}
-          fieldId={fieldId}
-          rowId={rowId}
-          readOnly={isReadOnlyCell}
-          isHovering={hovering}
-          editing={editing}
-          setEditing={setEditing}
-          wrap={true}
-          onCellUpdated={onCellUpdated}
-          {...([FieldType.LastEditedTime, FieldType.CreatedTime].includes(fieldType)
-            ? {
-                attrName:
-                  fieldType === FieldType.LastEditedTime ? YjsDatabaseKey.last_modified : YjsDatabaseKey.created_at,
-              }
-            : undefined)}
-        />
+        content
       )}
     </div>
   );

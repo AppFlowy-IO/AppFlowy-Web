@@ -104,7 +104,7 @@ export function Title({
 
   const titleClassName = cn(
     'row-page-title h-full w-full rounded-none px-0 text-3xl font-semibold',
-    templateStyle && 'text-[28px] font-normal leading-[34px]'
+    templateStyle && 'row-template-title'
   );
 
   const renderPlainTextEditor = ({ ariaLabel, autoFocus }: { ariaLabel: string; autoFocus: boolean }) => (

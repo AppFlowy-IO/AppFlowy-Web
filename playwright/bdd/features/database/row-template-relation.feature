@@ -34,8 +34,8 @@ Feature: Row template relation and rollup
     Given the RowTemplate test app is initialized
     When the RowTemplate user signs in anonymously
     And I create a Tasks grid with a two-way relation to itself
-    And I set the "Weekly review" template to relate to This page
-    Then the template still relates to This page when reopened
+    And I set the "Weekly review" template to relate to This row
+    Then the template still relates to This row when reopened
     When I create a task named "Design review" from "Weekly review"
     And I create a task named "Sprint review" from "Weekly review"
     Then each new task links to itself in both directions
@@ -48,7 +48,7 @@ Feature: Row template relation and rollup
     Given the RowTemplate test app is initialized
     When the RowTemplate user signs in anonymously
     And I create a Tasks grid with a two-way relation to itself
-    And I set the "Weekly review" template to relate to This page
+    And I set the "Weekly review" template to relate to This row
     And I schedule the template to run this minute
     Then Cloud adds a single task named "Weekly review"
     When I open Repeat for the template

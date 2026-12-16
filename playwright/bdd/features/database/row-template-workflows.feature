@@ -32,6 +32,9 @@ Feature: Use a database template in Web
     When I append the template to the same page
     Then I see two copies of the template content
     When I choose to replace the page and include the template properties
+    And I cancel replacement with the keyboard
+    Then focus returns to Replace content with my page and choices intact
+    When I press Replace content again
     Then the existing blocks remain until I confirm replacement
     When I confirm replacement
     Then the page has one copy of the content and the template title

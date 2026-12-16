@@ -21,7 +21,7 @@ jest.mock('@/components/database/components/cell/relation/RelationCellMenuConten
   ),
 }));
 
-describe('This page in relation filters', () => {
+describe('This row in relation filters', () => {
   const parent = { documentId: 'template', databaseId: 'projects', depth: 1, changed: jest.fn(), loaded: jest.fn() };
   const props = {
     relatedDatabaseId: 'projects',
@@ -55,7 +55,7 @@ describe('This page in relation filters', () => {
       </TemplateParentContext.Provider>
     );
 
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'This page' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'This row' }));
     expect(props.onAddRelationRowId).toHaveBeenCalledWith(TEMPLATE_PARENT_ROW);
     rerender(
       <TemplateParentContext.Provider value={parent}>

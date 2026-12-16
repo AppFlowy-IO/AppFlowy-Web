@@ -1,6 +1,6 @@
 /* Desktop references: RowPeekPanelHeader, RowBanner, RowPropertyList and
-   DatabasePluginWidgetBuilderSize.peekPanel. Scope these metrics to peeks;
-   full row pages and templates retain their existing layout. The #body scope
+   DatabasePluginWidgetBuilderSize.peekPanel. The template editor shares
+   the row title typography only. Other metrics stay in peeks. The #body scope
    matches Tailwind's important selector so these metrics override utilities. */
 @keyframes database-side-peek-enter {
   from {
@@ -127,7 +127,8 @@
   background: var(--fill-theme-thick);
 }
 
-#body .row-peek .row-page-title {
+#body .row-peek .row-page-title,
+#body .row-page-title.row-template-title {
   font-size: 28px;
   font-weight: 600;
   line-height: 40px;

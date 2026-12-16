@@ -9,7 +9,10 @@ import {
 } from '@/application/database-yjs/template/variables';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItemTick } from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
 
+import { rowFocus } from './TemplateChoices';
 import { type TemplateChoice, TemplateMentionItems, useTemplateChoices } from './TemplateMentionItems';
 import { changeTemplateData, TemplateParentContext } from './TemplateParentContext';
 
@@ -57,23 +60,21 @@ function usePropertyChoices(relation: boolean): TemplateChoice<TemplatePropertyT
         {
           kind: 'template',
           key: '@this_page',
-          label: t('grid.rowTemplate.thisPage', { defaultValue: 'This page' }),
+          label: t('grid.rowTemplate.thisPage', { defaultValue: 'This row' }),
           Icon: DocumentIcon,
         },
       ]
-    : choices;
+    : choices.map((choice) =>
+        choice.key === '@me'
+          ? { ...choice, label: t('grid.rowTemplate.creator', { defaultValue: 'Person creating the row' }) }
+          : choice
+      );
 }
 
 export function TemplatePropertyValue({ token }: { token: TemplatePropertyToken }) {
   const choice = usePropertyChoices(token === '@this_page').find(({ key }) => key === token);
 
-  if (!choice) return null;
-  return (
-    <span className='inline-flex items-center gap-1.5 rounded-200 bg-fill-theme-select px-1.5 text-text-action'>
-      <choice.Icon aria-hidden className='h-4 w-4' />
-      {choice.label}
-    </span>
-  );
+  return choice ? <span className='break-words text-sm font-normal text-text-primary'>{choice.label}</span> : null;
 }
 
 export function TemplatePropertyOptions({
@@ -94,22 +95,26 @@ export function TemplatePropertyOptions({
 
   return (
     <>
-      <TemplateMentionItems choices={choices} onSelect={choose} selected={property.selected} />
-      {property.selected && (
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          className='mx-2 mb-1 justify-start text-text-secondary'
-          data-testid='template-use-saved-value'
-          onClick={(event) => {
-            event.stopPropagation();
-            choose();
-          }}
-        >
-          {t('grid.rowTemplate.fixedValue', { defaultValue: 'Saved value' })}
-        </Button>
-      )}
+      <TemplateMentionItems choices={choices} onSelect={choose} selected={property.selected} showCheck />
+      <Button
+        type='button'
+        variant='ghost'
+        size='sm'
+        aria-pressed={!property.selected}
+        className={cn(
+          rowFocus,
+          'mx-2 mb-1 min-h-8 justify-start gap-2 whitespace-normal break-words px-2 text-start text-text-primary max-sm:min-h-10',
+          !property.selected && 'bg-fill-theme-select'
+        )}
+        data-testid='template-use-saved-value'
+        onClick={(event) => {
+          event.stopPropagation();
+          choose();
+        }}
+      >
+        {t('grid.rowTemplate.fixedValue', { defaultValue: 'Use a fixed value' })}
+        {!property.selected && <DropdownMenuItemTick aria-hidden />}
+      </Button>
     </>
   );
 }

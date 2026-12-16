@@ -271,8 +271,8 @@ describe('DatabaseTemplateButton', () => {
     expect(menu.className).toContain('p-2');
     expect(menu.className).toContain('shadow-menu');
     expect(screen.getByTestId('database-template-split-button').className).toContain('h-7');
-    expect((await screen.findByText('Templates for Tasks')).parentElement?.className).toContain('leading-4');
-    expect(screen.getByText('No templates yet').className).toContain('leading-4');
+    expect((await screen.findByText('Templates for Tasks')).parentElement?.className).toContain('text-xs');
+    expect(screen.getByText('No templates yet').className).toContain('text-sm');
     expect(screen.getByTestId('database-template-create-icon')).toBeTruthy();
     expect(screen.queryByTestId('database-template-document-icon')).toBeNull();
     expect(screen.getByTestId('database-template-create').className).toContain('text-text-action');
@@ -376,7 +376,7 @@ describe('DatabaseTemplateButton', () => {
     expect(screen.queryByTestId('template-new-property')).toBeNull();
   });
 
-  it.each(['Discard changes', 'Retry'])(
+  it.each(['Discard my changes', 'Retry'])(
     'respects %s after a failed close without an extra cleanup save',
     async (action) => {
       const { Wrapper } = setup();
@@ -728,7 +728,7 @@ describe('DatabaseTemplateButton', () => {
     const deleteConfirm = await screen.findByTestId('database-template-delete-confirm');
 
     expect(within(deleteDialog).getByRole('button', { name: 'Close' })).toBeTruthy();
-    expect(deleteDialog.getAttribute('role')).toBe('alertdialog');
+    expect(screen.getByRole('alertdialog', { name: 'Delete template?' })).toBe(deleteDialog);
     expect(within(deleteDialog).getByText(`Are you sure you want to delete "${copy.name}"?`)).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(within(deleteDialog).getByRole('button', { name: 'Cancel' }))
