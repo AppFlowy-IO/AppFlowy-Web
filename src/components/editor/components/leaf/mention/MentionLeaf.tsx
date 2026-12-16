@@ -43,7 +43,12 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
     return reminder_id ? { id: reminder_id ?? '', option: reminder_option ?? '' } : undefined;
   }, [reminder_id, reminder_option]);
 
+  const variable = 'template_when' in mention ? mention.template_when : undefined;
   const content = useMemo(() => {
+    if (typeof variable === 'string' && ['@today', '@today+7', '@now', '@me'].includes(variable)) {
+      return <span className='text-text-action'>{variable}</span>;
+    }
+
     // New database mentions include their selected display title. Keep legacy
     // title-less database references on MentionPage so they can still resolve
     // their label from the outline.
@@ -75,6 +80,7 @@ export function MentionLeaf({ mention, text, children }: { mention: Mention; tex
       return <MentionPerson type={type} personId={person_id} person_name={person_name} />;
     }
   }, [
+    variable,
     type,
     page_id,
     date,

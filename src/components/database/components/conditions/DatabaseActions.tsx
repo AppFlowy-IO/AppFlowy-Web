@@ -38,7 +38,7 @@ const CARD_SEARCH_LAYOUTS = new Set<DatabaseViewLayout>([DatabaseViewLayout.Gall
  * (`DashboardActions`). A dashboard widget has no tabs: its header renders
  * the widget's tools (`WidgetActions`) in place of this.
  */
-export function DatabaseActions() {
+export function DatabaseActions({ databaseName }: { databaseName?: string }) {
   const { t } = useTranslation();
 
   // Null until the view's layout is read.
@@ -146,7 +146,7 @@ export function DatabaseActions() {
       )}
       {has('new') ? (
         <div className={compact ? 'ml-1' : undefined}>
-          <DatabaseTemplateButton variant={compact ? 'compact' : 'default'} />
+          <DatabaseTemplateButton databaseName={databaseName} variant={compact ? 'compact' : 'default'} />
         </div>
       ) : null}
     </div>

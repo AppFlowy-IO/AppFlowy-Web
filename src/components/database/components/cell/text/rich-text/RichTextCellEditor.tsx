@@ -324,11 +324,20 @@ function RichTextCellEditorInner({
     // Local operations describe the previous value and cannot be replayed
     // against this replacement from database history or another client.
     editor.history = { undos: [], redos: [] };
-    Editor.withoutNormalizing(editor, () => {
-      editor.children = richTextToSlateValue(incoming);
-      Transforms.select(editor, Editor.end(editor, []));
+    // A mounted title may be behind a modal. Replacing children directly
+    // emits only a selection change, leaving Slate's rendered leaves stale.
+    HistoryEditor.withoutSaving(editor, () => {
+      Editor.withoutNormalizing(editor, () => {
+        const hadSelection = !!editor.selection;
+
+        for (let index = editor.children.length - 1; index >= 0; index--) {
+          Transforms.removeNodes(editor, { at: [index] });
+        }
+
+        Transforms.insertNodes(editor, richTextToSlateValue(incoming), { at: [0] });
+        if (hadSelection) Transforms.select(editor, Editor.end(editor, []));
+      });
     });
-    editor.onChange();
     setEmpty(Editor.string(editor, []) === '');
   }, [cellKey, editor, incoming, incomingKey, value]);
 

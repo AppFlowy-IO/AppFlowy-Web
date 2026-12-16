@@ -11,8 +11,8 @@ import { RowCoverType, ViewIconType } from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { RichTextCellEditor } from '@/components/database/components/cell/text/rich-text/load';
 import RichTextCellContent from '@/components/database/components/cell/text/rich-text/RichTextCellContent';
+import { DatabaseTextInput } from '@/components/database/components/template/TemplateTextInput';
 import { useRowPeekBannerActions } from '@/components/database/row-peek/RowPeekBannerActions';
-import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import AddIconCover from '@/components/view-meta/AddIconCover';
 import { cn } from '@/lib/utils';
 import { isFlagEmoji } from '@/utils/emoji';
@@ -104,19 +104,20 @@ export function Title({
 
   const titleClassName = cn(
     'row-page-title h-full w-full rounded-none px-0 text-3xl font-semibold',
-    templateStyle && 'text-[28px] font-normal leading-[34px]'
+    templateStyle && 'row-template-title'
   );
 
   const renderPlainTextEditor = ({ ariaLabel, autoFocus }: { ariaLabel: string; autoFocus: boolean }) => (
-    <TextareaAutosize
+    <DatabaseTextInput
+      templateStyle={templateStyle}
       autoFocus={autoFocus}
       aria-label={ariaLabel}
       placeholder={'Untitled'}
       value={value}
       data-testid='row-title-input'
-      onChange={(e) => {
-        void updateCell(e.target.value);
-        onEdited?.(e.target.value);
+      onValueChange={(value) => {
+        void updateCell(value);
+        onEdited?.(value);
       }}
       onKeyDown={(e) => {
         if (createHotkey(HOT_KEY_NAME.ESCAPE)(e.nativeEvent)) return;

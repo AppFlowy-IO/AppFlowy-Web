@@ -23,6 +23,10 @@ This is a regression checklist and record of user expectations, not a claim that
 - In a block with only `view_id`, reopen the primary view and its direct database tabs in Folder order. An explicit `view_ids` list controls its own block, even when another block references the same primary.
 - Opening the document preserves the stored block. Adding a tab from a historical nested tab keeps that child in place, creates the new tab beside the primary, and saves the complete tab list with its legacy primary ID.
 
+## Rapid caret movement in the editor (2026-12-15)
+
+- Y01. After clicking inside a paragraph, press Home and immediately move right. Test End followed by Left as well. Slate can still hold the clicked position while the browser caret has moved. Check where the text lands and keep the adjacent paragraph unchanged.
+
 ## Slash menu keyboard input
 
 On iPad Safari, the slash keydown can arrive before the editor receives the character. Open the menu after Slate inserts the trigger so the first search is empty. Cover this event order when changing editor panels.
@@ -37,6 +41,10 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 ## Opening cached row bodies offline
 
 - F-03 (2026-12-06). After reading an authored row body online, returning to the grid and reopening the row while offline must show its persisted body. Exercise a fresh grid mount so the test reads the local cache. A missing body or an empty local placeholder can show an offline read message. First-body creation requires an online, authoritative missing-record response.
+
+## Emoji in document text (2026-12-15)
+
+- Y03. An SVG-only emoji subset can load and reserve space for ✅ while painting nothing in Chromium. Check rendered pixels with and without an installed Noto Color Emoji font when changing how the site loads fonts.
 
 ## Browser automation preference — mandatory
 
@@ -87,6 +95,10 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
   edits before and after the message. Assert that uploads retain the version and both edits reach
   a server replica, without cache reopening, outbox discard, or document destruction.
 
+## Narrow grid dates (2026-12-15)
+
+- Y08. Check a range with times in a 149 px Date column. Keep the complete value available on hover and when copying, including for readers. A wrapping column should still show the full text inline.
+
 ## Formula date precision
 
 - Regression checked 2026-11-09: explicit hour, minute, and second arithmetic in `dateAdd` and
@@ -114,6 +126,11 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 - Verify the audio in outgoing PCM frames. Microphone-only carries the microphone signal. Sharing a meeting tab adds its audio, and muting the tab leaves the microphone audible. In a native macOS test, Chrome for Testing 145.0.7632.6 crashed on stopping a tab share, also with two plain localhost pages. Chrome for Testing 153.0.8010.12 released the share cleanly.
 - In a recording demo, show the recognized words in the actual meeting document’s Transcript tab. Verify Cloud stored the spoken text, reopen the document, and keep the saved paragraphs visible long enough to read.
 - Settings → Connections shows “Can read calendar events” for a connected Calendar account. The reminder service clears expired dismissals on its existing poll, including when offline or when another workspace starts before expiry. A valid dismissal still applies only to its original user and workspace.
+
+## Dashboard chart drill-down (2026-12-14)
+
+- Scrolling from Calendar or Up next to Platform share can dismiss the sticky calendar header after the pointer moves. Click the named donut slice at its arc midpoint relative to the SVG path, accounting for the plot margin Recharts adds to the sector center. A saved viewport coordinate can miss the ring even after a successful hit test.
+- In the content calendar scenario, publish the calendar event, check Up next, then click Instagram once and verify all four posts in the drill-down and saved view. Preserve the training log phone scenario where the first tap shows a tooltip and the second opens the rows.
 
 ## Linked Dashboard of an existing dashboard (reported 2026-11-27)
 
@@ -231,6 +248,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - A focus or visibility refresh during a settings save must apply the latest permissions for the publication being edited while preserving the save. After unpublishing, a failed Sites outline read must keep the other pages and homepage and recheck permissions only for remaining pages.
 
 ## CI regression history
+
+- PR #794 (2026-12-14). In the three-heading outline test, Ctrl+End was still scrolling when the test recorded the article position. The CI trace showed 63 px at measurement and 65 px before the pointer reached the outline. Wait for the editor's bottom edge to come into view before pressing Enter. Keep the checks for unchanged width, left edge and scroll position after hover.
 
 - PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
 
@@ -596,3 +615,17 @@ Use the relevant MCP frame and latest user screenshot; these links are reference
 - The user's requirement (2026-12-04): once a page is unpublished, nothing of it may stay in llms.txt. The files name no published page, and the route never asks which pages are published. If a list of published pages is ever added, build it from the live publish state on each request, and shorten the one-hour `Cache-Control`: a cached copy would keep an unpublished page listed. Listing pages would also make link-only pages discoverable; ask first.
 - `deploy/llms-txt-hosts.json` lists request hosts with the answer each must get. Jest runs it through the renderer, and `.github/scripts/check_llms_txt.mjs` sends it to both Docker images in `web_ci.yaml`. Add a host there when a rule changes. That table found the Bun server answering 500 on every path for a Host header the URL parser rejects (`999.999.999.999`); it now answers 400.
 - Content checks: `deploy/llms-txt.test.ts` (offline, in `pnpm test`) and `pnpm test:llms-txt:links` (live sites; CI on file changes and weekly). A 200 proves nothing on appflowy.com or docs.appflowy.io: both answer 200 for missing pages. Check marketing links against appflowy.com's sitemap and every docs link, as written, against docs.appflowy.io/llms.txt. A Markdown link's target is checked exactly as written, trailing dot or slash included.
+
+## Inline databases in row templates (2026-12-14)
+
+- For any row template change, check [the Web and Premium implementation map](docs/database-row-template-parity.md). Link the companion PR or explain why the other client needs no change. Verify that each client can reopen what the other saves.
+- Inserting an owned grid in a template should show its cells immediately, including on reopen. Initialize the editor from the Desktop archive and keep draft documents and rows out of live caches. Check for transient cell spinners and creation requests during authoring.
+- Sync via the parent database. Preserve the template, document and embedded view identities on edit. Allocate fresh IDs for a real copy. Linked rows belong to their live source. Verify both a Desktop archive round trip and edits from an independent Web session.
+- Check a text-only Flutter body as well as a grid. An external text entry, even when cleared, wins over the inline delta. A linked draft follows source field changes and row restores while keeping its own order. On duplicate, remap archived tabs and retain the live permission source.
+- For Flutter paragraphs stored only in `data.delta`, verify that typing and clearing in Web survive a reload. Slate can display text without a matching `Y.Text` and silently lose edits. Create editable text only in the private draft before tracking changes. Keep untouched template bytes intact.
+- Check both entry points from the database template guide. On a blank page, saved templates insert content directly and disappear as soon as the user types. Keep existing metadata intact. The template menu and editor should name the enclosing database, with the tab name as a fallback. Reopen custom repeat intervals and verify that a preset resets the interval to one.
+- Keep the Repeat dialog, its fields and its actions stationary when switching between off, a preset and Custom, or when a validation message appears. Check the control bounds on both clients and ensure disabling a schedule still works with an invalid draft.
+- Offer dynamic date and creator choices through `@` in the title, text properties and page. Keep the ordinary page mention results. Check the caret after a click followed by End, and ensure dismissing the picker leaves older literal text unchanged.
+- Reopen after Escape or a backdrop click with a text property still focused. Confirm that unmounting one linked grid leaves its sibling usable. A populated row should open without decoding template archives.
+- During Replace, change the selected template from a second session. The warning must never authorize an unseen revision. Append must preserve deliberate blank paragraphs, and Apply must report unavailable reciprocal relation targets.
+- Check both orders of Daily scheduling and adding a nested template. Reopen a saved rule across clients with a zone such as `Asia/Kathmandu`. Browser aliases must not change the stored name.
