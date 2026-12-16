@@ -176,8 +176,10 @@
       "add": "新增並傳送"
     },
     "mentions": {
+      "cannotReadPage": "你沒有權限閱讀頁面「{{name}}」，或此頁面已無法使用。",
+      "cannotReadUnnamedPage": "你沒有權限閱讀提及的頁面，或此頁面已無法使用。",
       "refused": {
-        "notShared": "並非此工作區中的所有人都能開啟此頁面",
+        "notShared": "並非此聊天中的所有人都能開啟此頁面",
         "unavailable": "你無法開啟此頁面，或者它已不存在",
         "notMember": "此人不是此工作區的成員",
         "unsupported": "此聊天中無法提及頁面"

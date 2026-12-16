@@ -40,6 +40,19 @@ import { useAuthInternal } from '../contexts/AuthInternalContext';
 const DUPLICATE_PRE_SYNC_TIMEOUT_MS = 8000;
 const DOCUMENT_PUBLISH_SERVER_RETRY_DELAYS_MS = [250, 500, 1000, 2000, 4000, 6000] as const;
 
+// Cloud through 0.22.24 stores the supplied name literally. Recreate the previous
+// Web address when an unpublished database no longer exposes its saved name.
+function legacyDatabasePublishName(view: View): string {
+  const slug =
+    view.name
+      .replace(/[^a-zA-Z0-9-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'untitled';
+
+  return `${slug}-${view.view_id.slice(0, 8)}`;
+}
+
 function waitForDocumentPublishRetry(delayMs: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, delayMs));
 }
@@ -631,9 +644,7 @@ export function usePageOperations({
 
         const meta: PublishCollabMetadata = {
           view_id: viewId,
-          // Older servers require a usable address. Cloud preserves the saved link
-          // or assigns a new one unless the user explicitly chose a name.
-          publish_name: publishName || view.publish_name || viewId,
+          publish_name: publishName || view.publish_name || legacyDatabasePublishName(view),
           use_default_publish_name: publishName ? undefined : true,
           config,
           metadata: {

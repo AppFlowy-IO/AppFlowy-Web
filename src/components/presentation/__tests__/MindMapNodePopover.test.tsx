@@ -45,6 +45,13 @@ test('shows node details and sources without editing controls', () => {
   expect(screen.getByText('Updated source summary')).toBeTruthy();
 });
 
+test('a node without a summary keeps its sources and makes no claim about page structure', () => {
+  render(<Details value={{ ...node, summary: '' }} />);
+
+  expect(screen.getByRole('dialog').textContent).not.toMatch(/page structure/i);
+  expect(screen.getByRole('button', { name: /Open source 1/ })).toBeTruthy();
+});
+
 test('explains why a leaf cannot be drilled into on hover', async () => {
   render(<Details />);
   const drill = screen.getByRole<HTMLButtonElement>('button', { name: 'Drill down' });

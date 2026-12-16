@@ -7,7 +7,7 @@ import {
   sourceToSnapshot, styleReference, type GenerateInput,
 } from './server-adapter';
 import {
-  cancelJob, createStructuralMap, downloadExport, getArtifactScene, getJob, getPresentationStatus,
+  cancelJob, downloadExport, getArtifactScene, getJob, getPresentationStatus,
   getSession, listDecks, listMaps, listStyleRecords, PresentationAPIError, presentationErrorMessage, readArtifact,
   resolveSources, assessSources, reviewStyle, submitExport, submitGeneration, uploadTemplate, findReusableResult, analyzeTemplate,
 } from './server-client';
@@ -29,10 +29,6 @@ export async function loadSourceSnapshot(workspaceId: string, pageId: string, op
 
 export function assessPresentation(input: { scope: PresentationScope; source: PageSnapshot; options: GenerationOptions; style?: PresentationStyle }, signal?: AbortSignal): Promise<AssessmentResponse> {
   return assessSources(input.scope, { sources: sourceSelections(input.source), options: serverOptions(input.options, input.style), style: styleReference(input.style) }, signal);
-}
-
-export function loadStructuralMap(scope: PresentationScope, source: PageSnapshot, options?: Partial<GenerationOptions>, signal?: AbortSignal): Promise<Artifact<MindMap>> {
-  return createStructuralMap(scope, { sources: sourceSelections(source), options: serverOptions(options) }, signal);
 }
 
 /** Starts a scene read beside its artifact read. Its error reaches callers only where they await it, after their artifact checks; an abandoned read never rejects unhandled. */
@@ -131,36 +127,29 @@ async function findPageArtifact(
 ): Promise<ArtifactSummary | undefined> {
   let after: string | undefined;
   let latest: ArtifactSummary | undefined;
-  let structure: ArtifactSummary | undefined;
 
   do {
     const page = await list(scope, after, 100, signal, scope.pageId);
 
-    for (let item of page.items) {
+    for (const item of page.items) {
+      if (item.origin === 'structural') continue;
       if (latest && item.id !== selected?.id && item.createdAt <= latest.createdAt) continue;
-      // Cloud records a style save as "manual" for both AI and structural maps. Its first
-      // version identifies the source of the map, even on servers predating mapContentRevisions.
+      // A style save changes a map's origin to "manual". Check the original before
+      // restoring a legacy map, even when the session points to the styled version.
       if (item.kind === 'map' && item.origin === 'manual' && item.version > 1) {
         const original = await readArtifact<MindMap>(scope, item.id, 1, signal);
 
-        if (original.origin === 'structural') item = { ...item, origin: 'structural' };
+        if (original.origin === 'structural') continue;
       }
 
-      if (item.origin === 'structural') {
-        // A structure is a fallback for readers. An AI or imported map takes precedence.
-        if (!structure || item.id === selected?.id || (structure.id !== selected?.id && item.createdAt > structure.createdAt)) {
-          structure = item;
-        }
-      } else {
-        if (item.id === selected?.id) return item;
-        if (!latest || item.createdAt > latest.createdAt) latest = item;
-      }
+      if (item.id === selected?.id) return item;
+      if (!latest || item.createdAt > latest.createdAt) latest = item;
     }
 
     after = page.nextCursor ?? undefined;
   } while (after);
 
-  return latest ?? structure;
+  return latest;
 }
 
 async function restorePageDeck(scope: PresentationScope, selected: VersionedId | null | undefined, signal?: AbortSignal) {
@@ -193,7 +182,7 @@ export async function loadSavedMap(scope: PresentationScope, saved: VersionedId 
 
   if (!isMapArtifact(record))
     throw new PresentationAPIError('This artifact is not a mind map.', 'ARTIFACT_KIND_MISMATCH', 400);
-  return map.origin === 'structural' && record.origin === 'manual' ? { ...record, origin: 'structural' } : record;
+  return record;
 }
 
 export interface LoadedPresentation {

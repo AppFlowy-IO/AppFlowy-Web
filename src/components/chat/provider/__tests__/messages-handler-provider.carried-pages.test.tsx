@@ -36,7 +36,7 @@ let nextMessageId: number;
 jest.mock('@/application/sync-outbox', () => ({ purgeAllOutbox: jest.fn() }));
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, options?: { name?: string }) => options?.name ?? key }),
 }));
 jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => toastError(...args) } }));
 jest.mock('@/components/chat/chat/context', () => ({
@@ -151,9 +151,10 @@ beforeEach(() => {
   mockDrawsMentions = true;
   nextMessageId = 100;
   // The server saves a question with what was sent, as the wire contract says.
-  requestInstance.submitQuestion.mockImplementation(async (payload: SendQuestionPayload) =>
-    question(nextMessageId++, payload.mentions)
-  );
+  requestInstance.submitQuestion.mockImplementation(async (payload: SendQuestionPayload) => ({
+    ...question(nextMessageId++, payload.mentions),
+    content: payload.content,
+  }));
   requestInstance.getCurrentView.mockResolvedValue(undefined);
   saveGoTrueAuth(
     JSON.stringify({ access_token: 'token', refresh_token: 'refresh', expires_at: 2000000000, user: { id: READER } })
@@ -374,11 +375,26 @@ describe('the pages a question carries, when the question is not sent', () => {
       await expect(chat.submitQuestion('What about hiring?')).rejects.toBe(refused);
     });
 
-    expect(toastError).toHaveBeenCalledTimes(1);
-    expect(toastError).toHaveBeenCalledWith('chat.mentions.carriedRefused');
+    expect(toastError).not.toHaveBeenCalled();
+    expect(chat.pageAccessReply).toBe('Roadmap chat.mentions.carriedRefused');
     expect(chat.carriedPages).toEqual([PLAN]);
     await ask('What about hiring?');
+    expect(chat.pageAccessReply).toBeUndefined();
     expect(sentPayload().mentions).toStrictEqual([{ type: 'page', view_id: PLAN }]);
+  });
+
+  it('leave the name out when the last question only carried the page', async () => {
+    const refused = refusal({ index: 0, reason: 'unavailable' });
+
+    await open(answer(7), question(6, [page(PLAN)]));
+    requestInstance.submitQuestion.mockRejectedValueOnce(refused);
+    await act(async () => {
+      await expect(chat.submitQuestion('What about hiring?')).rejects.toBe(refused);
+    });
+
+    expect(chat.pageAccessReply).toBe('chat.mentions.cannotReadUnnamedPage chat.mentions.carriedRefused');
+    expect(chat.carriedPages).toEqual([]);
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('keep every page when the server refused only what the question mentions itself', async () => {
@@ -396,6 +412,7 @@ describe('the pages a question carries, when the question is not sent', () => {
 
     // The message box says why, beside the mention that the sender wrote.
     expect(toastError).not.toHaveBeenCalled();
+    expect(chat.pageAccessReply).toBeUndefined();
     expect(chat.carriedPages).toEqual([PLAN]);
   });
 

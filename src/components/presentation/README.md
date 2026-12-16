@@ -34,7 +34,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Generate, poll, cancel | `POST /generate`, `GET /jobs/{id}`, `DELETE /jobs/{id}` |
 | Read saved decks, maps, styles and versions | Catalog and `/artifacts/{id}` routes |
 | Persist selected artifact/options | `GET /session`, revision-checked `PUT /session` |
-| Deterministic map, map edits and explicit imports | `/map/structure`, `/map/{id}`, `/map/import` |
+| Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download` |
@@ -69,17 +69,19 @@ Session writes are scheduled by preference edits and merge only those fields int
 payload. Opening a studio does not clear deck/narrative references or another mode's map style.
 
 **Present AI mind map** checks the current page’s map catalog. It restores the selected version
-if it belongs to this page, then falls back to the latest map from the page. On its first open
+if it belongs to this page, then falls back to the latest eligible map from the page. It skips
+legacy page-structure maps, including ones with style edits, without deleting them. On its first open
 or after a synced source edit, Web looks for a matching AI result. An editor with AI allowance
 can generate once for that opening. The saved map stays visible while it updates and on failure.
 Retry starts another attempt. Imported maps keep their contents. Cloud’s `mapContentRevisions`
 lets Web check research-backed and manually styled AI maps without treating changed settings or
 expired research as an edit. On earlier Cloud versions Web checks the full source revision for AI
-maps generated without web search. **From page structure** remains an explicit free choice.
-Source preparation, durable idempotency and Gateway
-settlement use the existing AI generation workflow. Late AI results remain available without
-overriding a later view choice or its session selection. Readers can explicitly open an authorized
-saved structural map without creating a new artifact.
+maps generated without web search.
+
+All new mind maps use AI. If usage cannot be checked or the workspace has no AI responses
+left, Web explains why generation is unavailable. If the model fails, the user can retry
+or return to the page. Late AI results remain available without overriding a later view
+choice or its session selection.
 
 Slide setup checks saved results as part of the existing load/generation flow. The primary action
 is **Open presentation** for a match, **Generate presentation** for an allowed new selection, or
@@ -128,7 +130,7 @@ Space activation on buttons and ignore handled events, modified keys and other d
 
 ## Editing and compatibility
 
-Story-plan editing preserves the saved artifact version and source revision. Accepting an unchanged initial outline opens the already-generated artifact. Applying a changed outline regenerates through Cloud. Map text and appearance edits use expected-version checks; rejected writes retain the accepted content. The root map label remains the approved source title. Structural maps also come from Cloud: loading, failure and retry states never synthesize a replacement map in the browser.
+Story-plan editing preserves the saved artifact version and source revision. Accepting an unchanged initial outline opens the already-generated artifact. Applying a changed outline regenerates through Cloud. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
 
 Reopening an imported-template deck restores its exact immutable style version, including layouts,
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new

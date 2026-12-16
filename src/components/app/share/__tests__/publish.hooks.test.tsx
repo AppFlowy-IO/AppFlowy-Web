@@ -12,6 +12,7 @@ const mockGetConfig = jest.fn();
 const mockUpdateSettings = jest.fn();
 const mockPublish = jest.fn();
 const mockUnpublish = jest.fn();
+let mockUid: string | undefined;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/app/share/PublishLinkPreview', () => ({ __esModule: true, default: () => null }));
@@ -75,13 +76,13 @@ jest.mock('@/components/app/app.hooks', () => ({
   useUserWorkspaceInfo: () => ({
     selectedWorkspace: {
       id: 'workspace-id',
-      owner: { uid: 'owner-id' },
+      owner: { uid: 1 },
     },
   }),
 }));
 
 jest.mock('@/components/main/app.hooks', () => ({
-  useCurrentUser: () => ({ uid: 'owner-id', email: 'owner@appflowy.io' }),
+  useCurrentUser: () => (mockUid ? { uid: mockUid, email: 'owner@appflowy.io' } : undefined),
 }));
 
 jest.mock('@/components/_shared/notify', () => ({
@@ -93,6 +94,7 @@ jest.mock('@/components/_shared/notify', () => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockUid = '1';
   mockGetAccess.mockImplementation(async (_workspace: string, ids: string[]) => ({
     views: Object.fromEntries(ids.map((id) => [id, { can_publish: true, can_manage: true }])),
   }));
@@ -143,6 +145,7 @@ describe('server publishing controls', () => {
   });
 
   it('uses private config to manage a page on a legacy server', async () => {
+    mockUid = '2';
     mockGetViewInfo.mockResolvedValue(childPublishInfo);
     mockGetAccess.mockResolvedValue(null);
     mockGetConfig.mockResolvedValue({ comments_enabled: true, duplicate_enabled: true });
@@ -150,6 +153,44 @@ describe('server publishing controls', () => {
 
     await waitFor(() => expect(result.current.canManage).toBe(true));
     expect(result.current.canPublish).toBeUndefined();
+  });
+
+  it.each([404, 405])('lets owners manage a publication when both routes return HTTP %i', async (httpStatus) => {
+    mockGetAccess.mockResolvedValue(null);
+    mockGetConfig.mockRejectedValue({ sourceDomain: 'http', httpStatus });
+    mockGetViewInfo
+      .mockRejectedValueOnce(new Error('unpublished'))
+      .mockResolvedValueOnce(publishInfo(false))
+      .mockRejectedValue(new Error('unpublished'));
+    render(<PublishPanel viewId='view-id' opened onClose={jest.fn()} canShare />);
+
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('publish-confirm-button').disabled).toBe(false));
+    fireEvent.click(screen.getByTestId('publish-confirm-button'));
+    fireEvent.click(await screen.findByTestId('publish-comments-switch'));
+    await waitFor(() =>
+      expect(mockUpdateConfig).toHaveBeenCalledWith('workspace-id', { view_id: 'view-id', comments_enabled: true })
+    );
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('unpublish-button'));
+    await waitFor(() => expect(mockUnpublish).toHaveBeenCalledWith('view-id'));
+    expect((await screen.findByTestId<HTMLButtonElement>('publish-confirm-button')).disabled).toBe(false);
+  });
+
+  it.each([
+    { uid: '2', sourceDomain: 'http', httpStatus: 404 },
+    { uid: undefined, sourceDomain: 'http', httpStatus: 405 },
+    { uid: '1', sourceDomain: 'http', httpStatus: 403 },
+    { uid: '1', sourceDomain: 'appflowy.server', httpStatus: 404 },
+    { uid: '1', sourceDomain: 'transport', httpStatus: undefined },
+  ])('does not infer legacy management from $sourceDomain $httpStatus for user $uid', async ({ uid, ...error }) => {
+    mockUid = uid;
+    mockGetViewInfo.mockResolvedValue(childPublishInfo);
+    mockGetAccess.mockResolvedValue(null);
+    mockGetConfig.mockRejectedValue(error);
+    const { result } = renderHook(() => useLoadPublishInfo(childView.view_id));
+
+    await waitFor(() => expect(result.current.publishInfo).toBeDefined());
+    expect(result.current.canManage).toBe(false);
   });
 
   it('uses only the selected publication identity for its controls', async () => {
@@ -317,6 +358,55 @@ function publishInfo(commentEnabled: boolean) {
 }
 
 describe('useLoadPublishInfo config updates', () => {
+  it('applies a focus refresh revoking access during a save and keeps the saved setting', async () => {
+    const save = deferred<PublishConfig>();
+
+    mockGetViewInfo.mockResolvedValue(publishInfo(false));
+    mockGetConfig.mockResolvedValue({ comments_enabled: false, duplicate_enabled: true });
+    mockUpdateSettings.mockReturnValueOnce(save.promise);
+    render(<PublishPanel viewId='view-id' opened onClose={jest.fn()} canShare />);
+
+    fireEvent.click(await screen.findByTestId('publish-comments-switch'));
+    await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledTimes(1));
+    mockGetAccess.mockResolvedValue({ views: { 'view-id': { can_manage: false, can_publish: false } } });
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(screen.getByTestId<HTMLButtonElement>('unpublish-button').disabled).toBe(true));
+    await act(async () => save.resolve({ comments_enabled: true, duplicate_enabled: true }));
+    expect(screen.getByTestId<HTMLInputElement>('publish-comments-switch').checked).toBe(true);
+    expect(screen.getByTestId<HTMLInputElement>('publish-comments-switch').disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('unpublish-button'));
+    expect(mockUnpublish).not.toHaveBeenCalled();
+  });
+
+  it('applies the container permissions when a refresh finishes after a rename and sees a different tab', async () => {
+    mockGetViewInfo.mockRejectedValueOnce(new Error('absent')).mockResolvedValueOnce(containerPublishInfo);
+    const { result } = renderHook(() => useLoadPublishInfo(childView.view_id, containerView.view_id));
+
+    await waitFor(() => expect(result.current.publishInfoViewId).toBe(containerView.view_id));
+    const refresh = deferred<typeof childPublishInfo>();
+
+    mockGetViewInfo.mockReturnValueOnce(refresh.promise).mockResolvedValueOnce(containerPublishInfo);
+    mockGetAccess.mockResolvedValueOnce({
+      views: {
+        [childView.view_id]: { can_manage: true, can_publish: true },
+        [containerView.view_id]: { can_manage: false, can_publish: false },
+      },
+    });
+    await act(async () => {
+      const pending = result.current.loadPublishInfo();
+
+      await result.current.updatePublishConfig({ view_id: containerView.view_id, publish_name: 'new-address' });
+      refresh.resolve(childPublishInfo);
+      await pending;
+    });
+    expect(result.current.publishInfoViewId).toBe(containerView.view_id);
+    expect(result.current.publishInfo?.publishName).toBe('new-address');
+    expect(result.current.canManage).toBe(false);
+    expect(result.current.canPublish).toBe(false);
+  });
+
   it('shares the panel mount and lifecycle refresh while retaining a fresh read after publication changes', async () => {
     const initialConfig = deferred<PublishConfig>();
 

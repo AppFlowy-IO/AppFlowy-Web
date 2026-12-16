@@ -174,6 +174,7 @@
     "leaveCurrentWorkspace": "Leave workspace",
     "leaveCurrentWorkspacePrompt": "Are you sure you want to leave the current workspace?",
     "createNewWorkspace": "Create a new workspace",
+    "creationRestricted": "You can't create workspaces with this account. Ask your administrator to create one for you.",
     "workspaceName": "Workspace name",
     "leave": "Leave workspace",
     "delete": "Delete workspace",
@@ -383,8 +384,10 @@
       "add": "Add and send"
     },
     "mentions": {
+      "cannotReadPage": "You don’t have permission to read the page “{{name}}”, or the page is no longer available.",
+      "cannotReadUnnamedPage": "You don’t have permission to read the mentioned page, or it is no longer available.",
       "refused": {
-        "notShared": "Not everyone in this workspace can open this page",
+        "notShared": "Not everyone in this chat can open this page",
         "unavailable": "You can’t open this page, or it no longer exists",
         "notMember": "This person isn’t a member of this workspace",
         "unsupported": "Pages can’t be mentioned in this chat"
@@ -4304,6 +4307,8 @@
     "continueWithProvider": "Continue with {{provider}}",
     "continueWithSso": "Continue",
     "ssoLogin": "SSO Login",
+    "chooseSsoProvider": "Choose your sign-in provider",
+    "organizationRequiresSso": "Your organization requires single sign-on.",
     "ssoLoginDescription": "Enter your work email to sign in with your organization's identity provider.",
     "emailPlaceholder": "Enter your work email",
     "emailRequired": "Please enter your email address",
@@ -5741,6 +5746,7 @@
     "SIGN_UP_DISABLED": "Sign-ups are disabled. Contact your administrator to request access.",
     "SIGN_UP_RESTRICTED": "Sign-up is not allowed for this email address. Contact your administrator to request access.",
     "ACCOUNT_SUSPENDED": "Your account is suspended. Contact support for help.",
+    "SAML_SSO_REQUIRED": "Your organization requires single sign-on. Sign in with SSO using your work email.",
     "SAML_PROVISIONING_REQUIRED": "Your account has not been provisioned for this sign-in method. Contact your administrator.",
     "SAML_IDENTITY_CONFLICT": "Your sign-in identity does not match the provisioned account. Contact your administrator.",
     "CURRENT_PASSWORD_INCORRECT": "Your current password is incorrect. Try again."

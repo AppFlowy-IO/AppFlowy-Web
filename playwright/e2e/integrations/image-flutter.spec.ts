@@ -76,7 +76,7 @@ test('Flutter Unsplash shows loading until the photo request completes', async (
   await expect(page.getByTestId('image-uploader').getByRole('progressbar')).toHaveCount(0);
 });
 
-for (const status of [200, 500]) {
+for (const status of [200, 401, 500]) {
   test(`Flutter Unsplash tracks selection without blocking insertion (tracking ${status})`, async ({
     page,
     integrationsURL,
@@ -94,6 +94,30 @@ for (const status of [200, 500]) {
   });
 }
 
+async function tabThroughCredits(page: Page) {
+  const search = page.getByRole('textbox', { name: 'Search for an image' });
+  const grid = page.getByRole('listbox', { name: 'Unsplash' });
+  const author = grid.getByRole('link', { name: 'Fixture author' }).first();
+  const provider = grid.getByRole('link', { name: 'Unsplash' }).first();
+
+  await expect(author).toHaveAttribute('href', 'https://unsplash.com/@fixture?utm_source=appflowy&utm_medium=referral');
+  await expect(provider).toHaveAttribute('href', 'https://unsplash.com/?utm_source=appflowy&utm_medium=referral');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(grid).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(author).toBeFocused();
+  // Exercise link keyboard handling without leaving the local fixture.
+  await author.evaluate((link) => link.addEventListener('click', (event) => event.preventDefault()));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(provider).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(author).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(grid).toBeFocused();
+}
+
 test('Unsplash credits link to the author and provider without selecting an image', async ({
   page,
   integrationsURL,
@@ -101,19 +125,21 @@ test('Unsplash credits link to the author and provider without selecting an imag
   const tracked = await unsplash(page, integrationsURL);
 
   await openUnsplash(page);
-  const grid = page.getByRole('listbox', { name: 'Unsplash' });
-  const author = grid.getByRole('link', { name: 'Fixture author' }).first();
-
-  await expect(author).toHaveAttribute('href', 'https://unsplash.com/@fixture?utm_source=appflowy&utm_medium=referral');
-  await expect(grid.getByRole('link', { name: 'Unsplash' }).first()).toHaveAttribute(
-    'href',
-    'https://unsplash.com/?utm_source=appflowy&utm_medium=referral'
-  );
-  // Exercise link keyboard handling without leaving the local fixture.
-  await author.evaluate((link) => link.addEventListener('click', (event) => event.preventDefault()));
-  await author.press('Enter');
-  await expect(grid).toBeVisible();
+  await tabThroughCredits(page);
   expect(tracked).toEqual([]);
+});
+
+test('the page cover picker keeps Unsplash open while tabbing through credits', async ({ page, integrationsURL }) => {
+  const tracked = await unsplash(page, integrationsURL);
+
+  await page.goto(new URL(`${fixturePath}?cover`, integrationsURL).href);
+  await page.getByRole('button', { name: 'Change Cover' }).click();
+  await page.getByRole('tab', { name: 'Unsplash', exact: true }).click();
+  await tabThroughCredits(page);
+  await expect(page.getByTestId('page-cover')).toHaveAttribute('data-cover', '');
+  expect(tracked).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('page-cover')).toHaveAttribute('data-cover', photo(integrationsURL, 0).full);
 });
 
 test('Unsplash is unavailable without Cloud configuration and never falls back to provider requests', async ({

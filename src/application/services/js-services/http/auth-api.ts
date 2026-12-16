@@ -8,7 +8,7 @@ import {
   LoginProviderId,
   LoginProviders,
 } from '@/application/types';
-import { getErrorDiagnostic } from '@/utils/errors';
+import { getErrorDiagnostic, isUnsupportedRouteError } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
@@ -203,6 +203,57 @@ export async function getServerInfo(signal?: AbortSignal): Promise<ServerInfo> {
     Log.warn('[Compatibility] Could not read the legacy server version:', error);
     return info;
   }
+}
+
+export interface SamlLoginProvider {
+  id: string;
+  label: string;
+}
+
+interface ManagedDomain {
+  providers: SamlLoginProvider[];
+  required_provider_id: string | null;
+}
+
+/**
+ * Discover sign-in routes for a domain, without sending the person's email.
+ * Older servers route SAML by domain alone. An actual lookup failure should
+ * stay visible instead of silently routing a user to a different provider.
+ */
+export async function getSamlLoginOptions(domain: string) {
+  let result: ManagedDomain;
+
+  try {
+    result = await executeAPIRequest<ManagedDomain>(
+      () =>
+        getAxios()?.get<APIResponse<ManagedDomain>>('/api/user/sso/managed-domain', {
+          params: { domain },
+          timeout: 8000,
+          skipTransportRetry: true,
+          skipSessionAuth: true,
+        }),
+      { suppressResponseDataLogging: true }
+    );
+  } catch (error) {
+    if (isUnsupportedRouteError(error)) return { providers: [], requiredProvider: undefined };
+    throw error;
+  }
+
+  if (
+    !Array.isArray(result?.providers) ||
+    result.providers.some((p) => !p?.id?.trim() || !p.label?.trim()) ||
+    new Set(result.providers.map((p) => p.id)).size !== result.providers.length
+  ) {
+    throw new Error('Invalid SAML provider list');
+  }
+
+  const requiredProvider = result.providers.find((p) => p.id === result.required_provider_id);
+
+  if (result.required_provider_id !== null && !requiredProvider) {
+    throw new Error('Required SAML provider missing');
+  }
+
+  return { providers: result.providers, requiredProvider };
 }
 
 interface AuthProvidersPayload {

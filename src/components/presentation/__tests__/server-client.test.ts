@@ -100,7 +100,7 @@ test.each(['free', 'paid'] as const)('uses reported limits without reconstructin
   expect(entitlementForStatus({ ...status, plan, remainingSlides: 0 }).canGenerate).toBe(false);
 });
 
-test('all 25 business routes use authenticated Cloud paths, CAS queries and private binary reads', async () => {
+test('presentation requests use authenticated Cloud paths, CAS queries and private binary reads', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => Promise.resolve(config.responseType === 'blob'
     ? { data: new Blob(['bytes']), headers: { 'content-disposition': 'attachment; filename="project.pptx"' }, status: 200 }
     : response(null)));
@@ -112,7 +112,7 @@ test('all 25 business routes use authenticated Cloud paths, CAS queries and priv
     client.getPresentationStatus(scope), client.resolveSources(scope, assessment), client.assessSources(scope, assessment),
     client.submitGeneration(scope, { ...assessment, requestId: id, task: 'slides' }), client.getJob(scope, id), client.cancelJob(scope, id),
     client.importDeck(scope, { ...assessment, id, deck: plan }), client.listDecks(scope), client.listMaps(scope), client.listStyleRecords(scope),
-    client.importMap(scope, { ...assessment, id, map, sourceMapping: { external: 'page:block:canonical' } }), client.createStructuralMap(scope, assessment),
+    client.importMap(scope, { ...assessment, id, map, sourceMapping: { external: 'page:block:canonical' } }), client.findReusableResult(scope, { ...assessment, requestId: id, task: 'mindmap' }),
     client.editMap(scope, { id, expectedVersion: 3, map }), client.listArtifacts(scope, 'deck'), client.readArtifact(scope, id, 3), client.deleteArtifact(scope, id, 3),
     client.listArtifactVersions(scope, id, 3), client.getSession(scope), client.saveSession(scope, 2, session),
     client.uploadTemplate(scope, new File(['zip'], 'brand.pptx')), client.reviewStyle(scope, id, 1, reviewed), client.getArtifactScene(scope, id, 3),
@@ -125,7 +125,7 @@ test('all 25 business routes use authenticated Cloud paths, CAS queries and priv
 
   expect(configs.map((config) => `${config.method ?? 'GET'} ${config.url}`)).toEqual([
     `GET ${root}/status`, `POST ${root}/sources`, `POST ${root}/slides/assess`, `POST ${root}/generate`, `GET ${root}/jobs/${id}`, `DELETE ${root}/jobs/${id}`,
-    `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/map/structure`, `PUT ${root}/map/${id}`,
+    `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/reusable`, `PUT ${root}/map/${id}`,
     `GET ${root}/artifacts`, `GET ${root}/artifacts/${id}`, `DELETE ${root}/artifacts/${id}`, `GET ${root}/artifacts/${id}/versions`, `GET ${root}/session`, `PUT ${root}/session`,
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
   ]);

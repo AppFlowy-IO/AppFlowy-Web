@@ -3,9 +3,9 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { validate as uuidValidate } from 'uuid';
 
+import { isLegacyPublicationOwner } from '@/application/publication-access';
 import { PublishService } from '@/application/services/domains';
 import { SubscriptionPlan, View } from '@/application/types';
-import { isSameUserUid } from '@/application/user-uid';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
 import { notify } from '@/components/_shared/notify';
 import { flattenViews } from '@/components/_shared/outline/utils';
@@ -29,7 +29,7 @@ export function PublishManage({ onClose }: { onClose?: () => void }) {
     <WorkspaceSites
       key={`${workspace.id}:${uid}`}
       workspaceId={workspace.id}
-      legacyOwner={isSameUserUid(workspace.owner?.uid, uid)}
+      legacyOwner={isLegacyPublicationOwner(workspace, uid)}
       onClose={onClose}
     />
   );
@@ -47,7 +47,13 @@ function WorkspaceSites({ workspaceId, legacyOwner, onClose }: {
   const canManageSite = access === null ? legacyOwner : access?.can_manage_site === true;
   const [namespace, setNamespace] = React.useState<string>('');
   const [homePageId, setHomePageId] = React.useState<string>('');
+  const confirmedPages = React.useRef<View[]>([]);
   const [publishViews, setPublishViews] = React.useState<View[]>([]);
+  const confirmPages = useCallback((pages: View[]) => {
+    // An immediate refresh can finish before React commits the removal.
+    confirmedPages.current = pages;
+    setPublishViews(pages);
+  }, []);
   const [updateOpen, setUpdateOpen] = React.useState<boolean>(false);
   const homePage = useMemo(() => {
     return publishViews.find((view) => view.view_id === homePageId);
@@ -85,17 +91,24 @@ function WorkspaceSites({ workspaceId, legacyOwner, onClose }: {
     setLoading(true);
     setAccess(undefined);
     try {
-      const outline = await PublishService.getOutline(namespace).catch(() => []);
-      const pages = flattenViews(outline)
-        .filter((item) => item.is_published)
-        .sort((a, b) => {
-          if (!a.publish_timestamp || !b.publish_timestamp) return 0;
-          return new Date(b.publish_timestamp).getTime() - new Date(a.publish_timestamp).getTime();
-        });
+      const outline = await PublishService.getOutline(namespace).catch(() => undefined);
 
       if (request.current !== generation) return;
-      setPublishViews(pages);
-      const permissions = await PublishService.getAccess(workspaceId, pages.map((page) => page.view_id));
+      if (outline) {
+        const pages = flattenViews(outline)
+          .filter((item) => item.is_published)
+          .sort((a, b) => {
+            if (!a.publish_timestamp || !b.publish_timestamp) return 0;
+            return new Date(b.publish_timestamp).getTime() - new Date(a.publish_timestamp).getTime();
+          });
+
+        confirmPages(pages);
+      }
+
+      // A failed read says nothing about the remaining pages. Still recheck
+      // permissions for the last confirmed list, including on an empty site.
+      const ids = confirmedPages.current.map((page) => page.view_id);
+      const permissions = await PublishService.getAccess(workspaceId, ids);
 
       if (request.current === generation) setAccess(permissions);
     } catch {
@@ -104,7 +117,7 @@ function WorkspaceSites({ workspaceId, legacyOwner, onClose }: {
     } finally {
       if (request.current === generation) setLoading(false);
     }
-  }, [namespace, workspaceId]);
+  }, [confirmPages, namespace, workspaceId]);
 
   const handleUpdateNamespace = useCallback(
     async (newNamespace: string) => {
@@ -176,6 +189,8 @@ function WorkspaceSites({ workspaceId, legacyOwner, onClose }: {
 
       try {
         await unpublish(viewId);
+        confirmPages(confirmedPages.current.filter((page) => page.view_id !== viewId));
+        setHomePageId((id) => (id === viewId ? '' : id));
         void loadPublishPages();
         notify.success(t('publish.unpublishSuccessfully'));
         // eslint-disable-next-line
@@ -183,7 +198,7 @@ function WorkspaceSites({ workspaceId, legacyOwner, onClose }: {
         notify.error(e.message);
       }
     },
-    [loadPublishPages, t, unpublish]
+    [confirmPages, loadPublishPages, t, unpublish]
   );
 
   const { activeSubscriptionPlan: activeSubscription, isPro } = useSubscriptionPlan(getSubscriptions);
@@ -297,6 +312,7 @@ function WorkspaceSites({ workspaceId, legacyOwner, onClose }: {
       ) : (
         <PublishedPages
           publishViews={publishViews}
+          legacyOwner={legacyOwner}
           access={access === null ? null : access?.views}
           onClose={onClose}
           onUnPublish={handleUnpublish}

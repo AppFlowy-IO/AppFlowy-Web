@@ -1,4 +1,5 @@
 import { GlobalComment, Reaction } from '@/application/comment.type';
+import { isMissingPublicationRoute } from '@/application/publication-access';
 import { blobToBytes } from '@/application/services/js-services/http/utils';
 import {
   DatabaseId,
@@ -252,9 +253,7 @@ export async function getPublicationAccess(workspaceId: string, viewIds: string[
         getAxios()?.post<APIResponse<PublicationAccess>>(url, { view_ids: ids })
       );
     } catch (error) {
-      const failure = error as APIError;
-
-      if (!offset && failure.sourceDomain === 'http' && (failure.httpStatus === 404 || failure.httpStatus === 405)) {
+      if (!offset && isMissingPublicationRoute(error)) {
         return null;
       }
 

@@ -402,13 +402,36 @@ describe('usePageOperations publish', () => {
       expect.objectContaining({
         meta: expect.objectContaining({
           view_id: viewId,
-          publish_name: viewId,
+          publish_name: 'Grid-grid-vie',
           use_default_publish_name: true,
           config: { comments_enabled: false, duplicate_enabled: false },
         }),
       }),
     ]);
     expect(PublishService.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [' Project  - Roadmap! ', 'Project-Roadmap'],
+    ['🌱', 'untitled'],
+    ['A'.repeat(50), 'A'.repeat(40)],
+  ])('recreates the previous database address for "%s" when the unpublished view has no saved name', async (name, slug) => {
+    const { result } = renderUsePageOperations();
+    const view = createView({
+      view_id: '7606c233-07c2-49eb-8b22-14dab887ce63',
+      name,
+      layout: ViewLayout.Grid,
+      extra: { database_id: 'database-id' },
+    });
+
+    await act(async () => {
+      await result.current.publish(view);
+    });
+
+    const [{ meta }] = jest.mocked(publishCollabs).mock.calls[0][1];
+
+    expect(meta.publish_name).toBe(`${slug}-7606c233`);
+    expect(meta.use_default_publish_name).toBe(true);
   });
 
   it.each([

@@ -266,6 +266,7 @@ export function Workspaces() {
       {openCreateWorkspace && (
         <EditWorkspace
           onOk={handleCreateWorkspace}
+          permissionDeniedMessage={t('workspace.creationRestricted')}
           okText={t('button.create')}
           defaultName={`${currentUser?.name}'s Workspace`}
           open={openCreateWorkspace}

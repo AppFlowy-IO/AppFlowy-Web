@@ -167,8 +167,6 @@ export const getSession = (scope: WorkspaceScope, signal?: AbortSignal) =>
   presentationRequest<StoredSession | null>({ url: `${base(scope)}/session`, signal });
 export const saveSession = (scope: WorkspaceScope, expectedRevision: number, session: PresentationSession, signal?: AbortSignal) =>
   presentationRequest<StoredSession>({ url: `${base(scope)}/session`, method: 'PUT', data: { expectedRevision, session }, signal });
-export const createStructuralMap = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
-  presentationRequest<Artifact<MindMap>>({ url: `${base(scope)}/map/structure`, method: 'POST', data: input, signal });
 export const importMap = (scope: WorkspaceScope, input: Omit<AssessmentInput, 'style'> & { id: string; map: MindMap; sourceMapping: Record<string, string>; style?: MindMapStyle }, signal?: AbortSignal) =>
   presentationRequest<Artifact<MindMap>>({ url: `${base(scope)}/map/import`, method: 'POST', data: input, signal });
 export const editMap = (scope: WorkspaceScope, input: { id: string; expectedVersion: number; map: MindMap; style?: MindMapStyle }, signal?: AbortSignal) =>

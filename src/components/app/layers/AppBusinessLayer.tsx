@@ -24,7 +24,8 @@ import {
 } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
-import { findAncestors, findView } from '@/components/_shared/outline/utils';
+import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
+import { findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
@@ -806,7 +807,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   // Calculate breadcrumbs based on current view
   const originalCrumbs = useMemo(() => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
-    return findAncestors(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
+    return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
   const outlineRoot = originalCrumbs[0];
   const outlineRootParentId = outlineRoot && BreadcrumbSource.fromView(outlineRoot, UIVariant.App).parentViewId;

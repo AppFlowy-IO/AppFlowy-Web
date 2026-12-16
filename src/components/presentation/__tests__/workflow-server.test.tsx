@@ -42,7 +42,6 @@ jest.mock('../presentation-client', () => ({
   loadSavedMap: jest.fn(),
   loadSourceSnapshot: jest.fn(),
   getPresentationStatus: jest.fn(),
-  loadStructuralMap: jest.fn(),
   editMap: jest.fn(),
   exportDeck: jest.fn(),
   saveSession: jest.fn(),
@@ -201,7 +200,7 @@ test('402 refreshes allowance without reloading or losing the story draft and pr
   run.mockRejectedValue(new PresentationAPIError('Choose fewer slides or upgrade.', 'SLIDE_GENERATION_LIMIT', 402));
   jest.mocked(getPresentationStatus).mockResolvedValue({ ...status, remainingSlides: 4 } as never);
   open(deck);
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   fireEvent.click(screen.getByText('Edit story'));
   fireEvent.click(screen.getByText('Change story'));
   fireEvent.click(screen.getByText('Accept story'));
@@ -775,7 +774,7 @@ test('generated outline acceptance reuses the durable artifact without another g
   open();
   await waitFor(() => expect(loadPresentation).toHaveBeenCalled());
   fireEvent.click(screen.getByText('Review first'));
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   fireEvent.click(screen.getByText('Generate'));
   await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('outline'));
   expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
@@ -794,7 +793,7 @@ test('generated outline acceptance reuses the durable artifact without another g
 
 test('edited story binds artifact version and retains previous durable deck after failure', async () => {
   open(deck);
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   fireEvent.click(screen.getByText('Edit story'));
   fireEvent.click(screen.getByText('Change story'));
   run.mockRejectedValueOnce(new Error('Provider unavailable'));
@@ -810,7 +809,7 @@ test('edited story binds artifact version and retains previous durable deck afte
 
 test('cancel aborts the active job observer and leaves the saved deck intact', async () => {
   open(deck);
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   run.mockImplementationOnce(
     (_input, signal: AbortSignal) =>
       new Promise((_resolve, reject) =>
@@ -821,13 +820,13 @@ test('cancel aborts the active job observer and leaves the saved deck intact', a
   await waitFor(() => expect(run).toHaveBeenCalled());
   fireEvent.click(screen.getByText('Cancel'));
   expect(run.mock.calls[0][1].aborted).toBe(true);
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
 });
 
 test('download references the saved artifact and returns the server binary without regenerating', async () => {
   open(deck);
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   fireEvent.click(screen.getByText('Download'));
   await waitFor(() =>
     expect(exportDeck).toHaveBeenCalledWith(
@@ -844,7 +843,7 @@ test('download references the saved artifact and returns the server binary witho
 test('workspace switch clears saved content while new authority is loading', async () => {
   const view = open(deck);
 
-  await waitFor(() => expect(screen.getByText('Generate').disabled).toBe(false));
+  await ready();
   (loadPresentation as jest.Mock).mockReturnValueOnce(new Promise(() => undefined));
   view.rerender(<PresentationStudio workspaceId='other-workspace' userId='user' snapshot={source} canWrite />);
   await screen.findByText('Loading saved presentation…');
@@ -879,7 +878,7 @@ test('a late previous-actor response cannot restore private content or stale all
   await act(async () => {
     resolvePrevious({ status, session: null, decks: [deck], styles: [] });
   });
-  expect((screen.getByText('Generate')).disabled).toBe(true);
+  expect(screen.getByText<HTMLButtonElement>('Generate').disabled).toBe(true);
   expect(screen.getByTestId('deck').textContent).toBe(':');
 });
 

@@ -3,6 +3,7 @@ import dayjs from 'dayjs';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isMissingPublicationRoute } from '@/application/publication-access';
 import { PublishService } from '@/application/services/domains';
 import { View } from '@/application/types';
 import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
@@ -18,11 +19,12 @@ import { PublishNameSetting } from '@/components/app/publish-manage/PublishNameS
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
-function PublishedPageItem({ namespace, onClose, view, canManage: decision, onUnPublish }: {
+function PublishedPageItem({ namespace, onClose, view, canManage: decision, legacyOwner, onUnPublish }: {
   view: View,
   onClose?: () => void;
   onUnPublish: (viewId: string) => Promise<void>;
   canManage: boolean | null;
+  legacyOwner: boolean;
   namespace: string;
 }) {
   const { t } = useTranslation();
@@ -33,8 +35,9 @@ function PublishedPageItem({ namespace, onClose, view, canManage: decision, onUn
   const [unPublishLoading, setUnPublishLoading] = React.useState<boolean>(false);
   const userWorkspaceInfo = useUserWorkspaceInfo();
   const workspaceId = userWorkspaceInfo?.selectedWorkspace?.id;
-  const [legacyAccess, setLegacyAccess] = React.useState(false);
-  const canManage = decision ?? legacyAccess;
+  // Both reads must report an absent route (null) to fall back to ownership.
+  const [configAccess, setConfigAccess] = React.useState<boolean | null>(false);
+  const canManage = decision ?? configAccess ?? legacyOwner;
 
   // Only older servers lack publish-access. Ask for authorized settings on menu
   // open so a site with many pages doesn't issue one request per row.
@@ -43,8 +46,8 @@ function PublishedPageItem({ namespace, onClose, view, canManage: decision, onUn
     let current = true;
 
     void PublishService.getConfig(workspaceId, view.view_id).then(
-      () => { if (current) setLegacyAccess(true); },
-      () => { if (current) setLegacyAccess(false); }
+      () => { if (current) setConfigAccess(true); },
+      (error) => { if (current) setConfigAccess(isMissingPublicationRoute(error) ? null : false); }
     );
     return () => { current = false; };
   }, [anchorEl, decision, view.view_id, workspaceId]);
@@ -193,7 +196,7 @@ function PublishedPageItem({ namespace, onClose, view, canManage: decision, onUn
         {view?.publish_timestamp ? dayjs(view.publish_timestamp).format('MMM D, YYYY') : ''}
         <IconButton
           onClick={(e) => {
-            setLegacyAccess(false);
+            setConfigAccess(false);
             setAnchorEl(e.currentTarget);
           }}
           size={'small'}

@@ -755,6 +755,27 @@ describe('a question that mentions a person and a page', () => {
     expect(shownText(messageBox())).toBe('');
   });
 
+  it('shows a private reply for a page revoked between picking and sending', async () => {
+    await openChat();
+    await writeQuestion();
+    await pressEnter();
+    await flush();
+    await serverAnswers(
+      new ChatMentionRejectedError({ code: 1008, message: 'Invalid' }, [{ index: 1, reason: 'unavailable' }])
+    );
+
+    expect(screen.getByTestId('chat-source-failure').textContent).toContain('You don’t have permission to read the page “Q3 Plan”');
+    expect(thread()).toEqual([]);
+    expect(shownText(messageBox())).toBe(QUESTION_SHOWN);
+    expect(mockToastError).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the mention of Q3 Plan' }));
+    await pressEnter();
+    await flush();
+    expect(screen.queryByTestId('chat-source-failure')).toBeNull();
+    await serverAnswers();
+  });
+
   it('comes back to the box when the server refuses the page, with the pill marked and the reason given', async () => {
     await openChat();
     await writeQuestion();
@@ -774,7 +795,7 @@ describe('a question that mentions a person and a page', () => {
     const refusals = within(screen.getByTestId('chat-input-mention-refusals'));
 
     expect(refusals.getByRole('listitem').textContent).toContain(
-      '@Q3 Plan Not everyone in this workspace can open this page'
+      '@Q3 Plan Not everyone in this chat can open this page'
     );
     // The reason stands beside what caused it, so no toast repeats it.
     expect(mockToastError).not.toHaveBeenCalled();

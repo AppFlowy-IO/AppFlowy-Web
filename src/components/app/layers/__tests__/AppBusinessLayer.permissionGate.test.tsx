@@ -2,7 +2,7 @@ import EventEmitter from 'events';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContext, useState, type MutableRefObject, type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
@@ -26,6 +26,7 @@ import { usePageOperations } from '@/components/app/hooks/usePageOperations';
 import { useRowOperations } from '@/components/app/hooks/useRowOperations';
 import { useViewOperations } from '@/components/app/hooks/useViewOperations';
 import { useWorkspaceData } from '@/components/app/hooks/useWorkspaceData';
+import RecentViews from '@/components/app/search/RecentViews';
 import {
   clearMentionLocalIndex,
   EMPTY_MENTION_LOCAL_SNAPSHOT,
@@ -74,6 +75,7 @@ jest.mock('@/components/app/contexts/AuthInternalContext', () => ({
 
 jest.mock('@/components/app/contexts/SyncInternalContext', () => ({
   useSyncInternal: jest.fn(),
+  useSyncInternalOptional: () => undefined,
 }));
 
 jest.mock('@/components/app/hooks/useDatabaseOperations', () => ({
@@ -1375,6 +1377,57 @@ describe('AppBusinessLayer permission gates', () => {
     (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(recentViews()));
     rerender(makeTree());
     expect(viewIds()).toEqual([routeViewId, modalViewId]);
+  });
+
+  it.each(['row', 'subpage'])('uses the database path when a recent %s is also in Shared with me', async (page) => {
+    const rowId = parentViewId;
+    const subpage = {
+      ...createView('00000000-0000-4000-8000-000000000006'),
+      name: 'Notes',
+      parent_view_id: rowId,
+    };
+    const row = {
+      ...createView(rowId, page === 'row' ? [] : [subpage]),
+      name: 'Dec 14 - Dec 27',
+      parent_view_id: rowId,
+      extra: {
+        is_space: false,
+        row_document: {
+          source: { database_id: modalDatabaseId, database_view_id: modalViewId, row_id: 'row' },
+        },
+      },
+    };
+    const shared = {
+      ...createView('shared', [row]),
+      extra: { is_space: true, is_hidden_space: true },
+    };
+    const list = { ...createView(modalViewId), name: 'List', layout: ViewLayout.List, parent_view_id: effectiveModalViewId };
+    const database = { ...createView(effectiveModalViewId, [list]), name: 'Weekly sync', parent_view_id: 'space' };
+    const space = { ...createView('space', [database, createView(routeViewId)]), name: 'General', parent_view_id: workspaceId };
+    const recent = page === 'row' ? row : subpage;
+
+    (useViewOperations as jest.Mock).mockImplementation(function useTestViewOperations() {
+      const navigate = useNavigate();
+
+      return { awarenessMap: {}, toView: (id: string) => navigate('/' + id) };
+    });
+
+    renderBusinessLayer(new EventEmitter(), [space, shared], modalViewId, (
+      <>
+        <RecentViews recentViews={[recent]} loading={false} onClose={jest.fn()} />
+        <NavigationProbe modalTargetId={modalViewId} />
+      </>
+    ));
+
+    expect(screen.getByText('General')).toBeTruthy();
+    expect(screen.queryByText('shared')).toBeNull();
+    fireEvent.click(screen.getByText(recent.name));
+
+    await waitFor(() => {
+      expect(JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]')).toEqual([
+        'space', effectiveModalViewId, modalViewId, rowId, ...(page === 'row' ? [] : [subpage.view_id]),
+      ]);
+    });
   });
 
   it.each(['missing', 'partial'])(

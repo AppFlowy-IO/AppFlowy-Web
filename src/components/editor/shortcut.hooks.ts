@@ -73,21 +73,21 @@ export function useShortcuts(editor: ReactEditor) {
       }
 
       if (!readOnly && !e.isComposing) {
-        // A click in a focused editor reaches Slate only after its throttled
-        // selectionchange handler. Code commands must start from that caret.
+        // A click or native Home/End can move the caret before Slate's throttled
+        // selectionchange. Slate handles horizontal arrows from its own selection.
         const domSelection = window.getSelection();
         const range = domSelection?.rangeCount
           ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
           : null;
-        const block = range && getBlockEntry(yjsEditor, range.anchor);
 
-        if (
-          range &&
-          block?.[0].type === BlockType.CodeBlock &&
-          block[0] === getBlockEntry(yjsEditor, range.focus)?.[0] &&
-          !(editor.selection && Range.equals(range, editor.selection))
-        ) {
-          editor.select(range);
+        if (range && !(editor.selection && Range.equals(range, editor.selection))) {
+          const block = getBlockEntry(yjsEditor, range.anchor);
+          const inCodeBlock =
+            block?.[0].type === BlockType.CodeBlock && block[0] === getBlockEntry(yjsEditor, range.focus)?.[0];
+
+          if (inCodeBlock || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            editor.select(range);
+          }
         }
       }
 

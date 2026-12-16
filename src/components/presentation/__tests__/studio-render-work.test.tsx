@@ -31,7 +31,6 @@ jest.mock('../presentation-client', () => ({
   loadPresentation: jest.fn(),
   loadSavedDeck: jest.fn(),
   loadSourceSnapshot: jest.fn(),
-  loadStructuralMap: jest.fn(),
   editMap: jest.fn(),
   exportDeck: jest.fn(),
   saveSession: jest.fn(),

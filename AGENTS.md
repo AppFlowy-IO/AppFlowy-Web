@@ -23,15 +23,28 @@ This is a regression checklist and record of user expectations, not a claim that
 - In a block with only `view_id`, reopen the primary view and its direct database tabs in Folder order. An explicit `view_ids` list controls its own block, even when another block references the same primary.
 - Opening the document preserves the stored block. Adding a tab from a historical nested tab keeps that child in place, creates the new tab beside the primary, and saves the complete tab list with its legacy primary ID.
 
+## Rapid caret movement in the editor (2026-12-15)
+
+- Y01. After clicking inside a paragraph, press Home and immediately move right. Test End followed by Left as well. Slate can still hold the clicked position while the browser caret has moved. Check where the text lands and keep the adjacent paragraph unchanged.
+
 ## Slash menu keyboard input
 
 On iPad Safari, the slash keydown can arrive before the editor receives the character. Open the menu after Slate inserts the trigger so the first search is empty. Cover this event order when changing editor panels.
 
 
 
+## Row pages in Search and Recent pages (2026-12-14)
+
+- Check the header immediately after clicking a recent row or a subpage inside it. Its path should match a reload. The virtual Shared with me space can contain the row in the sidebar. Use the row's `extra.row_document.source.database_view_id` for its breadcrumb in both the list and the header.
+- The Folder name can be empty, stale, or the document ID. Use the primary-cell title for visible recent rows and keep the document ID as the navigation target.
+
 ## Opening cached row bodies offline
 
 - F-03 (2026-12-06). After reading an authored row body online, returning to the grid and reopening the row while offline must show its persisted body. Exercise a fresh grid mount so the test reads the local cache. A missing body or an empty local placeholder can show an offline read message. First-body creation requires an online, authoritative missing-record response.
+
+## Emoji in document text (2026-12-15)
+
+- Y03. An SVG-only emoji subset can load and reserve space for ✅ while painting nothing in Chromium. Check rendered pixels with and without an installed Noto Color Emoji font when changing how the site loads fonts.
 
 ## Browser automation preference — mandatory
 
@@ -81,6 +94,10 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 - Cover versionless Update and Manifest delivery over WebSocket and BroadcastChannel with queued
   edits before and after the message. Assert that uploads retain the version and both edits reach
   a server replica, without cache reopening, outbox discard, or document destruction.
+
+## Narrow grid dates (2026-12-15)
+
+- Y08. Check a range with times in a 149 px Date column. Keep the complete value available on hover and when copying, including for readers. A wrapping column should still show the full text inline.
 
 ## Formula date precision
 
@@ -223,6 +240,12 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - Review follow-up (2026-12-13). Use Anonymous for address-like names in the guest menu, saved text, sent labels and cards, as on Desktop. Refresh affected mentions when the roster changes. A late roster response cannot undo a removal. Draft icons follow cached page changes without fetching metadata.
 - When settings disable only one mention kind, retry sends its label as text and keeps the other ranges. While a source choice locks a newer draft, close its open @ menu too. Exercise both transitions in `AIChat.mentionsFlow.test.tsx`.
 - Database mentions (2026-12-13). Search can finish before the outline. Keep the database ID in the draft until its matching parent can be checked. Loading the outline before Send must update the target without moving the caret or changing the range. For a saved database mention, the pill falls back to its tab while access to the parent is revoked. A visible question still needs the member's access check on restoration. Verify the outgoing ID for both cases, clean up on unmount, and keep guests and unknown readers free of metadata requests.
+
+## Publishing controls and Sites (PR #792 review, 2026-12-13)
+
+- Cloud 0.18.10 has the batch publish, settings and unpublish routes. When both `publish-access` and the private config read return plain HTTP 404 or 405, keep management available to the signed-in workspace owner in Share and Sites. Public author data, Cloud errors and network failures never establish permission.
+- Cloud 0.22.24 ignores `use_default_publish_name`. When a database is unpublished and its saved name is unavailable, send the previous Web title slug and first eight view ID characters. Keep the server default flag unless the user chose a name.
+- A focus or visibility refresh during a settings save must apply the latest permissions for the publication being edited while preserving the save. After unpublishing, a failed Sites outline read must keep the other pages and homepage and recheck permissions only for remaining pages.
 
 ## CI regression history
 
@@ -382,6 +405,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - Use the specified Figma slash-menu icons.
 - Clipboard data can contain both image bytes and HTML. Insert one image from the file bytes; do not also parse the HTML into a duplicate. Chromium rich/file paste tests must exercise beforeinput or the native clipboard.
 - Preserve typed captions, IME, multiline input, and removal. Unsplash needs keyboard navigation, cancellable search, and best-effort download tracking that cannot block insertion.
+- PR #792 review (2026-12-13). Tab from the Unsplash search field through the grid, photographer and provider, then Shift+Tab back in both Change Cover and the Image block. Focusing a link directly missed the cover picker switching panels. Only the download notification skips login recovery. A tracking 401 must leave the session and sync outbox intact. Exercise the Axios interceptors and reopen the inserted image after reload.
 - Persist safe upload-limit classifications across reload, including workspace storage limits, and suppress Retry for terminal quotas. Ignore stale upload completion after source-type transitions, even if the source type later becomes supported again.
 - Fullscreen backdrop clicks must close the viewer; only an actual drag should suppress dismissal. Copy failures must show error feedback without a success toast.
 
@@ -478,6 +502,9 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ### AI mind maps
 
+- Mind maps use AI for all new generation (2026-12-14). Keep the map entry hidden when the server disables AI. When AI usage cannot be checked or the allowance is exhausted, show the reason once. If generation fails, offer an AI retry or a return to the page. Never offer page structure or call `/map/structure`.
+- Skip legacy structural maps when restoring a session or reading the page catalog, including styled maps marked `manual` whose first version was structural. Leave saved data intact. A saved AI map stays visible when an update fails. Keep explicit imports, source navigation and style edits working. Coverage includes `PresentEntry.test.tsx`, `ai-map-availability.test.tsx`, `presentation-load-requests.test.ts` and the failed-generation retry in `mindmap-older-map.spec.ts`.
+
 - Sources of a map or deck older than the page (reported 2026-12-05). The user's saved AI map of a page edited since showed a “Source reference” dialog with a raw `cell:…` ID when a source was clicked, and “Source unavailable” on hover. Three causes, all on `main` since #674:
   - The click handler refused every source once the map's source revision differed from the page read, including cells the page still has.
   - The server writes the page revision into every block citation (`page:<page>:block:<block>:rev:<revision>`, code lines add `:lines:<a>-<b>`), so one edit anywhere renames every block citation of the page.
@@ -486,7 +513,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 - An image or file is named by its section and by its extracted text, caption or kind, and opens at the block that holds it.
 - The model sometimes writes citation IDs into a map's notes, a node summary or a slide warning (2 of 4 maps and 1 of 4 decks in the user's local data). They are shown as the name of what they cite (`nameWrittenCitations`). The saved map keeps its text: saving a map style saves the stored map, not the shown one. An ID inside a slide point is drawn by the server, in the preview and the PPTX, and needs a server fix: the prompt has no rule against it and `validation.rs` does not check for it.
 - A deck opened in the slides window comes without a page read, by design, so its sources stay “Source unavailable” and the message blames nothing. Reading the page there is undecided.
-- Coverage: `source-citations.test.ts`, `PresentEntry.test.tsx`, `slides-older-sources.test.tsx`, `dialog-database-source.test.tsx`, `structural-map-requests.test.tsx`, and `mindmap-older-map.spec.ts` (real editor, both themes). A fixture's saved map must cite blocks at another revision than the page read: one that reuses the read's IDs proves nothing.
+- Coverage includes `source-citations.test.ts`, `PresentEntry.test.tsx`, `slides-older-sources.test.tsx`, `dialog-database-source.test.tsx`, `ai-map-availability.test.tsx` and `mindmap-older-map.spec.ts` (real editor, both themes). A fixture's saved map must cite blocks at another revision than the page read. Reusing the read's IDs proves nothing.
 
 - React review follow-up (2026-12-04): `row_properties.sourceIds` refer to distinct fields, not aliases of the first field. Preserve each field’s source label/value (including zero and false) when resolving citation details. Recheck current editor access after asynchronous evidence loading and before starting generation; retain a saved-story draft if access is lost. Keep the source-identity index memoized by snapshot so story typing does not retraverse all evidence. Regression tests reproduce both the incorrect property tooltip and the deferred-save permission race.
 

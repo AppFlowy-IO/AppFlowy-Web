@@ -181,8 +181,8 @@ function LoginProvider({
 
   // Handle SAML SSO login with email domain
   const handleSamlSubmit = useCallback(
-    async (domain: string) => {
-      await AuthService.signInSaml({ redirectTo, domain });
+    async (domain: string, providerId?: string) => {
+      await AuthService.signInSaml({ redirectTo, domain, providerId });
     },
     [redirectTo]
   );

@@ -1,26 +1,24 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ReactNode } from 'react';
+
+import { Role } from '@/application/types';
 
 import PublishManage from '../PublishManage';
 
 let mockUser = 1;
+let mockRole: Role | undefined;
 const mockAccess = jest.fn();
 const mockConfig = jest.fn();
 const mockUnpublish = jest.fn();
 const mockRename = jest.fn();
+const mockOutline = jest.fn();
+const page = { view_id: 'page', is_published: true, publish_name: 'original', publisher_email: 'legacy@example.test' };
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/services/domains', () => ({
   PublishService: {
     getNamespace: async () => '2771c0cc-50b1-483a-ba50-094707f76494',
-    getOutline: async () => [
-      {
-        view_id: 'page',
-        is_published: true,
-        publish_name: 'original',
-        publisher_email: 'legacy@example.test',
-      },
-    ],
+    getOutline: () => mockOutline(),
     getHomepage: async () => ({ view_id: 'page' }),
     getAccess: (...args: unknown[]) => mockAccess(...args),
     getConfig: (...args: unknown[]) => mockConfig(...args),
@@ -28,7 +26,7 @@ jest.mock('@/application/services/domains', () => ({
   },
 }));
 jest.mock('@/components/app/app.hooks', () => ({
-  useUserWorkspaceInfo: () => ({ selectedWorkspace: { id: 'workspace', owner: { uid: 1 } } }),
+  useUserWorkspaceInfo: () => ({ selectedWorkspace: { id: 'workspace', owner: { uid: 1 }, role: mockRole } }),
   usePublishing: () => ({ unpublish: mockUnpublish }),
   useGetSubscriptions: () => null,
   useToView: () => jest.fn(),
@@ -46,16 +44,20 @@ jest.mock('@/components/_shared/popover', () => ({
 jest.mock('@/components/_shared/view-icon/PageIcon', () => () => null);
 jest.mock('@/utils/url', () => ({ openUrl: jest.fn() }));
 jest.mock('@/utils/copy', () => ({ copyTextToClipboard: jest.fn() }));
-jest.mock('../HomePageSetting', () => ({ isOwner, canEdit }: { isOwner: boolean; canEdit: boolean }) => (
-  <button data-testid='home' disabled={!isOwner || !canEdit} />
+jest.mock('../HomePageSetting', () => ({ isOwner, canEdit, homePage }: {
+  isOwner: boolean; canEdit: boolean; homePage?: { view_id: string };
+}) => (
+  <button data-testid='home' disabled={!isOwner || !canEdit}>{homePage?.view_id}</button>
 ));
 
-const disabled = (testId: string) => (screen.getByTestId(testId)).disabled;
+const disabled = (testId: string) => screen.getByTestId<HTMLButtonElement>(testId).disabled;
 
 describe('Sites permissions', () => {
   beforeEach(() => {
     mockUser = 1;
+    mockRole = undefined;
     jest.resetAllMocks();
+    mockOutline.mockResolvedValue([page]);
   });
 
   it('honors explicit denial even for a locally matching workspace owner and publisher', async () => {
@@ -105,5 +107,54 @@ describe('Sites permissions', () => {
     await waitFor(() => expect(disabled('published-item-action-setting')).toBe(false));
     expect(mockConfig).toHaveBeenCalledWith('workspace', 'page');
     expect(disabled('edit-namespace-button')).toBe(true);
+  });
+
+  it.each([
+    { user: 1, sourceDomain: 'http', httpStatus: 404, allowed: true },
+    { user: 2, sourceDomain: 'http', httpStatus: 404, allowed: false },
+    { user: 1, sourceDomain: 'http', httpStatus: 403, allowed: false },
+    { user: 1, sourceDomain: 'appflowy.server', httpStatus: 404, allowed: false },
+  ])('checks owner fallback for user $user on $sourceDomain $httpStatus', async ({ user, allowed, ...failure }) => {
+    mockUser = user;
+    mockAccess.mockResolvedValue(null);
+    mockConfig.mockRejectedValue(failure);
+    render(<PublishManage />);
+    fireEvent.click(await screen.findByTestId('published-item-actions'));
+    await waitFor(() => expect(mockConfig).toHaveBeenCalledWith('workspace', 'page'));
+    await waitFor(() => expect(disabled('published-item-action-unpublish')).toBe(!allowed));
+    expect(disabled('published-item-action-setting')).toBe(!allowed);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('published-item-action-unpublish'));
+    });
+    expect(mockUnpublish).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+
+  it('withdraws owner fallback immediately when the workspace reports a guest role', async () => {
+    mockAccess.mockResolvedValue(null);
+    mockConfig.mockRejectedValue({ sourceDomain: 'http', httpStatus: 405 });
+    const { rerender } = render(<PublishManage />);
+
+    fireEvent.click(await screen.findByTestId('published-item-actions'));
+    await waitFor(() => expect(disabled('published-item-action-unpublish')).toBe(false));
+    mockRole = Role.Guest;
+    rerender(<PublishManage />);
+    expect(disabled('published-item-action-unpublish')).toBe(true);
+    expect(disabled('edit-namespace-button')).toBe(true);
+  });
+
+  it('retains the other page and homepage after unpublishing when the outline refresh fails', async () => {
+    mockOutline.mockResolvedValueOnce([page, { ...page, view_id: 'other' }]).mockRejectedValue(new Error('offline'));
+    mockAccess.mockResolvedValue({ can_manage_site: true, views: { other: { can_manage: true } } });
+    render(<PublishManage />);
+    await waitFor(() => expect(screen.getByTestId('home').textContent).toBe('page'));
+    fireEvent.click(within(screen.getByTestId('published-item-row-other')).getByTestId('published-item-actions'));
+    fireEvent.click(screen.getByTestId('published-item-action-unpublish'));
+    await waitFor(() => expect(mockOutline).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+    expect(mockUnpublish).toHaveBeenCalledWith('other');
+    expect(mockAccess).toHaveBeenLastCalledWith('workspace', ['page']);
+    expect(screen.queryByTestId('published-item-row-other')).toBeNull();
+    expect(screen.getByTestId('published-item-row-page')).toBeTruthy();
+    expect(screen.getByTestId('home').textContent).toBe('page');
   });
 });
