@@ -141,6 +141,13 @@ function nestedSettings(raw: unknown): string {
   return raw === undefined ? '' : JSON.parse(String(raw)).settings;
 }
 
+// Match Cloud and Premium without changing the stored frequency or cursor.
+function hasDailyNestingLimit(rule?: RepeatRule | null) {
+  return (
+    rule?.frequency === 'daily' || (rule?.frequency === 'weekly' && rule.interval === 1 && rule.weekdays?.length === 7)
+  );
+}
+
 // Check only when introducing a child, not on every edit or autosave. A
 // top-level rule is authoritative in Cloud. A nested rule is local to the
 // owning draft, even when the workspace is connected.
@@ -172,17 +179,13 @@ export async function checkNewChildTemplate(
 
   if (signal.aborted) throw new TemplateChangedError();
   owner.assertCurrent();
-  if (parseRule(settings, true)?.frequency === 'daily') throw new TemplateDepthError();
+  if (hasDailyNestingLimit(parseRule(settings, true))) throw new TemplateDepthError();
 }
 
 // Mirror Cloud's three levels, counting the outer template as level one.
 // Linked databases keep their own schedules. Repeated mounts of the same
 // owned database describe one backing and must only be traversed once.
-export function checkTemplateNesting(
-  template: DatabaseRowTemplate,
-  frequency: RepeatRule['frequency'] | undefined,
-  depth = 1
-) {
+export function checkTemplateNesting(template: DatabaseRowTemplate, parent: RepeatRule | null | undefined, depth = 1) {
   if (depth > 3) throw new TemplateDepthError();
   const seen = new Set<string>();
 
@@ -200,14 +203,14 @@ export function checkTemplateNesting(
 
       Object.entries(metadata).forEach(([key, value]) => metas.set(key, value));
       for (const record of readTemplateRecords(metas)) {
-        if (frequency === 'daily' || depth === 3) throw new TemplateDepthError();
+        if (hasDailyNestingLimit(parent) || depth === 3) throw new TemplateDepthError();
         const item = parseDatabaseRowTemplate(record);
 
         if (!item) throw new Error('Nested template is incomplete');
         const rule = metadata[NESTED_REPEAT_PREFIX + item.templateId];
         const schedule = parseRule(nestedSettings(rule));
 
-        checkTemplateNesting(item, schedule?.frequency, depth + 1);
+        checkTemplateNesting(item, schedule, depth + 1);
       }
     } finally {
       doc.destroy();
@@ -389,7 +392,7 @@ export async function openTemplateSchedule(
       }
 
       if (rule && !item.documentData?.length && item.docViewId) item = await freezeTemplate(scope, item, signal);
-      if (rule) checkTemplateNesting(item, rule.frequency, (parent?.depth ?? 0) + 1);
+      if (rule) checkTemplateNesting(item, rule, (parent?.depth ?? 0) + 1);
       const value = rule ? JSON.stringify(rule) : '';
 
       if (parent) {

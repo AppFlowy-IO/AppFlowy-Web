@@ -281,11 +281,11 @@ test('linked template backings cannot acquire a dormant rule', async () => {
 test('three levels are supported, but fourth-level and daily ownership are rejected', () => {
   const tree = template(template(template()));
 
-  expect(() => checkTemplateNesting(tree, 'weekly')).not.toThrow();
-  expect(() => checkTemplateNesting(template(tree), 'monthly')).toThrow(TemplateDepthError);
-  expect(() => checkTemplateNesting(tree, 'daily')).toThrow(TemplateDepthError);
+  expect(() => checkTemplateNesting(tree, rule)).not.toThrow();
+  expect(() => checkTemplateNesting(template(tree), { ...rule, frequency: 'monthly' })).toThrow(TemplateDepthError);
+  expect(() => checkTemplateNesting(tree, { ...rule, frequency: 'daily' })).toThrow(TemplateDepthError);
   tree.embeddedDatabases[0].isLinked = true;
-  expect(() => checkTemplateNesting(tree, 'daily')).not.toThrow();
+  expect(() => checkTemplateNesting(tree, { ...rule, frequency: 'daily' })).not.toThrow();
 });
 
 test.each(['Asia/Kathmandu', 'Asia/Katmandu', 'Europe/Kyiv', 'Etc/GMT+9', 'UTC'])(
@@ -352,17 +352,37 @@ test('a Daily parent remains runnable after rejecting a new template in its owne
     draft.save();
     expect(store.read().templates[0]).toEqual(parent);
     expect(new DatabaseRowTemplateStore(childDatabase).read().templates).toHaveLength(0);
-    expect(() => checkTemplateNesting(store.read().templates[0], 'daily')).not.toThrow();
+    expect(() => checkTemplateNesting(store.read().templates[0], daily)).not.toThrow();
 
     // The same open draft can add a child once the parent stops repeating daily.
     api.mockResolvedValue(JSON.stringify(rule));
     await draft.addChildTemplate(owner, 1, childDatabase, child);
     draft.save();
-    expect(() => checkTemplateNesting(store.read().templates[0], 'daily')).toThrow(TemplateDepthError);
-    expect(() => checkTemplateNesting(store.read().templates[0], 'weekly')).not.toThrow();
+    expect(() => checkTemplateNesting(store.read().templates[0], daily)).toThrow(TemplateDepthError);
+    expect(() => checkTemplateNesting(store.read().templates[0], rule)).not.toThrow();
     expect(api).toHaveBeenCalledTimes(4);
   } finally {
     draft.dispose();
+  }
+});
+
+test('all seven days of every week enforce Daily nesting in both orders', async () => {
+  const { owner, scope, item, controller, metas, key } = setup();
+  const allDays = { ...rule, interval: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] };
+  const parent = template(template());
+  const add = (settings: RepeatRule) => {
+    metas.set(key, JSON.stringify({ settings: JSON.stringify(settings) }));
+    return checkNewChildTemplate(owner, scope.database, item.templateId, 2, template(), controller.signal);
+  };
+
+  expect(() => checkTemplateNesting(parent, allDays)).toThrow(TemplateDepthError);
+  await expect(add(allDays)).rejects.toThrow(TemplateDepthError);
+  for (const allowed of [
+    { ...allDays, interval: 2 },
+    { ...allDays, weekdays: [1, 2, 3, 4, 5, 6] },
+  ]) {
+    expect(() => checkTemplateNesting(parent, allowed)).not.toThrow();
+    await expect(add(allowed)).resolves.toBeUndefined();
   }
 });
 

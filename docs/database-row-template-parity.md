@@ -199,7 +199,9 @@ Both use the same serialized rule and reopen without changing the time zone.
   Never publish before the start. Upgrade Cloud before saving selected days.
   Test both orders of the Daily restriction. Reject Daily on a template
   with owned children and reject creating or duplicating a child while
-  Daily is active. Check the parent before writing child metadata, even
+  Daily is active. Selecting all seven days every week has the same
+  restriction. Every other week is still weekly. Keep the saved selection.
+  Check the parent before writing child metadata, even
   for a blank child. A draft child has no published schedule endpoint.
   Normalize case without changing a supported time zone alias. When
   upgrading tzdata, refresh Web's `template/schedule-time-zones.json`
