@@ -81,7 +81,7 @@ const SimpleTable = memo(
           </colgroup>
         );
       }, [columns]);
-      const { isIntersection, highlights } = useSimpleTable(node);
+      const { isIntersection, highlights } = useSimpleTable(node, readOnly);
 
       const className = useMemo(() => {
         const classList = ['simple-table', 'appflowy-scroller'];

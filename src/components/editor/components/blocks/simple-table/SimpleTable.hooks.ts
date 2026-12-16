@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react';
-import { Editor, Path, Range } from 'slate';
-import { ReactEditor, useSlateSelection, useSlateStatic } from 'slate-react';
+import { useCallback, useEffect, useMemo } from 'react';
+import { Path, Range } from 'slate';
+import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
 import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { SimpleTableNode } from '@/components/editor/editor.type';
@@ -15,21 +15,41 @@ import {
   handleTab,
 } from './SimpleTable.keyboard';
 
-export function useSimpleTable(node: SimpleTableNode) {
+type TableSelection = { range: Range; table: SimpleTableNode } | 'intersection' | null;
+
+// Highlights depend on the endpoint paths, never the caret offsets inside a text leaf.
+function sameTableSelection(a: TableSelection, b: TableSelection) {
+  if (!a || !b || a === 'intersection' || b === 'intersection') return a === b;
+  return (
+    a.table === b.table &&
+    Path.equals(a.range.anchor.path, b.range.anchor.path) &&
+    Path.equals(a.range.focus.path, b.range.focus.path)
+  );
+}
+
+export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
   const editor = useSlateStatic();
-  const selection = useSlateSelection();
-  const { inCurrentTable, isIntersection, highlights } = useMemo(() => {
+  const selection = useSlateSelector(
+    useCallback((): TableSelection => {
+      const range = editor.selection;
+
+      if (!range) return null;
+      const path = ReactEditor.findPath(editor, node);
+      const [start, end] = Range.edges(range);
+
+      if (Path.compare(end.path, path) < 0 || Path.compare(start.path, path) > 0) return null;
+      return Path.isAncestor(path, start.path) && Path.isAncestor(path, end.path)
+        ? { range, table: node }
+        : 'intersection';
+    }, [editor, node]),
+    sameTableSelection
+  );
+  const active = !readOnly && !!selection && selection !== 'intersection';
+  const highlights = useMemo(() => {
     const cells = new Map<string, string>();
-    const outside = { inCurrentTable: false, isIntersection: false, highlights: cells };
 
-    if (!selection) return outside;
-    const path = ReactEditor.findPath(editor, node);
-
-    if (!Path.isAncestor(path, selection.anchor.path) || !Path.isAncestor(path, selection.focus.path)) {
-      return { ...outside, isIntersection: !!Range.intersection(selection, Editor.range(editor, path)) };
-    }
-
-    const rows = tableRange(editor, selection, true) ?? [];
+    if (!selection || selection === 'intersection') return cells;
+    const rows = tableRange(editor, selection.range, true) ?? [];
     const multi = rows.length > 1 || rows[0]?.length > 1;
 
     rows.forEach((row, r) =>
@@ -51,15 +71,14 @@ export function useSimpleTable(node: SimpleTableNode) {
       })
     );
 
-    return { inCurrentTable: true, isIntersection: false, highlights: cells };
-  }, [editor, node, selection]);
+    return cells;
+  }, [editor, selection]);
 
   useEffect(() => {
+    if (!active) return;
     const editorDom = ReactEditor.toDOMNode(editor, editor);
 
     const handleKeydown = (event: KeyboardEvent) => {
-      if (!inCurrentTable) return;
-
       switch (true) {
         case createHotkey(HOT_KEY_NAME.UP)(event): {
           if (handleArrowUp(editor)) {
@@ -122,7 +141,7 @@ export function useSimpleTable(node: SimpleTableNode) {
     return () => {
       editorDom.removeEventListener('keydown', handleKeydown);
     };
-  }, [editor, inCurrentTable]);
+  }, [editor, active]);
 
-  return { isIntersection, highlights };
+  return { isIntersection: selection === 'intersection', highlights };
 }

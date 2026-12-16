@@ -1,16 +1,17 @@
 import { expect, Page } from '@playwright/test';
 
-import { fixtureHTML, test } from '../../support/integrations-server';
+import { fixtureHTML, test as base } from '../../support/integrations-server';
 
 const initial = [
   ['Alpha', 'Beta', 'Gamma'],
   ['Delta', 'Echo', 'Fox'],
   ['Golf', 'Hat', 'Ink'],
 ];
-const seed = {
+const test = base.extend<{ grid: { rows: string[][]; secondTable?: boolean } }>({ grid: { rows: initial } });
+const seed = (rows: string[][]) => ({
   type: 'simple_table',
   data: {},
-  children: initial.map((row) => ({
+  children: rows.map((row) => ({
     type: 'simple_table_row',
     data: {},
     children: row.map((text) => ({
@@ -19,7 +20,7 @@ const seed = {
       children: [{ type: 'paragraph', data: {}, children: [{ type: 'text', children: [{ text }] }] }],
     })),
   })),
-};
+});
 const table = (page: Page) => page.locator('.simple-table').first();
 const cell = (page: Page, r: number, c: number) => table(page).locator('tr').nth(r).locator('td').nth(c);
 const undo = (page: Page) => page.keyboard.press('ControlOrMeta+z');
@@ -38,12 +39,18 @@ async function check(page: Page, expected: string[][]) {
 }
 
 async function drag(page: Page, from: number[], to: number[]) {
-  const start = await cell(page, from[0], from[1]).boundingBox();
+  const origin = cell(page, from[0], from[1]);
+
+  await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
+  await origin.hover();
+  const start = await origin.boundingBox();
   const end = await cell(page, to[0], to[1]).boundingBox();
 
   if (!start || !end) throw new Error('Missing table endpoints');
   await page.mouse.move(start.x + 14, start.y + 17);
   await page.mouse.down();
+  // Wait for the browser to anchor the selection before dragging across cells.
+  await expect.poll(() => origin.evaluate((td) => td.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
   await page.mouse.move(end.x + 45, end.y + 17, { steps: 20 });
   await page.mouse.up();
   await expect(table(page).locator('.range-cell')).toHaveCount(
@@ -51,32 +58,66 @@ async function drag(page: Page, from: number[], to: number[]) {
   );
 }
 
-test.beforeEach(async ({ page, integrationsURL }, info) => {
+test.beforeEach(async ({ page, integrationsURL, grid }, info) => {
   await page.route('**/table-test*', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('block-link') })
   );
-  await page.goto(new URL('/table-test?seed=' + encodeURIComponent(JSON.stringify(seed)), integrationsURL).href);
+  const content = grid.secondTable ? [seed(grid.rows), seed(grid.rows)] : seed(grid.rows);
+
+  await page.goto(new URL('/table-test?seed=' + encodeURIComponent(JSON.stringify(content)), integrationsURL).href);
   await expect(page.getByTestId('snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 90000 });
   await expect(page.locator('html')).toHaveAttribute('data-dark-mode', String(info.project.name.endsWith('dark')));
-  await check(page, initial);
+  await check(page, grid.rows);
 });
 
-for (const action of ['Backspace', 'Delete', 'replace', 'same row', 'single column']) {
-  test('rectangle preserves unselected cells, history and reload for ' + action, async ({ page }) => {
-    const from = action === 'Delete' ? [1, 0] : [0, 0];
-    const to =
-      action === 'same row' ? [0, 1] : action === 'single column' ? [1, 0] : action === 'Delete' ? [0, 1] : [1, 1];
-    const expected = initial.map((row) => [...row]);
-
-    for (let r = 0; r <= (action === 'same row' ? 0 : 1); r++) {
-      for (let c = 0; c <= (action === 'single column' ? 0 : 1); c++) expected[r][c] = '';
-    }
-
+for (const { name, from, to, key, expected } of [
+  {
+    name: 'Backspace',
+    from: [0, 0],
+    to: [1, 1],
+    key: 'Backspace',
+    expected: [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'Delete',
+    from: [0, 0],
+    to: [1, 1],
+    key: 'Delete',
+    expected: [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'reverse Delete',
+    from: [1, 0],
+    to: [0, 1],
+    key: 'Delete',
+    expected: [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'replace',
+    from: [0, 0],
+    to: [1, 1],
+    key: null,
+    expected: [['New', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'same row',
+    from: [0, 0],
+    to: [0, 1],
+    key: 'Backspace',
+    expected: [['', '', 'Gamma'], initial[1], initial[2]],
+  },
+  {
+    name: 'single column',
+    from: [0, 0],
+    to: [1, 0],
+    key: 'Backspace',
+    expected: [['', 'Beta', 'Gamma'], ['', 'Echo', 'Fox'], initial[2]],
+  },
+]) {
+  test('rectangle preserves unselected cells, history and reload for ' + name, async ({ page }) => {
     await drag(page, from, to);
-    if (action === 'replace') {
-      await page.keyboard.type('New');
-      expected[0][0] = 'New';
-    } else await page.keyboard.press(action === 'Delete' ? 'Delete' : 'Backspace');
+    if (key) await page.keyboard.press(key);
+    else await page.keyboard.type('New');
 
     await check(page, expected);
     await undo(page);
@@ -88,7 +129,7 @@ for (const action of ['Backspace', 'Delete', 'replace', 'same row', 'single colu
   });
 }
 
-test('copy, formatting and selection agree on the same four cells', async ({ page }) => {
+test('selection highlights only the rectangle and clears when the caret moves', async ({ page }) => {
   await drag(page, [0, 0], [1, 1]);
   await expect(table(page).locator('.range-cell')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
   await expect
@@ -98,8 +139,34 @@ test('copy, formatting and selection agree on the same four cells', async ({ pag
         .evaluate((el) => getComputedStyle(el, '::selection').backgroundColor)
     )
     .toBe('rgba(0, 0, 0, 0)');
+  await cell(page, 2, 2).locator('.text-content').click();
+  await expect(table(page).locator('.range-cell')).toHaveCount(0);
+  await expect(table(page).locator('.simple-table-cell-selected')).toHaveText(['Ink']);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(table(page).locator('.simple-table-cell-selected')).toHaveText(['Hat']);
+});
+
+test('copy excludes cells outside the rectangle in plain text and HTML', async ({ page }) => {
+  await drag(page, [0, 0], [1, 1]);
   await page.keyboard.press('ControlOrMeta+c');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Alpha\tBeta\nDelta\tEcho');
+  const copied = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const html = await (await item.getType('text/html')).text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+
+    return Array.from(doc.querySelectorAll('tr'), (row) => Array.from(row.cells, (td) => td.textContent));
+  });
+
+  expect(copied).toEqual([
+    ['Alpha', 'Beta'],
+    ['Delta', 'Echo'],
+  ]);
+});
+
+test('bold toggles only the selected rectangle and survives undo and reload', async ({ page }) => {
+  await drag(page, [0, 0], [1, 1]);
   await page.keyboard.press('ControlOrMeta+b');
   await expect(table(page).locator('strong')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
   await page.keyboard.press('ControlOrMeta+b');
@@ -108,6 +175,49 @@ test('copy, formatting and selection agree on the same four cells', async ({ pag
   await expect(table(page).locator('strong')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
   await page.reload();
   await expect(table(page).locator('strong')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+});
+
+test.describe('paste into an empty table', () => {
+  const empty = initial.map((row) => row.map(() => ''));
+
+  test.use({ grid: { rows: empty } });
+
+  for (const { name, start, text, expected } of [
+    {
+      name: 'bottom-right paste grows the table in both directions',
+      start: 2,
+      text: 'A\tB\nC\tD',
+      expected: [
+        ['', '', '', ''],
+        ['', '', '', ''],
+        ['', '', 'A', 'B'],
+        ['', '', 'C', 'D'],
+      ],
+    },
+    {
+      name: 'blank rows retain their position between pasted values',
+      start: 0,
+      text: 'A\tB\n\nC\tD',
+      expected: [
+        ['A', 'B', ''],
+        ['', '', ''],
+        ['C', 'D', ''],
+      ],
+    },
+  ]) {
+    test(name, async ({ page }) => {
+      await cell(page, start, start).locator('.text-content').click();
+      await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+      await page.keyboard.press('ControlOrMeta+v');
+      await check(page, expected);
+      await undo(page);
+      await check(page, empty);
+      await redo(page);
+      await check(page, expected);
+      await page.reload();
+      await check(page, expected);
+    });
+  }
 });
 
 test('paste grows both axes, preserves empty records and can be undone as one edit', async ({ page }) => {
@@ -189,4 +299,35 @@ test('ordinary text editing in one cell still respects the selected characters',
   await cell(page, 0, 0).locator('.text-content').dblclick();
   await page.keyboard.type('Changed');
   await check(page, [['Changed', 'Beta', 'Gamma'], initial[1], initial[2]]);
+});
+
+test('copy and paste preserve spaces at cell boundaries', async ({ page }) => {
+  await drag(page, [0, 0], [0, 1]);
+  await page.evaluate(() => navigator.clipboard.writeText('  A\tB  '));
+  await page.keyboard.press('ControlOrMeta+v');
+  const values = ['  A', 'B  '];
+
+  await check(page, [[...values, 'Gamma'], initial[1], initial[2]]);
+  await drag(page, [0, 0], [0, 1]);
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('  A\tB  ');
+  await drag(page, [1, 0], [1, 1]);
+  await page.keyboard.press('ControlOrMeta+v');
+  await check(page, [[...values, 'Gamma'], [...values, 'Fox'], initial[2]]);
+});
+
+test.describe('multiple tables', () => {
+  test.use({ grid: { rows: initial, secondTable: true } });
+
+  test('moving to another table releases the previous selection and handles Tab once', async ({ page }) => {
+    await drag(page, [0, 0], [1, 1]);
+    const second = page.locator('.simple-table').nth(1);
+
+    await second.locator('td .text-content').first().click();
+    await expect(table(page).locator('.simple-table-cell-selected')).toHaveCount(0);
+    await expect(second.locator('.simple-table-cell-selected')).toHaveText(['Alpha']);
+    await page.keyboard.press('Tab');
+    await expect(second.locator('.simple-table-cell-selected')).toHaveText(['Beta']);
+    await check(page, initial);
+  });
 });

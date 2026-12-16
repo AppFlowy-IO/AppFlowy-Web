@@ -298,6 +298,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## Simple Table data integrity (2026-12-16)
 
+- Copying a rectangle and pasting its HTML into another row must preserve leading and trailing spaces. Check both clipboard formats and the destination values. Switching tables must clear the old highlights and handle Tab exactly once.
 - Dragging across cells outlines a rectangle. Use that same rectangle for deletion, typing, copying and marks. Browser text selection may include other cells. Test both drag directions, one row and one column, keyboard Undo/Redo, and the saved grid after reload.
 - A tabular paste at the bottom right must grow both axes and retain empty rows and edge cells. Keep the first value at the editing caret. After deleting a column, clearing a row or changing table alignment, test keyboard Undo immediately, without refocusing the editor.
 

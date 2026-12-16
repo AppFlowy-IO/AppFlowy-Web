@@ -133,7 +133,7 @@ function extractCellTextsFromHTML(html: string): string[][] {
       const rowTexts: string[] = [];
 
       cells.forEach((cell) => {
-        rowTexts.push(cell.textContent?.trim() ?? '');
+        rowTexts.push(cell.textContent ?? '');
       });
 
       if (rowTexts.length > 0) {
