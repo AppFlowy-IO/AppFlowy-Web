@@ -56,6 +56,8 @@ export function DraftDatabaseBlock({
       initialRowMap={rows}
       shareResources={false}
       createRow={preview.linked ? context.createRow : preview.row}
+      getViewIdFromDatabaseId={preview.linked ? context.getViewIdFromDatabaseId : undefined}
+      loadRowDocument={preview.linked ? context.loadRowDocument : undefined}
       loadView={context.loadView}
       bindViewSync={context.bindViewSync}
       loadViewMeta={meta}
