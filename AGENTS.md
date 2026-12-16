@@ -95,6 +95,10 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
   edits before and after the message. Assert that uploads retain the version and both edits reach
   a server replica, without cache reopening, outbox discard, or document destruction.
 
+## Narrow grid dates (2026-12-15)
+
+- Y08. Check a range with times in a 149 px Date column. Keep the complete value available on hover and when copying, including for readers. A wrapping column should still show the full text inline.
+
 ## Formula date precision
 
 - Regression checked 2026-11-09: explicit hour, minute, and second arithmetic in `dateAdd` and
