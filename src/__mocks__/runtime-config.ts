@@ -21,3 +21,7 @@ export function isDevelopmentOrTestEnvironment(): boolean {
 export function isLocalDevelopment(): boolean {
   return false;
 }
+
+export function configuredCloudURL(): string {
+  return window.__APP_CONFIG__?.APPFLOWY_BASE_URL || window.location.origin;
+}
