@@ -1,3 +1,4 @@
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
@@ -57,6 +58,9 @@ export interface DefaultDatabaseViewIntent {
 
 /** One immutable command, then current-authority hydration. No settings upload or compensating delete. */
 export async function createDefaultDatabaseView(intent: DefaultDatabaseViewIntent): Promise<string> {
+  const preview = templatePreview(intent.databaseDoc);
+
+  if (preview) return preview.addView(intent);
   let retired = false;
   const onDestroy = () => { retired = true; };
 

@@ -10,6 +10,7 @@ import {
 } from '@/application/database-yjs';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import { useEffectiveViewFilters } from '@/application/database-yjs/effective-conditions';
+import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { YjsDatabaseKey } from '@/application/types';
 
 import { CalendarDraftSelection, CalendarEventDraft } from './CalendarEventDraft';
@@ -22,6 +23,7 @@ export interface CalendarDraft {
 
 export function useCalendarDraft(events: EventInput[], emptyEvents: EventInput[]) {
   const context = useDatabaseContext();
+  const actor = useCurrentUserOptional();
   const setting = useCalendarLayoutSetting();
   const primary = usePrimaryFieldId();
   const createRow = useNewRowDispatch();
@@ -85,13 +87,13 @@ export function useCalendarDraft(events: EventInput[], emptyEvents: EventInput[]
       // A modal editor owns the active draft. Repeated FullCalendar select
       // callbacks must not create another one before that editor is dismissed.
       if (active.current) return active.current.id;
-      const next = new CalendarEventDraft(context, setting.fieldId, selection, prefillFilters);
+      const next = new CalendarEventDraft(context, setting.fieldId, selection, prefillFilters, actor);
 
       active.current = next;
       setModel(next);
       return next.id;
     },
-    [context, prefillFilters, setting?.fieldId]
+    [actor, context, prefillFilters, setting?.fieldId]
   );
 
   const discardDraft = useCallback(() => {

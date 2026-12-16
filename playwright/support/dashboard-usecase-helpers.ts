@@ -1341,34 +1341,34 @@ export async function clickChartSegment(page: Page, widget: Locator, label: stri
     return;
   }
 
-  // Every slice has an anchor at the middle of its ring arc (drawn with the slice labels, once the
-  // entry animation has finished), whatever labels are shown and however large the ring is.
-  const anchor = widget.locator(`[data-testid="chart-donut-slice-anchor"][data-label="${label}"]`);
+  // Scrolling from a calendar can collapse its sticky header between hover and click.
+  // Keep the arc midpoint relative to the named path so Playwright checks the hit
+  // against that slice and follows it when the dashboard shifts.
+  const name = JSON.stringify(label);
+  const anchor = widget.locator(`[data-testid="chart-donut-slice-anchor"][data-label=${name}]`);
+  const selector = `.recharts-pie-sector path[name=${name}]`;
+  const slice = widget.locator(selector);
 
   await expect(anchor).toHaveCount(1, { timeout: USE_CASE_TIMEOUT });
-  await widget.locator('.recharts-pie').evaluate((element) => element.scrollIntoView({ block: 'center' }));
-  const point = await anchor.evaluate((element) => {
+  await slice.scrollIntoViewIfNeeded();
+  const position = await anchor.evaluate((element, selector) => {
     const surface = element.closest('svg');
+    const path = surface?.querySelector(selector);
+    const ring = surface?.querySelector('[data-testid="chart-donut-ring"]');
+    const transform = surface?.getScreenCTM();
 
-    if (!surface) return null;
-    const rect = surface.getBoundingClientRect();
-    const x = rect.x + Number(element.getAttribute('data-x'));
-    const y = rect.y + Number(element.getAttribute('data-y'));
-    const hit = document.elementFromPoint(x, y);
-    const sector = hit?.closest('.recharts-pie-sector');
-    // The anchors and the sectors both follow the slices in display order: the
-    // slice under the pointer must be this anchor's own, not a neighbour.
-    const anchors = Array.from(surface.querySelectorAll('[data-testid="chart-donut-slice-anchor"]'));
-    const sectors = Array.from(surface.querySelectorAll('.recharts-pie-sector'));
-    const sliceIndex = anchors.indexOf(element);
+    if (!ring || !path || !transform) throw new Error('Cannot locate the donut slice');
+    // Recharts adds the plot margin to the sector centre. The label anchors
+    // use the unshifted ring centre, which can put a thin slice out of reach.
+    const dx = Number(path.getAttribute('cx')) - Number(ring.getAttribute('cx'));
+    const dy = Number(path.getAttribute('cy')) - Number(ring.getAttribute('cy'));
+    const point = new DOMPoint(Number(element.dataset.x) + dx, Number(element.dataset.y) + dy).matrixTransform(transform);
+    const sector = path.getBoundingClientRect();
 
-    return { x, y, hits: Boolean(sector) && sliceIndex !== -1 && sectors[sliceIndex] === sector };
-  });
+    return { x: point.x - sector.x, y: point.y - sector.y };
+  }, selector);
 
-  if (!point) throw new Error(`Cannot locate the "${label}" slice`);
-  expect(point.hits, `the "${label}" slice is not under the pointer`).toBe(true);
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.click(point.x, point.y);
+  await slice.click({ position });
 }
 
 /** The chart drill-down (WP13): the dialog, or the phone sheet's content. */

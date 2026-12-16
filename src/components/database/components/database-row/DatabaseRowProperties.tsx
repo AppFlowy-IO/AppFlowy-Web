@@ -106,7 +106,7 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
                 setIsFilterHidden((prev) => !prev);
               }}
             />
-            {!templateStyle ? <RowNewProperty setActivePropertyId={setActivePropertyId} /> : null}
+            <RowNewProperty setActivePropertyId={setActivePropertyId} templateStyle={templateStyle} />
           </>
         )}
       </div>

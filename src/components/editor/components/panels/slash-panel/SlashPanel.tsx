@@ -1,3 +1,5 @@
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
+import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -266,6 +268,8 @@ export function SlashPanel({
     updatePage,
   } = useEditorContext();
   const editorContext = useEditorContext();
+  const parentTemplate = useContext(TemplateParentContext);
+  const templateDraft = parentTemplate?.documentId === documentId ? parentTemplate.draft : undefined;
   const outline = useContext(AppOutlineContext);
   const creationOwnerRef = useRef({ documentId, workspaceId, outline });
 
@@ -497,7 +501,8 @@ export function SlashPanel({
 
       try {
         const name = t('document.plugins.database.newDatabase');
-        const response = layout === ViewLayout.Dashboard
+        const response =
+          layout === ViewLayout.Dashboard && !templateDraft
             ? await (() => {
                 if (!loadView || !bindViewSync || !deletePage || !createDatabaseView) {
                   throw new Error('Dashboard creation is not available right now');
@@ -567,6 +572,7 @@ export function SlashPanel({
       }
     },
     [
+      templateDraft,
       addPage,
       bindViewSync,
       createDatabaseView,
@@ -746,6 +752,28 @@ export function SlashPanel({
         const referencedName = prefix ? `${prefix} ${baseName}` : baseName;
         const sourceViewId = option.sourceViewId;
 
+        if (templateDraft) {
+          const slashBlockId = getBlockEntry(editor)?.[0].blockId;
+
+          if (!slashBlockId || !loadView) throw new Error('Linked template source unavailable');
+          const target = captureBlockCreationTarget(editor, slashBlockId);
+          const source = await loadView(sourceViewId);
+
+          target.assertCurrent();
+          const viewId = templateDraft.addLink(
+            source,
+            databaseId,
+            sourceViewId,
+            FOLDER_LAYOUTS.indexOf(linkedPicker.layout),
+            referencedName
+          );
+
+          target.replace((blockId) =>
+            turnInto(blockType, createDatabaseNodeData({ parentId: documentId, viewIds: [viewId], databaseId }), blockId)
+          );
+          return;
+        }
+
         if (linkedPicker.layout === ViewLayout.Dashboard) {
           if (!createDatabaseView) throw new Error('Dashboard creation is unavailable');
           const slashBlockId = getBlockEntry(editor)?.[0].blockId;
@@ -862,6 +890,7 @@ export function SlashPanel({
       }
     },
     [
+      templateDraft,
       linkedPicker,
       createDatabaseView,
       deletePage,

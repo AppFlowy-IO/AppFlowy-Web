@@ -3,7 +3,8 @@ import { Root } from 'protobufjs/light';
 import * as Y from 'yjs';
 
 import { hasYjsBlockContent } from '@/application/row-document/content';
-import { YjsEditorKey } from '@/application/types';
+import { dataStringTOJson } from '@/application/slate-yjs/utils/yjs';
+import { BlockType, YjsEditorKey } from '@/application/types';
 
 // Wire fields from Desktop's flowy-document/src/entities.rs. Using a small
 // protobuf descriptor keeps optional/new fields compatible without bundling
@@ -63,8 +64,47 @@ export function encodeTemplateDocument(doc: Y.Doc): string {
   return toBase64(Y.encodeStateAsUpdate(doc));
 }
 
-/** A materialized empty template has a server body but no authored content. */
-export function readTemplateDocumentEmptiness(doc: Y.Doc): boolean | undefined {
+// Keep in sync with Premium's database_editor_row_template/document_content.rs.
+// An empty heading is a placeholder in a template, but an existing row's
+// structure and whitespace must survive duplication and unconfirmed Apply.
+const textBlocks = new Set([
+  'paragraph',
+  'heading',
+  'numbered_list',
+  'bulleted_list',
+  'todo_list',
+  'toggle_list',
+  'quote',
+  'callout',
+]);
+
+export function readTemplateDocumentEmptiness(doc: Y.Doc) {
+  return readEmptiness(doc, 'template');
+}
+
+export function readRowDocumentEmptiness(doc: Y.Doc) {
+  return readEmptiness(doc, 'row');
+}
+
+// An empty paragraph is the editor's starting point. Preserve intentional
+// spacing, pending uploads and other user-created blocks even without text.
+export function isBlankRowPage(doc: Y.Doc) {
+  if (doc.store.pendingDs || doc.store.pendingStructs) return false;
+  const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document);
+  const blocks = body instanceof Y.Map ? body.get(YjsEditorKey.blocks) : undefined;
+
+  if (!(blocks instanceof Y.Map) || blocks.size > 2) return false;
+  for (const block of blocks.values()) {
+    if (!(block instanceof Y.Map)) return false;
+    const type = block.get(YjsEditorKey.block_type);
+
+    if (type !== BlockType.Page && type !== BlockType.Paragraph) return false;
+  }
+
+  return readRowDocumentEmptiness(doc) === true;
+}
+
+function readEmptiness(doc: Y.Doc, kind: 'row' | 'template'): boolean | undefined {
   const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document);
   const blocks = body instanceof Y.Map ? body.get(YjsEditorKey.blocks) : undefined;
   const meta = body instanceof Y.Map ? body.get(YjsEditorKey.meta) : undefined;
@@ -74,9 +114,32 @@ export function readTemplateDocumentEmptiness(doc: Y.Doc): boolean | undefined {
   for (const [id, block] of blocks.entries()) {
     if (!(block instanceof Y.Map)) return undefined;
     if (id === body.get(YjsEditorKey.page_id)) continue;
+    if (kind === 'row' ? hasYjsBlockContent(block) : !textBlocks.has(block.get(YjsEditorKey.block_type))) return false;
+
+    // Flutter archives store data.delta inline. Newer text_map entries take
+    // precedence even when the user explicitly cleared the external text.
     const text = texts.get(block.get(YjsEditorKey.block_external_id));
 
-    if (hasYjsBlockContent(block) || (text instanceof Y.Text && text.length > 0)) return false;
+    if (text instanceof Y.Text && kind === 'row') {
+      if (text.length) return false;
+      continue;
+    }
+
+    const delta =
+      text instanceof Y.Text
+        ? text.toDelta()
+        : (dataStringTOJson(block.get(YjsEditorKey.block_data)) as { delta?: unknown })?.delta;
+
+    if (
+      Array.isArray(delta) &&
+      delta.some((op) => {
+        const insert = op?.insert;
+
+        if (typeof insert === 'string') return (kind === 'row' ? insert : insert.trim()).length > 0;
+        return insert !== null && typeof insert === 'object';
+      })
+    )
+      return false;
   }
 
   return true;
@@ -177,7 +240,16 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
         texts.set(id, text);
         text.applyDelta(delta);
       });
+      // Flutter omits empty child lists. Cloud requires a Y.Array for each
+      // nonempty children ID in an atomic document. Never infer a lost order.
+      const parents = new Set(Object.values(snapshot.blocks).map((block) => block.parent_id));
+
       Object.entries(snapshot.blocks).forEach(([id, block]) => {
+        if (block.children_id && !children.has(block.children_id)) {
+          if (parents.has(id)) throw new Error('Missing child order');
+          children.set(block.children_id, new Y.Array<string>());
+        }
+
         const value = new Y.Map<unknown>();
 
         blocks.set(id, value);
