@@ -16,6 +16,13 @@ export const calendars = {
 export type Cadence = keyof typeof calendars;
 const datePart = (date: Date) => date.toISOString().slice(0, 10);
 
+function nextRunLabel(tasks: Management, schedule: ScheduleState) {
+  return tasks.page.evaluate(
+    ({ iso, timeZone }) => new Date(iso).toLocaleString('en-US', { timeZone }) + ' · ' + timeZone,
+    { iso: schedule.next_due_at!, timeZone: schedule.timezone }
+  );
+}
+
 export async function setCalendar(tasks: Management, rule: Rule, cadence: Cadence) {
   const { frequency, interval, timezone } = calendars[cadence];
 
@@ -57,6 +64,8 @@ export async function setCalendar(tasks: Management, rule: Rule, cadence: Cadenc
   expect(result.data.interval ?? 1).toBe(interval);
   if (weekly) expect(result.data.weekdays).toEqual(weekdays);
   expect(Date.parse(result.data.next_due_at)).toBe(due.getTime());
+  await expect(tasks.dialog.getByRole('status')).toContainText(await nextRunLabel(tasks, result.data));
+  await tasks.button('Back').click();
   return result.data as ScheduleState;
 }
 
@@ -95,11 +104,7 @@ export async function checkNextCalendar(tasks: Management, rule: Rule, first: Sc
   const nextRun = tasks.dialog.getByText(/^Next run:/);
 
   await nextRun.scrollIntoViewIfNeeded();
-  await expect(nextRun).toContainText(
-    await tasks.page.evaluate(({ iso, timeZone }) => new Date(iso).toLocaleString('en-US', { timeZone }) + ' · ' + timeZone, {
-      iso: next.next_due_at!, timeZone: next.timezone,
-    })
-  );
+  await expect(nextRun).toContainText(await nextRunLabel(tasks, next));
   await tasks.desktop(rule, 'schedule', { calendar: next });
   await tasks.scene('Next run shows when the calendar will send the following reminder.');
 }

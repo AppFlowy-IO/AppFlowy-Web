@@ -29,6 +29,7 @@ type Scope = {
   field: string;
   caps: Capabilities;
   onNavigated?: () => void;
+  onSaving?: (pending: boolean) => void;
   initialClickId?: string;
   initialSubmission?: ButtonSubmission;
   cellKey?: string;
@@ -60,6 +61,7 @@ export function ButtonControl({
   field,
   caps,
   onNavigated,
+  onSaving,
   initialClickId,
   initialSubmission,
   cellKey,
@@ -73,6 +75,7 @@ export function ButtonControl({
   const [selected, setSelected] = useState<Record<number, string>>({});
   const [editor, setEditor] = useState<{ id: string; base?: DatabaseRule }>();
   const [loadFailed, setLoadFailed] = useState(false);
+  const [connectionRejected, setConnectionRejected] = useState(false);
   const [sendError, setSendError] = useState<'conflict' | 'saveError'>();
   const [done, setDone] = useState<ButtonSubmission>();
   const [busy, setBusy] = useState(false);
@@ -92,7 +95,10 @@ export function ButtonControl({
     sending.current = false;
     setBusy(false);
     if (result !== 'retry') pending.current = undefined;
-    if (result === 'queued') setDone(attempt);
+    if (result === 'connection') {
+      setConnectionRejected(true);
+      setReload((n) => n + 1);
+    } else if (result === 'queued') setDone(attempt);
     else setSendError(result === 'conflict' ? 'conflict' : 'saveError');
     return result;
   }, []);
@@ -227,9 +233,11 @@ export function ButtonControl({
         base={editor.base}
         buttonScope={{ row, field }}
         copyFilters={() => []}
+        onSaving={onSaving}
         back={() => setEditor(undefined)}
         saved={() => {
           setEditor(undefined);
+          setConnectionRejected(false);
           setReload((n) => n + 1);
         }}
       />
@@ -254,21 +262,38 @@ export function ButtonControl({
       ) : (
         <>
           {caps.buttonInteractions && binding.confirmation && (
-            <p className='whitespace-pre-wrap'>{binding.confirmation}</p>
+            <p className='whitespace-pre-wrap [overflow-wrap:anywhere]'>{binding.confirmation}</p>
+          )}
+          {connectionRejected && (
+            <p role='alert' className='text-sm text-text-error'>
+              {t('databaseAutomation.buttonConnectionUnavailable')}
+            </p>
           )}
           {binding.connectors.map((c) => (
-            <fieldset key={c.action_index} disabled={busy || !!pending.current}>
+            <fieldset
+              key={c.action_index}
+              className='min-w-0'
+              disabled={busy || !!pending.current || !options[c.kind]?.length}
+            >
               <Select
                 label={t('databaseAutomation.buttonConnection', { step: c.action_index + 1, provider: c.kind })}
                 options={options[c.kind] || []}
                 value={selected[c.action_index] || ''}
-                change={([id]) => setSelected({ ...selected, [c.action_index]: id })}
+                change={([id]) => {
+                  setSelected({ ...selected, [c.action_index]: id });
+                  setConnectionRejected(false);
+                }}
               />
             </fieldset>
           ))}
+          {options.webhook?.length === 0 && !pending.current && (
+            <p role='status' className='text-sm text-text-secondary'>
+              {t('databaseAutomation.buttonNoWebhooks')}
+            </p>
+          )}
           {Array.from(new Set(binding.connectors.map((connector) => connector.kind))).map((kind) =>
             kind === 'gmail' || kind === 'slack' ? (
-              <fieldset key={kind} disabled={busy || !!pending.current}>
+              <fieldset key={kind} className='min-w-0' disabled={busy || !!pending.current}>
                 <ConnectAccount
                   workspace={workspace}
                   provider={kind}

@@ -18,7 +18,7 @@ export function AutomationTooltip({
   const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    if (!focused && !active) return;
+    if (!label || (!focused && !active)) return;
 
     const timer = window.setTimeout(() => setOpen(true), delay);
 
@@ -28,8 +28,25 @@ export function AutomationTooltip({
     };
   }, [focused, active, label]);
 
+  useEffect(() => {
+    // Radix dialogs and tooltips can have separate dismissal layers. Consume
+    // the first Escape before the document listener can discard a draft.
+    // The row combobox owns Escape when its option list is open.
+    if (!open || active || !label) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+      if (document.activeElement?.matches('[role="combobox"][aria-expanded="true"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    };
+
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [open, active, label]);
+
   return (
-    <Tooltip open={open} onOpenChange={setOpen} delayDuration={delay}>
+    <Tooltip open={open && !!label} onOpenChange={(next) => setOpen(next && !!label)} delayDuration={delay}>
       <TooltipTrigger
         asChild
         onFocus={(event) => {

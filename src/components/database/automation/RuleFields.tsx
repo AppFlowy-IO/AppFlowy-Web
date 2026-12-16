@@ -288,7 +288,7 @@ function NotifyFields({
   change: (a: RuleAction) => void;
 }) {
   const { t } = useTranslation();
-  const { users, fetchUsers } = useMentionableUsers();
+  const { users, fetchUsers, loading } = useMentionableUsers();
 
   useEffect(() => {
     void fetchUsers();
@@ -305,19 +305,25 @@ function NotifyFields({
           {t('databaseAutomation.notifyActor')}
         </label>
       )}
-      <Select
-        multiple
-        size={3}
-        label={t('databaseAutomation.people')}
-        value={action.user_ids || []}
-        options={[
-          ...(action.user_ids || [])
-            .filter((id) => !users.some((p) => p.person_id === id))
-            .map((id) => ({ id, name: id })),
-          ...users.map((p) => ({ id: p.person_id, name: p.name || p.email })),
-        ]}
-        change={(user_ids) => change({ ...action, user_ids })}
-      />
+      {users.length || action.user_ids?.length ? (
+        <Select
+          multiple
+          size={3}
+          label={t('databaseAutomation.people')}
+          value={action.user_ids || []}
+          options={[
+            ...(action.user_ids || [])
+              .filter((id) => !users.some((p) => p.person_id === id))
+              .map((id) => ({ id, name: id })),
+            ...users.map((p) => ({ id: p.person_id, name: p.name || p.email })),
+          ]}
+          change={(user_ids) => change({ ...action, user_ids })}
+        />
+      ) : (
+        <p className='text-xs text-text-secondary' role='status'>
+          {t(loading ? 'databaseAutomation.loading' : 'databaseAutomation.noAvailableMembers')}
+        </p>
+      )}
       {hasRow ? (
         <Select
           multiple

@@ -1,10 +1,10 @@
-import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v4 as uuid } from 'uuid';
 
 import { useDatabase, useDatabaseContextOptional } from '@/application/database-yjs';
-import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { FieldType } from '@/application/database-yjs/database.type';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { type YDatabaseField, YjsDatabaseKey } from '@/application/types';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } f
 import { configuredServerUrl } from '@/utils/server-info';
 
 import { AutomationDialogContent } from './AutomationDialogContent';
+import { AutomationTooltip } from './AutomationTooltip';
 import { pendingButtonSubmission, type ButtonSubmission } from './buttonSubmission';
 import { type Capabilities } from './model';
 import { useEditorCapabilities } from './useAutomationCapabilities';
@@ -67,7 +68,9 @@ function ActiveButtonCell({
 }) {
   const { t } = useTranslation();
   const [gesture, setGesture] = useState<{ id: string; pending?: ButtonSubmission }>();
+  const [focused, setFocused] = useState(false);
   const active = useRef(false);
+  const saving = useRef(false);
   const open = gesture !== undefined;
   const dismiss = useCallback(() => {
     active.current = false;
@@ -80,15 +83,18 @@ function ActiveButtonCell({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) dismiss();
+        if (!next && !saving.current) dismiss();
       }}
     >
       <DialogTrigger asChild>
         <Button
-          className='automation-focus'
+          className='automation-focus min-w-0 max-w-full shrink'
           size='sm'
           variant='outline'
           type='button'
+          onFocus={(e) => setFocused(e.currentTarget.matches(':focus-visible'))}
+          onBlur={() => setFocused(false)}
+          onPointerDown={() => setFocused(false)}
           onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -101,12 +107,14 @@ function ActiveButtonCell({
             setGesture({ id: pending?.request.request_id ?? uuid(), pending });
           }}
         >
-          {label}
+          <AutomationTooltip label={label} active={focused && !open}>
+            <span className='truncate'>{label}</span>
+          </AutomationTooltip>
         </Button>
       </DialogTrigger>
       <AutomationDialogContent onClick={(e) => e.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
+          <ButtonDialogTitle label={label} />
           <DialogDescription className='sr-only'>{t('databaseAutomation.buttonTooltip')}</DialogDescription>
         </DialogHeader>
         {open && (
@@ -118,6 +126,9 @@ function ActiveButtonCell({
                 initialSubmission={gesture.pending}
                 cellKey={scope}
                 onNavigated={dismiss}
+                onSaving={(pending) => {
+                  saving.current = pending;
+                }}
                 {...{ workspace, database, row: rowId, field: fieldId, caps }}
               />
             </fieldset>
@@ -125,5 +136,31 @@ function ActiveButtonCell({
         )}
       </AutomationDialogContent>
     </Dialog>
+  );
+}
+
+// Keep short titles out of the tab order. Only the open dialog observes its title.
+function ButtonDialogTitle({ label }: { label: string }) {
+  const title = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+
+  useEffect(() => {
+    const el = title.current;
+
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setClipped(el.scrollHeight > el.clientHeight));
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [label]);
+
+  return (
+    <DialogTitle>
+      <AutomationTooltip label={clipped ? label : ''}>
+        <span ref={title} className='automation-focus line-clamp-2' tabIndex={clipped ? 0 : undefined}>
+          {label}
+        </span>
+      </AutomationTooltip>
+    </DialogTitle>
   );
 }

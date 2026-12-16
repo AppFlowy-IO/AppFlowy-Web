@@ -73,13 +73,21 @@ export function ButtonDefaults({
   const [draftLabel, setLabel] = useState<string>();
   const [draftId, setId] = useState<string>();
   const [draftConfirmation, setConfirmation] = useState<string>();
-  const [draftTarget, setTarget] = useState<ButtonOpenTarget | null>();
-  const label = draftLabel ?? (typeof options?.label === 'string' ? options.label : '');
-  const id = draftId ?? (typeof options?.automation_id === 'string' ? options.automation_id : '');
-  const confirmation = draftConfirmation ?? (typeof options?.confirmation === 'string' ? options.confirmation : '');
-  const target = draftTarget === undefined ? readButtonOpenTarget(options?.open_target) : draftTarget;
-  const futureTarget =
-    options?.open_target !== undefined && options?.open_target !== null && !readButtonOpenTarget(options.open_target);
+  const [draftTarget, setDraftTarget] = useState<ButtonOpenTarget | null>();
+  const savedLabel = typeof options?.label === 'string' ? options.label : '';
+  const savedId = typeof options?.automation_id === 'string' ? options.automation_id : '';
+  const savedConfirmation = typeof options?.confirmation === 'string' ? options.confirmation : '';
+  const savedTarget = readButtonOpenTarget(options?.open_target);
+  const label = draftLabel ?? savedLabel;
+  const id = draftId ?? savedId;
+  const confirmation = draftConfirmation ?? savedConfirmation;
+  const target = draftTarget === undefined ? savedTarget : draftTarget;
+  const futureTarget = options?.open_target !== undefined && options?.open_target !== null && !savedTarget;
+
+  function setTarget(value: ButtonOpenTarget | null) {
+    setDraftTarget(JSON.stringify(value) === JSON.stringify(savedTarget ?? null) ? undefined : value);
+  }
+
   const [rules, setRules] = useState<DatabaseRule[]>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -126,7 +134,7 @@ export function ButtonDefaults({
         label={t('databaseAutomation.buttonLabel')}
         value={label}
         error={labelError}
-        onChange={(e) => setLabel(e.target.value)}
+        onChange={(e) => setLabel(e.target.value === savedLabel ? undefined : e.target.value)}
       />
       <Select
         label={t('databaseAutomation.buttonDefault')}
@@ -138,7 +146,7 @@ export function ButtonDefaults({
           ...(rules || []).map((r) => ({ id: r.id, name: r.name })),
         ]}
         change={([v]) => {
-          setId(v || '');
+          setId((v || '') === savedId ? undefined : v || '');
           if (target?.type === 'created_row') setTarget(null);
         }}
       />
@@ -177,7 +185,7 @@ export function ButtonDefaults({
             label={t('databaseAutomation.confirmation')}
             value={confirmation}
             error={confirmationError}
-            onChange={(e) => setConfirmation(e.target.value)}
+            onChange={(e) => setConfirmation(e.target.value === savedConfirmation ? undefined : e.target.value)}
           />
           {futureTarget ? (
             <p>{t('databaseAutomation.targetUnavailable')}</p>
@@ -271,7 +279,7 @@ export function ButtonDefaults({
           setLabel(undefined);
           setId(undefined);
           setConfirmation(undefined);
-          setTarget(undefined);
+          setDraftTarget(undefined);
         }}
       >
         {t('databaseAutomation.save')}

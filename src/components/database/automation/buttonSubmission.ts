@@ -1,6 +1,16 @@
 import { isRuleConflict, type ButtonInvocation } from '@/application/services/js-services/http/automation-api';
 
-type Outcome = 'queued' | 'conflict' | 'retry';
+type Outcome = 'queued' | 'conflict' | 'connection' | 'retry';
+
+// Cloud checks replay first, then rejects an unavailable connector before admitting a run.
+// Other permission errors may hide an existing receipt and must keep the original request.
+function connectionRejected(error: unknown) {
+  if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 1012) return false;
+  const message =
+    'diagnosticMessage' in error ? error.diagnosticMessage : 'message' in error ? error.message : undefined;
+
+  return message === 'button connection unavailable';
+}
 
 export type ButtonSubmission = {
   request: ButtonInvocation;
@@ -49,6 +59,11 @@ export function submitButton(
           return 'queued';
         },
         (error) => {
+          if (connectionRejected(error)) {
+            releaseButtonSubmission(cell, submission);
+            return 'connection';
+          }
+
           if (isRuleConflict(error)) {
             releaseButtonSubmission(cell, submission);
             return 'conflict';

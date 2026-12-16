@@ -2,6 +2,8 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { AutomationTooltip } from './AutomationTooltip';
+
 export type Item = { id: string; name: string };
 export function Select({
   label,
@@ -84,63 +86,74 @@ export function Select({
     }
   }
 
+  const control = (
+    <select
+      aria-label={label}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? id : undefined}
+      aria-activedescendant={index < 0 ? undefined : id + index}
+      multiple={multiple}
+      size={size}
+      className={cn(
+        'group min-w-0 max-w-full rounded-300 border bg-surface-primary px-2 py-1',
+        !multiple && 'truncate',
+        error ? 'border-border-error-thick' : 'border-border-primary'
+      )}
+      value={value}
+      onChange={(e) => {
+        if (!allowClear && !e.currentTarget.value) return;
+        change(Array.from(e.currentTarget.selectedOptions, (x) => x.value));
+      }}
+      onMouseDown={(e) => {
+        if (!multiple || e.button !== 0 || !(e.target instanceof HTMLOptionElement)) return;
+        e.preventDefault();
+        e.currentTarget.focus({ preventScroll: true });
+      }}
+      onClick={(e) => {
+        if (multiple && e.target instanceof HTMLOptionElement) toggle(e.currentTarget, e.target);
+      }}
+      onFocus={(e) => {
+        if (multiple) setCursor(e.currentTarget.value || options[0]?.id);
+      }}
+      onBlur={() => {
+        setCursor(undefined);
+        search.current.text = '';
+      }}
+      onKeyDown={multiple ? navigate : undefined}
+    >
+      {!multiple && (
+        <option value='' disabled={!allowClear}>
+          —
+        </option>
+      )}
+      {options.map((o, i) => (
+        <option
+          key={o.id}
+          value={o.id}
+          id={multiple ? id + i : undefined}
+          className={
+            index === i
+              ? 'group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-border-theme-thick'
+              : undefined
+          }
+        >
+          {o.name}
+        </option>
+      ))}
+    </select>
+  );
+
   return (
     <>
-      <label className='flex min-w-0 flex-col gap-1 text-sm'>
+      {/* WebKit propagates the longest native option's width to the dialog
+          even when the closed select itself is already ellipsized. */}
+      <label className={cn('flex min-w-0 flex-col gap-1 text-sm', !multiple && 'overflow-clip')}>
         {label}
-        <select
-          aria-label={label}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? id : undefined}
-          aria-activedescendant={index < 0 ? undefined : id + index}
-          multiple={multiple}
-          size={size}
-          className={cn(
-            'group min-w-0 rounded-300 border bg-surface-primary px-2 py-1',
-            error ? 'border-border-error-thick' : 'border-border-primary'
-          )}
-          value={value}
-          onChange={(e) => {
-            if (!allowClear && !e.currentTarget.value) return;
-            change(Array.from(e.currentTarget.selectedOptions, (x) => x.value));
-          }}
-          onMouseDown={(e) => {
-            if (!multiple || e.button !== 0 || !(e.target instanceof HTMLOptionElement)) return;
-            e.preventDefault();
-            e.currentTarget.focus({ preventScroll: true });
-          }}
-          onClick={(e) => {
-            if (multiple && e.target instanceof HTMLOptionElement) toggle(e.currentTarget, e.target);
-          }}
-          onFocus={(e) => {
-            if (multiple) setCursor(e.currentTarget.value || options[0]?.id);
-          }}
-          onBlur={() => {
-            setCursor(undefined);
-            search.current.text = '';
-          }}
-          onKeyDown={multiple ? navigate : undefined}
-        >
-          {!multiple && (
-            <option value='' disabled={!allowClear}>
-              —
-            </option>
-          )}
-          {options.map((o, i) => (
-            <option
-              key={o.id}
-              value={o.id}
-              id={multiple ? id + i : undefined}
-              className={
-                index === i
-                  ? 'group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-border-theme-thick'
-                  : undefined
-              }
-            >
-              {o.name}
-            </option>
-          ))}
-        </select>
+        {multiple ? (
+          control
+        ) : (
+          <AutomationTooltip label={options.find((item) => item.id === value)?.name || ''}>{control}</AutomationTooltip>
+        )}
       </label>
       {error && (
         <p id={id} role='alert' className='text-xs text-text-error'>

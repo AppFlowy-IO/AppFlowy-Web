@@ -47,3 +47,9 @@
   border-color: var(--border-error-thick);
   outline-color: var(--border-error-thick);
 }
+
+/* Radix renders menu items in a portal outside the dialog. */
+#body .automation-rule-menu [role='menuitem']:focus-visible {
+  outline: 2px solid var(--border-theme-thick);
+  outline-offset: -2px;
+}

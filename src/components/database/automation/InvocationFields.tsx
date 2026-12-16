@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { v4 as uuid } from 'uuid';
 
 import {
   DatabaseRule,
@@ -9,10 +8,12 @@ import {
   ruleApi,
   RuleSchedule,
 } from '@/application/services/js-services/http/automation-api';
+import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toIntlLocale } from '@/i18n/intl-locale';
 
+import { runManual } from './manualRun';
 import { scheduleRequiresSourceRow, validRowId } from './model';
 import { InvocationRow } from './RowPicker';
 import { Select } from './Select';
@@ -23,6 +24,8 @@ export function InvocationFields({
   database,
   rule,
   back,
+  viewerUid,
+  onSaving,
   customRecurrence,
   fixedRow,
   rowScope,
@@ -31,11 +34,15 @@ export function InvocationFields({
   database: string;
   rule: DatabaseRule;
   back: () => void;
+  viewerUid?: string;
+  onSaving?: (saving: boolean) => void;
   customRecurrence: boolean;
   fixedRow?: string;
   rowScope?: string;
 }) {
   const { t, i18n } = useTranslation();
+  const localViewer = useId();
+  const viewer = useCurrentUserOptional()?.uuid || viewerUid || localViewer;
   const intervalErrorId = useId();
   const endErrorId = useId();
   const scheduled = rule.trigger.type === 'scheduled';
@@ -55,10 +62,9 @@ export function InvocationFields({
   const [error, setError] = useState<'loadError' | 'saveError' | 'conflict'>();
   const [refresh, setRefresh] = useState(0);
   const sending = useRef(false);
-  const [runId, setRunId] = useState<string>();
+  const [done, setDone] = useState(false);
   const [next, setNext] = useState<string | null>();
   const [edited, setEdited] = useState(false);
-  const requests = useRef(new Map<string, string>());
 
   useEffect(() => {
     const ac = new AbortController();
@@ -133,13 +139,16 @@ export function InvocationFields({
     return () => ac.abort();
   }, [workspace, database, rule.id, scheduled, refresh, customRecurrence, rowScope, rule.trigger.type, fixedRow]);
   const set = (updates: Partial<RuleSchedule>) => {
+    if (busy || done) return;
+    if (error === 'saveError') setError(undefined);
     setEdited(true);
     setSchedule((s) => ({ ...s, ...updates }));
   };
 
   async function submit() {
-    if (sending.current || loading || !valid || error === 'conflict' || error === 'loadError') return;
+    if (sending.current || done || loading || !valid || error === 'conflict' || error === 'loadError') return;
     sending.current = true;
+    onSaving?.(true);
     setBusy(true);
     setError(undefined);
     try {
@@ -160,23 +169,29 @@ export function InvocationFields({
           ...scope
         );
 
-        setRevision(saved.revision);
+        if (!saved.next_due_at || !Number.isFinite(Date.parse(saved.next_due_at))) {
+          back();
+          return;
+        }
+
+        // The server may have canonicalized the submitted zone. Show only its
+        // acknowledged instant and zone, without offering a second Save.
+        const timezone = saved.timezone || schedule.timezone;
+
+        setSchedule({ ...schedule, timezone: validTimezone(timezone) ? timezone : 'UTC' });
+        setEdited(false);
         setNext(saved.next_due_at);
-        back();
       } else {
         if (!schedule.row_id) return;
-        const key = JSON.stringify([workspace, database, rule.id, revision, rowScope, schedule.row_id]);
-        const requestId = requests.current.get(key) || uuid();
-
-        requests.current.set(key, requestId);
-        const result = await ruleApi.run(workspace, database, rule.id, revision, schedule.row_id, requestId, ...scope);
-
-        setRunId(result);
+        await runManual({ viewer, workspace, database, rule: rule.id, revision, row: schedule.row_id, rowScope });
       }
+
+      setDone(true);
     } catch (e) {
       setError(isRuleConflict(e) ? 'conflict' : 'saveError');
     } finally {
       sending.current = false;
+      onSaving?.(false);
       setBusy(false);
     }
   }
@@ -184,7 +199,7 @@ export function InvocationFields({
   const interval = schedule.interval ?? 1;
   const invalidInterval = customRecurrence && (!Number.isInteger(interval) || interval < 1 || interval > 999);
   const invalidEnd = !!schedule.ends_on && schedule.ends_on < schedule.starts_on;
-  const validZone = validTimezone(schedule.timezone);
+  const validZone = useMemo(() => validTimezone(schedule.timezone), [schedule.timezone]);
   const valid =
     ((!rowRequired && !schedule.row_id) || validRowId(schedule.row_id)) &&
     (!scheduled || (!!schedule.starts_on && !!schedule.local_time && validZone && !invalidInterval && !invalidEnd));
@@ -195,6 +210,31 @@ export function InvocationFields({
       ? new Date(next).toLocaleString(toIntlLocale(i18n.language), { timeZone: schedule.timezone })
       : undefined;
 
+  const nextLabel =
+    nextRun &&
+    t('databaseAutomation.nextRun', {
+      date: nextRun + ' · ' + schedule.timezone,
+      interpolation: { escapeValue: false },
+    });
+
+  const backButton = (
+    <Button type='button' disabled={busy} variant='outline' onClick={back}>
+      {t('databaseAutomation.back')}
+    </Button>
+  );
+
+  if (done) {
+    return (
+      <div className='flex flex-col gap-3 text-sm'>
+        <h3 className='break-words font-medium'>{currentRule.name}</h3>
+        <p role='status' className='break-words'>
+          {scheduled ? nextLabel : t('databaseAutomation.queued')}
+        </p>
+        <div className='flex justify-end'>{backButton}</div>
+      </div>
+    );
+  }
+
   return (
     <form
       className='flex flex-col gap-3 text-sm'
@@ -204,7 +244,7 @@ export function InvocationFields({
       }}
     >
       <h3 className='break-words font-medium'>{currentRule.name}</h3>
-      <fieldset disabled={loading || busy || !!runId} className='flex min-w-0 flex-col gap-3'>
+      <fieldset disabled={loading || busy} className='flex min-w-0 flex-col gap-3'>
         <InvocationRow
           workspace={workspace}
           database={database}
@@ -312,18 +352,12 @@ export function InvocationFields({
             <TimezoneInput value={schedule.timezone} change={(timezone) => set({ timezone })} />
             {(edited || nextRun) && (
               <p className='break-words rounded-300 bg-surface-container-layer-00 px-3 py-2 text-text-secondary sm:col-span-2'>
-                {edited
-                  ? t('databaseAutomation.calendarChanged')
-                  : t('databaseAutomation.nextRun', {
-                      date: nextRun + ' · ' + schedule.timezone,
-                      interpolation: { escapeValue: false },
-                    })}
+                {edited ? t('databaseAutomation.calendarChanged') : nextLabel}
               </p>
             )}
           </div>
         )}
       </fieldset>
-      {runId && <p role='status'>{t('databaseAutomation.queued')}</p>}
       {error && (
         <div role='alert'>
           {t(`databaseAutomation.${error}`)}
@@ -335,14 +369,10 @@ export function InvocationFields({
         </div>
       )}
       <div className='flex flex-wrap items-center justify-end gap-2'>
-        <Button type='button' disabled={busy} variant='outline' onClick={back}>
-          {t('databaseAutomation.back')}
+        {backButton}
+        <Button type='submit' disabled={busy || loading || !valid || error === 'conflict' || error === 'loadError'}>
+          {t(scheduled ? 'databaseAutomation.save' : 'databaseAutomation.run')}
         </Button>
-        {!runId && (
-          <Button type='submit' disabled={busy || loading || !valid || error === 'conflict' || error === 'loadError'}>
-            {t(scheduled ? 'databaseAutomation.save' : 'databaseAutomation.run')}
-          </Button>
-        )}
       </div>
     </form>
   );

@@ -3,13 +3,31 @@ import { useTranslation } from 'react-i18next';
 
 import { Input } from '@/components/ui/input';
 
-// Calendar rules need a named zone, never a fixed offset that silently misses DST.
-// Accept aliases supported by Intl even when they aren't in supportedValuesOf.
+// Intl normalizes spelling and can turn an alias into a different zone name.
+// Cloud expects the original IANA case. Alias words use title case except for
+// these abbreviations and compound names from the IANA 2025b links.
+const spellings = new Map(
+  'ACT BajaNorte BajaSur CHAT ComodRivadavia CST6CDT DeNoronha EasterIsland EST5EDT GB GMT GMT+0 GMT0 IN LHI MST7MDT NSW NZ PST8PDT SU UCT US UTC'
+    .split(' ')
+    .map((word) => [word.toLowerCase(), word] as const)
+);
+
 export function validTimezone(zone: string) {
-  if (!/^[a-z]/i.test(zone)) return false;
+  if (!/^[A-Z]/.test(zone)) return false;
   try {
-    new Intl.DateTimeFormat('en', { timeZone: zone });
-    return true;
+    const resolved = new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
+
+    if (resolved === zone) return true;
+    if (resolved.toLowerCase() === zone.toLowerCase()) return false;
+    // ICU also accepts non-IANA short names such as PST and CST.
+    if (/^[a-z]{3}$/i.test(zone))
+      return ['CET', 'EET', 'EST', 'GMT', 'HST', 'MET', 'MST', 'PRC', 'ROC', 'ROK', 'UCT', 'WET'].includes(zone);
+
+    return zone.split(/[/_-]/).every((word) => {
+      const expected = spellings.get(word.toLowerCase()) ?? word.slice(0, 1).toUpperCase() + word.slice(1).toLowerCase();
+
+      return expected === word;
+    });
   } catch {
     return false;
   }

@@ -66,7 +66,7 @@ export function RuleSection({
 
   return (
     <section className={cn('min-w-0 rounded-400 border border-border-primary', invalid && 'border-border-error-thick')}>
-      <AutomationTooltip label={summary}>
+      <AutomationTooltip label={`${label} · ${summary}`}>
         <button
           type='button'
           aria-controls={id}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 
@@ -81,6 +81,7 @@ function EditableFailure({
   const { t } = useTranslation();
   const { properties } = usePropertiesSelector(false);
   const view = useDatabaseView();
+  const saving = useRef(false);
   const [rule, setRule] = useState<DatabaseRule | null>();
   const { database, rule: id, row } = target;
 
@@ -104,7 +105,7 @@ function EditableFailure({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !saving.current) close();
       }}
     >
       <AutomationDialogContent aria-describedby={undefined}>
@@ -128,6 +129,9 @@ function EditableFailure({
                 fields={properties}
                 caps={caps}
                 copyFilters={() => view?.get(YjsDatabaseKey.filters)?.toJSON() || []}
+                onSaving={(busy) => {
+                  saving.current = busy;
+                }}
                 back={close}
                 saved={close}
               />

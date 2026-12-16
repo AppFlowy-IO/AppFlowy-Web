@@ -877,9 +877,17 @@ test('search and keyboard actions remain reachable with a long rule name and a n
   const run = dialog.getByRole('button', { name: 'Run now' });
 
   await search.press('Tab');
+  const enabled = dialog.getByRole('switch', { name: 'Enabled · ' + name });
+
+  await expect(enabled).toBeFocused();
+  await expect(enabled).toBeChecked();
+  await enabled.press('Tab');
   await expect(rule).toBeFocused();
   await expect(rule).toHaveAccessibleDescription(/Active · Run manually → Send a notification/);
   await expect(page.getByRole('tooltip')).toContainText(name);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  await expect(rule).toBeFocused();
   await rule.press('Tab');
   await expect(run).toBeFocused();
   await expect(run).toHaveCSS('outline-width', '2px');
@@ -892,6 +900,13 @@ test('search and keyboard actions remain reachable with a long rule name and a n
   const history = page.getByRole('menuitem', { name: 'Run history' });
 
   await expect(history).toBeVisible();
+  const edit = page.getByRole('menuitem', { name: 'Edit automation' });
+
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveCSS('outline-offset', '-2px');
+  await expect(edit).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Duplicate' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(options).toBeFocused();
   await options.press('Enter');
@@ -901,7 +916,21 @@ test('search and keyboard actions remain reachable with a long rule name and a n
   await dialog.getByRole('button', { name: 'Back' }).click();
   await expect(search).toHaveValue('roadmap');
   await dialog.getByRole('button', { name, exact: true }).click();
-  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue(name);
+  const ruleName = dialog.getByLabel('Name', { exact: true });
+
+  await expect(ruleName).toHaveValue(name);
+  await ruleName.fill('Renamed draft');
+  await ruleName.press('Tab');
+  await page.keyboard.press('Tab');
+  const trigger = dialog.getByRole('button', { name: /^When/ });
+
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('tooltip')).toContainText('Run manually');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(ruleName).toHaveValue('Renamed draft');
+  await expect(dialog.getByRole('button', { name: /^Conditions/ })).toBeVisible();
   await fits();
   await dialog.getByRole('button', { name: /^When/ }).click();
   await fits();
@@ -1117,4 +1146,79 @@ test('ordinary clicks toggle watched properties without dropping other choices',
   await list.press('Space');
   await button('Save').click();
   await expect.poll(() => edits[0]?.trigger).toEqual({ type: 'row_updated', field_ids: ['points', 'phone'] });
+});
+
+test('Inbox repair keeps a pending save visible and preserves the draft on rejection', async ({
+  page,
+  integrationsURL,
+}) => {
+  const database = 'bcbbf78c-9f95-45a8-b79d-1573a789da37';
+  const id = 'bbdd71d4-01db-44d4-adb4-862f8ef55962';
+  const row = 'bec03fe2-a539-43cf-b70b-44167e356507';
+  const path = '/api/workspace/team/database/' + database + '/row/' + row + '/automation/' + id;
+  const writes: unknown[] = [];
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await page.route('**/__fixtures__/automation-button?recover*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('automation-button') })
+  );
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+
+    if (new URL(request.url()).pathname !== path) return route.fulfill({ json: { code: 0, data: { persons: [] } } });
+    if (request.method() === 'PATCH') {
+      writes.push(request.postDataJSON());
+      await delayed;
+      return route.fulfill({ json: { code: 1012, message: 'access revoked' } });
+    }
+
+    return route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          id,
+          revision: 4,
+          name: 'Fix assignment',
+          enabled: false,
+          status: 'disabled',
+          timezone: 'Etc/UTC',
+          trigger: { type: 'row_created' },
+          actions: [{ type: 'notify', notify_actor: true }],
+          conditions: [],
+        },
+      },
+    });
+  });
+  const url = new URL('/__fixtures__/automation-button', integrationsURL);
+
+  url.search = new URLSearchParams({
+    recover: '1',
+    automationDatabase: database,
+    automationId: id,
+    automationRow: row,
+  }).toString();
+  await page.goto(url.href, { waitUntil: 'commit' });
+  const dialog = page.getByRole('dialog');
+  const name = dialog.getByLabel('Name', { exact: true });
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+
+  await name.fill('Fixed assignment');
+  try {
+    await save.click();
+    await expect.poll(() => writes.length).toBe(1);
+    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.mouse.click(4, 4);
+    await expect(save).toBeDisabled();
+  } finally {
+    release();
+  }
+
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(name).toHaveValue('Fixed assignment');
+  await expect(save).toBeEnabled();
+  expect(writes).toEqual([{ expected_revision: 4, name: 'Fixed assignment' }]);
 });

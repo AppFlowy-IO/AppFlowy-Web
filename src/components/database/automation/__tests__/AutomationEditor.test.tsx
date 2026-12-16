@@ -3976,3 +3976,214 @@ test('unmounting the rule list during the Duplicate lookup prevents a later writ
   await act(async () => resolve(rule));
   expect(api.create).not.toHaveBeenCalled();
 });
+
+test('deleting after an unsaved rename confirms the persisted target and blocks accidental submits', async () => {
+  manager();
+  fireEvent.click(await screen.findByText('Existing'));
+  const name = await screen.findByLabelText('Name');
+
+  fireEvent.change(name, { target: { value: 'Another rule' } });
+  fireEvent.click(screen.getByText('Delete'));
+  expect(screen.getByText('Delete “Existing”?')).toBeTruthy();
+  expect(name.matches(':disabled')).toBe(true);
+  fireEvent.submit(name.closest('form')!);
+  expect(api.patch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(screen.getByDisplayValue('Another rule')).toBeTruthy();
+  expect(api.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Delete'));
+  fireEvent.click(screen.getByText('Delete'));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('w', 'd', rule.id, rule.revision));
+});
+
+test('row rule list confirmation preserves both scope and revision across cancel and delete', async () => {
+  render(<RuleManager workspace='w' database='d' caps={caps} rowScope={row} />);
+  await chooseRuleOption('Delete');
+  expect(screen.getByText('Delete “Existing”?')).toBeTruthy();
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(api.remove).not.toHaveBeenCalled();
+  await chooseRuleOption('Delete');
+  fireEvent.click(screen.getByText('Delete'));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('w', 'd', rule.id, rule.revision, row));
+});
+
+test('the immediate rule switch waits for persistence, and reloading after a conflict restores server state', async () => {
+  api.list.mockResolvedValueOnce({ items: [rule] }).mockResolvedValue({
+    items: [{ ...rule, revision: 6, enabled: false, status: 'disabled' }],
+  });
+  api.patch.mockRejectedValueOnce({
+    code: 1008,
+    diagnosticMessage: 'Invalid request:automation_revision_conflict:rule:6',
+  });
+  manager();
+  const toggle = await screen.findByRole('switch', { name: 'Enabled · Existing' });
+
+  fireEvent.click(toggle);
+  expect(toggle.matches(':disabled')).toBe(true);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { enabled: false });
+  fireEvent.click(await screen.findByText('Reload saved version'));
+  await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false'));
+});
+
+test('the list switch requests consent for enabling an edit that affects every row', async () => {
+  const inactive: DatabaseRule = {
+    ...rule,
+    enabled: false,
+    actions: [
+      {
+        type: 'edit_row',
+        database_id: 'tasks',
+        row: { type: 'matching', conditions: [] },
+        properties: [{ field_id: 'title', value: { kind: 'text', value: 'Reviewed' } }],
+      },
+    ],
+  };
+
+  api.list.mockResolvedValue({ items: [inactive] });
+  api.get.mockResolvedValue(inactive);
+  api.databases.mockResolvedValue({
+    databases: [{ database_id: 'tasks', views: [{ view_id: 'inbox', name: 'Task inbox' }] }],
+    has_more: false,
+  });
+  api.fields.mockResolvedValue([{ id: 'title', name: 'Review note', field_type_id: 0 }]);
+  fullManager();
+  fireEvent.click(await screen.findByRole('switch'));
+  const confirm = await screen.findByLabelText(/edit every row.*Action 1 · Task inbox · Review note/);
+
+  expect(screen.getByText('Save').disabled).toBe(true);
+  expect(api.patch).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('w', 'd', 'rule', 5, { enabled: true }));
+});
+
+test('history loads permitted titles once per page, retaining status when later lookups fail', async () => {
+  const visible = '53468847-d2e3-42f7-8581-8e66fa66fedb';
+  const hidden = '825119c1-c9e1-4bcd-b54c-b31ba43ee9de';
+  const run = {
+    id: 'one',
+    row_id: visible,
+    status: 'skipped',
+    attempts: 1,
+    reason: 'no_recipients',
+    notified_count: 0,
+    event_observed_at: '2026-01-15T08:00:00Z',
+  };
+  const hit = (id: string, title: string, allowed: boolean, database = 'd') => ({
+    can_access_context: allowed,
+    title,
+    mention: { type: 'databaseRow', database_id: database, row_id: id },
+  });
+
+  api.runs
+    .mockResolvedValueOnce({
+      items: [run, { ...run, id: 'two' }, { ...run, id: 'three', row_id: hidden }],
+      next_cursor: 4,
+    })
+    .mockResolvedValueOnce({ items: [{ ...run, id: 'four', status: 'failed', row_id: hidden }] });
+  jest
+    .mocked(searchMentions)
+    .mockResolvedValueOnce({
+      sections: [
+        {
+          items: [
+            hit(visible, 'Beta checklist', true),
+            hit(hidden, 'Restricted', false),
+            hit(visible, 'Other database', true, 'elsewhere'),
+          ],
+        },
+      ],
+    } as unknown as Awaited<ReturnType<typeof searchMentions>>)
+    .mockRejectedValueOnce(new Error('offline'));
+  manager();
+  await chooseRuleOption('Run history');
+  await waitFor(() => expect(screen.getAllByText('Row Beta checklist')).toHaveLength(2));
+  expect(searchMentions).toHaveBeenCalledWith(
+    'w',
+    expect.objectContaining({
+      filter: { database_ids: ['d'], database_row_ids: [visible, hidden] },
+      limit: 2,
+    }),
+    expect.anything()
+  );
+  expect(screen.getAllByText(/No eligible recipients/)).toHaveLength(3);
+  expect(screen.queryByText(/Restricted|Other database/)).toBeNull();
+  fireEvent.click(screen.getByText('Load more'));
+  await screen.findByText(/Failed/);
+  await waitFor(() => expect(searchMentions).toHaveBeenCalledTimes(2));
+  expect(screen.getAllByText('Row Beta checklist')).toHaveLength(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('a rejected list toggle cannot abort a pending edit through Reload', async () => {
+  api.patch.mockRejectedValueOnce({
+    code: 1008,
+    diagnosticMessage: 'Invalid request:automation_revision_conflict:rule:6',
+  });
+  let finish!: (value: DatabaseRule) => void;
+
+  api.get.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    })
+  );
+  manager();
+  fireEvent.click(await screen.findByRole('switch'));
+  const reload = await screen.findByText('Reload saved version');
+
+  fireEvent.click(screen.getByText('Existing'));
+  expect(reload.matches(':disabled')).toBe(true);
+  fireEvent.click(reload);
+  finish(rule);
+  await screen.findByDisplayValue('Existing');
+  expect(api.list).toHaveBeenCalledTimes(1);
+});
+
+test.each([undefined, row])('enabling a Button requires the field’s created-row action (%s)', async (scope) => {
+  const selected = { ...rule, enabled: false, trigger: { type: 'button', field_id: 'send' } };
+  const options = {
+    automation_id: scope ? 'default' : selected.id,
+    open_target: { type: 'created_row', action_index: 0 },
+  };
+
+  jest.mocked(useDatabaseFields).mockReturnValue({
+    get: () => ({ get: () => ({ get: () => ({ toJSON: () => options }) }) }),
+  } as unknown as ReturnType<typeof useDatabaseFields>);
+  api.list.mockResolvedValue({ items: [selected] });
+  api.get.mockResolvedValue(selected);
+  render(<RuleManager workspace='w' database='d' rowScope={scope} caps={{ ...extended, buttonInteractions: true }} />);
+  fireEvent.click(await screen.findByRole('switch'));
+  expect((await screen.findByRole('alert')).textContent).toContain('created by action 1');
+  expect(screen.getByText('Save').disabled).toBe(true);
+  expect(api.patch).not.toHaveBeenCalled();
+});
+
+test('history resolves all 25 distinct readable rows within the Cloud search limit', async () => {
+  const runs = Array.from({ length: 25 }, (_, i) => ({
+    id: String(i),
+    row_id: '53468847-d2e3-42f7-8581-8e66fa66fe' + i.toString(16).padStart(2, '0'),
+    status: 'succeeded',
+    attempts: 1,
+    notified_count: 0,
+    event_observed_at: '2026-01-15T08:00:00Z',
+  }));
+
+  api.runs.mockResolvedValueOnce({ items: runs });
+  for (const batch of [runs.slice(0, 20), runs.slice(20)]) {
+    const items = batch.map(({ id, row_id }) => ({
+      can_access_context: true,
+      title: 'Task ' + id,
+      mention: { type: 'databaseRow', database_id: 'd', row_id },
+    }));
+
+    jest
+      .mocked(searchMentions)
+      .mockResolvedValueOnce({ sections: [{ items }] } as unknown as Awaited<ReturnType<typeof searchMentions>>);
+  }
+
+  manager();
+  await chooseRuleOption('Run history');
+  await waitFor(() => expect(screen.getAllByText(/^Row Task /)).toHaveLength(25));
+  expect(jest.mocked(searchMentions).mock.calls.map(([, request]) => request.limit)).toEqual([20, 5]);
+});

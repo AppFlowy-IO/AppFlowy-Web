@@ -827,11 +827,11 @@ When('I configure an urgent intake rule to assign, email and post to Slack', asy
     'set_property',
     'Use the intake view’s filter to match urgent form submissions.'
   );
+  await dialog(page).getByRole('button', { name: /^Conditions/ }).click();
   await button(page, 'Use this view’s filters').click();
-  await button(page, 'Edit conditions').click();
   await expect(dialog(page)).toContainText(urgent);
   await cue(page, 'New rows qualify only when Name is “Urgent request”.');
-  await button(page, 'Close conditions').click();
+  await dialog(page).getByRole('button', { name: /^Conditions/ }).click();
   await field(page, 'Property').selectOption(state.columns.Assignee);
   await field(page, 'Workspace members').selectOption(teammate.id);
   await addAction(page, 'member_addressed_email');

@@ -226,3 +226,35 @@ it.each([
     expect(mockUpdate).toHaveBeenCalledWith({ open_target: target });
   }
 );
+
+it('discarding every draft re-enables the rule editor and leaves later peer updates intact', async () => {
+  mockOptions.set('label', 'Review');
+  mockOptions.set('confirmation', 'Proceed?');
+  const open = jest.fn();
+  const view = render(<ButtonDefaults fieldId='review' onRequestEditor={open} />);
+  const create = await screen.findByText('databaseAutomation.createButtonRule');
+  const change = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText('databaseAutomation.' + name), { target: { value } });
+
+  change('buttonLabel', 'Review again');
+  change('confirmation', 'Send?');
+  change('buttonDefault', rule.id);
+  change('afterSuccess', 'url');
+  change('openKind.url', 'https://example.org');
+  expect(screen.getByText('databaseAutomation.buttonSaveFirst')).toBeTruthy();
+  change('buttonLabel', 'Review');
+  change('confirmation', 'Proceed?');
+  change('buttonDefault', '');
+  change('afterSuccess', '');
+  expect(screen.queryByText('databaseAutomation.buttonSaveFirst')).toBeNull();
+  fireEvent.click(create);
+  expect(open).toHaveBeenCalledTimes(1);
+  mockOptions.set('label', 'Peer label');
+  mockOptions.set('open_target', { type: 'url', url: 'https://peer.example.org' });
+  view.rerender(<ButtonDefaults fieldId='review' onRequestEditor={open} />);
+  expect(screen.getByDisplayValue('Peer label')).toBeTruthy();
+  expect(screen.getByDisplayValue('https://peer.example.org')).toBeTruthy();
+  change('confirmation', 'Peer review?');
+  fireEvent.click(screen.getByText('databaseAutomation.save'));
+  expect(mockUpdate).toHaveBeenCalledWith({ confirmation: 'Peer review?' });
+});

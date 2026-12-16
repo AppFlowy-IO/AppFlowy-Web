@@ -17,6 +17,7 @@ import { InvocationFields } from '../InvocationFields';
 import { PendingRuleFields } from '../pending-rule-fields';
 import { RichActionContext } from '../RichActionText';
 import { TextFields } from '../TextFields';
+import { validTimezone } from '../TimezoneInput';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -66,6 +67,39 @@ beforeEach(() => {
   api.get.mockResolvedValue(rule);
 });
 
+it('uses case-sensitive IANA names while allowing the user to enter aliases', () => {
+  for (const name of [
+    'UTC',
+    'Europe/Paris',
+    'US/Eastern',
+    'Asia/Kolkata',
+    'US/East-Indiana',
+    'Chile/EasterIsland',
+    'Etc/UTC',
+    'GMT',
+    'America/New_York',
+  ]) {
+    expect(validTimezone(name)).toBe(true);
+    expect(validTimezone(name.toLowerCase())).toBe(false);
+  }
+
+  for (const name of [
+    'Utc',
+    'Europe/PARIS',
+    'US/eastern',
+    'US/EASTERN',
+    'Us/Eastern',
+    'Asia/KOLKATA',
+    'CST',
+    'PST',
+    'America/New_york',
+    'GMT+2',
+    '+02:00',
+  ]) {
+    expect(validTimezone(name)).toBe(false);
+  }
+});
+
 it.each([
   ['America/New_York', '2027-03-15T02:53:00Z', '3/14/2027, 10:53:00 PM'],
   ['Europe/Paris', '2027-03-28T01:30:00Z', '3/28/2027, 3:30:00 AM'],
@@ -96,7 +130,14 @@ it.each([
   expect(save.hasAttribute('disabled')).toBe(true);
   fireEvent.change(screen.getByLabelText('End date (optional)'), { target: { value: '2027-05-01' } });
   fireEvent.click(save);
-  await waitFor(() => expect(props.back).toHaveBeenCalled());
+  // The data returned by PUT can differ from the user's draft. Keep the
+  // server's confirmed timezone and instant visible until the user goes Back.
+  await screen.findByRole('status');
+  expect(screen.getByText('Next run: ' + expected + ' · ' + timezone)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(props.back).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect(props.back).toHaveBeenCalledTimes(1);
   expect(api.putSchedule).toHaveBeenCalledWith(
     'team',
     'reports',

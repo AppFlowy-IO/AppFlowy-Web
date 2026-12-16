@@ -6,13 +6,13 @@ import { getCell } from '@/application/database-yjs/const';
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { usePublishedRowOrders } from '@/application/database-yjs/row-orders-store';
 import type { Row } from '@/application/database-yjs/selector';
-import { searchMentions } from '@/application/services/js-services/http/workspace-api';
-import { MentionTargetKind, YjsDatabaseKey } from '@/application/types';
+import { YjsDatabaseKey } from '@/application/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { AutomationTooltip } from './AutomationTooltip';
 import { validRowId } from './model';
+import { searchRowTitles } from './row-titles';
 
 import type { Item } from './Select';
 
@@ -49,32 +49,7 @@ function useRowSearch(workspace: string, database: string, id: string, query: st
 
     async function search() {
       try {
-        const response = await searchMentions(
-          workspace,
-          {
-            query,
-            include: [MentionTargetKind.DatabaseRow],
-            filter: { database_ids: [database], ...(id && { database_row_ids: [id] }) },
-            limit: id ? 1 : 20,
-          },
-          { signal: ac.signal }
-        );
-        const items = new Map<string, string>();
-
-        for (const section of response.sections) {
-          for (const item of section.items) {
-            const row = item.mention;
-
-            if (
-              item.can_access_context !== false &&
-              (row.type === MentionTargetKind.DatabaseRow || row.type === 'databaseRow') &&
-              row.database_id === database &&
-              (!id || row.row_id === id) &&
-              validRowId(row.row_id)
-            )
-              items.set(row.row_id, item.title);
-          }
-        }
+        const items = await searchRowTitles(workspace, database, ac.signal, query, id ? [id] : undefined);
 
         if (!ac.signal.aborted) setResult({ key, items: Array.from(items, ([id, name]) => ({ id, name })) });
       } catch {
@@ -140,6 +115,22 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
     return Array.from(items, ([id, name]) => ({ id, name }));
   }, [context, fields, rows, result, id, query, fixed]);
   const selectedName = id && ((chosen?.id === id && chosen.name) || options.find((o) => o.id === id)?.name);
+  const [clipped, setClipped] = useState(false);
+
+  useEffect(() => {
+    const field = input.current;
+
+    if (!field || !selectedName) return;
+    const measure = () => setClipped(field.scrollWidth > field.clientWidth);
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [selectedName]);
+
   const highlighted = options.findIndex((o) => o.id === active);
   const invalid = !selected && (!!value || (required && touched));
   const dismiss = () => {
@@ -164,64 +155,66 @@ export function RowPicker({ workspace, database, value, change, required, fixed,
       <div className='flex min-w-0 items-end gap-1'>
         <label className='flex min-w-0 flex-1 flex-col gap-1'>
           {t(required ? 'databaseAutomation.rowLabel' : 'databaseAutomation.optionalRowLabel')}
-          <Input
-            ref={input}
-            required={required}
-            readOnly={fixed}
-            placeholder={t('databaseAutomation.searchRow')}
-            value={draft ?? (selectedName || value)}
-            data-row-id={selected}
-            variant={invalid ? 'destructive' : 'default'}
-            aria-invalid={invalid}
-            aria-describedby={invalid ? list + '-error' : undefined}
-            role={fixed ? undefined : 'combobox'}
-            aria-expanded={fixed ? undefined : open}
-            aria-controls={open ? list : undefined}
-            aria-autocomplete={fixed ? undefined : 'list'}
-            aria-activedescendant={open && highlighted >= 0 ? list + highlighted : undefined}
-            onFocus={(e) => {
-              if (fixed) return;
-              if (!selected) search('');
-              e.target.select();
-            }}
-            onClick={() => !fixed && !open && search('')}
-            onBlur={() => {
-              if (fixed) return;
-              setTouched(true);
-              dismiss();
-            }}
-            onChange={(e) => {
-              if (fixed) return;
-              const next = e.target.value;
-
-              if (validRowId(next)) {
-                choose({ id: next.toLowerCase(), name: '' });
-              } else {
-                search(next);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (fixed || e.nativeEvent.isComposing) return;
-              if (e.key === 'Escape' && open) {
-                e.stopPropagation();
-                e.preventDefault();
+          <AutomationTooltip label={clipped && selectedName ? selectedName : ''}>
+            <Input
+              ref={input}
+              required={required}
+              readOnly={fixed}
+              placeholder={t('databaseAutomation.searchRow')}
+              value={draft ?? (selectedName || value)}
+              data-row-id={selected}
+              variant={invalid ? 'destructive' : 'default'}
+              aria-invalid={invalid}
+              {...(invalid && { 'aria-describedby': list + '-error' })}
+              role={fixed ? undefined : 'combobox'}
+              aria-expanded={fixed ? undefined : open}
+              aria-controls={open ? list : undefined}
+              aria-autocomplete={fixed ? undefined : 'list'}
+              aria-activedescendant={open && highlighted >= 0 ? list + highlighted : undefined}
+              onFocus={(e) => {
+                if (fixed) return;
+                if (!selected) search('');
+                e.target.select();
+              }}
+              onClick={() => !fixed && !open && search('')}
+              onBlur={() => {
+                if (fixed) return;
+                setTouched(true);
                 dismiss();
-              } else if (e.key === 'Enter' && open) {
-                // Never submit the old row while the user is searching for another.
-                e.preventDefault();
-                if (highlighted >= 0) choose(options[highlighted]);
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (!open) search('');
-                if (!options.length) return;
-                const index =
-                  e.key === 'ArrowDown' ? Math.min(highlighted + 1, options.length - 1) : Math.max(0, highlighted - 1);
+              }}
+              onChange={(e) => {
+                if (fixed) return;
+                const next = e.target.value;
 
-                setActive(options[index].id);
-                document.getElementById(list + index)?.scrollIntoView?.({ block: 'nearest' });
-              }
-            }}
-          />
+                if (validRowId(next)) {
+                  choose({ id: next.toLowerCase(), name: '' });
+                } else {
+                  search(next);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (fixed || e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape' && open) {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  dismiss();
+                } else if (e.key === 'Enter' && open) {
+                  // Never submit the old row while the user is searching for another.
+                  e.preventDefault();
+                  if (highlighted >= 0) choose(options[highlighted]);
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  if (!open) search('');
+                  if (!options.length) return;
+                  const index =
+                    e.key === 'ArrowDown' ? Math.min(highlighted + 1, options.length - 1) : Math.max(0, highlighted - 1);
+
+                  setActive(options[index].id);
+                  document.getElementById(list + index)?.scrollIntoView?.({ block: 'nearest' });
+                }
+              }}
+            />
+          </AutomationTooltip>
         </label>
         {!required && !fixed && value && (
           <Button

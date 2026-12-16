@@ -22,16 +22,21 @@ import {
   ruleApi,
   type RuleAction,
   RuleDefinition,
-  RuleRun,
 } from '@/application/services/js-services/http/automation-api';
 import { YjsDatabaseKey } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { SearchInput } from '@/components/ui/search-input';
-import { toIntlLocale } from '@/i18n/intl-locale';
+import { Switch } from '@/components/ui/switch';
 
 import { AutomationTooltip } from './AutomationTooltip';
 import { ConditionFields } from './ConditionFields';
@@ -54,6 +59,7 @@ import {
 import { BulkTargets, PendingRuleFields } from './pending-rule-fields';
 import { ActionFields, TriggerFields } from './RuleFields';
 import { RuleSection, useRuleSummary } from './RuleSummary';
+import { RunHistory } from './RunHistory';
 import { selectAssignmentsFit } from './select-variable';
 import { TimezoneInput, validTimezone } from './TimezoneInput';
 import { useWebhookSetupAllowed } from './useAutomationCapabilities';
@@ -80,10 +86,13 @@ export function RuleManager({
   const { properties } = usePropertiesSelector(false);
   const webhooksAllowed = useWebhookSetupAllowed(workspace, !row && caps.workspaceWebhookPolicy);
   const view = useDatabaseView();
+  const sourceFields = useDatabaseFields();
   const [query, setQuery] = useState('');
   const summary = useRuleSummary(properties);
   const [rules, setRules] = useState<DatabaseRule[]>();
-  const [selected, setSelected] = useState<{ id: string; base?: DatabaseRule }>();
+  const [selected, setSelected] = useState<{ id: string; base?: DatabaseRule; activate?: boolean }>();
+  const [removing, setRemoving] = useState<DatabaseRule>();
+  const [changeError, setChangeError] = useState<'conflict' | 'saveError'>();
   const [history, setHistory] = useState<DatabaseRule>();
   const [invoke, setInvoke] = useState<DatabaseRule>();
   const [error, setError] = useState(false);
@@ -154,7 +163,39 @@ export function RuleManager({
     };
   }, [workspace, database, rowScope, refresh]);
 
-  async function edit(rule: DatabaseRule) {
+  async function applyListChange(rule: DatabaseRule, change: 'delete' | 'toggle') {
+    if (loading) return;
+    // A list switch must never bypass the editor's destination review
+    // and explicit consent before enabling a whole-database edit.
+    if (
+      change === 'toggle' &&
+      !rule.enabled &&
+      (rule.actions.some(editsEveryRow) || missingButtonStep(rule, rule.id, sourceFields, caps, rowScope))
+    ) {
+      await edit(rule, true);
+      return;
+    }
+
+    const scope: [] | [string] = rowScope ? [rowScope] : [];
+
+    setChangeError(undefined);
+    setLoading(true);
+    onSaving?.(true);
+    try {
+      if (change === 'delete') await ruleApi.remove(workspace, database, rule.id, rule.revision, ...scope);
+      else await ruleApi.patch(workspace, database, rule.id, rule.revision, { enabled: !rule.enabled }, ...scope);
+      setRules(undefined);
+      setRefresh((n) => n + 1);
+    } catch (e) {
+      setChangeError(isRuleConflict(e) ? 'conflict' : 'saveError');
+    } finally {
+      setRemoving(undefined);
+      setLoading(false);
+      onSaving?.(false);
+    }
+  }
+
+  async function edit(rule: DatabaseRule, activate = false) {
     active.current?.abort();
     const ac = new AbortController();
 
@@ -164,7 +205,7 @@ export function RuleManager({
     try {
       const base = await ruleApi.get(workspace, database, rule.id, ac.signal, rowScope);
 
-      if (!ac.signal.aborted) setSelected({ id: base.id, base });
+      if (!ac.signal.aborted) setSelected({ id: base.id, base, activate: activate && rule.revision === base.revision });
     } catch {
       if (!ac.signal.aborted) setError(true);
     } finally {
@@ -182,7 +223,10 @@ export function RuleManager({
   const entries = useMemo(
     () =>
       visibleRules?.map((rule) => {
-        const headline = [summary.trigger(rule.trigger), ...rule.actions.map(summary.action)].join(' → ');
+        const actions = rule.actions.map(summary.action);
+        const trigger = summary.trigger(rule.trigger);
+        const details = [trigger, ...actions].join(' → ');
+        const headline = actions.length > 1 ? `${trigger} → ${actions[0]} · +${actions.length - 1}` : details;
 
         const status = t(`databaseAutomation.status.${rule.status}`, { defaultValue: rule.status });
 
@@ -190,7 +234,8 @@ export function RuleManager({
           rule,
           status,
           headline,
-          searchText: [rule.name, headline].join(' ').toLocaleLowerCase(),
+          details,
+          searchText: [rule.name, details].join(' ').toLocaleLowerCase(),
         };
       }),
     [visibleRules, summary, t]
@@ -198,12 +243,23 @@ export function RuleManager({
   const search = query.trim().toLocaleLowerCase();
   const results = search ? entries?.filter(({ searchText }) => searchText.includes(search)) : entries;
 
+  if (removing)
+    return (
+      <DeleteConfirmation
+        rule={removing}
+        busy={loading}
+        cancel={() => setRemoving(undefined)}
+        confirm={() => void applyListChange(removing, 'delete')}
+      />
+    );
   if (invoke)
     return (
       <InvocationFields
         workspace={workspace}
         database={database}
         rule={invoke}
+        viewerUid={viewerUid}
+        onSaving={onSaving}
         fixedRow={rowScope || row?.id}
         rowScope={rowScope}
         customRecurrence={caps.customRecurrence}
@@ -215,7 +271,7 @@ export function RuleManager({
     );
   if (history)
     return (
-      <History
+      <RunHistory
         includeDatabase={!rowScope && caps.triggers.includes('scheduled')}
         rowScope={rowScope}
         workspace={workspace}
@@ -232,6 +288,7 @@ export function RuleManager({
         database={database}
         id={selected.id}
         base={selected.base}
+        activate={selected.activate}
         rowScope={rowScope}
         fields={properties}
         caps={caps}
@@ -261,7 +318,7 @@ export function RuleManager({
       {error ? (
         <p role='alert'>
           {t('databaseAutomation.loadError')}{' '}
-          <Button variant='ghost' onClick={() => setRefresh((n) => n + 1)}>
+          <Button variant='ghost' disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
             {t('databaseAutomation.retry')}
           </Button>
         </p>
@@ -277,8 +334,23 @@ export function RuleManager({
           {t('databaseAutomation.checkSetupStatus')}
         </Button>
       )}
+      {changeError && (
+        <div role='alert' className='text-text-error'>
+          {t(`databaseAutomation.${changeError}`)}
+          <Button
+            variant='ghost'
+            disabled={loading}
+            onClick={() => {
+              setChangeError(undefined);
+              setRefresh((n) => n + 1);
+            }}
+          >
+            {t('databaseAutomation.reload')}
+          </Button>
+        </div>
+      )}
       {copyError && <p role='alert'>{t('databaseAutomation.copyError')}</p>}
-      {results?.map(({ rule, status, headline }) =>
+      {results?.map(({ rule, status, headline, details }) =>
         row ? (
           <AutomationTooltip key={rule.id} label={rule.name}>
             <Button variant='ghost' onClick={() => setInvoke(rule)}>
@@ -287,7 +359,17 @@ export function RuleManager({
           </AutomationTooltip>
         ) : (
           <div className='flex min-w-0 items-center gap-1 border-b border-border-primary py-1.5' key={rule.id}>
-            <AutomationTooltip label={rule.name + '\n' + status + ' · ' + headline}>
+            <Switch
+              aria-label={t('databaseAutomation.enabled') + ' · ' + rule.name}
+              checked={rule.enabled}
+              disabled={
+                loading ||
+                (!rule.enabled &&
+                  (!canEditRule(rule, caps) || (!webhooksAllowed && rule.actions.some((a) => isWebhookAction(a.type)))))
+              }
+              onCheckedChange={() => void applyListChange(rule, 'toggle')}
+            />
+            <AutomationTooltip label={rule.name + '\n' + status + ' · ' + details}>
               <button
                 className='automation-list-item min-w-0 flex-1 rounded-300 px-1 py-1 text-left text-text-primary hover:bg-fill-content-hover'
                 aria-label={rule.name}
@@ -295,7 +377,9 @@ export function RuleManager({
                 disabled={loading}
                 onClick={() => void edit(rule)}
               >
-                <span className='block truncate font-medium'>{rule.name}</span>
+                <span id={listId + rule.id + '-name'} className='block truncate font-medium'>
+                  {rule.name}
+                </span>
                 <span id={listId + rule.id} className='block truncate text-xs text-text-secondary'>
                   <span>{status}</span>
                   {' · '}
@@ -310,6 +394,7 @@ export function RuleManager({
                 <Button
                   variant='ghost'
                   size='sm'
+                  aria-describedby={listId + rule.id + '-name'}
                   disabled={loading || (rule.trigger.type === 'manual' && !rule.enabled)}
                   onClick={() => setInvoke(rule)}
                 >
@@ -329,9 +414,9 @@ export function RuleManager({
                   </Button>
                 </DropdownMenuTrigger>
               </AutomationTooltip>
-              <DropdownMenuContent align='end'>
-                <DropdownMenuItem disabled={loading} onSelect={() => setHistory(rule)}>
-                  {t('databaseAutomation.history')}
+              <DropdownMenuContent align='end' className='automation-rule-menu'>
+                <DropdownMenuItem disabled={loading} onSelect={() => void edit(rule)}>
+                  {t('databaseAutomation.editButtonRule')}
                 </DropdownMenuItem>
                 {canEditRule(rule, caps) &&
                   !(rowScope && rule.trigger.type === 'button') &&
@@ -340,6 +425,13 @@ export function RuleManager({
                       {t('databaseAutomation.duplicate')}
                     </DropdownMenuItem>
                   )}
+                <DropdownMenuItem disabled={loading} onSelect={() => setHistory(rule)}>
+                  {t('databaseAutomation.history')}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant='destructive' disabled={loading} onSelect={() => setRemoving(rule)}>
+                  {t('databaseAutomation.delete')}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -383,11 +475,68 @@ function ActionDrafts({
   return <PendingRuleFields.Provider value={count}>{children}</PendingRuleFields.Provider>;
 }
 
+// The default rule and every row override must produce the row that
+// the Button opens, even when activated directly from the list.
+function missingButtonStep(
+  draft: RuleDefinition,
+  id: string,
+  sourceFields: ReturnType<typeof useDatabaseFields>,
+  caps: Capabilities,
+  rowScope?: string
+) {
+  if (!caps.buttonInteractions || draft.trigger.type !== 'button' || !draft.trigger.field_id) return;
+  const button = getTypeOptions(sourceFields?.get(draft.trigger.field_id), FieldType.Button)?.toJSON();
+
+  if (!rowScope && button?.automation_id !== id) return;
+  const target = readButtonOpenTarget(button?.open_target);
+
+  if (target?.type === 'created_row' && draft.actions[target.action_index]?.type !== 'create_row')
+    return target.action_index + 1;
+}
+
+function editsEveryRow(action: RuleAction) {
+  return action.type === 'edit_row' && action.row?.type === 'matching' && !action.row.conditions?.length;
+}
+
+function DeleteConfirmation({
+  rule,
+  busy,
+  stale,
+  cancel,
+  confirm,
+}: {
+  rule: DatabaseRule;
+  busy: boolean;
+  stale?: boolean;
+  cancel: () => void;
+  confirm: () => void;
+}) {
+  const { t } = useTranslation();
+
+  // A draft rename is never the identity of the persisted deletion target.
+  return (
+    <div className='flex min-w-0 flex-col gap-3'>
+      <p role='alert' className='break-words'>
+        {t('databaseAutomation.confirmDelete', { name: rule.name })}
+      </p>
+      <div className='flex flex-wrap justify-end gap-2'>
+        <Button type='button' disabled={busy} variant='outline' onClick={cancel}>
+          {t('databaseAutomation.cancel')}
+        </Button>
+        <Button type='button' disabled={busy || stale} variant='destructive' onClick={confirm}>
+          {t('databaseAutomation.delete')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function RuleForm({
   workspace,
   database,
   id,
   base,
+  activate,
   fields,
   caps,
   workspaceWebhooksAllowed,
@@ -402,6 +551,7 @@ export function RuleForm({
   database: string;
   id: string;
   base?: DatabaseRule;
+  activate?: boolean;
   fields: RuleField[];
   caps: Capabilities;
   workspaceWebhooksAllowed?: boolean;
@@ -422,8 +572,12 @@ export function RuleForm({
   const actionChoices = caps.actions.filter((type) => webhooksAllowed || !isWebhookAction(type));
   const nameErrorId = useId();
   const [original, setOriginal] = useState(base);
-  const [input, setDraft] = useState<RuleDefinition>(
-    () => base || { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
+  const [input, setDraft] = useState<RuleDefinition>(() =>
+    base
+      ? activate
+        ? { ...base, enabled: true }
+        : base
+      : { ...newRule(caps), ...(buttonScope && { trigger: { type: 'button', field_id: buttonScope.field } }) }
   );
   const summary = useRuleSummary(fields);
   const suggestedName = [
@@ -590,22 +744,9 @@ export function RuleForm({
     !webhooksAllowed &&
     draft.actions.some((a) => isWebhookAction(a.type)) &&
     (!original || (!original.enabled && draft.enabled));
-  // Button navigation belongs to the field. Both its default and a row override must
-  // produce the requested created row at the exact step that the field references.
-  const button =
-    caps.buttonInteractions && draft.trigger.type === 'button' && draft.trigger.field_id
-      ? getTypeOptions(sourceFields?.get(draft.trigger.field_id), FieldType.Button)?.toJSON()
-      : undefined;
-  const target = readButtonOpenTarget(button?.open_target);
   const missingCreateStep =
-    supported &&
-    !metadataOnly &&
-    (rowScope || button?.automation_id === id) &&
-    target?.type === 'created_row' &&
-    draft.actions[target.action_index]?.type !== 'create_row';
-  const allRowSteps = draft.actions.flatMap((a, i) =>
-    a.type === 'edit_row' && a.row?.type === 'matching' && a.row.conditions.length === 0 ? [i + 1] : []
-  );
+    supported && !metadataOnly ? missingButtonStep(draft, id, sourceFields, caps, rowScope) : undefined;
+  const allRowSteps = draft.actions.flatMap((a, i) => (editsEveryRow(a) ? [i + 1] : []));
   const needsConfirmation = supported && !metadataOnly && allRowSteps.length > 0;
   const unverified = needsConfirmation ? allRowSteps.find((step) => !targets.has(draft.actions[step - 1])) : undefined;
   const consent = confirmedAllRows?.draft === draft && confirmedAllRows.targets === targets;
@@ -649,13 +790,13 @@ export function RuleForm({
       }}
       onSubmit={(e) => {
         e.preventDefault();
-        void submit(false);
+        if (!deleting) void submit(false);
       }}
     >
-      <fieldset disabled={busy} className='flex min-w-0 flex-col gap-3'>
-        <div className='flex flex-wrap items-center gap-2'>
-          <label className='min-w-32 flex-1'>
-            <span className='sr-only'>{t('databaseAutomation.name')}</span>
+      <fieldset disabled={busy || deleting} className='flex min-w-0 flex-col gap-3'>
+        <div className='flex min-w-0 flex-col gap-2'>
+          <label className='flex min-w-0 flex-col gap-1'>
+            {t('databaseAutomation.name')}
             <Input
               className='w-full font-medium'
               placeholder={suggestedName}
@@ -667,7 +808,7 @@ export function RuleForm({
               onChange={(e) => change({ name: e.target.value })}
             />
           </label>
-          <label className='flex cursor-pointer items-center gap-1.5 rounded-300 px-1 text-text-secondary'>
+          <label className='flex cursor-pointer items-center gap-1.5 self-start rounded-300 text-text-secondary'>
             <input
               type='checkbox'
               checked={draft.enabled}
@@ -708,7 +849,6 @@ export function RuleForm({
                         fields.find((f) => f.id === buttonScope.field)?.name || t('databaseAutomation.buttonProperty'),
                     })
                   : summary.trigger(draft.trigger),
-                draft.conditions.length ? t('databaseAutomation.filterCount', { count: draft.conditions.length }) : '',
                 draft.timezone,
               ]
                 .filter(Boolean)
@@ -738,35 +878,42 @@ export function RuleForm({
                 <p className='text-xs text-text-secondary'>{t('databaseAutomation.scheduleHelp')}</p>
               )}
               <TimezoneInput value={draft.timezone} change={(timezone) => change({ timezone })} />
-              <div className='flex flex-wrap items-center gap-2'>
-                <span>{t('databaseAutomation.filterCount', { count: draft.conditions.length })}</span>
-                {!buttonScope && !includesDeletion(draft.trigger) && (
-                  <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: copyFilters() })}>
-                    {t('databaseAutomation.useFilters')}
-                  </Button>
-                )}
-                {draft.conditions.length > 0 && (
-                  <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: [] })}>
-                    {t('databaseAutomation.clearFilters')}
-                  </Button>
-                )}
-              </div>
-              {!includesDeletion(draft.trigger) && (
-                <>
-                  <Button type='button' size='sm' variant='ghost' onClick={() => setEditingConditions((open) => !open)}>
-                    {t(editingConditions ? 'databaseAutomation.closeConditions' : 'databaseAutomation.editConditions')}
-                  </Button>
-                  {editingConditions && (
-                    <ConditionFields
-                      source
-                      fields={fields}
-                      conditions={draft.conditions}
-                      change={(conditions) => change({ conditions })}
-                    />
-                  )}
-                </>
-              )}
             </RuleSection>
+            {(!includesDeletion(draft.trigger) || !!draft.conditions.length) && (
+              <RuleSection
+                label={t('databaseAutomation.conditions')}
+                summary={String(draft.conditions.length)}
+                open={editingConditions}
+                toggle={() => setEditingConditions((open) => !open)}
+                invalid={includesDeletion(draft.trigger) && !!draft.conditions.length}
+              >
+                <div className='flex flex-wrap items-center gap-2'>
+                  {!buttonScope && !includesDeletion(draft.trigger) && (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      onClick={() => change({ conditions: copyFilters() })}
+                    >
+                      {t('databaseAutomation.useFilters')}
+                    </Button>
+                  )}
+                  {draft.conditions.length > 0 && (
+                    <Button type='button' variant='ghost' size='sm' onClick={() => change({ conditions: [] })}>
+                      {t('databaseAutomation.clearFilters')}
+                    </Button>
+                  )}
+                </div>
+                {editingConditions && !includesDeletion(draft.trigger) && (
+                  <ConditionFields
+                    source
+                    fields={fields}
+                    conditions={draft.conditions}
+                    change={(conditions) => change({ conditions })}
+                  />
+                )}
+              </RuleSection>
+            )}
             <div className='flex flex-col gap-2'>
               <h3 className='font-medium'>{t('databaseAutomation.do')}</h3>
               <BulkTargets.Provider value={setTargets}>
@@ -912,8 +1059,8 @@ export function RuleForm({
             )}
           </div>
         )}
-        {missingCreateStep && target?.type === 'created_row' && (
-          <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: target.action_index + 1 })}</p>
+        {missingCreateStep && (
+          <p role='alert'>{t('databaseAutomation.missingCreateStep', { step: missingCreateStep })}</p>
         )}
         {needsConfirmation && !unverified && !deleting && (
           <label className='flex items-start gap-2 rounded-300 bg-fill-warning-light p-2'>
@@ -932,16 +1079,14 @@ export function RuleForm({
             })}
           </label>
         )}
-        {deleting ? (
-          <div>
-            <p>{t('databaseAutomation.confirmDelete', { name: draft.name })}</p>
-            <Button type='button' disabled={busy || stale} variant='destructive' onClick={() => void submit(true)}>
-              {t('databaseAutomation.delete')}
-            </Button>
-            <Button type='button' disabled={busy} variant='ghost' onClick={() => setDeleting(false)}>
-              {t('databaseAutomation.cancel')}
-            </Button>
-          </div>
+        {deleting && original ? (
+          <DeleteConfirmation
+            rule={original}
+            busy={busy}
+            stale={stale}
+            cancel={() => setDeleting(false)}
+            confirm={() => void submit(true)}
+          />
         ) : (
           <div className='flex flex-wrap items-center justify-end gap-2'>
             {original && (
@@ -965,85 +1110,5 @@ export function RuleForm({
         )}
       </div>
     </form>
-  );
-}
-
-function History({
-  includeDatabase,
-  rowScope,
-  workspace,
-  database,
-  rule,
-  back,
-}: {
-  includeDatabase: boolean;
-  rowScope?: string;
-  workspace: string;
-  database: string;
-  rule: DatabaseRule;
-  back: () => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const [runs, setRuns] = useState<RuleRun[]>([]);
-  const [cursor, setCursor] = useState<number>();
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState(false);
-  const active = useRef<AbortController>();
-
-  async function load(before?: number) {
-    active.current?.abort();
-    const ac = new AbortController();
-
-    active.current = ac;
-    setBusy(true);
-    setError(false);
-    try {
-      const page = await ruleApi.runs(workspace, database, rule.id, before, ac.signal, includeDatabase, rowScope);
-
-      if (!ac.signal.aborted) {
-        setRuns((old) => (before === undefined ? page.items : [...old, ...page.items]));
-        setCursor(page.next_cursor);
-      }
-    } catch {
-      if (!ac.signal.aborted) setError(true);
-    } finally {
-      if (!ac.signal.aborted) setBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    void load();
-    return () => active.current?.abort();
-  }, [workspace, database, rule.id, includeDatabase, rowScope]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <section className='flex flex-col gap-3'>
-      <h3>
-        {rule.name} · {t('databaseAutomation.history')}
-      </h3>
-      {runs.map((run) => (
-        <div key={run.id} className='border-b border-border-primary py-2'>
-          <span>
-            {new Date(run.event_observed_at).toLocaleString(toIntlLocale(i18n.language))} ·{' '}
-            {t(`databaseAutomation.status.${run.status}`, { defaultValue: run.status })}
-          </span>
-          <div className='text-sm text-text-secondary'>
-            {t('databaseAutomation.runCounts', { attempts: run.attempts, count: run.notified_count })}
-            {run.reason &&
-              ` · ${t(`databaseAutomation.reasons.${run.reason}`, { defaultValue: run.reason.replaceAll('_', ' ') })}`}
-          </div>
-        </div>
-      ))}
-      {!busy && !error && !runs.length && <p>{t('databaseAutomation.noRuns')}</p>}
-      {busy && <p role='status'>{t('databaseAutomation.loading')}</p>}
-      {error && <p role='alert'>{t('databaseAutomation.loadError')}</p>}
-      {(error || cursor !== undefined) && (
-        <Button disabled={busy} variant='outline' onClick={() => void load(cursor)}>
-          {t(error ? 'databaseAutomation.retry' : 'databaseAutomation.more')}
-        </Button>
-      )}
-      <Button variant='ghost' onClick={back}>
-        {t('databaseAutomation.back')}
-      </Button>
-    </section>
   );
 }
