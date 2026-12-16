@@ -59,7 +59,7 @@ import {
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
 import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
-import { templatePreview } from '@/application/database-yjs/template/draft-database';
+import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
@@ -631,8 +631,7 @@ export function useNewRowDispatch() {
       if (isDatabaseHistoryDocumentImmutable(databaseDoc)) return null;
       const version = databaseDoc.version;
       const restoreId = databaseDoc.databaseRestoreId;
-      const preview = templatePreview(databaseDoc);
-      const source = preview?.linked ? preview.linkedRowSource(viewId) : undefined;
+      const source = linkedRowSource(databaseDoc, viewId);
       const assertCurrent = () => {
         source?.assertCurrent();
         const current = ownerRef.current;
@@ -683,12 +682,13 @@ export function useNewRowDispatch() {
       if (storedTemplate && !storedTemplate.documentData?.length && !storedTemplate.isDocumentEmpty) {
         const id = storedTemplate.docViewId;
         const cached = getCachedRowSubDoc(id) ?? getCachedProviderDoc(id);
+        const loadBody = source ? source.services?.loadRowDocument : loadRowDocument;
 
         try {
           live =
             cached && readTemplateDocumentEmptiness(cached) !== undefined
               ? cached
-              : (await loadRowDocument?.(id, { maxAttempts: 1 })) ?? undefined;
+              : (await loadBody?.(id, { maxAttempts: 1 })) ?? undefined;
         } catch (error) {
           if (isRecordNotFoundError(error)) throw new ClientValidationError('ROW_TEMPLATE_CONTENT_UNAVAILABLE');
           throw error;
@@ -842,7 +842,7 @@ export function useNewRowDispatch() {
               rowMap,
               createRow,
               loadView,
-              getViewIdFromDatabaseId,
+              getViewIdFromDatabaseId: source ? source.services?.getViewIdFromDatabaseId : getViewIdFromDatabaseId,
               bindViewSync,
               actorUid,
               assertCurrent,

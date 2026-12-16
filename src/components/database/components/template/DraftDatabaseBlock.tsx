@@ -56,8 +56,6 @@ export function DraftDatabaseBlock({
       initialRowMap={rows}
       shareResources={false}
       createRow={preview.linked ? context.createRow : preview.row}
-      getViewIdFromDatabaseId={preview.linked ? context.getViewIdFromDatabaseId : undefined}
-      loadRowDocument={preview.linked ? context.loadRowDocument : undefined}
       loadView={context.loadView}
       bindViewSync={context.bindViewSync}
       loadViewMeta={meta}
@@ -116,7 +114,8 @@ function LinkedDraft({
   children: (rows?: Record<string, YDoc>) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const { loadView, bindViewSync, scheduleDeferredCleanup, eventEmitter } = useEditorContext();
+  const { loadView, bindViewSync, scheduleDeferredCleanup, eventEmitter, loadRowDocument, getViewIdFromDatabaseId } =
+    useEditorContext();
   const { doc, loading } = useDocumentLoader({
     viewId: source,
     databaseId: preview.id,
@@ -153,7 +152,7 @@ function LinkedDraft({
           rows[id] = row;
       }
 
-      const release = preview.connectSource(doc, source);
+      const release = preview.connectSource(doc, source, { loadRowDocument, getViewIdFromDatabaseId });
 
       setReady({ doc, rows: Object.keys(rows).length ? rows : undefined });
       return () => {
@@ -163,7 +162,7 @@ function LinkedDraft({
     } catch {
       setReady(undefined);
     }
-  }, [preview, source, doc, parent.databaseDoc]);
+  }, [preview, source, doc, parent.databaseDoc, loadRowDocument, getViewIdFromDatabaseId]);
   if (loading) return null;
   if (!doc || ready?.doc !== doc) return <div role='alert'>{t('error.generalError')}</div>;
   return <>{children(ready.rows)}</>;

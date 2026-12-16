@@ -18,6 +18,7 @@ import { getRowKey } from '../row_meta';
 
 import { makeDraftView } from './draft-layout';
 
+import type { DatabaseContextState } from '../context';
 import type { CloudRowCreationIntent } from '../creation/create-row';
 import type { TemplateDatabaseArchive, TemplateDatabaseView } from '../creation/row-template-graph-types';
 import type { DefaultDatabaseViewIntent } from '../creation/create-default-view';
@@ -28,6 +29,12 @@ const linkedRefresh = Symbol('linked template membership');
 const previews = new WeakMap<Y.Doc, DraftDatabase>();
 
 export const templatePreview = (doc: Y.Doc) => previews.get(doc);
+
+export function linkedRowSource(doc: Y.Doc, viewId: string) {
+  const preview = templatePreview(doc);
+
+  return preview?.linked ? preview.linkedRowSource(viewId) : undefined;
+}
 
 // Preserve the author's sort-independent order, including the position of a
 // trashed row. A restore should reveal it in place. Append only new IDs.
@@ -54,6 +61,10 @@ function syncOrders<T extends { id: string; is_deleted?: boolean }>(orders: Y.Ar
 
   if (pending.size) orders.push([...pending.values()]);
 }
+
+// A preview may read a legacy template body and maintain reciprocal cells on
+// creation. Its private field menus and row editors must never get those services.
+type LinkedRowServices = Pick<DatabaseContextState, 'loadRowDocument' | 'getViewIdFromDatabaseId'>;
 
 export class DraftDatabase {
   readonly doc: YDoc;
@@ -102,7 +113,7 @@ export class DraftDatabase {
   }
 
   private readonly permissions = new Map<string, string>();
-  private linkedSource?: { doc: YDoc; mounts: Map<string, Set<symbol>>; release: () => void };
+  private linkedSource?: { doc: YDoc; mounts: Map<string, Set<LinkedRowServices>>; release: () => void };
 
   setPermission(localId: string, sourceViewId: string) {
     this.permissions.set(localId, sourceViewId);
@@ -114,7 +125,7 @@ export class DraftDatabase {
 
   // Linked drafts own only their view settings. The real source owns its rows,
   // including rows added while the editor is open. Never publish these tabs.
-  connectSource(doc: YDoc, viewId: string) {
+  connectSource(doc: YDoc, viewId: string, services: LinkedRowServices = {}) {
     const database = (doc as Y.Doc).getMap('data').get('database') as Y.Map<unknown>;
     const views = database?.get('views') as Y.Map<Y.Map<unknown>>;
 
@@ -125,11 +136,14 @@ export class DraftDatabase {
     if (this.linkedSource && this.linkedSource.doc !== doc) throw new Error('Linked template source changed');
     const source = (this.linkedSource ??= {
       doc,
-      mounts: new Map<string, Set<symbol>>(),
+      mounts: new Map<string, Set<LinkedRowServices>>(),
       release: this.observeSource(database, views),
     });
-    const handles = source.mounts.get(viewId) ?? new Set<symbol>();
-    const handle = Symbol();
+    const handles = source.mounts.get(viewId) ?? new Set<LinkedRowServices>();
+    const handle = {
+      loadRowDocument: services.loadRowDocument,
+      getViewIdFromDatabaseId: services.getViewIdFromDatabaseId,
+    };
 
     handles.add(handle);
     source.mounts.set(viewId, handles);
@@ -210,6 +224,10 @@ export class DraftDatabase {
       database,
       doc: source.doc,
       viewId,
+      // Sibling blocks can independently unmount while a row is being created.
+      get services(): LinkedRowServices | undefined {
+        return handles.values().next().value;
+      },
       assertCurrent: () => {
         if (
           this.closed ||

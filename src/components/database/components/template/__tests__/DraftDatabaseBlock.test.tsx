@@ -11,6 +11,8 @@ import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { getRowKey } from '@/application/database-yjs/row_meta';
+import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
+import { DraftDatabase } from '@/application/database-yjs/template/draft-database';
 import { TemplateDraft } from '@/application/database-yjs/template/draft';
 import { blankTemplateDatabase } from '@/application/database-yjs/template/draft-layout';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template/store';
@@ -22,6 +24,7 @@ import {
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
+import { useCalendarDraft } from '@/components/database/fullcalendar/draft/useCalendarDraft';
 import type { Database2Props } from '@/components/database/Database';
 
 import { DraftDatabaseBlock } from '../DraftDatabaseBlock';
@@ -134,6 +137,10 @@ test('New in a linked draft loads a legacy body and writes the reciprocal relati
 
   // Exercise the real dispatch using only the services passed across the block boundary.
   const props = mockGrid.mock.calls[0][0];
+
+  // Neither deleting a preview field nor opening an empty row may use these live services.
+  expect(props.getViewIdFromDatabaseId).toBeUndefined();
+  expect(props.loadRowDocument).toBeUndefined();
   const hook = renderHook(() => useNewRowDispatch(), {
     wrapper: ({ children }) => (
       <DatabaseContext.Provider
@@ -181,5 +188,96 @@ test('New in a linked draft loads a legacy body and writes the reciprocal relati
     block.unmount();
     draft.dispose();
     [body, source.doc, projects.doc, project].forEach((doc) => doc.destroy());
+  }
+});
+
+test.each(['save', 'source restore'])('linked calendar slots use the current template on %s', async (action) => {
+  jest.clearAllMocks();
+  const archive = blankTemplateDatabase(Layout.Calendar, 'Releases');
+  const id = archive.views[0].id;
+  const title = String(archive.fields[0].id);
+  const source = databaseDocument(archive, archive.views, archive.database_id, new Map()) as YDoc;
+  const database = source.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+  const store = new DatabaseRowTemplateStore(database);
+  const preview = new DraftDatabase(archive, uuid(), true, jest.fn());
+
+  preview.setPermission(id, id);
+  const release = preview.connectSource(source, id);
+  const context: DatabaseContextState = {
+    databaseDoc: preview.doc,
+    databasePageId: id,
+    activeViewId: id,
+    readOnly: false,
+    workspaceId: uuid(),
+    rowMap: {},
+    createRow: async (key) => new Y.Doc({ guid: key }) as YDoc,
+  };
+  const hook = renderHook(() => useCalendarDraft([], []), {
+    wrapper: ({ children }) => <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>,
+  });
+  const selection = { start: new Date(2027, 0, 5), allDay: true };
+  const template = store.upsert({
+    templateId: uuid(),
+    docViewId: uuid(),
+    name: 'Release review',
+    documentData: Array.from(Buffer.from(templateInterop.document_snapshot, 'base64')),
+    isDocumentEmpty: false,
+    embeddedDatabases: [],
+    defaultCells: { [title]: { type: 'text', value: 'January release' } },
+    createdAtMs: 1,
+    updatedAtMs: 1,
+  });
+
+  try {
+    store.setDefault(template.templateId);
+    act(() => {
+      hook.result.current.startDraft(selection);
+    });
+    expect(hook.result.current.event?.title).toBe('January release');
+    act(() => {
+      hook.result.current.discardDraft();
+    });
+    store.setViewDefault(id, '');
+    act(() => {
+      hook.result.current.startDraft(selection);
+    });
+    expect(hook.result.current.event?.title).toBe('');
+    act(() => {
+      hook.result.current.discardDraft();
+    });
+    store.setViewDefault(id, template.templateId);
+    act(() => {
+      hook.result.current.startDraft(selection);
+    });
+    expect(hook.result.current.event?.title).toBe('January release');
+    if (action === 'source restore') {
+      source.databaseRestoreId = uuid();
+      await act(async () => {
+        await expect(hook.result.current.finishDraft(true)).rejects.toThrow('Linked template source changed');
+      });
+      expect(createCloudRow).not.toHaveBeenCalled();
+      return;
+    }
+
+    jest.mocked(createCloudRow).mockImplementationOnce(async (input) => {
+      const intent = preview.linkedRowIntent(input);
+
+      intent.assertCurrent();
+      expect(intent.databaseDoc).toBe(source);
+      expect(intent.template?.templateId).toBe(template.templateId);
+      expect(intent.documentState).toBeInstanceOf(Uint8Array);
+      return intent.rowId;
+    });
+    const draftId = hook.result.current.draft!.id;
+
+    await act(async () => {
+      expect(await hook.result.current.finishDraft(true)).toBe(draftId);
+    });
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+  } finally {
+    hook.unmount();
+    release();
+    preview.dispose();
+    source.destroy();
   }
 });

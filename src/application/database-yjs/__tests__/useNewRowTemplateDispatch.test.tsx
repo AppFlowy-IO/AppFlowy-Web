@@ -212,8 +212,13 @@ describe('useNewRowDispatch database templates', () => {
     const draft = new DraftDatabase({ ...archive, rows: [] }, 'draft', true, jest.fn());
 
     draft.setPermission(id, id);
-    const disconnect = draft.connectSource(source, id);
     const legacyBody = new Y.Doc() as YDoc;
+    const disconnect = draft.connectSource(source, id, {
+      loadRowDocument: async () => {
+        source.databaseRestoreId = 'restored-while-loading';
+        return legacyBody;
+      },
+    });
     const { result, unmount } = renderHook(() => useNewRowDispatch(), {
       wrapper: createWrapper({
         readOnly: false,
@@ -223,10 +228,6 @@ describe('useNewRowDispatch database templates', () => {
         rowMap: {},
         workspaceId: 'workspace-id',
         createRow: async (key) => new Y.Doc({ guid: key }) as YDoc,
-        loadRowDocument: async () => {
-          source.databaseRestoreId = 'restored-while-loading';
-          return legacyBody;
-        },
       }),
     });
 
