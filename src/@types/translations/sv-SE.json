@@ -759,7 +759,8 @@
     },
     "emptyValue": "Tom",
     "groups": {
-      "count": "{{count}} grupper",
+      "count_one": "{{count}} grupp",
+      "count_other": "{{count}} grupper",
       "hideAll": "Dölj alla",
       "hideGroup": "Dölj grupp",
       "noGroups": "Inga grupper",

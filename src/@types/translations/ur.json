@@ -816,7 +816,8 @@
         },
         "emptyValue": "خالی",
         "groups": {
-            "count": "{{count}} گروپس",
+            "count_one": "{{count}} گروپ",
+            "count_other": "{{count}} گروپس",
             "hideAll": "سب چھپائیں",
             "hideGroup": "گروپ چھپائیں",
             "noGroups": "کوئی گروپ نہیں",

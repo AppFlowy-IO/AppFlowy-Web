@@ -5178,7 +5178,7 @@
     },
     "emptyValue": "空",
     "groups": {
-      "count": "{{count}}個のグループ",
+      "count_other": "{{count}}個のグループ",
       "hideAll": "すべて非表示",
       "hideGroup": "グループを非表示",
       "noGroups": "グループがありません",

@@ -3042,7 +3042,9 @@
     },
     "emptyValue": "Vide",
     "groups": {
-      "count": "{{count}} groupes",
+      "count_one": "{{count}} groupe",
+      "count_many": "{{count}} groupes",
+      "count_other": "{{count}} groupes",
       "hideAll": "Tout masquer",
       "hideGroup": "Masquer le groupe",
       "noGroups": "Aucun groupe",

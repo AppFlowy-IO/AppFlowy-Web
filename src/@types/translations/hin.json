@@ -824,7 +824,8 @@
     },
     "emptyValue": "रिक्त",
     "groups": {
-      "count": "{{count}} समूह",
+      "count_one": "{{count}} समूह",
+      "count_other": "{{count}} समूह",
       "hideAll": "सभी छिपाएँ",
       "hideGroup": "समूह छिपाएँ",
       "noGroups": "कोई समूह नहीं",

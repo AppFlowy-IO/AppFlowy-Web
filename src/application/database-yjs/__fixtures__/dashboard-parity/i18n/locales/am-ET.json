@@ -65,7 +65,10 @@
   "chart.emptyState.title": "የሚታይ ውሂብ የለም",
   "chart.emptyValue": "ባዶ",
   "chart.groupBy": "መቧደን በ",
-  "chart.groups.count": "{count} ቡድኖች",
+  "chart.groups.count": {
+    "one": "{count} ቡድን",
+    "other": "{count} ቡድኖች"
+  },
   "chart.groups.hideAll": "ሁሉንም ደብቅ",
   "chart.groups.hideGroup": "ቡድኑን ደብቅ",
   "chart.groups.noGroups": "ምንም ቡድን የለም",

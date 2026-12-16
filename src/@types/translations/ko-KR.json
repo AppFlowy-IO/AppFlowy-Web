@@ -3159,7 +3159,7 @@
     },
     "emptyValue": "비어 있음",
     "groups": {
-      "count": "그룹 {{count}}개",
+      "count_other": "그룹 {{count}}개",
       "hideAll": "모두 숨기기",
       "hideGroup": "그룹 숨기기",
       "noGroups": "그룹 없음",

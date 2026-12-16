@@ -917,7 +917,9 @@
     },
     "emptyValue": "Buit",
     "groups": {
-      "count": "{{count}} grups",
+      "count_one": "{{count}} grup",
+      "count_many": "{{count}} grups",
+      "count_other": "{{count}} grups",
       "hideAll": "Amaga-ho tot",
       "hideGroup": "Amaga el grup",
       "noGroups": "Cap grup",
