@@ -253,18 +253,10 @@ test('a template with an owned inline database commits its complete row graph be
   await expect.poll(() => nestedEditor.evaluate((element) => element.contains(document.activeElement))).toBe(true);
   await page.keyboard.type('Nested template body is preserved');
   await expect(nestedEditor).toContainText('Nested template body is preserved');
-  await page
-    .locator('.MuiDialog-root')
-    .last()
-    .locator('.MuiDialog-container')
-    .click({ force: true, position: { x: 5, y: 5 } });
-  await expect(page.getByTestId('database-template-editor')).toHaveCount(1);
-
-  await page
-    .locator('.MuiDialog-root')
-    .filter({ has: template })
-    .locator('.MuiDialog-container')
-    .click({ position: { x: 5, y: 5 } });
+  await nestedTemplate.getByTestId('database-template-editor-close').click();
+  await expect(template).toHaveCount(1);
+  await expect(template.getByTestId('row-title-input')).toHaveValue(templateName);
+  await template.getByTestId('database-template-editor-close').click();
   await expect(template).toBeHidden();
   const finalized = page.waitForResponse(
     async (item) =>

@@ -249,6 +249,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #804 after merging #794. Close nested template editors through each editor’s own Close button. Confirm that the parent remains open before closing it. These editors no longer use Material UI dialog backdrops.
+
 - PR #804 after merging #806. The Connections fixture imports global CSS, which requests the Noto Color Emoji stylesheet. Fulfill just that stylesheet locally and keep rejecting unexpected external requests in all three browsers.
 
 - PR #804. In the linked-image test, Embed link received focus but the Image options menu stayed open. Wait for the matching menu paper to finish entering before clicking a row. Verify the menu closes and the link field receives focus before entering the destination.
