@@ -64,10 +64,20 @@ export const test = base.extend<{ connectionApp: ConnectionApp }>({
 
     // Fail closed: a missing mock must never contact Google or a developer's Cloud.
     await context.route('**/*', async (route) => {
-      const url = new URL(route.request().url());
+      const request = route.request();
+      const url = new URL(request.url());
 
       if (url.origin === appOrigin && !url.pathname.startsWith('/api/')) return route.continue();
-      unexpectedRequests.push(`${route.request().method()} ${url.origin}${url.pathname}`);
+      // global.css imports this stylesheet. Keep the OAuth fixture entirely offline.
+      if (
+        request.method() === 'GET' &&
+        request.resourceType() === 'stylesheet' &&
+        url.href === 'https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap'
+      ) {
+        return route.fulfill({ contentType: 'text/css', body: '' });
+      }
+
+      unexpectedRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
       await route.abort('blockedbyclient');
     });
     await context.route(`${appOrigin}/connections-fixture`, (route) =>
