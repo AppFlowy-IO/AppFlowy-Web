@@ -249,6 +249,9 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## CI regression history
 
+- PR #808 (2026-12-16). The nested row template test timed out looking for a Material UI backdrop after the editor switched to Radix. Close the nested template with its own button and check that the original document is still open before closing it. Keep the checks for the copied template body, owned grid and saved row after reload.
+- The Connections fixture rejected the emoji stylesheet imported by `global.css` after successful OAuth flows. Serve that exact stylesheet locally in the fixture. Keep rejecting unexpected requests, including other requests to Google.
+
 - PR #794 (2026-12-14). In the three-heading outline test, Ctrl+End was still scrolling when the test recorded the article position. The CI trace showed 63 px at measurement and 65 px before the pointer reached the outline. Wait for the editor's bottom edge to come into view before pressing Enter. Keep the checks for unchanged width, left edge and scroll position after hover.
 
 - PR #790 (2026-12-13). Pasting a video URL immediately after the first click could reach `getBlockEntry` before Slate handled `selectionchange`. CI reported a timeout waiting for “Embed” and the trace showed `Point not found`. Read the current DOM range on paste only when both ends belong to the editable document. Without an insertion point, skip clipboard processing before starting any upload. `video.spec.ts` holds back `selectionchange` through the click, pastes with the keyboard and checks the playable embed before and after reload in both themes.
