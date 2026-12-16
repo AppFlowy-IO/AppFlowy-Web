@@ -439,6 +439,7 @@ describe('Desktop-compatible template drafts', () => {
       for (const item of [saved, copy]) {
         const next = parseArchive(item.rawData, archive.database_id);
 
+        expect(item.isLinked).toBe(true);
         expect(item.permissionSourceViewId).toBe(viewId);
         expect(next.row_templates_meta).toBeUndefined();
         expect(next.row_metas).toBeUndefined();

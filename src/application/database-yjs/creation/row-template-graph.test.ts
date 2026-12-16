@@ -26,7 +26,7 @@ import { decodeCreatedRowCollab } from './encoded-collab';
 import { templatePageCommands } from '../template/apply-views';
 
 import { prepareTemplateRowGraph } from './row-template-graph';
-import { archivedRowDocument, databaseDocument, documentBlocks } from './row-template-graph-data';
+import { archivedRowDocument, databaseDocument, documentBlocks, parseArchive } from './row-template-graph-data';
 import { TemplateSources } from './row-template-graph-sources';
 import type {
   PreparedTemplateRowGraph,
@@ -1392,7 +1392,14 @@ test('legacy nested template freezes a linked database without copying rows or m
     is_linked: true,
     layout_type: 1,
   });
-  expect(JSON.parse(template.embedded_databases[0].raw_data).rows).toEqual([]);
+  const saved = parseArchive(template.embedded_databases[0].raw_data, linked.database_id);
+  const visible = linked.views[0].id;
+
+  expect(saved.rows).toEqual([]);
+  expect(saved.row_templates_meta).toBeUndefined();
+  expect(saved.views.map((view) => view.id)).toEqual([visible]);
+  expect(Object.keys(saved.form_field_settings ?? {})).toEqual([visible]);
+  expect(Object.keys(saved.calculations ?? {})).toEqual([visible]);
   expect(sync.mock.calls.flatMap((call) => call[1]).map((item) => item.collabType)).toEqual([
     Types.Document,
     Types.Database,

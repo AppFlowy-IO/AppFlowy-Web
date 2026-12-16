@@ -55,6 +55,7 @@ export function duplicateTemplateArchive(template: DatabaseRowTemplate, id: stri
       ...item,
       sourceDatabaseId: remapped.database_id,
       sourceViewId: ids.get(item.sourceViewId)!,
+      isLinked: linked ? true : item.isLinked,
       permissionSourceViewId: linked ? item.permissionSourceViewId ?? item.sourceViewId : undefined,
       rawData: JSON.stringify(remapped),
     };

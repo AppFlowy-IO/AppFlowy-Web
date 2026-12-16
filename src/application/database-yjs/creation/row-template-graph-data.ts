@@ -151,9 +151,29 @@ export function parseArchive(raw: string, expectedDatabase?: string): TemplateDa
 
 /** Links own view settings and row order only. Keep clean snapshots byte-for-byte cacheable. */
 export function linkedViewSettings(archive: TemplateDatabaseArchive): TemplateDatabaseArchive {
-  if (!archive.rows.length && archive.row_metas === undefined && archive.row_templates_meta === undefined)
+  const privateViews = archive.views.filter((view) => view.is_inline);
+
+  if (
+    !privateViews.length &&
+    !archive.rows.length &&
+    archive.row_metas === undefined &&
+    archive.row_templates_meta === undefined
+  )
     return archive;
-  const settings = { ...archive, rows: [] };
+
+  const settings: TemplateDatabaseArchive = { ...archive, rows: [] };
+
+  // Desktop recreates the private membership view and rejects it as a linked tab.
+  // Clone only the maps we trim. An owned block may share the same source snapshot.
+  if (privateViews.length) {
+    settings.views = archive.views.filter((view) => !view.is_inline);
+    if (archive.form_field_settings) settings.form_field_settings = { ...archive.form_field_settings };
+    if (archive.calculations) settings.calculations = { ...archive.calculations };
+    for (const { id } of privateViews) {
+      delete settings.form_field_settings?.[id];
+      delete settings.calculations?.[id];
+    }
+  }
 
   delete settings.row_metas;
   delete settings.row_templates_meta;
