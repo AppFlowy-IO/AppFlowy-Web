@@ -12,6 +12,7 @@ import { Log } from '@/utils/log';
 
 import { awaitAtomicRequest, ownedRequestConfig } from './atomic-creation-api';
 import { APIResponse, APIError, executeAPIRequest, executeAPIVoidRequest, getAxios, parseRetryAfterSecs } from './core';
+import { getHistoryBytes } from './history-binary';
 
 export interface CollabFullSyncBatchResult {
   objectId: string;
@@ -686,15 +687,7 @@ export async function getCollabVersions(workspaceId: string, objectId: string, s
 export async function previewCollabVersion(workspaceId: string, objectId: string, version: string, collabType: Types) {
   const url = `/api/workspace/${workspaceId}/collab/${objectId}/history/${version}?collab_type=${collabType}`;
 
-  const response = await getAxios()?.get(url, {
-    responseType: 'arraybuffer',
-  });
-
-  if (!response) {
-    throw new Error('No response');
-  }
-
-  return new Uint8Array(response.data);
+  return getHistoryBytes(url);
 }
 
 export async function createCollabVersion(
