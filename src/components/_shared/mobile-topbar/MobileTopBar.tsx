@@ -13,6 +13,7 @@ import { MobileDrawer } from '@/components/_shared/mobile-drawer';
 import MobileFolder from '@/components/_shared/mobile-topbar/MobileFolder';
 import PublishMobileFolder from '@/components/_shared/mobile-topbar/PublishMobileFolder';
 import MoreActionsContent from '@/components/_shared/more-actions/MoreActionsContent';
+import { NativeAppMenu } from '@/components/app/header/NativeAppMenu';
 import { openOrDownload } from '@/utils/open_schema';
 import { getPlatform } from '@/utils/platform';
 
@@ -82,9 +83,13 @@ function MobileTopBar({ variant }: { variant?: UIVariant }) {
 
       {variant === UIVariant.Publish ? <PublishBreadcrumb /> : <AppBreadcrumb />}
       <div className={'flex items-center gap-4'}>
-        <button onClick={() => openOrDownload()}>
-          <Logo className={'h-5 w-5'} />
-        </button>
+        {variant === UIVariant.App ? (
+          <NativeAppMenu mobile />
+        ) : (
+          <button onClick={() => openOrDownload()}>
+            <Logo className={'h-5 w-5'} />
+          </button>
+        )}
         <MobileDrawer
           onOpen={handleOpenMore}
           onClose={handleCloseMore}

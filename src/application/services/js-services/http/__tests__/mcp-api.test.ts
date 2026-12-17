@@ -247,6 +247,20 @@ describe('MCP configuration discovery', () => {
     mockConfig = { APPFLOWY_BASE_URL: CLOUD };
   });
 
+  it('never sends a Web session marker to an advertised MCP origin', async () => {
+    const previous = window.__APP_CONFIG__;
+
+    try {
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true' };
+      updateServerInfo(CLOUD, available('https://mcp.discovered.example.com/'));
+      expect(getMcpConfiguration()).toEqual({ status: 'not_configured' });
+      await expect(getMcpMemberStatus(WS)).rejects.toMatchObject({ error: 'not_configured' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      window.__APP_CONFIG__ = previous;
+    }
+  });
+
   it('is loading until server-info answers, then uses its mcp_url', async () => {
     expect(getMcpConfiguration()).toEqual({ status: 'loading' });
     await expect(getMcpMemberStatus(WS)).rejects.toMatchObject({ status: 0, error: 'not_configured' });

@@ -5,6 +5,7 @@ import {
   __dbTestUtils,
   db,
   captureDatabaseStorageFence,
+  clearData,
   hasSharedCollabData,
   publishWithDatabaseStorageFence,
   readDatabaseIdFromRowCache,
@@ -52,6 +53,17 @@ describe('collab IndexedDB persistence internals', () => {
     jest.restoreAllMocks();
     jest.useRealTimers();
     localStorage.clear();
+  });
+
+  it('keeps the deployment policy revision when clearing workspace caches', async () => {
+    const open = jest.fn();
+
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      value: { databases: async () => [{ name: 'appflowy-web-policy' }], open },
+    });
+    await expect(clearData()).resolves.toBe(true);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('settles waiters when a pending provider is destroyed before synced', async () => {

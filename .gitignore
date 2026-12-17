@@ -12,6 +12,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+.npm-cache/
 dist/**
 deploy/dist/**
 dist-ssr

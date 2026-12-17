@@ -1,6 +1,5 @@
-import { Divider, Tooltip } from '@mui/material';
+import { Divider } from '@mui/material';
 import { useCallback, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
 import { useDatabasePageSelection } from '@/application/database-yjs/database-page-state';
@@ -8,7 +7,6 @@ import { ensureRowDocumentView, syncRowDocumentViewName } from '@/application/ro
 import { useActiveRowPage } from '@/application/row-document/row-page-state';
 import { ViewLayout } from '@/application/types';
 import { isDatabaseContainer, isDatabaseLayout, resolveActiveDatabaseViewId } from '@/application/view-utils';
-import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { findView } from '@/components/_shared/outline/utils';
 import { useAppOutline, useAppView, useAppViewId, useCurrentWorkspaceId } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
@@ -16,16 +14,15 @@ import { useContainerVisibleViewIds } from '@/components/database/hooks/visibleV
 import { InlineCommentToggleButton } from '@/components/inline-comment/InlineCommentToggleButton';
 import { usePresentationEntryEnabled } from '@/components/presentation/feature-flags';
 import PresentEntry from '@/components/presentation/PresentEntry';
-import { openOrDownload } from '@/utils/open_schema';
 
 import ShareButton from 'src/components/app/share/ShareButton';
 
 import FavoriteButton from './FavoriteButton';
 import MoreActions from './MoreActions';
+import { NativeAppMenu } from './NativeAppMenu';
 import { Users } from './Users';
 
 function RightMenu() {
-  const { t } = useTranslation();
   const routeViewId = useAppViewId();
   const outline = useAppOutline();
   const routeView = useAppView(routeViewId);
@@ -122,11 +119,7 @@ function RightMenu() {
       {actionViewId && <MoreActions viewId={actionViewId} activeViewId={activeViewId} rowId={rowPageRowId} />}
 
       <Divider orientation={'vertical'} className={'mx-2'} flexItem />
-      <Tooltip title={t('publish.downloadApp')}>
-        <button onClick={() => openOrDownload()}>
-          <Logo className={'h-6 w-6'} />
-        </button>
-      </Tooltip>
+      <NativeAppMenu />
     </div>
   );
 }

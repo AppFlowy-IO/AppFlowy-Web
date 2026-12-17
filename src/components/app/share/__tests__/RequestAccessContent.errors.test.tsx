@@ -6,6 +6,7 @@ import { AccessService } from '@/application/services/domains';
 import { RequestAccessContent } from '../RequestAccessContent';
 
 const mockTranslate = (key: string, fallback?: string) => fallback || key;
+let mockEmail: string | undefined;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('@/application/services/domains', () => ({ AccessService: { sendRequestAccess: jest.fn() } }));
@@ -13,7 +14,7 @@ jest.mock('@/components/app/app.hooks', () => ({
   useCurrentWorkspaceId: () => undefined,
   useAppViewId: () => undefined,
 }));
-jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => undefined }));
+jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => mockEmail && { email: mockEmail } }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
 const accessGuidance =
@@ -21,6 +22,31 @@ const accessGuidance =
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+afterEach(() => {
+  mockEmail = undefined;
+  jest.restoreAllMocks();
+});
+
+it('allows a guest to retry the same native link explicitly if automatic navigation is blocked', () => {
+  const open = jest.spyOn(window, 'open').mockReturnValue(null);
+
+  mockEmail = 'self+guest@example.test';
+  render(
+    <MemoryRouter initialEntries={['/app?is_guest=true&blockId=block-1&server_origin=https://other.test']}>
+      <RequestAccessContent
+        workspaceId='3694e181-2717-4b24-8177-e790e3663b1b'
+        viewId='9625afb4-cb98-48d7-89be-5ba304df37ad'
+      />
+    </MemoryRouter>
+  );
+
+  const link = screen.getByRole('link', { name: 'openInApp' }).getAttribute('href')!;
+
+  expect(open).toHaveBeenCalledWith(link, '_self');
+  expect(new URL(link).searchParams.get('server_origin')).toBe(window.location.origin);
+  expect(new URL(link).searchParams.get('block_id')).toBe('block-1');
 });
 
 it.each([

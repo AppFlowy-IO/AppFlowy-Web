@@ -36,6 +36,28 @@ describe('signOutCurrentUser', () => {
     expect(invalidToken).toHaveBeenCalledTimes(2);
   });
 
+  it('includes the HttpOnly cookie on same-origin hosted logout', () => {
+    const originalFetch = global.fetch;
+    const previous = window.__APP_CONFIG__;
+    const fetch = jest.fn().mockResolvedValue({ ok: true });
+    const marker = 'afweb-' + 'a'.repeat(43);
+
+    try {
+      global.fetch = fetch;
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true' };
+      jest.mocked(getTokenParsed).mockReturnValueOnce({
+        user: { id: 'one' }, access_token: marker, expires_at: 1, refresh_token: marker,
+      });
+      signOutCurrentUser('one');
+      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/logout\?scope=local$/), expect.objectContaining({
+        method: 'POST', headers: { Authorization: 'Bearer ' + marker }, credentials: 'same-origin',
+      }));
+    } finally {
+      global.fetch = originalFetch;
+      window.__APP_CONFIG__ = previous;
+    }
+  });
+
   it('revokes the current GoTrue session while clearing local credentials', () => {
     const originalFetch = global.fetch;
     const fetch = jest.fn().mockResolvedValue({ ok: true });

@@ -7,6 +7,7 @@ import LandingFooter from '@/components/_shared/landing-page/LandingFooter';
 import { useCurrentUserOptional, useIsAuthenticatedOptional } from '@/components/main/app.hooks';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { nativeInvitationLink } from '@/utils/native-app-link';
 import { openAppFlowySchema } from '@/utils/url';
 
 export default function LandingPage({
@@ -50,11 +51,10 @@ export default function LandingPage({
 
   const openWorkspace = useCallback(() => {
     if (workspace) {
+      const link = nativeInvitationLink({ workspaceId: workspace.id, email: currentUser?.email });
+
       window.open(`/app/${workspace.id}`, '_blank');
-      window.open(
-        `appflowy-flutter://invitation-callback?workspace_id=${workspace.id}&email=${currentUser?.email}`,
-        '_self'
-      );
+      if (link) window.open(link, '_self');
     } else {
       window.open('/app', '_blank');
       window.open(openAppFlowySchema, '_self');

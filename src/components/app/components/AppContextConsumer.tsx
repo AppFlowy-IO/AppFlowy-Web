@@ -11,6 +11,7 @@ import RequestAccess from '@/components/app/landing-pages/RequestAccess';
 import { InlineCommentComposer } from '@/components/inline-comment/InlineCommentComposer';
 import { InlineCommentProvider } from '@/components/inline-comment/InlineCommentContext';
 import { useCurrentUser } from '@/components/main/app.hooks';
+import { nativePageLink } from '@/utils/native-app-link';
 
 const ViewModal = React.lazy(() => import('@/components/app/ViewModal'));
 
@@ -93,10 +94,15 @@ function OpenClient() {
   const viewId = useAppViewId();
   const [searchParams] = useSearchParams();
   const openClient = searchParams.get('is_desktop') === 'true';
-  const rowId = searchParams.get('r');
   const currentUser = useCurrentUser();
+  const link = openClient && nativePageLink({
+    workspaceId: currentWorkspaceId,
+    viewId,
+    email: currentUser?.email,
+    searchParams,
+  });
 
-  const [isTabVisible, setIsTabVisible] = useState(true);
+  const [isTabVisible, setIsTabVisible] = useState(false);
   const hasOpenedRef = useRef(false);
 
   useEffect(() => {
@@ -119,16 +125,11 @@ function OpenClient() {
       return;
     }
 
-    if (isTabVisible && currentUser && !hasOpenedRef.current) {
-      window.open(
-        `appflowy-flutter://open-page?workspace_id=${currentWorkspaceId}&view_id=${viewId}&email=${currentUser.email}${
-          rowId ? `&row_id=${rowId}` : ''
-        }`,
-        '_self'
-      );
+    if (isTabVisible && link && !hasOpenedRef.current) {
+      window.open(link, '_self');
       hasOpenedRef.current = true;
     }
-  }, [currentWorkspaceId, viewId, currentUser, openClient, rowId, isTabVisible]);
+  }, [link, openClient, isTabVisible]);
 
   return <></>;
 }

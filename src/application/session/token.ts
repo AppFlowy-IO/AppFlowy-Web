@@ -1,5 +1,6 @@
 import { emit, EventType } from '@/application/session/event';
 import { purgeAllOutbox } from '@/application/sync-outbox';
+import { usesWebSession } from '@/utils/web-session';
 
 const TOKEN_STORAGE_KEY = 'token';
 
@@ -79,6 +80,12 @@ function normalizeAuthToken(value: unknown): GoTrueAuthToken | null {
   ) {
     return null;
   }
+
+  // The UI still needs a session generation for caching and concurrent
+  // requests. A marker cannot be used on its own as a GoTrue credential.
+  const marker = /^afweb-[A-Za-z0-9_-]{43}$/.test(value.access_token);
+
+  if (marker !== usesWebSession() || (marker && value.refresh_token !== value.access_token)) return null;
 
   const { user: storedUser, ...tokenFields } = value;
   const user = normalizeUser(storedUser) ?? decodeJWTUser(value.access_token);

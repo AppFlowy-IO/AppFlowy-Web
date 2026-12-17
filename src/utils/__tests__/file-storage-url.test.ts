@@ -9,10 +9,12 @@ jest.mock('@/utils/runtime-config', () => ({
 import { getConfigValue } from '@/utils/runtime-config';
 
 import {
+  getAppFlowyFileUrl,
   isAppFlowyAuthenticatedFileUrl,
   isAppFlowyFileStorageUrl,
   isAppFlowyPublicFormUploadUrl,
   isLocalFilePath,
+  resolveAuthenticatedFileRoute,
   resolveFileUrl,
 } from '../file-storage-url';
 
@@ -35,6 +37,44 @@ describe('file-storage-url utils', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('keeps stored blob links canonical and sends credentials only to the same-origin Web service', () => {
+    const previous = window.__APP_CONFIG__;
+    const path = '/api/file_storage/ws/v1/blob/view/image.png';
+    const base = window.location.origin + '/_af';
+
+    try {
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true', APPFLOWY_BASE_URL: mockBaseUrl };
+      mockGetConfigValue.mockReturnValue(base);
+      expect(getAppFlowyFileUrl('ws', 'view', 'image.png')).toBe(mockBaseUrl + path);
+      for (const value of [mockBaseUrl + path, path, base + path]) {
+        expect(resolveAuthenticatedFileRoute(value)).toEqual({ kind: 'storage', url: base + path });
+      }
+      expect(resolveAuthenticatedFileRoute('https://other.test' + path)).toBeUndefined();
+      expect(resolveAuthenticatedFileRoute(mockBaseUrl + '/api/user/profile')).toBeUndefined();
+    } finally {
+      window.__APP_CONFIG__ = previous;
+    }
+  });
+
+  it('keeps the configured API prefix for native links and strips it only for session requests', () => {
+    const previous = window.__APP_CONFIG__;
+    const path = '/api/file_storage/ws/v1/blob/view/image.png';
+    const base = window.location.origin + '/_af';
+
+    try {
+      window.__APP_CONFIG__ = { APPFLOWY_WEB_BFF_ENABLED: 'true', APPFLOWY_BASE_URL: mockBaseUrl + '/cloud/' };
+      mockGetConfigValue.mockReturnValue(base);
+      expect(getAppFlowyFileUrl('ws', 'view', 'image.png')).toBe(mockBaseUrl + '/cloud' + path);
+      for (const value of [mockBaseUrl + '/cloud' + path, '/cloud' + path, base + path]) {
+        expect(resolveAuthenticatedFileRoute(value)).toEqual({ kind: 'storage', url: base + path });
+      }
+      expect(resolveAuthenticatedFileRoute(mockBaseUrl + '/other' + path)).toBeUndefined();
+      expect(resolveAuthenticatedFileRoute('https://other.test/cloud' + path)).toBeUndefined();
+    } finally {
+      window.__APP_CONFIG__ = previous;
+    }
   });
 
   describe('isLocalFilePath', () => {
