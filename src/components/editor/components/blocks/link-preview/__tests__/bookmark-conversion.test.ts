@@ -1,5 +1,6 @@
 import { createEditor, Element } from 'slate';
 import { ReactEditor, withReact } from 'slate-react';
+import * as Y from 'yjs';
 
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -12,7 +13,7 @@ import videoFixture from '../../../../../../../playwright/fixtures/bookmark/vide
 import { BlockType, CollabOrigin, LinkPreviewType, YDoc, YjsEditorKey } from '@/application/types';
 
 import { updateVideoMetadata } from '../../video/video-embed-history';
-import { convertBookmark } from '../bookmark-actions';
+import { convertBookmark, embedBookmarkVideo, writableBookmark } from '../bookmark-actions';
 
 jest.unmock('lodash-es/isEqual');
 const fixtures: ReturnType<typeof setup>[] = [];
@@ -267,6 +268,61 @@ it('preserves a named Vimeo embed in the shared link preview when its caption ch
   block.set(YjsEditorKey.block_data, JSON.stringify({ ...saved, preview_type: '' }));
   convertBookmark(editor, id, 'url');
   expect(editor.string([0])).toBe('My trip');
+});
+
+it.each(['https://example.com/movie.mp4', 'https://vimeo.com/76979871'])(
+  'does not let another player invalidate Undo of an embed replacement with %s',
+  (source) => {
+    const { editor, doc, id } = setup(LinkPreviewType.Embed);
+    const before = yDocToSlateContent(doc);
+
+    embedBookmarkVideo(editor, writableBookmark(editor, id)!, source);
+    const after = yDocToSlateContent(doc);
+    const peerDoc = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(doc));
+    const peer = withReact(withYjs(createEditor(), peerDoc, { readOnly: false, localOrigin: CollabOrigin.Local }));
+
+    try {
+      peer.connect();
+      updateVideoMetadata(peer, id, { width: 480, height: 270, name: 'Provider title' });
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(peerDoc), CollabOrigin.Remote);
+      editor.undo();
+      expect(yDocToSlateContent(doc)).toEqual(before);
+      editor.redo();
+      expect(yDocToSlateContent(doc)).toEqual(after);
+      expect(yDocToSlateContent(peerDoc)).toEqual(after);
+    } finally {
+      peer.disconnect();
+      peerDoc.destroy();
+    }
+  }
+);
+
+it('does not migrate an existing Flutter MP4 preview just because the player loaded', () => {
+  const { editor, id } = setup();
+  const block = getBlock(id, editor.sharedRoot);
+  const original = JSON.stringify({ url: 'https://example.com/movie.mp4', preview_type: 'embed' });
+
+  block.set(YjsEditorKey.block_data, original);
+  expect(editor.children[0].type).toBe(BlockType.VideoBlock);
+  updateVideoMetadata(editor, id, { width: 480, height: 270 });
+  expect(block.get(YjsEditorKey.block_type)).toBe(BlockType.LinkPreview);
+  expect(block.get(YjsEditorKey.block_data)).toBe(original);
+});
+
+it('normalizes a scheme-less URL when projecting and saving an embedded video', () => {
+  const { editor, id } = setup();
+  const block = getBlock(id, editor.sharedRoot);
+  const source = 'example.com/movie.mp4';
+
+  CustomEditor.setBlockData(editor, id, { url: source });
+  editor.flushLocalChanges();
+  convertBookmark(editor, id, 'embed');
+  expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { url: 'https://' + source } });
+  editor.undo();
+  block.set(YjsEditorKey.block_data, JSON.stringify({ url: source, preview_type: 'embed' }));
+  expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { url: 'https://' + source } });
 });
 
 it('keeps Redo available when metadata arrives after undoing a caption edit', () => {

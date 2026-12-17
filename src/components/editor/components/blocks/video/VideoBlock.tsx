@@ -8,7 +8,7 @@ import { readErrorIdentity } from '@/application/errors/error-message';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { BlockType } from '@/application/types';
+import { BlockType, VideoBlockData } from '@/application/types';
 import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
@@ -40,13 +40,38 @@ export const VideoBlock = memo(
     const { t } = useTranslation();
     const editor = useSlateStatic() as YjsEditor;
     const { uploadFile, workspaceId, viewId } = useEditorContext();
-    const { blockId, data } = node;
+    const { blockId } = node;
     const readOnly = useReadOnly() || editor.isElementReadOnly(node);
     const selected = useBlockSelected(blockId);
     const picker = usePopoverContext();
     const owner = useAuthenticatedUserIdOptional();
 
-    const source = resolveFileUrl(data.url || '', workspaceId, viewId);
+    const source = resolveFileUrl(node.data.url || '', workspaceId, viewId);
+    const [localMetadata, setLocalMetadata] = useState<{ source: string; data: Partial<VideoBlockData> }>();
+    const measured = localMetadata?.source === source ? localMetadata.data : undefined;
+    const data = measured
+      ? {
+          ...measured,
+          ...node.data,
+          ...(measured.width && measured.height && (!node.data.width || !node.data.height)
+            ? { width: measured.width, height: measured.height }
+            : {}),
+          ...(measured.name && (!node.data.name || node.data.name === parseVideoLink(source)?.name)
+            ? { name: measured.name }
+            : {}),
+        }
+      : node.data;
+
+    const applyMetadata = (updates: Partial<VideoBlockData>) => {
+      if (updateVideoMetadata(editor, blockId, updates)) return;
+      // A peer's player can still use intrinsic dimensions without replacing
+      // the author's shared block data or invalidating their Undo.
+      setLocalMetadata((previous) => ({
+        source,
+        data: { ...(previous?.source === source && previous.data), ...updates },
+      }));
+    };
+
     const fileAction = useVideoFileActions(source, videoName(data), owner);
     const uploading = useVideoUploading(editor, blockId);
     const uploadError = useVideoUploadError(editor, blockId);
@@ -232,7 +257,7 @@ export const VideoBlock = memo(
                     const fallback = parseVideoLink(live.data.url || '')?.name;
 
                     if (!live.data.name || live.data.name === fallback)
-                      updateVideoMetadata(editor, blockId, { name: title });
+                      applyMetadata({ name: title });
                   }}
                   onMetadata={(width, height, duration) => {
                     const live = writableVideo(editor, blockId);
@@ -250,7 +275,7 @@ export const VideoBlock = memo(
                     }
 
                     if (duration > 0 && duration !== live.data.duration_in_second) updates.duration_in_second = duration;
-                    if (Object.keys(updates).length) updateVideoMetadata(editor, blockId, updates);
+                    if (Object.keys(updates).length) applyMetadata(updates);
                   }}
                 >
                   {!readOnly && (

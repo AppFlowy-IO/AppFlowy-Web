@@ -7,7 +7,24 @@ import { processUrl } from '@/utils/url';
 // Document readers also run in Node (including Playwright BDD generation).
 // Load only the provider predicates. Node exposes this CJS module through
 // default, while the web bundler and Jest expose its named exports.
-const videoMatchers = Object.values(playerPatterns.canPlay ?? playerPatterns.default.canPlay);
+const canPlay = playerPatterns.canPlay ?? playerPatterns.default.canPlay;
+
+// ReactPlayer's patterns can match a provider name inside an unrelated URL's
+// path or query. Only run the matcher belonging to the actual host.
+const providerHosts: [RegExp, string][] = [
+  [/(^|\.)(youtube(?:-nocookie|education)?\.com|youtu\.be)$/, 'youtube'],
+  [/(^|\.)vimeo\.com$/, 'vimeo'],
+  [/(^|\.)(soundcloud\.com|snd\.sc)$/, 'soundcloud'],
+  [/^stream\.mux\.com$/, 'mux'],
+  [/(^|\.)(facebook\.com|fb\.watch)$/, 'facebook'],
+  [/(^|\.)streamable\.com$/, 'streamable'],
+  [/(^|\.)(wistia\.(com|net)|wi\.st)$/, 'wistia'],
+  [/(^|\.)twitch\.tv$/, 'twitch'],
+  [/(^|\.)(dailymotion\.com|dai\.ly)$/, 'dailymotion'],
+  [/(^|\.)mixcloud\.com$/, 'mixcloud'],
+  [/(^|\.)vidyard\.com$/, 'vidyard'],
+  [/(^|\.)kaltura\.(com|org)$/, 'kaltura'],
+];
 
 /**
  * Validates if a URL is a supported video source
@@ -26,10 +43,25 @@ export function isValidVideoUrl(url: string): boolean {
   // Only allow http/https protocols for security
   if (!processedUrl.match(/^https?:\/\//i)) return false;
 
-  // Exclude audio-only file URLs (ReactPlayer.canPlay returns true for audio files)
-  if (AUDIO_ONLY_EXTENSIONS.test(processedUrl)) return false;
+  try {
+    return matchesVideoSource(new URL(processedUrl));
+  } catch {
+    return false;
+  }
+}
 
-  return videoMatchers.some((matches) => matches(processedUrl));
+function matchesVideoSource(url: URL) {
+  if (url.username || url.password || AUDIO_ONLY_EXTENSIONS.test(url.pathname)) return false;
+  if (canPlay.file(url.pathname)) return true;
+  const provider = providerHosts.find(([host]) => host.test(url.hostname))?.[1];
+
+  if (!provider) return false;
+  if (provider === 'vimeo' && !/\/\d+(?:\/[a-z0-9]+)?\/?$/i.test(url.pathname)) return false;
+  const path = url.origin + url.pathname;
+
+  // Encode nested URLs in search and redirect parameters before matching.
+  // Playback and persistence still use the original query string.
+  return canPlay[provider](path) || (!!url.search && canPlay[provider](`${path}?${url.searchParams.toString()}`));
 }
 
 /**
@@ -123,13 +155,7 @@ export function parseVideoLink(value: string) {
     return {
       url: url.href,
       name,
-      isVideo:
-        isDirectVideo(url.href) ||
-        isValidVideoUrl(`${url.origin}${url.pathname}`) ||
-        (/^(?:www\.|m\.|player\.)?(youtube\.com|youtu\.be|vimeo\.com|facebook\.com|twitch\.tv|dailymotion\.com|dai\.ly|wistia\.com|streamable\.com|vidyard\.com)$/.test(
-          url.hostname
-        ) &&
-          isValidVideoUrl(url.href)),
+      isVideo: isDirectVideo(url.href) || matchesVideoSource(url),
     };
   } catch {
     return;

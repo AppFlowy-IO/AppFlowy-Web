@@ -66,7 +66,7 @@ export function embedBookmarkVideo(editor: YjsEditor, node: LinkPreviewNode, url
         const block = getBlock(node.blockId, editor.sharedRoot);
 
         writeVideoBlock(block, {
-          url,
+          url: link.url,
           ...videoTypeData(VideoType.External),
           align: align ?? AlignType.Center,
           caption,

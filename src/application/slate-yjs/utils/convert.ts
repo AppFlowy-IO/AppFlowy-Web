@@ -148,10 +148,15 @@ export function webBlock<T extends string>(type: T, data: BlockData) {
   if (type === BlockType.LinkPreview) {
     const link = data as LinkPreviewBlockData;
 
-    if (link?.preview_type === LinkPreviewType.Embed && link.url && parseVideoLink(link.url)?.isVideo) {
+    const video = link?.preview_type === LinkPreviewType.Embed && link.url && parseVideoLink(link.url);
+
+    if (video && video.isVideo) {
       const { preview_type: _preview, link_name, ...rest } = link;
 
-      return { type: BlockType.VideoBlock as const, data: { ...rest, ...videoTypeData(VideoType.External), ...(link_name && { name: link_name }) } };
+      return {
+        type: BlockType.VideoBlock as const,
+        data: { ...rest, url: video.url, ...videoTypeData(VideoType.External), ...(link_name && { name: link_name }) },
+      };
     }
   }
 

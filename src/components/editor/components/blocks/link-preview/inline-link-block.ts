@@ -69,11 +69,13 @@ export function inlineLinkBlock(
     }
   }
 
-  if (target === 'embed' && parseVideoLink(url)?.isVideo) {
+  const video = target === 'embed' && parseVideoLink(url);
+
+  if (video && video.isVideo) {
     return {
       ty: BlockType.VideoBlock,
       data: {
-        url,
+        url: video.url,
         align: AlignType.Center,
         ...videoTypeData(VideoType.External),
         ...(identity.link_name && { name: identity.link_name }),
