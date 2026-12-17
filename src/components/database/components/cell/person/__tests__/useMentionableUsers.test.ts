@@ -8,6 +8,7 @@ import {
   getMentionableUserIndex,
   loadMentionableUsers,
   peekMentionableUsers,
+  useMentionableUsers,
   useMentionableUsersWithAutoFetch,
 } from '@/components/database/components/cell/person/useMentionableUsers';
 import {
@@ -91,6 +92,142 @@ describe('useMentionableUsersWithAutoFetch', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
+  });
+
+  it('updates an already mounted search when an attribution cell refreshes the roster', async () => {
+    const workspaceId = 'already-mounted-search';
+    const nathan = person('101', 'Nathan');
+    const users = [nathan, person('102', 'Eva')];
+    const toArray = jest.fn().mockResolvedValue([nathan]);
+    const equals = jest.fn(() => ({ delete: jest.fn().mockResolvedValue(undefined), toArray }));
+
+    localStorage.setItem(`af_mentionable_users_synced_at:${workspaceId}`, String(Date.now()));
+    mockUseCurrentWorkspaceIdOptional.mockReturnValue(workspaceId);
+    mockProfiles.where.mockReturnValue({ equals });
+    mockProfiles.bulkPut.mockResolvedValue(undefined);
+    mockWorkspaceService.getMentionableUsers.mockResolvedValue(users);
+
+    const search = renderHook(() => useMentionableUsersWithAutoFetch(true));
+
+    await waitFor(() => expect(search.result.current.usersByUid.has('101')).toBe(true));
+    const cell = renderHook(() => useMentionableUsersWithAutoFetch(true, '102'));
+
+    await waitFor(() => expect(cell.result.current.usersByUid.has('102')).toBe(true));
+    expect(search.result.current.users).toBe(users);
+    expect(search.result.current.usersByUid).toBe(cell.result.current.usersByUid);
+    expect(mockWorkspaceService.getMentionableUsers).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a late disk read from overwriting a newer forced refresh', async () => {
+    const workspaceId = 'slow-disk';
+    const disk = createDeferred<MentionablePerson[]>();
+    const equals = jest.fn(() => ({ delete: jest.fn().mockResolvedValue(undefined), toArray: () => disk.promise }));
+    const users = [person('102', 'Eva')];
+
+    localStorage.setItem(`af_mentionable_users_synced_at:${workspaceId}`, String(Date.now()));
+    mockUseCurrentWorkspaceIdOptional.mockReturnValue(workspaceId);
+    mockProfiles.where.mockReturnValue({ equals });
+    mockProfiles.bulkPut.mockResolvedValue(undefined);
+    mockWorkspaceService.getMentionableUsers.mockResolvedValue(users);
+
+    const search = renderHook(() => useMentionableUsersWithAutoFetch(true));
+    const names = loadMentionableUsers(workspaceId);
+    const picker = renderHook(() => useMentionableUsers());
+
+    await act(async () => { await picker.result.current.fetchUsers(true); });
+    await act(async () => {
+      disk.resolve([person('101', 'Nathan')]);
+      await names;
+    });
+    expect(search.result.current.users).toBe(users);
+    expect(peekMentionableUsers(workspaceId)).toBe(users);
+    await expect(names).resolves.toBe(users);
+    expect(mockWorkspaceService.getMentionableUsers).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh repeatedly for a missing actor or wake disabled readers', async () => {
+    const workspaceId = 'missing-author';
+    const equals = jest.fn(() => ({ delete: jest.fn().mockResolvedValue(undefined), toArray: async () => [] }));
+    const users = [person('101', 'Nathan')];
+
+    mockUseCurrentWorkspaceIdOptional.mockReturnValue(workspaceId);
+    mockProfiles.where.mockReturnValue({ equals });
+    mockProfiles.bulkPut.mockResolvedValue(undefined);
+    mockWorkspaceService.getMentionableUsers.mockResolvedValue(users);
+
+    const disabled = renderHook(() => useMentionableUsersWithAutoFetch(false));
+    const initial = disabled.result.current;
+
+    expect(mockProfiles.where).not.toHaveBeenCalled();
+    const reader = renderHook(() => useMentionableUsersWithAutoFetch(true, '102'));
+
+    await waitFor(() => expect(reader.result.current.users).toBe(users));
+    reader.rerender();
+    expect(mockWorkspaceService.getMentionableUsers).toHaveBeenCalledTimes(1);
+    expect(disabled.result.current).toBe(initial);
+  });
+
+  it('keeps partial profiles visible to concurrent readers after an offline refresh', async () => {
+    const workspaceId = 'offline-profiles';
+    const profile = person('101', 'Nathan');
+    const toArray = jest.fn().mockResolvedValue([profile]);
+    const equals = jest.fn(() => ({ toArray }));
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    mockUseCurrentWorkspaceIdOptional.mockReturnValue(workspaceId);
+    mockProfiles.where.mockReturnValue({ equals });
+    mockWorkspaceService.getMentionableUsers.mockRejectedValue(new Error('offline'));
+    try {
+      const search = renderHook(() => useMentionableUsersWithAutoFetch(true));
+      const picker = renderHook(() => useMentionableUsersWithAutoFetch(true));
+
+      await waitFor(() => {
+        expect(search.result.current.loading).toBe(false);
+        expect(picker.result.current.loading).toBe(false);
+      });
+      expect(search.result.current.users).toEqual([profile]);
+      expect(picker.result.current.users).toBe(search.result.current.users);
+      expect(peekMentionableUsers(workspaceId)).toEqual([]);
+      expect(toArray).toHaveBeenCalledTimes(1);
+      expect(mockWorkspaceService.getMentionableUsers).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('switches workspaces without exposing the previous roster, even for one render', async () => {
+    const equals = jest.fn(() => ({ delete: jest.fn().mockResolvedValue(undefined), toArray: async () => [] }));
+    const first = [person('101', 'Nathan')];
+    const second = [person('102', 'Eva')];
+    const refresh = createDeferred<MentionablePerson[]>();
+
+    mockProfiles.where.mockReturnValue({ equals });
+    mockProfiles.bulkPut.mockResolvedValue(undefined);
+    mockWorkspaceService.getMentionableUsers
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+      .mockReturnValueOnce(refresh.promise);
+    await loadMentionableUsers('workspace-a');
+    await loadMentionableUsers('workspace-b');
+    mockUseCurrentWorkspaceIdOptional.mockReturnValue('workspace-a');
+    const rendered: MentionablePerson[][] = [];
+    const reader = renderHook(() => {
+      const { users } = useMentionableUsersWithAutoFetch(true);
+
+      rendered.push(users);
+    });
+
+    expect(rendered.pop()).toBe(first);
+    const picker = renderHook(() => useMentionableUsers());
+
+    act(() => { void picker.result.current.fetchUsers(true); });
+    mockUseCurrentWorkspaceIdOptional.mockReturnValue('workspace-b');
+    reader.rerender();
+    await act(async () => {
+      refresh.resolve([person('103', 'Bob')]);
+      await refresh.promise;
+    });
+    expect(rendered).toEqual([second]);
   });
 
   it('shares a pending refresh with a picker opened after loading an incomplete disk roster', async () => {

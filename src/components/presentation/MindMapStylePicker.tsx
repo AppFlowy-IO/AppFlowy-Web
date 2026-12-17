@@ -116,7 +116,7 @@ export default function MindMapStylePicker({
                     autoFocus={structure === option.value}
                     onChange={() => onStructure(option.value)}
                   />
-                  <span>
+                  <span className='ps-map-style-preview'>
                     <StructurePreview structure={option.value} />
                   </span>
                 </label>
@@ -145,7 +145,7 @@ export default function MindMapStylePicker({
                     checked={branchLine === option.value}
                     onChange={() => onBranchLine(option.value)}
                   />
-                  <span>
+                  <span className='ps-map-style-preview'>
                     <svg
                       viewBox='0 0 100 54'
                       fill='none'

@@ -16,6 +16,11 @@
     }
   }
 
+  // Reserve the same space before and after the lazy carousel module arrives.
+  .gallery-block .carousel-container {
+    @apply h-[600px] max-sm:h-[360px];
+  }
+
 }
 
 .block-element--dragging {

@@ -12,7 +12,6 @@
  */
 
 import dayjs from 'dayjs';
-import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
@@ -60,6 +59,7 @@ import {
 } from '@/application/database-yjs/template';
 import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
 import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
+import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
@@ -663,8 +663,8 @@ export function useNewRowDispatch() {
 
       // The preview keeps its filters. Resolve template IDs on the live database
       // without copying its catalog or repairing its projection through the draft.
-      const catalog = source?.database ?? database;
-      const templateState = readDatabaseRowTemplateState(catalog, undefined, viewId);
+      const sourceDatabase = source?.database ?? database;
+      const templateState = readDatabaseRowTemplateState(sourceDatabase, undefined, viewId);
       const selectedTemplateId = templateId || (skipDefaultTemplate ? undefined : templateState.defaultTemplateId);
       const storedTemplate = source
         ? templateState.templates.find((item) => item.templateId === selectedTemplateId)
@@ -701,7 +701,7 @@ export function useNewRowDispatch() {
       const resolved = storedTemplate
         ? resolveTemplate(
             storedTemplate,
-            { documentId: rowDocumentIdFromRowId(rowId), rowId, database: catalog },
+            { documentId: rowDocumentIdFromRowId(rowId), rowId, database: sourceDatabase },
             currentUser,
             live
           )
@@ -744,6 +744,7 @@ export function useNewRowDispatch() {
       // A new row has no provider, IndexedDB record, or membership until the server commits.
       // An already published calendar draft is an ordinary edit on retry, not a second create.
       const rowDoc = alreadyPublished ? await createRow(rowKey) : (new Y.Doc({ guid: rowId }) as YDoc);
+      let activatedRowDoc = alreadyPublished ? rowDoc : undefined;
       let committed = alreadyPublished;
 
       try {
@@ -814,7 +815,10 @@ export function useNewRowDispatch() {
               ? { kind: 'after', row_id: beforeRowId }
               : { kind: 'start' },
             assertCurrent,
-            registerRow: () => createRow(rowKey),
+            registerRow: async () => {
+              activatedRowDoc = await createRow(rowKey);
+              return activatedRowDoc;
+            },
             template: selectedTemplate,
             documentState: resolved?.documentState,
             historyGroup,
@@ -828,17 +832,18 @@ export function useNewRowDispatch() {
           navigateToRow?.(rowId);
         }
 
-        // Backfill reciprocal links for two-way relations seeded from filter prefills.
-        // Done after row creation so related row docs can be loaded asynchronously.
-        // Independent prefills on different fields are processed in parallel.
+        // Related rows can load after the forward link or membership changes.
+        // Recheck both on the activated row and its live database, including on retries.
         await Promise.all(
-          Array.from(relationPrefills, ([fieldId, rowIds]) =>
-            applyRelationReciprocalInserts({
+          Array.from(relationPrefills, ([fieldId, rowIds]) => {
+            if (!activatedRowDoc) throw new Error('Created Row was not activated');
+            return applyRelationReciprocalInserts({
               sourceRowId: rowId,
               sourceFieldId: fieldId,
               insertedRowIds: rowIds,
-              database,
-              databaseDoc,
+              sourceRowDoc: activatedRowDoc,
+              database: sourceDatabase,
+              databaseDoc: source?.doc ?? databaseDoc,
               rowMap,
               createRow,
               loadView,
@@ -846,8 +851,8 @@ export function useNewRowDispatch() {
               bindViewSync,
               actorUid,
               assertCurrent,
-            })
-          )
+            });
+          })
         );
         assertCurrent();
 
@@ -1047,7 +1052,9 @@ export function useDuplicateRowDispatch() {
         });
         committed = true;
         assertCurrent();
-        if (!activatedRowDoc) throw new Error('Created Row was not activated');
+        const sourceRowDoc = activatedRowDoc;
+
+        if (!sourceRowDoc) throw new Error('Created Row was not activated');
 
         // A one-only reciprocal link can unlink the original row. Preserve its
         // custom dependency metadata before that asynchronous follow-up runs.
@@ -1061,7 +1068,7 @@ export function useDuplicateRowDispatch() {
 
         // The committed row owns its final cells. Copying their forward values alone
         // leaves two-way targets unaware of the new row, so reuse the relation writer.
-        const activatedRow = activatedRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+        const activatedRow = sourceRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
 
         await Promise.all(
           Array.from(activatedRow.get(YjsDatabaseKey.cells).entries(), ([fieldId, cell]) => {
@@ -1075,7 +1082,7 @@ export function useDuplicateRowDispatch() {
               sourceRowId: rowId,
               sourceFieldId: fieldId,
               insertedRowIds: rowIds,
-              sourceRowDoc: activatedRowDoc,
+              sourceRowDoc,
               historyGroup,
               database,
               databaseDoc,

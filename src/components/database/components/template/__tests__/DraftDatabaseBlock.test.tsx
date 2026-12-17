@@ -12,22 +12,25 @@ import { createRelationField } from '@/application/database-yjs/fields/relation/
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
-import { DraftDatabase } from '@/application/database-yjs/template/draft-database';
 import { TemplateDraft } from '@/application/database-yjs/template/draft';
+import { DraftDatabase } from '@/application/database-yjs/template/draft-database';
 import { blankTemplateDatabase } from '@/application/database-yjs/template/draft-layout';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template/store';
 import {
   BlockType,
   DatabaseViewLayout as Layout,
+  ViewLayout,
   YDatabase,
   YDoc,
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
-import { useCalendarDraft } from '@/components/database/fullcalendar/draft/useCalendarDraft';
 import type { Database2Props } from '@/components/database/Database';
+import { useCalendarDraft } from '@/components/database/fullcalendar/draft/useCalendarDraft';
 
 import { DraftDatabaseBlock } from '../DraftDatabaseBlock';
+
+import type { ReactElement } from 'react';
 
 jest.unmock('lodash-es/isEqual');
 jest.mock('@/components/main/app.hooks', () => ({
@@ -35,12 +38,13 @@ jest.mock('@/components/main/app.hooks', () => ({
   useCurrentUserOptional: () => undefined,
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-const mockGrid = jest.fn((_props: Database2Props) => null);
-const mockEditor = jest.fn();
+const mockGrid = jest.fn((_props: Database2Props): ReactElement | null => null);
 const mockLoader = jest.fn();
 
 jest.mock('@/components/database', () => ({ Database: (props: Database2Props) => mockGrid(props) }));
-jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => mockEditor() }));
+jest.mock('@/components/editor/EditorContext', () => ({
+  useEditorContext: () => jest.requireActual('@/application/database-yjs/context').useDatabaseContext(),
+}));
 jest.mock('@/components/editor/components/blocks/database/hooks/useDocumentLoader', () => ({
   useDocumentLoader: () => mockLoader(),
 }));
@@ -66,10 +70,23 @@ function grid(name: string) {
   return { doc, database, id: archive.database_id, viewId: archive.views[0].id, row: String(archive.rows[0].id) };
 }
 
-test('New in a linked draft loads a legacy body and writes the reciprocal relation on the live target', async () => {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
+  });
+
+  return { promise, resolve };
+}
+
+test.each(['kept', 'nested', 'removed', 'trashed'])('linked New checks the live relation (%s)', async (change) => {
+  jest.clearAllMocks();
   const source = grid('Reviews');
   const projects = grid('Projects');
   const project = new Y.Doc({ guid: projects.row }) as YDoc;
+  const review = new Y.Doc() as YDoc;
+  const loading = deferred<void>();
+  const loaded = deferred<YDoc>();
 
   initialDatabaseRow(projects.row, projects.id, project);
   source.database.get(YjsDatabaseKey.fields).set(
@@ -80,7 +97,12 @@ test('New in a linked draft loads a legacy body and writes the reciprocal relati
       reciprocal_field_id: 'reviews',
     })
   );
-  projects.database.get(YjsDatabaseKey.fields).set('reviews', createRelationField('reviews'));
+  projects.database
+    .get(YjsDatabaseKey.fields)
+    .set(
+      'reviews',
+      createRelationField('reviews', { database_id: source.id, is_two_way: true, reciprocal_field_id: 'project' })
+    );
   const store = new DatabaseRowTemplateStore(source.database);
   const template = store.upsert({
     templateId: uuid(),
@@ -117,27 +139,67 @@ test('New in a linked draft loads a legacy body and writes the reciprocal relati
     loadRowDocument,
     getViewIdFromDatabaseId,
     loadView: async () => projects.doc,
-    createRow: async (key) =>
-      key === getRowKey(projects.id, projects.row) ? project : (new Y.Doc({ guid: key }) as YDoc),
+    createRow: async (key) => {
+      if (key !== getRowKey(projects.id, projects.row)) return review;
+      loading.resolve();
+      return loaded.promise;
+    },
   };
 
-  mockEditor.mockReturnValue(context);
+  const renderGrid = (owner: TemplateDraft, viewId: string) => (
+    <DraftDatabaseBlock
+      draft={owner}
+      node={{ type: BlockType.GridBlock, blockId: uuid(), data: { view_id: viewId }, children: [] }}
+      readOnly={false}
+    />
+  );
+  const linked = renderGrid(draft, id);
+  let content = linked;
+  let outer: TemplateDraft | undefined;
+
+  if (change === 'nested') {
+    outer = new TemplateDraft(
+      source.database,
+      { ...template, templateId: uuid(), docViewId: uuid(), isDocumentEmpty: true },
+      jest.fn()
+    );
+    const owned = await outer.addPage(outer.doc.guid, { layout: ViewLayout.Grid });
+
+    content = renderGrid(outer, owned.view_id);
+    // The editor inside an owned grid has only private row access.
+    mockGrid.mockImplementationOnce((props) => {
+      expect(props.createRow).toBe(outer!.preview(owned.view_id)!.row);
+      expect(props.loadRowDocument).toBeUndefined();
+      expect(props.getViewIdFromDatabaseId).toBeUndefined();
+      return (
+        <DatabaseContext.Provider
+          value={{
+            ...context,
+            databaseDoc: props.doc,
+            createRow: props.createRow,
+            loadRowDocument: props.loadRowDocument,
+            getViewIdFromDatabaseId: props.getViewIdFromDatabaseId,
+          }}
+        >
+          {linked}
+        </DatabaseContext.Provider>
+      );
+    });
+  }
+
   mockLoader.mockReturnValue({ doc: source.doc, loading: false });
   const block = render(
     <DatabaseContext.Provider value={context}>
       <Slate editor={withReact(createEditor())} initialValue={[{ children: [{ text: '' }] }]}>
-        <DraftDatabaseBlock
-          draft={draft}
-          node={{ type: BlockType.GridBlock, blockId: uuid(), data: { view_id: id }, children: [] }}
-          readOnly={false}
-        />
+        {content}
       </Slate>
     </DatabaseContext.Provider>
   );
 
   // Exercise the real dispatch using only the services passed across the block boundary.
-  const props = mockGrid.mock.calls[0][0];
+  const props = mockGrid.mock.calls.at(-1)![0];
 
+  expect(props.createRow).toBe(context.createRow);
   // Neither deleting a preview field nor opening an empty row may use these live services.
   expect(props.getViewIdFromDatabaseId).toBeUndefined();
   expect(props.loadRowDocument).toBeUndefined();
@@ -170,24 +232,48 @@ test('New in a linked draft loads a legacy body and writes the reciprocal relati
     intent.assertCurrent();
     expect(intent.databaseDoc).toBe(source.doc);
     expect(intent.documentState).toBeInstanceOf(Uint8Array);
+    Y.applyUpdate(await intent.registerRow(), Y.encodeStateAsUpdate(intent.rowDoc));
+    source.database.get(YjsDatabaseKey.views).forEach((view) => {
+      view.get(YjsDatabaseKey.row_orders).push([{ id: intent.rowId, height: 36 }]);
+    });
     return intent.rowId;
   });
   try {
     await act(async () => {
-      await hook.result.current({});
+      const pending = hook.result.current({});
+
+      await loading.promise;
+      if (change === 'removed') {
+        const cells = review.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row).get(YjsDatabaseKey.cells);
+
+        review.transact(() => cells.delete('project'), 'remote');
+      } else if (change === 'trashed') {
+        source.database.get(YjsDatabaseKey.views).forEach((view) => {
+          const orders = view.get(YjsDatabaseKey.row_orders);
+          const last = orders.get(orders.length - 1);
+
+          orders.delete(orders.length - 1, 1);
+          orders.push([{ ...last, is_deleted: true }]);
+        });
+      }
+
+      loaded.resolve(project);
+      await pending;
     });
     expect(loadRowDocument).toHaveBeenCalledWith(template.docViewId, { maxAttempts: 1 });
     expect(getViewIdFromDatabaseId).toHaveBeenCalledWith(projects.id);
     const cells = project.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row).get(YjsDatabaseKey.cells);
 
-    expect(cells.get('reviews')?.get(YjsDatabaseKey.data)?.toArray()).toEqual([
-      jest.mocked(createCloudRow).mock.calls[0][0].rowId,
-    ]);
+    const expected =
+      change === 'removed' || change === 'trashed' ? [] : [jest.mocked(createCloudRow).mock.calls[0][0].rowId];
+
+    expect(cells.get('reviews')?.get(YjsDatabaseKey.data)?.toArray() ?? []).toEqual(expected);
   } finally {
     hook.unmount();
     block.unmount();
     draft.dispose();
-    [body, source.doc, projects.doc, project].forEach((doc) => doc.destroy());
+    outer?.dispose();
+    [body, source.doc, projects.doc, project, review].forEach((doc) => doc.destroy());
   }
 });
 
