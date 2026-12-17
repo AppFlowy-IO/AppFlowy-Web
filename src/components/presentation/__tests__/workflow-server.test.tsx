@@ -320,6 +320,28 @@ test('reopened citations load the current page without repeating research or gen
   expect(run).not.toHaveBeenCalled();
 });
 
+test('saved excerpts keep current page checks and cannot reopen a deleted block', async () => {
+  const onSource = jest.fn();
+  const page = sourceToSnapshot(editedPageSource);
+  const citations = {
+    [blockCitation('removed', 'earlier')]: { pageId: 'page', blockId: 'removed', excerpt: 'Original wording' },
+  };
+  const scene = { value: { citations } } as unknown as SavedDeck['scene'];
+
+  jest.mocked(loadSourceSnapshot).mockResolvedValue(page);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite
+    initialDeck={{ ...olderDeck, options: savedOptions, scene }} onSource={onSource} />);
+  await screen.findByText('loaded');
+  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('source-changed').textContent).toBe('true');
+  fireEvent.click(screen.getByText('Open source 2'));
+  expect(onSource).toHaveBeenCalledWith(blockCitation('body'), page);
+  fireEvent.click(screen.getByText('Open source 3'));
+  expect(screen.getByRole('dialog').textContent).toContain(sourceNotFound);
+  expect(onSource).toHaveBeenCalledTimes(1);
+  expect(run).not.toHaveBeenCalled();
+});
+
 test('a shared deck from another page never reads the current page for citations', async () => {
   jest.mocked(deckBelongsToPage).mockResolvedValue(false);
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} initialDeck={olderDeck} />);

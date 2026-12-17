@@ -26,6 +26,14 @@ class ExportTest(unittest.TestCase):
         partial = self.words[:3] + self.words[5:6]
         self.assertEqual(list(inspect_pages(self.slides, render(partial))), [(1, 4, 3, 0, 0)])
 
+    def test_sign_and_decimal_place_are_part_of_the_number(self):
+        for value in ['-12%', '−12%', '-1.2%']:
+            slides = [{'elements': [{'kind': 'text', 'text': value}]}]
+            lost = list(inspect_pages(slides, render([(value[1:], 10)])))
+            self.assertEqual(lost[0][2], 1)
+            same = list(inspect_pages(slides, render([(value.replace('−', '-'), 10)])))
+            self.assertEqual(same[0][2], 0)
+
     def test_detects_off_slide_and_overlapping_words(self):
         result = list(inspect_pages(self.slides, render(self.words + [('x', 348), ('y', 953)])))
         self.assertEqual(result[0][-2:], (1, 1))

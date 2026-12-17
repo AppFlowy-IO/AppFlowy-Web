@@ -228,7 +228,7 @@ test.each([
   expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
 });
 
-test('uses the server grid unchanged at full size and in thumbnails', async () => {
+test.each([290, 340])('fits a server grid measuring %i px at full size and in thumbnails', async (measured) => {
   const cell = { size: 19, bold: false, color: '111827', fill: 'F3F4F6', right: false };
   const focus = { ...cell, size: 22, bold: true, right: true, fill: '164E63', color: 'FFFFFF' };
 
@@ -244,13 +244,19 @@ test('uses the server grid unchanged at full size and in thumbnails', async () =
       }],
     }],
   });
-  render(<Preview />);
-  const values = await screen.findAllByText('82/100');
+  const height = jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(measured);
 
-  expect(values).toHaveLength(2);
-  for (const value of values) {
-    expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
-    expect(value.closest('table')?.style.transform).toBe('');
-    expect(value.closest('table')?.querySelector('col')?.style.width).toBe('740px');
+  try {
+    render(<Preview />);
+    const values = await screen.findAllByText('82/100');
+
+    expect(values).toHaveLength(2);
+    for (const value of values) {
+      expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
+      expect(value.closest('table')?.style.transform).toBe(measured > 290 ? 'scale(' + 290 / measured + ')' : '');
+      expect(value.closest('table')?.querySelector('col')?.style.width).toBe('740px');
+    }
+  } finally {
+    height.mockRestore();
   }
 });

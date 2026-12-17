@@ -17,7 +17,8 @@ from benchmark import GROUPS
 def tokens(parts):
     # Compare multiplicity on each page. Physical order can differ for columns and chart axes.
     text = unicodedata.normalize('NFKC', ' '.join(parts)).casefold()
-    return Counter(re.findall(r'\w+|[%$€£¥÷]', text))
+    text = text.replace('−', '-')
+    return Counter(re.findall(r'[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[^\W\d]+|[%$€£¥÷]', text))
 
 
 def expected(slide):

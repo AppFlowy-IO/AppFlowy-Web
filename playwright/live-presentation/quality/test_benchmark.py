@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from benchmark import compare, GROUPS, score_pairs, sha
+from benchmark import compare, GROUPS, score_pairs, sha, source_figures
 
 
 class BenchmarkTest(unittest.TestCase):
@@ -32,6 +32,7 @@ class BenchmarkTest(unittest.TestCase):
         matrix = json.dumps({'tasks': tasks}).encode()
         (self.root / 'matrix.json').write_bytes(matrix)
         for release in ['before', 'after']:
+            (self.root / release / 'template.json').write_text(json.dumps({'id': release, 'version': 2}))
             (self.root / release / 'builds.json').write_text(json.dumps({
                 'kit': sha(matrix), 'workspace': 'test', 'builds': release,
             }))
@@ -42,9 +43,10 @@ class BenchmarkTest(unittest.TestCase):
         job = f'{release}-{group}-{key}'
         fixed = group.startswith('fixed')
         slides = [{'id': str(i)} for i in range(6 if fixed else 4)]
-        for name in ['scene', 'plan']:
-            (folder / f'{name}.json').write_text(json.dumps({'slides': slides}))
-        (folder / 'source.json').write_text(json.dumps({'revision': 'source'}))
+        style = {'id': release, 'version': 2} if group.endswith('template') else None
+        (folder / 'scene.json').write_text(json.dumps({'slides': slides, 'style': style}))
+        (folder / 'plan.json').write_text(json.dumps({'slides': slides}))
+        (folder / 'source.json').write_text(json.dumps({'revision': 'source', 'blocks': [{'text': '12 items'}]}))
         with zipfile.ZipFile(folder.parent / f'{key}.pptx', 'w') as archive:
             for i in range(1, len(slides) + 1):
                 archive.writestr(f'ppt/slides/slide{i}.xml', '<slide/>')
@@ -55,7 +57,7 @@ class BenchmarkTest(unittest.TestCase):
             'reopened': True, 'elapsedMs': 3, 'generatedMs': 2,
             'usage': [{'ai': {'committed': n}} for n in (0, 1, 1, 1)],
             'promptBundleVersion': 'test', 'compiledPromptChecksum': 'hash',
-            'request': {'options': {
+            'style': style, 'request': {'style': style, 'options': {
                 **options, 'design': options['designMode'], 'slideCount': 6 if fixed else None,
                 'slideCountMode': 'preset' if fixed else 'auto', 'allowWebSearch': False, 'reviewOutline': False,
             }},
@@ -79,6 +81,37 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(len(jobs), 80)
         self.assertEqual(jobs[0]['generation ms'], '2')
         self.assertTrue(all(row['billed amount'] == row['actual model'] == '' for row in jobs))
+
+    def test_source_anchors_use_whole_numbers_from_visible_text_only(self):
+        blocks = [{'id': 'block-12', 'text': '112 customers and 11.2% growth', 'children': [
+            {'text': '1,200 units', 'semantic': {'table': {'rows': [
+                {'cells': [{'text': '€650,000'}]}
+            ]}}}
+        ]}]
+        self.assertEqual(source_figures(blocks), {'112', '11.2', '1200', '650000'})
+        path = self.root / 'after/fixed-ai/01/source.json'
+        path.write_text(json.dumps({'revision': 'source', 'blocks': blocks}))
+        with self.assertRaisesRegex(ValueError, 'Missing numeric source anchor'):
+            compare(self.root)
+
+    def test_capture_must_use_the_approved_template_version(self):
+        folder = self.root / 'after/fixed-template/02'
+        for name, field in [('result', 'request'), ('result', 'style'), ('scene', 'style')]:
+            path = folder / f'{name}.json'
+            original = path.read_text()
+            data = json.loads(original)
+            if field == 'request':
+                del data['request']['style']
+            else:
+                data['style']['version'] = 1
+            path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, 'Approved template mismatch'):
+                compare(self.root)
+            path.write_text(original)
+        (self.root / 'after/template.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'approved template'):
+            compare(self.root)
+        self.assertFalse((self.root / 'review').exists())
 
     def test_empty_thumbnail_rejected_before_pairing(self):
         (self.root / 'after/auto-ai/01/thumbnail-001.png').write_bytes(b'')

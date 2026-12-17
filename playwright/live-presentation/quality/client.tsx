@@ -10,8 +10,9 @@ import {
 } from '../../../src/components/presentation/server-adapter';
 import { getPresentationStatus, PresentationAPIError, readArtifact } from '../../../src/components/presentation/server-client';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from '../../../src/components/presentation/ServerSlideCanvas';
+import { APPFLOWY_SLIDE_THEMES } from '../../../src/components/presentation/slide-themes';
 
-import type { JobStatus, PresentationScope, ReviewedStyle, VersionedId } from '../../../src/components/presentation/server-contract';
+import type { JobStatus, Json, PresentationScope, ReviewedStyle, ServerSourceBlock, VersionedId } from '../../../src/components/presentation/server-contract';
 import type { GenerationOptions } from '../../../src/components/presentation/types';
 
 export interface Case {
@@ -47,12 +48,48 @@ export async function run(scope: PresentationScope, task: Case, template: Versio
   }
 }
 
+// Only count visible document and table text. IDs, offsets and reference metadata
+// regularly contain digits that coincide with one of the kit's short checks.
+function sourceFigures(blocks: ServerSourceBlock[]) {
+  const figures = new Set<string>();
+  const read = (text: string) => {
+    for (const value of text.normalize('NFKC').match(/(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g) ?? [])
+      figures.add(value.replace(/,/g, ''));
+  };
+  const field = (value: Json | undefined, name: string) =>
+    value && typeof value === 'object' && !Array.isArray(value) ? value[name] : undefined;
+  const visit = (block: ServerSourceBlock) => {
+    read(block.text);
+    const rows = field(field(block.semantic, 'table'), 'rows');
+
+    if (Array.isArray(rows)) for (const row of rows) {
+      const cells = field(row, 'cells');
+
+      if (Array.isArray(cells)) for (const cell of cells) {
+        const text = field(cell, 'text');
+
+        if (typeof text === 'string') read(text);
+      }
+    }
+    block.children.forEach(visit);
+  };
+
+  blocks.forEach(visit);
+  return figures;
+}
+
+function sameTemplate(actual: VersionedId | null | undefined, approved: VersionedId) {
+  return actual?.id === approved.id && actual.version === approved.version;
+}
+
 async function capture(scope: PresentationScope, task: Case, template: VersionedId | null, record: (job: JobStatus) => void) {
   const started = performance.now();
   const before = await getPresentationStatus(scope);
 
   if (before.plan !== 'paid' || !before.remainingSlides || before.exportAvailable === false)
     throw new Error('Verify workspace generation and export allowance.');
+
+  if (task.group.endsWith('template') !== !!template) throw new Error('Missing or unexpected template.');
 
   const options = task.options;
   const style = template
@@ -63,21 +100,24 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
 
   if (!resolved || !resolved.sources.some((item) => item.pageId === scope.pageId))
     throw new Error('The imported source is unavailable.');
-  const content = JSON.stringify(resolved.blocks).replace(/,/g, '');
+  const figures = sourceFigures(resolved.blocks);
+  const present = (value: string) => figures.has(value.replace(/,/g, ''))
+    || (/^\d+$/.test(value) && Number(value) >= 90 && figures.has(value + '000'));
 
-  if (task.anchors.some((value) => !content.includes(value.replace(/,/g, ''))))
+  if (!task.anchors.every(present))
     throw new Error('Source import missed a selected figure. Inspect the editor before generating.');
 
   const assessment = await assessPresentation({ scope, source, options, style });
-  const recommended = before.themes.find((theme) => theme.id === assessment.assessment.recommendedThemeId);
-
-  if (!style && !recommended) throw new Error('Missing recommended palette.');
+  const recommended = before.themes.find((theme) => theme.id === assessment.assessment.recommendedThemeId)
+    ?? before.themes[0];
   const input = {
     task: 'slides' as const, scope, options, source,
-    style: style ?? themeToStyle(recommended!), requestId: crypto.randomUUID(),
+    style: style ?? (recommended ? themeToStyle(recommended) : APPFLOWY_SLIDE_THEMES[0]), requestId: crypto.randomUUID(),
   };
   const request = generationRequest(input, input.requestId);
 
+  if (template ? !sameTemplate(request.style, template) : request.style != null)
+    throw new Error('The generation request does not match the approved template.');
   if (request.options.slideCount !== (task.group.startsWith('fixed') ? 6 : null)
     || request.options.allowWebSearch || request.options.reviewOutline || !request.options.instructions)
     throw new Error('The effective request differs from the case.');
@@ -94,6 +134,8 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
 
   if (!fresh || !scene || !deck.version || job.id !== artifact.generationJobId || job.sourceRevision !== source.revision)
     throw new Error('Could not verify fresh generation against this revision.');
+  if (template && !sameTemplate(scene.style, template))
+    throw new Error('The rendered scene does not match the approved template.');
   const generatedMs = Math.round(performance.now() - submitted);
   const file = await exportDeck(scope, { id: deck.id, version: deck.version }, crypto.randomUUID(), undefined, record);
   const reopened = await loadSavedDeck(scope, deck.id, deck.version);

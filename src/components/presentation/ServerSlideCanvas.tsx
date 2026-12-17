@@ -262,15 +262,18 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
   useLayoutEffect(() => {
     const node = table.current;
 
-    if (!node || element.layout) return;
+    if (!node) return;
     const fit = () => {
-      // The export uses 15 pt (20 scene pixels) for ordinary tables.
-      for (let size = 20; size >= 12; size--) {
-        node.style.fontSize = size + 'px';
-        if (node.scrollHeight <= height && node.scrollWidth <= width) break;
+      if (!element.layout) {
+        // The export uses 15 pt (20 scene pixels) for ordinary tables.
+        for (let size = 20; size >= 12; size--) {
+          node.style.fontSize = size + 'px';
+          if (node.scrollHeight <= height && node.scrollWidth <= width) break;
+        }
       }
 
-      // Keep exceptionally dense content inside its exhibit, clear of the footer.
+      // CSS row heights are minima. If substituted fonts add a line, fit the whole grid
+      // inside the exhibit without changing the server's relative column or type sizes.
       const scale = Math.min(1, height / node.scrollHeight, width / node.scrollWidth);
 
       node.style.transform = scale < 1 ? `scale(${scale})` : '';

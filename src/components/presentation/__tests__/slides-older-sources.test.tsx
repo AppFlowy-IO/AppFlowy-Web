@@ -105,10 +105,12 @@ test('saved evidence wins over newer live wording and is available for a deleted
   const saved = { documentTitle: 'Original finance review', section: 'Budget', excerpt: 'Annual spend was $42M.' };
   const citations = { [removed]: saved, [cellId]: { ...saved, excerpt: 'Original figure 87' } };
   const activeDeck = { scene: { value: { citations, slides: [{ id: slide.id, warnings: ['Layout adjusted'] }] } } } as unknown as SlidesWorkflowProps['activeDeck'];
-  const items = preview(sourceToSnapshot(editedPageSource), { activeDeck });
+  const warned = { ...slide, warnings: ['Original numbers from ' + removed + '.'] };
+  const items = preview(sourceToSnapshot(editedPageSource), { activeDeck, plan: { title: 'Story', slides: [warned] } });
 
   expect(items[0]).toContain('Original figure 87');
   expect(items[3]).toContain('Annual spend was $42M.');
+  expect(screen.getByText('Original numbers from “Budget”.')).toBeTruthy();
   expect(items[1]).toContain('Source unavailable');
   expect(screen.getByText('Layout adjusted')).toBeTruthy();
 });

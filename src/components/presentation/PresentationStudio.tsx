@@ -261,7 +261,7 @@ export default function PresentationStudio({
     [activeDeck]
   );
   const needsSources = mode === 'slides' && stage === 'preview' && loadedIdentity === identity &&
-    !!activeDeck?.version && hasCitations && !activeDeck.scene?.value.citations && !snapshot.serverSource && !otherPage && !busy;
+    !!activeDeck?.version && hasCitations && !snapshot.serverSource && !otherPage && !busy;
   const sourceFailed = needsSources && failedSourceKey === deckKey;
   const pageCheckDue = sharedDeck && deckPage?.key !== deckKey &&
     ((canWrite && sourceChanged) || (needsSources && !sourceFailed));
@@ -418,7 +418,7 @@ export default function PresentationStudio({
     return () => controller.abort();
   }, [pageCheckDue, scope, deckId, deckKey, needsSources]);
 
-  // Legacy scenes may include only citation IDs. Read only the authorized
+  // Saved excerpts describe the original version. Resolve navigation against the current
   // page, never repeat a web search or start a slide job to populate the preview.
   useEffect(() => {
     if (!readSources || !activeDeck) return;
@@ -1052,7 +1052,7 @@ export default function PresentationStudio({
                   onSource={(id) => {
                     const saved = activeDeck?.scene?.value.citations?.[id];
 
-                    if (saved && onSource && (saved.url || saved.pageId)) {
+                    if (saved?.url && onSource) {
                       onSource(id, undefined, saved);
                       return;
                     }

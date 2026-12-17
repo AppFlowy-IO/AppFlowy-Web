@@ -7,10 +7,28 @@ import re
 from pathlib import Path
 import secrets
 import shutil
+import unicodedata
 import zipfile
 
 TEMPLATE = 'Consulting-Strategy-Template.pptx'
 GROUPS = ('fixed-ai', 'fixed-template', 'auto-ai', 'auto-template')
+
+
+def source_figures(blocks):
+    """Read numeric tokens only from visible blocks and table cells, as in client.tsx."""
+    def visible(items):
+        for block in items:
+            yield block.get('text', '')
+            semantic = block.get('semantic')
+            table = semantic.get('table') if isinstance(semantic, dict) else None
+            if isinstance(table, dict):
+                for row in table.get('rows', []):
+                    for cell in row.get('cells', []):
+                        yield cell.get('text', '')
+            yield from visible(block.get('children', []))
+    number = re.compile(r'(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?')
+    return {value.replace(',', '') for text in visible(blocks)
+            for value in number.findall(unicodedata.normalize('NFKC', text))}
 
 
 def sha(data):
@@ -80,7 +98,15 @@ def compare(root, astra=None, *, direct_astra=None, astra_appflowy=False):
     stages = ['before', 'after']
     if astra_appflowy:
         stages.append('astra-appflowy')
+    templates = {}
     for stage in stages:
+        if stage != 'astra-appflowy':
+            path = root / stage / 'template.json'
+            template = json.loads(path.read_text()) if path.is_file() else None
+            if (not isinstance(template, dict) or not isinstance(template.get('id'), str)
+                    or not template['id'] or type(template.get('version')) is not int or template['version'] < 1):
+                raise ValueError(f'Missing or invalid approved template for {stage}')
+            templates[stage] = template
         build = json.loads((root / stage / 'builds.json').read_text())
         if not build['builds'] or not build['workspace'] or build['kit'] != sha(matrix):
             raise ValueError(f'Matrix or build mismatch for {stage}')
@@ -100,6 +126,10 @@ def compare(root, astra=None, *, direct_astra=None, astra_appflowy=False):
             export = result['exportJob']
             opts = result['request']['options']
             source = json.loads((folder / 'source.json').read_text())
+            figures = source_figures(source.get('blocks', []))
+            if not all(a.replace(',', '') in figures or
+                       (a.isdigit() and int(a) >= 90 and a + '000' in figures) for a in task['anchors']):
+                raise ValueError(f'Missing numeric source anchor for {stage}/{group}/{key}')
             plan = json.loads((folder / 'plan.json').read_text())
             fixed = group.startswith('fixed')
             if (not job['id'] or not export['id'] or job['id'] == export['id']
@@ -118,7 +148,14 @@ def compare(root, astra=None, *, direct_astra=None, astra_appflowy=False):
                 raise ValueError(f'Invalid or reused job for {stage}/{group}/{key}')
             jobs.update([job['id'], export['id']])
             pptx = batch / f'{key}.pptx'
-            scene = json.loads((folder / 'scene.json').read_text())['slides']
+            captured = json.loads((folder / 'scene.json').read_text())
+            submitted = result['request'].get('style')
+            if group.endswith('template'):
+                if not all(ref == templates[stage] for ref in (submitted, captured.get('style'), result.get('style'))):
+                    raise ValueError(f'Approved template mismatch for {stage}/{group}/{key}')
+            elif submitted is not None:
+                raise ValueError(f'Unexpected template for {stage}/{group}/{key}')
+            scene = captured['slides']
             slides = len(scene)
             with zipfile.ZipFile(pptx) as package:
                 parts = [name for name in package.namelist() if re.fullmatch(r'ppt/slides/slide[0-9]+\.xml', name)]

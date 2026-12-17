@@ -191,13 +191,6 @@ export default function PresentationDialog({
   }, [fullScreenFailure, failure]);
 
   function source(referenceId: string, resolved = snapshot, saved?: import('./server-scene').SavedCitation) {
-    if (saved?.pageId) {
-      close();
-      if (saved.blockId && revealDocumentBlock(saved.pageId, saved.blockId)) return;
-      void toView(saved.pageId, saved.rowId ?? saved.blockId ?? undefined).catch(() => undefined);
-      return;
-    }
-
     const location = resolved?.serverSource?.references[referenceId]?.location;
 
     if (resolved?.serverSource && !location && !saved?.url) return;
