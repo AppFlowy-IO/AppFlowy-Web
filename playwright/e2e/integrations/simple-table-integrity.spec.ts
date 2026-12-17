@@ -8,11 +8,11 @@ const initial = [
   ['Golf', 'Hat', 'Ink'],
 ];
 
-type Grid = { rows: string[][]; secondTable?: boolean; rowAligns?: Record<number, string> };
+type Grid = { rows: string[][]; secondTable?: boolean; rowAligns?: Record<number, string>; widths?: Record<number, number> };
 const test = base.extend<{ grid: Grid }>({ grid: { rows: initial } });
-const seed = ({ rows, rowAligns }: Grid) => ({
+const seed = ({ rows, rowAligns, widths }: Grid) => ({
   type: 'simple_table',
-  data: { row_aligns: rowAligns },
+  data: { row_aligns: rowAligns, column_widths: widths },
   children: rows.map((row) => ({
     type: 'simple_table_row',
     data: {},
@@ -570,6 +570,59 @@ test.describe('table interactions', () => {
     await inspect('Row', 'Right');
     await inspect('Cell', 'Right');
     await inspect('Column');
+  });
+
+  test.describe('empty cell caret', () => {
+    test.use({
+      grid: {
+        rows: initial.map(([first]) => [first, '', '']),
+        rowAligns: { 0: 'left', 1: 'center', 2: 'right' },
+        widths: { 2: 36 },
+      },
+    });
+
+    test('the narrow cell button leaves adjacent rows clickable', async ({ page }) => {
+      for (const row of [2, 1, 0, 1]) {
+        const target = cell(page, row, 2);
+
+        await target.click({ timeout: 3000 });
+        await expect(target).toHaveClass(/simple-table-cell-selected/);
+        await expect(table(page).getByRole('button', { name: 'Cell actions' })).toBeVisible();
+      }
+    });
+
+    for (const column of [1, 2]) {
+      test('editing stays visible beside Cell actions in column ' + column, async ({ page }) => {
+        for (const row of [2, 1, 0]) {
+          const target = cell(page, row, column);
+          const action = table(page).getByRole('button', { name: 'Cell actions' });
+
+          await target.hover();
+          await expect(action).toBeVisible();
+          await target.click({ timeout: 3000 });
+          const caretIsClear = () =>
+            target.evaluate((td) => {
+              const selection = window.getSelection();
+
+              if (!selection?.isCollapsed || !td.contains(selection.anchorNode)) return false;
+              const caret = selection.getRangeAt(0).getBoundingClientRect();
+              const hit = document.elementFromPoint(caret.x, caret.y + caret.height / 2);
+
+              return caret.height > 0 && td.contains(hit);
+            });
+
+          await expect.poll(caretIsClear, { timeout: 2000 }).toBe(true);
+          await page.keyboard.type('x');
+          await expect(target).toHaveText('x');
+          await expect.poll(caretIsClear, { timeout: 2000 }).toBe(true);
+          await page.keyboard.press('Backspace');
+          await expect.poll(caretIsClear, { timeout: 2000 }).toBe(true);
+          await action.click();
+          await expect(button(page, 'Align')).toBeVisible();
+          await page.keyboard.press('Escape');
+        }
+      });
+    }
   });
 
   test.describe('Flutter row alignment', () => {
