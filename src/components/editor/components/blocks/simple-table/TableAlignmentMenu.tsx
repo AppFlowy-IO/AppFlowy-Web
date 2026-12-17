@@ -87,7 +87,7 @@ export function TableAlignmentMenu({
         ))}
         {reset && (
           <DropdownMenuRadioItem value='default' onSelect={reset} className='cursor-pointer rounded-300'>
-            {t('colors.default', 'Default')}
+            {t('document.plugins.simpleTable.resetAlignment', 'Reset alignment')}
           </DropdownMenuRadioItem>
         )}
       </DropdownMenuRadioGroup>
