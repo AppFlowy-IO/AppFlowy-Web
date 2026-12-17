@@ -2190,7 +2190,15 @@
   "publish": {
     "saveThisPage": "使用此模板创建"
   },
+  "fileDropzone": {
+    "uploading": "正在上传…"
+  },
   "web": {
+    "fileBlock": {
+      "empty": "上传或嵌入文件",
+      "uploadFailed": "上传失败，请重试",
+      "retry": "重试"
+    },
     "chooseSsoProvider": "选择登录方式",
     "continueWithProvider": "使用 {{provider}} 登录",
     "organizationRequiresSso": "你的组织要求使用单点登录。",
