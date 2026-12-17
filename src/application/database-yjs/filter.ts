@@ -9,7 +9,13 @@ import {
   getConditionDateCell,
   getRowConditionSnapshot,
 } from '@/application/database-yjs/condition-value-cache';
-import { CalculationType, FieldType, FilterType, RollupDisplayMode } from '@/application/database-yjs/database.type';
+import {
+  CalculationType,
+  FieldType,
+  FilterType,
+  isAttributionFieldType,
+  RollupDisplayMode,
+} from '@/application/database-yjs/database.type';
 import {
   CheckboxFilter,
   CheckboxFilterCondition,
@@ -909,7 +915,12 @@ function parseJsonStringArray(value: string, logMessage?: string) {
   }
 }
 
-function personFilterCheckWithParsedIds(userIds: string[], filterIds: string[], condition: number) {
+function personFilterCheckWithParsedIds(
+  userIds: string[],
+  filterIds: string[],
+  condition: number,
+  fieldType = FieldType.Person
+) {
   if (PersonFilterCondition.PersonIsEmpty === condition) {
     return userIds.length === 0;
   }
@@ -921,6 +932,9 @@ function personFilterCheckWithParsedIds(userIds: string[], filterIds: string[], 
   switch (condition) {
     case PersonFilterCondition.PersonContains:
       if (filterIds.length === 0) return true;
+      // Each attribution field has one author. Selected authors are alternatives,
+      // while a Person property can contain every selected person at once.
+      if (isAttributionFieldType(fieldType)) return userIds.some((uid) => filterIds.includes(uid));
       return every(filterIds, (id) => userIds.includes(id));
 
     case PersonFilterCondition.PersonDoesNotContain:
@@ -1123,7 +1137,7 @@ export function filterBy(
           const uid = canonicalizeUserUid(snapshot.row.get(attribute));
           const userIds = uid === null ? [] : [uid];
 
-          return personFilterCheckWithParsedIds(userIds, personFilterIds ?? [], condition);
+          return personFilterCheckWithParsedIds(userIds, personFilterIds ?? [], condition, fieldType);
         }
 
         default:
@@ -1372,13 +1386,13 @@ export function selectOptionFilterCheck(field: YDatabaseField, data: unknown, co
   return selectOptionFilterCheckWithContext(data, condition, createSelectOptionFilterContext(field, content));
 }
 
-export function personFilterCheck(data: string, content: string, condition: number) {
+export function personFilterCheck(data: string, content: string, condition: number, fieldType = FieldType.Person) {
   const userIds = parseJsonStringArray(data, 'Error parsing person filter data:');
   const filterIds = parseJsonStringArray(content, 'Error parsing person filter data:');
 
   if (!userIds || !filterIds) return false;
 
-  return personFilterCheckWithParsedIds(userIds, filterIds, condition);
+  return personFilterCheckWithParsedIds(userIds, filterIds, condition, fieldType);
 }
 
 // Return the default value for the filter
@@ -1769,7 +1783,7 @@ export function rollupFilterCheck(
         case FieldType.Person:
         case FieldType.CreatedBy:
         case FieldType.LastEditedBy:
-          return personFilterCheck(String(cell.data ?? '[]'), content || '[]', condition);
+          return personFilterCheck(String(cell.data ?? '[]'), content || '[]', condition, type);
         case FieldType.Media:
           return mediaFilterCheck(cell.data, condition);
         default:

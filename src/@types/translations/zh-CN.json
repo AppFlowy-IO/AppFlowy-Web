@@ -73,7 +73,10 @@
     "LogInWithGithub": "使用 Github 登录",
     "LogInWithDiscord": "使用 Discord 登录",
     "loginAsGuestButtonText": "开始使用",
-    "logInWithMagicLink": "使用魔法链接登录"
+    "logInWithMagicLink": "使用魔法链接登录",
+    "signInWithPassword": "使用密码登录",
+    "enterPasswordTip": "以 <email /> 登录",
+    "continueToSignInWithPassword": "继续"
   },
   "workspace": {
     "creationRestricted": "此账号无法创建工作区。请联系管理员帮你创建。",
@@ -183,7 +186,11 @@
     "onlyFullAccess": "只有拥有完全访问权限的用户才能邀请他人",
     "onlyProCanInvite": "请升级到专业版计划以邀请他人",
     "upgradeConfirmTitle": "升级以邀请访客编辑者",
-    "upgradeConfirmDescription": "升级到专业版以与此页面上的非成员协作"
+    "upgradeConfirmDescription": "升级到专业版以与此页面上的非成员协作",
+    "findAndReplace": "查找和替换",
+    "groupMembersCount_zero": "{{count}} 名成员",
+    "groupMembersCount_one": "{{count}} 名成员",
+    "groupMembersCount_other": "{{count}} 名成员"
   },
   "moreAction": {
     "small": "小",
@@ -207,7 +214,9 @@
     "confluenceZip": "Confluence HTML 或 CSV (.zip)",
     "confluenceImportStarted": "Confluence 导入已开始。完成后，页面将显示在此视图中。",
     "csv": "CSV",
-    "database": "数据库"
+    "database": "数据库",
+    "successCount_one": "已导入 {{count}} 个文件",
+    "successCount_other": "已导入 {{count}} 个文件"
   },
   "disclosureAction": {
     "rename": "重命名",
@@ -220,7 +229,10 @@
     "addToFavorites": "添加到收藏夹",
     "copyLink": "复制链接",
     "changeIcon": "更改图标",
-    "collapseAllPages": "收起全部子页面"
+    "collapseAllPages": "收起全部子页面",
+    "lockPage": "锁定页面",
+    "movePageTo": "将页面移动至",
+    "move": "移动"
   },
   "blankPageTitle": "空白页",
   "newPageText": "新页面",
@@ -279,7 +291,7 @@
       "thisChat": "此聊天"
     },
     "newChat": "AI 对话",
-    "inputMessageHint": "问 @:appName AI",
+    "inputMessageHint": "问 AppFlowy AI",
     "inputLocalAIMessageHint": "问 @:appName 本地 AI",
     "unsupportedCloudPrompt": "该功能仅在使用 @:appName Cloud 时可用",
     "relatedQuestion": "相关问题",
@@ -514,7 +526,8 @@
     "gotIt": "我知道了",
     "Done": "完成",
     "Cancel": "取消",
-    "OK": "确认"
+    "OK": "确认",
+    "retry": "重试"
   },
   "label": {
     "welcome": "欢迎!",
@@ -570,9 +583,40 @@
       "login": {
         "title": "登录账户",
         "loginLabel": "登录",
-        "logoutLabel": "退出登录"
+        "logoutLabel": "退出登录",
+        "description": "退出当前登录的账户。"
       },
-      "description": "自定义您的简介，管理账户安全信息和 AI API keys，或登陆您的账户"
+      "description": "自定义您的简介，管理账户安全信息和 AI API keys，或登陆您的账户",
+      "menuLabelAccountApp": "账户与应用",
+      "menuLabelProfile": "个人资料",
+      "profile": {
+        "title": "个人资料",
+        "displayName": "显示名称"
+      },
+      "accountAndApp": "账户与应用",
+      "dateTime": {
+        "title": "日期和时间格式"
+      },
+      "language": {
+        "title": "语言"
+      },
+      "password": {
+        "title": "密码",
+        "description": "用于登录账户的密码。",
+        "setupButton": "设置密码",
+        "changeButton": "修改密码",
+        "currentPassword": "当前密码",
+        "currentPasswordPlaceholder": "输入当前密码",
+        "currentPasswordRequired": "请输入当前密码以修改密码。",
+        "success": "密码已更新"
+      },
+      "deleteAccount": {
+        "title": "删除账户",
+        "description": "永久删除账户，并移除对所有工作区的访问权限。",
+        "confirmDescription": "此操作将永久删除你的账户和数据，并移除对所有工作区的访问权限。此操作无法撤销。",
+        "success": "账户已删除",
+        "failed": "删除账户失败"
+      }
     },
     "workspacePage": {
       "menuLabel": "工作区",
@@ -944,7 +988,11 @@
         "removeMember": "移除成员",
         "areYouSureToRemoveMember": "您确定要删除该成员吗？",
         "inviteMemberSuccess": "成功发送邀请",
-        "failedToInviteMember": "邀请成员失败"
+        "failedToInviteMember": "邀请成员失败",
+        "membersCount_zero": "{{count}} 名成员",
+        "membersCount_one": "{{count}} 名成员",
+        "membersCount_many": "{{count}} 名成员",
+        "membersCount_other": "{{count}} 名成员"
       }
     },
     "files": {
@@ -1235,7 +1283,10 @@
       "insertRecordAbove": "在上方插入记录",
       "insertRecordBelow": "点击添加到下方",
       "loadingRowsProgress": "正在加载行… {{loaded}}/{{total}}",
-      "rowsNotLoadedYet": "部分行尚未加载"
+      "rowsNotLoadedYet": "部分行尚未加载",
+      "deleteRowPrompt_one": "确定要删除 {{count}} 行吗？此操作无法撤销。",
+      "deleteRowPrompt_many": "确定要删除 {{count}} 行吗？此操作无法撤销。",
+      "deleteRowPrompt_other": "确定要删除 {{count}} 行吗？此操作无法撤销。"
     },
     "selectOption": {
       "create": "新建",
@@ -1275,6 +1326,11 @@
       "rowSearchTextFieldPlaceholder": "搜索"
     },
     "menuName": "网格",
+    "defaultFields": {
+      "name": "名称",
+      "type": "类型",
+      "done": "完成"
+    },
     "referencedGridPrefix": "视图",
     "calculate": "计算",
     "calculationTypeLabel": {
@@ -1310,6 +1366,84 @@
       "sidePeek": "侧边预览",
       "centerPeek": "居中预览",
       "fullPage": "整页"
+    },
+    "rowTemplate": {
+      "templatesFor": "{{databaseName}} 的模板",
+      "choose": "选择模板",
+      "emptyRow": "空白行",
+      "contentUnavailable": "无法获取所选行模板的内容。选择“空白行”可不使用模板创建行。",
+      "noTemplatesYet": "暂无模板",
+      "newTemplate": "新建模板",
+      "deleteTemplate": "删除模板？",
+      "deleteTemplateConfirmation": "确定要删除“{{templateName}}”吗？",
+      "setAsDefault": "设为默认",
+      "clearDefault": "清除默认",
+      "editingTemplateIn": "你正在编辑 {{databaseName}} 中的模板",
+      "failedToLoadDatabase": "无法加载数据库",
+      "notSupported": "不支持",
+      "failedToLoadDocument": "无法加载文档",
+      "emptyPagePlaceholder": "按 Enter 继续使用空白页面。",
+      "copySuffix": "（副本）",
+      "thisPage": "此行",
+      "saving": "正在保存模板…",
+      "syncError": "无法保存此快照。请等待模板同步后重试。",
+      "inheritDefault": "使用数据库的默认模板",
+      "emptyDefault": "在此视图中从空白行开始",
+      "viewDefault": "视图默认",
+      "invalidInterval": "请输入 1 到 365 之间的整数。",
+      "invalidZone": "请选择时区，例如 Europe/Paris。",
+      "nothingToApply": "此模板没有可应用的内容、属性、图标或封面。",
+      "databaseDefault": "设为数据库的默认模板",
+      "clearDatabaseDefault": "取消数据库默认设置",
+      "databaseDefaultBadge": "数据库默认",
+      "invalidStart": "请输入 1970 年至 2200 年之间的日期和时间。",
+      "applyMode": "页面内容",
+      "discard": "放弃我的更改",
+      "editorTitle": "编辑数据库模板",
+      "editorDescription": "使用此模板创建新行时，将应用对此页面及其属性所做的更改。",
+      "openTemplates": "打开数据库模板",
+      "actionsFor": "{{name}} 的操作",
+      "reorder": "调整 {{name}} 的顺序",
+      "forThisView": "设为此视图的默认模板",
+      "repeating": "重复",
+      "nesting": "模板最多可嵌套三层。每日重复的模板不能包含其他模板。",
+      "linkedSchedule": "打开关联数据库以更改计划。",
+      "changed": "模板已更改。请重新打开后再保存。",
+      "scheduleUnavailable": "此服务器暂不支持重复模板。你仍可手动创建行。",
+      "scheduleFailed": "请检查网络连接，等待模板同步后重试。",
+      "frequency": "频率",
+      "noRepeat": "不重复",
+      "interval": "间隔",
+      "repeatOn": "重复日期",
+      "scheduleEdit": "编辑重复计划",
+      "start": "首次执行时间",
+      "zone": "时区",
+      "repeatCloud": "即使关闭应用，服务器也会按计划重复执行。",
+      "whenDuplicated": "复制时",
+      "today": "今天",
+      "now": "现在",
+      "nextWeek": "一周后",
+      "me": "我",
+      "expand": "复制时解析文本中的提及",
+      "fixedValue": "使用固定值",
+      "applyTemplate": "应用模板",
+      "partial": "部分更改已保存。请检查页面后重试。",
+      "stale": "页面或模板已更改。请关闭此对话框后重试。",
+      "applyFailed": "无法复制完整模板。页面未更改。",
+      "confirmReplace": "要替换此页面的内容吗？",
+      "replaceWarning": "模板将替换此行中的所有内容块。其他更改仅限于你选择的选项。",
+      "template": "模板",
+      "append": "追加内容",
+      "replace": "替换内容",
+      "applyProperties": "应用已保存的属性",
+      "applyAppearance": "应用图标和封面",
+      "insert": "插入内容",
+      "daily": "每天",
+      "weekly": "每周",
+      "monthly": "每月",
+      "yearly": "每年",
+      "creator": "行创建者",
+      "overwriteWarning": "已保存的属性包含标题。此行中对应的值将被覆盖。"
     }
   },
   "document": {
@@ -1377,6 +1511,26 @@
           "dutch": "荷兰语",
           "italian": "意大利语",
           "swedish": "瑞典语"
+        }
+      },
+      "import": {
+        "title": "AI 转录",
+        "welcome": "将每次会议整理成方便分享的笔记",
+        "upload": "转录音频文件",
+        "pasteUrl": "粘贴 YouTube 网址",
+        "supportedTypes": "支持的文件类型：mp3、mp4、mpeg、mpga、m4a、wav、webm、flac、aac、ogg、opus、mov",
+        "language": "转录语言",
+        "languageSupportMessage": "选择“自动”检测语音语言，或选择英语、西班牙语、法语、德语、意大利语、葡萄牙语或日语。",
+        "dismissLanguageBanner": "关闭语言支持提示",
+        "languages": {
+          "auto": "自动",
+          "en": "英语",
+          "es": "西班牙语",
+          "fr": "法语",
+          "de": "德语",
+          "it": "意大利语",
+          "pt": "葡萄牙语",
+          "ja": "日语"
         }
       }
     },
@@ -1727,8 +1881,8 @@
   },
   "unSupportBlock": "当前版本不支持该块。",
   "views": {
-    "deleteContentTitle": "您确定要删除 {pageType} 吗？",
-    "deleteContentCaption": "如果您删除此{pageType}，您可以从回收站中将其恢复。"
+    "deleteContentTitle": "您确定要删除 {{pageType}} 吗？",
+    "deleteContentCaption": "如果您删除此{{pageType}}，您可以从回收站中将其恢复。"
   },
   "colors": {
     "custom": "自定义的",
@@ -2046,7 +2200,23 @@
     "dropConfluenceFile": "将 Confluence HTML 或 CSV 空间导出文件 (.zip) 拖放到此处上传，或点击浏览",
     "continueWithGoogle": "使用 Google 账户登录",
     "continueWithGithub": "使用 GitHub 账户登录",
-    "continueWithDiscord": "使用 Discord 账户登录"
+    "continueWithDiscord": "使用 Discord 账户登录",
+    "continue": "继续",
+    "or": "或",
+    "continueWithApple": "使用 Apple 登录",
+    "continueWithSaml": "使用 SSO 登录",
+    "continueWithLdap": "使用 LDAP 登录",
+    "continueWithSso": "继续",
+    "moreOptions": "更多选项",
+    "collapse": "收起",
+    "signInAgreement": "继续即表示你同意 AppFlowy 的",
+    "and": "和",
+    "termOfUse": "条款",
+    "privacyPolicy": "隐私政策",
+    "visitOurWebsite": "访问我们的官网",
+    "accountSettings": "账户设置",
+    "settings": "设置",
+    "startWeekOn": "每周开始于"
   },
   "template": {
     "deleteFromTemplate": "从模板中删除",
@@ -2501,5 +2671,72 @@
     "clearSearch": "清除搜索",
     "noResults": "无结果",
     "placeholder": "输入以搜索..."
+  },
+  "rowComment": {
+    "commentPlaceholder": "输入评论或用 @ 提及他人…",
+    "comments": "评论",
+    "addComment": "添加评论…",
+    "noComments": "暂无评论",
+    "editComment": "编辑",
+    "deleteComment": "删除",
+    "confirmDelete": "确定要删除这条评论吗？",
+    "resolve": "标为已解决",
+    "reopen": "重新打开",
+    "reply": "回复",
+    "open": "打开",
+    "resolved": "已解决",
+    "edited": "（已编辑）",
+    "addReply": "添加回复…",
+    "attachFile": "添加附件",
+    "mention": "提及他人",
+    "addEmoji": "添加回应",
+    "moreActions": "更多操作"
+  },
+  "gallery": {
+    "menuName": "画廊"
+  },
+  "feed": {
+    "menuName": "动态",
+    "untitled": "无标题",
+    "noItemsInFeed": "动态中没有项目",
+    "referencedFeedPrefix": "所属视图",
+    "openRow": "打开行",
+    "addReaction": "添加回应",
+    "removeReaction": "移除 {{emoji}} 回应",
+    "toggleReaction": "切换 {{emoji}} 回应",
+    "unknownCreator": "未知",
+    "loadMore": "加载更多"
+  },
+  "form": {
+    "menuName": "表单",
+    "builderName": "表单编辑器"
+  },
+  "list": {
+    "menuName": "列表"
+  },
+  "versionHistory": {
+    "versionHistory": "版本历史",
+    "all": "全部",
+    "last7Days": "最近 7 天",
+    "last30Days": "最近 30 天",
+    "last60Days": "最近 60 天",
+    "onlyYours": "仅你的版本",
+    "restore": "恢复",
+    "currentVersion": "当前版本",
+    "more": "更多...",
+    "upgrade": "升级",
+    "forLongerVersionHistory": "以获得更长的版本历史",
+    "revertedDialogTitle": "页面已恢复",
+    "revertedDialogDescription": "此页面已在其他设备上恢复到之前的版本。",
+    "databaseRestoredTitle": "数据库已恢复",
+    "databaseRestoredDescription": "此数据库已恢复到之前的版本。你可以继续编辑恢复后的版本。",
+    "revertedDismiss": "知道了"
+  },
+  "timeline": {
+    "menuName": "时间线"
+  },
+  "userError": {
+    "CONTENT_UNAVAILABLE": "无法找到该内容。",
+    "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。"
   }
 }

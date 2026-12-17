@@ -16,6 +16,7 @@ import {
 import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
 import { isUngroupedColumnHidden, resolveBoardColumnVisibility } from '@/application/database-yjs/board-visibility';
@@ -3087,9 +3088,13 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const searchKey = searchQuery ? `:q=${searchQuery}` : '';
   const searchReadsPeople =
     searchQuery !== '' &&
-    getSearchableFields(fields, view).some(({ type }) =>
-      [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type)
-    );
+    getSearchableFields(fields, view).some(({ type, field }) => {
+      if (type !== FieldType.Rollup) return [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type);
+      // A list can contain author IDs before the related database schema loads.
+      const mode = parseRollupTypeOption(field)?.show_as;
+
+      return mode === RollupDisplayMode.OriginalList || mode === RollupDisplayMode.UniqueList;
+    });
   const isHistory = dataSource?.type === 'history';
   const hasAttributionSort =
     sorts?.toArray().some((sort) => {
@@ -3588,10 +3593,10 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const searchTextOptions = useMemo<SearchTextOptions>(
     () => ({
       getRelationCellText: relationTextGetter,
-      getRollupCellText: rollupTextGetter,
+      getRollupCellValue: rollupValueGetter,
       getUserName: searchNameGetter,
     }),
-    [relationTextGetter, rollupTextGetter, searchNameGetter]
+    [relationTextGetter, rollupValueGetter, searchNameGetter]
   );
 
   // Changes whenever something the conditions read, other than the row docs,
@@ -5585,6 +5590,7 @@ export function buildIdentifierLabels({
 
       if (label && uid) identifierLabels.set(uid, label);
     });
+    identifierLabels.set(AUTOMATION_ATTRIBUTION.uid, AUTOMATION_ATTRIBUTION.name);
   } else if (fieldType === FieldType.Relation && readRelationLabel) {
     relationIds.forEach((id) => {
       const label = readRelationLabel(id);

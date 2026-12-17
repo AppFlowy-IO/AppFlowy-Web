@@ -1,3 +1,4 @@
+import { attributionName } from '@/application/database-yjs/attribution';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DateTimeCell, FileMediaCellData } from '@/application/database-yjs/cell.type';
 import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
@@ -147,7 +148,7 @@ function rollupValue(
     }
 
     if (value?.targetFieldType === FieldType.CreatedBy || value?.targetFieldType === FieldType.LastEditedBy) {
-      return list(items.flatMap(parseRollupPersonIds).map((uid) => text(context.getUserName?.(uid) || uid)));
+      return list(items.flatMap(parseRollupPersonIds).map((uid) => text(attributionName(uid, context.getUserName) || uid)));
     }
 
     return list(items.map((item) => text(item)));
@@ -195,7 +196,7 @@ export function readFieldFormulaValue(
 
       if (uid === null) return list([]);
       // Same fallback as the cell while the member list loads.
-      return list([text(context.getUserName?.(uid) || `User ${uid}`)]);
+      return list([text(attributionName(uid, context.getUserName) || `User ${uid}`)]);
     }
 
     case FieldType.Rollup:

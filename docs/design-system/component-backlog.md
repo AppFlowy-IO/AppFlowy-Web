@@ -34,3 +34,4 @@ reviewed for wider use.
 | Resizable instructions | `TextareaAutosize` controls height and disables manual resizing. | Keep the native three-row textarea with Web field tokens and vertical resizing. |
 | Template upload and palette | File selection and native color inputs have no equivalent shared controls. | Preserve the native pickers and use existing Web tokens and icons. |
 | Presentation disclosures | No shared disclosure with native details behavior. | Keep `details` and `summary` with the AppFlowy chevron for More settings. |
+| Document breadcrumb | The header collapses by item count and has no current-page hint. Flutter's document block collapses by available width. | `BreadcrumbBlock.tsx` combines the shared title resolver, ghost buttons, tooltips and a dropdown for hidden ancestors. One Web use, watching since 2026-12-17. |

@@ -6,7 +6,10 @@ import { db } from '@/application/db';
 import { userFriendlyErrorMessage } from '@/application/errors/error-message';
 import { postAtomicCreation } from '@/application/services/js-services/http/atomic-creation-api';
 import { getAxios, initAPIService } from '@/application/services/js-services/http/core';
+import * as hydration from '@/application/services/js-services/http/created-page-hydration';
+import { recoverDefaultPage } from '@/application/services/js-services/http/page-default-creation';
 import { getTokenParsed, invalidToken, saveGoTrueAuth } from '@/application/session/token';
+import { DatabaseViewLayout } from '@/application/types';
 import { updateServerInfo } from '@/utils/server-info';
 
 import {
@@ -18,6 +21,7 @@ import {
   recoverAtomicCreation,
   runAtomicCreation,
   type AtomicCreationReceipt,
+  type CreateDefaultDatabasePageRequest,
   type CreateDefaultDocumentPageRequest,
   type PublishRowDocumentRequest,
 } from '..';
@@ -121,6 +125,47 @@ it('persists exact bytes before POST, hydrates only after ACK, and removes only 
   ).resolves.toBe('current content');
   expect(await listPendingAtomicCreations(owner)).toEqual([]);
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('recovers localized Grid fields after reopening the journal without changing the posted recipe', async () => {
+  const owner = captureAtomicCreationOwner('workspace');
+  const gridFieldNames = { name: '名称', type: '类型', done: '完成' };
+  const request: CreateDefaultDatabasePageRequest = {
+    schema_version: 'v1', request_id: command.request_id, parent_view_id: command.parent_view_id,
+    name: 'Projects', container_id: command.view_id,
+    database: {
+      database_id: '00000000-0000-4000-8000-000000000004',
+      view_id: '00000000-0000-4000-8000-000000000005',
+      layout: DatabaseViewLayout.Grid, name: '网格', embedded: false,
+      initial_row_ids: [], responses_view_id: null, timezone_id: null,
+    },
+  };
+  const result = { view_id: request.container_id, database_id: request.database.database_id };
+
+  send.mockImplementationOnce(async (config) =>
+    reply(config, { request_id: request.request_id, outcome: 'applied', result })
+  );
+  await expect(runAtomicCreation({
+    owner, kind: 'database', request, logicalTarget: request.container_id, gridFieldNames,
+    hydrate: async () => { throw new Error('interrupted'); },
+  })).rejects.toThrow();
+  db.close();
+  await db.open();
+  const record = (await findPendingAtomicCreation(owner, 'database', request.container_id))!;
+
+  expect(record.state).toBe('committed');
+  expect(record.requestJson).toBe(JSON.stringify(request));
+  expect(send.mock.calls[0][0].data).toBe(record.requestJson);
+  const verify = jest.spyOn(hydration, 'verifyCreatedPage').mockResolvedValue(result);
+
+  try {
+    await recoverDefaultPage(owner, record);
+    expect(verify).toHaveBeenCalledWith(owner, expect.objectContaining({ request, gridFieldNames }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await listPendingAtomicCreations(owner)).toEqual([]);
+  } finally {
+    verify.mockRestore();
+  }
 });
 
 it('retains staged row edits beside an immutable recipe across a lost ACK and a held hydration', async () => {
