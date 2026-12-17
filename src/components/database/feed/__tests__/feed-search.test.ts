@@ -6,7 +6,7 @@ import * as Y from 'yjs';
 import { APP_EVENTS } from '@/application/constants';
 import { createField, createFieldWithTypeOption, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
 import { DatabaseHistoryRowStore } from '@/application/database-yjs/history-row-store';
-import { FieldType } from '@/application/database-yjs/database.type';
+import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import * as decode from '@/application/database-yjs/decode';
 import { MentionablePerson, YDatabase, YDatabaseFields, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
@@ -126,6 +126,51 @@ it('indexes hydrated candidates once while unchanged sync registrations complete
     index.dispose();
     decodeCell.mockRestore();
   }
+});
+
+it.each([
+  [FieldType.CreatedBy, RollupDisplayMode.OriginalList, YjsDatabaseKey.created_by],
+  [FieldType.LastEditedBy, RollupDisplayMode.UniqueList, YjsDatabaseKey.last_edited_by],
+] as const)('indexes a visible author rollup of type %s without exposing the related title', async (type, mode, key) => {
+  const source = databaseFixture();
+  const target = databaseFixture();
+
+  target.fields.set('actor', createField('actor', type).clone());
+  source.fields.set('link', createFieldWithTypeOption('link', FieldType.Relation, { database_id: 'target' }).clone());
+  source.fields.set(
+    'authors',
+    createFieldWithTypeOption('authors', FieldType.Rollup, {
+      relation_field_id: 'link',
+      target_field_id: 'actor',
+      show_as: mode,
+    }).clone()
+  );
+  const relation = new Y.Array();
+
+  relation.push(['related']);
+  const doc = createRowDoc('card', 'source', { link: { fieldType: FieldType.Relation, data: relation } });
+  const related = createRowDoc('related', 'target', { title: { fieldType: FieldType.RichText, data: 'Hidden title' } });
+  const row = related.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row)!;
+
+  row.set(key, '9007199254740991');
+  const index = createFeedSearchIndex();
+  const input: FeedSearchData = {
+    database: source.database,
+    rows: { card: doc },
+    fieldIds: ['authors'],
+    users: [],
+    createRow: jest.fn().mockResolvedValue(related),
+    loadView: jest.fn().mockResolvedValue(target.doc),
+    getViewIdFromDatabaseId: jest.fn().mockResolvedValue('target-view'),
+  };
+
+  index.configure(input);
+  await waitFor(() => expect(index.getSnapshot().get('card')).toBe('appflowy automation'));
+  row.set(key, '42');
+  await waitFor(() => expect(index.getSnapshot().get('card')).not.toContain('appflowy automation'));
+  index.configure({ ...input, users });
+  expect(index.getSnapshot().get('card')).toBe('alice');
+  index.dispose();
 });
 
 it('deduplicates relation targets and observes hydration, deletion, access loss and document reset', async () => {
