@@ -68,7 +68,10 @@
     "logIn": "로그인",
     "generalError": "문제가 발생했습니다. 나중에 다시 시도하세요",
     "limitRateError": "보안상의 이유로, 매 60초마다 한 번씩만 Magic Link를 요청할 수 있습니다",
-    "magicLinkSentDescription": "Magic Link가 이메일로 전송되었습니다. 링크를 클릭하여 로그인을 완료하세요. 링크는 5분 후에 만료됩니다."
+    "magicLinkSentDescription": "Magic Link가 이메일로 전송되었습니다. 링크를 클릭하여 로그인을 완료하세요. 링크는 5분 후에 만료됩니다.",
+    "signInWithPassword": "비밀번호로 계속",
+    "enterPasswordTip": "<email /> 계정으로 로그인",
+    "continueToSignInWithPassword": "계속"
   },
   "workspace": {
     "chooseWorkspace": "작업 공간 선택",
@@ -133,7 +136,11 @@
     "copyLinkToBlockSuccess": "블록 링크가 클립보드에 복사되었습니다",
     "copyLinkToBlockFailed": "블록 링크를 클립보드에 복사하지 못했습니다",
     "manageAllSites": "모든 사이트 관리",
-    "updatePathName": "경로 이름 업데이트"
+    "updatePathName": "경로 이름 업데이트",
+    "findAndReplace": "찾기 및 바꾸기",
+    "groupMembersCount_zero": "멤버 {{count}}명",
+    "groupMembersCount_one": "멤버 {{count}}명",
+    "groupMembersCount_other": "멤버 {{count}}명"
   },
   "moreAction": {
     "small": "작은",
@@ -158,7 +165,9 @@
     "databaseFromV010": "v0.1.0에서 데이터베이스 가져오기",
     "notionZip": "Notion 내보낸 Zip 파일",
     "csv": "CSV",
-    "database": "데이터베이스"
+    "database": "데이터베이스",
+    "successCount_one": "파일 {{count}}개를 가져왔습니다",
+    "successCount_other": "파일 {{count}}개를 가져왔습니다"
   },
   "disclosureAction": {
     "rename": "이름 변경",
@@ -173,7 +182,8 @@
     "changeIcon": "아이콘 변경",
     "collapseAllPages": "모든 하위 페이지 접기",
     "movePageTo": "페이지 이동",
-    "move": "이동"
+    "move": "이동",
+    "lockPage": "페이지 잠금"
   },
   "blankPageTitle": "빈 페이지",
   "newPageText": "새 페이지",
@@ -183,7 +193,7 @@
   "newBoardText": "새 보드",
   "chat": {
     "newChat": "AI 채팅",
-    "inputMessageHint": "@:appName AI에게 물어보세요",
+    "inputMessageHint": "AppFlowy AI에게 물어보세요",
     "inputLocalAIMessageHint": "@:appName 로컬 AI에게 물어보세요",
     "unsupportedCloudPrompt": "이 기능은 @:appName Cloud를 사용할 때만 사용할 수 있습니다",
     "relatedQuestion": "추천 질문",
@@ -549,7 +559,38 @@
       "login": {
         "title": "계정 로그인",
         "loginLabel": "로그인",
-        "logoutLabel": "로그아웃"
+        "logoutLabel": "로그아웃",
+        "description": "현재 세션에서 로그아웃합니다."
+      },
+      "menuLabelAccountApp": "계정 및 앱",
+      "menuLabelProfile": "프로필",
+      "profile": {
+        "title": "프로필",
+        "displayName": "표시 이름"
+      },
+      "accountAndApp": "계정 및 앱",
+      "dateTime": {
+        "title": "날짜 및 시간 형식"
+      },
+      "language": {
+        "title": "언어"
+      },
+      "password": {
+        "title": "비밀번호",
+        "description": "계정에 로그인할 때 사용하는 비밀번호입니다.",
+        "setupButton": "비밀번호 설정",
+        "changeButton": "비밀번호 변경",
+        "currentPassword": "현재 비밀번호",
+        "currentPasswordPlaceholder": "현재 비밀번호를 입력하세요",
+        "currentPasswordRequired": "비밀번호를 변경하려면 현재 비밀번호를 입력하세요.",
+        "success": "비밀번호가 변경되었습니다"
+      },
+      "deleteAccount": {
+        "title": "계정 삭제",
+        "description": "계정을 영구 삭제하고 모든 워크스페이스에 대한 접근 권한을 제거합니다.",
+        "confirmDescription": "계정과 데이터가 영구 삭제되며 모든 워크스페이스에 대한 접근 권한이 사라집니다. 이 작업은 되돌릴 수 없습니다.",
+        "success": "계정이 삭제되었습니다",
+        "failed": "계정을 삭제하지 못했습니다"
       }
     },
     "workspacePage": {
@@ -1558,7 +1599,10 @@
       "createRowAboveDescription": "위에 행 생성",
       "createRowBelowDescription": "아래에 행 삽입",
       "loadingRowsProgress": "행 로드 중… {{loaded}}/{{total}}",
-      "rowsNotLoadedYet": "일부 행이 아직 로드되지 않았습니다"
+      "rowsNotLoadedYet": "일부 행이 아직 로드되지 않았습니다",
+      "deleteRowPrompt_one": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "deleteRowPrompt_many": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+      "deleteRowPrompt_other": "행 {{count}}개를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다."
     },
     "selectOption": {
       "create": "생성",
@@ -1605,6 +1649,11 @@
       "unlinkedRowListLabel": "다른 행 연결"
     },
     "menuName": "그리드",
+    "defaultFields": {
+      "name": "이름",
+      "type": "유형",
+      "done": "완료"
+    },
     "referencedGridPrefix": "보기",
     "calculate": "계산",
     "calculationTypeLabel": {
@@ -1645,6 +1694,84 @@
       "sidePeek": "사이드 보기",
       "centerPeek": "중앙 보기",
       "fullPage": "전체 페이지"
+    },
+    "rowTemplate": {
+      "templatesFor": "{{databaseName}}용 템플릿",
+      "choose": "템플릿 선택",
+      "emptyRow": "빈 행",
+      "contentUnavailable": "선택한 행 템플릿의 내용을 불러올 수 없습니다. 템플릿 없이 만들려면 빈 행을 선택하세요.",
+      "noTemplatesYet": "아직 템플릿이 없습니다",
+      "newTemplate": "새 템플릿",
+      "deleteTemplate": "템플릿을 삭제하시겠습니까?",
+      "deleteTemplateConfirmation": "\"{{templateName}}\"을(를) 삭제하시겠습니까?",
+      "setAsDefault": "기본값으로 설정",
+      "clearDefault": "기본값 해제",
+      "editingTemplateIn": "{{databaseName}}에서 템플릿을 편집 중입니다",
+      "failedToLoadDatabase": "데이터베이스를 불러올 수 없습니다",
+      "notSupported": "지원되지 않음",
+      "failedToLoadDocument": "문서를 불러올 수 없습니다",
+      "emptyPagePlaceholder": "빈 페이지로 계속하려면 Enter를 누르세요.",
+      "copySuffix": "(복사본)",
+      "thisPage": "이 행",
+      "saving": "템플릿 저장 중…",
+      "syncError": "스냅샷을 저장하지 못했습니다. 템플릿 동기화가 끝나면 다시 시도하세요.",
+      "inheritDefault": "데이터베이스 기본값 사용",
+      "emptyDefault": "이 보기에서 빈 행으로 시작",
+      "viewDefault": "보기 기본값",
+      "invalidInterval": "1에서 365 사이의 정수를 입력하세요.",
+      "invalidZone": "Europe/Paris와 같은 시간대를 선택하세요.",
+      "nothingToApply": "이 템플릿에는 적용할 내용, 속성, 아이콘 또는 커버가 없습니다.",
+      "databaseDefault": "데이터베이스 기본값으로 설정",
+      "clearDatabaseDefault": "데이터베이스 기본값 해제",
+      "databaseDefaultBadge": "데이터베이스 기본값",
+      "invalidStart": "1970년부터 2200년 사이의 날짜와 시간을 입력하세요.",
+      "applyMode": "페이지 내용",
+      "discard": "내 변경 사항 버리기",
+      "editorTitle": "데이터베이스 템플릿 편집",
+      "editorDescription": "템플릿으로 새 행을 만들 때 이 페이지와 속성의 변경 사항이 적용됩니다.",
+      "openTemplates": "데이터베이스 템플릿 열기",
+      "actionsFor": "{{name}} 작업",
+      "reorder": "{{name}} 순서 변경",
+      "forThisView": "이 보기의 기본값으로 설정",
+      "repeating": "반복",
+      "nesting": "템플릿은 최대 3단계까지 중첩할 수 있습니다. 매일 반복하는 템플릿에는 다른 템플릿을 넣을 수 없습니다.",
+      "linkedSchedule": "일정을 변경하려면 연결된 데이터베이스를 여세요.",
+      "changed": "템플릿이 변경되었습니다. 다시 연 후 저장하세요.",
+      "scheduleUnavailable": "이 서버에서는 아직 반복 템플릿을 지원하지 않습니다. 행을 직접 만들 수 있습니다.",
+      "scheduleFailed": "연결을 확인하고 템플릿 동기화가 끝나면 다시 시도하세요.",
+      "frequency": "빈도",
+      "noRepeat": "반복 안 함",
+      "interval": "간격",
+      "repeatOn": "반복 요일",
+      "scheduleEdit": "반복 일정 편집",
+      "start": "첫 실행 일시",
+      "zone": "시간대",
+      "repeatCloud": "앱을 닫아도 서버에서 일정에 따라 반복 실행됩니다.",
+      "whenDuplicated": "복제 시",
+      "today": "오늘",
+      "now": "지금",
+      "nextWeek": "일주일 후",
+      "me": "나",
+      "expand": "복제 시 텍스트 멘션을 실제 값으로 변환",
+      "fixedValue": "고정값 사용",
+      "applyTemplate": "템플릿 적용",
+      "partial": "일부 변경 사항이 저장되었습니다. 페이지를 확인한 후 다시 시도하세요.",
+      "stale": "페이지 또는 템플릿이 변경되었습니다. 이 대화 상자를 닫고 다시 시도하세요.",
+      "applyFailed": "전체 템플릿을 복사하지 못했습니다. 페이지는 변경되지 않았습니다.",
+      "confirmReplace": "이 페이지의 내용을 바꾸시겠어요?",
+      "replaceWarning": "이 행의 모든 블록이 템플릿 내용으로 바뀝니다. 그 외에는 선택한 항목만 변경됩니다.",
+      "template": "템플릿",
+      "append": "내용 추가",
+      "replace": "내용 바꾸기",
+      "applyProperties": "저장된 속성 적용",
+      "applyAppearance": "아이콘과 커버 적용",
+      "insert": "내용 삽입",
+      "daily": "매일",
+      "weekly": "매주",
+      "monthly": "매월",
+      "yearly": "매년",
+      "creator": "행 작성자",
+      "overwriteWarning": "저장된 속성에 제목이 포함되어 있습니다. 이 행에서 해당하는 값을 덮어씁니다."
     }
   },
   "document": {
@@ -2072,6 +2199,33 @@
       "choosePhoto": "사진 선택",
       "takePicture": "사진 찍기",
       "chooseFile": "파일 선택"
+    },
+    "aiMeeting": {
+      "import": {
+        "title": "AI 전사",
+        "welcome": "회의 내용을 정리하고 바로 공유할 수 있는 노트를 만드세요",
+        "upload": "오디오 파일 전사",
+        "pasteUrl": "YouTube URL 붙여넣기",
+        "supportedTypes": "지원하는 파일 형식은 mp3, mp4, mpeg, mpga, m4a, wav, webm, flac, aac, ogg, opus, mov입니다.",
+        "language": "전사 언어",
+        "languageSupportMessage": "자동으로 음성 언어를 감지하거나 영어, 스페인어, 프랑스어, 독일어, 이탈리아어, 포르투갈어 또는 일본어를 선택하세요.",
+        "dismissLanguageBanner": "지원 언어 안내 닫기",
+        "languages": {
+          "auto": "자동",
+          "en": "영어",
+          "es": "스페인어",
+          "fr": "프랑스어",
+          "de": "독일어",
+          "it": "이탈리아어",
+          "pt": "포르투갈어",
+          "ja": "일본어"
+        }
+      },
+      "tab": {
+        "summary": "요약",
+        "notes": "노트",
+        "transcript": "스크립트"
+      }
     }
   },
   "board": {
@@ -2722,7 +2876,14 @@
       "pageNameIsEmpty": "페이지 이름이 비어 있습니다. 다른 이름을 시도하세요"
     },
     "visitOurWebsite": "공식 웹사이트 방문",
-    "addMessagesToPage": "페이지에 메시지 추가"
+    "addMessagesToPage": "페이지에 메시지 추가",
+    "continueWithSaml": "SSO로 계속",
+    "continueWithLdap": "LDAP로 계속",
+    "continueWithProvider": "{{provider}}로 계속",
+    "continueWithSso": "계속",
+    "accountSettings": "계정 설정",
+    "settings": "설정",
+    "startWeekOn": "한 주의 시작 요일"
   },
   "globalComment": {
     "comments": "댓글",
@@ -2837,7 +2998,8 @@
     "next": "다음",
     "resetZoom": "확대/축소 재설정",
     "zoomIn": "확대",
-    "zoomOut": "축소"
+    "zoomOut": "축소",
+    "menuName": "갤러리"
   },
   "invitation": {
     "join": "참여",
@@ -3504,5 +3666,69 @@
     "clearSearch": "검색 지우기",
     "noResults": "결과 없음",
     "placeholder": "검색하려면 입력..."
+  },
+  "rowComment": {
+    "commentPlaceholder": "댓글을 입력하거나 @로 멘션하세요…",
+    "comments": "댓글",
+    "addComment": "댓글 추가…",
+    "noComments": "아직 댓글이 없습니다",
+    "editComment": "수정",
+    "deleteComment": "삭제",
+    "confirmDelete": "이 댓글을 삭제하시겠습니까?",
+    "resolve": "해결",
+    "reopen": "다시 열기",
+    "reply": "답글",
+    "open": "열기",
+    "resolved": "해결됨",
+    "edited": "(수정됨)",
+    "addReply": "답글 추가…",
+    "attachFile": "파일 첨부",
+    "mention": "사용자 멘션",
+    "addEmoji": "반응 추가",
+    "moreActions": "추가 작업"
+  },
+  "feed": {
+    "menuName": "피드",
+    "untitled": "제목 없음",
+    "noItemsInFeed": "피드에 항목 없음",
+    "referencedFeedPrefix": "보기 대상",
+    "openRow": "행 열기",
+    "addReaction": "반응 추가",
+    "removeReaction": "{{emoji}} 반응 삭제",
+    "toggleReaction": "{{emoji}} 반응 전환",
+    "unknownCreator": "알 수 없음",
+    "loadMore": "더 불러오기"
+  },
+  "form": {
+    "menuName": "폼",
+    "builderName": "폼 빌더"
+  },
+  "list": {
+    "menuName": "목록"
+  },
+  "versionHistory": {
+    "versionHistory": "버전 기록",
+    "all": "전체",
+    "last7Days": "최근 7일",
+    "last30Days": "최근 30일",
+    "last60Days": "최근 60일",
+    "onlyYours": "내 것만",
+    "restore": "복원",
+    "currentVersion": "현재 버전",
+    "more": "더 보기...",
+    "upgrade": "업그레이드",
+    "forLongerVersionHistory": "하여 더 긴 버전 기록 사용",
+    "revertedDialogTitle": "페이지 복원 완료",
+    "revertedDialogDescription": "다른 기기에서 이 페이지를 이전 버전으로 복원했습니다.",
+    "databaseRestoredTitle": "데이터베이스 복원 완료",
+    "databaseRestoredDescription": "데이터베이스를 이전 버전으로 복원했습니다. 복원된 버전을 계속 편집할 수 있습니다.",
+    "revertedDismiss": "확인"
+  },
+  "timeline": {
+    "menuName": "타임라인"
+  },
+  "userError": {
+    "CONTENT_UNAVAILABLE": "이 콘텐츠를 찾을 수 없습니다.",
+    "SIGN_UP_RESTRICTED": "이 이메일 주소에 대한 회원가입은 허용되지 않습니다. 액세스를 요청하기 위해 관리자에게 문의하세요."
   }
 }
