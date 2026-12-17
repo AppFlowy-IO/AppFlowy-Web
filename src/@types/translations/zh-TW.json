@@ -2190,7 +2190,15 @@
     "noResults": "無結果",
     "placeholder": "輸入以搜尋..."
   },
+  "fileDropzone": {
+    "uploading": "正在上傳…"
+  },
   "web": {
+    "fileBlock": {
+      "empty": "上傳或嵌入檔案",
+      "uploadFailed": "上傳失敗，請再試一次",
+      "retry": "重試"
+    },
     "continue": "繼續",
     "or": "或",
     "continueWithGoogle": "使用 Google 登入",

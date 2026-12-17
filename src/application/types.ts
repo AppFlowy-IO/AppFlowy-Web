@@ -146,6 +146,7 @@ export enum FieldURLType {
 }
 
 export interface FileBlockData extends BlockData {
+  upload_error?: boolean;
   name?: string;
   uploaded_at?: number;
   url?: string;
