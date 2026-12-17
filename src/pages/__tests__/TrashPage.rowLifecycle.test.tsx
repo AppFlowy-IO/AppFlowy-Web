@@ -12,7 +12,7 @@ const firstRow = { view_id: 'row-page-id', name: 'Row page', created_at: 1, last
 let mockTrashRows = [firstRow];
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { resolvedLanguage: 'ja-JP' } }),
 }));
 
 jest.mock('@/components/app/app.hooks', () => ({
@@ -118,6 +118,15 @@ describe('TrashPage row lifecycle ordering', () => {
     jest.mocked(removeRowsFromDatabase).mockReset();
     jest.mocked(restoreSoftDeletedRowsInDatabase).mockReset();
     mockLoadView.mockRejectedValue(new Error('database unavailable'));
+  });
+
+  it('formats creation and modification times in the app language and skips invalid dates', () => {
+    mockTrashRows = [firstRow, { ...firstRow, view_id: 'invalid-dates', created_at: NaN, last_edited_time: NaN }];
+    render(<TrashPage />);
+    const expected = new Date(firstRow.created_at).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+
+    expect(screen.getAllByText(expected)).toHaveLength(2);
+    expect(screen.queryByText('Invalid Date')).toBeNull();
   });
 
   it.each(['restore', 'delete'] as const)('retains a single database binding through bulk %s', async (action) => {
