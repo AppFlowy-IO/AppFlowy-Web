@@ -3088,9 +3088,13 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const searchKey = searchQuery ? `:q=${searchQuery}` : '';
   const searchReadsPeople =
     searchQuery !== '' &&
-    getSearchableFields(fields, view).some(({ type }) =>
-      [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type)
-    );
+    getSearchableFields(fields, view).some(({ type, field }) => {
+      if (type !== FieldType.Rollup) return [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type);
+      // A list can contain author IDs before the related database schema loads.
+      const mode = parseRollupTypeOption(field)?.show_as;
+
+      return mode === RollupDisplayMode.OriginalList || mode === RollupDisplayMode.UniqueList;
+    });
   const isHistory = dataSource?.type === 'history';
   const hasAttributionSort =
     sorts?.toArray().some((sort) => {
