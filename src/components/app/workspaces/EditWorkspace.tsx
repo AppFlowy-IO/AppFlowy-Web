@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { ERROR_CODE } from '@/application/constants';
 import { NormalModal } from '@/components/_shared/modal';
-import { HIDDEN_BUTTON_PROPS, MODAL_CLASSES, MODAL_PAPER_PROPS } from '@/components/app/workspaces/modal-props';
+import { MODAL_CLASSES, MODAL_PAPER_PROPS } from '@/components/app/workspaces/modal-props';
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,8 +67,7 @@ function EditWorkspace({
       }
       classes={MODAL_CLASSES}
       PaperProps={MODAL_PAPER_PROPS}
-      okButtonProps={HIDDEN_BUTTON_PROPS}
-      cancelButtonProps={HIDDEN_BUTTON_PROPS}
+      showActions={false}
     >
       <div className='grid gap-4'>
         <div className='grid gap-3'>
@@ -99,7 +98,7 @@ function EditWorkspace({
           />
         </div>
       </div>
-      <div className='flex w-full justify-end gap-3 mt-4'>
+      <div data-testid='workspace-edit-actions' className='mt-4 flex w-full justify-end gap-3'>
         <Button variant='outline' onClick={() => openOnChange?.(false)}>
           {t('button.cancel')}
         </Button>
