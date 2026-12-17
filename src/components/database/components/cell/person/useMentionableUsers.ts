@@ -75,6 +75,9 @@ export function peekMentionableUsers(workspaceId: string | undefined): readonly 
 /** Await names before persisting a derived value; a cold cache is not an empty member list. */
 export async function loadMentionableUsers(workspaceId: string | undefined): Promise<readonly MentionablePerson[]> {
   if (!workspaceId) throw new Error('A workspace is required to resolve formula member names');
+  const pending = refreshes.get(workspaceId);
+
+  if (pending) return pending;
   const cached = cache.get(workspaceId);
 
   if (isMemoryCacheValid(cached)) return cached.users;
@@ -220,35 +223,34 @@ export function useMentionableUsers() {
   const fetchUsers = useCallback(async (forceRefresh = false) => {
     if (!workspaceId) return;
 
-    // 1. Check in-memory cache first (fastest)
+    // Consumers mounted during a refresh must join it to receive the completed roster.
+    const needsApi = forceRefresh || refreshes.has(workspaceId);
     const memoryCached = cache.get(workspaceId);
 
-    if (!forceRefresh && isMemoryCacheValid(memoryCached)) {
+    if (!needsApi && isMemoryCacheValid(memoryCached)) {
       setUsers(memoryCached.users);
       return;
     }
 
     // A cold picker cannot label missing selections until IndexedDB or the API resolves them.
     setLoading(true);
-    const { users: diskUsers, fresh } = forceRefresh
+    const { users: diskUsers, fresh } = needsApi
       ? { users: [] as MentionablePerson[], fresh: false }
       : await loadFromDiskDeduplicated(workspaceId);
 
     if (workspaceIdRef.current !== workspaceId) return;
 
     if (diskUsers.length > 0) {
-      // Populate in-memory cache from disk
-      cacheUsers(workspaceId, diskUsers);
+      // Individual profiles can be displayed now, but only a complete, fresh
+      // roster can satisfy other consumers without a refresh.
       setUsers(diskUsers);
-
-      // If disk cache is still fresh, no need to fetch from API
       if (fresh) {
+        cacheUsers(workspaceId, diskUsers);
         setLoading(false);
         return;
       }
     }
 
-    // Fetch from API (disk cache expired or empty)
     try {
       const fetchedUsers = await refreshFromApi(workspaceId);
 
