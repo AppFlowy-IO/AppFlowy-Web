@@ -2954,7 +2954,8 @@
     },
     "emptyValue": "Leer",
     "groups": {
-      "count": "{{count}} Gruppen",
+      "count_one": "{{count}} Gruppe",
+      "count_other": "{{count}} Gruppen",
       "hideAll": "Alle ausblenden",
       "hideGroup": "Gruppe ausblenden",
       "noGroups": "Keine Gruppen",

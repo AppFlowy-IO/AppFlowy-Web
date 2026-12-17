@@ -65,7 +65,10 @@
   "chart.emptyState.title": "Gösterilecek veri yok",
   "chart.emptyValue": "Boş",
   "chart.groupBy": "Grupla",
-  "chart.groups.count": "{count} grup",
+  "chart.groups.count": {
+    "one": "{count} grup",
+    "other": "{count} grup"
+  },
   "chart.groups.hideAll": "Tümünü gizle",
   "chart.groups.hideGroup": "Grubu gizle",
   "chart.groups.noGroups": "Grup yok",

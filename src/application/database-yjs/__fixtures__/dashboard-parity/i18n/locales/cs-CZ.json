@@ -65,7 +65,12 @@
   "chart.emptyState.title": "Žádná data k zobrazení",
   "chart.emptyValue": "Prázdné",
   "chart.groupBy": "Seskupit podle",
-  "chart.groups.count": "Skupiny: {count}",
+  "chart.groups.count": {
+    "one": "Skupiny: {count}",
+    "few": "Skupiny: {count}",
+    "many": "Skupiny: {count}",
+    "other": "Skupiny: {count}"
+  },
   "chart.groups.hideAll": "Skrýt vše",
   "chart.groups.hideGroup": "Skrýt skupinu",
   "chart.groups.noGroups": "Žádné skupiny",

@@ -1484,7 +1484,8 @@
     },
     "emptyValue": "Κενό",
     "groups": {
-      "count": "{{count}} ομάδες",
+      "count_one": "{{count}} ομάδα",
+      "count_other": "{{count}} ομάδες",
       "hideAll": "Απόκρυψη όλων",
       "hideGroup": "Απόκρυψη ομάδας",
       "noGroups": "Καμία ομάδα",

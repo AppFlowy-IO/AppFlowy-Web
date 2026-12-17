@@ -65,7 +65,10 @@
   "chart.emptyState.title": "Δεν υπάρχουν δεδομένα για εμφάνιση",
   "chart.emptyValue": "Κενό",
   "chart.groupBy": "Ομαδοποίηση κατά",
-  "chart.groups.count": "{count} ομάδες",
+  "chart.groups.count": {
+    "one": "{count} ομάδα",
+    "other": "{count} ομάδες"
+  },
   "chart.groups.hideAll": "Απόκρυψη όλων",
   "chart.groups.hideGroup": "Απόκρυψη ομάδας",
   "chart.groups.noGroups": "Καμία ομάδα",

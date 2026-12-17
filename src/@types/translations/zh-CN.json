@@ -2326,7 +2326,7 @@
     },
     "emptyValue": "空",
     "groups": {
-      "count": "{{count}} 个分组",
+      "count_other": "{{count}} 个分组",
       "hideAll": "全部隐藏",
       "hideGroup": "隐藏分组",
       "noGroups": "没有分组",

@@ -65,7 +65,9 @@
   "chart.emptyState.title": "暂无可显示的数据",
   "chart.emptyValue": "空",
   "chart.groupBy": "分组依据",
-  "chart.groups.count": "{count} 个分组",
+  "chart.groups.count": {
+    "other": "{count} 个分组"
+  },
   "chart.groups.hideAll": "全部隐藏",
   "chart.groups.hideGroup": "隐藏分组",
   "chart.groups.noGroups": "没有分组",

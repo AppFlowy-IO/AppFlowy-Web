@@ -1844,7 +1844,7 @@
     },
     "emptyValue": "空白",
     "groups": {
-      "count": "{{count}} 個群組",
+      "count_other": "{{count}} 個群組",
       "hideAll": "全部隱藏",
       "hideGroup": "隱藏群組",
       "noGroups": "沒有群組",

@@ -771,7 +771,8 @@
     },
     "emptyValue": "خالی",
     "groups": {
-      "count": "{{count}} گروه",
+      "count_one": "{{count}} گروه",
+      "count_other": "{{count}} گروه",
       "hideAll": "پنهان کردن همه",
       "hideGroup": "پنهان کردن گروه",
       "noGroups": "گروهی وجود ندارد",

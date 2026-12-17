@@ -65,7 +65,13 @@
   "chart.emptyState.title": "Níl aon sonraí le taispeáint",
   "chart.emptyValue": "Folamh",
   "chart.groupBy": "Grúpáil de réir",
-  "chart.groups.count": "Grúpaí: {count}",
+  "chart.groups.count": {
+    "one": "Grúpaí: {count}",
+    "two": "Grúpaí: {count}",
+    "few": "Grúpaí: {count}",
+    "many": "Grúpaí: {count}",
+    "other": "Grúpaí: {count}"
+  },
   "chart.groups.hideAll": "Folaigh gach ceann",
   "chart.groups.hideGroup": "Folaigh an grúpa",
   "chart.groups.noGroups": "Gan grúpaí",

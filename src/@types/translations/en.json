@@ -5308,7 +5308,8 @@
       "notEqual": "Not equal"
     },
     "groups": {
-      "count": "{{count}} groups",
+      "count_one": "{{count}} group",
+      "count_other": "{{count}} groups",
       "visibleOfTotal": "{{visible}} of {{total}}",
       "hideAll": "Hide all",
       "showAll": "Show all",

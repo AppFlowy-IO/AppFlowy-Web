@@ -2999,7 +2999,7 @@
     },
     "emptyValue": "ว่างเปล่า",
     "groups": {
-      "count": "{{count}} กลุ่ม",
+      "count_other": "{{count}} กลุ่ม",
       "hideAll": "ซ่อนทั้งหมด",
       "hideGroup": "ซ่อนกลุ่ม",
       "noGroups": "ไม่มีกลุ่ม",
