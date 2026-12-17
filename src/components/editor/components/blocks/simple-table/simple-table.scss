@@ -414,6 +414,32 @@
   .simple-table-menu-item:disabled .simple-table-menu-icon { background-color: var(--icon-tertiary); }
 }
 
+// Row and column menus keep their compact artwork independently of the block menu.
+.simple-table-axis-menu {
+  min-width: 220px !important;
+
+  .simple-table-menu-item {
+    border-radius: 0 !important;
+    padding: 6px 14px !important;
+    gap: 10px !important;
+  }
+
+  .simple-table-menu-color-icon {
+    @apply inline-block h-4 w-4 shrink-0 border border-border-primary;
+    border-radius: 50%;
+    background-color: var(--background-primary);
+  }
+
+  .simple-table-menu-icon.header {
+    margin-inline: 1.5px;
+  }
+
+  .simple-table-menu-item:focus-visible {
+    outline: 2px solid var(--border-theme-thick);
+    outline-offset: -2px;
+  }
+}
+
 .simple-table .simple-table-action-btn,
 .simple-table-action-buttons-container > div {
   touch-action: none;

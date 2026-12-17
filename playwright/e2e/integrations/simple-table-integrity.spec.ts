@@ -472,9 +472,12 @@ test.describe('table interactions', () => {
     const colors = await style();
 
     expect(colors.every(Boolean)).toBe(true);
-    const ink = (r:number,c:number) => cell(page,r,c).locator('[data-slate-string]').evaluate(el=>getComputedStyle(el).color);
+    const ink = (r: number, c: number) =>
+      cell(page, r, c)
+        .locator('[data-slate-string]')
+        .evaluate((el) => getComputedStyle(el).color);
 
-    expect(await ink(1,1)).not.toBe(await ink(1,0));
+    expect(await ink(1, 1)).not.toBe(await ink(1, 0));
     await open(page, 'Cell');
     await button(page, 'Clear contents').click();
     await check(page, [initial[0], ['Delta', '', 'Fox'], initial[2]]);
@@ -490,6 +493,30 @@ test.describe('table interactions', () => {
     ).toHaveCount(0);
   });
 
+  for (const kind of ['Row', 'Column']) {
+    test(kind + ' keeps its circular grip and compact menu icons', async ({ page }) => {
+      await cell(page, 0, 0).hover();
+      const grip = table(page).getByRole('button', { name: kind + ' actions' });
+
+      await expect(grip).toHaveCSS('width', '20px');
+      await expect(grip).toHaveCSS('height', '20px');
+      await expect(grip).toHaveCSS('border-radius', '50%');
+      await expect(grip.locator('svg')).toHaveCSS('width', '14px');
+      await expect(grip.locator('path')).toHaveAttribute('d', kind === 'Row' ? 'M4 5.5h6M4 8.5h6' : 'M5.5 4v6M8.5 4v6');
+      await grip.click();
+      await expect(grip).toHaveCSS('border-radius', '50%');
+      await expect(button(page, 'Delete')).toHaveCSS('border-radius', '0px');
+      await expect(button(page, 'Delete').locator('.simple-table-menu-icon')).toHaveCSS('width', '16px');
+      await expect(button(page, 'Color').locator('.simple-table-menu-color-icon')).toHaveCSS('border-radius', '50%');
+      await expect(button(page, 'Align').locator('.submenu-arrow')).toHaveCSS('width', '12px');
+      await button(page, 'Align').hover();
+      await expect(page.getByRole('menuitemradio', { name: 'Center' }).locator('svg').first()).toHaveCSS(
+        'width',
+        '16px'
+      );
+    });
+  }
+
   test('first row menu uses shared controls and keyboard navigation', async ({ page }) => {
     await open(page, 'Row', 0, 0);
     const toggle = page.getByRole('switch', { name: 'Header row' });
@@ -497,7 +524,6 @@ test.describe('table interactions', () => {
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(table(page)).toHaveClass(/enable-header-row/);
-    await expect(button(page, 'Delete').locator('.simple-table-menu-icon')).toHaveCSS('width', '20px');
     await button(page, 'Align').focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeFocused();

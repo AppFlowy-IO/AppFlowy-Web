@@ -18,6 +18,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import { Target, uniformAlignment } from './SimpleTable.styles';
+import { SimpleTableMenuIcons } from './SimpleTableMenuIcons';
+
+const axisPaths = {
+  [TableAlignType.Left]: 'M3 4h10M3 8h6M3 12h8',
+  [TableAlignType.Center]: 'M3 4h10M5 8h6M4 12h8',
+  [TableAlignType.Right]: 'M3 4h10M7 8h6M5 12h8',
+};
 
 const choices = [
   [TableAlignType.Left, Left],
@@ -39,19 +46,40 @@ export function TableAlignmentMenu({
   onSelect: (align: TableAlignType) => void;
 }) {
   const { t } = useTranslation();
+  const axisMenu = !!target && (target.row === undefined || target.column === undefined);
   const current = table ? uniformAlignment(table, target) : undefined;
 
   return (
-    <TableSubmenu label={label} icon={<Left className='h-5 w-5 text-icon-primary' />}>
+    <TableSubmenu
+      label={label}
+      axisMenu={axisMenu}
+      icon={axisMenu ? SimpleTableMenuIcons.align : <Left className='h-5 w-5 text-icon-primary' />}
+    >
       <DropdownMenuRadioGroup value={current ?? ''}>
         {choices.map(([value, Icon]) => (
           <DropdownMenuRadioItem
             key={value}
             value={value}
-            className='cursor-pointer gap-2 rounded-300 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick'
+            className={`cursor-pointer gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick ${
+              axisMenu ? 'rounded-none' : 'rounded-300'
+            }`}
             onSelect={() => onSelect(value)}
           >
-            <Icon className='h-5 w-5 text-icon-primary' />
+            {axisMenu ? (
+              <svg
+                width='16'
+                height='16'
+                viewBox='0 0 16 16'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='1.2'
+                strokeLinecap='round'
+              >
+                <path d={axisPaths[value]} />
+              </svg>
+            ) : (
+              <Icon className='h-5 w-5 text-icon-primary' />
+            )}
             {t(`document.plugins.googleDrive.align${value}`)}
             {value === current && <DropdownMenuItemTick />}
           </DropdownMenuRadioItem>
@@ -69,10 +97,12 @@ export function TableAlignmentMenu({
 export function TableSubmenu({
   label,
   icon,
+  axisMenu,
   children,
 }: {
   label: string;
   icon: React.ReactNode;
+  axisMenu?: boolean;
   children: React.ReactNode;
 }) {
   const [mode, setMode] = useState<'hover' | 'focus' | null>(null);
@@ -122,7 +152,11 @@ export function TableSubmenu({
         >
           {icon}
           {label}
-          <Chevron className='ml-auto h-5 w-5 text-icon-tertiary [&_path]:stroke-current' />
+          {axisMenu ? (
+            SimpleTableMenuIcons.submenuArrow
+          ) : (
+            <Chevron className='ml-auto h-5 w-5 text-icon-tertiary [&_path]:stroke-current' />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

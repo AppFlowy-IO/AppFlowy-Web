@@ -39,16 +39,22 @@ function Colors({
   value,
   onChange,
   text = false,
+  axisMenu = false,
 }: {
   label: string;
   value?: string;
   onChange: (id: string) => void;
   text?: boolean;
+  axisMenu?: boolean;
 }) {
   const { t } = useTranslation();
 
   return (
-    <TableSubmenu label={label} icon={<Palette className='h-5 w-5 text-icon-primary' />}>
+    <TableSubmenu
+      label={label}
+      axisMenu={axisMenu}
+      icon={axisMenu ? icons.color : <Palette className='h-5 w-5 text-icon-primary' />}
+    >
       <div className='simple-table-color-picker p-2'>
         <div className='mb-2 text-xs text-text-secondary'>
           {text ? label : t('document.plugins.table.bgColor', 'Background color')}
@@ -162,7 +168,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
             className={
               cell
                 ? 'simple-table-cell-actions bg-surface-layer-03'
-                : 'simple-table-action-btn ' + (open ? 'active' : '')
+                : 'simple-table-action-btn h-5 w-5 rounded-[50%] p-0 ' + (open ? 'active' : '')
             }
             onPointerDown={(e) => {
               if (axis !== 'cell') drag.start(e, { axis, index });
@@ -203,7 +209,9 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
 
             controls[(i + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length]?.focus();
           }}
-          className='simple-table-context-menu simple-table-block-menu z-[1400] flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto bg-surface-layer-04 p-2'
+          className={`simple-table-context-menu z-[1400] flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto bg-surface-layer-04 ${
+            cell ? 'simple-table-block-menu p-2' : 'simple-table-axis-menu py-1'
+          }`}
         >
           {!cell && (
             <>
@@ -241,6 +249,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
             />
           )}
           <Colors
+            axisMenu={!cell}
             label={cell ? label('cellBackgroundColor', 'Cell background color') : label('color', 'Color')}
             value={cell ? cell.data?.bgColor : table.data[colorKey]?.[index]}
             onChange={(value) =>
