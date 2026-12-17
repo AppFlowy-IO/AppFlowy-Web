@@ -2735,6 +2735,9 @@
   "timeline": {
     "menuName": "时间线"
   },
+  "presentationErrors": {
+    "accountingUnavailable": "暂时无法查询 AI 剩余额度。请几分钟后重试。"
+  },
   "userError": {
     "CONTENT_UNAVAILABLE": "无法找到该内容。",
     "SIGN_UP_RESTRICTED": "不允许此邮箱地址进行注册。请联系管理员请求访问权限。"

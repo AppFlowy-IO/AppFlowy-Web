@@ -2275,6 +2275,9 @@
   "timeline": {
     "menuName": "時間軸"
   },
+  "presentationErrors": {
+    "accountingUnavailable": "暫時無法查詢 AI 剩餘額度。請幾分鐘後再試一次。"
+  },
   "userError": {
     "CONTENT_UNAVAILABLE": "無法找到該內容。",
     "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。"

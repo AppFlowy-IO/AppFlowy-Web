@@ -1,5 +1,6 @@
 /** Authenticated Cloud transport. All presentation bodies are explicit allowlisted DTOs. */
 import axios, { type AxiosRequestConfig } from 'axios';
+import i18next from 'i18next';
 
 import { getAxiosInstance } from '@/application/services/js-services/http';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
@@ -81,6 +82,12 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 /** Readable text for a Cloud reason, or undefined when the reason has none. */
 export function presentationErrorMessage(reason: string): string | undefined {
+  if (reason === 'AI_ACCOUNTING_UNAVAILABLE') {
+    // Resolve on each failure, after the active workspace language has loaded.
+    return i18next.t('presentationErrors.accountingUnavailable') ||
+      'We couldn’t check your AI allowance. Please try again in a few minutes.';
+  }
+
   return Object.hasOwn(ERROR_MESSAGES, reason) ? ERROR_MESSAGES[reason] : undefined;
 }
 
