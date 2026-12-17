@@ -167,7 +167,7 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
       if (!dragged.current) {
         if (Math.hypot(lastX - x, lastY - y) < 5) return;
         dragged.current = true;
-        context.setIsMenuOpen(true);
+        context.setInteraction('drag');
         if (!limits) frame = requestAnimationFrame(scroll);
       }
 
@@ -185,7 +185,7 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       if (dragged.current) {
         setPreview(undefined);
-        context?.setIsMenuOpen(false);
+        context?.setInteraction(null);
         context?.setHoveringCell(null);
       }
     }

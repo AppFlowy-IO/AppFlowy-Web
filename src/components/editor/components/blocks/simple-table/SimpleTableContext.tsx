@@ -7,6 +7,8 @@ export interface SimpleTableCellPosition {
   col: number;
 }
 
+export type TableInteraction = 'cell' | 'row' | 'column' | 'drag' | null;
+
 export interface SimpleTableContextValue {
   tableNode: SimpleTableNode;
   highlights?: Map<string, string>;
@@ -17,8 +19,8 @@ export interface SimpleTableContextValue {
   hoveringCell: { row: number; col: number } | null;
   readOnly: boolean;
   setHoveringCell: (cell: { row: number; col: number } | null) => void;
-  isMenuOpen: boolean;
-  setIsMenuOpen: (open: boolean) => void;
+  interaction: TableInteraction;
+  setInteraction: React.Dispatch<React.SetStateAction<TableInteraction>>;
 }
 
 export const SimpleTableContext = createContext<SimpleTableContextValue | null>(null);

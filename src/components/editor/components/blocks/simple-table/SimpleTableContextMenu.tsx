@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
@@ -103,13 +103,14 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const context = useSimpleTableContext();
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const open = context?.interaction === axis;
+  const trigger = useRef<HTMLButtonElement>(null);
   const drag = useTableDrag();
-  const setMenu = context?.setIsMenuOpen;
+  const setMenu = context?.setInteraction;
 
   useEffect(() => {
-    if (open) return () => setMenu?.(false);
-  }, [open, setMenu]);
+    if (open) return () => setMenu?.((active) => (active === axis ? null : active));
+  }, [axis, open, setMenu]);
 
   if (!context || context.readOnly) return null;
   const { tableNode: table, rowCount, columnCount } = context;
@@ -132,8 +133,8 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const remove = row ? CustomEditor.deleteTableRow : CustomEditor.deleteTableColumn;
   const update = (data: Record<string, unknown>) => CustomEditor.updateTableData(editor, cell?.blockId ?? id, data);
   const toggle = (next: boolean) => {
-    setOpen(next);
-    setMenu?.(next);
+    if (!next && !open) return;
+    context.setInteraction(next ? axis : null);
     if (!next) context.setHoveringCell(null);
   };
 
@@ -163,6 +164,8 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
         <PopoverTrigger asChild>
           <Button
             variant='ghost'
+            ref={trigger}
+            data-table-menu-trigger={axis}
             size='icon-sm'
             aria-label={row ? 'Row actions' : cell ? 'Cell actions' : 'Column actions'}
             className={
@@ -199,6 +202,14 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
           align={row ? 'start' : 'center'}
           sideOffset={4}
           collisionPadding={8}
+          onInteractOutside={(event) => {
+            // Keep the grips mounted through pointerdown so the sibling click can switch menus.
+            const sibling = event.target instanceof Element && event.target.closest('[data-table-menu-trigger]');
+
+            if (sibling && trigger.current?.closest('.simple-table-action-overlay')?.contains(sibling)) {
+              event.preventDefault();
+            }
+          }}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onKeyDown={(event) => {
             if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !event.currentTarget.contains(event.target as Node))

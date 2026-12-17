@@ -236,10 +236,11 @@
   }
 
   .simple-table-add-corner-btn {
-    @apply absolute flex items-center justify-center cursor-pointer pointer-events-auto;
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
+    @apply absolute pointer-events-auto touch-none cursor-nwse-resize focus-visible:outline focus-visible:outline-2 focus-visible:outline-border-theme-thick;
+    &:focus-visible,
+    &:active {
+      opacity: 1;
+    }
     background-color: var(--fill-list-active);
     opacity: 0;
     transition: opacity 0.15s ease;

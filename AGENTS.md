@@ -298,6 +298,8 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## Simple Table data integrity (2026-12-16)
 
+- Use a dedicated diagonal resize icon button at the table corner. Its tooltip explains dragging both axes and clicking to add one row and one column.
+- Switching directly from Cell actions to Row or Column actions must leave only the requested menu open, including when a cell submenu was visible. Check the alignment tick and keyboard focus against the rendered text after inherited and explicit changes. Mixed rows and columns have no tick.
 - Row and column menu correction (2026-12-17). Preserve the 20px circular grips, 14px two-line glyphs, original compact action icons and square-edged menu rows. Verify both grips open and closed in both themes separately from cell and block actions.
 - Phase 2. Move existing child IDs and project changes into Slate on all replicas, including Undo/Redo. Keep drag shrinking limited to empty trailing cells and preserve at least one row and column. Fit to the available width down to Flutter’s 36px column minimum.
 - For conflicting row and column alignment, the latest Web action wins. Cell overrides take priority until reset. Keep the tie-breaker with the cell because Flutter remaps its known axis maps only. Check the Web → Flutter reorder → Web return path and distinguish native display from preservation.

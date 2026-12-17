@@ -114,7 +114,16 @@ export function TableSubmenu({
 
   useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
-    if (mode === 'focus') panel.current?.querySelector<HTMLElement>('[role=menuitemradio]')?.focus();
+    if (mode !== 'focus') return;
+    // Radix initially focuses the first item when its portal mounts.
+    const frame = requestAnimationFrame(() => {
+      const menu = panel.current;
+      const selected = menu?.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]');
+
+      (selected ?? menu?.querySelector<HTMLElement>('[role=menuitemradio]'))?.focus();
+    });
+
+    return () => cancelAnimationFrame(frame);
   }, [mode]);
 
   const leave = () => {
@@ -160,7 +169,6 @@ export function TableSubmenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        ref={panel}
         side='right'
         sideOffset={12}
         align='start'
@@ -180,7 +188,7 @@ export function TableSubmenu({
           }
         }}
       >
-        {children}
+        <div ref={panel}>{children}</div>
       </DropdownMenuContent>
     </DropdownMenu>
   );

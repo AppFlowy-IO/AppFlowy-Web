@@ -26,7 +26,7 @@ const SimpleTable = memo(
 
       const [isHoveringTable, setIsHoveringTable] = useState(false);
       const [hoveringCell, setHoveringCell] = useState<{ row: number; col: number } | null>(null);
-      const [isMenuOpen, setIsMenuOpen] = useState(false);
+      const [interaction, setInteraction] = useState<SimpleTableContextValue['interaction']>(null);
 
       const rowNodes = useMemo(() => rows.filter(isSimpleTableRowNode), [rows]);
       const renderedRows = useMemo(
@@ -110,10 +110,10 @@ const SimpleTable = memo(
       }, []);
 
       const handleMouseLeave = useCallback(() => {
-        if (isMenuOpen) return; // Don't clear hover state while context menu is open
+        if (interaction) return; // Don't clear hover state while context menu is open
         setIsHoveringTable(false);
         setHoveringCell(null);
-      }, [isMenuOpen]);
+      }, [interaction]);
 
       const contextValue = useMemo<SimpleTableContextValue>(
         () => ({
@@ -126,10 +126,10 @@ const SimpleTable = memo(
           hoveringCell,
           readOnly,
           setHoveringCell,
-          isMenuOpen,
-          setIsMenuOpen,
+          interaction,
+          setInteraction,
         }),
-        [node, highlights, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, isMenuOpen]
+        [node, highlights, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, interaction]
       );
 
       return (

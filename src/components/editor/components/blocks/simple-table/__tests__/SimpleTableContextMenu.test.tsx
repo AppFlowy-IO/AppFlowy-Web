@@ -17,9 +17,8 @@ jest.mock('@/application/slate-yjs/command', () => ({
 const mockUpdateTableData = jest.mocked(CustomEditor.updateTableData);
 
 function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableData = {}, readOnly = false) {
-  const setIsMenuOpen = jest.fn();
-
   function Harness() {
+    const [interaction, setInteraction] = useState<SimpleTableContextValue['interaction']>(null);
     const [data, setData] = useState(initialData);
 
     mockUpdateTableData.mockImplementation((_, __, updates) => {
@@ -35,8 +34,8 @@ function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableD
       hoveringCell: null,
       readOnly,
       setHoveringCell: jest.fn(),
-      isMenuOpen: false,
-      setIsMenuOpen,
+      interaction,
+      setInteraction,
     };
 
     return (
@@ -57,7 +56,7 @@ function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableD
     fireEvent.click(trigger);
   }
 
-  return { ...result, trigger, openMenu, setIsMenuOpen };
+  return { ...result, trigger, openMenu };
 }
 
 describe('Simple table header menus', () => {
@@ -67,7 +66,7 @@ describe('Simple table header menus', () => {
     { type: 'row' as const, label: 'Header row', flag: 'enable_header_row' },
     { type: 'column' as const, label: 'Header column', flag: 'enable_header_column' },
   ])('toggles $label from its label and switch, and retains its state when reopened', async ({ type, label, flag }) => {
-    const { openMenu, setIsMenuOpen } = renderMenu(type);
+    const { openMenu } = renderMenu(type);
 
     openMenu();
     const control = screen.getByRole<HTMLButtonElement>('switch', { name: label });
@@ -77,7 +76,6 @@ describe('Simple table header menus', () => {
     expect(mockUpdateTableData).toHaveBeenLastCalledWith(mockEditor, 'table', { [flag]: true });
     expect(control.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('switch', { name: label })).toBe(control);
-    expect(setIsMenuOpen).not.toHaveBeenCalledWith(false);
 
     fireEvent.keyDown(control, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('switch', { name: label })).toBeNull());

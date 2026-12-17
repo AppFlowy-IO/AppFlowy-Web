@@ -41,7 +41,7 @@ const SimpleTableCell = forwardRef<HTMLTableCellElement, EditorElementProps<Simp
 
     // Report hover state to parent context
     const handleMouseEnter = useCallback(() => {
-      if (readOnly || context?.isMenuOpen) return;
+      if (readOnly || context?.interaction) return;
       context?.setHoveringCell({ row: rowIndex, col: colIndex });
     }, [context, rowIndex, colIndex, readOnly]);
 

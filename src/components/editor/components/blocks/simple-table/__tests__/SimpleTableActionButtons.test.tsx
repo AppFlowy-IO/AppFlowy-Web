@@ -23,7 +23,7 @@ function Harness({ readOnly = false, tableNode = node }: { readOnly?: boolean; t
   const context: SimpleTableContextValue = {
     tableNode, rowCount: 2, columnCount: 2, cellPositionById: new Map(),
     isHoveringTable: true, hoveringCell: null, readOnly,
-    setHoveringCell: jest.fn(), isMenuOpen: false, setIsMenuOpen: jest.fn(),
+    setHoveringCell: jest.fn(), interaction: null, setInteraction: jest.fn(),
   };
 
   return (

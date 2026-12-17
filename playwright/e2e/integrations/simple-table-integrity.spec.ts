@@ -389,6 +389,23 @@ test.describe('table interactions', () => {
     });
   }
 
+  test('corner button explains both gestures and adds one row and column on click', async ({ page }) => {
+    await cell(page, 2, 2).hover();
+    const corner = table(page).getByRole('button', { name: 'Click to add a new row and column' });
+
+    await corner.hover();
+    await expect(corner).toHaveCSS('cursor', 'nwse-resize');
+    await expect(corner.locator('svg')).toBeVisible();
+    await expect(page.getByRole('tooltip')).toHaveText(
+      'Drag to add or remove rows and columns together. Click to add one of each.'
+    );
+    await corner.click();
+    await expect(page.getByRole('tooltip')).toBeHidden();
+    await check(page, [...initial.map((row) => [...row, '']), ['', '', '', '']]);
+    await undo(page);
+    await check(page, initial);
+  });
+
   test('corner expands and shrinks only empty edges in one history step', async ({ page }) => {
     const handle = '.simple-table-add-corner-btn';
     const expanded = [...initial.map((row) => [...row, '', '']), Array(5).fill(''), Array(5).fill('')];
@@ -429,6 +446,57 @@ test.describe('table interactions', () => {
     );
     await pull(page, '.simple-table-add-col-btn', -160, 0);
     await check(page, initial);
+  });
+
+  for (const kind of ['Row', 'Column']) {
+    test('Cell switches directly to ' + kind + ' without stacking menus', async ({ page }) => {
+      await open(page, 'Cell');
+      await expect(button(page, 'Cell background color')).toBeVisible();
+      if (kind === 'Row') {
+        await button(page, 'Align').hover();
+        await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeVisible();
+      }
+
+      await table(page).getByRole('button', { name: kind + ' actions' }).click();
+      await expect(button(page, kind === 'Row' ? 'Insert above' : 'Insert left')).toBeVisible();
+      await expect(page.locator('.simple-table-context-menu')).toHaveCount(1);
+      await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+      await expect(button(page, 'Cell background color')).toHaveCount(0);
+      await button(page, 'Clear contents').click();
+      await check(page, initial.map((row, r) => row.map((text, c) => ((kind === 'Row' ? r : c) === 1 ? '' : text))));
+    });
+  }
+
+  test('Align checks and focuses the rendered direction and leaves mixed axes unchecked', async ({ page }) => {
+    const inspect = async (kind: string, direction?: string) => {
+      await open(page, kind);
+      await button(page, 'Align').focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('menuitemradio', { name: direction ?? 'Left' })).toBeFocused();
+      const checked = page.getByRole('menuitemradio', { checked: true });
+
+      if (direction) {
+        await expect(checked).toHaveText(direction);
+        await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCSS('text-align', direction.toLowerCase());
+      } else await expect(checked).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(button(page, 'Align')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+    };
+
+    await open(page, 'Column');
+    await button(page, 'Align').click();
+    await page.getByRole('menuitemradio', { name: 'Center' }).click();
+    await inspect('Column', 'Center');
+    await inspect('Cell', 'Center');
+    await inspect('Row');
+    await open(page, 'Row');
+    await button(page, 'Align').click();
+    await page.getByRole('menuitemradio', { name: 'Right' }).click();
+    await inspect('Row', 'Right');
+    await inspect('Cell', 'Right');
+    await inspect('Column');
   });
 
   test('latest axis alignment wins, individual alignment stays local', async ({ page }) => {

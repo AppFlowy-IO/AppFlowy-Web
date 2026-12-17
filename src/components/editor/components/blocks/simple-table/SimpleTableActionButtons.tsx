@@ -1,12 +1,16 @@
+import { MoveDiagonal2 } from 'lucide-react';
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useSlateStatic } from 'slate-react';
+import { useTranslation } from 'react-i18next';
+import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { revealSimpleTableRow } from './SimpleTable.scroll';
 import { useSimpleTableContext } from './SimpleTableContext';
-import { useTableDrag } from './useTableDrag';
+import { tableCommand, useTableDrag } from './useTableDrag';
 
 function PlusIcon({ className }: { className?: string }) {
   return (
@@ -32,11 +36,13 @@ interface TableLayout {
  * visible area for horizontal positioning (so buttons stay visible).
  */
 export function SimpleTableActionButtons() {
+  const { t } = useTranslation();
   const context = useSimpleTableContext();
   const editor = useSlateStatic() as YjsEditor;
   const containerRef = useRef<HTMLDivElement>(null);
   const revealAddedRow = useRef(false);
   const horizontalScrollFrame = useRef<number | null>(null);
+  const [showHint, setShowHint] = useState(false);
   const [layout, setLayout] = useState<TableLayout | null>(null);
   const tableBlockId = context?.tableNode.blockId;
   const readOnly = context?.readOnly ?? true;
@@ -146,11 +152,11 @@ export function SimpleTableActionButtons() {
   }, [editor, tableBlockId, scrollToRight]);
 
   const handleAddBoth = useCallback((e: MouseEvent) => {
-    e.preventDefault();
     e.stopPropagation();
     if (!tableBlockId || editor.readOnly) return;
     revealAddedRow.current = true;
-    CustomEditor.addTableRowAndColumn(editor, tableBlockId);
+    tableCommand(editor, () => CustomEditor.addTableRowAndColumn(editor, tableBlockId));
+    ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
     scrollToRight();
   }, [editor, tableBlockId, scrollToRight]);
 
@@ -201,19 +207,36 @@ export function SimpleTableActionButtons() {
             <PlusIcon className="text-text-caption" />
           </div>
 
-          {/* Add Corner — bottom-right of visible area */}
-          <div
-            className="simple-table-add-corner-btn"
-            onPointerDown={event=>drag.start(event,{axis:'both'})}
-            onClick={event=>{if (!drag.dragged.current || !event.detail) handleAddBoth(event);}}
-            title="Click to add a new row and column"
-            style={{
-              left: layout.scrollLeft + layout.scrollWidth,
-              top: layout.scrollTop + layout.tableHeight,
-            }}
-          >
-            <PlusIcon className="text-text-caption" />
-          </div>
+          <Tooltip open={showHint && context.interaction !== 'drag'} onOpenChange={setShowHint}>
+            <TooltipTrigger asChild>
+              <Button
+                type='button'
+                variant='ghost'
+                size='icon-sm'
+                aria-label={t('document.plugins.simpleTable.clickToAddNewRowAndColumn', 'Click to add a new row and column')}
+                className='simple-table-add-corner-btn'
+                onPointerDown={(event) => {
+                  setShowHint(false);
+                  drag.start(event, { axis: 'both' });
+                }}
+                onClick={(event) => {
+                  if (!drag.dragged.current || !event.detail) handleAddBoth(event);
+                }}
+                style={{
+                  left: layout.scrollLeft + layout.scrollWidth,
+                  top: layout.scrollTop + layout.tableHeight,
+                }}
+              >
+                <MoveDiagonal2 size={16} aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side='top' sideOffset={6}>
+              {t(
+                'document.plugins.simpleTable.resizeRowsAndColumns',
+                'Drag to add or remove rows and columns together. Click to add one of each.'
+              )}
+            </TooltipContent>
+          </Tooltip>
         </>
       )}
     </div>
