@@ -112,6 +112,11 @@ export interface AtomicCreationReceipt<K extends AtomicCreationKind = AtomicCrea
   outcome: 'applied' | 'already_applied';
   result: AtomicCreationResults[K];
 }
+export interface GridFieldNames {
+  name: string;
+  type: string;
+  done: string;
+}
 export interface AtomicCreationRecord<K extends AtomicCreationKind = AtomicCreationKind> {
   id: string;
   serverUrl: string;
@@ -124,6 +129,8 @@ export interface AtomicCreationRecord<K extends AtomicCreationKind = AtomicCreat
   requestJson: string;
   state: 'pending' | 'committed';
   receiptJson?: string;
+  /** Creator's field names for hydration. The V1 HTTP recipe only accepts a tab name. */
+  gridFieldNames?: GridFieldNames;
   /** Row-page edits accepted after sealing; separate from the immutable HTTP recipe. */
   rowDocumentStagingJson?: string;
   createdAt: number;

@@ -2458,6 +2458,11 @@
       "percentUncheckedTooltip": "チェックが入っていないページの割合を表示します。"
     },
     "menuName": "グリッド",
+    "defaultFields": {
+      "name": "名前",
+      "type": "種類",
+      "done": "完了"
+    },
     "referencedGridPrefix": "ビュー",
     "calculate": "計算",
     "calculationTypeLabel": {

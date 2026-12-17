@@ -1,9 +1,24 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { appLanguage } from '@/i18n/app-language';
+
 export function useAppLanguage(savedLanguage?: string) {
   const { i18n } = useTranslation();
   const preferredLanguage = savedLanguage?.trim();
+
+  useEffect(() => {
+    // A failed download can leave the requested tag different from the displayed language.
+    const syncDocumentLanguage = () => {
+      document.documentElement.lang = i18n.resolvedLanguage || 'en';
+    };
+
+    syncDocumentLanguage();
+    i18n.on('languageChanged', syncDocumentLanguage);
+    return () => {
+      i18n.off('languageChanged', syncDocumentLanguage);
+    };
+  }, [i18n]);
 
   useEffect(() => {
     let requestId = 0;
@@ -12,7 +27,7 @@ export function useAppLanguage(savedLanguage?: string) {
     };
 
     const detectLanguageChange = () => {
-      const language = preferredLanguage || window.navigator.language;
+      const language = appLanguage(preferredLanguage || window.navigator.language);
       const currentRequest = ++requestId;
 
       if (i18n.language === language) return;

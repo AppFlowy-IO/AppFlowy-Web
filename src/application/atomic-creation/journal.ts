@@ -222,6 +222,7 @@ export async function runAtomicCreation<K extends AtomicCreationKind, T>(options
   kind: K;
   request: AtomicCreationRequests[K];
   logicalTarget: string;
+  gridFieldNames?: AtomicCreationRecord<K>['gridFieldNames'];
   signal?: AbortSignal;
   onPrepared?: RecoveryOptions<K, T>['onPrepared'];
   beforeSubmit?: RecoveryOptions<K, T>['beforeSubmit'];
@@ -241,6 +242,7 @@ export async function runAtomicCreation<K extends AtomicCreationKind, T>(options
     logicalTarget,
     requestId: request.request_id,
     requestJson,
+    ...(options.gridFieldNames && { gridFieldNames: options.gridFieldNames }),
     state: 'pending',
     createdAt: Date.now(),
   };

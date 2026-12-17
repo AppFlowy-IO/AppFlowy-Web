@@ -2461,6 +2461,11 @@
       "percentUncheckedTooltip": "Shows the percentage of pages with an unchecked checkbox."
     },
     "menuName": "Grid",
+    "defaultFields": {
+      "name": "Name",
+      "type": "Type",
+      "done": "Done"
+    },
     "referencedGridPrefix": "View of",
     "calculate": "Calculate",
     "calculationTypeLabel": {
