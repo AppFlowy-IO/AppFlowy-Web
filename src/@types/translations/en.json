@@ -5335,6 +5335,8 @@
     "comingSoonToWeb": "Coming soon to the web 👋. You can use this feature right now on our desktop or mobile app."
   },
   "versionHistory": {
+    "noVersions": "No versions have been saved yet.",
+    "noMatches": "No versions match these filters.",
     "versionHistory": "Version history",
     "all": "All",
     "last7Days": "Last 7 days",

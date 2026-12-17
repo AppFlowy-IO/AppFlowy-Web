@@ -44,6 +44,7 @@ type VersionPreview = { viewId: string; versionId: string } & (
 
 type VersionPreviewBodyProps = {
   loading: boolean;
+  emptyMessage?: string;
   error: string | null;
   onRetry?: () => void;
   activeDoc: Y.Doc | null;
@@ -53,6 +54,7 @@ type VersionPreviewBodyProps = {
 
 const VersionPreviewBody = memo(function VersionPreviewBody({
   loading,
+  emptyMessage,
   error,
   onRetry,
   activeDoc,
@@ -78,7 +80,7 @@ const VersionPreviewBody = memo(function VersionPreviewBody({
   }
 
   if (!activeDoc) {
-    return null;
+    return emptyMessage ? <VersionHistoryEmptyState role='status'>{emptyMessage}</VersionHistoryEmptyState> : null;
   }
 
   return (
@@ -121,7 +123,7 @@ export function DocumentHistoryModal({
   const { isPro } = useSubscriptionPlan(getSubscriptions);
   const { t } = useTranslation();
   const [versions, setVersions] = useState<CollabVersionRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [error, setError] = useState<string | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [dateFilter, setDateFilter] = useState<'all' | 'last7Days' | 'last30Days' | 'last60Days'>('all');
@@ -330,8 +332,13 @@ export function DocumentHistoryModal({
   }, [clearPreviewDocs]);
 
   // Never show or restore the previous selection while the next preview is loading.
-  const currentPreview = preview?.viewId === viewId && preview.versionId === selectedVersionId ? preview : null;
-  const previewLoading = Boolean(selectedVersionId && previewCollabVersion && !currentPreview);
+  const hasSelection = visibleVersions.some((version) => version.versionId === selectedVersionId);
+  const currentPreview =
+    hasSelection && preview?.viewId === viewId && preview.versionId === selectedVersionId ? preview : null;
+  const previewLoading = Boolean(visibleVersions.length && previewCollabVersion && !currentPreview);
+  const emptyMessage = visibleVersions.length
+    ? undefined
+    : t(versions.length ? 'versionHistory.noMatches' : 'versionHistory.noVersions');
 
   return (
     <VersionHistoryDialog
@@ -356,7 +363,8 @@ export function DocumentHistoryModal({
       }
     >
       <VersionPreviewBody
-        loading={loading || previewLoading}
+        loading={loading || (!error && previewLoading)}
+        emptyMessage={emptyMessage}
         error={error ?? currentPreview?.error ?? null}
         onRetry={!error && currentPreview?.error ? retryPreview : undefined}
         activeDoc={currentPreview?.doc ?? null}

@@ -5364,6 +5364,8 @@
     "comingSoonToWeb": "Web版には近日対応予定です 👋 デスクトップアプリとモバイルアプリでは今すぐご利用いただけます。"
   },
   "versionHistory": {
+    "noVersions": "まだバージョンが保存されていません。",
+    "noMatches": "フィルターに一致するバージョンはありません。",
     "versionHistory": "バージョン履歴",
     "all": "すべて",
     "last7Days": "過去7日間",

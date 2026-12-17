@@ -2715,6 +2715,8 @@
     "menuName": "列表"
   },
   "versionHistory": {
+    "noVersions": "尚未保存任何版本。",
+    "noMatches": "没有符合筛选条件的版本。",
     "versionHistory": "版本历史",
     "all": "全部",
     "last7Days": "最近 7 天",

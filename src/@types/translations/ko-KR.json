@@ -3707,6 +3707,8 @@
     "menuName": "목록"
   },
   "versionHistory": {
+    "noVersions": "아직 저장된 버전이 없습니다.",
+    "noMatches": "필터와 일치하는 버전이 없습니다.",
     "versionHistory": "버전 기록",
     "all": "전체",
     "last7Days": "최근 7일",
