@@ -558,12 +558,18 @@ test.describe('table interactions', () => {
     await page.reload();
     await aligned(1, 1, 'right');
     await aligned(1, 0, 'center');
-    await align('Cell', 'Reset alignment');
+    const reset = page.getByRole('menuitem', { name: 'Reset alignment' });
+
+    await open(page, 'Cell');
+    await button(page, 'Align').hover();
+    await expect(reset).toBeEnabled();
+    await reset.click();
     await aligned(1, 1, 'center');
     await open(page, 'Cell');
     await button(page, 'Align').hover();
     await expect(page.getByRole('menuitemradio', { name: 'Center' })).toBeChecked();
-    await expect(page.getByRole('menuitemradio', { name: 'Reset alignment' })).toHaveCount(0);
+    await expect(reset).toBeVisible();
+    await expect(reset).toBeDisabled();
   });
 
   test('cell colors and Clear contents leave neighbors intact', async ({ page }) => {

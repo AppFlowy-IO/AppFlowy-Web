@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuItemTick,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -85,12 +86,12 @@ export function TableAlignmentMenu({
             {value === current && <DropdownMenuItemTick />}
           </DropdownMenuRadioItem>
         ))}
-        {reset && (
-          <DropdownMenuRadioItem value='default' onSelect={reset} className='cursor-pointer rounded-300'>
-            {t('document.plugins.simpleTable.resetAlignment', 'Reset alignment')}
-          </DropdownMenuRadioItem>
-        )}
       </DropdownMenuRadioGroup>
+      {target && !axisMenu && (
+        <DropdownMenuItem disabled={!reset} onSelect={reset}>
+          {t('document.plugins.simpleTable.resetAlignment', 'Reset alignment')}
+        </DropdownMenuItem>
+      )}
     </TableSubmenu>
   );
 }
