@@ -83,8 +83,7 @@ jest.mock('@/components/database/components/field/FieldCustomIcon', () => ({
 }));
 
 jest.mock('src/components/_shared/cutsom-icon/CustomIconPopover', () => ({
-  __esModule: true,
-  default: ({ children }: { children: ReactNode }) => <>{children}</>,
+  CustomIconPopover: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
 function makeView({
@@ -108,6 +107,7 @@ function makeView({
     children: [],
     icon: null,
     extra: {
+      is_space: false,
       database_id: databaseId,
       is_database_container: isContainer,
     },
@@ -356,6 +356,25 @@ describe('RelationCreationDialog', () => {
 
     expect(screen.getByTestId('relation-database-trigger').textContent).toContain('This database');
     expect(fieldNameValue()).toBe('Related To-dos');
+  });
+
+  it('keeps the limit trigger in place until a click switches dropdowns', async () => {
+    mockViews(defaultViewsById);
+    mockContext();
+    renderDialog();
+    await openDatabaseDropdown();
+
+    const candidate = await screen.findByTestId('relation-candidate-related-database');
+    const limit = screen.getByTestId('relation-limit-trigger');
+
+    // Removing the in-flow list before mouseup moves the trigger away from the pointer.
+    fireEvent.mouseDown(limit);
+    expect(candidate.isConnected).toBe(true);
+    fireEvent.mouseUp(limit);
+    fireEvent.click(limit);
+
+    expect(candidate.isConnected).toBe(false);
+    expect(screen.getByTestId(`relation-limit-option-${RelationLimit.OneOnly}`)).not.toBeNull();
   });
 
   it('offers both limit options and defaults to no limit', async () => {

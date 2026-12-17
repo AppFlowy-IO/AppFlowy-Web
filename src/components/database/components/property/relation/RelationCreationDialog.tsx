@@ -28,7 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
-import CustomIconPopover from 'src/components/_shared/cutsom-icon/CustomIconPopover';
+import { CustomIconPopover } from 'src/components/_shared/cutsom-icon/CustomIconPopover';
 
 import {
   formatCandidatePath,
@@ -85,12 +85,13 @@ function AFDropdown({
   useEffect(() => {
     if (!open) return;
 
-    const onPointerDown = (event: MouseEvent) => {
+    const onOutsideClick = (event: MouseEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
 
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    // Collapsing the list on mousedown moves controls below it before they receive the click.
+    document.addEventListener('click', onOutsideClick, true);
+    return () => document.removeEventListener('click', onOutsideClick, true);
   }, [open]);
 
   return (
@@ -329,7 +330,7 @@ export function RelationCreationDialog({
       }}
     >
       {/* Desktop separates each section by `spacing.xl` (16px). */}
-      <div className='grid gap-4'>
+      <div className='grid grid-cols-1 gap-4'>
         <div>
           <SectionLabel>{t('board.propertyName')}</SectionLabel>
           {/*

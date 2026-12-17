@@ -51,7 +51,7 @@ beforeEach(() => {
     const row = await intent.registerRow();
 
     Y.applyUpdate(row, Y.encodeStateAsUpdate(intent.rowDoc));
-    const database = intent.databaseDoc.getMap('data').get('database') as YDatabase;
+    const database = intent.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
 
     intent.databaseDoc.transact(() => {
       database.get(K.views).forEach((view) => {
@@ -221,6 +221,44 @@ test.each(['database', 'row'] as const)(
 
     expect(getRelationRowIdsFromCell(cellOf(copy, relationFieldId))).toEqual([]);
     expect(fixture.reverseIds()).toEqual([sourceRowId]);
+  }
+);
+
+test.each(['removed', 'converted', 'retargeted'] as const)(
+  'leaves target data intact when its reciprocal field is %s while the row loads',
+  async (change) => {
+    const fixture: ReturnType<typeof createFixture> = createFixture({
+      loadTarget: async () => {
+        const goal = fixture.goalDatabaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+        const fields = goal.get(K.fields);
+
+        if (change === 'removed') {
+          fields.delete(reciprocalFieldId);
+          rowOf(fixture.target).get(K.cells).delete(reciprocalFieldId);
+        } else if (change === 'retargeted') {
+          fields.set(reciprocalFieldId, createRelationField(reciprocalFieldId, { database_id: 'another-db' }));
+        } else {
+          fields.get(reciprocalFieldId).set(K.type, FieldType.RichText);
+          const cell = cellOf(fixture.target, reciprocalFieldId);
+
+          cell.set(K.field_type, FieldType.RichText);
+          cell.set(K.data, 'Remote edit');
+        }
+
+        return fixture.target;
+      },
+    });
+    const { result } = renderHook(() => useDuplicateRowDispatch(), { wrapper: fixture.wrapper });
+
+    await act(async () => { await result.current(sourceRowId); });
+    const targetCell = cellOf(fixture.target, reciprocalFieldId);
+
+    if (change === 'removed') expect(targetCell).toBeUndefined();
+    else if (change === 'retargeted') expect(fixture.reverseIds()).toEqual([sourceRowId]);
+    else {
+      expect(targetCell.get(K.field_type)).toBe(FieldType.RichText);
+      expect(targetCell.get(K.data)).toBe('Remote edit');
+    }
   }
 );
 

@@ -907,6 +907,39 @@ test('Unsplash embeds the chosen image and unsafe source URLs remain disabled', 
   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveText('Copied to clipboard');
 });
 
+test('Photo Gallery keeps its height while the carousel loads', async ({ page, integrationsURL }) => {
+  const url = new URL(fixturePath, integrationsURL);
+
+  url.searchParams.set('seed', JSON.stringify({
+    type: 'multi_image',
+    data: { images: [{ url: new URL('/fixtures/ocean.png', integrationsURL).href }] },
+    children: [{ text: '' }],
+  }));
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.route('**/gallery/Carousel.tsx*', async (route) => {
+    await ready;
+    await route.continue();
+  });
+  const gallery = page.getByTestId('editor-content').locator('.gallery-block .embed-block');
+
+  await page.addInitScript(() => localStorage.removeItem('image-fixture'));
+  await page.goto(url.href);
+  try {
+    await expect(gallery.locator('[aria-busy="true"]')).toBeAttached();
+    await expect(gallery).toHaveCSS('height', '600px');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(gallery).toHaveCSS('height', '360px');
+  } finally {
+    release();
+  }
+  await expect(gallery.locator('.images-carousel .carousel-container')).toBeVisible();
+  await expect(gallery).toHaveCSS('height', '360px');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(gallery).toHaveCSS('height', '600px');
+});
+
 test('Photo Gallery opens on first insertion and preserves both paragraphs on reload', async ({ page }) => {
   const editor = page.getByTestId('editor-content');
   const gallery = editor.locator('[data-block-type="multi_image"]');

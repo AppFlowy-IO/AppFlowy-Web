@@ -1,4 +1,4 @@
-import React, { forwardRef, memo, Suspense, useCallback, useMemo, useState } from 'react';
+import { forwardRef, lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -18,19 +18,19 @@ import { resolveFileUrl } from '@/utils/file-storage-url';
 
 // Slate needs the selected block and its text leaf on the first render.
 // Only the populated carousel can suspend while its viewer loads.
-const Carousel = React.lazy(() => import('./Carousel'));
+const Carousel = lazy(() => import('./Carousel'));
 
 const GalleryBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<GalleryBlockNode>>(({ node, children, ...attributes }, ref) => {
     const { t } = useTranslation();
     const { workspaceId, viewId } = useEditorContext();
     const { images = [], layout = GalleryLayout.Carousel } = useMemo(() => node.data || {}, [node.data]);
-    const [openPreview, setOpenPreview] = React.useState(false);
-    const previewIndexRef = React.useRef(0);
+    const [openPreview, setOpenPreview] = useState(false);
+    const previewIndexRef = useRef(0);
     const [hovered, setHovered] = useState(false);
     const editor = useSlateStatic() as YjsEditor;
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
-    const emptyRef = React.useRef<HTMLDivElement>(null);
+    const emptyRef = useRef<HTMLDivElement>(null);
     const { openPopover } = usePopoverContext();
 
     const className = useMemo(() => {
@@ -123,7 +123,7 @@ const GalleryBlock = memo(
         >
           {photos.length > 0 ? (
             layout === GalleryLayout.Carousel ? (
-              <Suspense fallback={<div aria-busy='true' />}>
+              <Suspense fallback={<div className='carousel-container w-full' aria-busy='true' />}>
                 <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
               </Suspense>
             ) : (
