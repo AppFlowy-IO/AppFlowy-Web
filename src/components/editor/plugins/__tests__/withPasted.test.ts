@@ -1,4 +1,4 @@
-import { createEditor, Element, Text } from 'slate';
+import { createEditor, Editor, Element, Text } from 'slate';
 import { ReactEditor, withReact } from 'slate-react';
 
 import { BlockType, MentionType } from '@/application/types';
@@ -125,6 +125,56 @@ describe('withPasted', () => {
       toDOMNode.mockRestore();
       jest.useRealTimers();
     }
+  });
+
+  it('replaces the selected text when pasting plain text over an expanded selection', () => {
+    const editor = createEditorWithParagraph('Hello world');
+    editor.selection = {
+      anchor: { path: [0, 0], offset: 6 },
+      focus: { path: [0, 0], offset: 11 },
+    };
+
+    const handled = editor.insertTextData(createPasteData('everyone'));
+
+    expect(handled).toBe(true);
+    expect(paragraphLeaves(editor)).toEqual([{ text: 'Hello everyone' }]);
+  });
+
+  it('replaces all text when pasting after a select-all (Cmd+A / Ctrl+A) selection', () => {
+    const editor = createEditorWithParagraph('Original content to replace');
+    editor.selection = {
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 'Original content to replace'.length },
+    };
+
+    const handled = editor.insertTextData(createPasteData('New pasted content'));
+
+    expect(handled).toBe(true);
+    expect(paragraphLeaves(editor)).toEqual([{ text: 'New pasted content' }]);
+  });
+
+  it('replaces the selected text when pasting an internal page link over an expanded selection', () => {
+    const editor = createEditorWithParagraph('Link this text');
+    editor.selection = {
+      anchor: { path: [0, 0], offset: 0 },
+      focus: { path: [0, 0], offset: 'Link this text'.length },
+    };
+
+    const handled = editor.insertTextData(
+      createPasteData(`http://localhost:3000/app/${workspaceId}/${databaseViewId}`)
+    );
+
+    expect(handled).toBe(true);
+    const leaves = paragraphLeaves(editor);
+
+    expect(Editor.string(editor, [])).not.toContain('Link this text');
+    expect(leaves).toContainEqual({
+      text: '@',
+      mention: {
+        type: MentionType.PageRef,
+        page_id: databaseViewId,
+      },
+    });
   });
 
   it('keeps a link into another workspace as a plain link instead of an unresolvable mention', () => {
