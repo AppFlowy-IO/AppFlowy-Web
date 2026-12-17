@@ -103,19 +103,13 @@ export function SimpleTableActionButtons() {
     };
 
     updateLayout();
-    const observer = new MutationObserver(scheduleLayout);
-
-    observer.observe(rootWrapper, { childList: true, subtree: true, attributes: true });
-
     const resizeObserver = new ResizeObserver(scheduleLayout);
 
+    // The table can grow inside a fixed-width viewport without resizing its wrapper.
     resizeObserver.observe(rootWrapper);
-    const scrollContainer = rootWrapper.querySelector('.simple-table-scroll-container');
-
-    if (scrollContainer) resizeObserver.observe(scrollContainer);
+    rootWrapper.querySelectorAll('.simple-table-scroll-container, table').forEach((el) => resizeObserver.observe(el));
 
     return () => {
-      observer.disconnect();
       resizeObserver.disconnect();
       if (layoutFrame !== null) cancelAnimationFrame(layoutFrame);
       if (horizontalScrollFrame.current !== null) {
@@ -181,7 +175,7 @@ export function SimpleTableActionButtons() {
           <div
             className="simple-table-add-row-btn"
             onPointerDown={event=>drag.start(event,{axis:'row'})}
-            onClick={event=>{if (!drag.dragged.current || !event.detail) handleAddRow(event);}}
+            onClick={event=>{if (!drag.suppressClick.current || !event.detail) handleAddRow(event);}}
             title="Click to add a new row"
             style={{
               left: layout.scrollLeft,
@@ -196,7 +190,7 @@ export function SimpleTableActionButtons() {
           <div
             className="simple-table-add-col-btn"
             onPointerDown={event=>drag.start(event,{axis:'column'})}
-            onClick={event=>{if (!drag.dragged.current || !event.detail) handleAddCol(event);}}
+            onClick={event=>{if (!drag.suppressClick.current || !event.detail) handleAddCol(event);}}
             title="Click to add a new column"
             style={{
               left: layout.scrollLeft + layout.scrollWidth,
@@ -220,7 +214,7 @@ export function SimpleTableActionButtons() {
                   drag.start(event, { axis: 'both' });
                 }}
                 onClick={(event) => {
-                  if (!drag.dragged.current || !event.detail) handleAddBoth(event);
+                  if (!drag.suppressClick.current || !event.detail) handleAddBoth(event);
                 }}
                 style={{
                   left: layout.scrollLeft + layout.scrollWidth,

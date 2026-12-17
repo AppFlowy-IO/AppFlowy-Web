@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Node } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
@@ -57,13 +57,13 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
   const node = context?.tableNode;
   const readOnly = context?.readOnly;
   const cancel = useRef<() => void>();
-  const dragged = useRef(false);
+  const suppressClick = useRef(false);
   const [preview, setPreview] = useState<Preview>();
 
-  useEffect(() => () => cancel.current?.(), [node, readOnly, editor]);
+  useLayoutEffect(() => () => cancel.current?.(), [node, readOnly, editor]);
 
   function start(event: PointerEvent<HTMLElement>, drag: Drag) {
-    if (!node || !context || readOnly || editor.readOnly || !event.isPrimary || event.button !== 0) return;
+    if (cancel.current || !node || !context || readOnly || editor.readOnly || !event.isPrimary || event.button !== 0) return;
     const handle = event.currentTarget;
     const root = handle.closest<HTMLElement>('.simple-table-root-wrapper');
     const table = root?.querySelector('table');
@@ -72,7 +72,8 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
     if (!root || !table || !scroller) return;
     event.stopPropagation();
     event.preventDefault();
-    dragged.current = false;
+    suppressClick.current = false;
+    let dragging = false;
     const { clientX: x, clientY: y, pointerId } = event;
     const { rowCount, columnCount } = context;
     const vertical = drag.axis === 'row';
@@ -164,9 +165,9 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
       if (e.pointerId !== pointerId) return;
       lastX = e.clientX;
       lastY = e.clientY;
-      if (!dragged.current) {
+      if (!dragging) {
         if (Math.hypot(lastX - x, lastY - y) < 5) return;
-        dragged.current = true;
+        dragging = true;
         context.setInteraction('drag');
         if (!limits) frame = requestAnimationFrame(scroll);
       }
@@ -174,16 +175,23 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
       update();
     };
 
+    function abort() {
+      cleanup();
+      // A release over the handle can still dispatch click after Escape or blur.
+      suppressClick.current = true;
+    }
+
     function cleanup() {
+      suppressClick.current = dragging;
       cancelAnimationFrame(frame);
       cancel.current = undefined;
       handle.removeEventListener('pointermove', move);
       handle.removeEventListener('pointerup', finish);
-      handle.removeEventListener('lostpointercapture', cleanup);
+      handle.removeEventListener('lostpointercapture', abort);
       window.removeEventListener('keydown', escape, true);
-      window.removeEventListener('blur', cleanup);
+      window.removeEventListener('blur', abort);
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-      if (dragged.current) {
+      if (dragging) {
         setPreview(undefined);
         context?.setInteraction(null);
         context?.setHoveringCell(null);
@@ -191,13 +199,13 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
     }
 
     function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape') cleanup();
+      if (e.key === 'Escape') abort();
     }
 
     function finish(e: globalThis.PointerEvent) {
       if (e.pointerId !== pointerId) return;
       cleanup();
-      if (!dragged.current || editor.readOnly || !node) return;
+      if (!dragging || editor.readOnly || !node) return;
       const id = node.blockId;
 
       if (drag.index !== undefined && target !== undefined && target !== drag.index) {
@@ -214,13 +222,13 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
       ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
     }
 
-    cancel.current = cleanup;
+    cancel.current = abort;
     handle.setPointerCapture(pointerId);
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', finish);
-    handle.addEventListener('lostpointercapture', cleanup);
+    handle.addEventListener('lostpointercapture', abort);
     window.addEventListener('keydown', escape, true);
-    window.addEventListener('blur', cleanup);
+    window.addEventListener('blur', abort);
   }
 
   const indicator =
@@ -236,5 +244,5 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
       preview.root
     );
 
-  return { start, indicator, dragged };
+  return { start, indicator, suppressClick };
 }

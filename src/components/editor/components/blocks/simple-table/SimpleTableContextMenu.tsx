@@ -185,7 +185,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (drag.dragged.current && e.detail) e.preventDefault();
+              if (drag.suppressClick.current && e.detail) e.preventDefault();
             }}
           >
             {cell ? (

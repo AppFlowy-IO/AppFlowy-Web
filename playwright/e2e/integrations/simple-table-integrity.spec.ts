@@ -408,6 +408,19 @@ test.describe('table interactions', () => {
     await check(page, initial);
   });
 
+  test('Escape before moving cancels the corner click and allows the next click', async ({ page }) => {
+    await cell(page, 2, 2).hover();
+    const corner = table(page).locator('.simple-table-add-corner-btn');
+
+    await corner.hover();
+    await page.mouse.down();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await check(page, initial);
+    await corner.click();
+    await check(page, [...initial.map((row) => [...row, '']), ['', '', '', '']]);
+  });
+
   test('corner expands and shrinks only empty edges in one history step', async ({ page }) => {
     const handle = '.simple-table-add-corner-btn';
     const expanded = [...initial.map((row) => [...row, '', '']), Array(5).fill(''), Array(5).fill('')];
