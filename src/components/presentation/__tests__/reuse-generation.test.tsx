@@ -66,7 +66,7 @@ test.each(['slides', 'mindmap'] as const)(
       { audience: 'Leadership', preconfigure: true },
       { tone: 'professional', preconfigure: true },
       { contentDensity: 'detailed', preconfigure: true },
-      { designMode: 'theme' },
+      { designMode: 'template' },
       { templateReuse: 'style-only' },
       { layoutPreference: 'comparison' },
       { purpose: 'Explain the roadmap' },

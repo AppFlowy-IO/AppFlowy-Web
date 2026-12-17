@@ -491,3 +491,37 @@ test('new and saved presentations skip story editing', () => {
   expect(screen.queryByText(/story plan/i)).toBeNull();
   expect(props.onGenerate).not.toHaveBeenCalled();
 });
+
+test('editing visual instructions reassesses the same page and forwards the new brief', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.mocked(assessPresentation).mockClear().mockResolvedValue({
+      assessment: { condition: 'concise', recommendedSlideCount: 4 },
+    } as never);
+    const props = setupProps({ assessmentCache: new Map(), promptBundleVersion: 'bundle-1' });
+    const scope = { workspaceId: 'workspace', pageId: 'page' };
+    const view = render(<SlideGenerationSetup props={props} scope={scope} />);
+    const submit = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Generate presentation' }));
+      await act(async () => { jest.advanceTimersByTime(500); });
+    };
+
+    await submit();
+    const instructions = 'use kyoto elements';
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), {
+      target: { value: instructions },
+    });
+    const options = jest.mocked(props.onOptions).mock.calls.at(-1)?.[0];
+
+    expect(options).toMatchObject({ instructions, instructionsEnabled: true });
+    view.rerender(<SlideGenerationSetup props={{ ...props, options: options! }} scope={scope} />);
+    expect(assessPresentation).toHaveBeenCalledTimes(1);
+    await submit();
+    expect(assessPresentation).toHaveBeenCalledTimes(2);
+    expect(assessPresentation).toHaveBeenLastCalledWith(expect.objectContaining({ options }), expect.any(AbortSignal));
+    expect(props.onGenerate).toHaveBeenLastCalledWith(expect.objectContaining({ options }));
+  } finally {
+    jest.useRealTimers();
+  }
+});

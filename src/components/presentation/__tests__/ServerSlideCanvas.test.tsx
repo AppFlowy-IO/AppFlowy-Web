@@ -144,7 +144,7 @@ test('rejects unsupported image formats without hiding the rest of the deck', as
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-test('narrow charts keep label proportions and wrap each complete label inside its own column', async () => {
+test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })
   );
@@ -158,6 +158,7 @@ test('narrow charts keep label proportions and wrap each complete label inside i
           {
             id: 'chart',
             kind: 'chart',
+            labels,
             bounds: { x: 64, y: 280, width: 704, height: 330 },
             unit: 'answers',
             items,
@@ -172,6 +173,8 @@ test('narrow charts keep label proportions and wrap each complete label inside i
   render(<Preview />);
   const charts = await screen.findAllByRole('img', { name: /v2 Clear instructions/ });
 
+  const numbersVisible = labels !== false;
+
   for (const chart of charts) {
     expect(chart.getAttribute('viewBox')).toBe('0 0 704 330');
     expect(chart.getAttribute('preserveAspectRatio')).not.toBe('none');
@@ -180,7 +183,7 @@ test('narrow charts keep label proportions and wrap each complete label inside i
     expect(labels).toHaveLength(items.length);
     labels.forEach((label, index) => {
       expect(label.textContent).toContain(items[index].label);
-      expect(label.textContent).toContain(`${items[index].value} answers`);
+      expect(label.textContent?.includes(`${items[index].value} answers`)).toBe(numbersVisible);
       expect((label.firstElementChild as HTMLElement).style.overflowWrap).toBe('anywhere');
       if (index + 1 < labels.length) {
         expect(Number(label.getAttribute('x')) + Number(label.getAttribute('width'))).toBeLessThan(
@@ -226,4 +229,37 @@ test.each([
   }
 
   expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
+});
+
+test.each([290, 340])('fits a server grid measuring %i px at full size and in thumbnails', async (measured) => {
+  const cell = { size: 19, bold: false, color: '111827', fill: 'F3F4F6', right: false };
+  const focus = { ...cell, size: 22, bold: true, right: true, fill: '164E63', color: 'FFFFFF' };
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        kind: 'table', id: 'table', bounds: { x: 64, y: 280, width: 1152, height: 290 },
+        columns: ['Market', 'Readiness'], rows: [['Singapore', '82/100']],
+        font: 'Arial', color: '111827', accent: '164E63',
+        layout: { widths: [740, 412], heights: [90, 200], padding: [10, 5], cells: [[cell, focus], [cell, focus]] },
+      }],
+    }],
+  });
+  const height = jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(measured);
+
+  try {
+    render(<Preview />);
+    const values = await screen.findAllByText('82/100');
+
+    expect(values).toHaveLength(2);
+    for (const value of values) {
+      expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
+      expect(value.closest('table')?.style.transform).toBe(measured > 290 ? 'scale(' + 290 / measured + ')' : '');
+      expect(value.closest('table')?.querySelector('col')?.style.width).toBe('740px');
+    }
+  } finally {
+    height.mockRestore();
+  }
 });

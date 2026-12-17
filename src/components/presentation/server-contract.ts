@@ -21,7 +21,7 @@ export type SourceLocation =
 export interface SourceReference {
   location: SourceLocation;
   evidenceKind: 'original' | 'ocr' | 'transcript' | 'visual_description' | 'web_research';
-  numeric: { value: number; unit: string } | null;
+  numeric: { value: number; unit: string; label?: string } | null;
 }
 export interface ServerSourceBlock {
   id: string; pageId: string; kind: string; text: string; sourceIds: string[];

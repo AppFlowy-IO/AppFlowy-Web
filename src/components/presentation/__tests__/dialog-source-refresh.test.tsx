@@ -10,7 +10,7 @@ import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
 import { artifactToDeck } from '../server-adapter';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
+import { AUTOMATIC_STYLE } from '../automatic-style';
 
 import type { Artifact, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
 import type { DeckScene } from '../server-scene';
@@ -25,7 +25,7 @@ const mockOperations = { loadView: mockLoadView, loadRowDocument: jest.fn(), toV
 const mockAccess = jest.fn((_enabled?: boolean) => ({ isPro: false, canManageStyles: false, onUpgrade: jest.fn() }));
 let mockName = 'Live document';
 let mockCover: ViewCover | undefined;
-const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
+const mockTheme = AUTOMATIC_STYLE as Theme;
 const mockContent = {
   type: 'page',
   children: [
@@ -86,7 +86,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
       plan: 'free',
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
       remainingSlides: 12,
-      themes: [mockTheme],
+      themes: [],
       slideSchemas: [1, 2],
       maxSlides: 100,
       aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 },
@@ -108,7 +108,6 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
         rationale: 'Source evidence',
         recommendations: [{ layout: 'summary', reason: 'Summary' }],
         question: null,
-        recommendedThemeId: mockTheme.id,
         recommendedSlideCount: 4,
         similarTemplate: false,
         templateReason: '',

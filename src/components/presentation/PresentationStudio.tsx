@@ -30,7 +30,6 @@ import {
   loadSavedMap,
   loadSourceSnapshot,
   uiOptions,
-  themeToStyle,
   saveSession,
   serverOptions,
   styleReference,
@@ -38,8 +37,9 @@ import {
 import { aiMapUpgradeMessage, CUSTOM_SLIDE_MESSAGE, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
+import { savedDeckScene } from './server-scene';
 import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
-import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
+import { AUTOMATIC_STYLE } from './automatic-style';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
 import { citedBy, readableMap, resolveCitations } from './source-citations';
@@ -80,7 +80,7 @@ interface Props {
   initialMode?: Mode;
   presentMindMap?: boolean;
   onClose?: () => void;
-  onSource?: (id: string, source?: PageSnapshot) => void;
+  onSource?: (id: string, source?: PageSnapshot, saved?: import('./server-scene').SavedCitation) => void;
   canWrite?: boolean;
   onUpgrade?: () => void;
   canManageStyles?: boolean;
@@ -186,7 +186,7 @@ export default function PresentationStudio({
         : storedOptions,
     [mode, stage, storedOptions]
   );
-  const [style, setStyle] = useState<PresentationStyle>(APPFLOWY_SLIDE_THEMES[0]);
+  const [style, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
   const preferences = useRef({ options, style });
 
   preferences.current = { options, style };
@@ -260,8 +260,11 @@ export default function PresentationStudio({
     () => activeDeck?.plan.slides.some((slide) => slideSourceIds(slide).length > 0),
     [activeDeck]
   );
+  // A failed regeneration may have read the row without the properties the saved deck cites.
+  const includeSavedProperties = activeDeck?.options?.includeProperties ?? (incoming.kind === 'row');
+  const missingEvidence = !snapshot.serverSource || (includeSavedProperties && snapshotEvidence?.includeProperties === false);
   const needsSources = mode === 'slides' && stage === 'preview' && loadedIdentity === identity &&
-    !!activeDeck?.version && hasCitations && !snapshot.serverSource && !otherPage && !busy;
+    !!activeDeck?.version && hasCitations && missingEvidence && !otherPage && !busy;
   const sourceFailed = needsSources && failedSourceKey === deckKey;
   const pageCheckDue = sharedDeck && deckPage?.key !== deckKey &&
     ((canWrite && sourceChanged) || (needsSources && !sourceFailed));
@@ -314,7 +317,7 @@ export default function PresentationStudio({
     setLoadedIdentity(undefined);
     setSavedMapIdentity(undefined);
     setCompanyStyles([]);
-    setStyle(initialDeck?.style ?? APPFLOWY_SLIDE_THEMES[0]);
+    setStyle(initialDeck?.style ?? AUTOMATIC_STYLE);
     setOptions(withAutoCount(initialDeck?.options ?? DEFAULT_OPTIONS));
     setStage(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
     session.current = undefined;
@@ -351,12 +354,9 @@ export default function PresentationStudio({
           const template = saved?.options.design === 'template'
             ? loaded.styles.find((item) => item.id === saved.style?.id)
             : undefined;
-          const palette = loaded.status.themes.find((theme) => theme.id === saved?.options.themeId)
-            ?? loaded.status.themes[0];
 
-          // Older sessions can retain a template reference after returning to automatic design.
-          if (template) setStyle(template);
-          else if (palette) setStyle(themeToStyle(palette));
+          // Session palettes are retired. An opened deck still uses its pinned scene.
+          setStyle(template ?? AUTOMATIC_STYLE);
         }
 
         setStatus(loaded.status);
@@ -418,14 +418,14 @@ export default function PresentationStudio({
     return () => controller.abort();
   }, [pageCheckDue, scope, deckId, deckKey, needsSources]);
 
-  // A restored scene includes citation IDs but no passages. Read only the authorized
+  // Saved excerpts describe the original version. Resolve navigation against the current
   // page, never repeat a web search or start a slide job to populate the preview.
   useEffect(() => {
     if (!readSources || !activeDeck) return;
     const controller = new AbortController();
     const read = {
       allowWebSearch: false,
-      includeProperties: activeDeck.options?.includeProperties ?? (incoming.kind === 'row'),
+      includeProperties: includeSavedProperties,
     };
 
     void loadSourceSnapshot(scope.workspaceId, scope.pageId, read, controller.signal)
@@ -438,7 +438,7 @@ export default function PresentationStudio({
         if (!controller.signal.aborted) setFailedSourceKey(deckKey);
       });
     return () => controller.abort();
-  }, [readSources, activeDeck, scope, deckKey, incoming.kind, setSnapshot]);
+  }, [readSources, activeDeck, scope, deckKey, incoming.kind, includeSavedProperties, setSnapshot]);
 
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
   function persistSession(patch: Partial<PresentationSession>) {
@@ -1036,7 +1036,7 @@ export default function PresentationStudio({
                   options={options}
                   onOptions={changeOptions}
                   onCancel={busy ? () => generation.current?.abort() : onClose}
-                  styles={[...companyStyles, ...(status?.themes.map(themeToStyle) ?? [])]}
+                  styles={companyStyles}
                   style={style}
                   onStyle={changeStyle}
                   plan={plan}
@@ -1050,6 +1050,13 @@ export default function PresentationStudio({
                     void generate('slides', prepared);
                   }}
                   onSource={(id) => {
+                    const saved = savedDeckScene(activeDeck, scope.workspaceId)?.citations?.[id];
+
+                    if (saved?.url && onSource) {
+                      onSource(id, undefined, saved);
+                      return;
+                    }
+
                     // Resolve older citations against the current page before navigating.
                     const current = resolveCitations([id], snapshot).get(id);
 

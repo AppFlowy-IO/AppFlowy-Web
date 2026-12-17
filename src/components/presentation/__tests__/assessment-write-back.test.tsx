@@ -94,11 +94,11 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-test('auto design applies the recommended theme without assessing the source again', async () => {
+test('auto design ignores a legacy theme recommendation without reassessing', async () => {
   render(<Setup designMode='auto' />);
   fireEvent.click(generateButton());
   await advance(400);
-  expect(onStyle).toHaveBeenCalledWith(recommended);
+  expect(onStyle).not.toHaveBeenCalled();
   await advance(2000);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
   expect(generateButton().disabled).toBe(false);
@@ -108,14 +108,14 @@ test('switching design mode after a recommendation requests no assessment', asyn
   render(<Setup designMode='auto' />);
   fireEvent.click(generateButton());
   await advance(400);
-  expect(onStyle).toHaveBeenCalledWith(recommended);
+  expect(onStyle).not.toHaveBeenCalled();
   // Without a reviewed template the server rejects a template-mode assessment.
   fireEvent.click(screen.getByRole('button', { name: 'Import template' }));
   await advance(400);
   fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));
   await advance(400);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
-  expect(onStyle).toHaveBeenCalledTimes(1);
+  expect(onStyle).not.toHaveBeenCalled();
   expect(generateButton().disabled).toBe(false);
 });
 

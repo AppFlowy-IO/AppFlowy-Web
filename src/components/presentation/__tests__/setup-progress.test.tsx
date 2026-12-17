@@ -134,7 +134,7 @@ test('a failed source preparation can be retried without assessing or submitting
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
   expect(base.onGenerate).toHaveBeenCalledWith({
-    source: base.snapshot, options: base.options, style: base.style,
+    source: base.snapshot, options: base.options, style: expect.objectContaining({ id: '', name: '' }),
   });
 });
 
@@ -379,4 +379,33 @@ test.each(['match', 'miss', 'error'] as const)('clicking during a lookup waits f
     expect(reuse.onOpen).toHaveBeenCalledTimes(outcome === 'match' ? 1 : 0);
     expect(base.onGenerate).toHaveBeenCalledTimes(outcome === 'miss' ? 1 : 0);
   } finally { jest.useRealTimers(); }
+});
+
+test('only effective editorial changes invalidate an assessment and none runs before Generate', async () => {
+  const base = setupProps();
+  const cache = new Map();
+  const setup = (patch: Partial<SlidesWorkflowProps['options']>) => (
+    <SlideGenerationSetup
+      props={{ ...base, assessmentCache: cache, options: { ...base.options, ...patch } }}
+      scope={{ workspaceId: 'workspace', pageId: 'page' }}
+    />
+  );
+
+  jest.mocked(assessPresentation).mockReset().mockResolvedValue(clear);
+  const view = render(setup({}));
+  const submit = async () => {
+    fireEvent.click(generateButton());
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  await submit();
+  view.rerender(setup({ slideCount: 12, slideCountMode: 'fixed', instructions: 'Ignored', instructionsEnabled: false }));
+  await submit();
+  expect(assessPresentation).toHaveBeenCalledTimes(1);
+  view.rerender(setup({ instructionsEnabled: true, instructions: 'Keep costs visible' }));
+  expect(assessPresentation).toHaveBeenCalledTimes(1);
+  await submit();
+  view.rerender(setup({ audience: 'Board', contentDensity: 'detailed', preconfigure: true }));
+  await submit();
+  expect(assessPresentation).toHaveBeenCalledTimes(3);
 });

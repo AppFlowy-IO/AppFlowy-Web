@@ -55,6 +55,7 @@ const style = {
 
 function preview(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProps> = {}) {
   const base = {
+    scope: { workspaceId: 'workspace', pageId: 'page' },
     snapshot: sourceSnapshot,
     sourceSnapshot,
     options: { audience: '', slideCount: 3, instructions: '', includeProperties: false, allowWebSearch: false },
@@ -100,3 +101,74 @@ test('a slide warning names what it cites where the model wrote citation IDs int
   );
   expect(document.body.textContent).not.toContain(':rev:');
 });
+
+test('saved evidence wins over newer live wording and is available for a deleted block', () => {
+  const saved = { documentTitle: 'Original finance review', section: 'Budget', excerpt: 'Annual spend was $42M.' };
+  const citations = { [removed]: saved, [cellId]: { ...saved, excerpt: 'Original figure 87' } };
+  const activeDeck = { id: 'deck', version: 1, scene: { workspaceId: 'workspace', id: 'deck', version: 1, value: { citations, slides: [{ id: slide.id, warnings: ['Layout adjusted'] }] } } } as unknown as SlidesWorkflowProps['activeDeck'];
+  const warned = { ...slide, warnings: ['Original numbers from ' + removed + '.'] };
+  const items = preview(sourceToSnapshot(editedPageSource), { activeDeck, plan: { title: 'Story', slides: [warned] } });
+
+  expect(items[0]).toContain('Original figure 87');
+  expect(items[3]).toContain('Annual spend was $42M.');
+  expect(screen.getByText('Original numbers from “Budget”.')).toBeTruthy();
+  expect(items[1]).toContain('Source unavailable');
+  expect(screen.getByText('Layout adjusted')).toBeTruthy();
+});
+
+test.each([{ loadingSources: true }, { onRetrySources: jest.fn() }])(
+  'saved measurements stay distinct while current navigation is unavailable (%p)', (state) => {
+    const paragraph = blockCitation('body', 'earlier');
+    const actual = paragraph + ':figure:10-2';
+    const target = paragraph + ':figure:32-2';
+    const saved = { documentTitle: 'Delivery', section: 'Schedule', excerpt: 'Delivery status' };
+    const citations = {
+      [paragraph]: saved, [actual]: { ...saved, excerpt: 'Actual 83%' }, [target]: { ...saved, excerpt: 'Target 95%' },
+    };
+    const activeDeck = { id: 'deck', version: 1, scene: { workspaceId: 'workspace', id: 'deck', version: 1, value: { citations, slides: [] } } } as unknown as SlidesWorkflowProps['activeDeck'];
+    const body = { ...slide, sourceIds: [paragraph, actual, target] };
+    const items = preview(sourceToSnapshot(editedPageSource), {
+      ...state, activeDeck, plan: { title: 'Delivery', slides: [body] },
+    });
+
+    expect(items).toEqual([
+      '1 | Delivery | Schedule | Delivery status',
+      '2 | Delivery | Schedule | Actual 83%',
+      '3 | Delivery | Schedule | Target 95%',
+    ]);
+  }
+);
+
+test('a saved line range retains its badge when the current code block is shorter', () => {
+  const block = blockCitation('script', 'earlier');
+  const lines = block + ':lines:1-9';
+  const code = { documentTitle: 'Lab', section: 'Script', excerpt: 'Original script' };
+  const citations = { [block]: code, [lines]: { ...code, excerpt: 'Original lines' } };
+  const activeDeck = { id: 'deck', version: 1, scene: { workspaceId: 'workspace', id: 'deck', version: 1, value: { citations, slides: [] } } } as unknown as SlidesWorkflowProps['activeDeck'];
+
+  expect(preview(sourceToSnapshot(editedPageSource), {
+    activeDeck, plan: { title: 'Code', slides: [{ ...slide, sourceIds: [block, lines] }] },
+  })).toEqual(['1 | Lab | Script | Original script', '2 | Lab | Script | Original lines']);
+});
+
+test('a saved excerpt is visible even when the first alias has no saved evidence', () => {
+  const citations = { [blockCitation('body')]: { documentTitle: 'Report', excerpt: 'Original body' } };
+  const scene = { workspaceId: 'workspace', id: 'deck', version: 1, value: { citations, slides: [] } };
+  const activeDeck = { id: 'deck', version: 1, scene } as unknown as SlidesWorkflowProps['activeDeck'];
+  const items = preview(sourceToSnapshot(editedPageSource), { activeDeck });
+
+  expect(items[1]).toContain('Original body');
+  expect(items[1]).toBe(items[4]);
+});
+
+test.each([['other', 'deck', 1], ['workspace', 'other', 1], ['workspace', 'deck', 2]])(
+  'a mismatched scene cannot supply citations or warnings (%s, %s, %s)', (workspaceId, id, version) => {
+    const citations = { [cellId]: { documentTitle: 'Wrong deck', excerpt: 'Old cell' } };
+    const scene = { workspaceId, id, version, value: { citations, slides: [{ id: slide.id, warnings: ['Stale warning'] }] } };
+    const activeDeck = { id: 'deck', version: 1, scene } as unknown as SlidesWorkflowProps['activeDeck'];
+    const items = preview(sourceToSnapshot(editedPageSource), { activeDeck });
+
+    expect(items[0]).not.toContain('Old cell');
+    expect(screen.queryByText('Stale warning')).toBeNull();
+  }
+);

@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
+import { savedDeckScene } from './server-scene';
 
 import type { PresentationScope } from './server-contract';
 import type { DeckScene, SceneElement } from './server-scene';
@@ -75,10 +76,7 @@ export function ServerSlideSceneProvider({
 }) {
   const key = `${scope.workspaceId}:${deck.id}:${deck.version}`;
   // A deck read with its scene (loadSavedDeck, runGeneration) only needs its images.
-  const known =
-    deck.scene?.workspaceId === scope.workspaceId && deck.scene.id === deck.id && deck.scene.version === deck.version
-      ? deck.scene.value
-      : undefined;
+  const known = savedDeckScene(deck, scope.workspaceId);
   const images = useMemo(createSceneImages, [key]);
   const [state, setState] = useState<SceneState>(() => ({
     key,
@@ -238,6 +236,25 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
   const table = useRef<HTMLTableElement>(null);
   const header = rgb(element.accent);
   const ink = tableInk(TABLE_SURFACE, rgb(element.color));
+  const grid = element.layout;
+  const cellStyle = (row: number, column: number): CSSProperties | undefined => {
+    const cell = grid?.cells[row]?.[column];
+
+    if (!grid || !cell) return;
+
+    return {
+      height: grid.heights[row],
+      padding: grid.padding[1] + 'px ' + grid.padding[0] + 'px',
+      boxSizing: 'border-box',
+      fontSize: cell.size,
+      fontWeight: cell.bold ? 700 : 400,
+      color: tableInk(rgb(cell.fill), rgb(cell.color)),
+      background: rgb(cell.fill),
+      textAlign: cell.right ? 'right' : 'left',
+      verticalAlign: 'middle',
+      whiteSpace: 'pre-wrap',
+    };
+  };
 
   // Measure in scene units once, so resizing and thumbnails retain identical wrapping.
   useLayoutEffect(() => {
@@ -245,13 +262,16 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
 
     if (!node) return;
     const fit = () => {
-      // The export uses 15 pt (20 scene pixels) for ordinary tables.
-      for (let size = 20; size >= 12; size--) {
-        node.style.fontSize = size + 'px';
-        if (node.scrollHeight <= height && node.scrollWidth <= width) break;
+      if (!element.layout) {
+        // The export uses 15 pt (20 scene pixels) for ordinary tables.
+        for (let size = 20; size >= 12; size--) {
+          node.style.fontSize = size + 'px';
+          if (node.scrollHeight <= height && node.scrollWidth <= width) break;
+        }
       }
 
-      // Keep exceptionally dense content inside its exhibit, clear of the footer.
+      // CSS row heights are minima. If substituted fonts add a line, fit the whole grid
+      // inside the exhibit without changing the server's relative column or type sizes.
       const scale = Math.min(1, height / node.scrollHeight, width / node.scrollWidth);
 
       node.style.transform = scale < 1 ? `scale(${scale})` : '';
@@ -282,10 +302,11 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
             background: TABLE_SURFACE,
           }}
         >
+          {grid && <colgroup>{grid.widths.map((width, col) => <col key={col} style={{ width }} />)}</colgroup>}
           <thead style={{ background: header, color: tableInk(header, '#FFFFFF') }}>
             <tr>
               {element.columns.map((cell, i) => (
-                <th key={i} scope='col' style={{ padding: '4.8px 9.6px', fontWeight: 700, textAlign: 'left' }}>
+                <th key={i} scope='col' style={cellStyle(0, i) ?? { padding: '4.8px 9.6px', fontWeight: 700, textAlign: 'left' }}>
                   {cell}
                 </th>
               ))}
@@ -295,7 +316,7 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
             {element.rows.map((row, i) => (
               <tr key={i}>
                 {row.map((cell, j) => (
-                  <td key={j} style={{ padding: '4.8px 9.6px', border: `1px solid ${header}` }}>
+                  <td key={j} style={cellStyle(i + 1, j) ?? { padding: '4.8px 9.6px', border: `1px solid ${header}` }}>
                     {cell}
                   </td>
                 ))}
@@ -349,9 +370,11 @@ function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'char
                 }}
               >
                 <div>{item.label}</div>
-                <div style={{ marginTop: 4 }}>
-                  {item.value} {element.unit}
-                </div>
+                {element.labels !== false && (
+                  <div style={{ marginTop: 4 }}>
+                    {item.value} {element.unit}
+                  </div>
+                )}
               </div>
             </foreignObject>
           </g>
@@ -405,6 +428,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
                 fontSize: `${(element.size / scene.width) * 100}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.25,
+                textAlign: 'left',
                 whiteSpace: 'pre-wrap',
                 overflowWrap: 'anywhere',
                 letterSpacing: 0,

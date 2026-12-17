@@ -182,6 +182,8 @@ On iPad Safari, the slash keydown can arrive before the editor receives the char
 
 ## Presentation setup (2026-12-04)
 
+- Automatic decks have no built-in theme picker. A change to enabled additional instructions must invalidate the previous assessment, even with the same page and slide count. Cover the edit through the text field and verify the new brief reaches both assessment and generation. Imported templates retain their own artwork (2026-12-17).
+
 - Keep AI Slides out of the Share menu on documents and database rows, including when server AI is enabled (2026-12-08). Use Present → Generate AI ppt to create or reopen the current page’s deck.
 - In Create presentation, “Customize your design” follows “Allow web search” directly, including when regenerating a deck or starting from a mind map. PPT uses the original document without mind-map guidance; preserve explicit user-edited story plans separately.
 

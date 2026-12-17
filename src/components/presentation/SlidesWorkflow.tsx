@@ -17,6 +17,7 @@ import FullscreenControl from './FullscreenControl';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
+import { savedDeckScene } from './server-scene';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
@@ -127,20 +128,34 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const retryId = useRef<string>();
   const downloadController = useRef<AbortController>();
   const previewRef = useRef<HTMLDivElement>(null);
-  // A deck made before the page changed still cites the rows, images and blocks the page has
-  // now. They are described and numbered by what the page has for them; the rest stay unavailable.
+  // An empty historical projection still means the original evidence was unavailable.
+  // Never substitute today's wording for an omitted or deleted historical passage.
+  const scene = savedDeckScene(props.activeDeck, props.scope?.workspaceId);
+  const savedCitations = scene?.citations;
   const citations = useMemo(
     () => resolveCitations(plan?.slides.flatMap(slideSourceIds) ?? [], sourceSnapshot),
     [plan, sourceSnapshot]
   );
-  const sourceDetails = useMemo(
-    () => citedBy(describeSlideSources(sourceSnapshot), citations),
-    [sourceSnapshot, citations]
-  );
-  const identities = useMemo(
-    () => citedBy(sourceIdentities(sourceSnapshot), citations),
-    [sourceSnapshot, citations]
-  );
+  const sourceDetails = useMemo(() => {
+    if (!savedCitations) return citedBy(describeSlideSources(sourceSnapshot), citations);
+
+    return new Map(Object.entries(savedCitations).map(([id, citation]) => [id, {
+      ...citation,
+      saved: true,
+      canOpen: !!citation.url || citations.has(id),
+      excerpt: citation.excerpt,
+    }]));
+  }, [sourceSnapshot, citations, savedCitations]);
+  const identities = useMemo(() => {
+    const known = citedBy(sourceIdentities(sourceSnapshot), citations);
+
+    // Measurements and line ranges may share a navigation target but have distinct saved excerpts.
+    for (const id of Object.keys(savedCitations ?? {})) {
+      if (/:(?:figure|lines):\d+-\d+$/.test(id)) known.set(id, JSON.stringify(['span', id]));
+    }
+
+    return known;
+  }, [sourceSnapshot, citations, savedCitations]);
   const sourceReferences = useMemo(
     () => numberSlideSources(plan, sourceDetails, identities),
     [plan, sourceDetails, identities]
@@ -259,7 +274,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
             <div className='ps-preview-title'>
               <h2 title={plan.title}>{plan.title}</h2>
               <p>
-                {style.name} · {plan.slides.length} slides · {origin}
+                {style.name && <>{style.name} · </>}{plan.slides.length} slides · {origin}
               </p>
             </div>
             <div className='ps-preview-actions' role='group' aria-label='Presentation preview actions'>
@@ -346,11 +361,15 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   <p role='status' className='ps-notes'>Loading sources…</p>
                 ) : props.onRetrySources ? (
                   <Notice>Couldn’t load sources. <Action onClick={props.onRetrySources}>Try again</Action></Notice>
-                ) : (
+                ) : null}
+                {(savedCitations || (!props.loadingSources && !props.onRetrySources)) && (
                   <SourceLinks ids={slideSourceIds(slide)} references={sourceReferences} onSource={onSource} />
                 )}
                 <p className='ps-notes'>{slide.notes || 'No speaker notes.'}</p>
-                {slide.warnings.map((warning) => (
+                {[...new Set([
+                  ...slide.warnings,
+                  ...(scene?.slides.find((item) => item.id === slide.id)?.warnings ?? []),
+                ])].map((warning) => (
                   <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, sourceDetails)}</Notice>
                 ))}
               </details>
