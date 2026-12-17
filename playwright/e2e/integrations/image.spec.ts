@@ -906,3 +906,28 @@ test('Unsplash embeds the chosen image and unsafe source URLs remain disabled', 
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(source);
   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveText('Copied to clipboard');
 });
+
+test('Photo Gallery opens on first insertion and preserves both paragraphs on reload', async ({ page }) => {
+  const editor = page.getByTestId('editor-content');
+  const gallery = editor.locator('[data-block-type="multi_image"]');
+
+  await editor.click();
+  await page.keyboard.type('Image options');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Gallery below');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/Photo Gallery');
+  await page.getByRole('button', { name: 'Photo Gallery', exact: true }).click();
+  await expect(gallery).toBeVisible();
+  await expect(page.getByTestId('file-dropzone')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('file-dropzone')).toHaveCount(0);
+  await expect(snapshot(page)).toContainText('"multi_image"');
+
+  await page.reload();
+  await expect(gallery).toBeVisible();
+  await expect(editor).toContainText('Image options');
+  await expect(editor).toContainText('Gallery below');
+  await gallery.click();
+  await expect(page.getByTestId('file-dropzone')).toBeVisible();
+});
