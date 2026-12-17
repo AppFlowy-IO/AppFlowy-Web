@@ -48,6 +48,7 @@ function Colors({
   axisMenu?: boolean;
 }) {
   const { t } = useTranslation();
+  const selected = !value || value === 'appflowy_theme_default_color' || value === 'bg-default' ? 'default' : value;
 
   return (
     <TableSubmenu
@@ -55,11 +56,11 @@ function Colors({
       axisMenu={axisMenu}
       icon={axisMenu ? icons.color : <Palette className='h-5 w-5 text-icon-primary' />}
     >
-      <div className='simple-table-color-picker p-2'>
+      <div className='simple-table-color-picker p-1.5'>
         <div className='mb-2 text-xs text-text-secondary'>
           {text ? label : t('document.plugins.table.bgColor', 'Background color')}
         </div>
-        <DropdownMenuRadioGroup className='grid grid-cols-5 gap-1' value={value || 'default'}>
+        <DropdownMenuRadioGroup className='grid grid-cols-5 gap-2' value={selected}>
           {TABLE_BG_COLORS.map(({ id, label: name }) => {
             const color = text ? id.replace('bg-', 'text-') : id;
             const title = t('colors.' + name.toLowerCase(), name);
@@ -71,11 +72,11 @@ function Colors({
                 value={color || 'default'}
                 title={title}
                 aria-label={title}
-                className='simple-table-color-swatch h-7 w-7 cursor-pointer justify-center rounded-300 border border-border-primary p-0 data-[state=checked]:border-border-theme-thick'
+                className='simple-table-color-swatch h-7 w-7 cursor-pointer justify-center rounded-300 border border-border-primary bg-clip-content p-px focus:border-border-theme-thick focus:bg-transparent data-[state=checked]:border-2 data-[state=checked]:border-border-theme-thick data-[state=checked]:bg-transparent'
                 style={text ? { color: paint } : { backgroundColor: paint }}
                 onSelect={() => onChange(color)}
               >
-                {text ? 'A' : !color ? '∅' : null}
+                {text ? 'A' : null}
               </DropdownMenuRadioItem>
             );
           })}
@@ -221,7 +222,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
             controls[(i + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length]?.focus();
           }}
           className={`simple-table-context-menu z-[1400] flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto bg-surface-layer-04 ${
-            cell ? 'simple-table-block-menu p-2' : 'simple-table-axis-menu py-1'
+            cell ? 'simple-table-block-menu p-2' : 'simple-table-axis-menu border border-border-primary p-1.5'
           }`}
         >
           {!cell && (

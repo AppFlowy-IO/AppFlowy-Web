@@ -573,7 +573,16 @@ test.describe('table interactions', () => {
       await expect(grip.locator('path')).toHaveAttribute('d', kind === 'Row' ? 'M4 5.5h6M4 8.5h6' : 'M5.5 4v6M8.5 4v6');
       await grip.click();
       await expect(grip).toHaveCSS('border-radius', '50%');
-      await expect(button(page, 'Delete')).toHaveCSS('border-radius', '0px');
+      await expect(button(page, 'Delete')).toHaveCSS('border-radius', '6px');
+      await expect(button(page, 'Delete')).toHaveCSS('height', '30px');
+      if (kind === 'Column') {
+        const distribute = button(page, 'Distribute columns evenly');
+
+        await distribute.hover();
+        await expect(distribute.locator('.simple-table-image-icon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(distribute.locator('img')).toHaveJSProperty('naturalWidth', 16);
+      }
+
       await expect(button(page, 'Delete').locator('.simple-table-menu-icon')).toHaveCSS('width', '16px');
       await expect(button(page, 'Color').locator('.simple-table-menu-color-icon')).toHaveCSS('border-radius', '50%');
       await expect(button(page, 'Align').locator('.submenu-arrow')).toHaveCSS('width', '12px');
@@ -582,6 +591,39 @@ test.describe('table interactions', () => {
         'width',
         '16px'
       );
+    });
+  }
+
+  for (const kind of ['Row', 'Column', 'Cell']) {
+    test(kind + ' background has a blank default swatch and resets after reload', async ({ page }) => {
+      const palette = async () => {
+        await open(page, kind);
+        await button(page, kind === 'Cell' ? 'Cell background color' : 'Color').click();
+      };
+
+      const blank = page.locator('.simple-table-color-swatch').first();
+      const purple = page.getByRole('menuitemradio', { name: 'Purple' });
+      const target = kind === 'Row' ? table(page).locator('tr').nth(1) : cell(page, 1, 1);
+      const background = () => target.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const initialColor = await background();
+
+      await palette();
+      await expect(blank).toHaveAccessibleName('Default');
+      await expect(blank).toHaveText('');
+      await expect(blank).toBeChecked();
+      await expect(blank).toHaveCSS('border-width', '2px');
+      await expect(blank).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await purple.click();
+      await expect.poll(background).not.toBe(initialColor);
+      await palette();
+      await expect(purple).toBeChecked();
+      await expect(blank).not.toBeChecked();
+      await blank.click();
+      await expect.poll(background).toBe(initialColor);
+      await page.reload();
+      await expect.poll(background).toBe(initialColor);
+      await palette();
+      await expect(blank).toBeChecked();
     });
   }
 
@@ -597,6 +639,8 @@ test.describe('table interactions', () => {
     await center.hover();
     await expect(center).toBeFocused();
     await expect(center).toHaveCSS('outline-width', '0px');
+    await expect(center).toHaveCSS('border-radius', '6px');
+    await expect(center).toHaveCSS('height', '30px');
     await expect(left).toBeChecked();
     await expect(center).not.toBeChecked();
     await page.keyboard.press('ArrowDown');

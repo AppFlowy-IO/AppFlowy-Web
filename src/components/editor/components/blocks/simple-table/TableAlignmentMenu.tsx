@@ -53,15 +53,16 @@ export function TableAlignmentMenu({
     <TableSubmenu
       label={label}
       axisMenu={axisMenu}
+      contentClassName={axisMenu ? 'min-w-60 p-1.5' : undefined}
       icon={axisMenu ? SimpleTableMenuIcons.align : <Left className='h-5 w-5 text-icon-primary' />}
     >
-      <DropdownMenuRadioGroup value={current ?? ''}>
+      <DropdownMenuRadioGroup className={axisMenu ? 'simple-table-axis-alignment flex flex-col' : undefined} value={current ?? ''}>
         {choices.map(([value, Icon]) => (
           <DropdownMenuRadioItem
             key={value}
             value={value}
             className={`cursor-pointer gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick focus-visible:hover:[outline:none] ${
-              axisMenu ? 'rounded-none' : 'rounded-300'
+              axisMenu ? '' : 'rounded-300'
             }`}
             onSelect={() => onSelect(value)}
           >
@@ -98,11 +99,13 @@ export function TableSubmenu({
   label,
   icon,
   axisMenu,
+  contentClassName,
   children,
 }: {
   label: string;
   icon: React.ReactNode;
   axisMenu?: boolean;
+  contentClassName?: string;
   children: React.ReactNode;
 }) {
   const [mode, setMode] = useState<'hover' | 'focus' | null>(null);
@@ -172,7 +175,7 @@ export function TableSubmenu({
         side='right'
         sideOffset={12}
         align='start'
-        className='z-[1500] min-w-40 bg-surface-layer-04'
+        className={`z-[1500] bg-surface-layer-04 ${contentClassName ?? 'min-w-40'}`}
         onMouseEnter={cancelClose}
         onMouseLeave={leave}
         onCloseAutoFocus={(event) => event.preventDefault()}

@@ -411,20 +411,17 @@
   .simple-table-menu-item {
     @apply w-full shrink-0 gap-2 text-sm font-normal;
   }
-  .simple-table-menu-item:hover .simple-table-menu-icon { background-color: currentColor; }
-  .simple-table-menu-item:disabled .simple-table-menu-icon { background-color: var(--icon-tertiary); }
+  .simple-table-menu-item:hover .simple-table-menu-icon:not(.simple-table-image-icon) { background-color: currentColor; }
+  .simple-table-menu-item:disabled .simple-table-menu-icon:not(.simple-table-image-icon) { background-color: var(--icon-tertiary); }
+}
+
+.simple-table-axis-menu .simple-table-menu-item,
+.simple-table-axis-alignment [role='menuitemradio'] {
+  @apply my-0.5 h-[30px] gap-2.5 rounded-200 px-2 py-0 !important;
 }
 
 // Row and column menus keep their compact artwork independently of the block menu.
 .simple-table-axis-menu {
-  min-width: 220px !important;
-
-  .simple-table-menu-item {
-    border-radius: 0 !important;
-    padding: 6px 14px !important;
-    gap: 10px !important;
-  }
-
   .simple-table-menu-color-icon {
     @apply inline-block h-4 w-4 shrink-0 border border-border-primary;
     border-radius: 50%;
