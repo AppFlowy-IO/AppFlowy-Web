@@ -1,3 +1,4 @@
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import type { DatabaseContextState } from '@/application/database-yjs/context';
@@ -261,6 +262,7 @@ export function createFeedSearchIndex() {
                 row?.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
               );
 
+              if (uid === AUTOMATION_ATTRIBUTION.uid) return AUTOMATION_ATTRIBUTION.name;
               return uid ? personText(byUid.get(uid)) || `User ${uid}` : '';
             }
 

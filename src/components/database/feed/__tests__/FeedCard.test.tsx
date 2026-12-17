@@ -141,6 +141,12 @@ describe('FeedCard', () => {
     expect(screen.getByTestId('mock-actions-row-1').getAttribute('data-editable')).toBe('false');
   });
 
+  it('shows automation as the creator even when no member profile exists', () => {
+    mockUseRowDataSelector.mockReturnValue({ row: createRow({ created_by: '9007199254740991' }) });
+    render(<FeedCard primaryFieldId='primary' rowId='row-1' />);
+    expect(screen.getByTestId('feed-card-creator-name-row-1').textContent).toBe('AppFlowy Automation');
+  });
+
   it('renders creator info with an edited marker above the body like the Figma card', () => {
     const createdAt = Math.floor(Date.now() / 1000) - 3600;
 

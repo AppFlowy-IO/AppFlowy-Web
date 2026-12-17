@@ -102,6 +102,13 @@ templates available. A lost response or a sync error surfaces in the dialog
 and can be retried. Stopping a top-level rule does not require uploading a
 fresh snapshot.
 
+Rows created on a schedule show **AppFlowy Automation** in **Created by**
+and initially in **Last edited by**. Both filters use the reserved attribution
+UID `9007199254740991`. Editing a row changes only the editor. A manual copy
+starts with the signed-in user. Automation is a display identity and never
+appears in the workspace roster, Person assignments or mentions. Older Web
+clients may show the numeric UID until upgraded.
+
 Weekly rules accept a sorted `weekdays` array, for example `[2,4]` for Tuesday
 and Thursday. Use distinct ISO weekdays from Monday (1) to Sunday (7).
 Omit the array when the start weekday is the only choice. Older servers

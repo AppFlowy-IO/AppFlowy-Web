@@ -57,6 +57,8 @@ it('indexes visible resolved values and metadata, observes edits, and releases r
   expect(index.getSnapshot().get('row')).toBe(
     'post alice alice@example.com alice alice@example.com alice alice@example.com ready'
   );
+  row.set(YjsDatabaseKey.created_by, '9007199254740991');
+  await waitFor(() => expect(index.getSnapshot().get('row')).toContain('appflowy automation'));
   index.configure({ ...input, fieldIds: ['title', 'status'] });
   expect(index.getSnapshot().get('row')).toBe('post ready');
   row.get(YjsDatabaseKey.cells).get('title')!.set(YjsDatabaseKey.data, 'Changed');

@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react';
+import * as Y from 'yjs';
 
+import { touchRowAttribution } from '@/application/database-yjs/attribution';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useFieldType, useRowDataSelector } from '@/application/database-yjs/selector';
+import { YDatabaseRow, YjsEditorKey } from '@/application/types';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 
 import { AttributionCell } from '../AttributionCell';
@@ -28,6 +31,41 @@ const mockUseRowDataSelector = useRowDataSelector as jest.MockedFunction<typeof 
 const mockUseMentionableUsersWithAutoFetch = useMentionableUsersWithAutoFetch as jest.MockedFunction<
   typeof useMentionableUsersWithAutoFetch
 >;
+
+it('reopens a scheduled row without a workspace lookup and keeps its creator after an edit', () => {
+  // Rust default_database_row_from_row(Row::new_with_creator(..., 9007199254740991), 42).
+  // This is a Yrs v1 update with two signed 64-bit fields. Yjs writes edits as strings.
+  const update =
+    'AQwqACcBBGRhdGEEZGF0YQEnAQRkYXRhBG1ldGEBJwEEZGF0YQdjb21tZW50ASgAKgACaWQBdyQ3OWVlOWMxYi00NWU2LTQ4MjYtYWVi' +
+    'ZS1kNTZlNTEyODNhYzQoACoAC2RhdGFiYXNlX2lkAXckNDc5NmZhOTUtOThmNy00MDFkLWI2MzgtZmYwMTI2NzEyODA2KAAqAAZoZWln' +
+    'aHQBegAAAAAAAAA8KAAqAAp2aXNpYmlsaXR5AXgoACoACmNyZWF0ZWRfYXQBegAAAABpVbkAKAAqAA1sYXN0X21vZGlmaWVkAXoAAAAA' +
+    'aVW5ACgAKgAKY3JlYXRlZF9ieQF6AB////////8oACoADmxhc3RfZWRpdGVkX2J5AXoAH////////ycAKgAFY2VsbHMBAA==';
+  const reopened = new Y.Doc();
+
+  Y.applyUpdate(reopened, new Uint8Array(Buffer.from(update, 'base64')));
+  const row = reopened.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+  const onTextChange = jest.fn();
+
+  mockUseRowDataSelector.mockReturnValue({ row } as ReturnType<typeof useRowDataSelector>);
+  mockUseMentionableUsersWithAutoFetch.mockReturnValue({ loading: false, users: [], usersByUid: new Map() });
+  mockUseFieldType.mockImplementation((id) => (id === 'creator' ? FieldType.CreatedBy : FieldType.LastEditedBy));
+  const cells = () => (
+    <>
+      <AttributionCell fieldId='creator' readOnly rowId='row-1' wrap={false} />
+      <AttributionCell fieldId='editor' readOnly rowId='row-1' wrap={false} onTextChange={onTextChange} />
+    </>
+  );
+  const { container, rerender } = render(cells());
+  const names = () => Array.from(container.querySelectorAll('.attribution-name'), (name) => name.textContent);
+
+  expect(names()).toEqual(['AppFlowy Automation', 'AppFlowy Automation']);
+  expect(onTextChange).toHaveBeenLastCalledWith('AppFlowy Automation');
+  expect(mockUseMentionableUsersWithAutoFetch).toHaveBeenLastCalledWith(false, '9007199254740991');
+  touchRowAttribution(row, '42');
+  rerender(cells());
+  expect(names()).toEqual(['AppFlowy Automation', 'User 42']);
+  expect(mockUseMentionableUsersWithAutoFetch).toHaveBeenLastCalledWith(true, '42');
+});
 
 describe('AttributionCell avatar', () => {
   it.each([

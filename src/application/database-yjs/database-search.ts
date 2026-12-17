@@ -1,3 +1,4 @@
+import { attributionName } from '@/application/database-yjs/attribution';
 import {
   getConditionCellData,
   getConditionCellText,
@@ -188,7 +189,7 @@ export function getSearchCellText(
         snapshot.row.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
       );
 
-      return uid === null ? '' : options?.getUserName?.(String(uid)) ?? '';
+      return uid === null ? '' : attributionName(uid, options?.getUserName) ?? '';
     }
 
     default:

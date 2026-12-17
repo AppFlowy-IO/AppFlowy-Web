@@ -16,6 +16,7 @@ import {
 import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
 import { isUngroupedColumnHidden, resolveBoardColumnVisibility } from '@/application/database-yjs/board-visibility';
@@ -5585,6 +5586,7 @@ export function buildIdentifierLabels({
 
       if (label && uid) identifierLabels.set(uid, label);
     });
+    identifierLabels.set(AUTOMATION_ATTRIBUTION.uid, AUTOMATION_ATTRIBUTION.name);
   } else if (fieldType === FieldType.Relation && readRelationLabel) {
     relationIds.forEach((id) => {
       const label = readRelationLabel(id);

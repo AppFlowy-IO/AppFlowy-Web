@@ -312,6 +312,38 @@ describe.each([
 describe('person list', () => {
   const condition = PersonFilterCondition.PersonContains;
 
+  it.each([FieldType.CreatedBy, FieldType.LastEditedBy])(
+    'offers automation in attribution filter %s and reopens the same UID in the dashboard',
+    (fieldType) => {
+      mockField = createField(fieldType);
+      const view = render(<PersonFilterMenu filter={viewFilter<PersonFilter>(condition, '[]')} />);
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Search' }), { target: { value: 'automation' } });
+      fireEvent.click(screen.getByText('AppFlowy Automation'));
+      expect(viewContent()).toBe('["9007199254740991"]');
+      view.unmount();
+      const onChange = jest.fn();
+
+      render(
+        <GlobalFilterContent
+          filter={globalFilter(fieldType, condition, viewContent())}
+          onChange={onChange}
+          onSelectionChange={noSelection}
+        />
+      );
+      expect(screen.queryByText('grid.person.unknownUser')).toBeNull();
+      fireEvent.click(screen.getByText('AppFlowy Automation'));
+      expect(lastContent(onChange)).toBe('[]');
+    }
+  );
+
+  it('keeps automation out of ordinary Person filters', () => {
+    mockField = createField(FieldType.Person);
+    render(<PersonFilterMenu filter={viewFilter<PersonFilter>(condition, '[]')} />);
+    expect(screen.getByText('Alice')).toBeTruthy();
+    expect(screen.queryByText('AppFlowy Automation')).toBeNull();
+  });
+
   it('lists an unknown selected id as "Unknown user" and searches it like the view filter does', () => {
     const onChange = jest.fn();
 
