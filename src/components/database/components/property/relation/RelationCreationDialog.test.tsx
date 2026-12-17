@@ -336,6 +336,11 @@ describe('RelationCreationDialog', () => {
 
     expect(screen.getByText('Inverse related property name')).not.toBeNull();
     expect(reciprocalNameValue()).toBe('Related back to To-dos');
+    const inverse = screen.getByTestId<HTMLInputElement>('relation-reciprocal-name-input');
+
+    expect(inverse.classList.contains('w-full')).toBe(true);
+    fireEvent.change(inverse, { target: { value: '参照元のプロジェクト' } });
+    expect(inverse.title).toBe('参照元のプロジェクト');
   });
 
   it('resolves the current database when opened from a secondary view', async () => {
