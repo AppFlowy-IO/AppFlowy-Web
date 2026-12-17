@@ -2,10 +2,12 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { v5 as uuidv5 } from 'uuid';
 
 import { FieldType, RowMetaKey, SortCondition } from '../../src/application/database-yjs/database.type';
-import { GalleryCardPreview, GalleryCardSize, RowCoverType } from '../../src/application/types';
+import { GalleryCardPreview, GalleryCardSize, RowCoverType, YjsDatabaseKey, YjsEditorKey } from '../../src/application/types';
 import { waitForDatabaseTestContext } from './relation-test-helpers';
 import { closeRowDetailWithEscape } from './row-detail-helpers';
 import { DatabaseGallerySelectors, DatabaseViewSelectors, RowDetailSelectors } from './selectors';
+
+import type { DatabaseTestWindow } from '../../src/components/database/database-test-context';
 
 export type GalleryFieldInfo = {
   id: string;
@@ -121,6 +123,34 @@ export async function getActiveRowIds(page: Page): Promise<string[]> {
 
 export async function seedPrimaryTitlesDirect(page: Page, titles: string[]): Promise<string[]> {
   await waitForDatabaseTestContext(page);
+  const rowIds = (await getActiveRowIds(page)).slice(0, titles.length);
+
+  // ensureRow can return a transport document before its row payload arrives.
+  // Wait for the live row map to contain cells before writing any fixture data.
+  await page.evaluate(async (ids) => {
+    const ctx = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__;
+
+    await Promise.all(ids.map((id) => ctx?.ensureRow?.(id)));
+  }, rowIds);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          ({ ids, dataSection, rowKey, cellsKey }) => {
+            const ctx = (window as DatabaseTestWindow).__TEST_DATABASE_CONTEXT__;
+
+            return ids.every((id) => Boolean(ctx?.rowMap?.[id]?.getMap(dataSection).get(rowKey)?.get(cellsKey)));
+          },
+          {
+            ids: rowIds,
+            dataSection: YjsEditorKey.data_section as const,
+            rowKey: YjsEditorKey.database_row as const,
+            cellsKey: YjsDatabaseKey.cells as const,
+          }
+        ),
+      { timeout: 20_000, message: 'Waiting for Gallery title seed rows to finish loading' }
+    )
+    .toBe(true);
   return page.evaluate(async (rowTitles) => {
     const win = window as any;
     const ctx = win.__TEST_DATABASE_CONTEXT__;
@@ -179,23 +209,26 @@ export async function addRowsFromGallery(page: Page, count: number): Promise<voi
 
   for (let index = 0; index < count; index += 1) {
     await DatabaseGallerySelectors.newRowButton(page).scrollIntoViewIfNeeded();
+    // Like Desktop's "New page" card, the ungrouped tile adds the row without opening it.
     await DatabaseGallerySelectors.newRowButton(page).click();
-    await expect(RowDetailSelectors.modal(page)).toHaveCount(1, { timeout: 15_000 });
-    await closeRowDetailWithEscape(page);
     await expect.poll(() => getActiveRowIds(page), { timeout: 15_000 }).toHaveLength(initialCount + index + 1);
   }
 }
 
 export async function openGallerySettings(page: Page): Promise<void> {
-  const galleryTrigger = DatabaseGallerySelectors.settingsTrigger(page);
+  const galleryOptions = DatabaseGallerySelectors.settingsMenu(page);
 
-  if (!(await galleryTrigger.isVisible().catch(() => false))) {
+  if (await galleryOptions.isVisible().catch(() => false)) return;
+
+  const layoutTrigger = DatabaseGallerySelectors.settingsTrigger(page);
+
+  if (!(await layoutTrigger.isVisible().catch(() => false))) {
     await page.getByTestId('database-actions-settings').click();
   }
 
-  await expect(galleryTrigger).toBeVisible({ timeout: 10_000 });
-  await galleryTrigger.click();
-  await expect(DatabaseGallerySelectors.settingsMenu(page)).toBeVisible({ timeout: 10_000 });
+  await expect(layoutTrigger).toBeVisible({ timeout: 10_000 });
+  await movePointerIntoSubmenu(page, layoutTrigger);
+  await expect(galleryOptions).toBeVisible({ timeout: 10_000 });
 }
 
 async function movePointerIntoSubmenu(page: Page, target: Locator): Promise<void> {
@@ -229,11 +262,11 @@ export async function chooseGalleryCardPreview(page: Page, preview: GalleryCardP
 }
 
 export async function toggleGalleryFitImage(page: Page): Promise<boolean> {
-  const toggle = page.getByTestId('gallery-fit-image-switch');
-  const before = (await toggle.getAttribute('data-state')) === 'checked';
+  const toggle = page.getByTestId('gallery-fit-image-toggle');
+  const before = (await toggle.getAttribute('aria-checked')) === 'true';
 
-  await page.getByTestId('gallery-fit-image-toggle').click();
-  await expect(toggle).toHaveAttribute('data-state', before ? 'unchecked' : 'checked');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', before ? 'false' : 'true');
   return !before;
 }
 

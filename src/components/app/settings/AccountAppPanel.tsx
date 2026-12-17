@@ -5,9 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 
-import { clearRedirectTo } from '@/application/session/sign_in';
-import { invalidToken } from '@/application/session/token';
-import { UserService } from '@/application/services/domains';
+import { AuthService, UserService } from '@/application/services/domains';
+import { signOutCurrentUser } from '@/application/session/sign-out';
 import { DateFormat, TimeFormat } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
 import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
@@ -23,7 +22,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { appLanguage } from '@/i18n/app-language';
 import { i18nInstance } from '@/i18n/config';
+import { useAppLocale } from '@/i18n/useAppLocale';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -108,9 +109,10 @@ export function AccountAppPanel() {
     () => Number(currentUser?.metadata?.[MetadataKey.StartWeekOn]) || 0
   );
   const [language, setLanguage] = useState<string>(
-    () => (currentUser?.metadata?.[MetadataKey.Language] as string) || i18nInstance.language || 'en'
+    () => appLanguage((currentUser?.metadata?.[MetadataKey.Language] as string) || i18nInstance.language || 'en')
   );
   const [openSetupPassword, setOpenSetupPassword] = useState(false);
+  const [requiresCurrentPassword, setRequiresCurrentPassword] = useState(false);
   const [openLogoutConfirm, setOpenLogoutConfirm] = useState(false);
   const [openDeleteAccount, setOpenDeleteAccount] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -125,6 +127,26 @@ export function AccountAppPanel() {
     currentUserRef.current = currentUser;
     updateCurrentUserRef.current = updateCurrentUser;
   }, [currentUser, updateCurrentUser]);
+
+  const passwordStateRequestRef = useRef(0);
+  const refreshPasswordState = useCallback(async () => {
+    const request = ++passwordStateRequestRef.current;
+
+    try {
+      const authInfo = await AuthService.getUserAuthInfo();
+
+      // A slow earlier read must not overwrite the one made after a password change.
+      if (request === passwordStateRequestRef.current) {
+        setRequiresCurrentPassword(authInfo.is_non_default_password);
+      }
+    } catch {
+      // Keep the setup flow; the dialog asks for the current password if GoTrue requires it.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPasswordState();
+  }, [refreshPasswordState]);
 
   const debouncedUpdateProfile = useMemo(() => {
     return debounce(async () => {
@@ -173,12 +195,12 @@ export function AccountAppPanel() {
       setTimeFormat(Number(user.metadata?.[MetadataKey.TimeFormat] as TimeFormat) || TimeFormat.TwelveHour);
       setStartWeekOn(Number(user.metadata?.[MetadataKey.StartWeekOn]) || 0);
       const savedLang = user.metadata?.[MetadataKey.Language] as string | undefined;
-      const lang = savedLang || i18nInstance.language || 'en';
+      const lang = appLanguage(savedLang?.trim() || i18nInstance.language || 'en');
 
       setLanguage(lang);
       // Apply a fresh profile preference if it differs from the cached startup value.
-      if (savedLang && savedLang !== i18nInstance.language) {
-        void i18nInstance.changeLanguage(savedLang);
+      if (savedLang && lang !== i18nInstance.language) {
+        void i18nInstance.changeLanguage(lang);
       }
 
       metadataUpdateRef.current = { ...user.metadata };
@@ -223,8 +245,7 @@ export function AccountAppPanel() {
   );
 
   const handleSignOut = useCallback(() => {
-    clearRedirectTo();
-    invalidToken();
+    signOutCurrentUser(currentUserRef.current?.uid);
     navigate('/login?force=true');
   }, [navigate]);
 
@@ -240,8 +261,8 @@ export function AccountAppPanel() {
       await UserService.deleteAccount();
       success = true;
       toast.success(t('settings.accountPage.deleteAccount.success'));
-      clearRedirectTo();
-      invalidToken();
+      // A deleted account is signed out explicitly: its device-local state goes too.
+      signOutCurrentUser(currentUserRef.current?.uid);
       navigate('/login?force=true');
     } catch (e) {
       toast.error(getErrorMessage(e, t('settings.accountPage.deleteAccount.failed')));
@@ -304,7 +325,9 @@ export function AccountAppPanel() {
               onClick={() => setOpenSetupPassword(true)}
               data-testid='setup-password-button'
             >
-              {t('settings.accountPage.password.setupButton')}
+              {requiresCurrentPassword
+                ? t('settings.accountPage.password.changeButton')
+                : t('settings.accountPage.password.setupButton')}
             </Button>
           </Row>
 
@@ -353,7 +376,12 @@ export function AccountAppPanel() {
         </div>
       </div>
 
-      <SetupPasswordDialog open={openSetupPassword} onClose={() => setOpenSetupPassword(false)} />
+      <SetupPasswordDialog
+        open={openSetupPassword}
+        requireCurrentPassword={requiresCurrentPassword}
+        onClose={() => setOpenSetupPassword(false)}
+        onSuccess={refreshPasswordState}
+      />
       <LogoutConfirm
         open={openLogoutConfirm}
         onClose={() => setOpenLogoutConfirm(false)}
@@ -576,13 +604,13 @@ function StartWeekOnDropdown({
 }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
-  const items = useMemo(
-    () => [
-      { value: 0, label: dayjs().day(0).format('dddd') },
-      { value: 1, label: dayjs().day(1).format('dddd') },
-    ],
-    []
-  );
+  const locale = useAppLocale();
+  const items = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' });
+
+    // January 1, 2023 was a Sunday. Keep both dates independent of the device time zone.
+    return [0, 1].map((value) => ({ value, label: formatter.format(Date.UTC(2023, 0, 1 + value)) }));
+  }, [locale]);
   const current = items.find((i) => i.value === startWeekOn);
 
   return (

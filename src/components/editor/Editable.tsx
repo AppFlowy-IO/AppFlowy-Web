@@ -1,4 +1,3 @@
-import { autoScrollForElements } from '@atlaskit/pragmatic-drag-and-drop-auto-scroll/element';
 import { Skeleton } from '@mui/material';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -7,7 +6,13 @@ import { Editable, ReactEditor, RenderElementProps, useSlate } from 'slate-react
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
+import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { BlockType } from '@/application/types';
+import { registerSharedAutoScroll } from '@/components/_shared/reorder/sharedAutoScroll';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
+import BlockPopover from '@/components/editor/components/block-popover';
 import { BlockPopoverProvider } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { useDecorate } from '@/components/editor/components/blocks/code/useDecorate';
 import { useFindReplaceDecorations } from '@/components/editor/components/find-replace/FindReplaceContext';
@@ -18,8 +23,6 @@ import { PanelProvider } from '@/components/editor/components/panels/PanelsConte
 import { RemoteSelectionsLayer } from '@/components/editor/components/remote-selections';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
-import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
-import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { useShortcuts } from '@/components/editor/shortcut.hooks';
 import { ElementFallbackRender } from '@/components/error/ElementFallbackRender';
 import { getScrollParent } from '@/components/global-comment/utils';
@@ -72,7 +75,9 @@ const EditorEditable = () => {
   const { decorateState } = useEditorLocalState();
   const { getMatchDecorations } = useFindReplaceDecorations();
   const editor = useSlate();
-  const contentPaddingClassName = contentPadding === 'template' ? 'px-[60px] max-sm:px-6' : 'px-24 max-sm:px-6';
+  const isTemplate = useIsTemplateDocument((editor as YjsEditor).sharedRoot?.doc);
+  const contentPaddingClassName =
+    contentPadding === 'template' ? 'px-[60px] max-sm:px-6' : 'px-[var(--row-page-inset,96px)] max-sm:px-6';
 
   const codeDecorate = useDecorate(editor);
 
@@ -114,6 +119,26 @@ const EditorEditable = () => {
 
   const { onKeyDown } = useShortcuts(editor);
 
+  // Paste and navigation can run before Slate's throttled selectionchange.
+  // Templates also need the caret immediately after mouse-up and Home/End.
+  const syncDOMSelection = useCallback((event: React.SyntheticEvent) => {
+    if (ReactEditor.isComposing(editor)) return;
+    const selection = event.currentTarget.ownerDocument.getSelection();
+
+    if (
+      !selection?.rangeCount ||
+      (event.type === 'click' && !selection.isCollapsed) ||
+      !ReactEditor.hasSelectableTarget(editor, selection.anchorNode) ||
+      !ReactEditor.hasSelectableTarget(editor, selection.focusNode)
+    ) return;
+
+    const range = ReactEditor.toSlateRange(editor, selection, { exactMatch: false, suppressThrow: true });
+
+    if (range && isValidSelection(editor, range) && (!editor.selection || !Range.equals(editor.selection, range))) {
+      editor.select(range);
+    }
+  }, [editor]);
+
   const onCut = useCallback((event: React.ClipboardEvent<HTMLDivElement>) => {
     if (readOnly || !editor.selection || !Range.isCollapsed(editor.selection) || !YjsEditor.isYjsEditor(editor)) return;
     const node = getBlockEntry(editor)?.[0];
@@ -129,7 +154,15 @@ const EditorEditable = () => {
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   }, [editor, readOnly]);
 
-  const onCompositionStart = useCallback(() => {
+  const onCompositionStart = useCallback((event: React.CompositionEvent<HTMLDivElement>) => {
+    const firstBody = (editor as YjsEditor).firstBody;
+
+    if (firstBody && !firstBody.allowSlateMutation()) {
+      event.preventDefault();
+      return;
+    }
+
+    firstBody?.beginComposition();
     const { selection } = editor;
 
     if (!selection) return;
@@ -145,19 +178,24 @@ const EditorEditable = () => {
 
       if (e.clientY > bottomArea && e.clientY < bottomArea + 56) {
         const lastBlock = editor.children[editor.children.length - 1] as SlateElement;
+
+        if (!lastBlock) return;
         const isEmptyLine = CustomEditor.getBlockTextContent(lastBlock) === '';
         const type = lastBlock.type;
 
-        if (!lastBlock) return;
         if (isEmptyLine && type === BlockType.Paragraph) {
           editor.select(editor.end([editor.children.length - 1]));
           return;
         }
 
         CustomEditor.addBelowBlock(editor as YjsEditor, lastBlock.blockId as string, BlockType.Paragraph, {});
+      } else if (e.detail === 1 && !e.defaultPrevented && ReactEditor.hasEditableTarget(editor, e.target)) {
+        // Commit the click now. A delayed render could otherwise restore the clicked
+        // offset after the browser has already handled Home or End.
+        syncDOMSelection(e);
       }
     },
-    [editor]
+    [editor, syncDOMSelection]
   );
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -187,8 +225,7 @@ const EditorEditable = () => {
   );
 
   useEffect(() => {
-    // Previews can share the host editor's scroll container. Atlaskit keeps one
-    // registration per element, so preview cleanup would remove the host's.
+    // Previews use the host editor's scroll registration.
     if (previewId) return;
 
     try {
@@ -197,7 +234,7 @@ const EditorEditable = () => {
 
       if (!scrollContainer) return;
 
-      return autoScrollForElements({
+      return registerSharedAutoScroll({
         element: scrollContainer,
       });
     } catch (e) {
@@ -211,7 +248,7 @@ const EditorEditable = () => {
         <LeafContext.Provider
           value={leafContextValue}
         >
-          <ErrorBoundary fallbackRender={ElementFallbackRender}>
+          <ErrorBoundary FallbackComponent={ElementFallbackRender}>
             <Editable
               role={'textbox'}
               data-testid={'editor-content'}
@@ -235,12 +272,29 @@ const EditorEditable = () => {
               autoComplete={'off'}
               scrollSelectionIntoView={scrollSelectionIntoView}
               onCompositionStart={readOnly ? undefined : onCompositionStart}
+              onCompositionEnd={() => (editor as YjsEditor).firstBody?.endComposition()}
               onCut={onCut}
+              onPaste={readOnly ? undefined : syncDOMSelection}
+              onMouseUp={!readOnly && isTemplate ? syncDOMSelection : undefined}
+              onKeyUp={
+                !readOnly && isTemplate
+                  ? (event) => {
+                      if (event.key === 'End' || event.key === 'Home') syncDOMSelection(event);
+                    }
+                  : undefined
+              }
               onKeyDown={readOnly ? undefined : onKeyDown}
               onMouseDown={handleMouseDown}
               onClick={readOnly ? undefined : handleClick}
             />
           </ErrorBoundary>
+
+          {/* Keyboard-created blocks need their input before the lazy toolbar bundle finishes loading. */}
+          {!readOnly && (
+            <ErrorBoundary fallbackRender={() => null}>
+              <BlockPopover />
+            </ErrorBoundary>
+          )}
 
           {!readOnly && (
             <Suspense>

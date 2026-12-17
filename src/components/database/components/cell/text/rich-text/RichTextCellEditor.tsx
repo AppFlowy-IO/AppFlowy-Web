@@ -1,4 +1,13 @@
-import { KeyboardEvent as ReactKeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { createEditor, Descendant, Editor, Transforms } from 'slate';
@@ -41,10 +50,12 @@ import {
 import { notify } from '@/components/_shared/notify';
 import { findView } from '@/components/_shared/outline/utils';
 import { isDatabaseHistoryHotkey } from '@/components/database/hooks/useDatabaseRowHistoryHotkeys';
+import { useRowPeekNavigationGuard } from '@/components/database/row-peek/RowPeekNavigation';
 import { Leaf } from '@/components/editor/components/leaf/Leaf';
 import { useNotifyPersonMention } from '@/components/editor/components/panels/mention-panel/useNotifyPersonMention';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
@@ -52,7 +63,13 @@ import { isDevelopmentOrTestEnvironment } from '@/utils/runtime-config';
 
 import { attachCellMentionLedger, CellMentionLedger } from './cell-mention-ledger';
 import { RICH_TEXT_CELL_OVERLAY_ATTR, RichTextCellEditorControls } from './editor-ui';
-import { getCachedPageName, isPageNameLoading, isPageNameUnavailable, loadPageNames, setCachedPageName } from './page-name-cache';
+import {
+  getCachedPageName,
+  isPageNameLoading,
+  isPageNameUnavailable,
+  loadPageNames,
+  setCachedPageName,
+} from './page-name-cache';
 import { richTextToSlateValue, slateValueToRichText, toggleEquation, withRichTextCell } from './rich-text-slate';
 import RichTextCellContext from './RichTextCellContext';
 
@@ -218,6 +235,7 @@ function RichTextCellEditorInner({
   crashedRef,
 }: RichTextCellEditorInnerProps) {
   const isTitle = variant === 'title';
+  const autoFocusTitle = useContext(TitleAutoFocusContext);
   const { t } = useTranslation();
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const notifyPersonMention = useNotifyPersonMention();
@@ -306,11 +324,20 @@ function RichTextCellEditorInner({
     // Local operations describe the previous value and cannot be replayed
     // against this replacement from database history or another client.
     editor.history = { undos: [], redos: [] };
-    Editor.withoutNormalizing(editor, () => {
-      editor.children = richTextToSlateValue(incoming);
-      Transforms.select(editor, Editor.end(editor, []));
+    // A mounted title may be behind a modal. Replacing children directly
+    // emits only a selection change, leaving Slate's rendered leaves stale.
+    HistoryEditor.withoutSaving(editor, () => {
+      Editor.withoutNormalizing(editor, () => {
+        const hadSelection = !!editor.selection;
+
+        for (let index = editor.children.length - 1; index >= 0; index--) {
+          Transforms.removeNodes(editor, { at: [index] });
+        }
+
+        Transforms.insertNodes(editor, richTextToSlateValue(incoming), { at: [0] });
+        if (hadSelection) Transforms.select(editor, Editor.end(editor, []));
+      });
     });
-    editor.onChange();
     setEmpty(Editor.string(editor, []) === '');
   }, [cellKey, editor, incoming, incomingKey, value]);
 
@@ -576,6 +603,13 @@ function RichTextCellEditorInner({
     });
   }, [commit, onExit]);
 
+  useRowPeekNavigationGuard(async () => {
+    if (crashedRef.current) return false;
+    const saved = await commit();
+
+    return saved && !dirtyRef.current;
+  });
+
   // The listeners below are attached once and read the latest of these.
   const commitRef = useRef(commit);
   const exitRef = useRef(exit);
@@ -650,7 +684,7 @@ function RichTextCellEditorInner({
     // A title can mount after the rest of its row page, and must not pull
     // focus from an editor the user already moved to (e.g. the row document
     // below it).
-    if (isTitle && isEditableElement(document.activeElement)) return;
+    if (isTitle && (!autoFocusTitle || isEditableElement(document.activeElement))) return;
     ReactEditor.focus(editor);
     Transforms.select(editor, Editor.end(editor, []));
     // eslint-disable-next-line react-hooks/exhaustive-deps

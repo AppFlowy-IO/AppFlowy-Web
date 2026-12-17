@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { baseURL } from './config';
 import { logger } from './logger';
 import { routes } from './routes';
@@ -10,13 +12,42 @@ export type RequestContext = {
   logger: typeof logger;
 };
 
+const LOGGED_ENDPOINTS = new Set(['/api/link-preview', '/api/pdf-proxy', '/api/youtube-audio']);
+
+export function requestRouteLabel(pathname: string): string {
+  if (LOGGED_ENDPOINTS.has(pathname)) return pathname;
+  if (/^\/form\//i.test(pathname)) return '/form/:token';
+  if (pathname === '/') return '/';
+  return 'web';
+}
+
 export const createServer = async (req: Request) => {
-  const reqUrl = new URL(req.url);
+  let reqUrl: URL;
+
+  try {
+    reqUrl = new URL(req.url);
+  } catch {
+    // Bun builds the URL from the Host header, and one that names no possible
+    // host, such as 999.999.999.999, cannot be parsed: the client's mistake.
+    return new Response('Bad Request', { status: 400 });
+  }
+
   const hostname = req.headers.get('host');
 
-  if (!reqUrl.pathname.startsWith('/health')) {
-    logger.info(`Request URL: ${hostname}${reqUrl.pathname}`);
+  if (reqUrl.pathname === '/health') {
+    return new Response('healthy\n', {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
   }
+
+  const incomingId = req.headers.get('x-request-id');
+  const requestId = incomingId && /^[a-f0-9-]{32,36}$/i.test(incomingId) ? incomingId : randomUUID();
+  const route = requestRouteLabel(reqUrl.pathname);
+
+  logger.info({ requestId, method: req.method, route }, 'Incoming request');
 
   if (reqUrl.pathname === '/') {
     return new Response(null, {
@@ -46,7 +77,7 @@ export const createServer = async (req: Request) => {
 };
 
 declare const Bun: {
-  serve: (options: { port: number; fetch: typeof createServer; error: (err: Error) => Response }) => void;
+  serve: (options: { port: number; idleTimeout: number; fetch: typeof createServer; error: (err: Error) => Response }) => void;
 };
 
 export const start = () => {
@@ -54,6 +85,9 @@ export const start = () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     Bun.serve({
       port: 3000,
+      // YouTube metadata and the first audio chunk can take longer than Bun's
+      // default 10 seconds; the import handler has its own bounded timeouts.
+      idleTimeout: 210,
       fetch: createServer,
       error: (err) => {
         logger.error(`Internal Server Error: ${err}`);

@@ -72,3 +72,20 @@ describe('FileDropzone', () => {
     expect(clearData).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each(['.mp4, .MOV', 'video/*', 'video/mp4'])('accepts a mixed-case video filename for %s', (accept) => {
+  const onChange = jest.fn();
+  const file = new File(['video'], 'CLIP.MP4', { type: 'video/mp4' });
+
+  render(<FileDropzone accept={accept} onChange={onChange} />);
+  fireEvent.drop(screen.getByTestId('file-dropzone'), { dataTransfer: { files: [file], clearData: jest.fn() } });
+  expect(onChange).toHaveBeenCalledWith([file]);
+});
+it('rejects an unsupported dropped file without uploading it', () => {
+  const onChange = jest.fn();
+  const file = new File(['html'], 'page.html', { type: 'text/html' });
+
+  render(<FileDropzone accept='.mp4,video/*' onChange={onChange} />);
+  fireEvent.drop(screen.getByTestId('file-dropzone'), { dataTransfer: { files: [file], clearData: jest.fn() } });
+  expect(onChange).not.toHaveBeenCalled();
+});

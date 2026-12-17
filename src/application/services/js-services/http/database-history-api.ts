@@ -1,7 +1,8 @@
 import type { DatabaseHistoryCursor, DatabaseHistoryVersion, DatabaseRestoreJob } from '@/application/database-history.type';
 import { database_blob } from '@/proto/database_blob';
 
-import { APIResponse, executeAPIRequest, getAxios, handleAPIError } from './core';
+import { APIResponse, executeAPIRequest, getAxios } from './core';
+import { getHistoryBytes } from './history-binary';
 
 const historyPath = (workspaceId: string, databaseId: string) =>
   `/api/workspace/${encodeURIComponent(workspaceId)}/database/${encodeURIComponent(databaseId)}/history`;
@@ -21,33 +22,13 @@ export function getDatabaseHistory(
   );
 }
 
-async function getBinary(url: string, signal?: AbortSignal, params?: Record<string, unknown>): Promise<Uint8Array> {
-  const client = getAxios();
-
-  if (!client) throw new Error('API service not initialized');
-  try {
-    const response = await client.get<ArrayBuffer>(url, { responseType: 'arraybuffer', signal, params });
-
-    // Failed API envelopes must never be interpreted as historical Yjs/protobuf data.
-    if (String(response.headers?.['content-type']).includes('application/json')) {
-      const envelope = JSON.parse(new TextDecoder().decode(response.data)) as APIResponse;
-
-      throw new Error(envelope.message || 'Database history is unavailable');
-    }
-
-    return new Uint8Array(response.data);
-  } catch (error) {
-    throw handleAPIError(error);
-  }
-}
-
 export function previewDatabaseVersion(
   workspaceId: string,
   databaseId: string,
   version: string,
   signal?: AbortSignal
 ): Promise<Uint8Array> {
-  return getBinary(`${historyPath(workspaceId, databaseId)}/${encodeURIComponent(version)}/preview`, signal);
+  return getHistoryBytes(`${historyPath(workspaceId, databaseId)}/${encodeURIComponent(version)}/preview`, signal);
 }
 
 export async function getDatabaseHistoryRows(
@@ -56,7 +37,7 @@ export async function getDatabaseHistoryRows(
   version: string,
   options: { cursor?: string; signal?: AbortSignal } = {}
 ): Promise<database_blob.DatabaseBlobDiffResponse> {
-  const bytes = await getBinary(
+  const bytes = await getHistoryBytes(
     `${historyPath(workspaceId, databaseId)}/${encodeURIComponent(version)}/preview/rows`,
     options.signal,
     { cursor: options.cursor, limit: 256 }

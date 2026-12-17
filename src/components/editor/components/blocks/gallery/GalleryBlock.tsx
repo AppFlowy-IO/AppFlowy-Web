@@ -9,13 +9,16 @@ import { ReactComponent as GalleryIcon } from '@/assets/icons/gallery.svg';
 import { GalleryPreview } from '@/components/_shared/gallery-preview';
 import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
-import Carousel from '@/components/editor/components/blocks/gallery/Carousel';
 import GalleryToolbar from '@/components/editor/components/blocks/gallery/GalleryToolbar';
 import ImageGallery from '@/components/editor/components/blocks/gallery/ImageGallery';
 import { EditorElementProps, GalleryBlockNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
 import { resolveFileUrl } from '@/utils/file-storage-url';
+
+// Slate needs the selected block and its text leaf on the first render.
+// Only the populated carousel can suspend while its viewer loads.
+const Carousel = React.lazy(() => import('./Carousel'));
 
 const GalleryBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<GalleryBlockNode>>(({ node, children, ...attributes }, ref) => {
@@ -82,7 +85,7 @@ const GalleryBlock = memo(
         return;
       }
 
-      window.open(image.src, '_blank');
+      window.open(image.src, '_blank', 'noopener,noreferrer');
     }, [photos]);
 
     const handlePreviewIndex = useCallback((index: number) => {
@@ -115,11 +118,14 @@ const GalleryBlock = memo(
         </div>
         <div
           contentEditable={false}
-          className={`embed-block p-4 ${photos.length > 0 ? '!rounded-none !border-none !bg-transparent' : ''}`}
+          data-media-placeholder={photos.length === 0}
+          className={`embed-block p-4 ${photos.length > 0 ? '!rounded-none !border-none !bg-transparent !p-0' : ''}`}
         >
           {photos.length > 0 ? (
             layout === GalleryLayout.Carousel ? (
-              <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
+              <Suspense fallback={<div aria-busy='true' />}>
+                <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
+              </Suspense>
             ) : (
               <ImageGallery
                 onPreview={(index) => {

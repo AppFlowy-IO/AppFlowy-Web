@@ -43,9 +43,11 @@ import { useAIEnabled } from '@/components/app/app.hooks';
 import { type Edge } from '@/components/database/components/drag-and-drop/useRowDnd';
 import { FieldDisplay } from '@/components/database/components/field';
 import { useTimeFormat } from '@/components/database/fullcalendar/hooks/useTimeFormat';
+import { RowCreationSpinner, useRowCreationAction } from '@/components/database/hooks/useRowCreationAction';
 import { shouldUseFixedDatabaseViewport } from '@/components/database/layout';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { RowsLoadingPill } from '@/components/database/components/loading/RowsLoadingRow';
 import { cn } from '@/lib/utils';
 import { correctAllDayEndForStorage, dateToUnixTimestamp } from '@/utils/time';
 
@@ -75,7 +77,7 @@ import { useTimelineRange } from './hooks/useTimelineRange';
 import { useTimelineRects } from './hooks/useTimelineRects';
 import { TimelineRowModel, useTimelineRows } from './hooks/useTimelineRows';
 import { useTimelineSavedColumnWidths } from './hooks/useTimelineSavedColumnWidths';
-import { useTimelineTableFieldIds } from './hooks/useTimelineTableFieldIds';
+import { useTimelineTableFieldIds, useTimelineTableFieldTypes } from './hooks/useTimelineTableFieldIds';
 import { useTimelineVirtualizer } from './hooks/useTimelineVirtualizer';
 import { buildDependencyGraph, collectDependents, linkOf } from './scale/dependencies';
 import {
@@ -153,7 +155,7 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
   const { formatTimeDisplay } = useTimeFormat();
   const primaryFieldId = usePrimaryFieldId();
   const { field: primaryField } = useFieldSelector(primaryFieldId || '');
-  const primaryFieldName = (primaryField?.get(YjsDatabaseKey.name) as string | undefined) ?? '';
+  const primaryFieldName = primaryField?.get(YjsDatabaseKey.name) ?? '';
 
   // Read-only viewers may explore another scale or hide the table without
   // writing shared data, exactly as the calendar keeps a local view mode. The
@@ -172,6 +174,7 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
   const databaseFields = useDatabaseFields();
   const savedColumnWidths = useTimelineSavedColumnWidths();
   const tableFieldIds = useTimelineTableFieldIds(setting.tableFieldIds, primaryFieldId);
+  const tableFieldTypes = useTimelineTableFieldTypes(tableFieldIds);
   const [columnResize, setColumnResize] = useState<(TimelineColumnResize & { viewId: string }) | null>(null);
   const activeColumnResize =
     showSidebar &&
@@ -210,7 +213,7 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
     [columnWidths, sidebarWidth]
   );
 
-  const { rows, emptyEvents, rowOrders, hasEndField } = useTimelineRows(showSidebar);
+  const { rows, emptyEvents, rowOrders, hasEndField, loading } = useTimelineRows(showSidebar);
   const grouping = useTimelineGrouping();
   // Rows, or group headers / rows / "+ New" footers when the view is grouped.
   const items = useTimelineItems(rows, grouping, permissions.editable);
@@ -636,9 +639,10 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
       updateSetting({ showTable: !showSidebar });
     }
   }, [permissions.readOnly, showSidebar, updateSetting, viewId]);
+  const { pending: creatingRow, run: runRowCreation } = useRowCreationAction();
   const handleNewRow = useCallback(() => {
-    void newRow({ tailing: true, openAfterCreate: true }).catch(() => undefined);
-  }, [newRow]);
+    void runRowCreation(() => newRow({ tailing: true, openAfterCreate: true }));
+  }, [newRow, runRowCreation]);
 
   // Grouped views create rows from their group footers instead of one global footer.
   const showNewRowFooter = !permissions.readOnly && !grouping.isGrouped;
@@ -660,6 +664,7 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
         // whatever an embedding document block dictates.
         style={{ ...columnWidthVars, marginLeft: paddingStart, marginRight: paddingEnd }}
         data-testid='timeline-view'
+        aria-busy={loading ? 'true' : undefined}
       >
         <TimelineToolbar
           title={title}
@@ -675,6 +680,14 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
           className={cn('appflowy-scroller relative w-full overflow-auto', fixedViewport ? 'h-full min-h-0 flex-1' : '')}
           style={fixedViewport ? undefined : { maxHeight: '75vh' }}
         >
+          {/* Rows still loading: the lanes are not the result yet, so they never read as empty. */}
+          {loading ? (
+            <RowsLoadingPill
+              testId={'timeline-loading-indicator'}
+              className='z-30'
+              style={{ top: TIMELINE_HEADER_HEIGHT + 8 }}
+            />
+          ) : null}
           <div className='relative' style={{ width: sidebarWidth + canvasWidth, minHeight: '100%' }}>
             <div className='sticky top-0 z-20 flex bg-background-primary' style={{ height: TIMELINE_HEADER_HEIGHT }}>
               <TimelineTableViewport>
@@ -873,6 +886,7 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
                       formatTime={formatTimeDisplay}
                       rowActions={rowActions}
                       tableFieldIds={tableFieldIds}
+                      tableFieldTypes={tableFieldTypes}
                       onOpen={handleOpen}
                       onSelect={setSelectedRowId}
                       onScrollTo={handleScrollToX}
@@ -898,14 +912,16 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
                   <div
                     role='button'
                     tabIndex={0}
-                    // Same treatment as the grid's "+ New row" footer.
+                    // Same treatment as the grid's "+ New page" footer.
                     className={cn(
                       'sticky left-0 z-10 flex h-full shrink-0 cursor-pointer items-center gap-1.5 border-b border-r border-border-primary bg-fill-content text-sm font-medium text-text-secondary hover:bg-fill-content-hover',
                       showSidebar ? 'px-2' : 'justify-center'
                     )}
                     style={{ width: sidebarWidth }}
                     data-testid='timeline-new-row'
-                    aria-label={t('grid.row.newRow', { defaultValue: 'New row' })}
+                    aria-disabled={creatingRow}
+                    aria-busy={creatingRow}
+                    aria-label={t('grid.row.newRow', { defaultValue: 'New page' })}
                     onClick={handleNewRow}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
@@ -914,8 +930,12 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
                       }
                     }}
                   >
-                    <PlusIcon aria-hidden className='h-5 w-5' />
-                    {showSidebar ? t('grid.row.newRow', { defaultValue: 'New row' }) : null}
+                    {creatingRow ? (
+                      <RowCreationSpinner className='h-5 w-5' />
+                    ) : (
+                      <PlusIcon aria-hidden className='h-5 w-5' />
+                    )}
+                    {showSidebar ? t('grid.row.newRow', { defaultValue: 'New page' }) : null}
                   </div>
                 </div>
               ) : null}

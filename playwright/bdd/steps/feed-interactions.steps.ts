@@ -393,17 +393,31 @@ Then('each reply is sent to its original parent and both parents can be resolved
   await expect(discussion.getByTestId('row-comment-content')).toHaveText([
     'Feedback requested', firstReplyDraft, 'Second parent', 'Reply for second parent',
   ]);
+  // Model a tooltip closing before its first animation frame. Extend any animation
+  // that starts on close so the single Escape below lands in that window.
+  const tooltipTiming = await page.addStyleTag({ content: `
+    [data-slot="tooltip-content"]:not([data-state="closed"]) { animation-name: none !important; }
+    [data-slot="tooltip-content"][data-state="closed"] { animation-duration: 2s !important; }
+  ` });
+
   await first.hover();
   await first.getByTestId('row-comment-more-button').click();
   await expect(page.getByTestId('row-comment-edit-action')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('row-comment-edit-action')).toBeHidden();
   await expect(discussion).toBeVisible();
-  await first.getByTestId('row-comment-emoji-button').click();
-  await expect(page.locator('.emoji-picker')).toBeVisible();
+  const reactionButton = first.getByTestId('row-comment-emoji-button');
+  const picker = page.locator('.emoji-picker');
+
+  await reactionButton.hover();
+  await expect(page.getByRole('tooltip', { name: 'Add reaction', exact: true })).toBeVisible();
+  await reactionButton.click();
+  await expect(picker.getByRole('textbox')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.emoji-picker')).toBeHidden();
+  await expect(picker).toBeHidden();
+  await expect(reactionButton).toBeFocused();
   await expect(discussion).toBeVisible();
+  await tooltipTiming.evaluate((style) => (style as HTMLStyleElement).remove());
   await first.hover();
   await first.getByRole('button', { name: 'Resolve', exact: true }).click();
   await second.hover();

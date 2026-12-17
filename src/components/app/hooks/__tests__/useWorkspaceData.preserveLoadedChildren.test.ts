@@ -154,4 +154,48 @@ describe('mergeNavigationTreeIntoOutline', () => {
     expect(result.map((view) => view.view_id)).toEqual([workspaceSpace.view_id, sharedSpaceId]);
     expect(updatedSharedWithMe?.children.map((view) => view.view_id)).toEqual([sharedRootId]);
   });
+
+  it('keeps a moved child from the workspace outline when navigating to a new sibling', () => {
+    const moved = createView('moved');
+    const destination = createView('destination', { children: [moved], has_children: true });
+    const outline = [createView('space', { children: [destination] })];
+    const navigation = createView('space', { children: [
+      createView('new sibling'),
+      createView('destination', { has_children: true }),
+    ] });
+
+    const [space] = mergeNavigationTreeIntoOutline(outline, navigation, 'new sibling', new Set(['space']));
+
+    expect(space.children.map((child) => child.view_id)).toEqual(['new sibling', 'destination']);
+    expect(space.children[1].children).toEqual([moved]);
+  });
+
+  it('honors an explicitly empty destination even when its children were previously loaded', () => {
+    const oldDestination = createView('destination', { children: [createView('moved')] });
+    const outline = [createView('space', { children: [oldDestination] })];
+    const navigation = createView('space', { children: [
+      createView('destination', { has_children: false }),
+      createView('new sibling'),
+    ] });
+
+    const [space] = mergeNavigationTreeIntoOutline(outline, navigation, 'new sibling', new Set(['destination']));
+
+    expect(space.children[0].children).toEqual([]);
+  });
+
+  it('keeps other cached children but uses the new location of a moved page from the navigation response', () => {
+    const moved = createView('moved');
+    const other = createView('other');
+    const branch = createView('old parent', { children: [other, moved] });
+    const outline = [createView('space', { children: [branch] })];
+    const navigation = createView('space', { children: [
+      createView('old parent', { has_children: true }),
+      createView('destination', { children: [moved] }),
+    ] });
+
+    const [space] = mergeNavigationTreeIntoOutline(outline, navigation, 'moved', new Set(['old parent']));
+
+    expect(space.children[0].children).toEqual([other]);
+    expect(space.children[1].children).toEqual([moved]);
+  });
 });

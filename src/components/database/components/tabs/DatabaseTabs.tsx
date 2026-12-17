@@ -10,15 +10,19 @@ import {
   getDatabaseIdFromExtra,
   isDatabaseContainer,
   isEmbeddedDatabaseViewWithoutChildren,
+  loadDatabaseDisplayView,
 } from '@/application/view-utils';
 import { ReactComponent as RelationIcon } from '@/assets/icons/relation.svg';
+import { useMobileContext } from '@/components/_shared/hooks/useMobileContext';
 import { findView } from '@/components/_shared/outline/utils';
 import { type ReorderResult } from '@/components/_shared/reorder/useReorderMonitor';
 import RenameModal from '@/components/app/view-actions/RenameModal';
 import { DatabaseActions } from '@/components/database/components/conditions';
 import { DatabaseViewTabs } from '@/components/database/components/tabs/DatabaseViewTabs';
 import DeleteViewConfirm from '@/components/database/components/tabs/DeleteViewConfirm';
+import { MobileDatabaseViewPill } from '@/components/database/components/tabs/MobileDatabaseViewPill';
 import { useOpenDatabaseAsPage } from '@/components/database/hooks';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
@@ -66,7 +70,7 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       databasePageId,
       selectedViewId,
       setSelectedViewId,
-      viewName: _viewName,
+      viewName,
       onViewAddedToDatabase,
       onBeforeViewAddedToDatabase,
       onAfterViewAddedToDatabase,
@@ -87,8 +91,11 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       eventEmitter,
       updatePage: updateContainerPage,
     } = context;
+    const tabsReadOnly = Boolean(readOnly || context.tabStructureReadOnly);
     const updateDatabaseView = useUpdateDatabaseView();
     const duplicateView = useDuplicateDatabaseView();
+    // Below 768px (or on a mobile browser) a view pill replaces the tab strip (WP14 W-11).
+    const mobileContext = useMobileContext();
     const [meta, setMeta] = useState<View | null>(null);
     const [pendingEmbeddedName, setPendingEmbeddedName] = useState<{ viewId: string; name: string } | null>(null);
     const scrollLeftPadding = context.paddingStart;
@@ -107,13 +114,17 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       []
     );
 
+    // A duplicate belongs to the page it started on: only another page (or
+    // unmounting) invalidates it. The duplicate callback itself is rebuilt as
+    // the context's callbacks change, which the copy's own arrival triggers,
+    // so keying the scope on it would drop the copy's selection every time.
     useLayoutEffect(() => {
       duplicateScopeRevisionRef.current += 1;
 
       return () => {
         duplicateScopeRevisionRef.current += 1;
       };
-    }, [databasePageId, duplicateView]);
+    }, [databasePageId]);
 
     // Used to trigger a scroll in the child component
     const [pendingScrollToViewId, setPendingScrollToViewId] = useState<string | null>(null);
@@ -142,27 +153,9 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
       if (!loadViewMeta) return;
 
       try {
-        const current = await loadViewMeta(databasePageId);
+        const current = await loadDatabaseDisplayView(databasePageId, loadViewMeta);
 
         if (!current) return;
-
-        // Prefer the database container meta when this view is inside a container.
-        if (isDatabaseContainer(current)) {
-          setMeta(current);
-          return current;
-        }
-
-        const parentId = current.parent_view_id;
-
-        if (parentId) {
-          const parent = await loadViewMeta(parentId);
-
-          if (isDatabaseContainer(parent)) {
-            setMeta(parent);
-            return parent;
-          }
-        }
-
         setMeta(current);
         return current;
       } catch (e) {
@@ -448,7 +441,8 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
 
     const duplicateDatabaseView = useCallback(
       async (viewId: string) => {
-        if (!context.createDatabaseView || !views || duplicatingViewId) return;
+        if (readOnly || context.canWrite === false || !context.workspaceId || !views || duplicatingViewId) return;
+
         const duplicateScopeRevision = duplicateScopeRevisionRef.current;
         const isCurrentDuplicateScope = () =>
           mountedRef.current && duplicateScopeRevisionRef.current === duplicateScopeRevision;
@@ -472,7 +466,9 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
           }
         } catch (error) {
           if (isCurrentDuplicateScope()) {
-            toast.error(
+            notifyViewCreationError(
+              error,
+              t,
               getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
             );
           }
@@ -482,7 +478,9 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
         }
       },
       [
-        context.createDatabaseView,
+        readOnly,
+        context.canWrite,
+        context.workspaceId,
         duplicateView,
         duplicatingViewId,
         handleViewAdded,
@@ -574,36 +572,58 @@ export const DatabaseTabs = forwardRef<HTMLDivElement, DatabaseTabBarProps>(
             </div>
           </h3>
         ) : null}
-        <div className={`database-tabs flex w-full items-center gap-1.5 overflow-hidden border-b border-border-primary`}>
-          <DatabaseViewTabs
-            viewIds={viewIds}
-            selectedViewId={selectedViewId}
-            setSelectedViewId={setSelectedViewId}
-            databasePageId={databasePageId}
-            viewNameById={viewNameById}
-            views={views}
-            readOnly={!!readOnly}
-            visibleViewIds={viewIds}
-            menuViewId={menuViewId}
-            setMenuViewId={setMenuViewId}
-            setDeleteConfirmOpen={setDeleteConfirmOpen}
-            setRenameView={openRenameModal}
-            onDuplicateView={context.createDatabaseView ? duplicateDatabaseView : undefined}
-            duplicateDisabled={Boolean(duplicatingViewId)}
-            pendingScrollToViewId={pendingScrollToViewId}
-            setPendingScrollToViewId={setPendingScrollToViewId}
-            onReorderTabs={onReorderTabs}
-            onBeforeViewAdded={onBeforeViewAddedToDatabase}
-            onAfterViewAdded={onAfterViewAddedToDatabase}
-            onViewAdded={handleViewAdded}
-          />
+        {/* The full tab row (view tabs and toolbar) is the page content column
+            that dashboard cards align with (visual parity reference box). */}
+        <div
+          data-parity-id='dash-content-column'
+          className={`database-tabs flex w-full items-center gap-1.5 overflow-hidden border-b border-border-primary`}
+        >
+          {mobileContext ? (
+            <div className='flex min-w-0 flex-1 items-center py-1.5'>
+              <MobileDatabaseViewPill
+                viewIds={viewIds}
+                selectedViewId={selectedViewId}
+                setSelectedViewId={setSelectedViewId}
+                databasePageId={databasePageId}
+                viewNameById={viewNameById}
+                views={views}
+                readOnly={tabsReadOnly}
+                onBeforeViewAdded={onBeforeViewAddedToDatabase}
+                onAfterViewAdded={onAfterViewAddedToDatabase}
+                onViewAdded={handleViewAdded}
+              />
+            </div>
+          ) : (
+            <DatabaseViewTabs
+              viewIds={viewIds}
+              selectedViewId={selectedViewId}
+              setSelectedViewId={setSelectedViewId}
+              databasePageId={databasePageId}
+              viewNameById={viewNameById}
+              views={views}
+              readOnly={tabsReadOnly}
+              visibleViewIds={viewIds}
+              menuViewId={menuViewId}
+              setMenuViewId={setMenuViewId}
+              setDeleteConfirmOpen={setDeleteConfirmOpen}
+              setRenameView={openRenameModal}
+              onDuplicateView={!tabsReadOnly && context.canWrite !== false && context.workspaceId ? duplicateDatabaseView : undefined}
+              duplicateDisabled={Boolean(duplicatingViewId)}
+              pendingScrollToViewId={pendingScrollToViewId}
+              setPendingScrollToViewId={setPendingScrollToViewId}
+              onReorderTabs={onReorderTabs}
+              onBeforeViewAdded={onBeforeViewAddedToDatabase}
+              onAfterViewAdded={onAfterViewAddedToDatabase}
+              onViewAdded={handleViewAdded}
+            />
+          )}
 
           <div
             className='mb-1 ml-auto'
             data-testid='database-actions-container'
             style={{ opacity: readOnly || showActions ? 1 : 0 }}
           >
-            <DatabaseActions />
+            <DatabaseActions databaseName={meta?.name || viewName} />
           </div>
         </div>
 

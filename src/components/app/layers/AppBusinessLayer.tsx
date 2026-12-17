@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FC, type ReactN
 import { useParams, useSearchParams } from 'react-router-dom';
 import { validate as uuidValidate } from 'uuid';
 
+import { discardPageCreationsFromEarlierLoads } from '@/application/atomic-creation';
 import { APP_EVENTS } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
+import { ViewMetadataError } from '@/application/errors/view-metadata-error';
 import { AccessService, ViewService } from '@/application/services/domains';
 import {
   getCachedWorkspaceViewMetadata,
@@ -17,25 +19,35 @@ import {
   LoadViewOptions,
   TextCount,
   Types,
+  UIVariant,
   View,
 } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
-import { findAncestors, findView } from '@/components/_shared/outline/utils';
+import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
+import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
+import { findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
-import { AppNavigationContext, AppNavigationContextType } from '@/components/app/contexts/AppNavigationContext';
+import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
-import { AppOutlineContext, AppOutlineContextType } from '@/components/app/contexts/AppOutlineContext';
+import {
+  AppOutlineContext,
+  AppOutlineContextType,
+  AppOutlineReaderContext,
+} from '@/components/app/contexts/AppOutlineContext';
 import { AppSyncContext, AppSyncContextType } from '@/components/app/contexts/AppSyncContext';
 import { useSyncInternal } from '@/components/app/contexts/SyncInternalContext';
 import {
   DATABASE_TAB_VIEW_ID_QUERY_PARAM,
   resolveSidebarSelectedViewId,
 } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import { getErrorDiagnostic, getErrorMessage } from '@/utils/errors';
+import { Log } from '@/utils/log';
 
 import { AppContextConsumer } from '../components/AppContextConsumer';
 import { useAuthInternal } from '../contexts/AuthInternalContext';
 import { DatabaseRestoreNoticeProvider } from '../DatabaseRestoreNotice';
 import { useDatabaseOperations } from '../hooks/useDatabaseOperations';
+import { useMentionLocalIndexSources } from '../hooks/useMentionLocalIndexSources';
 import { usePageOperations } from '../hooks/usePageOperations';
 import { useRowOperations } from '../hooks/useRowOperations';
 import { useViewOperations } from '../hooks/useViewOperations';
@@ -48,6 +60,7 @@ import {
   findPermissionProbeView,
   getPermissionProbePurgeObjectIds,
   isCollabObjectPermissionForTarget,
+  isSameCollabObjectPermission,
   resolvePermissionProbeTarget,
   type PermissionProbeTarget,
 } from './permissionProbe';
@@ -85,28 +98,37 @@ type RouteViewExistsCacheEntry = {
   checkedAt: number;
 };
 
+function omitObjectPermissions(
+  permissions: Record<string, CollabObjectPermission>,
+  viewIds: readonly string[]
+): Record<string, CollabObjectPermission> {
+  if (!viewIds.some((viewId) => viewId in permissions)) return permissions;
+
+  const next = { ...permissions };
+
+  viewIds.forEach((viewId) => delete next[viewId]);
+  return next;
+}
+
 function isRouteNotFoundError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
 
   const normalizedError = error as {
     code?: number;
     status?: number;
-    message?: string;
     response?: {
       status?: number;
       data?: {
         code?: number;
-        message?: string;
       };
     };
   };
 
   const statusCode = normalizedError.status ?? normalizedError.response?.status;
   const appCode = normalizedError.code ?? normalizedError.response?.data?.code;
-  const message = normalizedError.message || normalizedError.response?.data?.message || '';
 
   if (statusCode === 404 || appCode === 404) return true;
-  return ROUTE_NOT_FOUND_MESSAGE_PATTERN.test(message);
+  return ROUTE_NOT_FOUND_MESSAGE_PATTERN.test(getErrorDiagnostic(error));
 }
 
 async function resolvePermissionProbeTargetFromMetadata(
@@ -177,7 +199,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
   // UI state
   const [rendered, setRendered] = useState(false);
-  const [openModalViewId, setOpenModalViewId] = useState<string | undefined>(undefined);
+  const [pagePreview, setPagePreview] = useState<{ viewId: string; options?: PagePreviewOptions }>();
+  const openModalViewId = pagePreview?.viewId;
   const [openModalEffectiveViewId, setOpenModalEffectiveViewId] = useState<string | undefined>(undefined);
   const openModalViewIdRef = useRef(openModalViewId);
   const wordCountRef = useRef<Record<string, TextCount>>({});
@@ -219,6 +242,16 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     ensureViewVisibleInOutline,
     revalidateSidebarOutline,
   } = useWorkspaceData();
+
+  // The mention picker's local candidates read the same outline, recent views and trash.
+  useMentionLocalIndexSources({
+    workspaceId: currentWorkspaceId,
+    requesterId,
+    outline,
+    recentViews,
+    trashList,
+    eventEmitter: syncContext.eventEmitter,
+  });
 
   const breadcrumbViewId = useMemo(() => {
     return resolveSidebarSelectedViewId({
@@ -281,6 +314,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   } = usePageOperations({
     outlineRef: stableOutlineRef,
     loadOutline,
+    ensureViewVisibleInOutline,
     flushAllSync: syncContext.flushAllSync,
     syncAllToServer: syncContext.syncAllToServer,
     loadViewChildren,
@@ -466,6 +500,17 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   useEffect(() => {
     if (!currentWorkspaceId || !requesterId) return;
 
+    // Nothing offers to finish a page creation that a reload interrupted.
+    discardPageCreationsFromEarlierLoads(currentWorkspaceId).catch((error) => {
+      Log.warn('[AtomicCreation] Could not discard page creations from an earlier load', {
+        message: getErrorMessage(error),
+      });
+    });
+  }, [currentWorkspaceId, requesterId]);
+
+  useEffect(() => {
+    if (!currentWorkspaceId || !requesterId) return;
+
     // A page modal owns a separate collab from the route underneath it. A
     // database-container modal also mounts its first child, so probe both the
     // requested container and the effective child before cached content is
@@ -571,7 +616,9 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
         if (permission && !cancelled) {
           setObjectPermissions((current) =>
-            current[activeViewId] === permission ? current : { ...current, [activeViewId]: permission }
+            isSameCollabObjectPermission(current[activeViewId], permission)
+              ? current
+              : { ...current, [activeViewId]: permission }
           );
         }
 
@@ -580,11 +627,14 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
           // not stay readable from the local caches.
           purgePermissionProbeTarget(workspaceId, activeViewId, result);
           if (!cancelled) {
+            // A background re-probe keeps the previous capabilities while it
+            // runs; a denial without a permission body must not leave them behind.
+            if (!permission) setObjectPermissions((current) => omitObjectPermissions(current, [activeViewId]));
             if (activeViewId === viewId) setNoAccessViewId(activeViewId);
             // ViewModal owns its loaded Y.Doc and does not consume the route's
             // no-access state, so close it to stop rendering revoked content.
             if (activeViewId === openModalViewId || activeViewId === openModalEffectiveViewId) {
-              setOpenModalViewId(undefined);
+              setPagePreview(undefined);
             }
           }
         } else if (result.verdict === 'allowed' && !cancelled && activeViewId === viewId) {
@@ -629,38 +679,44 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     const invalidatePermissionProbe = (changedViewId: string) => {
       if (!currentWorkspaceId || !requesterId) return;
 
+      AccessService.invalidateObjectPermissionRequests(currentWorkspaceId);
       const cacheKey = createPermissionProbeCacheKey(requesterId, currentWorkspaceId, changedViewId);
 
       permissionProbeCache.delete(cacheKey);
       bumpPermissionProbeRevision(permissionProbeRevisionRef.current, cacheKey);
     };
 
-    const revalidateActiveViews = (excludedViewId?: string) => {
-      // A targeted share notification does not name affected descendants, and
-      // a broad permission notification may name a group instead of a view.
-      // Conservatively re-probe the few currently rendered targets.
+    // A targeted share notification does not name affected descendants, and a
+    // broad permission notification may name a group instead of a view.
+    // Conservatively re-probe the few currently rendered targets.
+    //
+    // What consumers see while the re-probe runs depends on why it runs:
+    // - A permission notification says access changed. Existing capabilities
+    //   may have been downgraded, so remove them first; editors, comments, and
+    //   share controls fall back to the safe read-only state instead of
+    //   retaining stale authority.
+    // - A reconnect, a return to the tab, or coming online only means a
+    //   notification may have been missed. Keep the last verified capabilities
+    //   until the server answers (`retainCapabilities`). Dropping them flipped
+    //   every open page to read-only and back, and tore down permission-gated
+    //   dialogs, each time the user came back to the tab. A denial or a
+    //   downgrade still applies as soon as the answer arrives.
+    const revalidateActiveViews = ({
+      excludedViewId,
+      retainCapabilities = false,
+    }: { excludedViewId?: string; retainCapabilities?: boolean } = {}) => {
       const activeViewIds = activePermissionViewIds.filter((activeViewId) => activeViewId !== excludedViewId);
 
       if (activeViewIds.length === 0) return;
-      // Existing capabilities may have been downgraded. Remove them before the
-      // asynchronous re-probe so editors, comments, and share controls fall back
-      // to the safe read-only state instead of retaining stale authority.
-      setObjectPermissions((current) => {
-        const next = { ...current };
-        let changed = false;
+      if (!retainCapabilities) {
+        setObjectPermissions((current) => omitObjectPermissions(current, activeViewIds));
+      }
 
-        activeViewIds.forEach((activeViewId) => {
-          if (activeViewId in next) {
-            delete next[activeViewId];
-            changed = true;
-          }
-        });
-
-        return changed ? next : current;
-      });
       activeViewIds.forEach(invalidatePermissionProbe);
       setPermissionProbeRefreshRevision((revision) => revision + 1);
     };
+
+    const revalidateAfterPossiblyMissedNotification = () => revalidateActiveViews({ retainCapabilities: true });
 
     const handlePermissionChanged = () => {
       revalidateActiveViews();
@@ -672,19 +728,13 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       if (!revokedViewId) return;
       invalidatePermissionProbe(revokedViewId);
       setNoAccessViewId(revokedViewId);
-      setObjectPermissions((current) => {
-        if (!(revokedViewId in current)) return current;
-        const next = { ...current };
-
-        delete next[revokedViewId];
-        return next;
-      });
+      setObjectPermissions((current) => omitObjectPermissions(current, [revokedViewId]));
 
       if (revokedViewId === openModalViewId || revokedViewId === openModalEffectiveViewId) {
-        setOpenModalViewId(undefined);
+        setPagePreview(undefined);
       }
 
-      revalidateActiveViews(revokedViewId);
+      revalidateActiveViews({ excludedViewId: revokedViewId });
     };
 
     const handleViewAccessRestored = (payload?: { viewId?: string | null }) => {
@@ -716,18 +766,18 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
       if (disconnectedSinceLastOpen) {
         disconnectedSinceLastOpen = false;
-        revalidateActiveViews();
+        revalidateAfterPossiblyMissedNotification();
       }
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        revalidateActiveViews();
+        revalidateAfterPossiblyMissedNotification();
       }
     };
 
     const handleOnline = () => {
-      revalidateActiveViews();
+      revalidateAfterPossiblyMissedNotification();
     };
 
     syncContext.eventEmitter?.on(APP_EVENTS.PERMISSION_CHANGED, handlePermissionChanged);
@@ -757,8 +807,17 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   // Calculate breadcrumbs based on current view
   const originalCrumbs = useMemo(() => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
-    return findAncestors(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
+    return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
+  const outlineRoot = originalCrumbs[0];
+  const outlineRootParentId = outlineRoot && BreadcrumbSource.fromView(outlineRoot, UIVariant.App).parentViewId;
+  // Navigation responses can start at a detached view. A nonempty outline
+  // path is complete only when its logical parent is already accounted for.
+  const hasCompleteOutlinePath = originalCrumbs.length > 0 && (
+    !outlineRootParentId ||
+    outlineRootParentId === currentWorkspaceId ||
+    originalCrumbs.some((view) => view.view_id === outlineRootParentId)
+  );
   const [fallbackCrumbs, setFallbackCrumbs] = useState<View[]>([]);
 
   useEffect(() => {
@@ -767,7 +826,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       return;
     }
 
-    if (originalCrumbs.length > 0) {
+    if (hasCompleteOutlinePath) {
       setFallbackCrumbs([]);
       return;
     }
@@ -799,7 +858,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
         if (!currentView) break;
         chain.unshift(currentView);
-        cursorId = currentView.parent_view_id;
+        cursorId = BreadcrumbSource.fromView(currentView, UIVariant.App).parentViewId;
       }
 
       if (!cancelled) {
@@ -810,9 +869,11 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [breadcrumbViewId, originalCrumbs, currentWorkspaceId, stableOutlineRef]);
+  }, [breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
 
-  const sourceCrumbs = originalCrumbs.length > 0 ? originalCrumbs : fallbackCrumbs;
+  const sourceCrumbs = !hasCompleteOutlinePath && fallbackCrumbs[fallbackCrumbs.length - 1]?.view_id === breadcrumbViewId
+    ? fallbackCrumbs
+    : originalCrumbs;
 
   // Trailing crumb appended by pages without their own route ancestry (e.g. a
   // database row opened as a full page). Held separately from the ancestor
@@ -839,7 +900,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       // Authoritative callers reconcile mutations that may have completed
       // before the rendered trash list catches up.
       if (deletedView && !options?.authoritative) {
-        return Promise.reject(deletedView);
+        throw new ViewMetadataError('in_trash');
       }
 
       let view: View | null | undefined =
@@ -851,37 +912,34 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       // Default navigation callers still retain the original outline-first,
       // depth-preserving contract.
       if (!view && currentWorkspaceId) {
-        try {
-          if (options?.metadataOnly) {
-            view = options.authoritative ? undefined : getCachedWorkspaceViewMetadata(currentWorkspaceId, viewId);
+        if (options?.metadataOnly) {
+          view = options.authoritative ? undefined : getCachedWorkspaceViewMetadata(currentWorkspaceId, viewId);
 
-            if (!view) {
-              const loader = () =>
-                options.authoritative
-                  ? ViewService.refresh(currentWorkspaceId, viewId)
-                  : ViewService.get(currentWorkspaceId, viewId);
+          if (!view) {
+            const loader = () =>
+              options.authoritative
+                ? ViewService.refresh(currentWorkspaceId, viewId)
+                : ViewService.get(currentWorkspaceId, viewId);
 
-              view = options.authoritative
-                ? await resolveWorkspaceViewMetadata(currentWorkspaceId, viewId, loader, { refresh: true })
-                : await resolveWorkspaceViewMetadata(currentWorkspaceId, viewId, loader);
-            }
-          } else {
-            // Preserve the original contract for navigation, database tabs,
-            // and editor callers: a direct folder lookup retains its
-            // immediate children instead of returning flattened metadata. An
-            // authoritative recovery must also bypass ViewService's short
-            // positive cache without flattening away those children.
-            view = options?.authoritative
-              ? await ViewService.refresh(currentWorkspaceId, viewId)
-              : await ViewService.get(currentWorkspaceId, viewId);
+            view = options.authoritative
+              ? await resolveWorkspaceViewMetadata(currentWorkspaceId, viewId, loader, { refresh: true })
+              : await resolveWorkspaceViewMetadata(currentWorkspaceId, viewId, loader);
           }
-        } catch {
-          // fall through to rejection
+        } else {
+          // Preserve the original contract for navigation, database tabs,
+          // and editor callers: a direct folder lookup retains its
+          // immediate children instead of returning flattened metadata. An
+          // authoritative recovery must also bypass ViewService's short
+          // positive cache without flattening away those children.
+          view = options?.authoritative
+            ? await ViewService.refresh(currentWorkspaceId, viewId)
+            : await ViewService.get(currentWorkspaceId, viewId);
         }
       }
 
       if (!view) {
-        return Promise.reject('View not found');
+        if (!currentWorkspaceId) throw new Error('Workspace is unavailable while loading view metadata');
+        throw new ViewMetadataError('not_found');
       }
 
       const viewWithDatabaseRelations = {
@@ -917,10 +975,20 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     setOpenModalEffectiveViewId(effectiveViewId);
   }, []);
 
-  const openPageModal = useCallback((viewId: string) => {
-    setOpenModalEffectiveViewId(undefined);
-    setOpenModalViewId(viewId);
+  const openPageModal = useCallback((viewId: string, options?: PagePreviewOptions) => {
+    // Opening the view that is already open keeps its mounted child and that child's permission.
+    if (openModalViewIdRef.current !== viewId) setOpenModalEffectiveViewId(undefined);
+    setPagePreview({ viewId, options });
   }, []);
+
+  const closePageModal = useCallback(() => {
+    setOpenModalEffectiveViewId(undefined);
+    setPagePreview(undefined);
+  }, []);
+
+  useEffect(() => {
+    setPagePreview((current) => current?.options?.placement === 'side' ? undefined : current);
+  }, [currentWorkspaceId, viewId]);
 
   // Refresh outline
   const refreshOutline = useCallback(async () => {
@@ -977,8 +1045,10 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       objectPermissions,
       viewHasBeenDeleted,
       openPageModalViewId: openModalViewId,
+      pagePreviewOptions: pagePreview?.options,
       setOpenPageModalEffectiveViewId,
       openPageModal,
+      closePageModal,
     }),
     [
       viewId,
@@ -991,10 +1061,16 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       objectPermissions,
       viewHasBeenDeleted,
       openModalViewId,
+      pagePreview?.options,
       setOpenPageModalEffectiveViewId,
       openPageModal,
+      closePageModal,
     ]
   );
+
+  // The outline read at call time (the ref is kept in step with the state):
+  // for callbacks that must not re-render their owner on folder changes.
+  const readOutline = useCallback(() => stableOutlineRef.current, [stableOutlineRef]);
 
   // Outline state — MEDIUM change frequency (outline, favorites, recent, trash)
   const outlineValue: AppOutlineContextType = useMemo(
@@ -1141,27 +1217,30 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
   return (
     <AppNavigationContext.Provider value={navigationValue}>
-      <AppOutlineContext.Provider value={outlineValue}>
-        <AppOperationsContext.Provider value={operationsValue}>
-          <AppEventEmitterContext.Provider value={syncContext.eventEmitter}>
-            <AppSyncContext.Provider value={syncValue}>
-              <DatabaseRestoreNoticeProvider
-                key={`${requesterId}:${currentWorkspaceId}`}
-                workspaceId={currentWorkspaceId || ''}
-                eventEmitter={syncContext.eventEmitter}
-              >
-                <AppContextConsumer
-                  requestAccessError={requestAccessError}
-                  openModalViewId={openModalViewId}
-                  setOpenModalViewId={setOpenModalViewId}
+      <AppOutlineReaderContext.Provider value={readOutline}>
+        <AppOutlineContext.Provider value={outlineValue}>
+          <AppOperationsContext.Provider value={operationsValue}>
+            <AppEventEmitterContext.Provider value={syncContext.eventEmitter}>
+              <AppSyncContext.Provider value={syncValue}>
+                <DatabaseRestoreNoticeProvider
+                  key={`${requesterId}:${currentWorkspaceId}`}
+                  workspaceId={currentWorkspaceId || ''}
+                  eventEmitter={syncContext.eventEmitter}
                 >
-                  {children}
-                </AppContextConsumer>
-              </DatabaseRestoreNoticeProvider>
-            </AppSyncContext.Provider>
-          </AppEventEmitterContext.Provider>
-        </AppOperationsContext.Provider>
-      </AppOutlineContext.Provider>
+                  <AppContextConsumer
+                    requestAccessError={requestAccessError}
+                    openModalViewId={openModalViewId}
+                    previewOptions={pagePreview?.options}
+                    closeModal={closePageModal}
+                  >
+                    {children}
+                  </AppContextConsumer>
+                </DatabaseRestoreNoticeProvider>
+              </AppSyncContext.Provider>
+            </AppEventEmitterContext.Provider>
+          </AppOperationsContext.Provider>
+        </AppOutlineContext.Provider>
+      </AppOutlineReaderContext.Provider>
     </AppNavigationContext.Provider>
   );
 };

@@ -20,7 +20,7 @@ import {
   YjsEditorKey,
 } from '@/application/types';
 import { openRowSubDocument } from '@/application/view-loader';
-import { isPermissionDeniedError } from '@/application/utils/error-utils';
+import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
 import { PromptDatabaseConfiguration } from '@/components/chat';
 import { Log } from '@/utils/log';
 
@@ -323,7 +323,10 @@ export function useDatabaseOperations(
       }
 
       try {
-        const { doc } = await openRowSubDocument(currentWorkspaceId, documentId, options);
+        const result = await openRowSubDocument(currentWorkspaceId, documentId, options);
+
+        if (!result) return null;
+        const { doc } = result;
 
         // Set metadata for sync binding
         const docWithMeta = doc as YDoc & {
@@ -343,6 +346,9 @@ export function useDatabaseOperations(
         Log.debug('[loadRowDocument] loaded', { documentId });
         return doc;
       } catch (e) {
+        // Empty row pages are initialized by the caller after this authoritative
+        // miss. Preserve that signal without logging normal first opens as errors.
+        if (isRecordNotFoundError(e)) throw e;
         Log.error('[loadRowDocument] failed to load', e);
         if (isPermissionDeniedError(e)) throw e;
         return null;

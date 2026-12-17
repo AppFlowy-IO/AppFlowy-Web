@@ -8,6 +8,8 @@ import { ReactComponent as AppFlowyLogo } from '@/assets/icons/logo.svg';
 import { FullScreenLoading } from '@/components/_shared/FullScreenLoading';
 import { Button } from '@/components/ui/button';
 
+import { FormMessageLayout, FormNotFound } from './FormMessageLayout';
+
 let formBodyModulePromise: Promise<typeof import('./FormBody')> | undefined;
 
 export function preloadFormBodyModule() {
@@ -146,13 +148,7 @@ export function FormView({
       // 404 / 410 surface as a clean Not Found to avoid leaking server
       // internals when no route fallback was supplied.
       if (status.code === 404 || status.code === 410) {
-        return (
-          <FormMessageLayout
-            testid='public-not-found'
-            title='Form not found'
-            body='This form does not exist or is no longer available.'
-          />
-        );
+        return <FormNotFound />;
       }
 
       return <FormMessageLayout title='Couldn’t load this form' body={status.message} />;
@@ -204,26 +200,6 @@ function FormAuthenticationGate({ token, reason }: { token: string; reason: 'sig
           </p>
         </div>
       </div>
-    </div>
-  );
-}
-
-function FormMessageLayout({
-  title,
-  body,
-  action,
-  testid,
-}: {
-  title: string;
-  body: string;
-  action?: React.ReactNode;
-  testid?: string;
-}) {
-  return (
-    <div data-testid={testid} className='flex h-screen flex-col items-center justify-center gap-3 px-6 text-center'>
-      <h1 className='text-2xl font-semibold'>{title}</h1>
-      <p className='max-w-md text-text-caption'>{body}</p>
-      {action}
     </div>
   );
 }

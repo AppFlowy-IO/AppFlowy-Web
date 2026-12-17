@@ -2,16 +2,24 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
+import { assertAtomicCreationAvailable } from '@/application/atomic-creation';
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
+import { createCloudRow, type CloudRowCreationIntent } from '@/application/database-yjs/creation/create-row';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { getMetaIdMap, getRowKey } from '@/application/database-yjs/row_meta';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template';
+import ownedGrid from '@/application/database-yjs/template/__tests__/fixtures/desktop_owned_grid.json';
 import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
+import { parseDatabaseRowTemplate } from '@/application/database-yjs/template/codec';
+import { TemplateDraft } from '@/application/database-yjs/template/draft';
+import { getCachedProviderDoc } from '@/application/db';
 import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
+import { templateScheduleRequest } from '@/application/services/js-services/http/template-schedule-api';
+import { ensureAtomicTemplateDocument } from '@/application/row-document/template-document';
+import type { YjsEditor } from '@/application/slate-yjs';
+import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import {
   DatabaseViewLayout,
-  ViewIconType,
-  ViewLayout,
   YDatabase,
   YDatabaseField,
   YDatabaseRow,
@@ -21,12 +29,33 @@ import {
   YjsEditorKey,
 } from '@/application/types';
 import { AFConfigContext } from '@/components/main/app.hooks';
+import { getErrorMessage } from '@/utils/errors';
 
+import TextCellEditing from '../../cell/text/TextCellEditing';
+import { DatabaseRowProperties } from '../../database-row/DatabaseRowProperties';
+import { ApplyTemplate } from '../ApplyTemplate';
 import { DatabaseTemplateButton } from '../DatabaseTemplateButton';
+import { TemplateParentContext } from '../TemplateParentContext';
 
 import type { ReactNode } from 'react';
 
 jest.unmock('lodash-es/isEqual');
+jest.mock('@/application/services/js-services/http/template-schedule-api', () => ({
+  templateScheduleRequest: jest.fn(),
+}));
+jest.mock('@/application/database-yjs/creation/create-row', () => ({
+  ...jest.requireActual('@/application/database-yjs/creation/create-row'),
+  createCloudRow: jest.fn(),
+}));
+jest.mock('@/application/atomic-creation', () => ({
+  captureAtomicCreationOwner: jest.fn((_workspace: string, assertCurrent?: () => void) => ({
+    assertCurrent: () => assertCurrent?.(),
+  })),
+  assertAtomicCreationAvailable: jest.fn(),
+}));
+jest.mock('@/application/row-document/template-document', () => ({
+  ensureAtomicTemplateDocument: jest.fn(async () => undefined),
+}));
 
 const documentSnapshot = Array.from(Buffer.from(templateInterop.document_snapshot, 'base64'));
 
@@ -55,41 +84,51 @@ jest.mock('@/components/database/components/header/DatabaseRowHeader', () => ({
   ),
 }));
 
-let mockPendingDocumentMetaFlush: (() => void) | undefined;
+let mockDescription = false;
+let mockRow: YDoc;
+let mockBody: YDoc;
+let mockFlush: (() => void) | undefined;
 
-jest.mock('@/components/database/components/database-row', () => {
-  const React = jest.requireActual<typeof import('react')>('react');
-
-  return {
-    DatabaseRowProperties: ({ rowId, templateStyle }: { rowId: string; templateStyle?: boolean }) => (
-      <div data-testid='mock-template-properties' data-template-style={String(Boolean(templateStyle))}>
-        {rowId}
+jest.mock('@/components/editor', () => ({
+  Editor: ({
+    doc,
+    contentPadding,
+    rowMap,
+    templateEditingRowId,
+    onEditorConnected,
+  }: {
+    doc: YDoc;
+    contentPadding: string;
+    rowMap: Record<string, YDoc>;
+    templateEditingRowId: string;
+    onEditorConnected: (editor: { flushLocalChanges: () => void }) => void;
+  }) => {
+    mockRow = rowMap[templateEditingRowId];
+    mockBody = doc;
+    onEditorConnected({ flushLocalChanges: () => mockFlush?.() });
+    return (
+      <div data-testid='mock-template-document' data-content-padding={contentPadding}>
+        {doc.guid}
       </div>
-    ),
-    RowSubDocument: ({
-      rowId,
-      contentPadding,
-      onRegisterPendingMetaFlush,
-    }: {
-      rowId: string;
-      contentPadding?: string;
-      onRegisterPendingMetaFlush?: (flush: (() => void) | null) => void;
-    }) => {
-      React.useEffect(() => {
-        const flush = () => mockPendingDocumentMetaFlush?.();
+    );
+  },
+}));
 
-        onRegisterPendingMetaFlush?.(flush);
-        return () => onRegisterPendingMetaFlush?.(null);
-      }, [onRegisterPendingMetaFlush]);
+jest.mock('@/components/database/components/database-row', () => ({
+  DatabaseRowProperties: ({ rowId, templateStyle }: { rowId: string; templateStyle?: boolean }) => (
+    <div data-testid='mock-template-properties' data-template-style={String(Boolean(templateStyle))}>
+      {rowId}
+      {mockDescription && <TextCellEditing rowId={rowId} fieldId='description' templateStyle={templateStyle} />}
+    </div>
+  ),
+}));
 
-      return (
-        <div data-testid='mock-template-document' data-content-padding={contentPadding}>
-          {rowId}
-        </div>
-      );
-    },
-  };
-});
+jest.mock('../../database-row/RowProperty', () => ({
+  __esModule: true,
+  default: ({ fieldId, isActive }: { fieldId: string; isActive: boolean }) => (
+    <div data-testid={isActive ? 'editing-property' : undefined}>{fieldId}</div>
+  ),
+}));
 
 const databaseId = 'database-id';
 const databaseDocId = '40000000-0000-4000-8000-000000000004';
@@ -143,9 +182,32 @@ function setup() {
     workspaceId: 'workspace-id',
     createRow,
     createRowDocument,
+    checkIfRowDocumentExists: jest.fn(async () => false),
     updatePage,
     navigateToRow,
   };
+  const commitRow = async (intent: CloudRowCreationIntent) => {
+    intent.assertCurrent();
+    const rowDoc = await intent.registerRow();
+
+    Y.applyUpdate(rowDoc, Y.encodeStateAsUpdate(intent.rowDoc));
+    if (!intent.isTemplateSource)
+      databaseDoc.transact(() => {
+        const orders = view.get(YjsDatabaseKey.row_orders);
+        const position = intent.position;
+        const index =
+          position.kind === 'after'
+            ? orders.toArray().findIndex((order) => order.id === position.row_id) + 1
+            : position.kind === 'end'
+            ? orders.length
+            : 0;
+
+        orders.insert(index, [{ id: intent.rowId, height: 36 }]);
+      }, 'remote');
+    return intent.rowId;
+  };
+
+  jest.mocked(createCloudRow).mockImplementation(commitRow);
 
   const Wrapper = ({ children }: { children: ReactNode }) => (
     <AFConfigContext.Provider
@@ -155,13 +217,16 @@ function setup() {
     </AFConfigContext.Provider>
   );
 
-  return { Wrapper, context, database, view, rows, createRow, createRowDocument, updatePage, navigateToRow };
+  return { Wrapper, context, database, view, rows, createRow, createRowDocument, updatePage, navigateToRow, commitRow };
 }
 
 describe('DatabaseTemplateButton', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPendingDocumentMetaFlush = undefined;
+    jest.mocked(createCloudRow).mockReset();
+    jest.mocked(getCachedProviderDoc).mockReset();
+    mockFlush = undefined;
+    mockDescription = false;
   });
 
   async function openMenu() {
@@ -188,7 +253,44 @@ describe('DatabaseTemplateButton', () => {
     expect(screen.getByTestId('database-template-menu-trigger').className).toContain('w-6');
   });
 
-  it('shows the empty menu, creates a hidden template row, and opens its editor without server registration', async () => {
+  it('names the database in the menu and banner when the tab has a different label', async () => {
+    const { Wrapper } = setup();
+
+    render(<DatabaseTemplateButton databaseName='Editorial planning' />, { wrapper: Wrapper });
+    await openMenu();
+    expect(await screen.findByText('Templates for Editorial planning')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('database-template-create'));
+    const banner = await screen.findByTestId('database-template-editor-banner');
+
+    expect(banner.textContent).toBe("You're editing a template in Editorial planning");
+  });
+
+  it.each(['Escape', 'backdrop'])('saves a focused text property before dismissal by %s', async (dismiss) => {
+    const { Wrapper, database } = setup();
+    const field = new Y.Map() as YDatabaseField;
+
+    field.set(YjsDatabaseKey.id, 'description');
+    field.set(YjsDatabaseKey.type, FieldType.RichText);
+    database.get(YjsDatabaseKey.fields).set('description', field);
+    mockDescription = true;
+    render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+    await openMenu();
+    fireEvent.click(screen.getByTestId('database-template-create'));
+    const editor = await screen.findByTestId('database-template-editor');
+    const input = within(editor).getByRole('textbox');
+
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: 'Final draft' } });
+    if (dismiss === 'Escape') fireEvent.keyDown(input, { key: 'Escape' });
+    else fireEvent.pointerDown(document.querySelector('.bg-surface-overlay')!, { pointerType: 'mouse' });
+
+    await waitFor(() => expect(screen.queryByTestId('database-template-editor')).toBeNull());
+    const saved = new DatabaseRowTemplateStore(database).read().templates[0];
+
+    expect(saved.defaultCells.description).toEqual({ type: 'text', value: 'Final draft' });
+  });
+
+  it('opens a private template draft without publishing a row or document', async () => {
     const { Wrapper, context, database, view, rows, createRowDocument } = setup();
     const loadViewMeta = jest.fn().mockRejectedValue(new Error('new templates must not need a view lookup'));
 
@@ -200,23 +302,23 @@ describe('DatabaseTemplateButton', () => {
     const menu = screen.getByTestId('database-template-menu');
 
     expect(menu.className).toContain('w-[300px]');
-    expect(menu.className).toContain('p-[6px]');
-    expect(menu.className).toContain('shadow-[var(--shadows-sm)]');
+    expect(menu.className).toContain('p-2');
+    expect(menu.className).toContain('shadow-menu');
     expect(screen.getByTestId('database-template-split-button').className).toContain('h-7');
-    expect((await screen.findByText('Templates for Tasks')).className).toContain('leading-[14px]');
-    expect(screen.getByText('No templates yet').className).toContain('leading-4');
+    expect((await screen.findByText('Templates for Tasks')).parentElement?.className).toContain('text-xs');
+    expect(screen.getByText('No templates yet').className).toContain('text-sm');
     expect(screen.getByTestId('database-template-create-icon')).toBeTruthy();
     expect(screen.queryByTestId('database-template-document-icon')).toBeNull();
     expect(screen.getByTestId('database-template-create').className).toContain('text-text-action');
     fireEvent.click(screen.getByTestId('database-template-create'));
 
     const editor = await screen.findByTestId('database-template-editor');
-    const editorPaper = editor.closest('.MuiDialog-paper') as HTMLElement;
+    const editorPaper = editor.closest('[data-slot="dialog-content"]') as HTMLElement;
 
     expect(editorPaper).toBeTruthy();
     expect(editorPaper.className).toContain('h-[70vh]');
     expect(editorPaper.className).toContain('w-[70vw]');
-    expect(editorPaper.className).toContain('!rounded-[16px]');
+    expect(editorPaper.className).toContain('rounded-500');
     expect(screen.getByTestId('database-template-editor-banner').textContent).toBe("You're editing a template in Tasks");
     expect(screen.getByTestId('mock-template-header').getAttribute('data-template-style')).toBe('true');
     expect(screen.getByTestId('mock-template-properties').getAttribute('data-template-style')).toBe('true');
@@ -225,10 +327,129 @@ describe('DatabaseTemplateButton', () => {
 
     expect(state.templates).toHaveLength(1);
     expect(state.templates[0].name).toBe('New template');
-    expect(rows.has(getRowKey(databaseDocId, state.templates[0].templateId))).toBe(true);
+    expect(rows.size).toBe(0);
+    expect(mockBody.guid).toBe(state.templates[0].docViewId);
+    expect(state.templates[0].documentData?.length).toBeGreaterThan(0);
+    expect(createCloudRow).not.toHaveBeenCalled();
     expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
     expect(createRowDocument).not.toHaveBeenCalled();
+    expect(ensureAtomicTemplateDocument).not.toHaveBeenCalled();
     expect(loadViewMeta).not.toHaveBeenCalled();
+  });
+
+  it('creates successive templates from an empty page without changing its document or row', async () => {
+    const { Wrapper, database, context, createRow, createRowDocument } = setup();
+    const doc = new Y.Doc() as YDoc;
+
+    initializeDocumentStructure(doc, true, doc.guid);
+    const rowDoc = new Y.Doc();
+    const row = rowDoc.getMap('row') as YDatabaseRow;
+
+    row.set(YjsDatabaseKey.id, 'existing');
+    const before = Y.encodeStateAsUpdate(doc);
+    const rowBefore = Y.encodeStateAsUpdate(rowDoc);
+    const current = { sharedRoot: { doc }, flushLocalChanges: jest.fn() } as unknown as YjsEditor;
+
+    context.loadViewMeta = jest
+      .fn()
+      .mockResolvedValueOnce({ view_id: viewId, name: 'Grid', parent_view_id: 'parent' })
+      .mockResolvedValue({ view_id: 'parent', name: 'Team plans', extra: { is_database_container: true } });
+    render(
+      <ApplyTemplate
+        doc={doc}
+        documentId={doc.guid}
+        row={row}
+        rowId='existing'
+        workspaceId={context.workspaceId}
+        editorRef={{ current }}
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.queryByTestId('apply-template')).toBeNull();
+    const store = new DatabaseRowTemplateStore(database);
+
+    for (const count of [1, 2]) {
+      fireEvent.click(screen.getByTestId('blank-page-new-template'));
+      await screen.findByText("You're editing a template in Team plans");
+      expect(mockBody.guid).not.toBe(doc.guid);
+      expect(mockRow.guid).not.toBe('existing');
+      fireEvent.click(screen.getByTestId('database-template-editor-close'));
+      await waitFor(() => expect(screen.queryByTestId('database-template-editor')).toBeNull());
+      expect(store.read().templates).toHaveLength(count);
+      expect(within(screen.getByTestId('blank-page-templates')).getAllByRole('button')).toHaveLength(count + 1);
+      expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+      expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(rowBefore);
+    }
+
+    expect(new Set(store.read().templates.map((item) => item.templateId)).size).toBe(2);
+    expect(createRow).not.toHaveBeenCalled();
+    expect(createRowDocument).not.toHaveBeenCalled();
+    expect(createCloudRow).not.toHaveBeenCalled();
+  });
+
+  it('adds a real database field from the draft and opens its property menu without creating a row', async () => {
+    const { Wrapper, database, view, createRow } = setup();
+
+    view.set(YjsDatabaseKey.field_orders, new Y.Array());
+    view.set(YjsDatabaseKey.field_settings, new Y.Map());
+    render(<DatabaseRowProperties templateStyle rowId='draft' />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByTestId('template-new-property'));
+    const id = (await screen.findByTestId('editing-property')).textContent!;
+
+    expect(view.get(YjsDatabaseKey.field_orders).toArray()).toEqual([{ id }]);
+    expect(database.get(YjsDatabaseKey.fields).get(id)?.get(YjsDatabaseKey.type)).toBe(FieldType.RichText);
+    expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
+    expect(createRow).not.toHaveBeenCalled();
+  });
+
+  it.each([{ readOnly: true }, { canWrite: false }])('hides the template property action with %o', (permissions) => {
+    const { Wrapper, context } = setup();
+
+    Object.assign(context, permissions);
+    render(<DatabaseRowProperties templateStyle rowId='draft' />, { wrapper: Wrapper });
+    expect(screen.queryByTestId('template-new-property')).toBeNull();
+  });
+
+  it.each(['Discard my changes', 'Retry'])(
+    'respects %s after a failed close without an extra cleanup save',
+    async (action) => {
+      const { Wrapper } = setup();
+
+      render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+      await openMenu();
+      fireEvent.click(screen.getByTestId('database-template-create'));
+      const editor = await screen.findByTestId('database-template-editor');
+      const save = jest.spyOn(TemplateDraft.prototype, 'save').mockImplementationOnce(() => {
+        throw new Error('Stale draft');
+      });
+
+      try {
+        fireEvent.click(within(editor).getByTestId('database-template-editor-close'));
+        const alert = await within(editor).findByRole('alert');
+
+        expect(editor.querySelector('.appflowy-scroll-container')?.contains(alert)).toBe(false);
+        fireEvent.click(within(alert).getByRole('button', { name: action }));
+        await waitFor(() => expect(screen.queryByTestId('database-template-editor')).toBeNull());
+        expect(save).toHaveBeenCalledTimes(action === 'Retry' ? 2 : 1);
+      } finally {
+        save.mockRestore();
+      }
+    }
+  );
+
+  it('rejects offline template creation before creating registry or hidden Row state', async () => {
+    const { Wrapper, database, createRow } = setup();
+
+    jest.mocked(assertAtomicCreationAvailable).mockImplementationOnce(() => {
+      throw new Error('offline');
+    });
+    render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+    await openMenu();
+    fireEvent.click(screen.getByTestId('database-template-create'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(new DatabaseRowTemplateStore(database).read().templates).toHaveLength(0);
+    expect(createRow).not.toHaveBeenCalled();
+    expect(ensureAtomicTemplateDocument).not.toHaveBeenCalled();
   });
 
   it('subscribes to template schema changes only while template UI is active', async () => {
@@ -251,107 +472,82 @@ describe('DatabaseTemplateButton', () => {
     unobserveFields.mockRestore();
   });
 
-  it('flushes pending row metadata when the template editor unmounts', async () => {
-    const { Wrapper, database, rows } = setup();
+  it.each([false, true])(
+    'flushes pending edits on unmount unless a collaborator deleted the template (deleted=%s)',
+    async (deleted) => {
+      const { Wrapper, database } = setup();
+      const store = new DatabaseRowTemplateStore(database);
+      const template = store.upsert({
+        templateId: 'flush-on-unmount',
+        name: 'Original',
+        docViewId: rowDocumentIdFromRowId('flush-on-unmount'),
+        isDocumentEmpty: true,
+        embeddedDatabases: [],
+        defaultCells: { [nameFieldId]: { type: 'text', value: 'Original' } },
+        createdAtMs: 1,
+        updatedAtMs: 1,
+      });
+      const rendered = render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+
+      await openTemplateActions(template.templateId);
+      fireEvent.click(await screen.findByText('Edit'));
+      await screen.findByTestId('database-template-editor');
+
+      const rowDoc = mockRow;
+      const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      act(() => {
+        row.get(YjsDatabaseKey.cells).get(nameFieldId)?.set(YjsDatabaseKey.data, 'Saved during cleanup');
+        if (deleted) store.delete(template.templateId);
+      });
+      rendered.unmount();
+
+      if (deleted) expect(store.read().templates).toHaveLength(0);
+      else expect(store.read().templates[0].name).toBe('Saved during cleanup');
+    }
+  );
+
+  it.each([
+    ['paragraph', '', true],
+    ['paragraph', 'authored content', false],
+    ['paragraph', ' ', true],
+    ['heading', '', true],
+    ['todo_list', '', true],
+    ['callout', '', true],
+  ] as const)('saves template content emptiness for %s with text %j', async (type, text, empty) => {
+    const { Wrapper, database } = setup();
     const store = new DatabaseRowTemplateStore(database);
-    const template = store.upsert({
-      templateId: 'flush-on-unmount',
-      name: 'Original',
-      docViewId: rowDocumentIdFromRowId('flush-on-unmount'),
+    const templateId = '11111111-1111-4111-8111-111111111111';
+    const docViewId = rowDocumentIdFromRowId(templateId);
+
+    store.upsert({
+      templateId,
+      name: 'Properties only',
+      docViewId,
       isDocumentEmpty: true,
       embeddedDatabases: [],
-      defaultCells: { [nameFieldId]: { type: 'text', value: 'Original' } },
+      defaultCells: {},
       createdAtMs: 1,
       updatedAtMs: 1,
     });
-    const rendered = render(<DatabaseTemplateButton />, { wrapper: Wrapper });
-
-    await openTemplateActions(template.templateId);
-    fireEvent.click(await screen.findByText('Edit'));
-    await screen.findByTestId('database-template-editor');
-
-    const rowDoc = rows.get(getRowKey(databaseDocId, template.templateId)) as YDoc;
-    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
-
-    act(() => {
-      row.get(YjsDatabaseKey.cells).get(nameFieldId)?.set(YjsDatabaseKey.data, 'Saved during cleanup');
-    });
-    rendered.unmount();
-
-    expect(store.read().templates[0].name).toBe('Saved during cleanup');
-  });
-
-  it('flushes pending document metadata before taking the final template snapshot', async () => {
-    const { Wrapper, database, rows } = setup();
-    const store = new DatabaseRowTemplateStore(database);
-    const template = store.upsert({
-      templateId: 'flush-document-meta-on-close',
-      name: 'Document metadata',
-      docViewId: rowDocumentIdFromRowId('flush-document-meta-on-close'),
-      isDocumentEmpty: true,
-      embeddedDatabases: [],
-      defaultCells: { [nameFieldId]: { type: 'text', value: 'Document metadata' } },
-      createdAtMs: 1,
-      updatedAtMs: 1,
-    });
-
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
-    await openTemplateActions(template.templateId);
+    await openTemplateActions(templateId);
     fireEvent.click(await screen.findByText('Edit'));
     await screen.findByTestId('database-template-editor');
-    const rowDoc = rows.get(getRowKey(databaseDocId, template.templateId)) as YDoc;
-    const meta = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.meta) as Y.Map<unknown>;
-    const isDocumentEmptyId = getMetaIdMap(template.templateId).get(RowMetaKey.IsDocumentEmpty) as string;
+    const body = mockBody;
+    const document = body.getMap(YjsEditorKey.data_section).get('document');
+    const texts = document.get('meta').get('text_map') as Y.Map<Y.Text>;
+    const blocks = document.get('blocks') as Y.Map<Y.Map<unknown>>;
 
-    mockPendingDocumentMetaFlush = () => {
-      rowDoc.transact(() => meta.set(isDocumentEmptyId, false));
+    mockFlush = () => {
+      Array.from(texts.values())[0].insert(0, text);
+      blocks.forEach((block, id) => {
+        if (id !== document.get('page_id')) block.set('ty', type);
+      });
     };
 
     fireEvent.keyDown(screen.getByRole('dialog', { name: 'Edit database template' }), { key: 'Escape' });
-
-    expect(store.read().templates[0].isDocumentEmpty).toBe(false);
-  });
-
-  it('does not rewrite database template metadata for document-body changes', async () => {
-    const { Wrapper, database, rows } = setup();
-    const store = new DatabaseRowTemplateStore(database);
-    const template = store.upsert({
-      templateId: 'narrow-observer',
-      name: 'Narrow observer',
-      docViewId: rowDocumentIdFromRowId('narrow-observer'),
-      isDocumentEmpty: true,
-      embeddedDatabases: [],
-      defaultCells: { [nameFieldId]: { type: 'text', value: 'Narrow observer' } },
-      createdAtMs: 1,
-      updatedAtMs: 1,
-    });
-    const upsertTemplate = jest.spyOn(DatabaseRowTemplateStore.prototype, 'upsert');
-
-    render(<DatabaseTemplateButton />, { wrapper: Wrapper });
-    await openTemplateActions(template.templateId);
-    fireEvent.click(await screen.findByText('Edit'));
-    await screen.findByTestId('database-template-editor');
-    upsertTemplate.mockClear();
-
-    const rowDoc = rows.get(getRowKey(databaseDocId, template.templateId)) as YDoc;
-    const root = rowDoc.getMap(YjsEditorKey.data_section);
-
-    act(() => {
-      const document = new Y.Map<unknown>();
-
-      root.set(YjsEditorKey.document, document);
-      document.set('body-change', 'content');
-    });
-    await new Promise((resolve) => window.setTimeout(resolve, 300));
-    expect(upsertTemplate).not.toHaveBeenCalled();
-
-    const row = root.get(YjsEditorKey.database_row) as YDatabaseRow;
-
-    act(() => {
-      row.get(YjsDatabaseKey.cells).get(nameFieldId)?.set(YjsDatabaseKey.data, 'Relevant row change');
-    });
-    await waitFor(() => expect(upsertTemplate).toHaveBeenCalledTimes(1));
-    upsertTemplate.mockRestore();
+    expect(store.read().templates[0].isDocumentEmpty).toBe(empty);
   });
 
   it('uses the configured default when the main New half is clicked', async () => {
@@ -378,30 +574,64 @@ describe('DatabaseTemplateButton', () => {
     const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
 
     expect(row.get(YjsDatabaseKey.cells).get(nameFieldId)?.get(YjsDatabaseKey.data)).toBe('From default');
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(createCloudRow).toHaveBeenCalledWith(
+      expect.objectContaining({ template: expect.objectContaining({ templateId: template.templateId }) })
+    );
     expect(navigateToRow).toHaveBeenCalledWith(rowId);
   });
 
-  it('syncs the template name and emoji to its orphan view when the editor closes', async () => {
-    const { Wrapper, context, database, rows, updatePage } = setup();
+  it('offers an explicit empty row after a missing default template without changing that default', async () => {
+    const { Wrapper, context, database, view, rows, navigateToRow } = setup();
+    const store = new DatabaseRowTemplateStore(database);
+    const template = store.upsert({
+      templateId: '50000000-0000-4000-8000-000000000005',
+      name: 'Unavailable default',
+      docViewId: '60000000-0000-4000-8000-000000000006',
+      isDocumentEmpty: false,
+      embeddedDatabases: [],
+      defaultCells: { [nameFieldId]: { type: 'text', value: 'From default' } },
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    });
 
-    context.loadViewMeta = jest.fn(async (documentViewId) => ({
-      view_id: documentViewId,
-      name: 'New template',
-      icon: null,
-      layout: ViewLayout.Document,
-      extra: {
-        row_document: {
-          source: {
-            database_id: databaseId,
-            database_view_id: viewId,
-            row_id: 'template-row',
-          },
-        },
-      },
-      children: [],
-      is_published: false,
-      is_private: false,
-    }));
+    store.setDefault(template.templateId);
+    const before = store.read();
+    const loadRowDocument = jest.fn().mockRejectedValue({ code: -2, message: 'Collab not found' });
+
+    context.loadRowDocument = loadRowDocument;
+    render(<DatabaseTemplateButton />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByTestId('database-new-row-button'));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'The selected row template content is unavailable. Choose Empty row to create without a template.'
+      )
+    );
+    expect(createCloudRow).not.toHaveBeenCalled();
+    expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
+    expect(navigateToRow).not.toHaveBeenCalled();
+    expect(store.read()).toEqual(before);
+
+    await openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Empty row' }));
+    await waitFor(() => expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(1));
+
+    const rowId = view.get(YjsDatabaseKey.row_orders).get(0).id;
+    const rowDoc = rows.get(getRowKey(databaseDocId, rowId)) as YDoc;
+    const row = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+    expect(row.get(YjsDatabaseKey.cells).get(nameFieldId)).toBeUndefined();
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(createCloudRow).mock.calls[0][0].template).toBeUndefined();
+    expect(loadRowDocument).toHaveBeenCalledTimes(1);
+    expect(loadRowDocument).toHaveBeenCalledWith(template.docViewId, { maxAttempts: 1 });
+    expect(store.read()).toEqual(before);
+    expect(navigateToRow).toHaveBeenCalledWith(rowId);
+  });
+
+  it('saves the icon in template metadata without an orphan page update', async () => {
+    const { Wrapper, database, updatePage } = setup();
 
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     await openMenu();
@@ -409,32 +639,15 @@ describe('DatabaseTemplateButton', () => {
 
     await screen.findByTestId('database-template-editor');
     const template = new DatabaseRowTemplateStore(database).read().templates[0];
-    const rowDoc = rows.get(getRowKey(databaseDocId, template.templateId)) as YDoc;
+    const rowDoc = mockRow;
     const meta = rowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.meta) as Y.Map<unknown>;
     const iconId = getMetaIdMap(template.templateId).get(RowMetaKey.IconId) as string;
 
     meta.set(iconId, '🐞');
     fireEvent.keyDown(screen.getByRole('dialog', { name: 'Edit database template' }), { key: 'Escape' });
 
-    await waitFor(() =>
-      expect(updatePage).toHaveBeenCalledWith(rowDocumentIdFromRowId(template.templateId), {
-        name: 'New template',
-        icon: { ty: ViewIconType.Emoji, value: '🐞' },
-        extra: {
-          row_document: {
-            source: {
-              database_id: databaseId,
-              database_view_id: viewId,
-              row_id: 'template-row',
-            },
-          },
-          cover: undefined,
-          database_row_template: true,
-          database_view_id: viewId,
-          template_id: template.templateId,
-        },
-      })
-    );
+    expect(new DatabaseRowTemplateStore(database).read().templates[0].icon).toBe('🐞');
+    expect(updatePage).not.toHaveBeenCalled();
   });
 
   it('creates a row immediately when a template item is selected', async () => {
@@ -471,6 +684,10 @@ describe('DatabaseTemplateButton', () => {
       .get(YjsEditorKey.database_row) as YDatabaseRow;
 
     expect(row.get(YjsDatabaseKey.cells).get(nameFieldId)?.get(YjsDatabaseKey.data)).toBe('From selected template');
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(createCloudRow).toHaveBeenCalledWith(
+      expect.objectContaining({ template: expect.objectContaining({ templateId: template.templateId }) })
+    );
     expect(navigateToRow).toHaveBeenCalledWith(rowId);
   });
 
@@ -494,7 +711,9 @@ describe('DatabaseTemplateButton', () => {
       .getByTestId(`database-template-edit-${first.templateId}`)
       .closest('[data-slot="dropdown-menu-sub-content"]') as HTMLElement;
 
-    expect(within(actionMenu).getAllByRole('menuitem')).toHaveLength(4);
+    expect(within(actionMenu).getAllByRole('menuitem')).toHaveLength(6);
+    expect(within(actionMenu).getByTestId('database-template-view-default-first')).toBeTruthy();
+    expect(within(actionMenu).getByTestId('database-template-repeat-first')).toBeTruthy();
     expect(within(actionMenu).getByTestId('database-template-edit-icon')).toBeTruthy();
     expect(within(actionMenu).getByTestId('database-template-duplicate-icon')).toBeTruthy();
     expect(within(actionMenu).getByTestId('database-template-default-icon').getAttribute('data-icon-style')).toBe(
@@ -504,14 +723,14 @@ describe('DatabaseTemplateButton', () => {
 
     expect(within(deleteAction).getByTestId('database-template-delete-icon')).toBeTruthy();
     expect(deleteAction.className).toContain('hover:text-text-error');
-    expect(actionMenu.className).toContain('max-w-[200px]');
-    expect(actionMenu.className).toContain('p-[6px]');
-    fireEvent.click(await screen.findByText('Set as default'));
+    expect(actionMenu.className).toContain('max-w-[260px]');
+    expect(actionMenu.className).toContain('p-2');
+    fireEvent.click(await screen.findByText('Set as database default'));
 
     expect(store.read().defaultTemplateId).toBe(first.templateId);
 
     await openTemplateActions(first.templateId);
-    expect(await screen.findByText('Clear default')).toBeTruthy();
+    expect(await screen.findByText('Clear database default')).toBeTruthy();
     expect(screen.getByTestId('database-template-default-icon').getAttribute('data-icon-style')).toBe('filled');
     fireEvent.keyDown(screen.getByTestId(`database-template-actions-${first.templateId}`), { key: 'Escape' });
 
@@ -542,208 +761,225 @@ describe('DatabaseTemplateButton', () => {
     const deleteDialog = screen.getByTestId('database-template-delete-dialog');
     const deleteConfirm = await screen.findByTestId('database-template-delete-confirm');
 
-    expect(deleteDialog.className).toContain('MuiDialog-root');
-    expect(within(deleteDialog).getByRole('dialog')).toBeTruthy();
+    expect(within(deleteDialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(screen.getByRole('alertdialog', { name: 'Delete template?' })).toBe(deleteDialog);
     expect(within(deleteDialog).getByText(`Are you sure you want to delete "${copy.name}"?`)).toBeTruthy();
-    // NormalModal's footer uses the design-system Button; `danger` maps to the
-    // destructive variant's error fill.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(deleteDialog).getByRole('button', { name: 'Cancel' }))
+    );
     expect(deleteConfirm.className).toContain('bg-fill-error-thick');
     fireEvent.click(deleteConfirm);
     expect(store.read().templates.map((template) => template.templateId)).toEqual([first.templateId, second.templateId]);
     expect(store.read().defaultTemplateId).toBe(first.templateId);
   });
 
-  it('duplicates a non-empty template through the row-document deep-copy pipeline', async () => {
+  it('duplicates an archive without creating live source documents', async () => {
     const { Wrapper, context, database, rows, createRowDocument } = setup();
+    const secondaryFieldId = 'secondary-title';
+    const secondaryField = new Y.Map() as YDatabaseField;
+
+    secondaryField.set(YjsDatabaseKey.id, secondaryFieldId);
+    secondaryField.set(YjsDatabaseKey.name, 'Name');
+    secondaryField.set(YjsDatabaseKey.type, FieldType.RichText);
+    database.get(YjsDatabaseKey.fields).set(secondaryFieldId, secondaryField);
     const store = new DatabaseRowTemplateStore(database);
     const source = store.upsert({
       templateId: 'non-empty-template',
       name: 'Database template',
-      docViewId: 'non-empty-template-document',
-      documentData: documentSnapshot,
+      docViewId: ownedGrid[0].doc_view_id,
+      documentData: ownedGrid[0].doc_data,
       isDocumentEmpty: false,
-      embeddedDatabases: [
-        {
-          sourceViewId: 'inline-grid',
-          sourceDatabaseId: 'inline-database',
-          layoutType: 0,
-          name: 'Grid',
-          rawData: '{"database_id":"inline-database"}',
-          isLinked: false,
-        },
-      ],
-      defaultCells: { [nameFieldId]: { type: 'text', value: 'Database template' } },
+      embeddedDatabases: parseDatabaseRowTemplate(ownedGrid[0])!.embeddedDatabases,
+      defaultCells: {
+        [nameFieldId]: { type: 'text', value: 'Database template' },
+        [secondaryFieldId]: { type: 'text', value: 'Preserved secondary title' },
+      },
       createdAtMs: 1,
       updatedAtMs: 1,
     });
-    const sourceDocument = new Y.Doc({ guid: source.docViewId }) as YDoc;
 
-    sourceDocument.getMap(YjsEditorKey.data_section).set(YjsEditorKey.document, new Y.Map());
-    sourceDocument.getMap(YjsEditorKey.data_section).set('copy-marker', 'preserved');
-    context.loadRowDocument = jest.fn(async () => sourceDocument);
-    context.duplicateRowDocument = jest.fn(async (_databaseId, sourceId, targetId, state, prepareSource) => {
-      expect(sourceId).toBe(source.templateId);
-      expect(targetId).not.toBe(source.templateId);
-      expect(state).toEqual(expect.any(String));
-      await prepareSource?.();
-    });
-
+    context.duplicateRowDocument = jest.fn();
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     await openTemplateActions(source.templateId);
     fireEvent.click(await screen.findByText('Duplicate'));
-
     await waitFor(() => expect(store.read().templates).toHaveLength(2));
-    const duplicate = store.read().templates[1];
+    const copy = store.read().templates[1];
 
-    expect(duplicate).toEqual(
-      expect.objectContaining({
-        name: 'Database template (Copy)',
-        isDocumentEmpty: false,
-        docViewId: rowDocumentIdFromRowId(duplicate.templateId),
-        documentData: undefined,
-        embeddedDatabases: [],
-      })
-    );
-    expect(context.duplicateRowDocument).toHaveBeenCalledTimes(1);
-    expect(createRowDocument).toHaveBeenCalledWith(
-      rowDocumentIdFromRowId(source.templateId),
-      expect.objectContaining({ row_id: source.templateId })
-    );
-    expect(rows.has(getRowKey(databaseDocId, source.templateId))).toBe(true);
-    expect(rows.has(getRowKey(databaseDocId, duplicate.templateId))).toBe(true);
+    expect(copy.docViewId).not.toBe(source.docViewId);
+    expect(copy.embeddedDatabases).toHaveLength(1);
+    expect(copy.embeddedDatabases[0].sourceViewId).not.toBe(source.embeddedDatabases[0].sourceViewId);
+    expect(copy.embeddedDatabases[0].sourceDatabaseId).not.toBe(source.embeddedDatabases[0].sourceDatabaseId);
+    expect(copy.documentData).not.toEqual(ownedGrid[0].doc_data);
+    expect(copy.defaultCells[secondaryFieldId]).toEqual(source.defaultCells[secondaryFieldId]);
+    expect(rows.size).toBe(0);
+    expect(createCloudRow).not.toHaveBeenCalled();
+    expect(createRowDocument).not.toHaveBeenCalled();
+    expect(context.duplicateRowDocument).not.toHaveBeenCalled();
   });
 
-  it('migrates Desktop snapshot metadata through a temporary hidden source', async () => {
-    const { Wrapper, context, database } = setup();
+  it('reopens an existing Web template after Desktop saves its archive', async () => {
+    const { Wrapper, context, database, rows } = setup();
     const store = new DatabaseRowTemplateStore(database);
-    const template = store.upsert({
-      templateId: 'desktop-template',
-      name: 'Desktop template',
-      docViewId: 'desktop-document',
+    const templateId = 'web-desktop-roundtrip';
+    const oldDocumentId = rowDocumentIdFromRowId(templateId);
+
+    store.upsert({
+      templateId,
+      name: 'Roundtrip template',
+      docViewId: oldDocumentId,
       documentData: documentSnapshot,
-      isDocumentEmpty: true,
-      embeddedDatabases: [
-        {
-          sourceViewId: 'snapshot-view',
-          sourceDatabaseId: 'snapshot-database',
-          layoutType: 0,
-          name: 'Projects',
-          rawData: '{"database_id":"snapshot-database"}',
-          isLinked: false,
-        },
-      ],
-      defaultCells: { [nameFieldId]: { type: 'text', value: 'Desktop template' } },
+      isDocumentEmpty: false,
+      embeddedDatabases: [],
+      defaultCells: { [nameFieldId]: { type: 'text', value: 'Roundtrip template' } },
       createdAtMs: 1,
       updatedAtMs: 1,
     });
-    const sourceDocument = new Y.Doc({ guid: template.docViewId }) as YDoc;
 
-    sourceDocument.getMap(YjsEditorKey.data_section).set(YjsEditorKey.document, new Y.Map());
-    context.loadRowDocument = jest.fn(async () => sourceDocument);
-    context.duplicateRowDocument = jest.fn(async (_databaseId, sourceId, targetId, _state, prepareSource) => {
-      expect(sourceId).not.toBe(template.templateId);
-      expect(targetId).toBe(template.templateId);
-      const rawTemplates = database.get(YjsDatabaseKey.metas)?.get(YjsDatabaseKey.row_templates);
-      const persistedTemplates = JSON.parse(String(rawTemplates)) as Array<{ template_id: string; name: string }>;
-
-      expect(persistedTemplates).toContainEqual(expect.objectContaining({ template_id: sourceId, name: '' }));
-      expect(store.read().templates.some((item) => item.templateId === sourceId)).toBe(false);
-      await prepareSource?.();
-    });
-
+    store.setDefault(templateId);
+    context.duplicateRowDocument = jest.fn();
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
-    await openTemplateActions(template.templateId);
+    await openTemplateActions(templateId);
     fireEvent.click(await screen.findByText('Edit'));
+    await screen.findByTestId('database-template-editor');
+    expect(mockBody.guid).toBe(oldDocumentId);
+    const row = mockRow.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
 
-    expect(await screen.findByTestId('database-template-editor')).toBeTruthy();
-    const migrated = store.read().templates;
-
-    expect(context.loadRowDocument).not.toHaveBeenCalled();
-    expect(migrated).toHaveLength(1);
-    expect(migrated[0]).toEqual(
-      expect.objectContaining({
-        templateId: template.templateId,
-        docViewId: rowDocumentIdFromRowId(template.templateId),
-        documentData: undefined,
-        embeddedDatabases: [],
-        isDocumentEmpty: false,
-      })
-    );
-    expect(JSON.parse(String(database.get(YjsDatabaseKey.metas)?.get(YjsDatabaseKey.row_templates)))).not.toContainEqual(
-      expect.objectContaining({ name: '' })
-    );
+    act(() => {
+      row.get(YjsDatabaseKey.cells).get(nameFieldId)?.set(YjsDatabaseKey.data, 'Edited on Web');
+    });
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Edit database template' }), { key: 'Escape' });
+    expect(store.read().templates).toMatchObject([{ templateId, name: 'Edited on Web', docViewId: oldDocumentId }]);
+    expect(store.read().defaultTemplateId).toBe(templateId);
+    expect(context.duplicateRowDocument).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+    expect(getCachedProviderDoc).not.toHaveBeenCalled();
   });
 
-  it('keeps Desktop snapshots intact when live migration fails', async () => {
-    const { Wrapper, context, database } = setup();
+  it('leaves an unreadable archive intact', async () => {
+    const { Wrapper, database } = setup();
     const store = new DatabaseRowTemplateStore(database);
     const template = store.upsert({
-      templateId: 'failed-desktop-template',
-      name: 'Desktop template',
-      docViewId: 'desktop-document',
-      documentData: documentSnapshot,
+      templateId: 'broken',
+      name: 'Archived',
+      docViewId: 'document',
       isDocumentEmpty: false,
+      documentData: [1, 2, 3],
       embeddedDatabases: [],
       defaultCells: {},
       createdAtMs: 1,
       updatedAtMs: 1,
     });
-    const sourceDocument = new Y.Doc({ guid: template.docViewId }) as YDoc;
-
-    sourceDocument.getMap(YjsEditorKey.data_section).set(YjsEditorKey.document, new Y.Map());
-    context.loadRowDocument = jest.fn(async () => sourceDocument);
-    context.duplicateRowDocument = jest.fn(async () => Promise.reject(new Error('copy failed')));
+    const before = store.read();
 
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     await openTemplateActions(template.templateId);
     fireEvent.click(await screen.findByText('Edit'));
-    await waitFor(() => expect(context.duplicateRowDocument).toHaveBeenCalled());
-
-    const preserved = store.read().templates;
-
-    expect(preserved).toHaveLength(1);
-    expect(preserved[0].templateId).toBe(template.templateId);
-    expect(preserved[0].documentData).toEqual(documentSnapshot);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(screen.queryByTestId('database-template-editor')).toBeNull();
+    expect(store.read()).toEqual(before);
+    expect(createCloudRow).not.toHaveBeenCalled();
   });
 
   it('disables row creation and ignores repeated clicks while an action is pending', async () => {
-    const { Wrapper, context, createRow, view } = setup();
+    const { Wrapper, commitRow, createRow, view, navigateToRow } = setup();
     let resolveCreate!: () => void;
     const createGate = new Promise<void>((resolve) => {
       resolveCreate = resolve;
     });
-    const pendingCreateRow = jest.fn(async (key: string) => {
+
+    jest.mocked(createCloudRow).mockImplementationOnce(async (intent) => {
       await createGate;
-      return createRow(key);
+      return commitRow(intent);
     });
 
-    context.createRow = pendingCreateRow;
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     const newRowButton = screen.getByTestId('database-new-row-button');
 
     fireEvent.click(newRowButton);
     fireEvent.click(newRowButton);
 
-    expect(pendingCreateRow).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createCloudRow).toHaveBeenCalledTimes(1));
+    expect(createRow).not.toHaveBeenCalled();
+    expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
+    expect(navigateToRow).not.toHaveBeenCalled();
     expect(newRowButton.hasAttribute('disabled')).toBe(true);
     expect(screen.getByTestId('database-template-split-button').getAttribute('aria-busy')).toBe('true');
 
-    resolveCreate();
+    await act(async () => resolveCreate());
     await waitFor(() => expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(1));
     await waitFor(() => expect(newRowButton.hasAttribute('disabled')).toBe(false));
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(navigateToRow).toHaveBeenCalledTimes(1);
   });
 
   it('reports row creation failures and resets its pending state', async () => {
-    const { Wrapper, context } = setup();
+    const { Wrapper, createRow, view, navigateToRow } = setup();
+    const failure = new Error('create failed');
 
-    context.createRow = jest.fn(async () => Promise.reject(new Error('create failed')));
+    jest.mocked(createCloudRow).mockRejectedValueOnce(failure);
     render(<DatabaseTemplateButton />, { wrapper: Wrapper });
     const newRowButton = screen.getByTestId('database-new-row-button');
 
     fireEvent.click(newRowButton);
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('create failed'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(getErrorMessage(failure)));
     expect(newRowButton.hasAttribute('disabled')).toBe(false);
+    expect(createCloudRow).toHaveBeenCalledTimes(1);
+    expect(createRow).not.toHaveBeenCalled();
+    expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(0);
+    expect(navigateToRow).not.toHaveBeenCalled();
+
+    fireEvent.click(newRowButton);
+    await waitFor(() => expect(view.get(YjsDatabaseKey.row_orders)).toHaveLength(1));
+    expect(createCloudRow).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['New template', 'Duplicate'])('protects a Daily parent before %s writes to an owned grid', async (action) => {
+    const { Wrapper, database, context } = setup();
+    const parent = new DatabaseRowTemplateStore(database).upsert(parseDatabaseRowTemplate(ownedGrid[0])!);
+    const draft = new TemplateDraft(database, parent, jest.fn());
+    const activeViewId = parent.embeddedDatabases[0].sourceViewId;
+    const databaseDoc = draft.preview(activeViewId)!.doc;
+    const child = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const store = new DatabaseRowTemplateStore(child);
+
+    if (action === 'Duplicate') {
+      store.upsert({ ...parent, templateId: 'child', embeddedDatabases: [], documentData: documentSnapshot });
+    }
+
+    const before = store.read();
+    const scope = { draft, depth: 1, databaseId, documentId: draft.doc.guid, changed: draft.changed };
+
+    jest
+      .mocked(templateScheduleRequest)
+      .mockResolvedValueOnce(
+        JSON.stringify({ frequency: 'daily', interval: 1, start: '2028-03-01T09:00', timezone: 'UTC' })
+      );
+    const { unmount } = render(
+      <TemplateParentContext.Provider value={scope}>
+        <DatabaseContext.Provider value={{ ...context, databaseDoc, activeViewId }}>
+          <DatabaseTemplateButton />
+        </DatabaseContext.Provider>
+      </TemplateParentContext.Provider>,
+      { wrapper: Wrapper }
+    );
+
+    try {
+      if (action === 'New template') await openMenu();
+      else await openTemplateActions('child');
+      fireEvent.click(await screen.findByText(action));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('daily template')));
+      expect(templateScheduleRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        databaseId,
+        parent.templateId,
+        expect.any(AbortSignal)
+      );
+      expect(screen.queryByTestId('database-template-editor')).toBeNull();
+      expect(store.read()).toEqual(before);
+    } finally {
+      unmount();
+      draft.dispose();
+    }
   });
 });

@@ -1,12 +1,12 @@
 import { expect } from '@jest/globals';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { useDatabasePageSelection } from '@/application/database-yjs/database-page-state';
-import { View, ViewLayout, ViewMetaProps, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { LoadViewMeta, View, ViewLayout, ViewMetaProps, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { getOutlineExpands, setOutlineExpands } from '@/components/_shared/outline/utils';
 import DatabaseView from '@/components/app/DatabaseView';
 
@@ -140,11 +140,246 @@ function HeaderSelection({ workspaceId, routeId }: { workspaceId: string; routeI
   return <output data-testid='header-selection'>{selected}</output>;
 }
 
+function TabNavigationControls() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const select = (viewId: string) => {
+    const props = global.__databaseViewTestState?.capturedDatabaseProps as { onChangeView: (id: string) => void };
+
+    props.onChangeView(viewId);
+  };
+
+  return <>
+    <output data-testid='tab-navigation-location'>{location.search}</output>
+    <button onClick={() => select('board')}>Select Board</button>
+    <button onClick={() => { select('board'); select('grid'); }}>Select Board then Grid</button>
+    <button onClick={() => navigate(-1)}>Back</button>
+    <button onClick={() => navigate(1)}>Forward</button>
+  </>;
+}
+
+function renderTabNavigation() {
+  const grid = createLegacyDatabaseView('grid');
+  const board = { ...createLegacyDatabaseView('board'), layout: ViewLayout.Board };
+  const container: View = {
+    ...createParentView(grid), view_id: 'container', layout: ViewLayout.Grid,
+    extra: { is_space: false, is_database_container: true }, children: [grid, board],
+  };
+
+  grid.parent_view_id = 'container';
+  board.parent_view_id = 'container';
+  global.__databaseViewTestState = { outline: [container] };
+  const doc = createDatabaseDoc('database', ['grid', 'board']);
+  const viewMeta: ViewMetaProps = {
+    viewId: 'grid', parentViewId: 'container', name: 'Grid', layout: ViewLayout.Grid,
+    workspaceId: 'workspace', visibleViewIds: [],
+  };
+  const rendered = render(<MemoryRouter initialEntries={['/app/workspace/grid?v=grid&keep=1']}>
+    <TabNavigationControls />
+    <DatabaseView doc={doc} workspaceId='workspace' readOnly viewMeta={viewMeta}
+      updatePage={jest.fn()} updatePageIcon={jest.fn()} updatePageName={jest.fn()} />
+  </MemoryRouter>);
+
+  return { ...rendered, doc };
+}
+
+function renderLegacyRowTabs(loadViewMeta: LoadViewMeta, canWrite = true, shallowGrid?: View) {
+  const board: View = {
+    ...createLegacyDatabaseView('board'),
+    layout: ViewLayout.Board,
+    extra: { is_space: false, database_id: 'db' },
+  };
+  const child = { ...board, view_id: 'child-board', parent_view_id: board.view_id };
+
+  const children = shallowGrid ? [child, shallowGrid] : [child];
+
+  global.__databaseViewTestState = { outline: [createParentView({ ...board, children })] };
+  const doc = createDatabaseDoc('db', ['board', 'child-board', 'grid', 'other-grid']);
+  const { unmount } = render(
+    <MemoryRouter>
+      <DatabaseView
+        doc={doc}
+        workspaceId='test-workspace'
+        readOnly={!canWrite}
+        canWrite={canWrite}
+        loadViewMeta={loadViewMeta}
+        viewMeta={{ viewId: board.view_id, parentViewId: board.parent_view_id, layout: board.layout, extra: board.extra }}
+      />
+    </MemoryRouter>
+  );
+  const props = () => global.__databaseViewTestState?.capturedDatabaseProps as
+    { activeViewId: string; readOnly: boolean; canWrite: boolean; onChangeView: (id: string) => void };
+
+  return {
+    props,
+    select: (id: string) => act(() => props().onChangeView(id)),
+    close: () => {
+      unmount();
+      doc.destroy();
+    },
+  };
+}
+
 describe('DatabaseView database container', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
     global.__databaseViewTestState = undefined;
+  });
+
+  it('keeps a legacy tab without a Folder mount readable and restores edits on a mounted Board', async () => {
+    const loadViewMeta = jest.fn().mockResolvedValue(null);
+    const page = renderLegacyRowTabs(loadViewMeta);
+
+    try {
+      expect(page.props()).toMatchObject({ activeViewId: 'board', readOnly: false, canWrite: true });
+      page.select('grid');
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: true, canWrite: false });
+      await act(async () => { await Promise.resolve(); });
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: true, canWrite: false });
+
+      page.select('child-board');
+      expect(page.props()).toMatchObject({ activeViewId: 'child-board', readOnly: false, canWrite: true });
+      expect(loadViewMeta.mock.calls.map(([id]) => id)).toEqual(['grid']);
+    } finally {
+      page.close();
+    }
+  });
+
+  it.each(['missing tab', 'missing mapping'])('enables a tab after checking an incomplete Folder outline (%s)', async (missing) => {
+    let finish!: (view: View) => void;
+    const loadViewMeta = jest.fn(() => new Promise<View>((resolve) => { finish = resolve; }));
+    const shallowGrid = missing === 'missing mapping' ? { ...createLegacyDatabaseView('grid'), parent_view_id: 'board' } : undefined;
+    const page = renderLegacyRowTabs(loadViewMeta, true, shallowGrid);
+
+    try {
+      page.select('grid');
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: true, canWrite: false });
+      expect(loadViewMeta).toHaveBeenCalledWith('grid', undefined, { metadataOnly: true, authoritative: true });
+      await act(async () => {
+        finish({ ...createLegacyDatabaseView('grid'), extra: { is_space: false, database_id: 'db' } });
+      });
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: false, canWrite: true });
+    } finally {
+      page.close();
+    }
+  });
+
+  it('recovers from a failed Folder lookup when the same tab is opened again', async () => {
+    const loadViewMeta = jest.fn().mockRejectedValueOnce(new Error('Folder unavailable'))
+      .mockResolvedValue({ ...createLegacyDatabaseView('grid'), extra: { is_space: false, database_id: 'db' } });
+    const page = renderLegacyRowTabs(loadViewMeta);
+
+    try {
+      await act(async () => { page.select('grid'); });
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: true });
+      page.select('board');
+      await act(async () => { page.select('grid'); });
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: false, canWrite: true });
+    } finally {
+      page.close();
+    }
+  });
+
+  it.each([
+    ['another database', { extra: { is_space: false, database_id: 'different-db' } }],
+    ['another workspace', { workspace_id: 'different-workspace' }],
+    ['another view', { view_id: 'another-grid' }],
+    ['a trashed view', { deleted_at: '2026-01-01T00:00:00Z' }],
+    ['a container', { extra: { is_space: false, database_id: 'db', is_database_container: true } }],
+    ['a document', { layout: ViewLayout.Document }],
+    ['no database mapping', { extra: null }],
+  ] as const)('keeps the selected tab read-only when Folder returns %s', async (_case, change) => {
+    const record = { ...createLegacyDatabaseView('grid'), extra: { is_space: false, database_id: 'db' }, ...change };
+    const loadViewMeta = jest.fn().mockResolvedValue(record);
+    const page = renderLegacyRowTabs(loadViewMeta);
+
+    try {
+      await act(async () => { page.select('grid'); });
+      expect(loadViewMeta).toHaveBeenCalledTimes(1);
+      expect(page.props()).toMatchObject({ activeViewId: 'grid', readOnly: true, canWrite: false });
+    } finally {
+      page.close();
+    }
+  });
+
+  it('keeps read-only access when selecting a mounted or unlisted legacy tab', () => {
+    const loadViewMeta = jest.fn();
+    const page = renderLegacyRowTabs(loadViewMeta, false);
+
+    try {
+      for (const id of ['grid', 'child-board']) {
+        page.select(id);
+        expect(page.props()).toMatchObject({ activeViewId: id, readOnly: true, canWrite: false });
+      }
+
+      expect(loadViewMeta).not.toHaveBeenCalled();
+    } finally {
+      page.close();
+    }
+  });
+
+  it('discards a late mount lookup after switching to another legacy tab', async () => {
+    let finish!: (view: View) => void;
+    const loadViewMeta = jest.fn().mockImplementationOnce(() => new Promise<View>((resolve) => { finish = resolve; }))
+      .mockResolvedValue(null);
+    const page = renderLegacyRowTabs(loadViewMeta);
+
+    try {
+      page.select('grid');
+      page.select('other-grid');
+      await act(async () => {
+        finish({ ...createLegacyDatabaseView('grid'), extra: { is_space: false, database_id: 'db' } });
+      });
+      expect(page.props()).toMatchObject({ activeViewId: 'other-grid', readOnly: true, canWrite: false });
+    } finally {
+      page.close();
+    }
+  });
+
+  it('uses the Router query when the browser URL already names the requested tab', () => {
+    const browserUrl = window.location.href;
+    const browserState = window.history.state;
+
+    window.history.replaceState(null, '', '/external?v=board&browserOnly=1');
+    const { unmount, doc } = renderTabNavigation();
+
+    try {
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=grid&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Select Board$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=board&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Back$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=grid&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Forward$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=board&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Back$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=grid&keep=1');
+      expect(window.location.search).toBe('?v=board&browserOnly=1');
+    } finally {
+      unmount();
+      doc.destroy();
+      window.history.replaceState(browserState, '', browserUrl);
+    }
+  });
+
+  it('preserves distinct tab navigation targets before the Router updates', () => {
+    const { unmount, doc } = renderTabNavigation();
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /^Select Board then Grid$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=grid&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Back$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=board&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Back$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=grid&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Forward$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=board&keep=1');
+      fireEvent.click(screen.getByRole('button', { name: /^Forward$/ }));
+      expect(screen.getByTestId('tab-navigation-location').textContent).toBe('?v=grid&keep=1');
+    } finally {
+      unmount();
+      doc.destroy();
+    }
   });
 
   it.each(['container', 'standalone', 'missing folder views', 'surviving selection'])(
@@ -154,7 +389,7 @@ describe('DatabaseView database container', () => {
       const surviving = createLegacyDatabaseView('surviving-view');
       const container: View = {
         ...createParentView(removed), view_id: 'container', layout: ViewLayout.Grid,
-        extra: { is_database_container: true },
+        extra: { is_space: false, is_database_container: true },
         children: scenario === 'missing folder views' ? [removed] : [removed, surviving],
       };
 
@@ -927,7 +1162,7 @@ describe('DatabaseView database container', () => {
           createParentView({
             ...legacyView,
             view_id: 'new-container-id',
-            extra: { is_database_container: true },
+            extra: { is_space: false, is_database_container: true },
             children: [{ ...legacyView, parent_view_id: 'new-container-id' }],
           }),
         ],

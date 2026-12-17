@@ -1,15 +1,16 @@
-import { MutableRefObject, useCallback, useRef } from 'react';
+import { MutableRefObject, useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
 import { BillingService, FileService, PageService, PublishService, ViewService } from '@/application/services/domains';
 import { deleteView as clearViewCache } from '@/application/services/js-services/cache';
 import { clearPublishViewInfoCache } from '@/application/services/js-services/cached-api';
+import { PageCreationActivation, usesDefaultPageCreation } from '@/application/services/js-services/http/page-default-creation';
 import { publishCollabs, PublishCollabMetadata } from '@/application/services/js-services/http/publish-api';
 import { gatherDatabasePublishData } from '@/application/services/js-services/publish-database-data';
 import {
-  CreateDatabaseViewPayload,
   CreateOrphanedViewPayload,
   DuplicatePageOperationOptions,
+  CreateDatabaseViewPayload,
   CreatePagePayload,
   CreateSpacePayload,
   CreateSpaceWithInitialPagePayload,
@@ -24,6 +25,13 @@ import {
 import { isDatabaseLayout } from '@/application/view-utils';
 import { findParentView, findView, findViewInShareWithMe } from '@/components/_shared/outline/utils';
 import { assertGenericDeepDuplicateIsSafe } from '@/components/app/view-actions/formDuplicateSafety';
+import {
+  recordMentionViewCreated,
+  recordMentionViewDeleted,
+  recordMentionViewRenamed,
+  recordMentionViewRestored,
+} from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
+import { getErrorDiagnostic } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { useAuthInternal } from '../contexts/AuthInternalContext';
@@ -31,6 +39,19 @@ import { useAuthInternal } from '../contexts/AuthInternalContext';
 // Hook for managing page and space operations
 const DUPLICATE_PRE_SYNC_TIMEOUT_MS = 8000;
 const DOCUMENT_PUBLISH_SERVER_RETRY_DELAYS_MS = [250, 500, 1000, 2000, 4000, 6000] as const;
+
+// Cloud through 0.22.24 stores the supplied name literally. Recreate the previous
+// Web address when an unpublished database no longer exposes its saved name.
+function legacyDatabasePublishName(view: View): string {
+  const slug =
+    view.name
+      .replace(/[^a-zA-Z0-9-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'untitled';
+
+  return `${slug}-${view.view_id.slice(0, 8)}`;
+}
 
 function waitForDocumentPublishRetry(delayMs: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, delayMs));
@@ -56,9 +77,9 @@ function isDatabaseCatalogView(view: View | null | undefined): boolean {
 function isPendingDocumentPublishData(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
 
-  const { code, message } = error as { code?: unknown; message?: unknown };
+  const { code } = error as { code?: unknown };
 
-  return code === -2 && typeof message === 'string' && /record not (?:found|exist)|view .* not found/i.test(message);
+  return code === -2 && /record not (?:found|exist)|view .* not found/i.test(getErrorDiagnostic(error));
 }
 
 async function publishDocumentWhenServerStateIsReady(
@@ -89,6 +110,7 @@ export function usePageOperations({
   loadViewChildren,
   getDatabaseIdForViewId,
   loadTrash,
+  ensureViewVisibleInOutline,
 }: {
   outlineRef: MutableRefObject<View[] | undefined>;
   loadOutline?: (workspaceId: string, force?: boolean) => Promise<void>;
@@ -97,10 +119,41 @@ export function usePageOperations({
   loadViewChildren?: (viewId: string) => Promise<View[]>;
   getDatabaseIdForViewId?: (viewId: string) => Promise<string | null | undefined>;
   loadTrash?: (workspaceId: string, options?: { ensureFreshAfterInFlight?: boolean }) => Promise<void>;
+  ensureViewVisibleInOutline?: (viewId: string) => Promise<string[]>;
 }) {
   const { currentWorkspaceId, userWorkspaceInfo } = useAuthInternal();
   const role = userWorkspaceInfo?.selectedWorkspace.role;
   const pendingPublishesRef = useRef(new Map<string, Promise<void>>());
+  const creationOwnerRef = useRef({ workspaceId: currentWorkspaceId, userId: userWorkspaceInfo?.userId, epoch: 0 });
+
+  if (creationOwnerRef.current.workspaceId !== currentWorkspaceId || creationOwnerRef.current.userId !== userWorkspaceInfo?.userId) {
+    creationOwnerRef.current = { workspaceId: currentWorkspaceId, userId: userWorkspaceInfo?.userId, epoch: creationOwnerRef.current.epoch + 1 };
+  }
+
+  useEffect(() => () => { creationOwnerRef.current.epoch += 1; }, []);
+
+  const capturePageActivation = useCallback((payload: CreatePagePayload): PageCreationActivation => {
+    if (usesDefaultPageCreation(payload) && !ensureViewVisibleInOutline) {
+      throw new Error('Page creation navigation is not available');
+    }
+
+    const capturedEpoch = creationOwnerRef.current.epoch;
+    const assertCurrent = () => {
+      if (creationOwnerRef.current.epoch !== capturedEpoch || creationOwnerRef.current.workspaceId !== currentWorkspaceId) {
+        throw new Error('The page creation workspace changed');
+      }
+    };
+
+    return {
+      assertCurrent,
+      activate: ensureViewVisibleInOutline ? async (page) => {
+        assertCurrent();
+        await ensureViewVisibleInOutline(page.view_id);
+        assertCurrent();
+        if (!findView(outlineRef.current ?? [], page.view_id)) throw new Error('Created page navigation is not ready');
+      } : undefined,
+    };
+  }, [currentWorkspaceId, ensureViewVisibleInOutline, outlineRef]);
 
   // Add a new page
   const addPage = useCallback(
@@ -109,16 +162,27 @@ export function usePageOperations({
         throw new Error('No workspace or service found');
       }
 
-      const shareWithMeView = findViewInShareWithMe(outlineRef.current || [], parentViewId);
-
-      if (role === Role.Guest || shareWithMeView) {
+      // Shared-with-me placement does not remove a member's write access to the
+      // parent page. The creation request enforces its current server permissions.
+      if (role === Role.Guest) {
         toast.error('No permission to create pages');
         throw new Error('No permission to create pages');
       }
 
       try {
-        const response = await PageService.add(currentWorkspaceId, parentViewId, payload);
+        const activation = capturePageActivation(payload);
+        const response = await PageService.add(currentWorkspaceId, parentViewId, payload, activation);
 
+        activation.assertCurrent?.();
+
+        // Mentionable at once, before the outline lists it.
+        recordMentionViewCreated(currentWorkspaceId, {
+          viewId: response.view_id,
+          name: payload.name ?? '',
+          layout: payload.layout,
+          parentViewId,
+          databaseId: response.database_id,
+        });
         ViewService.invalidateCache(currentWorkspaceId, parentViewId);
         if (isDatabaseLayout(payload.layout)) {
           refreshDatabaseCatalogAfterMutation(currentWorkspaceId);
@@ -126,13 +190,13 @@ export function usePageOperations({
 
         // Keep a resilient fallback when realtime delivery is unavailable.
         // This guarantees sidebar eventual consistency after creation.
-        void loadOutline?.(currentWorkspaceId, false);
+        if (!usesDefaultPageCreation(payload)) void loadOutline?.(currentWorkspaceId, false);
         return response;
       } catch (e) {
         return Promise.reject(e);
       }
     },
-    [currentWorkspaceId, outlineRef, role, loadOutline]
+    [currentWorkspaceId, role, loadOutline, capturePageActivation]
   );
 
   // Delete a page (move to trash)
@@ -142,9 +206,9 @@ export function usePageOperations({
         throw new Error('No workspace or service found');
       }
 
-      const shareWithMeView = findViewInShareWithMe(outlineRef.current || [], id);
-
-      if (role === Role.Guest || shareWithMeView) {
+      // Shared navigation does not remove Full Access to the target page.
+      // The trash endpoint checks its current permissions before deleting it.
+      if (role === Role.Guest) {
         throw new Error('Guest cannot delete pages');
       }
 
@@ -153,6 +217,8 @@ export function usePageOperations({
         const deletedView = findView(outlineRef.current || [], id);
 
         await PageService.moveToTrash(currentWorkspaceId, id);
+        // The view from before the move: the index's outline may have dropped its subtree since.
+        recordMentionViewDeleted(currentWorkspaceId, id, deletedView);
         if (isDatabaseCatalogView(deletedView)) {
           refreshDatabaseCatalogAfterMutation(currentWorkspaceId);
         }
@@ -165,7 +231,9 @@ export function usePageOperations({
         void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after moving a page to trash', error);
         });
-        void loadOutline?.(currentWorkspaceId, false);
+        void loadOutline?.(currentWorkspaceId, false).catch((error) => {
+          Log.warn('[Outline] Failed to refresh after moving a page to trash', error);
+        });
         return;
       } catch (e) {
         return Promise.reject(e);
@@ -174,7 +242,20 @@ export function usePageOperations({
     [currentWorkspaceId, outlineRef, role, loadOutline, loadTrash]
   );
 
-  // Update page (rename) - uses WebSocket notification for sidebar refresh
+  // Normal folder notifications exclude another user's private subtree.
+  // Every successful shared-page metadata edit must refresh its projection.
+  const refreshSharedPageMetadata = useCallback(
+    (viewId: string) => {
+      if (!currentWorkspaceId || !findViewInShareWithMe(outlineRef.current || [], viewId)) return;
+
+      void loadOutline?.(currentWorkspaceId, false).catch((error) => {
+        Log.warn('[Outline] Failed to refresh Shared with me after updating a page', error);
+      });
+    },
+    [currentWorkspaceId, outlineRef, loadOutline]
+  );
+
+  // Update page metadata, including sidebar renames and icon changes.
   const updatePage = useCallback(
     async (viewId: string, payload: UpdatePagePayload) => {
       if (!currentWorkspaceId) {
@@ -183,16 +264,18 @@ export function usePageOperations({
 
       try {
         await PageService.update(currentWorkspaceId, viewId, payload);
+        // Icon and cover changes send the current name, which records nothing.
+        if (typeof payload.name === 'string') recordMentionViewRenamed(currentWorkspaceId, viewId, payload.name);
         // Drop the cached view metadata (memory + disk) so a stale name/icon
         // can't be re-served if the WebSocket notification is dropped.
         ViewService.invalidateCache(currentWorkspaceId, viewId);
-        // Sidebar refresh is handled by WebSocket notification (FOLDER_OUTLINE_CHANGED)
+        refreshSharedPageMetadata(viewId);
         return;
       } catch (e) {
         return Promise.reject(e);
       }
     },
-    [currentWorkspaceId]
+    [currentWorkspaceId, refreshSharedPageMetadata]
   );
 
   // Update page icon
@@ -205,15 +288,16 @@ export function usePageOperations({
       try {
         await PageService.updateIcon(currentWorkspaceId, viewId, icon);
         ViewService.invalidateCache(currentWorkspaceId, viewId);
+        refreshSharedPageMetadata(viewId);
         return;
       } catch (e) {
         return Promise.reject(e);
       }
     },
-    [currentWorkspaceId]
+    [currentWorkspaceId, refreshSharedPageMetadata]
   );
 
-  // Update page name (rename) - uses WebSocket notification for sidebar refresh
+  // Update the page title through the dedicated name endpoint.
   const updatePageName = useCallback(
     async (viewId: string, name: string) => {
       if (!currentWorkspaceId) {
@@ -222,14 +306,16 @@ export function usePageOperations({
 
       try {
         await PageService.updateName(currentWorkspaceId, viewId, name);
+        recordMentionViewRenamed(currentWorkspaceId, viewId, name);
         ViewService.invalidateCache(currentWorkspaceId, viewId);
-        // Sidebar refresh is handled by WebSocket notification (FOLDER_OUTLINE_CHANGED)
+        refreshSharedPageMetadata(viewId);
+
         return;
       } catch (e) {
         return Promise.reject(e);
       }
     },
-    [currentWorkspaceId]
+    [currentWorkspaceId, refreshSharedPageMetadata]
   );
 
   const duplicatePage = useCallback(
@@ -364,6 +450,7 @@ export function usePageOperations({
 
       try {
         await PageService.restore(currentWorkspaceId, viewId);
+        recordMentionViewRestored(currentWorkspaceId, viewId);
         refreshDatabaseCatalogAfterMutation(currentWorkspaceId);
         if (viewId) ViewService.invalidateCache(currentWorkspaceId, viewId);
         void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
@@ -403,16 +490,17 @@ export function usePageOperations({
         throw new Error('No workspace or service found');
       }
 
-      try {
-        const res = await PageService.createSpaceWithInitialPage(currentWorkspaceId, payload);
+      // Structured spaces compose their initial default page through the same
+      // creation boundary as Add Page, including current sidebar publication.
+      const activation = payload.permission && usesDefaultPageCreation(payload.initial_page)
+        ? capturePageActivation(payload.initial_page) : undefined;
+      const res = await PageService.createSpaceWithInitialPage(currentWorkspaceId, payload, activation);
 
-        void loadOutline?.(currentWorkspaceId, false);
-        return res;
-      } catch (e) {
-        return Promise.reject(e);
-      }
+      activation?.assertCurrent?.();
+      if (!activation) void loadOutline?.(currentWorkspaceId, false);
+      return res;
     },
-    [currentWorkspaceId, loadOutline]
+    [currentWorkspaceId, loadOutline, capturePageActivation]
   );
 
   // Update space
@@ -512,17 +600,6 @@ export function usePageOperations({
         // reconnecting).
         void flushAllSync?.();
 
-        const slug =
-          view.name
-            .replace(/[^a-zA-Z0-9-]/g, '-')
-            .replace(/-+/g, '-')
-            .replace(/^-|-$/g, '')
-            .slice(0, 40) || 'untitled';
-
-        const name = publishName || `${slug}-${viewId.slice(0, 8)}`;
-
-        Log.debug('[publish] gathering database data client-side', { viewId, name });
-
         // Always resolve all sibling views from the database container so every
         // tab (Grid, Board, Calendar, etc.) appears on the published page.
         let resolvedVisibleViewIds = visibleViewIds;
@@ -567,7 +644,8 @@ export function usePageOperations({
 
         const meta: PublishCollabMetadata = {
           view_id: viewId,
-          publish_name: name,
+          publish_name: publishName || view.publish_name || legacyDatabasePublishName(view),
+          use_default_publish_name: publishName ? undefined : true,
           config,
           metadata: {
             view: toPublishViewInfo(view),

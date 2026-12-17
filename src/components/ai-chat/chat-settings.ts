@@ -1,8 +1,9 @@
-import { View, ViewLayout } from '@/application/types';
+import { View } from '@/application/types';
 import {
   AIChatRagSource,
   collectScopedOwnerIds,
   createRagSourceOwners,
+  inheritedChatSourceIds,
   isRagSourceOwnerInScope,
   isSpaceView,
   RagScopeView,
@@ -24,13 +25,7 @@ export function buildInitialAIChatSettings({
   query?: string;
   sourceIds?: string[];
   sources?: AIChatRagSource[];
-}): Partial<Pick<ChatSettings, 'rag_ids' | 'metadata' | 'full_workspace'>> {
-  const defaultRagIds =
-    parent && !isSpaceView(parent)
-      ? parent.children
-          .filter((child) => child.layout === ViewLayout.Document && !isSpaceView(child))
-          .map((child) => child.view_id)
-      : [];
+}): Partial<Pick<ChatSettings, 'rag_ids' | 'metadata' | 'full_workspace' | 'source_mode'>> {
   const requestedSources: AIChatRagSource[] | null = sources?.length
     ? sources
     : sourceIds?.length
@@ -47,15 +42,18 @@ export function buildInitialAIChatSettings({
     : [];
   const ragIds = requestedSources
     ? Array.from(new Set(validSources.map((source) => source.ragId).filter(Boolean)))
-    : defaultRagIds;
+    : parent ? inheritedChatSourceIds(parent) : [];
   const sourceOwners = createRagSourceOwners(validSources.filter((source) => source.ragId !== source.ownerViewId));
   const metadata = {
     ...(query ? { initial_prompt: query } : {}),
     ...(Object.keys(sourceOwners).length > 0 ? { [RAG_SOURCE_OWNERS_METADATA_KEY]: sourceOwners } : {}),
   };
 
+  // Modern servers resolve inherited sources. Older servers need the view IDs on creation.
+  const sourceMode = requestedSources ? (ragIds.length ? 'selected' : 'none') : 'inherited_parent';
+
   return {
-    ...(parent ? { full_workspace: false, rag_ids: ragIds } : {}),
+    ...(parent ? { full_workspace: false, rag_ids: ragIds, source_mode: sourceMode } : {}),
     ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
   };
 }

@@ -24,12 +24,13 @@ it('creates the same native meeting sections, scheduling metadata and attendee n
         {
           type: BlockType.AIMeetingBlock,
           data: {
+            show_notes_directly: true,
             meeting_source: 'google_calendar',
             scheduled_start_time: '2026-09-21T08:00:00.000Z',
             scheduled_end_time: '2026-09-21T09:00:00.000Z',
           },
           children: [
-            { type: BlockType.AIMeetingSummaryBlock },
+            { type: BlockType.AIMeetingSummaryBlock, children: [] },
             {
               type: BlockType.AIMeetingNotesBlock,
               children: [
@@ -38,7 +39,7 @@ it('creates the same native meeting sections, scheduling metadata and attendee n
                 expect.anything(),
               ],
             },
-            { type: BlockType.AIMeetingTranscriptionBlock },
+            { type: BlockType.AIMeetingTranscriptionBlock, children: [] },
           ],
         },
       ],
@@ -58,7 +59,20 @@ it('creates a private space when no private parent exists', async () => {
   expect(addPage).not.toHaveBeenCalled();
   expect(createSpaceWithInitialPage).toHaveBeenCalledWith({
     name: 'Meeting',
+    space_icon: '',
+    space_icon_color: '',
     space_permission: SpacePermission.Private,
     initial_page: page,
   });
+});
+
+it('adds the notes to an existing private space without creating a second space', async () => {
+  const addPage = jest.fn().mockResolvedValue({ view_id: 'notes' });
+  const createSpaceWithInitialPage = jest.fn();
+  const page = calendarMeetingPage(event, 'Planning', 'Attendees:');
+
+  await expect(createCalendarMeetingPage({ addPage, createSpaceWithInitialPage }, 'private', page, 'Meeting'))
+    .resolves.toEqual({ view_id: 'notes' });
+  expect(addPage).toHaveBeenCalledWith('private', page);
+  expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
 });

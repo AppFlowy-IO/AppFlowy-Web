@@ -1,0 +1,2573 @@
+.ps-root {
+  --ps-ink: var(--text-primary);
+  --ps-muted: var(--text-secondary);
+  --ps-line: var(--border-primary);
+  --ps-blue: var(--border-theme-thick);
+  color: var(--ps-ink);
+  /* The app's UI font (SF Pro Text on macOS) and Body_S, like the rest of AppFlowy. */
+  font-family: inherit;
+  font-size: 14px;
+  /* 20px at 14px; unitless so larger text inherits a proportional line height. */
+  line-height: 1.4286;
+}
+:root[data-dark-mode='true'] .ps-root {
+  color-scheme: dark;
+}
+.ps-root * {
+  box-sizing: border-box;
+}
+.ps-root h1,
+.ps-root h2,
+.ps-root h3,
+.ps-root h4,
+.ps-root p {
+  margin: 0;
+}
+.ps-root h1:not(:where(.ps-document-database *)) {
+  font-size: 24px;
+  line-height: 36px;
+  font-weight: 600;
+}
+.ps-root h2:not(:where(.ps-document-database *)) {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.25px;
+}
+.ps-root h3:not(:where(.ps-document-database *)) {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ps-root h4:not(:where(.ps-document-database *)) {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ps-root button:not(:where(.ps-document-database *)),
+.ps-root input:not(:where(.ps-document-database *)),
+.ps-root textarea:not(:where(.ps-document-database *)),
+.ps-root select:not(:where(.ps-document-database *)) {
+  font: inherit;
+}
+.ps-root button {
+  cursor: pointer;
+}
+/* Shared Buttons and presentation Actions draw their own disabled state (tertiary content). */
+.ps-root button:disabled:not([data-slot='button'], .ps-button),
+.ps-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.ps-root button:focus-visible,
+.ps-root input:focus-visible,
+.ps-root textarea:focus-visible,
+.ps-root select:focus-visible,
+.ps-root summary:focus-visible {
+  outline: 2px solid var(--ps-blue);
+  outline-offset: 3px;
+}
+.ps-root [hidden] {
+  display: none !important;
+}
+.ps-studio {
+  font-family: inherit;
+  display: flex;
+  height: 100dvh;
+  min-height: 500px;
+  background: var(--background-primary);
+}
+.ps-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.ps-topbar {
+  min-height: 64px;
+  padding: 0 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--ps-line);
+  gap: 12px;
+}
+.ps-app-toolbar {
+  flex-wrap: wrap;
+  padding-block: 12px;
+}
+.ps-app-toolbar > .ps-button:first-child {
+  min-width: 0;
+  max-width: 280px;
+}
+.ps-app-toolbar > .ps-button:first-child span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-content {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  background: var(--background-primary);
+}
+.ps-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 12px;
+  min-height: 32px;
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  background: var(--fill-content);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+.ps-button:hover:not(:disabled) {
+  background: var(--fill-content-hover);
+  border-color: var(--border-primary-hover);
+}
+.ps-primary {
+  background: var(--fill-theme-thick);
+  border-color: var(--fill-theme-thick);
+  color: var(--text-on-fill);
+}
+.ps-primary:hover:not(:disabled) {
+  background: var(--fill-theme-thick-hover);
+  border-color: var(--fill-theme-thick-hover);
+}
+/* Disabled per the design system: tertiary content, and filled buttons drop their colour. */
+.ps-root .ps-button:disabled {
+  color: var(--text-tertiary);
+}
+.ps-root .ps-primary:disabled {
+  background: var(--fill-content-visible);
+  border-color: transparent;
+}
+.ps-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ps-between {
+  justify-content: space-between;
+}
+.ps-wrap {
+  flex-wrap: wrap;
+}
+.ps-muted {
+  color: var(--ps-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+}
+.ps-eyebrow {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  color: var(--text-tertiary);
+  display: block;
+  margin-bottom: 8px;
+}
+.ps-tag {
+  background: var(--fill-content-visible);
+  color: var(--text-secondary);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ps-page {
+  max-width: 1200px;
+  padding: 38px 48px 45px;
+  margin: 0 auto;
+}
+.ps-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 25px;
+  margin-bottom: 32px;
+}
+.ps-page-heading p {
+  color: var(--text-secondary);
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.ps-page-heading > svg {
+  color: var(--icon-tertiary);
+  flex-shrink: 0;
+}
+.ps-icon-tile {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--icon-info-thick);
+  background: var(--fill-theme-select);
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.ps-two-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 17px;
+}
+.ps-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ps-field input,
+.ps-field select,
+.ps-field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  color: var(--text-primary);
+  background: var(--fill-content);
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  outline: none;
+  font-weight: 400;
+}
+.ps-field input:hover:not(:disabled),
+.ps-field select:hover:not(:disabled),
+.ps-field textarea:hover:not(:disabled) {
+  border-color: var(--border-primary-hover);
+}
+.ps-field input:focus,
+.ps-field select:focus,
+.ps-field textarea:focus {
+  border-color: var(--border-theme-thick);
+}
+.ps-field input:disabled,
+.ps-field select:disabled,
+.ps-field textarea:disabled {
+  background: var(--fill-content-hover);
+  color: var(--text-tertiary);
+}
+.ps-field textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+.ps-field input::placeholder,
+.ps-field textarea::placeholder {
+  color: var(--text-tertiary);
+}
+.ps-field input[type='color'] {
+  height: 32px;
+  padding: 4px;
+}
+.ps-count {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ps-count input {
+  width: 61px;
+  border: 0;
+  flex-shrink: 0;
+}
+.ps-count span {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.ps-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  margin: 12px 0;
+}
+.ps-check input {
+  accent-color: var(--fill-theme-thick);
+  width: 14px;
+  height: 14px;
+}
+.ps-check .ps-muted {
+  margin-left: auto;
+}
+.ps-style-swatch {
+  aspect-ratio: 1.7;
+  border-radius: 4px;
+  padding: 12px;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+}
+.ps-swatch-title {
+  font-size: clamp(11px, 1.15vw, 17px);
+  font-weight: 650;
+  letter-spacing: -0.4px;
+  line-height: 1.1;
+  display: block;
+}
+.ps-swatch-line {
+  width: 22px;
+  height: 2px;
+  background: currentColor;
+  display: block;
+  margin-top: 6px;
+  opacity: 0.5;
+}
+.ps-swatch-bars {
+  position: absolute;
+  right: 10px;
+  bottom: 19px;
+  display: flex;
+  gap: 3px;
+  align-items: end;
+  opacity: 0.65;
+}
+.ps-swatch-bars i {
+  width: 10px;
+  height: 23px;
+  background: currentColor;
+  display: block;
+  border-radius: 1px;
+}
+.ps-swatch-bars i:nth-child(2) {
+  height: 33px;
+  opacity: 0.7;
+}
+.ps-swatch-bars i:nth-child(3) {
+  height: 43px;
+  opacity: 0.4;
+}
+.ps-swatch-footer {
+  position: absolute;
+  bottom: 7px;
+  left: 12px;
+  font-size: 5px;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+.ps-create-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 0 0;
+  margin-top: 25px;
+  border-top: 1px solid var(--ps-line);
+}
+.ps-create-footer strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ps-create-footer p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  margin-top: 2px;
+}
+.ps-create-footer.ps-outline-footer {
+  position: sticky;
+  bottom: 16px;
+  z-index: 2;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  background: var(--fill-toolbar);
+  box-shadow: var(--custom-shadow-md);
+}
+.ps-outline-toolbar-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--line-on-toolbar);
+}
+.ps-outline-error {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 360px;
+  max-width: calc(100vw - 96px);
+  max-height: min(300px, 50dvh);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  background: var(--surface-primary);
+  box-shadow: var(--custom-shadow-md);
+  text-align: left;
+}
+.ps-outline-error p.ps-outline-error-message {
+  margin-top: 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+@media (max-width: 620px) {
+  .ps-create-footer.ps-outline-footer {
+    bottom: 8px;
+  }
+}
+.ps-notice {
+  display: flex;
+  /* The icon sits on the message's first line by baseline. An action button
+     in that line makes the line taller and lowers its text, so a fixed offset
+     from the top would leave the icon above the text. */
+  align-items: baseline;
+  gap: 8px;
+  padding: 12px 12px 12px 16px;
+  background: var(--fill-content-visible);
+  color: var(--text-primary);
+  border-radius: 12px;
+  margin: 16px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+/* One text line tall, with the icon centred in it. The zero-width space gives
+   the box the same baseline as the message's text, so baseline alignment
+   centres the icon on the message's first line, whatever else that line holds. */
+.ps-notice-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 20px;
+  color: var(--icon-tertiary);
+}
+.ps-notice-icon::before {
+  content: '\200b';
+}
+.ps-panel {
+  padding: 23px;
+  border: 1px solid var(--ps-line);
+  border-radius: 10px;
+  background: var(--surface-primary);
+}
+.ps-panel > h2 {
+  margin-bottom: 20px;
+}
+.ps-code {
+  font-family: 'SFMono-Regular', Consolas, monospace !important;
+  font-size: 11px !important;
+}
+.ps-details {
+  margin: 16px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.ps-details summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.ps-details pre {
+  margin-top: 10px;
+  padding: 15px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--fill-content-visible);
+  max-height: 350px;
+  overflow: auto;
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+}
+.ps-segmented {
+  display: inline-flex;
+  gap: 4px;
+}
+.ps-segmented button {
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  transition: background 0.12s, color 0.12s;
+}
+.ps-segmented button:hover {
+  background: var(--fill-content-hover);
+}
+.ps-segmented button[aria-pressed='true'] {
+  background: var(--fill-content-visible);
+  color: var(--text-primary);
+}
+.ps-source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ps-story-page {
+  max-width: 1040px;
+  color: var(--text-primary);
+  color-scheme: normal;
+}
+.ps-root .ps-story-page h1 {
+  @apply text-xl font-semibold leading-7 tracking-normal text-text-primary;
+}
+.ps-story-page :is(input, textarea),
+.ps-ppt-setup :is(input, textarea) {
+  @apply text-sm font-normal leading-5;
+}
+.ps-story-page :is(input, textarea)::placeholder,
+.ps-ppt-setup :is(input, textarea)::placeholder {
+  @apply text-text-tertiary opacity-100;
+}
+.ps-story-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ps-story-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 22px;
+  background: var(--surface-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+}
+.ps-story-number {
+  @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-200 bg-fill-content-hover text-sm leading-5 text-text-secondary tabular-nums;
+}
+.ps-story-content {
+  flex: 1;
+  min-width: 0;
+}
+.ps-story-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 16px;
+}
+.ps-story-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.ps-story-title-field {
+  margin-bottom: 20px;
+}
+.ps-story-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ps-slide {
+  /* Slides keep the line height they were paginated and designed with. */
+  line-height: 1.5;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 16/9;
+  width: 100%;
+  background: var(--slide-bg);
+  color: var(--slide-accent);
+  overflow: auto;
+  position: relative;
+  border: 1px solid #00000006;
+}
+.ps-slide h2 {
+  font-size: 4.1cqw;
+  line-height: 1.13;
+  letter-spacing: -0.11cqw;
+  font-weight: 650;
+  max-width: 95%;
+  position: relative;
+  z-index: 1;
+  overflow-wrap: anywhere;
+}
+.ps-deck-preview {
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  outline: none;
+}
+.ps-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 80px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border-primary);
+  background: var(--surface-primary);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex-shrink: 0;
+}
+.ps-preview-title {
+  min-width: 0;
+  flex: 1;
+}
+.ps-preview-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ps-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.ps-preview-heading p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 5px;
+}
+.ps-preview-layout {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px;
+}
+.ps-thumbnails {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  max-height: 74vh;
+  overflow: auto;
+  padding: 3px;
+}
+.ps-thumbnails > button {
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--fill-content);
+  display: flex;
+  gap: 6px;
+  align-items: start;
+  flex-shrink: 0;
+}
+.ps-thumbnails > button:hover {
+  background: var(--fill-content-hover);
+}
+.ps-thumbnails > button > span {
+  font-size: 9px;
+  color: var(--text-secondary);
+}
+.ps-thumbnails > button.ps-thumb-selected {
+  border-color: var(--border-theme-thick);
+  background: var(--fill-theme-select);
+}
+.ps-thumbnails .ps-slide {
+  pointer-events: none;
+}
+.ps-miniature {
+  overflow: hidden;
+}
+.ps-preview-main {
+  max-width: 1100px;
+  min-width: 0;
+}
+.ps-preview-main > .ps-slide {
+  box-shadow: 0 6px 24px #20395810;
+}
+.ps-preview-controls {
+  margin: 15px 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ps-notes {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  padding: 10px 0;
+}
+.ps-presenter {
+  --ps-ink: var(--text-primary);
+  --ps-muted: var(--text-secondary);
+  --ps-line: var(--border-primary);
+  background: var(--surface-container-layer-00);
+  color: var(--text-primary);
+  color-scheme: light;
+  min-height: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 28px;
+}
+:root[data-dark-mode='true'] .ps-presenter {
+  color-scheme: dark;
+}
+.ps-presenter:fullscreen {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+.ps-presenter:fullscreen > header,
+.ps-presenter:fullscreen > footer {
+  display: none;
+}
+.ps-presenter:fullscreen > .ps-doc-slide {
+  border-radius: 0;
+}
+.ps-fullscreen-control {
+  position: relative;
+  display: inline-flex;
+}
+.ps-fullscreen-error {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(320px, 80vw);
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-primary);
+  background: var(--surface-layer-01);
+  color: var(--text-primary);
+  font-size: 13px;
+  z-index: 5;
+}
+.ps-presenter > header,
+.ps-presenter > footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+}
+.ps-presenter > header {
+  margin-bottom: 20px;
+}
+.ps-presenter > footer {
+  margin-top: 20px;
+  min-height: 44px;
+}
+.ps-presenter .ps-button {
+  background: var(--surface-layer-01);
+  color: var(--text-primary);
+  border-color: var(--border-primary);
+}
+.ps-presenter .ps-button:hover:not(:disabled) {
+  background: var(--surface-layer-01-hover);
+  border-color: var(--border-primary-hover);
+}
+.ps-presenter .ps-button:focus-visible {
+  outline: 2px solid var(--border-theme-thick);
+  outline-offset: 2px;
+}
+.ps-doc-slide:focus {
+  outline: none;
+}
+.ps-doc-slide {
+  line-height: 1.5;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg-body);
+  color: var(--text-primary);
+  border-radius: 4px;
+  padding: 6vh 8vw;
+  font-size: clamp(15px, 1.65vw, 25px);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  /* A classic scrollbar on an overflowing slide must not narrow it: the ruler copies its width. */
+  scrollbar-gutter: stable;
+}
+.ps-doc-block {
+  display: flow-root;
+}
+.ps-document-database {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+.ps-database-status {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-secondary);
+}
+.ps-document-database [data-testid='database-actions-container'],
+.ps-document-database .database-conditions {
+  display: none;
+}
+.ps-doc-measure {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: auto;
+  flex: none;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: visible;
+}
+.ps-doc-continuation {
+  display: block;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+.ps-doc-list > div {
+  min-width: 0;
+}
+.ps-doc-slide h1:not(:where(.ps-document-database *)) {
+  font-size: clamp(30px, 4vw, 65px);
+  line-height: 1.2;
+  letter-spacing: -1.2px;
+  font-weight: 650;
+  margin-top: 9vh;
+  max-width: 900px;
+}
+.ps-doc-cover {
+  height: clamp(72px, 30vh, 320px);
+  margin-bottom: clamp(12px, 3vh, 32px);
+  overflow: hidden;
+  border-radius: 4px;
+}
+.ps-doc-slide .ps-doc-cover img {
+  max-height: none;
+  object-fit: cover;
+}
+.ps-doc-slide .ps-doc-title-with-cover h1 {
+  margin-top: 0.5em;
+}
+.ps-doc-slide p:not(:where(.ps-document-database *)),
+.ps-source-document p {
+  margin: 10px 0;
+  white-space: pre-wrap;
+}
+.ps-doc-heading {
+  margin: 20px 0 15px !important;
+  font-size: 1.55em !important;
+}
+.ps-doc-h1 {
+  font-size: 1.8em !important;
+}
+.ps-doc-h3,
+.ps-doc-h4 {
+  font-size: 1.15em !important;
+}
+.ps-doc-list {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+}
+.ps-doc-list .ps-doc-list {
+  margin-left: 14px;
+}
+.ps-doc-marker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5em;
+  height: 1.5em;
+}
+.ps-doc-marker svg {
+  width: 1.25em;
+  height: 1.25em;
+}
+.ps-doc-checked > div > .ps-todo-text {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+.ps-source-inline {
+  display: inline !important;
+  font: inherit;
+  white-space: pre-wrap;
+}
+.ps-native-callout .ps-callout-symbol {
+  margin-top: max(0px, calc((1.5em - 28px) / 2));
+}
+.ps-callout-children {
+  margin-left: var(--callout-content-indent);
+}
+.ps-callout-children:empty {
+  display: none;
+}
+.ps-callout-children > div > p {
+  margin: 0;
+  padding: 2px 4px;
+}
+.ps-doc-slide .ps-native-toggle,
+.ps-source-document .ps-native-toggle {
+  border: 0;
+  padding: 0;
+  margin: 4px 0;
+}
+.ps-native-toggle > summary {
+  display: flex;
+  align-items: flex-start;
+  list-style: none;
+}
+.ps-native-toggle > summary::-webkit-details-marker {
+  display: none;
+}
+.ps-native-toggle[open] > summary > .ps-doc-marker svg {
+  transform: rotate(90deg);
+}
+.ps-native-toggle > :not(summary) {
+  margin-left: 24px;
+}
+.ps-doc-slide .ps-native-quote,
+.ps-source-document .ps-native-quote {
+  margin: 4px 0 4px 9px;
+  padding: 0 0 0 13px;
+  border-left: 4px solid var(--border-theme-thick);
+  background: transparent;
+}
+.ps-doc-slide pre:not(.ps-code-content),
+.ps-source-document pre:not(.ps-code-content) {
+  white-space: pre;
+  overflow: auto;
+  padding: 18px;
+  background: var(--fill-content-visible);
+  border-radius: 6px;
+  font-size: 0.8em;
+}
+.ps-doc-slide blockquote,
+.ps-source-document blockquote {
+  border-left: 3px solid var(--border-theme-thick);
+  padding: 15px 20px;
+  background: var(--fill-content-visible);
+  margin: 20px 0;
+}
+.ps-doc-slide details,
+.ps-source-document details {
+  padding: 10px;
+  border: 1px solid var(--border-primary);
+  margin: 15px 0;
+}
+.ps-doc-slide summary,
+.ps-source-document summary {
+  cursor: pointer;
+}
+.ps-doc-slide img {
+  max-height: 55vh;
+  max-width: 100%;
+  object-fit: contain;
+}
+.ps-doc-fallback {
+  padding: 15px;
+  background: var(--fill-content-visible);
+  border: 1px dashed var(--border-primary-hover);
+  border-radius: 6px;
+  margin: 14px 0;
+}
+.ps-doc-fallback button {
+  display: block;
+  color: var(--text-action);
+  font-size: 0.8em;
+  margin-top: 10px;
+}
+.ps-doc-table {
+  overflow: auto;
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  margin: 15px 0;
+}
+.ps-doc-table-row {
+  display: table-row;
+}
+.ps-doc-slide .ps-doc-table {
+  table-layout: fixed;
+}
+.ps-doc-cell {
+  display: table-cell;
+  padding: 12px;
+  border: 1px solid var(--border-primary);
+  min-width: 120px;
+}
+.ps-doc-slide pre:not(.ps-code-content),
+.ps-doc-slide blockquote,
+.ps-doc-slide .ps-doc-fallback,
+.ps-doc-slide .ps-properties {
+  background: var(--surface-container-layer-01);
+}
+.ps-doc-slide blockquote {
+  border-left-color: var(--border-theme-thick);
+}
+.ps-doc-slide details,
+.ps-doc-slide .ps-doc-fallback,
+.ps-doc-slide .ps-doc-cell,
+.ps-doc-slide .ps-properties > div {
+  border-color: var(--border-primary);
+}
+.ps-doc-slide .ps-doc-fallback button {
+  color: var(--text-action);
+}
+.ps-doc-slide .ps-eyebrow,
+.ps-doc-slide .ps-properties dt {
+  color: var(--text-secondary);
+}
+.ps-doc-slide .ps-eyebrow {
+  font-size: 9px;
+  line-height: 1.5;
+  font-weight: 650;
+  letter-spacing: 1.6px;
+  margin-bottom: 13px;
+}
+.ps-doc-slide .ps-properties dd {
+  color: var(--text-primary);
+}
+.ps-table-card {
+  --ps-table-header-background: var(--fill-content-hover);
+  --ps-table-font: clamp(18px, 1.45vw, 24px);
+  --ps-table-padding: 16px 18px;
+  color: var(--text-primary);
+}
+:root[data-dark-mode='true'] .ps-table-card {
+  --ps-table-header-background: rgba(255, 255, 255, 0.03);
+}
+.ps-table-compact {
+  --ps-table-font: clamp(16px, 1.2vw, 20px);
+  --ps-table-padding: 11px 14px;
+}
+.ps-table-dense {
+  --ps-table-font: 16px;
+  --ps-table-padding: 8px 12px;
+}
+.ps-table-scroll {
+  overflow: auto;
+  isolation: isolate;
+  border: 1px solid var(--border-primary);
+  border-radius: 4px;
+  background: var(--bg-body);
+  overscroll-behavior: contain;
+}
+.ps-table-scroll:focus-visible {
+  outline: 2px solid var(--border-theme-thick);
+  outline-offset: 3px;
+}
+.ps-table-grid {
+  color: inherit;
+  width: 100%;
+  min-width: var(--ps-table-min-width);
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--ps-table-font);
+  line-height: 1.5;
+  text-align: left;
+}
+.ps-table-grid th,
+.ps-table-grid td {
+  padding: var(--ps-table-padding);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-bottom: 1px solid var(--border-primary);
+  border-right: 1px solid var(--border-primary);
+  background-color: var(--bg-body);
+  font-variant-numeric: tabular-nums;
+}
+.ps-table-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  font-weight: 600;
+}
+.ps-table-grid tr > :last-child {
+  border-right: 0;
+}
+.ps-table-grid .ps-table-anchor {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+.ps-table-grid tbody th {
+  font-weight: 600;
+}
+.ps-table-grid thead .ps-table-anchor {
+  z-index: 4;
+}
+.ps-table-grid tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.ps-table-grid p {
+  margin: 0;
+}
+.ps-table-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 36px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+.ps-doc-table-slide {
+  background: var(--bg-body);
+  color: var(--text-primary);
+}
+.ps-deck-fullscreen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+.ps-deck-fullscreen > .ps-slide {
+  width: min(100%, calc((100dvh - 150px) * 16 / 9));
+  max-height: 100%;
+  flex-shrink: 0;
+}
+.ps-presenter:fullscreen > .ps-deck-fullscreen > .ps-slide {
+  width: min(100vw, calc(100dvh * 16 / 9));
+  border-radius: 0;
+  box-shadow: none;
+}
+.ps-map-page {
+  padding: 26px 36px;
+}
+.ps-map-page .ps-page-heading {
+  margin-bottom: 20px;
+}
+.ps-map-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+.ps-map-canvas {
+  --ps-map-background: var(--background-primary);
+  --ps-map-accent: var(--fill-theme-thick);
+  position: relative;
+  height: max(490px, calc(100dvh - 330px));
+  min-height: 400px;
+  background-color: var(--ps-map-background);
+  color: var(--text-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.ps-map-canvas:fullscreen,
+.ps-map-canvas.ps-map-expanded {
+  height: 100dvh;
+  width: 100vw;
+  border-radius: 0;
+  border: 0;
+  min-height: 0;
+}
+.ps-map-canvas:focus {
+  outline: none;
+}
+/* Presenting a mind map, the studio shows only the map's surface: its loading state, then the map. */
+.ps-studio.ps-map-presenting,
+.ps-map-presenting .ps-content {
+  background: var(--background-primary);
+  color: var(--text-primary);
+}
+.ps-map-presenting .ps-map-canvas.ps-map-expanded {
+  width: 100%;
+  height: 100%;
+}
+/* The map's surface and close button before the map arrives, with a spinner where it will be. */
+.ps-map-loading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--background-primary);
+  color: var(--text-secondary);
+}
+.ps-map-loading p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+/* A presented mind map that cannot be shown says why where the map would be. */
+.ps-map-presentation-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 100%;
+  padding: 32px;
+  text-align: center;
+}
+.ps-map-preview-dialog.MuiPaper-root {
+  border: 0;
+  border-radius: 0;
+}
+.ps-map-close.ps-button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  z-index: 3;
+  background: var(--surface-layer-01);
+  color: var(--text-primary);
+  border-color: var(--border-primary);
+}
+.ps-map-expanded .ps-map-hint {
+  right: 72px;
+  top: 30px;
+}
+.ps-map-expanded .ps-map-breadcrumbs {
+  max-width: calc(100% - 88px);
+}
+.ps-map-canvas:fullscreen .ps-map-controls,
+.ps-map-canvas:fullscreen .ps-map-hint,
+.ps-map-canvas:fullscreen .ps-map-close,
+.ps-map-canvas:fullscreen .ps-map-breadcrumbs {
+  display: none;
+}
+.ps-map-canvas:fullscreen[data-controls-visible='true'] .ps-map-controls,
+.ps-map-canvas:fullscreen .ps-map-controls:focus-within,
+.ps-map-canvas:fullscreen .ps-map-controls:has([aria-expanded='true']),
+.ps-map-canvas:fullscreen:has(.ps-map-style-picker) .ps-map-controls {
+  display: flex;
+}
+.ps-map-canvas:fullscreen[data-navigation-visible='true'] .ps-map-breadcrumbs,
+.ps-map-canvas:fullscreen .ps-map-breadcrumbs:focus-within,
+.ps-map-canvas:fullscreen[data-navigation-visible='true'] .ps-map-close,
+.ps-map-canvas:fullscreen .ps-map-close:focus-visible {
+  display: flex;
+}
+.ps-map-content {
+  position: relative;
+}
+.ps-map-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.ps-map-lines path {
+  fill: none;
+  stroke: var(--ps-map-accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.ps-map-node {
+  position: absolute;
+  width: 220px;
+  height: 64px;
+  background: var(--fill-content-visible);
+  border-radius: 8px;
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+}
+.ps-map-node > button:first-child {
+  width: 100%;
+  height: 100%;
+  padding: 10px 18px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+.ps-map-node > button:first-child > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ps-map-root {
+  background: var(--ps-map-accent);
+}
+.ps-map-root > button:first-child {
+  color: var(--text-on-fill);
+  font-weight: 600;
+}
+.ps-map-selected,
+.ps-map-node:focus-within {
+  outline: 2px solid var(--ps-map-accent);
+  outline-offset: 0;
+}
+.ps-map-collapse {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background: var(--ps-map-background);
+  border: 1px solid var(--ps-map-accent);
+  color: var(--ps-map-accent);
+  opacity: 0;
+}
+.ps-map-collapse {
+  background: var(--ps-map-accent);
+  color: var(--text-on-fill);
+  right: -13px;
+  top: 19px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ps-map-node[data-side='left'] .ps-map-collapse {
+  background: var(--ps-map-accent);
+  color: var(--text-on-fill);
+  right: auto;
+  left: -13px;
+}
+.ps-map-node[data-side='down'] .ps-map-collapse {
+  top: auto;
+  bottom: -13px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+.ps-map-node:hover .ps-map-collapse,
+.ps-map-node:focus-within .ps-map-collapse,
+.ps-map-selected .ps-map-collapse,
+.ps-map-collapse.ps-map-collapsed {
+  opacity: 1;
+}
+@media (hover: none) {
+  .ps-map-collapse {
+    opacity: 1;
+  }
+}
+.ps-map-breadcrumbs {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 32px);
+  padding: 4px 8px;
+  gap: 5px;
+  background: var(--surface-layer-01, white);
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.ps-map-breadcrumbs > div {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+.ps-map-breadcrumbs button {
+  max-width: 180px;
+  padding: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ps-map-breadcrumbs button:hover,
+.ps-map-breadcrumbs button[aria-current] {
+  color: var(--text-primary);
+}
+.ps-map-breadcrumbs button[aria-current] {
+  font-weight: 600;
+}
+.ps-map-shortcut {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.ps-map-controls {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: var(--fill-toolbar);
+  border: 1px solid var(--border-primary);
+  box-shadow: var(--custom-shadow-md);
+  border-radius: 10px;
+  z-index: 2;
+}
+.ps-map-tool-trigger {
+  display: inline-flex;
+}
+.ps-map-controls .ps-map-tool {
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--icon-on-toolbar);
+  background: transparent;
+}
+.ps-map-controls .ps-map-tool:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-action);
+}
+.ps-map-controls .ps-map-tool[aria-expanded='true'] {
+  color: var(--text-action);
+}
+.ps-map-style-picker.MuiPaper-root {
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  margin-top: -10px;
+  padding: 18px;
+  color: var(--text-primary);
+  background: var(--surface-layer-01);
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  box-shadow: var(--custom-shadow-md);
+}
+.ps-map-style-picker fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.ps-map-style-picker fieldset + fieldset {
+  margin-top: 18px;
+}
+.ps-map-style-picker legend {
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.ps-map-style-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ps-map-line-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ps-map-style-option {
+  position: relative;
+  cursor: pointer;
+}
+.ps-map-style-option > span {
+  display: grid;
+  place-items: center;
+  height: 50px;
+  padding: 8px;
+  color: var(--text-secondary);
+  border-radius: 8px;
+}
+.ps-map-line-options .ps-map-style-option > span {
+  height: 62px;
+}
+.ps-map-style-option svg {
+  width: 100%;
+  height: 100%;
+}
+.ps-map-style-option:hover > span {
+  background: var(--fill-content-hover);
+}
+.ps-map-style-option input:checked + span {
+  color: var(--text-action);
+  background: var(--fill-theme-select);
+}
+.ps-map-style-option input:focus-visible + span {
+  outline: 2px solid var(--border-theme-thick);
+  outline-offset: 2px;
+}
+.ps-map-controls .ps-map-tool.Mui-disabled {
+  color: var(--line-on-toolbar);
+}
+.ps-map-toolbar-separator {
+  width: 1px;
+  height: 24px;
+  flex-shrink: 0;
+  background: var(--line-on-toolbar);
+}
+.ps-map-tool-tooltip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ps-map-tool-tooltip kbd,
+.ps-map-tool-detail {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+.ps-map-close.ps-button:hover:not(:disabled),
+.ps-map-breadcrumbs button:hover:not(:disabled) {
+  background: var(--fill-content-hover);
+  color: var(--text-primary);
+}
+.ps-map-hint {
+  position: absolute;
+  right: 20px;
+  top: 14px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  pointer-events: none;
+}
+.ps-map-hint.ps-map-refresh {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 96px);
+  background: var(--background-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  pointer-events: auto;
+  z-index: 3;
+}
+.ps-node-detail {
+  position: absolute;
+  width: 300px;
+  max-width: calc(100% - 24px);
+  max-height: min(400px, calc(100% - 24px));
+  z-index: 4;
+  visibility: hidden;
+  outline: none;
+}
+.ps-node-detail-card {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  overflow: hidden;
+  border: 1px solid var(--border-primary);
+  box-shadow: var(--custom-shadow-md);
+  background: var(--surface-layer-01);
+  color: var(--text-primary);
+  border-radius: 10px;
+}
+.ps-node-detail-content {
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ps-node-detail-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-primary);
+}
+.ps-node-sources {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+  padding: 4px 0;
+}
+.ps-node-detail .ps-node-source {
+  display: inline-flex;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-primary);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0.1px;
+}
+.ps-node-detail .ps-node-source:hover {
+  background: var(--fill-content-hover);
+  color: var(--text-primary);
+}
+.ps-node-detail .ps-node-source:focus-visible {
+  outline: 2px solid var(--border-theme-thick);
+  outline-offset: 2px;
+}
+.ps-node-detail-nav {
+  display: flex;
+  flex-shrink: 0;
+  margin-left: auto;
+  gap: 4px;
+}
+.ps-node-detail-nav .MuiIconButton-root {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  background: transparent;
+}
+.ps-node-detail-nav .MuiIconButton-root:hover {
+  color: var(--text-primary);
+  background: var(--fill-content-hover);
+}
+.ps-node-detail-nav .MuiIconButton-root.Mui-disabled {
+  color: var(--text-disabled);
+}
+.ps-node-detail-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border-primary);
+  background: var(--surface-layer-01);
+  transform: rotate(45deg);
+  z-index: -1;
+}
+.ps-node-detail[data-side='left'] .ps-node-detail-arrow {
+  right: -6px;
+  top: calc(var(--ps-node-arrow-y) - 6px);
+}
+.ps-node-detail[data-side='right'] .ps-node-detail-arrow {
+  left: -6px;
+  top: calc(var(--ps-node-arrow-y) - 6px);
+}
+.ps-node-detail[data-side='top'] .ps-node-detail-arrow {
+  bottom: -6px;
+  left: calc(var(--ps-node-arrow-x) - 6px);
+}
+.ps-node-detail[data-side='bottom'] .ps-node-detail-arrow {
+  top: -6px;
+  left: calc(var(--ps-node-arrow-x) - 6px);
+}
+.ps-node-detail-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 16px 16px 0;
+  margin-bottom: 12px;
+}
+.ps-node-detail-header .ps-button {
+  flex: 0 0 auto;
+  padding: 4px;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.ps-node-detail-header .ps-button:hover {
+  background: var(--fill-content-hover);
+  color: var(--text-primary);
+}
+.ps-node-detail h3 {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ps-node-detail p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin-bottom: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ps-empty-style {
+  text-align: center;
+  padding: 40px;
+  border: 1px dashed var(--border-primary-hover);
+  border-radius: 10px;
+  margin-top: 20px;
+  background: var(--fill-content);
+}
+.ps-empty-style .ps-icon-tile {
+  margin: 0 auto 15px;
+}
+.ps-empty-style p {
+  margin: 8px auto 13px;
+  max-width: 400px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+.ps-saved-style {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  border: 1px solid var(--ps-line);
+  padding: 18px;
+  border-radius: 8px;
+  margin: 16px 0;
+}
+.ps-saved-style > div:first-of-type {
+  flex: 1;
+}
+.ps-saved-style .ps-tag {
+  margin-left: 10px;
+}
+.ps-style-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+.ps-style-editor {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 25px;
+  margin: 25px 0;
+}
+.ps-style-editor .ps-muted {
+  display: block;
+  margin-top: 14px;
+}
+.ps-download-dialog,
+.ps-source-dialog {
+  padding: 32px;
+}
+.ps-download-dialog h2 {
+  margin: 18px 0 12px;
+  font-size: 22px;
+}
+.ps-download-dialog p {
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 20px;
+  margin-bottom: 16px;
+}
+.ps-source-dialog h2 {
+  margin: 12px 0;
+}
+.ps-source-dialog p {
+  white-space: pre-wrap;
+  padding: 20px 0;
+  font-size: 14px;
+}
+.ps-source-dialog code {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.ps-source-document {
+  padding: 25px 15px;
+  max-width: 750px;
+  margin: auto;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.ps-source-document > section {
+  position: relative;
+}
+.ps-properties {
+  margin: 20px 0;
+  padding: 15px;
+  background: var(--surface-container-layer-01);
+  border-radius: 6px;
+  font-size: 14px;
+}
+.ps-properties > div {
+  display: flex;
+  gap: 20px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-primary);
+}
+.ps-properties > div:last-child {
+  border-bottom: 0;
+}
+.ps-properties dt {
+  color: var(--text-secondary);
+  width: 40%;
+}
+.ps-properties dd {
+  color: var(--text-primary);
+  margin: 0;
+}
+.ps-properties small {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+@media (min-width: 1600px) {
+  .ps-page {
+    padding-top: 48px;
+  }
+}
+@media (max-width: 1200px) {
+  .ps-page {
+    padding: 30px;
+  }
+  .ps-create-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 900px) {
+  .ps-topbar {
+    padding: 0 16px;
+  }
+  .ps-page {
+    padding: 27px;
+  }
+  .ps-map-page {
+    padding: 24px;
+  }
+}
+@media (max-width: 680px) {
+  .ps-page {
+    padding: 22px 18px;
+  }
+  .ps-topbar {
+    justify-content: flex-end;
+  }
+  .ps-style-editor {
+    grid-template-columns: 1fr;
+  }
+  .ps-create-footer > .ps-inline {
+    flex-wrap: wrap;
+  }
+  .ps-page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-bottom: 23px;
+  }
+  .ps-story-card {
+    padding: 12px;
+    gap: 10px;
+  }
+  .ps-story-number {
+    display: none;
+  }
+  .ps-story-field-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .ps-preview-heading {
+    flex-wrap: wrap;
+  }
+  .ps-preview-layout {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+  .ps-thumbnails {
+    flex-direction: row;
+    max-height: 110px;
+  }
+  .ps-thumbnails > button {
+    min-width: 115px;
+  }
+  .ps-deck-preview {
+    padding: 0;
+  }
+  .ps-map-page {
+    padding: 20px 14px;
+  }
+  .ps-map-toolbar {
+    align-items: start;
+    flex-direction: column;
+  }
+  .ps-map-controls {
+    bottom: 8px;
+  }
+  .ps-map-controls .ps-map-tool {
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+  }
+  .ps-map-hint {
+    display: none;
+  }
+  .ps-presenter {
+    padding: 12px;
+  }
+  .ps-presenter > footer > span {
+    display: none;
+  }
+  .ps-presenter .ps-doc-slide {
+    padding: 25px;
+  }
+  .ps-download-dialog .ps-inline {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ps-root * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* AI presentation setup uses the same surfaces and hover states as the editor. */
+.ps-ppt-preview-popover {
+  box-shadow: var(--custom-shadow-md) !important;
+  border: 1px solid var(--border-primary);
+}
+.ps-ppt-preview-close {
+  position: absolute !important;
+  right: 16px;
+  top: 24px;
+  z-index: 3;
+}
+.ps-ppt-preview-popover .ps-preview-heading,
+.ps-ppt-preview-popover .ps-story-page {
+  padding-right: 64px;
+}
+.ps-ppt-preview-popover > .ps-compact-setup {
+  height: 100%;
+}
+.ps-ppt-preview-popover .ps-compact-setup .ps-main {
+  min-height: 0;
+}
+.ps-ppt-preview-popover .ps-compact-setup .ps-slides-workflow {
+  flex: 1;
+}
+.ps-ppt-preview-popover .ps-compact-setup .ps-ppt-setup {
+  height: 100%;
+  max-height: 100%;
+}
+.ps-slides-window {
+  height: 100%;
+  min-height: 0;
+  --ps-ink: var(--text-primary);
+  --ps-muted: var(--text-secondary);
+  --ps-line: var(--border-primary);
+  --ps-blue: var(--fill-theme-thick);
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  color-scheme: normal;
+}
+.ps-slides-window .ps-main {
+  min-height: 0;
+}
+.ps-slides-window .ps-content {
+  background: var(--surface-primary);
+}
+.ps-slide-preview-window .ps-content,
+.ps-slide-preview-window .ps-slides-workflow,
+.ps-slide-preview-window .ps-deck-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ps-slide-preview-window .ps-preview-layout {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ps-slide-preview-window .ps-thumbnails {
+  min-height: 0;
+  max-height: none;
+}
+.ps-slide-preview-window .ps-preview-main {
+  overflow: auto;
+  padding: 4px;
+}
+.ps-deck-preview .ps-muted {
+  color: var(--text-secondary);
+}
+@media (max-width: 800px) {
+  .ps-preview-heading {
+    flex-wrap: wrap;
+  }
+  .ps-preview-title {
+    flex-basis: 100%;
+  }
+  .ps-preview-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .ps-preview-layout {
+    padding: 16px;
+    gap: 16px;
+  }
+}
+@media (max-width: 620px) {
+  .ps-ppt-preview-popover .ps-preview-heading {
+    padding: 16px;
+  }
+  .ps-ppt-preview-popover .ps-preview-title {
+    padding-right: 40px;
+  }
+  .ps-preview-actions {
+    gap: 6px;
+  }
+  .ps-slide-preview-window .ps-preview-layout {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .ps-slide-preview-window .ps-thumbnails {
+    max-height: 100px;
+  }
+}
+.ps-compact-setup {
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.ps-compact-setup .ps-content {
+  overflow: hidden;
+}
+/* A studio notice above the setup takes its height from the setup's scrolling body, not its footer. */
+.ps-compact-setup .ps-content,
+.ps-compact-setup .ps-slides-workflow {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ps-compact-setup .ps-content {
+  max-height: calc(100dvh - 32px);
+}
+.ps-compact-setup .ps-content > .ps-notice {
+  flex-shrink: 0;
+}
+.ps-compact-setup .ps-ppt-setup {
+  min-height: 0;
+}
+.ps-compact-setup,
+.ps-compact-setup .ps-content,
+.ps-ppt-setup {
+  --ps-ink: var(--text-primary);
+  --ps-muted: var(--text-secondary);
+  --ps-line: var(--border-primary);
+  --ps-blue: var(--fill-theme-thick);
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  color-scheme: normal;
+}
+.ps-ppt-setup {
+  width: 100%;
+  max-width: 820px;
+  margin: auto;
+  max-height: calc(100dvh - 150px);
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+.ps-compact-setup .ps-ppt-setup {
+  max-height: calc(100dvh - 32px);
+}
+/* Studio notices above the setup dialog's heading: inset like its content and clear of its close button. */
+.ps-compact-setup .ps-content > .ps-notice {
+  margin: 20px 72px 0 32px;
+}
+.ps-ppt-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 16px;
+  padding: 20px 64px 20px 32px;
+  border-bottom: 1px solid var(--border-primary);
+}
+.ps-ppt-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ps-root .ps-ppt-heading h1 {
+  @apply text-xl font-semibold leading-7 tracking-normal text-text-primary;
+}
+.ps-ppt-heading-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--fill-theme-select);
+  color: var(--text-action);
+  flex-shrink: 0;
+}
+.ps-ppt-heading-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.ps-ppt-setup-body {
+  flex: 1;
+  padding: 24px 32px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.ps-ppt-source-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  background: var(--fill-content);
+}
+.ps-ppt-source-card svg {
+  color: var(--text-action);
+  flex-shrink: 0;
+}
+.ps-ppt-source-card strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  font-weight: 500;
+}
+.ps-ppt-source-card > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.ps-ppt-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 24px 0 12px;
+}
+.ps-ppt-section-heading h2 {
+  @apply text-base font-semibold leading-6 tracking-normal text-text-primary;
+}
+.ps-ppt-section-heading > span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ps-ppt-source-heading {
+  margin-top: 0;
+}
+.ps-ppt-theme-picker {
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  padding: 16px;
+}
+.ps-ppt-theme-picker [data-slot='tabs'] {
+  border-bottom: 1px solid var(--border-primary);
+  margin-bottom: 14px;
+}
+.ps-ppt-theme-tabs {
+  gap: 12px;
+}
+.ps-ppt-theme-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.ps-ppt-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--text-secondary);
+  font-size: 12px !important;
+}
+.ps-ppt-theme-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: 7px;
+}
+.ps-ppt-theme-card:hover .ps-ppt-theme-preview {
+  box-shadow: 0 0 0 2px var(--border-primary-hover);
+}
+.ps-ppt-theme-card[aria-pressed='true'] .ps-ppt-theme-preview {
+  border-color: var(--border-theme-thick);
+  box-shadow: 0 0 0 2px var(--border-theme-thick);
+}
+.ps-ppt-theme-title-line,
+.ps-ppt-theme-body-line {
+  height: 4px;
+  width: 56%;
+  border-radius: 2px;
+  background: currentColor;
+}
+.ps-ppt-theme-body-line {
+  height: 3px;
+  width: 80%;
+  opacity: 0.5;
+}
+.ps-ppt-theme-short-line {
+  width: 64%;
+}
+.ps-ppt-theme-dot {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+.ps-ppt-theme-check {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  background: var(--fill-theme-thick);
+  color: var(--text-on-fill);
+  border-radius: 50%;
+}
+.ps-ppt-theme-check svg {
+  width: 14px;
+  height: 14px;
+}
+.ps-ppt-theme-picker .ps-ppt-more-themes {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  align-self: start;
+  border-style: dashed;
+  color: var(--text-action);
+  white-space: normal;
+}
+.ps-ppt-setup .ps-field {
+  margin: 14px 0 0;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.ps-ppt-setup .ps-two-columns {
+  gap: 12px;
+}
+.ps-ppt-setup-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  border-top: 1px solid var(--border-primary);
+  padding: 16px 30px;
+  flex-shrink: 0;
+}
+/* Analysis or generation in progress, on its own line above the buttons it keeps disabled. */
+.ps-ppt-setup-progress {
+  display: flex;
+  min-height: 20px;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  color: var(--ps-muted);
+  font-size: 13px;
+}
+.ps-ppt-upload {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 24px 16px;
+  border: 1px dashed var(--border-primary);
+  border-radius: 10px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ps-ppt-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.ps-ppt-upload:hover {
+  background: var(--fill-content-hover);
+}
+.ps-ppt-import > p {
+  font-size: 11px;
+  margin-top: 8px;
+}
+.ps-ppt-template-review {
+  padding: 12px;
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ps-ppt-import > .ps-field + .ps-ppt-template-review {
+  margin-top: 16px;
+}
+.ps-ppt-detected-colors {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.ps-ppt-detected-colors span {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid var(--border-primary);
+}
+.ps-ppt-theme-fields {
+  display: flex;
+  gap: 18px;
+}
+.ps-ppt-theme-fields label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  @apply text-sm font-medium leading-5 text-text-primary;
+}
+.ps-ppt-template-review label.ps-field,
+.ps-ppt-question {
+  @apply text-sm font-medium leading-5 text-text-primary;
+}
+.ps-ppt-theme-fields input {
+  width: 30px;
+  height: 24px;
+}
+.ps-ppt-template-review details {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ps-ppt-template-review details ol {
+  max-height: 140px;
+  overflow: auto;
+  padding-left: 20px;
+}
+.ps-presenter:fullscreen > header,
+.ps-presenter:fullscreen > footer {
+  display: none;
+}
+.ps-presenter:fullscreen .ps-deck-fullscreen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.ps-presenter:fullscreen .ps-slide {
+  width: min(100vw, calc(100vh * 16 / 9));
+  max-height: 100vh;
+  border: 0;
+}
+@media (max-width: 620px) {
+  .ps-ppt-setup-body {
+    padding: 18px;
+  }
+  .ps-ppt-section-heading {
+    flex-wrap: wrap;
+  }
+}
+.ps-ppt-setup .ps-button:disabled {
+  pointer-events: none;
+}
+
+/* AppFlowy controls: source → design → slide count → instructions → optional outline. */
+.ps-ppt-design-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.ps-ppt-design-choices button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 14px 10px;
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  background: var(--fill-content);
+  color: var(--text-primary);
+}
+.ps-ppt-design-choices button:hover {
+  background: var(--fill-content-hover);
+}
+.ps-ppt-design-choices button[aria-pressed='true'] {
+  border-color: var(--border-theme-thick);
+  background: var(--fill-theme-select);
+  color: var(--text-action);
+}
+.ps-ppt-design-panel,
+.ps-ppt-import {
+  margin-top: 14px;
+}
+.ps-ppt-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ps-ppt-presets .ps-field {
+  min-width: 0;
+}
+.ps-ppt-setup .ps-ppt-slide-count {
+  margin: 0;
+}
+.ps-ppt-slide-count .ps-ppt-section-heading {
+  margin-bottom: 4px;
+}
+.ps-ppt-count-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ps-ppt-count-options > button {
+  flex: 1 0 40px;
+}
+.ps-ppt-count-options button {
+  min-height: 40px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border-primary);
+  border-radius: 7px;
+  background: var(--surface-primary);
+  color: var(--text-primary);
+}
+.ps-ppt-count-options button:hover:not(:disabled) {
+  background: var(--fill-content-hover);
+}
+.ps-ppt-count-options button[aria-pressed='true'] {
+  border-color: var(--border-theme-thick);
+  background: var(--fill-theme-select);
+  color: var(--text-action);
+}
+.ps-ppt-custom-count {
+  display: inline-flex;
+  flex: 1.5 0 80px;
+  border-radius: 7px;
+}
+.ps-ppt-custom-count:has(button:disabled) {
+  cursor: not-allowed;
+}
+.ps-ppt-custom-count button:disabled {
+  pointer-events: none;
+}
+.ps-ppt-instructions {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-primary);
+  border-radius: 7px;
+  background: var(--surface-primary);
+  color: var(--text-primary);
+  resize: vertical;
+}
+:root[data-dark-mode='true'] .ps-ppt-setup {
+  color-scheme: dark;
+}
+@media (max-width: 620px) {
+  .ps-ppt-design-choices {
+    gap: 6px;
+  }
+  .ps-ppt-design-choices button {
+    flex-direction: column;
+    padding: 10px 5px;
+    font-size: 11px;
+  }
+  .ps-ppt-presets {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.ps-ppt-design-icon {
+  width: 18px;
+  height: 18px;
+}
+.ps-ppt-count-options .ps-ppt-custom-count button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ps-ppt-custom-count svg {
+  width: 14px;
+  height: 14px;
+}
+.ps-ppt-source-heading,
+.ps-ppt-instructions-section .ps-ppt-section-heading {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.ps-ppt-instructions-section textarea {
+  background: var(--background-primary);
+  font-weight: 400;
+}
+.ps-ppt-advanced {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ps-ppt-advanced summary {
+  @apply text-sm font-medium leading-5 text-text-primary;
+  cursor: pointer;
+  width: fit-content;
+}
+.ps-ppt-web-search-setting,
+.ps-ppt-outline-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ps-ppt-web-search-setting {
+  margin-top: 14px;
+}
+.ps-ppt-web-search-setting label {
+  @apply text-sm font-medium leading-5 text-text-primary;
+  cursor: pointer;
+}
+.ps-ppt-outline-setting {
+  margin-top: 24px;
+}
+.ps-ppt-outline-setting > div {
+  min-width: 0;
+}
+.ps-ppt-outline-setting label {
+  cursor: pointer;
+}
+.ps-ppt-outline-setting h2 {
+  @apply text-sm font-medium leading-5 tracking-normal text-text-primary;
+}
+.ps-ppt-outline-setting p {
+  @apply text-xs font-normal leading-4 text-text-secondary;
+  margin-top: 4px;
+}
+@media (max-width: 620px) {
+  .ps-ppt-theme-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ps-ppt-heading {
+    padding: 18px 56px 18px 18px;
+  }
+  .ps-ppt-heading-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .ps-ppt-source-card {
+    flex-wrap: wrap;
+  }
+  .ps-ppt-setup-footer {
+    padding: 14px 18px;
+    flex-wrap: wrap;
+  }
+}

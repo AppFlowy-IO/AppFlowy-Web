@@ -1,8 +1,169 @@
 import { DatabaseStorageGenerationChangedError } from '@/application/db/database-storage-fence';
+import { ERROR_CODE } from '@/application/constants';
 
-import { DatabaseRestoreTracker } from '../databaseRestoreState';
+import { DATABASE_RESTORE_CHECK_INTERVAL_MS, DatabaseRestoreTracker } from '../databaseRestoreState';
 
 beforeEach(() => localStorage.clear());
+afterEach(() => jest.useRealTimers());
+
+test.each([{ httpStatus: 403 }, { code: ERROR_CODE.NOT_HAS_PERMISSION }, { httpStatus: 401 }])(
+  'retains an established database access denial across ordinary traffic: %o', async (denial) => {
+    jest.useFakeTimers();
+    const state = { database_restore_id: null, version: null };
+    const read = jest.fn().mockResolvedValueOnce(state).mockRejectedValue(denial);
+    const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+    await tracker.checkIfStale('db');
+    await expect(tracker.check('db')).rejects.toEqual(denial);
+    jest.advanceTimersByTime(3_600_000);
+    await Promise.all(Array.from({ length: 32 }, () => expect(tracker.checkIfStale('db')).rejects.toEqual(denial)));
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockResolvedValue(state);
+    tracker.invalidateVerification('db');
+    await tracker.checkIfStale('db');
+    expect(read).toHaveBeenCalledTimes(3);
+  }
+);
+
+test('a first pre-publication permission failure remains retryable for a never-verified root', async () => {
+  jest.useFakeTimers();
+  const read = jest.fn().mockRejectedValueOnce({ httpStatus: 403 })
+    .mockResolvedValue({ database_restore_id: null, version: null });
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  await expect(tracker.checkIfStale('new-db')).rejects.toEqual({ httpStatus: 403 });
+  jest.advanceTimersByTime(5000);
+  expect(await tracker.checkIfStale('new-db')).toBe(true);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test('new restore evidence bypasses a retained denial but repeated evidence does not', async () => {
+  jest.useFakeTimers();
+  const state = { database_restore_id: null, version: null };
+  const read = jest.fn().mockResolvedValueOnce(state).mockRejectedValue({ httpStatus: 403 });
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  await tracker.checkIfStale('db');
+  tracker.observeRestoreHint('db', undefined, 'version-a');
+  await expect(tracker.checkIfStale('db')).rejects.toEqual({ httpStatus: 403 });
+  jest.advanceTimersByTime(5000);
+  tracker.observeRestoreHint('db', undefined, 'version-a');
+  await expect(tracker.checkIfStale('db')).rejects.toEqual({ httpStatus: 403 });
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockResolvedValue(state);
+  tracker.observeRestoreHint('db', undefined, 'version-b');
+  expect(await tracker.checkIfStale('db')).toBe(true);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+test('a denial admitted before reconnect cannot latch the renewed access revision', async () => {
+  jest.useFakeTimers();
+  const state = { database_restore_id: null, version: null };
+  let fail!: (error: unknown) => void;
+  const read = jest.fn().mockResolvedValueOnce(state)
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValue(state);
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  await tracker.checkIfStale('db');
+  const request = tracker.check('db');
+
+  tracker.invalidateVerification('db');
+  fail({ httpStatus: 403 });
+  await expect(request).rejects.toEqual({ httpStatus: 403 });
+  jest.advanceTimersByTime(5000);
+  expect(await tracker.checkIfStale('db')).toBe(true);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+test('routine traffic shares database authority for five minutes without extending its lifetime', async () => {
+  jest.useFakeTimers();
+  const read = jest.fn(async () => ({ database_restore_id: null, version: null }));
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  await Promise.all([tracker.checkIfStale('a'), tracker.checkIfStale('a'), tracker.checkIfStale('b')]);
+  expect(read).toHaveBeenCalledTimes(2);
+  jest.advanceTimersByTime(DATABASE_RESTORE_CHECK_INTERVAL_MS - 1);
+  await tracker.checkIfStale('a');
+  await tracker.checkIfStale('b');
+  expect(read).toHaveBeenCalledTimes(2);
+  jest.advanceTimersByTime(1);
+  await tracker.checkIfStale('a');
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenLastCalledWith('a');
+});
+
+test('new restore evidence and reopening bypass freshness, but persisted markers never establish freshness', async () => {
+  localStorage.setItem('marker:db', 'current');
+  const read = jest.fn(async () => ({ database_restore_id: 'current', version: 'v' }));
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  await tracker.checkIfStale('db');
+  tracker.observeRestoreHint('db', 'next');
+  await tracker.checkIfStale('db');
+  tracker.observeRestoreHint('db', 'next');
+  await tracker.checkIfStale('db');
+  expect(read).toHaveBeenCalledTimes(2);
+  tracker.observeRestoreHint('db');
+  await tracker.checkIfStale('db');
+  tracker.invalidateVerification('db');
+  await tracker.checkIfStale('db');
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+test('sequential messages honor Retry-After while new restore evidence can retry immediately', async () => {
+  jest.useFakeTimers();
+  const busy = Object.assign(new Error('busy'), { retryAfterSecs: 7 });
+  const read = jest.fn().mockRejectedValue(busy);
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  await expect(tracker.checkIfStale('db')).rejects.toThrow('busy');
+  jest.advanceTimersByTime(6999);
+  await expect(tracker.checkIfStale('db')).rejects.toThrow('busy');
+  expect(read).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(1);
+  await expect(tracker.checkIfStale('db')).rejects.toThrow('busy');
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockResolvedValue({ database_restore_id: null, version: null });
+  tracker.observeRestoreHint('db', 'restore');
+  await tracker.checkIfStale('db');
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+test.each([false, true])('root hints arriving during a read only repeat it for a new version: %s', async (changed) => {
+  let finish!: (state: { database_restore_id: null; version: null }) => void;
+  const read = jest.fn()
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValue({ database_restore_id: null, version: null });
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  tracker.observeRestoreHint('db', undefined, 'version-a');
+  const pending = tracker.checkIfStale('db');
+
+  tracker.observeRestoreHint('db', undefined, changed ? 'version-b' : 'version-a');
+  finish({ database_restore_id: null, version: null });
+  await expect(pending).resolves.toBe(true);
+  expect(read).toHaveBeenCalledTimes(changed ? 2 : 1);
+});
+
+test('alternating version and restore hints preserve the same failed-read cooldown', async () => {
+  jest.useFakeTimers();
+  const read = jest.fn().mockRejectedValue(new Error('offline'));
+  const tracker = new DatabaseRestoreTracker('marker:', read, jest.fn(), localStorage);
+
+  tracker.observeRestoreHint('db', 'restore-a', 'version-a');
+  await expect(tracker.checkIfStale('db')).rejects.toThrow('offline');
+  for (let i = 0; i < 10; i++) {
+    tracker.observeRestoreHint('db', undefined, 'version-a');
+    tracker.observeRestoreHint('db', 'restore-a');
+    await expect(tracker.checkIfStale('db')).rejects.toThrow('offline');
+  }
+
+  expect(read).toHaveBeenCalledTimes(1);
+  tracker.observeRestoreHint('db', undefined, 'version-b');
+  await expect(tracker.checkIfStale('db')).rejects.toThrow('offline');
+  expect(read).toHaveBeenCalledTimes(2);
+});
 
 test('a new restore identity resets even when the history version is unchanged', async () => {
   localStorage.setItem('marker:db', 'restore-1');

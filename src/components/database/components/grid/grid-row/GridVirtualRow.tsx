@@ -5,10 +5,9 @@ import { VirtualItem } from '@tanstack/react-virtual';
 import { uniqBy } from 'lodash-es';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useReadOnly, useRowData, useSortsSelector } from '@/application/database-yjs';
-import { YjsDatabaseKey } from '@/application/types';
+import { useReadOnly, useSortsSelector } from '@/application/database-yjs';
 import { DropRowIndicator } from '@/components/database/components/drag-and-drop/DropRowIndicator';
-import { HoverControls } from '@/components/database/components/grid/controls/HoverControls';
+import { HOVER_CONTROLS_WIDTH, HoverControls } from '@/components/database/components/grid/controls/HoverControls';
 import {
   GridDragState,
   ItemState,
@@ -29,9 +28,14 @@ import { cn } from '@/lib/utils';
 
 const idleState: ItemState = { type: GridDragState.IDLE };
 
+/**
+ * One row of the grid. It takes its index and its own render row, not the
+ * virtualizer's item or the whole stream: both are new whenever rows are
+ * added, and a row that did not change keeps its render then.
+ */
 function GridVirtualRow({
-  row,
-  data,
+  rowIndex,
+  rowData,
   columns,
   columnItems,
   totalSize,
@@ -40,28 +44,26 @@ function GridVirtualRow({
 }: {
   isSticky?: boolean;
   columnItems: VirtualItem[];
-  row: VirtualItem;
+  rowIndex: number;
+  rowData: RenderRow;
   totalSize: number;
-  data: RenderRow[];
   columns: RenderColumn[];
   onResizeColumnStart?: (fieldId: string, element: HTMLElement) => void;
 }) {
   const { registerRow, rowInstanceId: instanceId } = useGridDragContext();
-  const rowIndex = row.index;
-  const rowData = data[rowIndex];
   const rowId = rowData.rowId as string;
   const rowKey = getRenderRowKey(rowData);
   const rowType = rowData.type;
-  const { isGrouped, rowResizeStore } = useGridContext();
+  const { isGrouped } = useGridContext();
   const { setHoverRowKey } = useGridInteractionActions();
   const hasActiveCell = useIsGridRowActive(rowKey);
-  const databaseRow = useRowData(rowId);
-  const cells = databaseRow?.get(YjsDatabaseKey.cells);
-  const cellsCount = cells?.size;
-
-  const rowRef = useRef<HTMLDivElement>(null);
+  const readOnly = useReadOnly();
   const innerRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement | null>(null);
+  // A stable ref callback keeps the memoized hover controls from re-rendering with the row.
+  const setDragHandle = useCallback((element: HTMLDivElement | null) => {
+    dragHandleRef.current = element;
+  }, []);
   const [state, setState] = useState<ItemState>(idleState);
   const sorts = useSortsSelector();
 
@@ -75,12 +77,17 @@ function GridVirtualRow({
   );
 
   const isRegularRow = rowType === RenderRowType.Row;
+  // Header cells read this context: a new value on each render of the row
+  // would re-render every header cell, with its field menu and dialogs.
+  const rowContextValue = useMemo(() => ({ isSticky }), [isSticky]);
 
   useEffect(() => {
     const element = innerRef.current;
     const dragHandle = dragHandleRef.current;
 
-    if (!element || !dragHandle || !isRegularRow || isGrouped) return;
+    // The handle mounts with the hover controls, which only an editable grid
+    // renders: `readOnly` re-runs this effect when they mount or unmount.
+    if (!element || !dragHandle || !isRegularRow || isGrouped || readOnly) return;
 
     const data = {
       instanceId,
@@ -127,19 +134,27 @@ function GridVirtualRow({
         },
       })
     );
-  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, isGrouped, isRegularRow]);
+  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, isGrouped, isRegularRow, readOnly]);
+
+  // Turning read-only mid-drag unregisters the row, and the adapter ends a drag (onDrop,
+  // onDragLeave) only for entries still registered, so the row resets here: not in the
+  // registrations' cleanups, which also run when a drag only re-registers (a new rowIndex), and
+  // only when it shows a drag, as setting even an unchanged state here renders every row again.
+  useEffect(() => {
+    if (readOnly && state.type !== GridDragState.IDLE) setState(idleState);
+  }, [readOnly, state.type]);
 
   useGridRowDraggable({
     elementRef: innerRef,
     dragHandleRef,
-    // Firefox prevents text selection inside a native draggable ancestor.
-    enabled: isRegularRow && !hasActiveCell && !isGrouped,
+    // Only an editable row has a handle. Firefox prevents text selection
+    // inside a native draggable ancestor.
+    enabled: isRegularRow && !readOnly && !hasActiveCell && !isGrouped,
     instanceId,
     rowId,
     rowIndex,
     setState,
   });
-  const readOnly = useReadOnly();
 
   const children = useMemo(() => {
     return uniqBy(columnItems, 'key').map((column) => {
@@ -147,64 +162,17 @@ function GridVirtualRow({
         <GridVirtualColumn
           key={column.key}
           columns={columns}
-          data={data}
-          row={row}
+          rowIndex={rowIndex}
+          rowData={rowData}
           column={column}
           onResizeColumnStart={onResizeColumnStart}
         />
       );
     });
-  }, [columnItems, columns, data, row, onResizeColumnStart]);
-
-  const onResize = useCallback(() => {
-    const row = rowRef.current;
-    const cells = row?.querySelectorAll('.grid-cell');
-
-    if (!cells || !rowId) return;
-    const maxCellHeight = Array.from(cells).reduce((acc, cell) => {
-      const cellHeight = cell.getBoundingClientRect().height;
-
-      return Math.max(acc, cellHeight, 35); // Ensure minimum height
-    }, 0);
-
-    rowResizeStore.report(rowKey, maxCellHeight);
-  }, [rowId, rowKey, rowResizeStore]);
-
-  useEffect(() => {
-    const el = innerRef.current;
-
-    if (!el) return;
-
-    const observer = new ResizeObserver(onResize);
-
-    observer.observe(el);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [onResize]);
-
-  useEffect(() => {
-    if (!cells || !cellsCount) return;
-
-    if (isRegularRow && cells) {
-      onResize();
-    }
-
-    cells.observeDeep(onResize);
-
-    return () => {
-      cells.unobserveDeep(onResize);
-    };
-  }, [isRegularRow, onResize, cells, cellsCount]);
+  }, [columnItems, columns, rowIndex, rowData, onResizeColumnStart]);
 
   return (
-    <GridRowProvider
-      value={{
-        isSticky,
-        resizeRow: onResize,
-      }}
-    >
+    <GridRowProvider value={rowContextValue}>
       <div
         onMouseMove={() => setHoverRowKey(rowKey)}
         onMouseLeave={() => setHoverRowKey(undefined)}
@@ -214,11 +182,10 @@ function GridVirtualRow({
         <div style={{ width: `${before}px` }}>
           {isRegularRow && !readOnly && (
             <HoverControls
+              compact={before < HOVER_CONTROLS_WIDTH}
               state={state}
-              dragHandleRef={(el) => {
-                dragHandleRef.current = el;
-              }}
-              rowId={data[row.index].rowId as string}
+              dragHandleRef={setDragHandle}
+              rowId={rowId}
               rowKey={rowKey}
               groupFieldId={rowData.groupFieldId}
               groupId={rowData.groupId}
@@ -227,9 +194,15 @@ function GridVirtualRow({
           )}
         </div>
         <div
-          ref={rowRef}
           data-testid={`grid-row-${rowId}`}
           data-row-key={rowKey}
+          data-parity-id={
+            rowType === RenderRowType.Header
+              ? 'dash-widget-grid-header'
+              : isRegularRow
+              ? 'dash-widget-grid-row'
+              : undefined
+          }
           className={cn(
             'grid-table-row-content relative flex min-h-[36px]',
             state.type === GridDragState.DRAGGING && 'opacity-40'

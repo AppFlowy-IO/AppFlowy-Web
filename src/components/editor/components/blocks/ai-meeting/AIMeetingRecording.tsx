@@ -32,14 +32,18 @@ export function AIMeetingRecording({
   blockId,
   transcriptBlockId,
   pendingDuration = 0,
+  language,
   onFinished,
+  hideStartButton = false,
 }: {
   workspaceId: string;
   viewId: string;
   blockId: string;
   transcriptBlockId?: string;
   pendingDuration?: number;
+  language?: string;
   onFinished: () => void;
+  hideStartButton?: boolean;
 }) {
   const { t } = useTranslation();
   const { getSubscriptions } = useEditorContext();
@@ -199,7 +203,7 @@ export function AIMeetingRecording({
 
     session.current = recording;
     try {
-      await recording.start(source, pendingDuration);
+      await recording.start(source, pendingDuration, language);
     } catch (failure) {
       // A cancelled permission/token request may settle after another start.
       if (!isCurrent()) return;
@@ -209,9 +213,11 @@ export function AIMeetingRecording({
     }
   };
 
+  if (hideStartButton && state === 'idle' && !choosing && !error && !partial) return null;
+
   return (
     <div className='mt-3 flex flex-col gap-2 text-sm' contentEditable={false}>
-      {state === 'idle' ? (
+      {state === 'idle' ? (!hideStartButton && (
         <Button
           className='self-start'
           variant='outline'
@@ -220,7 +226,7 @@ export function AIMeetingRecording({
         >
           {t('document.aiMeeting.startTranscribing')}
         </Button>
-      ) : (
+      )) : (
         <div className='flex items-center gap-3'>
           <span role='status'>{t(`document.aiMeeting.recordingState.${state}`)}</span>
           <Button variant='outline' disabled={state === 'stopping'} onClick={() => void session.current?.stop()}>

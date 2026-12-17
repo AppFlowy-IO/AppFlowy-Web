@@ -1,5 +1,11 @@
+import axios from 'axios';
+
+import * as runtimeConfig from '@/utils/runtime-config';
+
 import {
   buildSummaryRegeneratePrompt,
+  clearSummaryRegenerateTemplateConfigCache,
+  fetchSummaryRegenerateTemplateConfig,
   DEFAULT_SUMMARY_DETAIL,
   DEFAULT_SUMMARY_LANGUAGE,
   DEFAULT_SUMMARY_TEMPLATE,
@@ -10,6 +16,27 @@ import {
 } from '../ai-meeting.summary-regenerate';
 
 describe('ai-meeting.summary-regenerate', () => {
+  it('requests history-preview templates from the configured backend when no client is injected', async () => {
+    const config = jest.spyOn(runtimeConfig, 'getConfigValue').mockReturnValue('https://workspace.example/cloud');
+    const adapter = axios.defaults.adapter;
+    const recorded: string[] = [];
+
+    axios.defaults.adapter = async (request) => {
+      recorded.push(axios.getUri(request));
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config: request };
+    };
+
+    try {
+      clearSummaryRegenerateTemplateConfigCache();
+      await fetchSummaryRegenerateTemplateConfig();
+      expect(recorded).toEqual(['https://workspace.example/cloud/api/meeting/summary_templates']);
+    } finally {
+      config.mockRestore();
+      axios.defaults.adapter = adapter;
+      clearSummaryRegenerateTemplateConfigCache();
+    }
+  });
+
   describe('getSummaryTemplateId', () => {
     it('falls back to default for invalid values', () => {
       expect(getSummaryTemplateId(undefined)).toBe(DEFAULT_SUMMARY_TEMPLATE);
@@ -76,9 +103,17 @@ describe('ai-meeting.summary-regenerate', () => {
       });
 
       expect(prompt).toContain('Output language: Chinese (Simplified) (zh-CN).');
-      expect(prompt).toContain('Do not output citation markers like ^1, [1], or similar.');
-      expect(prompt).toContain('1. OVERVIEW');
-      expect(prompt).toContain('5. ACTION ITEMS');
+      expect(prompt).toContain('[BLOCK:block_id]');
+      expect(prompt).toContain('{ref:block_id1,block_id2}');
+      expect(prompt).toContain('Never invent source IDs');
+      expect(prompt).toContain('1. Overview');
+      expect(prompt).toContain('5. Action items');
+      expect(prompt).toContain('Write the Overview as one cohesive paragraph');
+      expect(prompt).toContain('Use sentence case for section headings');
+      expect(prompt).toContain('AFTER its final period');
+      expect(prompt).toContain('ONLY after the FINAL sentence');
+      expect(prompt).toContain('Each block ID should only be used ONCE');
+      expect(prompt).not.toContain('1. OVERVIEW');
     });
 
     it('falls back to defaults when options are invalid', () => {
@@ -118,6 +153,10 @@ describe('ai-meeting.summary-regenerate', () => {
       expect(prompt).toContain('Meeting Type Template Prompt: Template prompt text');
       expect(prompt).toContain('Meeting Participants:');
       expect(prompt).toContain('- Lucas Xu (email: lucas.xu@appflowy.io)');
+      expect(prompt).toContain('{ref:block_id}');
+      expect(prompt).toContain('NEVER place a reference in the middle of a paragraph');
+      expect(prompt).toContain('Do not create a separate Source References or References section');
+      expect(prompt).toContain('Integrate attendees and the detected meeting type naturally');
     });
   });
 

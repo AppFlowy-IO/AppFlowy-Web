@@ -6,14 +6,19 @@ import { clearData, db } from '@/application/db';
 import { UserService } from '@/application/services/domains';
 import { clearHttpResponseCaches, initAPIService } from '@/application/services/js-services/http/core';
 import { EventType, on } from '@/application/session';
+import { registerSignOutCleanup } from '@/application/session/sign-out';
 import { getTokenParsed } from '@/application/session/token';
 import { User } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
 import { createInitialTimezone, UserTimezone } from '@/application/user-timezone.types';
 import { InfoSnackbarProps } from '@/components/_shared/notify';
+import { removePrivatePayloadsForUser } from '@/components/database/dashboard/private/private-storage';
+import { removeMentionPickMemoryForUser } from '@/components/editor/components/panels/mention-panel/mentionPickMemory';
 import { AFConfigContext, defaultConfig } from '@/components/main/app.hooks';
 import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
+import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
 import { useAppLanguage } from '@/components/main/useAppLanguage';
+import { clearDisplaySizeImageCache } from '@/utils/display-size-image-cache';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
 
@@ -65,6 +70,12 @@ function AppConfig({ children }: { children: React.ReactNode }) {
     setLoginCompletedRedirectTo(redirectTo || window.location.href);
   }, []);
 
+  // An explicit sign-out keeps no private dashboard state of that user on
+  // this device (WP07 rule 11): the app root wires it, the session helper runs it.
+  useEffect(() => registerSignOutCleanup(removePrivatePayloadsForUser), []);
+  // Nor what that user picked after typing what in the @-mention picker (MEN-WEB-10).
+  useEffect(() => registerSignOutCleanup(removeMentionPickMemoryForUser), []);
+
   useEffect(() => {
     const syncAuthenticationState = () => {
       const nextState = readAuthenticationState();
@@ -73,7 +84,11 @@ function AppConfig({ children }: { children: React.ReactNode }) {
       // Drop it whenever the identity this tab acts as changes (sign-in,
       // sign-out, account switch, or a token that no longer resolves to a
       // user). A same-account refresh from another tab keeps it.
-      if (nextState.userId !== authenticatedUserIdRef.current) clearHttpResponseCaches();
+      if (nextState.userId !== authenticatedUserIdRef.current) {
+        clearHttpResponseCaches();
+        clearDisplaySizeImageCache();
+      }
+
       authenticatedUserIdRef.current = nextState.userId;
       setAuthenticationState(nextState);
     };
@@ -81,6 +96,7 @@ function AppConfig({ children }: { children: React.ReactNode }) {
     const invalidateAuthenticationState = () => {
       // Always drop the cache: the same tab may sign in as another account next.
       clearHttpResponseCaches();
+      clearDisplaySizeImageCache();
       authenticatedUserIdRef.current = undefined;
       setAuthenticationState({ isAuthenticated: false });
     };
@@ -103,6 +119,7 @@ function AppConfig({ children }: { children: React.ReactNode }) {
   const savedLanguage = currentUser?.uuid === userId ? currentUser?.metadata?.[MetadataKey.Language] : undefined;
 
   useAppLanguage(typeof savedLanguage === 'string' ? savedLanguage : undefined);
+  useServerErrorCatalog(defaultConfig.baseURL);
 
   const timezoneInfo = useUserTimezone({ updateInterval: 0 });
 

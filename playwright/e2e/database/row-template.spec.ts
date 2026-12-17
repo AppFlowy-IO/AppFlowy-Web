@@ -1,4 +1,4 @@
-import { expect, Locator, Page, test } from '@playwright/test';
+import { expect, Locator, Page, type Request, test } from '@playwright/test';
 import * as Y from 'yjs';
 
 import { Types } from '../../../src/application/types';
@@ -11,14 +11,19 @@ import {
   editFirstGridCell,
   firstGridCellText,
   insertInlineGridViaSlash,
-  insertLinkedGridViaSlash,
   insertPageReferenceViaSlash,
   openCopiedPage,
   renameCurrentPage,
 } from '../../support/duplicate-test-helpers';
 import { signInAndCreateDatabaseView, waitForGridReady } from '../../support/database-ui-helpers';
 import { addFieldWithType, clickFieldHeaderById } from '../../support/field-type-helpers';
-import { closeRowDetailWithEscape, getVisibleDataRowIds, openRowDetailByRowId } from '../../support/row-detail-helpers';
+import {
+  closeRowDetailWithEscape,
+  getVisibleDataRowIds,
+  openRowDetail,
+  openRowDetailByRowId,
+  typeInRowDocument,
+} from '../../support/row-detail-helpers';
 import {
   DatabaseGallerySelectors,
   DatabaseGridSelectors,
@@ -26,97 +31,48 @@ import {
   DatabaseViewSelectors,
   FieldType,
   PropertyMenuSelectors,
+  RowDetailSelectors,
 } from '../../support/selectors';
 import { generateRandomEmail, setupPageErrorHandling, TestConfig } from '../../support/test-config';
+import {
+  openTemplateMenu,
+  closeTemplateEditor,
+  createTemplate,
+  openTemplateActions,
+  editTemplate,
+  selectTemplate,
+  createRowAndGetId,
+  addDatabaseView,
+  expectDatabaseBlockViews,
+  setDefaultTemplate,
+} from '../../support/row-template-helpers';
 
-const TEMPLATE_MENU = 'database-template-menu';
-const TEMPLATE_EDITOR = 'database-template-editor';
+// A draft and its tabs belong to the parent database archive until applied.
+// Neither the legacy Folder API nor the atomic creation API should see them.
+function watchDraftViewCreation(page: Page) {
+  const unexpected: string[] = [];
+  const onRequest = (request: Request) => {
+    const path = new URL(request.url()).pathname;
 
-async function openTemplateMenu(page: Page): Promise<Locator> {
-  await page.getByTestId('database-template-menu-trigger').click();
-  const menu = page.getByTestId(TEMPLATE_MENU);
+    if (
+      request.method() === 'POST' &&
+      /\/page-view\/(?:[^/]+\/database-view|database-view\/default|database\/default)$/.test(path)
+    ) {
+      unexpected.push(path);
+    }
+  };
 
-  await expect(menu).toBeVisible();
-  return menu;
-}
-
-async function closeTemplateEditor(page: Page): Promise<void> {
-  const editor = page.getByTestId(TEMPLATE_EDITOR);
-
-  if (!(await editor.isVisible().catch(() => false))) return;
-  const dialogRoot = page.locator('.MuiDialog-root').filter({ has: editor });
-  const dialogContainer = dialogRoot.locator('.MuiDialog-container');
-
-  await expect(dialogContainer).toBeVisible();
-  await dialogContainer.click({ force: true, position: { x: 5, y: 5 } });
-  await expect(editor).toBeHidden({ timeout: 15000 });
-}
-
-async function createTemplate(page: Page, name: string): Promise<Locator> {
-  const menu = await openTemplateMenu(page);
-
-  await menu.getByTestId('database-template-create').click();
-  const editor = page.getByTestId(TEMPLATE_EDITOR);
-
-  await expect(editor).toBeVisible({ timeout: 30000 });
-  await editor.getByTestId('row-title-input').fill(name);
-  await expect(editor.getByTestId('row-title-input')).toHaveText(name);
-  return editor;
-}
-
-async function openTemplateActions(page: Page, name: string): Promise<void> {
-  await openTemplateMenu(page);
-  await page.getByLabel(`Actions for ${name}`).click();
-}
-
-async function editTemplate(page: Page, name: string): Promise<Locator> {
-  await openTemplateActions(page, name);
-  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
-  const editor = page.getByTestId(TEMPLATE_EDITOR);
-
-  await expect(editor).toBeVisible({ timeout: 30000 });
-  return editor;
-}
-
-async function selectTemplate(page: Page, name: string): Promise<void> {
-  const menu = await openTemplateMenu(page);
-
-  await menu.getByText(name, { exact: true }).click();
-  await expect(menu).toBeHidden();
-}
-
-async function createRowAndGetId(page: Page, create: () => Promise<void>): Promise<string> {
-  const before = await getVisibleDataRowIds(page);
-
-  await create();
-  let createdId = '';
-
-  await expect
-    .poll(
-      async () => {
-        const after = await getVisibleDataRowIds(page);
-
-        createdId = after.find((rowId) => !before.includes(rowId)) ?? '';
-        return createdId;
-      },
-      { timeout: 30000, message: 'Expected one newly visible database row' }
-    )
-    .not.toBe('');
-
-  // Template-backed creation opens the new row after its document has been
-  // materialized. The dialog can mount just after the grid row appears, so an
-  // immediate isVisible() check races it and leaves the modal over the next
-  // template action.
-  await expect(page.locator('.MuiDialog-paper').last()).toBeVisible({ timeout: 30000 });
-  await closeRowDetailWithEscape(page);
-
-  return createdId;
+  page.on('request', onRequest);
+  return () => {
+    page.off('request', onRequest);
+    expect(unexpected, 'No live views during template editing').toEqual([]);
+  };
 }
 
 async function openRowWithDatabaseBlock(page: Page, rowId: string): Promise<{ editor: Locator; block: Locator }> {
   for (let attempt = 0; attempt < 10; attempt++) {
     await openRowDetailByRowId(page, rowId);
-    const modal = page.locator('.MuiDialog-paper').last();
+    const modal = RowDetailSelectors.modal(page);
     const editor = modal.getByTestId('editor-content').first();
     const block = databaseBlocks(editor).first();
 
@@ -153,39 +109,6 @@ async function openRowWithDatabaseBlock(page: Page, rowId: string): Promise<{ ed
   }
 
   throw new Error(`Template-created row ${rowId} never loaded its embedded database`);
-}
-
-async function addDatabaseView(page: Page, block: Locator, layout: 'Board' | 'Calendar' | 'Chart' = 'Board') {
-  const tabs = block.locator('[data-testid^="view-tab-"]');
-
-  // The embedded block appears before its database finishes loading. Count the
-  // existing tabs only after the initial view has rendered.
-  await expect(tabs.first()).toBeVisible({ timeout: 30000 });
-  const initialCount = await tabs.count();
-  const addViewButton = block.getByTestId('add-view-button');
-  const menu = page.locator('[data-slot="dropdown-menu-content"]:visible').last();
-
-  await expect(addViewButton).toBeVisible({ timeout: 30000 });
-  await addViewButton.scrollIntoViewIfNeeded();
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await addViewButton.click();
-    if (
-      await menu.waitFor({ state: 'visible', timeout: 3000 }).then(
-        () => true,
-        () => false
-      )
-    )
-      break;
-  }
-
-  await expect(menu).toBeVisible({ timeout: 10000 });
-  await menu
-    .getByRole('menuitem')
-    .filter({ hasText: new RegExp(`^\\s*${layout}\\s*$`) })
-    .click({ force: true });
-  await expect(tabs).toHaveCount(initialCount + 1, { timeout: 30000 });
-  await tabs.first().click({ force: true });
-  await expect(block.locator('[data-testid^="grid-cell-"]').first()).toBeVisible({ timeout: 30000 });
 }
 
 async function addRootDatabaseView(
@@ -248,7 +171,7 @@ async function createDefaultTemplateRowFromView(
 
   await expect(newButton).toBeVisible({ timeout: 30000 });
   await newButton.click();
-  const rowDialog = page.locator('.MuiDialog-paper').last();
+  const rowDialog = RowDetailSelectors.modal(page);
 
   // Some layouts finish toolbar creation without mounting row detail even
   // though openAfterCreate is requested. The scenario verifies the durable
@@ -331,10 +254,6 @@ async function createDefaultTemplateRowFromView(
   return createdId;
 }
 
-async function expectDatabaseBlockViews(block: Locator, expectedCount: number): Promise<void> {
-  await expect(block.locator('[data-testid^="view-tab-"]')).toHaveCount(expectedCount, { timeout: 30000 });
-}
-
 async function addTemplateEmoji(page: Page, editor: Locator): Promise<string> {
   await editor.getByTestId('row-title-input').hover();
   const addIcon = editor.getByTestId('add-icon-button');
@@ -355,21 +274,16 @@ async function addTemplateEmoji(page: Page, editor: Locator): Promise<string> {
 
 async function addTemplateCover(editor: Locator): Promise<void> {
   await editor.getByTestId('row-title-input').hover();
-  const addCover = editor.getByRole('button', { name: 'Add Cover', exact: true });
+  const addCover = editor.getByRole('button', { name: 'Add cover', exact: true });
 
   await expect(addCover).toBeVisible();
   await addCover.click();
   await expect(editor.locator('.row-header-cover img')).toBeVisible({ timeout: 15000 });
 }
 
-async function setDefaultTemplate(page: Page, name: string): Promise<void> {
-  await openTemplateActions(page, name);
-  await page.getByRole('menuitem', { name: 'Set as default', exact: true }).click();
-}
-
 async function expectRowCover(page: Page, rowId: string): Promise<void> {
   await openRowDetailByRowId(page, rowId);
-  const rowDialog = page.locator('.MuiDialog-paper').last();
+  const rowDialog = RowDetailSelectors.modal(page);
 
   await expect(rowDialog.locator('.row-header-cover img')).toBeVisible({ timeout: 15000 });
   await closeRowDetailWithEscape(page);
@@ -433,7 +347,11 @@ async function waitForTemplateRowsOnServer(page: Page, rowIds: string[]): Promis
             }
           })
         ),
-      { timeout: 30000, intervals: [250, 500, 1000], message: 'Waiting for template rows and row order to reach the server' }
+      {
+        timeout: 30000,
+        intervals: [250, 500, 1000],
+        message: 'Waiting for template rows and row order to reach the server',
+      }
     )
     .toEqual(snapshots.map(() => 'persisted'));
 }
@@ -466,13 +384,14 @@ test.describe('Database row templates (Desktop parity)', () => {
     const initialMenu = await openTemplateMenu(page);
 
     await expect(initialMenu.getByText('No templates yet')).toBeVisible();
+    await expect(initialMenu.getByRole('menuitem', { name: 'Empty row', exact: true })).toBeVisible();
     const splitButtonBox = await page.getByTestId('database-template-split-button').boundingBox();
     const initialMenuSize = await initialMenu.evaluate((element) => {
       const style = getComputedStyle(element);
 
       return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
     });
-    const headerStyle = await initialMenu.getByText('Templates for Grid').evaluate((element) => {
+    const headerStyle = await initialMenu.getByText(`Templates for ${databaseName}`).evaluate((element) => {
       const style = getComputedStyle(element);
 
       return { fontSize: style.fontSize, fontWeight: style.fontWeight, lineHeight: style.lineHeight };
@@ -486,31 +405,39 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     expect(splitButtonBox?.height).toBe(28);
     expect(initialMenuSize.width).toBe(300);
-    expect(initialMenuSize.height).toBeGreaterThanOrEqual(126);
-    expect(initialMenuSize.height).toBeLessThanOrEqual(130);
-    expect(headerStyle).toEqual({ fontSize: '12px', fontWeight: '500', lineHeight: '14px' });
-    expect(emptyLineHeight).toBe('16px');
-    expect(footerLineHeight).toBe('16px');
+    expect(initialMenuSize.height).toBeLessThanOrEqual(400);
+    await expect(initialMenu).toHaveCSS('padding', '8px');
+    await expect(initialMenu.getByTestId('database-template-empty-row')).toHaveCSS('min-height', '32px');
+    expect(headerStyle).toEqual({ fontSize: '12px', fontWeight: '400', lineHeight: '16px' });
+    expect(emptyLineHeight).toBe('20px');
+    expect(footerLineHeight).toBe('20px');
     await page.keyboard.press('Escape');
 
     const editor = await createTemplate(page, originalName);
 
-    await expect(editor.getByTestId('database-template-editor-banner')).toHaveText("You're editing a template in Grid");
+    await expect(editor.getByTestId('database-template-editor-banner')).toHaveText(
+      `You're editing a template in ${databaseName}`
+    );
     await expect(editor.locator('.row-properties')).toBeVisible();
-    await expect(editor.getByText('New property', { exact: true })).toHaveCount(0);
-    const editorBox = await editor.boundingBox();
+    await expect(editor.getByText('New property', { exact: true })).toBeVisible();
+    // The dialog scales during its opening animation. Measure the layout
+    // dimensions so a frame in that transition cannot change the result.
+    const editorBox = await editor.evaluate((element) => ({
+      width: element.clientWidth,
+      height: element.clientHeight,
+    }));
     const titleStyle = await editor.getByTestId('row-title-input').evaluate((element) => {
       const style = getComputedStyle(element);
 
       return { fontSize: style.fontSize, fontWeight: style.fontWeight };
     });
 
-    expect(editorBox?.width).toBeGreaterThanOrEqual(1000);
-    expect(editorBox?.width).toBeLessThanOrEqual(1010);
-    expect(editorBox?.height).toBeGreaterThanOrEqual(625);
-    expect(editorBox?.height).toBeLessThanOrEqual(635);
+    expect(editorBox.width).toBeGreaterThanOrEqual(1000);
+    expect(editorBox.width).toBeLessThanOrEqual(1010);
+    expect(editorBox.height).toBeGreaterThanOrEqual(625);
+    expect(editorBox.height).toBeLessThanOrEqual(635);
     expect(titleStyle.fontSize).toBe('28px');
-    expect(['400', 'normal']).toContain(titleStyle.fontWeight);
+    expect(titleStyle.fontWeight).toBe('600');
     await closeTemplateEditor(page);
 
     const reopened = await editTemplate(page, originalName);
@@ -519,7 +446,7 @@ test.describe('Database row templates (Desktop parity)', () => {
     await closeTemplateEditor(page);
 
     await openTemplateActions(page, renamed);
-    await page.getByRole('menuitem', { name: 'Set as default', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Set as database default', exact: true }).click();
 
     const directRowId = await createRowAndGetId(page, () => selectTemplate(page, renamed));
 
@@ -537,9 +464,8 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     await expect(duplicateMenu.getByText(`${renamed} (Copy)`, { exact: true })).toBeVisible();
     await duplicateMenu.getByRole('button', { name: `Reorder ${renamed} (Copy)` }).press('ArrowUp');
-    const reorderedMenu = page.getByTestId(TEMPLATE_MENU);
-    const originalBox = await reorderedMenu.getByText(renamed, { exact: true }).boundingBox();
-    const copyBox = await reorderedMenu.getByText(`${renamed} (Copy)`, { exact: true }).boundingBox();
+    const originalBox = await duplicateMenu.getByText(renamed, { exact: true }).boundingBox();
+    const copyBox = await duplicateMenu.getByText(`${renamed} (Copy)`, { exact: true }).boundingBox();
 
     expect(copyBox?.y).toBeLessThan(originalBox?.y ?? Number.POSITIVE_INFINITY);
     await page.keyboard.press('Escape');
@@ -551,7 +477,7 @@ test.describe('Database row templates (Desktop parity)', () => {
     const afterDeleteMenu = await openTemplateMenu(page);
 
     await expect(afterDeleteMenu.getByText(`${renamed} (Copy)`, { exact: true })).toHaveCount(0);
-    await expect(afterDeleteMenu.getByText('Default', { exact: true })).toBeVisible();
+    await expect(afterDeleteMenu.getByText('Database default', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -559,7 +485,7 @@ test.describe('Database row templates (Desktop parity)', () => {
     const persistedMenu = await openTemplateMenu(page);
 
     await expect(persistedMenu.getByText(renamed, { exact: true })).toBeVisible();
-    await expect(persistedMenu.getByText('Default', { exact: true })).toBeVisible();
+    await expect(persistedMenu.getByText('Database default', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
 
     // Inline and linked database deep-copy behavior is covered by the focused
@@ -593,17 +519,73 @@ test.describe('Database row templates (Desktop parity)', () => {
     const copiedMenu = await openTemplateMenu(page);
 
     await expect(copiedMenu.getByText(renamed, { exact: true })).toBeVisible();
-    await expect(copiedMenu.getByText('Default', { exact: true })).toBeVisible();
+    await expect(copiedMenu.getByText('Database default', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     const copiedRowId = await createRowAndGetId(page, () => selectTemplate(page, renamed));
     const copiedRow = DatabaseGridSelectors.rowById(page, copiedRowId);
 
     await expect(copiedRow).toContainText(renamed);
     await openRowDetailByRowId(page, copiedRowId);
-    const copiedRowEditor = page.locator('.MuiDialog-paper').last().getByTestId('editor-content').first();
+    const copiedRowEditor = RowDetailSelectors.modal(page).getByTestId('editor-content').first();
 
     await expect(copiedRowEditor).toContainText(copiedTemplateBody, { timeout: 30000 });
     await closeRowDetailWithEscape(page);
+  });
+
+  test('Escape leaves the existing page intact after opening Replace content in a compact window', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120000);
+    await signInAndCreateDatabaseView(page, request, generateRandomEmail(), 'Grid', { verify: waitForGridReady });
+    const draft = await createTemplate(page, 'Weekly review');
+
+    await typeInRowDocument(page, 'Template notes');
+    await expect(draft.getByTestId('editor-content')).toContainText('Template notes');
+    await closeTemplateEditor(page);
+    await openRowDetail(page);
+    const row = RowDetailSelectors.modal(page);
+    const openApply = row.getByRole('button', { name: 'Apply template', exact: true });
+
+    await expect(row).toHaveAttribute('data-peek-mode', 'side');
+    await typeInRowDocument(page, 'Keep these notes');
+    await expect(row.getByTestId('editor-content')).toContainText('Keep these notes');
+    await openApply.click();
+    const dialog = page.getByRole('dialog', { name: 'Apply template', exact: true });
+    const replace = dialog.getByRole('button', { name: 'Replace content' });
+    const properties = dialog.getByRole('checkbox', { name: 'Apply saved properties', exact: true });
+
+    await properties.check();
+    await expect(replace).toBeInViewport({ ratio: 1 });
+    // The center dialog hides its siblings from assistive technology. Keep
+    // querying by role so a visible but aria-hidden Apply dialog fails here.
+    await page.setViewportSize({ width: 320, height: 460 });
+    await expect(row).toHaveAttribute('data-peek-mode', 'center');
+    await expect(properties).toBeFocused();
+    await expect(properties).toBeChecked();
+    for (const name of ['Replace content', 'Cancel', 'Append content']) {
+      await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+
+    await replace.press('Enter');
+    const warning = page.getByRole('alertdialog', { name: 'Replace this page’s content?' });
+
+    await expect(warning.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(replace).toBeFocused();
+    await expect(properties).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(openApply).toBeFocused();
+    await expect(row.getByTestId('editor-content')).toHaveText('Keep these notes');
+
+    await openApply.click();
+    await expect(properties).not.toBeChecked();
+    await expect(replace).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(openApply).toBeFocused();
+    await expect(row.getByTestId('editor-content')).toHaveText('Keep these notes');
   });
 
   test('template properties persist values and follow field additions and deletions', async ({ page, request }) => {
@@ -656,6 +638,9 @@ test.describe('Database row templates (Desktop parity)', () => {
     const rowCheckbox = DatabaseGridSelectors.cellByIds(page, rowId, checkboxFieldId);
 
     await expect(rowCheckbox.getByTestId('checkbox-checked-icon')).toBeVisible({ timeout: 15000 });
+    // Editing properties alone must not turn a blank template into authored
+    // row-page content merely because its server document was initialized.
+    await expect(page.getByTestId(`row-document-icon-${rowId}`)).toHaveCount(0);
     editor = await editTemplate(page, templateName);
     await expect(editor.getByText(addedFieldName, { exact: true })).toHaveCount(0);
     await expect(
@@ -707,10 +692,6 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     await expect(DatabaseGallerySelectors.gallery(page)).toBeVisible({ timeout: 30_000 });
 
-    await switchDatabaseView(page, gridTabTestId as string);
-    const feedTabTestId = await addRootDatabaseView(page, 'Feed');
-
-    await expect(page.getByTestId('database-feed')).toBeVisible({ timeout: 30_000 });
     const createdRows: string[] = [];
 
     for (const { indicatorLayout, tabTestId } of [
@@ -720,13 +701,28 @@ test.describe('Database row templates (Desktop parity)', () => {
       { tabTestId: chartTabTestId },
       { indicatorLayout: 'List' as const, tabTestId: listTabTestId },
       { indicatorLayout: 'Gallery' as const, tabTestId: galleryTabTestId },
-      { tabTestId: feedTabTestId },
     ]) {
       createdRows.push(
         await createDefaultTemplateRowFromView(page, gridTabTestId as string, tabTestId, indicatorLayout)
       );
     }
 
+    // The server permits six views per database. Release the already-checked
+    // Board slot before exercising Feed on the same database and template.
+    await switchDatabaseView(page, boardTabTestId);
+    await expect(page.locator('.database-board')).toBeVisible();
+    await page.getByTestId(boardTabTestId).getByText('Board', { exact: true }).click({ button: 'right' });
+    await expect(DatabaseViewSelectors.tabActionDelete(page)).toBeVisible();
+    await DatabaseViewSelectors.tabActionDelete(page).click();
+    await expect(DatabaseViewSelectors.deleteViewConfirmButton(page)).toBeVisible();
+    await DatabaseViewSelectors.deleteViewConfirmButton(page).click();
+    await expect(page.getByTestId(boardTabTestId)).toHaveCount(0);
+    await expect(DatabaseViewSelectors.viewTab(page)).toHaveCount(5);
+    await switchDatabaseView(page, gridTabTestId as string);
+    const feedTabTestId = await addRootDatabaseView(page, 'Feed');
+
+    await expect(page.getByTestId('database-feed')).toBeVisible({ timeout: 30_000 });
+    createdRows.push(await createDefaultTemplateRowFromView(page, gridTabTestId as string, feedTabTestId));
     expect(new Set(createdRows).size).toBe(7);
   });
 
@@ -824,6 +820,8 @@ test.describe('Database row templates (Desktop parity)', () => {
     await documentEditor.click();
     await page.keyboard.type('Template document body');
     await page.keyboard.press('Enter');
+    const checkPrivateViews = watchDraftViewCreation(page);
+
     await insertInlineGridViaSlash(page, documentId as string);
     const templateBlock = databaseBlocks(documentEditor).first();
 
@@ -838,6 +836,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     await insertPageReferenceViaSlash(page, documentId as string, referenceName, 1);
     await closeTemplateEditor(page);
+    checkPrivateViews();
     await page.waitForTimeout(3000);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -866,7 +865,7 @@ test.describe('Database row templates (Desktop parity)', () => {
     }
 
     await openTemplateActions(page, name);
-    await page.getByRole('menuitem', { name: 'Set as default', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Set as database default', exact: true }).click();
     const defaultRowIds: string[] = [];
 
     for (let index = 0; index < 2; index++) {
@@ -1001,7 +1000,15 @@ test.describe('Database row templates (Desktop parity)', () => {
     const documentId = (await documentEditor.getAttribute('id'))?.replace('editor-', '');
 
     expect(documentId).toBeTruthy();
-    await insertLinkedGridViaSlash(page, documentId as string, sourceName);
+    const checkPrivateViews = watchDraftViewCreation(page);
+
+    await documentEditor.click();
+    await page.keyboard.type('/');
+    await page.getByTestId('slash-menu-linkedGrid').click();
+    const picker = page.locator('.MuiPopover-paper').last();
+
+    await picker.getByText(sourceName, { exact: false }).first().click();
+    await expect(databaseBlocks(documentEditor)).toHaveCount(1);
     const templateBlock = databaseBlocks(documentEditor).first();
 
     await addDatabaseView(page, templateBlock, 'Board');
@@ -1010,6 +1017,7 @@ test.describe('Database row templates (Desktop parity)', () => {
     await insertPageReferenceViaSlash(page, documentId as string, sourceName, 1);
     await closeTemplateEditor(page);
 
+    checkPrivateViews();
     const reopenedTemplate = await editTemplate(page, templateName);
     const reopenedTemplateBlock = databaseBlocks(reopenedTemplate.getByTestId('editor-content').first()).first();
 
@@ -1034,6 +1042,35 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     await expect(duplicatedMenu.getByText(copyName, { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
+
+    // Both private drafts have their own tabs. Remove each Board before creating
+    // three real copies so the live source stays within its six-view limit.
+    for (const editableName of [copyName, templateName]) {
+      const linkedEditor = await editTemplate(page, editableName);
+      const linkedBlock = databaseBlocks(linkedEditor.getByTestId('editor-content').first()).first();
+
+      await expectDatabaseBlockViews(linkedBlock, 2);
+      const boardTab = linkedBlock.locator('[data-testid^="view-tab-"]').filter({ hasText: /^Board(?:-copy)?$/ });
+      const boardLabel = boardTab.getByText(/^Board(?:-copy)?$/);
+
+      await boardLabel.click();
+      await expect(linkedBlock.locator('.database-board')).toBeVisible();
+      await boardLabel.click({ button: 'right' });
+      await expect(DatabaseViewSelectors.tabActionDelete(page)).toBeVisible();
+      await DatabaseViewSelectors.tabActionDelete(page).click();
+      await expect(DatabaseViewSelectors.deleteViewConfirmButton(page)).toBeVisible();
+      await DatabaseViewSelectors.deleteViewConfirmButton(page).click();
+      await expect(boardTab).toHaveCount(0);
+      await expectDatabaseBlockViews(linkedBlock, 1);
+      await expect(linkedBlock.getByTestId('database-grid')).toBeVisible();
+      await closeTemplateEditor(page);
+    }
+
+    const renamedMenu = await openTemplateMenu(page);
+
+    await expect(renamedMenu.getByText(templateName, { exact: true })).toBeVisible();
+    await expect(renamedMenu.getByText(copyName, { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     const rowIds: string[] = [];
 
     for (let index = 0; index < 3; index++) {
@@ -1042,7 +1079,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     const first = await openRowWithDatabaseBlock(page, rowIds[0]);
 
-    await expectDatabaseBlockViews(first.block, 2);
+    await expectDatabaseBlockViews(first.block, 1);
     await expect(first.editor).toContainText(sourceName);
     await expect.poll(() => firstGridCellText(first.block), { timeout: 30000 }).toBe('Edited linked template value');
     await editFirstGridCell(page, first.block, 'shared linked value');
@@ -1058,7 +1095,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     const second = await openRowWithDatabaseBlock(page, rowIds[1]);
 
-    await expectDatabaseBlockViews(second.block, 2);
+    await expectDatabaseBlockViews(second.block, 1);
     await expect(second.editor).toContainText(sourceName);
     await expect.poll(() => firstGridCellText(second.block), { timeout: 30000 }).toBe('shared linked value');
     await expect(second.block.getByTestId('checkbox-checked-icon')).toHaveCount(1);
@@ -1066,7 +1103,7 @@ test.describe('Database row templates (Desktop parity)', () => {
 
     const third = await openRowWithDatabaseBlock(page, rowIds[2]);
 
-    await expectDatabaseBlockViews(third.block, 2);
+    await expectDatabaseBlockViews(third.block, 1);
     await expect(third.editor).toContainText(sourceName);
     await expect.poll(() => firstGridCellText(third.block), { timeout: 30000 }).toBe('shared linked value');
     await closeRowDetailWithEscape(page);
@@ -1076,7 +1113,7 @@ test.describe('Database row templates (Desktop parity)', () => {
     await page.getByTestId('database-template-delete-confirm').click();
     const surviving = await openRowWithDatabaseBlock(page, rowIds[1]);
 
-    await expectDatabaseBlockViews(surviving.block, 2);
+    await expectDatabaseBlockViews(surviving.block, 1);
     await expect(surviving.editor).toContainText(sourceName);
     await expect.poll(() => firstGridCellText(surviving.block), { timeout: 30000 }).toBe('shared linked value');
     await expect(surviving.block.getByTestId('checkbox-checked-icon')).toHaveCount(1);

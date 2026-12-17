@@ -52,7 +52,7 @@ function ListCheckboxCell({ cell, fieldId, fieldName, rowId }: ListSpecialCellPr
   );
 }
 
-function ListSelectOptionCell({ cell, fieldId, rowId }: ListSpecialCellProps) {
+function ListSelectOptionCell({ cell, fieldId, rowId, wrap = false }: ListSpecialCellProps & { wrap?: boolean }) {
   const { clock, field } = useFieldSelector(fieldId);
   const typeOption = useMemo(() => {
     void clock;
@@ -72,7 +72,7 @@ function ListSelectOptionCell({ cell, fieldId, rowId }: ListSpecialCellProps) {
 
   return (
     <div
-      className='flex h-5 min-w-0 max-w-full items-center gap-1 overflow-hidden'
+      className={cn('flex min-w-0 max-w-full items-center gap-1 overflow-hidden', wrap ? 'min-h-5 flex-wrap' : 'h-5')}
       data-testid={`list-select-option-cell-${rowId}-${fieldId}`}
     >
       {selectedOptionIds.map((optionId) => {
@@ -112,6 +112,7 @@ function ListMediaCell({ cell, fieldId, rowId }: ListSpecialCellProps) {
 
   const attachmentLabel = t('grid.media.attachmentsHint').replace('{}', String(files.length));
 
+  // Flutter MediaCardCell ignores the style map's textStyle and keeps secondaryTextColor.
   return (
     <span
       className='flex h-5 min-w-0 items-center gap-1.5 overflow-hidden px-1 text-xs text-text-secondary'
@@ -143,7 +144,7 @@ function ListTimeCell({ cell, fieldId, rowId }: ListSpecialCellProps) {
   if (!content) return null;
 
   return (
-    <span className='truncate text-xs text-text-secondary' data-testid={`list-time-cell-${rowId}-${fieldId}`}>
+    <span className='truncate text-xs text-text-primary' data-testid={`list-time-cell-${rowId}-${fieldId}`}>
       {content}
     </span>
   );
@@ -198,7 +199,7 @@ function ListChecklistCell({ cell, fieldId, rowId }: ListSpecialCellProps) {
           </span>
         )}
       </span>
-      <span className='w-[45px] shrink-0 text-right text-xs text-text-secondary'>
+      <span className='w-[45px] shrink-0 text-right text-xs text-text-primary'>
         {Math.round(data.percentage * 100)}%
       </span>
     </span>
@@ -218,19 +219,23 @@ export function ListCell({
   onTextChange,
   rowId,
   style,
+  wrap = false,
+  showPersonNames = false,
 }: {
   cell?: DatabaseCell;
   field: Column;
   onTextChange?: (text: string) => void;
   rowId: string;
   style: CSSProperties;
+  wrap?: boolean;
+  showPersonNames?: boolean;
 }) {
   switch (field.fieldType) {
     case FieldType.Checkbox:
       return <ListCheckboxCell cell={cell} fieldId={field.fieldId} fieldName={field.fieldName} rowId={rowId} />;
     case FieldType.SingleSelect:
     case FieldType.MultiSelect:
-      return <ListSelectOptionCell cell={cell} fieldId={field.fieldId} rowId={rowId} />;
+      return <ListSelectOptionCell cell={cell} fieldId={field.fieldId} rowId={rowId} wrap={wrap} />;
     case FieldType.Media:
       return <ListMediaCell cell={cell} fieldId={field.fieldId} rowId={rowId} />;
     case FieldType.Time:
@@ -245,11 +250,16 @@ export function ListCell({
         <div
           className={cn(
             'min-w-0 max-w-full',
+            // Flutter desktopListCardCellStyleMap: Person is `hideName: true, spacing: 4.0`.
+            // Names stay in the DOM for screen readers; PersonCell's own `gap-1` is the 4px.
             field.fieldType === FieldType.Person &&
-              '[&_.select-option-cell>div>div>span]:!text-xs [&_.select-option-cell>div>div]:!gap-1.5 [&_.select-option-cell]:!gap-0',
+              (showPersonNames
+                ? '[&_.person-cell-name]:text-xs [&_.person-cell-name]:leading-[18px]'
+                : '[&_.person-cell-name]:sr-only'),
             field.fieldType === FieldType.Relation &&
-              '[&_.relation-cell>div]:!text-text-secondary [&_.relation-cell]:!gap-0',
-            field.fieldType === FieldType.Rollup && '[&_.rollup-cell>div>div]:!bg-fill-secondary'
+              '[&_.relation-cell>div]:!text-text-primary [&_.relation-cell]:!gap-0',
+            field.fieldType === FieldType.Rollup &&
+              '[&_.rollup-cell>div>div]:!bg-fill-secondary [&_.rollup-person-name]:text-xs [&_.rollup-person-name]:leading-[18px]'
           )}
           data-field-type={field.fieldType}
           data-testid={`list-shared-cell-${rowId}-${field.fieldId}`}
@@ -261,11 +271,23 @@ export function ListCell({
             readOnly
             rowId={rowId}
             style={style}
-            wrap={false}
+            wrap={wrap}
           />
         </div>
       );
+    case FieldType.CreatedBy:
+    case FieldType.LastEditedBy:
+      // Desktop keeps the names here (no `hideName`), set in the map's 12px `textStyle`.
+      return (
+        <div
+          className='min-w-0 max-w-full [&_.attribution-name]:text-xs [&_.attribution-name]:leading-[18px]'
+          data-field-type={field.fieldType}
+          data-testid={`list-shared-cell-${rowId}-${field.fieldId}`}
+        >
+          <Cell cell={cell} fieldId={field.fieldId} readOnly rowId={rowId} style={style} wrap={wrap} />
+        </div>
+      );
     default:
-      return <Cell cell={cell} fieldId={field.fieldId} readOnly rowId={rowId} style={style} wrap={false} />;
+      return <Cell cell={cell} fieldId={field.fieldId} readOnly rowId={rowId} style={style} wrap={wrap} />;
   }
 }

@@ -3,12 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { publishDatabasePageSelection } from '@/application/database-yjs/database-page-state';
 import { PageService, ViewService } from '@/application/services/domains';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import { View, ViewComponentProps, ViewLayout, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
-import { isDatabaseContainer, isDatabaseLayout, resolveActiveDatabaseViewId } from '@/application/view-utils';
+import {
+  isDashboardOwnedView,
+  isDatabaseContainer,
+  isDatabaseLayout,
+  resolveActiveDatabaseViewId,
+} from '@/application/view-utils';
 import { findParentView, findView, setOutlineExpands } from '@/components/_shared/outline/utils';
 import ComponentLoading from '@/components/_shared/progress/ComponentLoading';
 import CalendarSkeleton from '@/components/_shared/skeleton/CalendarSkeleton';
@@ -24,7 +30,10 @@ import {
   useRefreshOutline,
 } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import type { SetPanelSearch } from '@/components/app/hooks/usePanelSearch';
+import { useUnlistedDatabaseTabReadOnly } from '@/components/app/hooks/useUnlistedDatabaseTabReadOnly';
 import { Database } from '@/components/database';
+import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
 import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
@@ -33,6 +42,9 @@ import { Log } from '@/utils/log';
 import ViewMetaPreview from 'src/components/view-meta/ViewMetaPreview';
 
 type DatabaseViewProps = ViewComponentProps & {
+  /** The tab and row to show while the URL belongs to the page beside this one. */
+  panelSearch?: URLSearchParams;
+  setPanelSearch?: SetPanelSearch;
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
@@ -70,9 +82,14 @@ async function upgradeDatabaseContainerWithRetry(workspaceId: string, databasePa
 }
 
 function DatabaseView(props: DatabaseViewProps) {
-  const { viewMeta, uploadFile } = props;
+  const { viewMeta, uploadFile, panelSearch, setPanelSearch } = props;
   const { t } = useTranslation();
-  const [search, setSearch] = useSearchParams();
+  const [routeSearch, setRouteSearch] = useSearchParams();
+  const search = panelSearch ?? routeSearch;
+  const setSearch = useCallback((update: (previous: URLSearchParams) => URLSearchParams, options?: { replace: boolean }) => {
+    if (setPanelSearch) setPanelSearch(update);
+    else setRouteSearch(update, options);
+  }, [setPanelSearch, setRouteSearch]);
   const outline = useAppOutline();
 
   /**
@@ -131,10 +148,16 @@ function DatabaseView(props: DatabaseViewProps) {
   const visibleViewIds = useMemo(() => {
     if (outlineVisibleViewIds) return outlineVisibleViewIds;
     if (!breadcrumbContainerView?.children.length) return undefined;
+    const children = breadcrumbContainerView.children;
 
     // Omitting this list makes the database selector hide every embedded tab.
-    return breadcrumbContainerView.children.map((child) => child.view_id);
-  }, [breadcrumbContainerView, outlineVisibleViewIds]);
+    // Dashboard-owned widget views are not tabs (WP05 §1.2).
+    return filterOwnedTabViewIds(
+      children.map((child) => child.view_id),
+      databasePageId,
+      (viewId) => isDashboardOwnedView(children.find((child) => child.view_id === viewId))
+    );
+  }, [breadcrumbContainerView, databasePageId, outlineVisibleViewIds]);
 
   // Use container view (if present) as the "page meta" view for naming/icon operations.
   const pageView = containerView || breadcrumbContainerView || view;
@@ -191,9 +214,13 @@ function DatabaseView(props: DatabaseViewProps) {
   const databaseViews = database?.get(YjsDatabaseKey.views);
   const hasRestoreGeneration = Boolean(doc?.databaseRestoreId &&
     doc.databaseRestoreId !== '00000000-0000-0000-0000-000000000000');
+  // Web writes an owned view's collab mirror before its folder extra, so a view
+  // is hidden as soon as either copy names a dashboard.
+  const isCollabOwned = (viewId: string) => Boolean(databaseViews?.get(viewId)?.get(YjsDatabaseKey.dashboard_owner));
+  const tabViewIds = visibleViewIds && filterOwnedTabViewIds(visibleViewIds, databasePageId, isCollabOwned);
   const restoredVisibleViewIds = (() => {
-    if (!hasRestoreGeneration || !databaseViews?.size) return visibleViewIds;
-    const surviving = visibleViewIds?.filter((id) => databaseViews.has(id));
+    if (!hasRestoreGeneration || !databaseViews?.size) return tabViewIds;
+    const surviving = tabViewIds?.filter((id) => databaseViews.has(id));
 
     if (surviving?.length) return surviving;
     // Folder children can all postdate the snapshot. Prefer a restored display
@@ -202,7 +229,7 @@ function DatabaseView(props: DatabaseViewProps) {
     const displayViews = viewIds.filter((id) => {
       const view = databaseViews.get(id);
 
-      return !view.get(YjsDatabaseKey.is_inline) && !view.get(YjsDatabaseKey.embedded);
+      return !view.get(YjsDatabaseKey.is_inline) && !view.get(YjsDatabaseKey.embedded) && !isCollabOwned(id);
     });
 
     return displayViews.length ? displayViews : viewIds;
@@ -212,9 +239,9 @@ function DatabaseView(props: DatabaseViewProps) {
    * The currently active/selected view tab ID (Grid, Board, or Calendar).
    * Comes from URL param 'v', defaults to the route id for direct child-view
    * routes, or the first visible child when the route points at a database
-   * container.
+   * container. A panel defaults to the view it was opened for.
    */
-  const tabViewId = search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM);
+  const tabViewId = search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) ?? (panelSearch ? databasePageId : null);
   // A just-created tab can be in Yjs before folder metadata or the throttled
   // observer catches up. Keep that valid selection during restore reconciliation.
   const activeViewId = hasRestoreGeneration && tabViewId && databaseViews?.has(tabViewId)
@@ -223,6 +250,17 @@ function DatabaseView(props: DatabaseViewProps) {
       tabViewId,
       visibleViewIds: restoredVisibleViewIds,
     });
+  // The route and the Folder's tab list are already mounted. The legacy/restore fallback
+  // can also select a view that exists only inside the database content.
+  const unlistedTab = activeViewId && activeViewId !== databasePageId && !tabViewIds?.includes(activeViewId)
+    ? activeViewId : undefined;
+  const readOnlyTab = useUnlistedDatabaseTabReadOnly({
+    workspaceId: props.workspaceId,
+    databaseId: unlistedTab && databaseViews?.has(unlistedTab) ? database?.get(YjsDatabaseKey.id) : undefined,
+    viewId: props.readOnly || props.canWrite === false ? undefined : unlistedTab,
+    outline,
+    loadViewMeta: props.loadViewMeta,
+  });
 
   useLayoutEffect(() => {
     if (!props.isRouteView || !props.workspaceId || !databasePageId || !activeViewId) return;
@@ -232,7 +270,7 @@ function DatabaseView(props: DatabaseViewProps) {
   }, [props.isRouteView, props.workspaceId, databasePageId, tabViewId, activeViewId]);
 
   useLayoutEffect(() => {
-    if (!hasRestoreGeneration || !activeViewId || search.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) === activeViewId) return;
+    if (!hasRestoreGeneration || !activeViewId || tabViewId === activeViewId) return;
     // Render the surviving selection with the replacement root, then reconcile
     // the route before paint so closing history never reveals a missing layout.
     setSearch((previous) => {
@@ -241,13 +279,15 @@ function DatabaseView(props: DatabaseViewProps) {
       next.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, activeViewId);
       return next;
     }, { replace: true });
-  }, [activeViewId, hasRestoreGeneration, search, setSearch]);
+  }, [activeViewId, hasRestoreGeneration, setSearch, tabViewId]);
 
   const handleChangeView = useCallback(
     (viewId: string) => {
-      setSearch((prev) => {
-        prev.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, viewId);
-        return prev;
+      setSearch((previous) => {
+        const next = new URLSearchParams(previous);
+
+        next.set(DATABASE_TAB_VIEW_ID_QUERY_PARAM, viewId);
+        return next;
       });
     },
     [setSearch]
@@ -489,6 +529,7 @@ function DatabaseView(props: DatabaseViewProps) {
       case ViewLayout.List:
       case ViewLayout.Gallery:
       case ViewLayout.Feed:
+      case ViewLayout.Dashboard:
         return <GridSkeleton includeTitle={false} />;
       case ViewLayout.Board:
         return <KanbanSkeleton includeTitle={false} />;
@@ -499,6 +540,16 @@ function DatabaseView(props: DatabaseViewProps) {
         return <ComponentLoading />;
     }
   }, [rowId, viewMeta.layout]);
+
+  // A dashboard page's code is one lazy chunk (`DashboardPageScope` in
+  // `DatabaseViews`): it downloads while the document loads, so the page
+  // seldom waits for it once the document is in.
+  useEffect(() => {
+    if (viewMeta.layout !== ViewLayout.Dashboard) return;
+    loadDashboard().catch(() => {
+      // The lazy render retries the chunk and reports its failure.
+    });
+  }, [viewMeta.layout]);
 
   // Check if database has views - this ensures the data is actually populated
   const hasViews = (database?.get(YjsDatabaseKey.views)?.size ?? 0) > 0;
@@ -553,6 +604,8 @@ function DatabaseView(props: DatabaseViewProps) {
           databasePageId={databasePageId || ''}
           {...props}
           activeViewId={activeViewId}
+          readOnly={props.readOnly || readOnlyTab}
+          canWrite={readOnlyTab ? false : props.canWrite}
           rowId={rowId}
           showActions={true}
           onChangeView={handleChangeView}

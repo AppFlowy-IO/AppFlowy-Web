@@ -1,5 +1,6 @@
 import { v4 as uuidv4, v5 as uuidv5, parse as uuidParse } from 'uuid';
 
+import { rowIdBytes } from '@/application/database-yjs/row-id';
 import { RowMetaKey } from '@/application/database-yjs/database.type';
 import { RowId, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
@@ -21,13 +22,7 @@ export const getCellData = (rowId: string, fieldId: string, rowMetas: Record<Row
 };
 
 export const metaIdFromRowId = (rowId: string) => {
-  let namespace: Uint8Array;
-
-  try {
-    namespace = uuidParse(rowId);
-  } catch (e) {
-    namespace = uuidParse(generateUUID());
-  }
+  const namespace = rowIdBytes(rowId) ?? uuidParse(generateUUID());
 
   return (key: RowMetaKey) => uuidv5(key, namespace).toString();
 };

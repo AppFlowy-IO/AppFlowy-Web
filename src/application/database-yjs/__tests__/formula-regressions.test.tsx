@@ -12,6 +12,7 @@ import {
   SortCondition,
 } from '@/application/database-yjs/database.type';
 import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
+import { applyFilterUpdate } from '@/application/database-yjs/dispatch/filter-update';
 import {
   CheckboxFilterCondition,
   DateFilterCondition,
@@ -56,6 +57,7 @@ import {
 } from '@/components/database/components/cell/person/useMentionableUsers';
 import { FormulaEditorDialog } from '@/components/database/components/property/formula/FormulaEditorDialog';
 import { AFConfigContext } from '@/components/main/app.hooks';
+import { updateServerInfo, SERVER_INFO_LOADING } from '@/utils/server-info';
 
 import { flushFormulaEditor, formulaSource, setFormulaSource } from './formula-editor-input';
 
@@ -1213,42 +1215,51 @@ describe('formula relation title retention', () => {
       setRelatedMembership(f, ids);
       f.row.get(YjsDatabaseKey.cells).get('relation').set(YjsDatabaseKey.data, Y.Array.from(ids));
       let readValue: () => number | string | undefined;
-      let unmount: () => void;
+      let unmount: (() => void) | undefined;
 
-      if (consumer === 'filter') {
-        f.filters.push([dataFilter(NumberFilterCondition.GreaterThan, '500')]);
-        const rendered = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+      // Loading 501 titles and waiting for the filter debounce must not depend
+      // on the CI runner finishing both within waitFor's wall-clock timeout.
+      jest.useFakeTimers();
+      try {
+        if (consumer === 'filter') {
+          f.filters.push([dataFilter(NumberFilterCondition.GreaterThan, '500')]);
+          const rendered = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
 
-        readValue = () => rendered.result.current?.length;
-        unmount = rendered.unmount;
-      } else if (consumer === 'footer') {
-        const rendered = renderHook(() => useFieldCellsByRowsSelector('formula', f.orders), { wrapper: f.wrapper });
+          readValue = () => rendered.result.current?.length;
+          unmount = rendered.unmount;
+        } else if (consumer === 'footer') {
+          const rendered = renderHook(() => useFieldCellsByRowsSelector('formula', f.orders), { wrapper: f.wrapper });
 
-        readValue = () => rendered.result.current.cells?.get(f.rowId) as number | undefined;
-        unmount = rendered.unmount;
-      } else {
-        // Timeline footers can evaluate rows absent from the mounted row map.
-        f.context.rowMap = {};
-        const source = { rows: {}, getCachedRowDocs: () => ({ [f.rowId]: f.rowDoc }) };
-        const rendered = renderHook(() => useFormulaColumnEvaluator('formula', source), { wrapper: f.wrapper });
+          readValue = () => rendered.result.current.cells?.get(f.rowId) as number | undefined;
+          unmount = rendered.unmount;
+        } else {
+          // Timeline footers can evaluate rows absent from the mounted row map.
+          f.context.rowMap = {};
+          const source = { rows: {}, getCachedRowDocs: () => ({ [f.rowId]: f.rowDoc }) };
+          const rendered = renderHook(() => useFormulaColumnEvaluator('formula', source), { wrapper: f.wrapper });
 
-        readValue = () => rendered.result.current?.(f.rowId, f.row);
-        unmount = rendered.unmount;
-      }
+          readValue = () => rendered.result.current?.(f.rowId, f.row);
+          unmount = rendered.unmount;
+        }
 
-      await waitFor(() => {
+        await waitFor(() => {
+          expect(readValue()).toBe(consumer === 'filter' ? 1 : 501);
+          expect(keys.every((key) => relationCache.readRelationGroupLabel(key) === 'Related title')).toBe(true);
+        });
+
+        // A later pass must see the complete set without starting another cache-eviction cycle.
+        const loads = jest.mocked(f.context.createRow!).mock.calls.length;
+
         expect(readValue()).toBe(consumer === 'filter' ? 1 : 501);
         expect(keys.every((key) => relationCache.readRelationGroupLabel(key) === 'Related title')).toBe(true);
-      });
-
-      // A later pass must see the complete set without starting another cache-eviction cycle.
-      const loads = jest.mocked(f.context.createRow!).mock.calls.length;
-
-      expect(readValue()).toBe(consumer === 'filter' ? 1 : 501);
-      expect(keys.every((key) => relationCache.readRelationGroupLabel(key) === 'Related title')).toBe(true);
-      expect(f.context.createRow).toHaveBeenCalledTimes(loads);
-      unmount();
-      expect(keys.filter((key) => relationCache.readRelationGroupLabel(key) !== '')).toHaveLength(500);
+        expect(f.context.createRow).toHaveBeenCalledTimes(loads);
+        unmount();
+        unmount = undefined;
+        expect(keys.filter((key) => relationCache.readRelationGroupLabel(key) !== '')).toHaveLength(500);
+      } finally {
+        unmount?.();
+        jest.useRealTimers();
+      }
     }
   );
 });
@@ -1365,8 +1376,35 @@ describe('formula property insertions', () => {
 });
 
 describe('date formula filter selectors', () => {
+  afterEach(() => updateServerInfo('https://test.appflowy.cloud', SERVER_INFO_LOADING));
+
+  it('preserves the relative day when editing a date formula comparison', () => {
+    updateServerInfo('https://test.appflowy.cloud', {
+      status: 'available',
+      info: { enable_page_history: false, enable_relative_date_comparisons: true },
+    });
+    const f = fixture('today()');
+
+    f.filters.push([dataFilter(DateFilterCondition.DateStartsToday)]);
+    applyFilterUpdate(f.filters, f.fields, { filterId: 'filter', condition: DateFilterCondition.DateStartsBefore });
+    expect(JSON.parse(f.filters.get(0).get(YjsDatabaseKey.content))).toEqual({ relative_date: 'Today' });
+  });
+
+  it('keeps date formula edits in the legacy format without rollout authorization', () => {
+    updateServerInfo('https://test.appflowy.cloud', SERVER_INFO_LOADING);
+    const f = fixture('today()');
+
+    f.filters.push([dataFilter(DateFilterCondition.DateStartsToday)]);
+    applyFilterUpdate(f.filters, f.fields, { filterId: 'filter', condition: DateFilterCondition.DateStartsBefore });
+    expect(f.filters.get(0).get(YjsDatabaseKey.content)).toBe('');
+    applyFilterUpdate(f.filters, f.fields, { filterId: 'filter', content: '{"relative_date":"Today"}' });
+    expect(f.filters.get(0).get(YjsDatabaseKey.content)).toBe('');
+  });
+
   it.each([
     [DateFilterCondition.DateStartsOn, { timestamp: 1700000000 }],
+    [DateFilterCondition.DateStartsBefore, { relative_date: 'Today' }],
+    [DateFilterCondition.DateEndsOnOrAfter, { relative_date: 'Yesterday' }],
     [DateFilterCondition.DateStartsBetween, { start: 1700000000, end: 1700086400 }],
   ])('preserves saved date selections for condition %s', (condition, selection) => {
     const f = fixture('today()');
@@ -1400,6 +1438,19 @@ describe('time-dependent formulas', () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('re-evaluates Before Today against a cached fixed formula date after midnight', () => {
+    jest.setSystemTime(new Date('2026-01-02T23:59:59'));
+    const f = fixture('parseDate("2026-01-02")');
+
+    f.filters.push([dataFilter(DateFilterCondition.DateStartsBefore, '{"relative_date":"Today"}')]);
+    const { result, unmount } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    expect(result.current).toEqual([]);
+    act(() => { jest.advanceTimersByTime(1100); });
+    expect(result.current?.map((row) => row.id)).toEqual([f.rowId]);
+    unmount();
   });
 
   it('refreshes indirect now() cells and footers and releases the shared timer', () => {

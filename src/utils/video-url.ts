@@ -1,4 +1,4 @@
-import ReactPlayer from 'react-player';
+import ReactPlayer from 'react-player/lazy';
 
 import { VideoType } from '@/application/types';
 import type { DesktopVideoUrlType } from '@/application/types';
@@ -74,8 +74,10 @@ const WEB_TO_DESKTOP_TYPE: Record<VideoType, DesktopVideoUrlType> = {
  * Desktop writes `url_type` (string), web writes `video_type` (number).
  */
 export function resolveVideoType(data: { video_type?: VideoType; url_type?: DesktopVideoUrlType }): VideoType | undefined {
-  if (data.video_type !== undefined) return data.video_type;
+  // Flutter updates url_type without knowing about Web's legacy video_type.
+  // All current Web writers update both, so the shared key is authoritative.
   if (data.url_type !== undefined) return DESKTOP_TO_WEB_TYPE[data.url_type];
+  if (data.video_type !== undefined) return data.video_type;
   return undefined;
 }
 

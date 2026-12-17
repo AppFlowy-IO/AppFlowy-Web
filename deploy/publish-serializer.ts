@@ -29,6 +29,7 @@ export type SerializeFailureReason =
   | 'unsupported_schema_version'
   | 'unsupported_kind'
   | 'missing_document'
+  | 'resource_limit'
   | 'too_deep'
   | 'serializer_error';
 
@@ -50,6 +51,7 @@ interface RenderContext {
   /** view id → published URL, for the targets that resolved (see publish-links.ts). */
   viewHrefs: Map<string, string>;
   depth: number;
+  countReferenceText: (characters: number) => void;
 }
 
 export interface SerializeOptions {
@@ -65,6 +67,7 @@ export interface SerializeOptions {
 const MAX_DEPTH = 64;
 
 class TooDeepError extends Error {}
+class ReferenceBudgetError extends Error {}
 
 // Block types, mirrored from `BlockType` in src/application/types.ts. Kept as
 // literals because `src/` is not in the production image; a test asserts they
@@ -112,6 +115,7 @@ const DATABASE_BLOCK_TYPES = new Set([
   'chart',
   'gallery',
   'feed',
+  'dashboard',
 ]);
 
 /**
@@ -193,6 +197,33 @@ export const sanitizeUrl = (raw: unknown): string | null => {
 const isObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * Only the document contract can be reused by the reader. New upstream envelope fields
+ * must not automatically become part of the HTML. The editor owns the published block
+ * data and needs it intact when taking over from the server-rendered article.
+ */
+export function serializeInlineDocument(snapshot: unknown): string | undefined {
+  if (!isObject(snapshot) || snapshot.schemaVersion !== 1 || snapshot.kind !== 'document') return;
+  const { schemaVersion, kind, namespace, publishName, view, document } = snapshot;
+
+  if (
+    typeof namespace !== 'string' ||
+    typeof publishName !== 'string' ||
+    !isObject(view) ||
+    !isObject(document) ||
+    !Array.isArray(document.children)
+  ) return;
+
+  const { viewId, name, icon, extra, layout, childViews, ancestorViews, visibleViewIds, databaseRelations } = view;
+  const raw = isObject(document.raw) ? { data: document.raw.data } : undefined;
+
+  return JSON.stringify({
+    schemaVersion, kind, namespace, publishName,
+    view: { viewId, name, icon, extra, layout, childViews, ancestorViews, visibleViewIds, databaseRelations },
+    document: { children: document.children, raw },
+  });
+}
+
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const asString = (value: unknown): string | undefined =>
@@ -253,7 +284,10 @@ const renderPageName = (
   fallbackTag: 'span' | 'p',
   blockId?: string
 ) => {
-  const href = sanitizeUrl(ctx.viewHrefs.get(viewId));
+  const rawHref = ctx.viewHrefs.get(viewId);
+
+  ctx.countReferenceText(name.length + (rawHref?.length ?? 0));
+  const href = sanitizeUrl(rawHref);
   // Resolved URLs are /namespace/publish-name paths with no query or fragment.
   const targetHref = href && blockId ? `${href}?${new URLSearchParams({ blockId })}` : href;
   const link = targetHref ? `<a href="${escapeHtml(targetHref)}">${escapeHtml(name)}</a>` : undefined;
@@ -307,7 +341,9 @@ const renderMention = (mention: JsonObject, ctx: RenderContext): string => {
   if (isDatabaseReference(mention)) {
     const label = mentionTitle(mention) ?? pageMentionLabel(mention, ctx.viewNames);
 
-    return label ? `<span>${escapeHtml(label)}</span>` : '';
+    if (!label) return '';
+    ctx.countReferenceText(label.length);
+    return `<span>${escapeHtml(label)}</span>`;
   }
 
   const linkableId = linkablePageMentionId(mention);
@@ -671,10 +707,17 @@ export const serializePublishedPage = (snapshot: unknown, options: SerializeOpti
     const view: JsonObject = isObject(snapshot.view) ? snapshot.view : {};
     const viewNames = buildViewNames(view);
     const title = asString(view.name);
+    // Many mentions can reference the same name or URL in a small snapshot.
+    // Count each expansion before encoding it and building the HTML strings.
+    let remainingReferenceCharacters = 4 * 1024 * 1024;
     const body = renderBlocks(document.children, {
       viewNames,
       viewHrefs: options.viewHrefs ?? new Map(),
       depth: 0,
+      countReferenceText: (characters) => {
+        remainingReferenceCharacters -= characters;
+        if (remainingReferenceCharacters < 0) throw new ReferenceBudgetError();
+      },
     });
 
     return {
@@ -682,6 +725,7 @@ export const serializePublishedPage = (snapshot: unknown, options: SerializeOpti
       html: `<article data-appflowy-ssr>${title ? `<h1>${escapeHtml(title)}</h1>` : ''}${body}</article>`,
     };
   } catch (error) {
+    if (error instanceof ReferenceBudgetError) return { ok: false, reason: 'resource_limit' };
     return { ok: false, reason: error instanceof TooDeepError ? 'too_deep' : 'serializer_error' };
   }
 };

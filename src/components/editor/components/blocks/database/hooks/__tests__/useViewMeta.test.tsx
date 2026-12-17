@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { View, ViewLayout } from '@/application/types';
 
@@ -17,6 +17,38 @@ const view: View = {
 };
 
 describe('useViewMeta', () => {
+  it('waits for authoritative children when a shallow view becomes a legacy tab source', async () => {
+    const full = { ...view, children: [{ ...view, view_id: 'nested' }] };
+    let resolveChildren!: (value: View) => void;
+    const loadViewMeta = jest.fn()
+      .mockResolvedValueOnce(view)
+      .mockImplementationOnce(() => new Promise<View>((resolve) => { resolveChildren = resolve; }));
+    const { result, rerender } = renderHook(
+      ({ includeChildren }) => useViewMeta({ viewId: view.view_id, loadViewMeta, includeChildren }),
+      { initialProps: { includeChildren: false } }
+    );
+
+    await waitFor(() => expect(result.current.viewMeta).toBe(view));
+    rerender({ includeChildren: true });
+    expect(result.current.viewMeta).toBeNull();
+    expect(loadViewMeta).toHaveBeenLastCalledWith(view.view_id, undefined, { authoritative: true, metadataOnly: false });
+    await act(async () => { resolveChildren(full); });
+    expect(result.current.viewMeta).toBe(full);
+  });
+
+  it('recovers a legacy tab list when the network returns', async () => {
+    const loadViewMeta = jest.fn().mockResolvedValue(null);
+    const { result } = renderHook(() => useViewMeta({
+      viewId: view.view_id, loadViewMeta, includeChildren: true, ignoreMetaErrors: true,
+    }));
+
+    await waitFor(() => expect(loadViewMeta).toHaveBeenCalledTimes(3));
+    expect(result.current.viewMeta).toBeNull();
+    loadViewMeta.mockResolvedValue(view);
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(result.current.viewMeta).toBe(view));
+  });
+
   it('does not reload metadata when only the error callback identity changes', async () => {
     const loadViewMeta = jest.fn().mockResolvedValue(view);
     const { result, rerender } = renderHook(

@@ -59,7 +59,7 @@ function fixture() {
   const contexts = new Map([['database', rootContext], ['row', rowContext], ['row-document', documentContext]]);
   const refs = {
     latestUserRef: { current: { uid: '42', uuid: 'user' } }, isDisposedRef: { current: false },
-    registeredContexts: { current: contexts }, contextRefCounts: { current: new Map() },
+    registeredContexts: { current: contexts }, contextRefCounts: { current: new Map([['database', 1], ['row', 1], ['row-document', 1]]) },
     pendingCleanups: { current: new Map() }, resettingObjectIds: { current: new Set() },
     queuedMessagesDuringReset: { current: new Map([['row', [{}]]]) },
   } as unknown as SyncRefs;
@@ -136,7 +136,428 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers());
 
-test.each([null, 'restore-current'])('verifies an unopened follower row in generation %s using its durable parent', async (marker) => {
+test('ordinary sync traffic cannot restart a definitive restore-state denial after its cooldown', async () => {
+  jest.useFakeTimers();
+  const f = fixture();
+
+  jest.mocked(getDatabaseRestoreState).mockResolvedValueOnce({ database_restore_id: null, version: null })
+    .mockRejectedValue({ code: ERROR_CODE.NOT_HAS_PERMISSION, httpStatus: 403 });
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister,
+    scheduleDeferredCleanup: jest.fn(),
+  }));
+
+  await act(async () => {
+    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database)).toBe(true);
+    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, 'changed-version')).toBe(false);
+  });
+  for (let tick = 0; tick < 3; tick += 1) {
+    jest.setSystemTime(Date.now() + 5000);
+    await act(async () => {
+      expect(await result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow)).toBe(false);
+      expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database)).toBe(false);
+    });
+  }
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(2);
+  expect(startDrainAll).not.toHaveBeenCalled();
+  unmount();
+});
+
+test.each(['online', 'focus', 'permission', 'reopen', 'socket'])(
+  '%s permits a denied database authority retry without granting sync before its response', async (trigger) => {
+    jest.useFakeTimers();
+    const f = fixture();
+    const events = new EventEmitter();
+    const state = { database_restore_id: null, version: null };
+
+    jest.mocked(getDatabaseRestoreState).mockResolvedValueOnce(state)
+      .mockRejectedValue({ httpStatus: 403 });
+    const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+      refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+      eventEmitter: events, register: f.register, unregister: f.unregister, scheduleDeferredCleanup: jest.fn(),
+    }));
+
+    await act(async () => {
+      await result.current.ensureDatabaseRestoreCurrent('database', Types.Database);
+      expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, 'version')).toBe(false);
+    });
+    let succeed!: (value: typeof state) => void;
+
+    jest.mocked(getDatabaseRestoreState).mockReturnValue(new Promise((resolve) => { succeed = resolve; }));
+    await act(async () => {
+      if (trigger === 'socket') {
+        result.current.prepareReconnect();
+        void result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow);
+      } else if (trigger === 'permission') {
+        events.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: 'ancestor', reason: 0 });
+      } else if (trigger === 'reopen') {
+        f.refs.contextRefCounts.current.delete('database');
+        result.current.prepareDatabaseContext(f.contexts.get('database')!);
+        f.refs.contextRefCounts.current.set('database', 1);
+      } else {
+        window.dispatchEvent(new Event(trigger));
+      }
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+    expect(startDrainAll).not.toHaveBeenCalled();
+    let rowGuard!: Promise<boolean>;
+
+    await act(async () => {
+      rowGuard = result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow);
+    });
+    expect(startDrainAll).not.toHaveBeenCalled();
+    await act(async () => { succeed(state); });
+    expect(await rowGuard).toBe(true);
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+    expect(startDrainAll).toHaveBeenCalledTimes(1);
+    unmount();
+  }
+);
+
+test('switching workspace and user does not reuse another session access denial', async () => {
+  const f = fixture();
+  const state = { database_restore_id: null, version: null };
+
+  jest.mocked(getDatabaseRestoreState).mockResolvedValueOnce(state).mockRejectedValue({ httpStatus: 403 });
+  const { result, rerender, unmount } = renderHook(({ workspaceId, userId }) => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId, userId, enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister, scheduleDeferredCleanup: jest.fn(),
+  }), { initialProps: { workspaceId: 'workspace', userId: 'user' } });
+
+  await act(async () => {
+    await result.current.ensureDatabaseRestoreCurrent('database', Types.Database);
+    await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, 'version');
+  });
+  jest.mocked(getDatabaseRestoreState).mockResolvedValue(state);
+  rerender({ workspaceId: 'different-workspace', userId: 'different-user' });
+  await act(async () => {
+    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database)).toBe(true);
+  });
+  expect(getDatabaseRestoreState).toHaveBeenLastCalledWith('different-workspace', 'database');
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+  unmount();
+});
+
+test.each(['online', 'focus', 'permission', 'socket'])(
+  '%s recovers a denied row-only outbox without resuming routine root polling', async (trigger) => {
+    jest.useFakeTimers();
+    const f = fixture();
+    const events = new EventEmitter();
+    const state = { database_restore_id: null, version: null };
+
+    jest.mocked(getDatabaseRestoreState).mockResolvedValueOnce(state).mockRejectedValue({ httpStatus: 403 });
+    const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+      refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+      eventEmitter: events, register: f.register, unregister: f.unregister, scheduleDeferredCleanup: jest.fn(),
+    }));
+
+    await act(async () => { await result.current.ensureDatabaseRestoreCurrent('database', Types.Database); });
+    f.contexts.delete('database');
+    f.refs.contextRefCounts.current.delete('database');
+    await act(async () => {
+      // The restore hint requires authority even though only the parent-owned row remains open.
+      expect(await result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow, 'restore-hint')).toBe(false);
+    });
+    jest.mocked(getDatabaseRestoreState).mockResolvedValue(state);
+    await act(async () => {
+      if (trigger === 'socket') {
+        result.current.prepareReconnect();
+        void result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow);
+      } else if (trigger === 'permission') {
+        events.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: 'ancestor', reason: 0 });
+      } else {
+        window.dispatchEvent(new Event(trigger));
+      }
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+    expect(startDrainAll).toHaveBeenCalledTimes(1);
+    await act(async () => { jest.advanceTimersByTime(900_000); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+    unmount();
+  }
+);
+
+test('all views and rows share a database check on open and every five minutes, stopping when closed', async () => {
+  jest.useFakeTimers();
+  const f = fixture();
+  const rootContext = f.contexts.get('database')!;
+
+  f.contexts.clear();
+  f.refs.contextRefCounts.current.clear();
+  jest.mocked(getDatabaseRestoreState).mockResolvedValue({ database_restore_id: null, version: null });
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister,
+    scheduleDeferredCleanup: jest.fn(),
+  }));
+
+  await act(async () => {
+    result.current.prepareDatabaseContext(rootContext);
+    f.contexts.set('database', rootContext);
+    // Three database views retain one root, identified by its database ID.
+    f.refs.contextRefCounts.current.set('database', 3);
+  });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+  expect(getDatabaseRestoreState).toHaveBeenCalledWith('workspace', 'database');
+  await act(async () => {
+    for (let i = 0; i < 20; i++) {
+      result.current.prepareDatabaseContext(rootContext);
+      await result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow);
+    }
+
+    window.dispatchEvent(new Event('focus'));
+    jest.advanceTimersByTime(299_999);
+  });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+  await act(async () => { jest.advanceTimersByTime(1); });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(2);
+
+  // Coming back online may follow a missed restore notification, so it ignores the recent check.
+  await act(async () => { window.dispatchEvent(new Event('online')); });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+
+  // Deferred cleanup may retain the Y.Doc after the last view closes.
+  f.refs.contextRefCounts.current.clear();
+  await act(async () => { jest.advanceTimersByTime(300_000); });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    result.current.prepareDatabaseContext(rootContext);
+    f.refs.contextRefCounts.current.set('database', 1);
+  });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(4);
+  unmount();
+  await act(async () => { jest.advanceTimersByTime(600_000); });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(4);
+});
+
+test('only idle polling pauses in hidden tabs and visible checks share the existing freshness deadline', async () => {
+  jest.useFakeTimers();
+  const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const f = fixture();
+  const show = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  jest.mocked(getDatabaseRestoreState).mockResolvedValue({ database_restore_id: null, version: null });
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister, scheduleDeferredCleanup: jest.fn(),
+  }));
+  try {
+    const checkRoot = () => result.current.ensureDatabaseRestoreCurrent('database', Types.Database);
+
+    await act(async () => { await checkRoot(); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      show('hidden');
+      jest.advanceTimersByTime(240_000);
+      show('visible');
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      show('hidden');
+      jest.advanceTimersByTime(1_800_000);
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      show('visible');
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+
+    // A writer in a hidden tab still needs current authority. Becoming visible then reuses it.
+    await act(async () => {
+      show('hidden');
+      jest.advanceTimersByTime(600_000);
+      expect(await checkRoot()).toBe(true);
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(4);
+    await act(async () => { show('visible'); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(4);
+    await act(async () => { jest.advanceTimersByTime(300_000); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(5);
+
+    // A deferred check cannot reopen a database whose last owner closed while hidden.
+    await act(async () => {
+      show('hidden');
+      jest.advanceTimersByTime(600_000);
+      f.refs.contextRefCounts.current.delete('database');
+      show('visible');
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(5);
+  } finally {
+    unmount();
+    visibility.mockRestore();
+  }
+});
+
+test('visibility and focus recover a missed database restore with one manifest per context', async () => {
+  jest.useFakeTimers();
+  const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  const f = fixture();
+  const restored = { database_restore_id: 'restore-new', version: 'same-version' };
+
+  jest.mocked(getDatabaseRestoreState)
+    .mockResolvedValueOnce({ database_restore_id: null, version: 'same-version' })
+    .mockResolvedValue(restored);
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister, scheduleDeferredCleanup: jest.fn(),
+  }));
+
+  try {
+    await act(async () => { await result.current.ensureDatabaseRestoreCurrent('database', Types.Database); });
+    await act(async () => { jest.advanceTimersByTime(300_000); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    // One baseline read, one that discovers the restore, and one to verify the completed reload.
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+    for (const id of ['database', 'row']) {
+      const emit = f.contexts.get(id)!.emit;
+
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+        collabMessage: expect.objectContaining({ objectId: id, syncRequest: expect.anything() }),
+      }));
+    }
+
+    expect(startDrainAll).toHaveBeenCalledTimes(1);
+  } finally {
+    unmount();
+    visibility.mockRestore();
+  }
+});
+
+test.each([null, 'restore-current'])(
+  'opening and syncing row pages in generation %s does not check restore state', async (marker) => {
+    jest.useFakeTimers();
+    const f = fixture();
+    const rowContext = f.contexts.get('row')!;
+
+    f.contexts.clear();
+    f.refs.contextRefCounts.current.clear();
+    if (marker) localStorage.setItem('af_database_restore:v1:server:user:workspace:database', marker);
+    jest.mocked(getDatabaseRestoreState).mockResolvedValue({ database_restore_id: marker, version: null });
+    const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+      refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+      eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister,
+      scheduleDeferredCleanup: jest.fn(),
+    }));
+
+    try {
+      await act(async () => {
+        result.current.prepareDatabaseContext(rowContext);
+        f.contexts.set('row', rowContext);
+        f.refs.contextRefCounts.current.set('row', 1);
+      });
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          expect(await result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow,
+            rowContext.doc.databaseRestoreId)).toBe(true);
+          window.dispatchEvent(new Event('focus'));
+          jest.advanceTimersByTime(300_000);
+        });
+      }
+
+      expect(getDatabaseRestoreState).not.toHaveBeenCalled();
+      expect(f.unregister).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  }
+);
+
+test('a remaining row does not keep a closed database polling, including on focus', async () => {
+  jest.useFakeTimers();
+  const f = fixture();
+
+  jest.mocked(getDatabaseRestoreState).mockResolvedValue({ database_restore_id: null, version: null });
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister,
+    scheduleDeferredCleanup: jest.fn(),
+  }));
+
+  try {
+    await act(async () => {
+      expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database)).toBe(true);
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+    // Deferred cleanup can retain the root context after its last owner closes.
+    f.refs.contextRefCounts.current.delete('database');
+    await act(async () => { jest.advanceTimersByTime(300_000); });
+    await act(async () => {
+      expect(await result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow)).toBe(true);
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+  } finally {
+    unmount();
+  }
+});
+
+test('separate databases have independent routine checks', async () => {
+  jest.useFakeTimers();
+  const f = fixture();
+  const other: YDoc = new Y.Doc({ guid: 'other-database' });
+
+  f.contexts.set(other.guid, { doc: other, collabType: Types.Database, emit: jest.fn() });
+  f.refs.contextRefCounts.current.set(other.guid, 1);
+  jest.mocked(getDatabaseRestoreState).mockResolvedValue({ database_restore_id: null, version: null });
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister,
+    scheduleDeferredCleanup: jest.fn(),
+  }));
+
+  await act(async () => {
+    await Promise.all([
+      result.current.ensureDatabaseRestoreCurrent('database', Types.Database),
+      result.current.ensureDatabaseRestoreCurrent('other-database', Types.Database),
+      result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow),
+    ]);
+  });
+  expect(jest.mocked(getDatabaseRestoreState).mock.calls).toEqual([
+    ['workspace', 'database'], ['workspace', 'other-database'],
+  ]);
+  await act(async () => { jest.advanceTimersByTime(300_000); });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(4);
+  unmount();
+  other.destroy();
+});
+
+test('a permission denial cancels the routine timer established by an earlier successful check', async () => {
+  jest.useFakeTimers();
+  const f = fixture();
+
+  jest.mocked(getDatabaseRestoreState).mockResolvedValueOnce({ database_restore_id: null, version: null })
+    .mockRejectedValue({ httpStatus: 403 });
+  const { result, unmount } = renderHook(() => useDatabaseHistoryRestoreSync({
+    refs: f.refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+    eventEmitter: new EventEmitter(), register: f.register, unregister: f.unregister,
+    scheduleDeferredCleanup: jest.fn(),
+  }));
+
+  await act(async () => {
+    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database)).toBe(true);
+    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, 'new-version')).toBe(false);
+  });
+  await act(async () => { jest.advanceTimersByTime(600_000); });
+  expect(getDatabaseRestoreState).toHaveBeenCalledTimes(2);
+  unmount();
+});
+
+test.each([null, 'restore-current'])('reuses generation %s for an unopened follower row using its durable parent', async (marker) => {
   const f = fixture();
   const readParent = jest.requireMock('@/application/db').readDatabaseIdFromRowCache as jest.Mock;
 
@@ -155,7 +576,7 @@ test.each([null, 'restore-current'])('verifies an unopened follower row in gener
 
   expect(await result.current.ensureDatabaseRestoreCurrent('follower-row', Types.DatabaseRow,
     expectedMarker)).toBe(true);
-  expect(getDatabaseRestoreState).toHaveBeenCalledWith('workspace', 'database');
+  expect(getDatabaseRestoreState).not.toHaveBeenCalled();
   expect(readParent).toHaveBeenCalledWith('follower-row');
   expect(f.register).not.toHaveBeenCalled();
   expect(openRowCollabDBWithProvider).not.toHaveBeenCalled();
@@ -226,7 +647,7 @@ test('a restore after verifying the original generation announces a live transit
   expect(restored).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog', { name: 'Database restored' })).toBeNull();
   await act(async () => {
-    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database)).toBe(false);
+    expect(await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, 'restore-new')).toBe(false);
   });
   expect(restored).toHaveBeenCalledTimes(1);
   expect(restored).toHaveBeenCalledWith({
@@ -489,7 +910,7 @@ test('a first version-mismatch probe does not turn historical hydration into a l
   }), { wrapper: databaseNoticeWrapper(events) });
 
   await act(async () => {
-    await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, true);
+    await result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, 'new-version');
   });
   expect(restored).toHaveBeenCalledWith({
     workspaceId: 'workspace', databaseId: 'database', restoreId: 'restore-new', isInitialHydration: true,
@@ -498,7 +919,7 @@ test('a first version-mismatch probe does not turn historical hydration into a l
   unmount();
 });
 
-test('a persisted restore marker requires verification while history is disabled', async () => {
+test('a row reuses its persisted restore marker while history is disabled', async () => {
   const f = fixture();
 
   localStorage.setItem('af_database_restore:v1:server:user:workspace:database', 'restore-new');
@@ -509,7 +930,7 @@ test('a persisted restore marker requires verification while history is disabled
   }));
 
   expect(await result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow, 'restore-new')).toBe(true);
-  expect(getDatabaseRestoreState).toHaveBeenCalledWith('workspace', 'database');
+  expect(getDatabaseRestoreState).not.toHaveBeenCalled();
   expect(f.unregister).not.toHaveBeenCalled();
   unmount();
 });
@@ -585,6 +1006,61 @@ test.each([['update', false], ['manifest', false], ['update', true], ['manifest'
   unmount();
 });
 
+test.each([
+  ['update', undefined, null],
+  ['manifest', '11111111-1111-4111-8111-111111111111', null],
+  ['update', '11111111-1111-4111-8111-111111111111', 'restore-current'],
+  ['manifest', undefined, 'restore-current'],
+] as const)('reuses verification for repeated root %s hints (local version: %s, restore: %s)', async (kind, version, marker) => {
+  jest.useFakeTimers();
+  const f = fixture();
+  const events = new EventEmitter();
+  const partialRoot = new Y.Doc();
+
+  f.root.version = version;
+  partialRoot.getMap('data').set('partial-frame', true);
+  if (marker) localStorage.setItem('af_database_restore:v1:server:user:workspace:database', marker);
+  jest.mocked(getDatabaseRestoreState).mockResolvedValue({ database_restore_id: marker, version: version ?? null });
+  const { result, unmount } = renderHook(() => {
+    const refs = useSyncRefs();
+
+    Object.assign(refs, f.refs);
+    const restore = useDatabaseHistoryRestoreSync({
+      refs, workspaceId: 'workspace', userId: 'user', enabled: true, capabilityLoaded: true,
+      eventEmitter: events, register: f.register, unregister: f.unregister, scheduleDeferredCleanup: jest.fn(),
+    });
+
+    return useCollabMessageHandler(refs, undefined, undefined, events, f.register, jest.fn(), restore.ensureDatabaseRestoreCurrent);
+  });
+  const deliver = async (incomingVersion: string) => {
+    await act(async () => {
+      expect(await result.current.enqueueIncomingCollabMessage({
+        objectId: 'database', collabType: Types.Database,
+        ...(kind === 'update'
+          ? { update: { version: incomingVersion, databaseRestoreId: marker ?? undefined,
+            flags: 0, payload: Y.encodeStateAsUpdate(partialRoot) } }
+          : { syncRequest: { version: incomingVersion, stateVector: Y.encodeStateVector(partialRoot) } }),
+      })).toBe(false);
+    });
+  };
+
+  try {
+    for (let i = 0; i < 10; i++) await deliver('22222222-2222-4222-8222-222222222222');
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(1);
+    expect(f.root.version).toBe(version);
+    expect(f.root.getMap('data').has('partial-frame')).toBe(false);
+
+    // Different evidence must still bypass the recent check immediately.
+    await deliver('33333333-3333-4333-8333-333333333333');
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(2);
+    await act(async () => { jest.advanceTimersByTime(300_000); });
+    expect(getDatabaseRestoreState).toHaveBeenCalledTimes(3);
+  } finally {
+    unmount();
+    partialRoot.destroy();
+  }
+});
+
 test('a root version hint cannot reset only the root when aggregate authority is denied', async () => {
   const f = fixture();
   const events = new EventEmitter();
@@ -638,6 +1114,8 @@ test.each(['notification', 'stamped response', 'root version'])('a %s arriving d
   let send!: Promise<boolean>;
 
   await act(async () => {
+    // Ordinary rows join a root's pending check without starting one themselves.
+    void result.current.ensureDatabaseRestoreCurrent('database', Types.Database);
     send = result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow, 'restore-old')
       .then((admitted) => { completed = true; return admitted; });
   });
@@ -648,7 +1126,7 @@ test.each(['notification', 'stamped response', 'root version'])('a %s arriving d
     } else if (evidence === 'stamped response') {
       void result.current.ensureDatabaseRestoreCurrent('database', Types.Database, 'restore-new');
     } else {
-      void result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, true);
+      void result.current.ensureDatabaseRestoreCurrent('database', Types.Database, undefined, 'new-version');
     }
 
     finishStaleRead({ database_restore_id: 'restore-old', version: 'same-version' });
@@ -735,10 +1213,13 @@ test.each(['timer', 'incoming guard'])('resumes deferred sync after an unchanged
   expect(startDrainAll).not.toHaveBeenCalled();
   await act(async () => {
     if (recovery === 'timer') jest.advanceTimersByTime(5000);
-    else await Promise.all([
-      result.current.ensureDatabaseRestoreCurrent('database', Types.Database),
-      result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow),
-    ]);
+    else {
+      jest.setSystemTime(Date.now() + 5000);
+      await Promise.all([
+        result.current.ensureDatabaseRestoreCurrent('database', Types.Database),
+        result.current.ensureDatabaseRestoreCurrent('row', Types.DatabaseRow),
+      ]);
+    }
   });
 
   for (const objectId of ['database', 'row']) {
@@ -783,6 +1264,8 @@ test.each([Types.Database, Types.DatabaseRow])(
   }));
 
   await act(async () => {
+    // Both root and follower traffic must remain queued behind failed root recovery.
+    void result.current.ensureDatabaseRestoreCurrent('database', Types.Database);
     const admitted = await Promise.all([1, 2].map(() => result.current.ensureDatabaseRestoreCurrent(
       objectId, collabType, '00000000-0000-0000-0000-000000000000'
     )));
@@ -997,6 +1480,7 @@ test('independent tabs resetting the same committed restore use one stable stora
 
 
 test.each([false, true])('retry after a partial rebuild replaces the displayed new root and preserves its latest owners (known generation: %s)', async (knownGeneration) => {
+  jest.useFakeTimers();
   const f = fixture();
 
   if (knownGeneration) localStorage.setItem('af_database_restore:v1:server:user:workspace:database', 'restore-old');
@@ -1021,6 +1505,7 @@ test.each([false, true])('retry after a partial rebuild replaces the displayed n
   expect(screen.queryByRole('dialog', { name: 'Database restored' })).toBeNull();
   // Another mounted view acquired the replacement root while row recovery waited.
   f.refs.contextRefCounts.current.set('database', 3);
+  jest.setSystemTime(Date.now() + 5000);
   await act(async () => { await result.current.ensureDatabaseRestoreCurrent('database', Types.Database); });
   expect(f.contexts.get('database')?.doc).toBe(secondRoot);
   expect(f.contexts.get('row')?.doc).toBe(f.nextRow);

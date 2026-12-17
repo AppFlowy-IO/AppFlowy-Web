@@ -11,8 +11,19 @@ import {
   WorkspaceUsageAndLimit,
 } from '@/application/types';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
+import { getConfigValue } from '@/utils/runtime-config';
+import { ServerHostingMode, updateServerInfo } from '@/utils/server-info';
 
 export const PERIOD_END = 1_800_014_400;
+
+export function setBillingHostingMode(mode: ServerHostingMode = 'cloud') {
+  updateServerInfo(
+    getConfigValue('APPFLOWY_BASE_URL', 'https://test.appflowy.cloud'),
+    mode === 'unknown'
+      ? { status: 'loading' }
+      : { status: 'available', info: { enable_page_history: true, self_hosted: mode === 'self-hosted' } }
+  );
+}
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -173,7 +184,7 @@ export function BillingTestProviders({
   getSubscriptions?: () => Promise<Subscription[]>;
 }) {
   return (
-    <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter>
       <AppOperationsContext.Provider
         value={{ getPricingCatalog, getSubscriptions } as unknown as AppOperationsContextType}
       >

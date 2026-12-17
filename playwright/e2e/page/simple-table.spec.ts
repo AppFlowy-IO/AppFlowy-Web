@@ -1,6 +1,7 @@
 import { test, expect, Page } from '@playwright/test';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
+import { currentViewIdFromUrl } from '../../support/page-utils';
 
 const MOD_KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -52,6 +53,10 @@ async function getColCount(page: Page, tableIndex = 0) {
 }
 
 async function createNewPage(page: Page) {
+  const creation = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v2/page-view/document/default')
+  );
+
   await page.getByText('New page').click();
   await page.waitForTimeout(500);
 
@@ -64,17 +69,26 @@ async function createNewPage(page: Page) {
     await page.waitForTimeout(2000);
   }
 
+  const receipt = await (await creation).json();
+
+  expect(receipt.code).toBe(0);
+  const viewId = receipt.data.result.view_id;
   const openAsPage = page.getByRole('button', { name: 'Open as a Page' });
 
-  if (await openAsPage.isVisible({ timeout: 1000 }).catch(() => false)) {
-    await openAsPage.click();
-    await page.waitForTimeout(1000);
-  }
+  // The modal and its editor can mount after the receipt. Wait for the actual
+  // navigation control instead of continuing inside the previous document.
+  await expect(openAsPage).toBeVisible();
+  await openAsPage.click();
+  await expect(page).toHaveURL(new RegExp(viewId));
+  await expect(page.locator(`#editor-${viewId}`)).toBeVisible();
 }
 
 async function focusEditor(page: Page) {
-  await page.locator('[data-slate-editor]').click();
-  await page.waitForTimeout(300);
+  const editor = page.locator(`#editor-${currentViewIdFromUrl(page)}`);
+
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await expect(editor).toBeFocused();
 }
 
 async function insertTableViaSlashCommand(page: Page) {
@@ -232,12 +246,12 @@ test.describe('SimpleTable', () => {
     await expect(page.getByTestId('paste-as-bookmark')).toBeVisible();
     await expect(page.getByTestId('paste-as-embed')).toBeVisible();
     await expect(cell).toContainText(url);
-    await expect(cell.locator('.link-preview-card')).toHaveCount(0);
+    await expect(cell.locator('.bookmark-card')).toHaveCount(0);
 
     await page.getByTestId('paste-as-bookmark').click();
     await expect(pasteAsPanel).toBeHidden({ timeout: 5000 });
 
-    const card = cell.locator('.link-preview-card-bookmark').first();
+    const card = cell.locator('.bookmark-card:not(.bookmark-card-embed)').first();
 
     await expect(card).toBeVisible({ timeout: 5000 });
 
@@ -269,7 +283,7 @@ test.describe('SimpleTable', () => {
     expect(metrics.cellWidth).toBeLessThanOrEqual(initialCellWidth + 1);
 
     const layout = await card.evaluate((cardEl) => {
-      const title = cardEl.querySelector('.link-preview-title');
+      const title = cardEl.querySelector('.bookmark-title');
 
       return {
         flexDirection: getComputedStyle(cardEl).flexDirection,
@@ -289,7 +303,7 @@ test.describe('SimpleTable', () => {
     await page.getByTestId('paste-as-url').click();
     await expect(pasteAsPanel).toBeHidden({ timeout: 5000 });
     await expect(urlCell).toContainText(plainUrl);
-    await expect(urlCell.locator('.link-preview-card')).toHaveCount(0);
+    await expect(urlCell.locator('.bookmark-card')).toHaveCount(0);
 
   });
 
@@ -322,7 +336,7 @@ test.describe('SimpleTable', () => {
     await expect(pasteAsPanel).toBeVisible({ timeout: 5000 });
     await page.getByTestId('paste-as-embed').click();
     await expect(pasteAsPanel).toBeHidden({ timeout: 5000 });
-    await expect(embedCell.locator('.link-preview-card-embed')).toBeVisible({ timeout: 5000 });
+    await expect(embedCell.locator('.bookmark-card-embed')).toBeVisible({ timeout: 5000 });
   });
 
   // ==========================================================================
@@ -882,14 +896,16 @@ test.describe('SimpleTable', () => {
     const table = getTable(page);
     const addRowBtn = table.locator('.simple-table-add-row-btn');
 
-    // Before hover
+    // Slash-menu selection can leave the pointer over the newly inserted table.
+    await page.mouse.move(1, 1);
     await expect(addRowBtn).toHaveCSS('opacity', '0');
 
     // Hover
     await table.hover();
-    await page.waitForTimeout(300);
-
     await expect(addRowBtn).toHaveCSS('opacity', '1');
+
+    await page.mouse.move(1, 1);
+    await expect(addRowBtn).toHaveCSS('opacity', '0');
   });
 
   test('action triggers should appear on cell hover', async ({ page }) => {
@@ -1362,10 +1378,11 @@ test.describe('SimpleTable', () => {
     await insertTableViaSlashCommand(page);
 
     await getCell(page, 0, 0).click();
-    await page.keyboard.type('Col0');
+    await page.keyboard.insertText('Col0');
+    await expect(getCell(page, 0, 0)).toHaveText('Col0');
     await getCell(page, 1, 0).click();
-    await page.keyboard.type('Col0R1');
-    await page.waitForTimeout(300);
+    await page.keyboard.insertText('Col0R1');
+    await expect(getCell(page, 1, 0)).toHaveText('Col0R1');
 
     const initialCols = await getColCount(page);
 

@@ -71,17 +71,18 @@ Feature: Form Authoring
     # 404" beside the Submit button (user-reported in Image #67).
     #
     # The fix passes `previewMode={true}` from FormPreviewButton into
-    # FormBody so submit short-circuits to the confirmation screen
-    # after client-side validation, with no network call. This
-    # scenario asserts both halves: (1) clicking Submit reaches the
-    # confirmation screen, and (2) no submit request leaves the page.
+    # FormBody so submit only validates locally, with no network call.
+    # The desktop-style preview shows success feedback and keeps the
+    # answer visible, rather than replacing it with a confirmation page.
     Given a Grid with a Form tab is open
-    When I add a "SingleSelect" question
+    When I add a "RichText" question
     And I open the form preview
     Then the form preview dialog is visible
     When I record network calls to the public-form submit endpoint
+    And I enter "Keep this preview answer" in the form preview
     And I submit the form preview
-    Then the form preview confirmation is visible
+    Then the form preview success feedback is visible
+    And the form preview answer remains "Keep this preview answer"
     And no public-form submit request was sent
 
   Scenario: Adding a Form tab via "+" appends to the right of existing tabs
@@ -96,12 +97,13 @@ Feature: Form Authoring
     # This scenario exercises the public web flow (sign in → fresh
     # Grid → add Form via tab-bar) and asserts the tab bar order from
     # left to right matches the insertion order — Grid first (seeded),
-    # Form second (added via +). Pre-fix this would fail with the
-    # tabs in reverse order.
+    # Form second (added via +), followed by its Responses Grid. Atomic
+    # creation publishes the Form and Responses companion together.
     Given a Grid is open as a starter database
     When I add a Form view via the tab bar without dismissing modals
     And I click start from scratch in the auto-create form questions dialog
     Then the auto-create form questions dialog is hidden
-    And the database view tab bar has 2 tabs
+    And the database view tab bar has 3 tabs
     And database view tab 1 is a "Grid" layout
     And database view tab 2 is a "Form" layout
+    And the Form and Responses tabs follow the original Grid after reload

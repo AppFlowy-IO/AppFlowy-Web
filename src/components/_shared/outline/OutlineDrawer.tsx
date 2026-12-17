@@ -99,7 +99,8 @@ export function OutlineDrawer({
             <div
               className={'overflow-hidden transition-all duration-200 ease-in-out'}
               style={{
-                width: hovered ? 32 : 0,
+                // Revealing the close button must not move the bell under the pointer.
+                width: rightActions || hovered ? 32 : 0,
                 opacity: hovered ? 1 : 0,
               }}
             >

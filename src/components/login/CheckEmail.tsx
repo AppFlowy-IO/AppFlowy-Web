@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@/utils/errors';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -41,11 +42,11 @@ function CheckEmail({ email, redirectTo, otpType }: { email: string; redirectTo:
       Log.info('[Auth] CheckEmail: signInOTP completed successfully');
       // eslint-disable-next-line
     } catch (e: any) {
-      Log.error('[Auth] CheckEmail: signInOTP failed', e);
+      Log.error('[Auth] CheckEmail: signInOTP failed', { code: e.code });
       if (e.code === 403) {
         setError(t('invalidOTPCode'));
       } else {
-        setError(e.message);
+        setError(getErrorMessage(e));
       }
     } finally {
       submittingRef.current = false;

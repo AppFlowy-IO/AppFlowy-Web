@@ -1,219 +1,206 @@
-import React, { useCallback, useMemo } from 'react';
+import { SyntheticEvent, useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { AudioBlockData, AudioUrlType, BlockType } from '@/application/types';
+import { BlockType, LinkPreviewBlockData, AudioBlockData } from '@/application/types';
 import FileDropzone from '@/components/_shared/file-dropzone/FileDropzone';
-import EmbedLink from '@/components/_shared/image-upload/EmbedLink';
+import { notify } from '@/components/_shared/notify';
 import { TabPanel, ViewTab, ViewTabs } from '@/components/_shared/tabs/ViewTabs';
+import { AUDIO_EXTENSIONS, parseAudioLink } from '@/components/editor/components/blocks/audio/audio-data';
+import { uploadAudioBlocks, writableAudio } from '@/components/editor/components/blocks/audio/audio-upload';
+import { audioUploadSource } from '@/components/editor/components/blocks/audio/audio-upload-ownership';
+import { reportAudioUploadError } from '@/components/editor/components/blocks/audio/audio-upload-state';
 import { useEditorContext } from '@/components/editor/EditorContext';
-import { FileHandler } from '@/utils/file';
-import { createPendingUploadId } from '@/utils/pending-upload';
-import { processUrl } from '@/utils/url';
-
-const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg', '.flac', '.aac', '.wma', '.alac', '.aiff', '.m4a'];
-const AUDIO_EXTENSION_REGEX = /\.(mp3|wav|ogg|flac|aac|wma|alac|aiff|m4a)($|\?)/i;
-
-function getAudioName(rawUrl: string) {
-  try {
-    const url = new URL(rawUrl);
-    const name = url.pathname.split('/').filter(Boolean).pop();
-
-    return name || rawUrl;
-  } catch {
-    return rawUrl;
-  }
-}
-
-function isAudioUrl(rawUrl: string) {
-  const url = processUrl(rawUrl) || rawUrl;
-
-  return AUDIO_EXTENSION_REGEX.test(url);
-}
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 function AudioBlockPopoverContent({ blockId, onClose }: { blockId: string; onClose: () => void }) {
   const editor = useSlateStatic() as YjsEditor;
   const { uploadFile } = useEditorContext();
   const { t } = useTranslation();
-  const [tabValue, setTabValue] = React.useState('upload');
-  const [uploading, setUploading] = React.useState(false);
-  const entry = useMemo(() => {
-    try {
-      return findSlateEntryByBlockId(editor, blockId);
-    } catch {
-      return null;
-    }
-  }, [blockId, editor]);
+  // This keyed picker owns the source present when it opened, not whichever
+  // source a collaborator may have installed while the user edits the draft.
+  const [originalData] = useState(() => writableAudio(editor, blockId)?.data);
 
-  const handleTabChange = useCallback((_event: React.SyntheticEvent, newValue: string) => {
+  const [tabValue, setTabValue] = useState('upload');
+  const [invalidLink, setInvalidLink] = useState(false);
+  const linkErrorId = useId();
+  const linkInputRef = useRef<HTMLInputElement>(null);
+  const uploadInProgress = useRef(false);
+  const [uploading, setUploading] = useState(false);
+  const [link, setLink] = useState(() => (originalData?.url_type === 'network' ? originalData.url || '' : ''));
+
+  const canReplace = useCallback(() => {
+    const current = writableAudio(editor, blockId);
+
+    if (!current || !originalData) {
+      onClose();
+      return false;
+    }
+
+    if (audioUploadSource(current.data) !== audioUploadSource(originalData)) {
+      notify.warning(t('web.audioBlock.replaceChanged'));
+      onClose();
+      return false;
+    }
+
+    return true;
+  }, [editor, blockId, originalData, onClose, t]);
+
+  const handleTabChange = useCallback((_event: SyntheticEvent, newValue: string) => {
     setTabValue(newValue);
   }, []);
 
   const handleInsertEmbedLink = useCallback(
-    (rawUrl: string) => {
-      const url = processUrl(rawUrl) || rawUrl;
+    (url: string) => {
+      if (!url.trim() || !canReplace()) return;
+      const link = parseAudioLink(url);
 
-      CustomEditor.setBlockData(editor, blockId, {
-        url,
-        name: getAudioName(url),
-        uploaded_at: Date.now(),
-        url_type: AudioUrlType.Network,
-      } as AudioBlockData);
-      onClose();
-    },
-    [blockId, editor, onClose]
-  );
-
-  const uploadFileRemote = useCallback(
-    async (file: File) => {
-      try {
-        return await uploadFile?.(file);
-      } catch {
-        return undefined;
-      }
-    },
-    [uploadFile]
-  );
-
-  const createPendingAudioData = useCallback(async (file: File): Promise<AudioBlockData> => {
-    const data: AudioBlockData = {
-      url: undefined,
-      name: file.name,
-      uploaded_at: Date.now(),
-      url_type: AudioUrlType.Cloud,
-      pending_upload_id: createPendingUploadId(),
-    };
-
-    try {
-      const fileHandler = new FileHandler();
-      const res = await fileHandler.handleFileUpload(file);
-
-      URL.revokeObjectURL(res.url);
-      data.retry_local_url = res.id;
-    } catch {
-      data.retry_local_url = '';
-    }
-
-    return data;
-  }, []);
-
-  const cleanupLocalFile = useCallback(async (retryLocalUrl?: string) => {
-    if (!retryLocalUrl) return;
-
-    const fileHandler = new FileHandler();
-
-    await fileHandler.cleanup(retryLocalUrl).catch(() => undefined);
-  }, []);
-
-  const uploadIntoAudioBlock = useCallback(
-    async (targetBlockId: string, file: File, pendingData: AudioBlockData) => {
-      const url = await uploadFileRemote(file);
-
-      if (!url) return;
-
-      await cleanupLocalFile(pendingData.retry_local_url);
-
-      let currentData: AudioBlockData | undefined;
-
-      try {
-        const entry = findSlateEntryByBlockId(editor, targetBlockId);
-
-        currentData = entry ? (entry[0] as { data?: AudioBlockData }).data ?? undefined : undefined;
-      } catch {
+      if (!link) {
+        setInvalidLink(true);
+        notify.error(t('web.audioBlock.invalidUrl'));
+        linkInputRef.current?.focus();
         return;
       }
 
-      if (!currentData) return;
-      if (currentData.url) return;
-      if (!pendingData.pending_upload_id || currentData.pending_upload_id !== pendingData.pending_upload_id) return;
+      if (!link.isAudio) {
+        CustomEditor.turnToBlock(editor, blockId, BlockType.LinkPreview, { url: link.url } as LinkPreviewBlockData);
+        notify.warning(t('document.plugins.pdf.unableToEmbed'));
+        onClose();
+        return;
+      }
 
-      CustomEditor.setBlockData(editor, targetBlockId, {
-        url,
-        name: file.name,
+      CustomEditor.setBlockData(editor, blockId, {
+        url: link.url,
+        name: link.name,
         uploaded_at: Date.now(),
-        url_type: AudioUrlType.Cloud,
+        url_type: 'network',
         retry_local_url: '',
         pending_upload_id: '',
+        duration_in_second: undefined,
+        upload_error_code: null,
+        upload_error: false,
       } as AudioBlockData);
+      onClose();
     },
-    [cleanupLocalFile, editor, uploadFileRemote]
+    [blockId, editor, onClose, t, canReplace]
   );
 
   const handleChangeUploadFiles = useCallback(
     async (files: File[]) => {
-      if (!files.length) return;
-
+      if (!files.length || uploadInProgress.current || !canReplace()) return;
+      uploadInProgress.current = true;
       setUploading(true);
       try {
-        const [primaryData, ...otherDatas] = await Promise.all(files.map((file) => createPendingAudioData(file)));
-        const [file, ...otherFiles] = files;
+        await uploadAudioBlocks({
+          editor,
+          blockId,
+          files,
+          uploadFile,
+          onStarted: onClose,
+          onError: (error) => {
+            const live = findSlateEntryByBlockId(editor, blockId)?.[0];
 
-        CustomEditor.setBlockData(editor, blockId, primaryData);
-
-        const pendingUploads: Promise<void>[] = [uploadIntoAudioBlock(blockId, file, primaryData)];
-        const reversedPairs = otherFiles.map((f, i) => [f, otherDatas[i]] as const).reverse();
-
-        for (const [f, data] of reversedPairs) {
-          const newId = CustomEditor.addBelowBlock(editor, blockId, BlockType.AudioBlock, data);
-
-          if (newId) {
-            pendingUploads.push(uploadIntoAudioBlock(newId, f, data));
-          }
-        }
-
-        onClose();
-        await Promise.all(pendingUploads);
+            if (live?.type === BlockType.AudioBlock) reportAudioUploadError(editor, blockId, error);
+          },
+        });
+      } catch {
+        notify.error(t('button.uploadFailed'));
       } finally {
+        uploadInProgress.current = false;
         setUploading(false);
       }
     },
-    [blockId, createPendingAudioData, editor, onClose, uploadIntoAudioBlock]
+    [editor, blockId, uploadFile, onClose, t, canReplace]
   );
 
-  const defaultLink = useMemo(() => {
-    return (entry?.[0]?.data as AudioBlockData | undefined)?.url;
-  }, [entry]);
   const selectedIndex = tabValue === 'upload' ? 0 : 1;
 
   return (
-    <div className={'flex flex-col gap-2 p-2'}>
+    <div className='flex w-[400px] max-w-[calc(100vw-32px)] flex-col bg-surface-layer-04' data-testid='audio-uploader'>
       <ViewTabs
         value={tabValue}
         onChange={handleTabChange}
-        className={'min-h-[38px] w-[560px] max-w-[964px] border-b border-border-primary px-2'}
+        className='w-full border-b border-border-primary'
+        sx={{
+          height: 47,
+          minHeight: 47,
+          paddingTop: '12px',
+          paddingLeft: '12px',
+          '& .MuiTabs-scroller': { paddingBottom: 0 },
+          '& .MuiTab-root': {
+            height: 34,
+            minHeight: 34,
+            padding: '4px 10px 10px',
+            margin: 0,
+            fontWeight: 500,
+            lineHeight: '20px',
+            textTransform: 'none',
+            color: 'var(--text-tertiary)',
+          },
+          '& .MuiTab-root.Mui-selected': { color: 'var(--text-primary)' },
+        }}
       >
-        <ViewTab iconPosition='start' color='inherit' label={t('button.upload')} value='upload' />
-        <ViewTab iconPosition='start' color='inherit' label={t('document.plugins.file.networkTab')} value='embed' />
+        <ViewTab color='inherit' label={t('button.upload')} value='upload' />
+        <ViewTab color='inherit' label={t('document.plugins.pdf.embedTab')} value='embed' />
       </ViewTabs>
-      <div className={'appflowy-scroller max-h-[400px] overflow-y-auto p-2'}>
-        <TabPanel className={'flex h-full w-full flex-col'} index={0} value={selectedIndex}>
+      <TabPanel index={0} value={selectedIndex}>
+        <div className='audio-upload-dropzone px-5 pb-4 pt-5'>
           <FileDropzone
-            accept={AUDIO_EXTENSIONS.join(',')}
-            multiple={true}
-            placeholder={
-              <span>
-                {t('document.plugins.audio.uploadHint', {
-                  defaultValue: 'Click to upload or drag and drop audio files',
-                })}
-                <span className={'text-text-action'}> {t('document.plugins.file.fileUploadHintSuffix')}</span>
-              </span>
-            }
+            accept={AUDIO_EXTENSIONS}
+            multiple
             onChange={handleChangeUploadFiles}
             loading={uploading}
+            buttonClassName='!h-[min(266px,calc(100dvh-170px))] !min-h-16 !border-2 !border-dashed !outline-none !px-8'
+            placeholder={
+              <span>
+                {t('web.audioBlock.uploadHint')}{' '}
+                <span className='text-text-action'>{t('web.audioBlock.uploadAction')}</span>
+              </span>
+            }
           />
-        </TabPanel>
-        <TabPanel className={'flex h-full w-full flex-col'} index={1} value={selectedIndex}>
-          <EmbedLink
-            onDone={handleInsertEmbedLink}
-            defaultLink={defaultLink}
-            placeholder={t('document.plugins.audio.embedPlaceholder', { defaultValue: 'Paste an audio link' })}
-            validator={isAudioUrl}
-          />
-        </TabPanel>
-      </div>
+        </div>
+      </TabPanel>
+      <TabPanel index={1} value={selectedIndex}>
+        <form
+          className='flex flex-col gap-4 p-5'
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleInsertEmbedLink(link);
+          }}
+        >
+          <div className='flex flex-col gap-2'>
+            <Input
+              ref={linkInputRef}
+              size='md'
+              className='h-10 rounded-[10px]'
+              variant={invalidLink ? 'destructive' : 'default'}
+              aria-invalid={invalidLink}
+              aria-describedby={invalidLink ? linkErrorId : undefined}
+              aria-label={t('document.plugins.pdf.embedPlaceholder')}
+              autoFocus
+              placeholder={t('document.plugins.pdf.embedPlaceholder')}
+              value={link}
+              onChange={(event) => {
+                setLink(event.target.value);
+                setInvalidLink(false);
+              }}
+            />
+            {invalidLink && (
+              <p id={linkErrorId} role='alert' className='text-sm leading-5 text-text-error'>
+                {t('web.audioBlock.invalidUrl')}
+              </p>
+            )}
+          </div>
+          <Button className='h-8 w-full rounded-md font-medium' type='submit' disabled={!link.trim()}>
+            {t('document.plugins.pdf.embedAction')}
+          </Button>
+          <p className='text-sm leading-5 text-text-tertiary'>{t('web.audioBlock.worksWith')}</p>
+        </form>
+      </TabPanel>
     </div>
   );
 }

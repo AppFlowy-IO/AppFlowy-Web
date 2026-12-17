@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BaseRange, Editor, Element, Point } from 'slate';
+import { BaseRange, Editor, Element, Point, Text } from 'slate';
 import { TextInsertTextOptions } from 'slate/dist/interfaces/transforms/text';
 import { ReactEditor } from 'slate-react';
 
 import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { BlockType } from '@/application/types';
+import { isCodeSelection } from '@/components/editor/components/blocks/code/code-keyboard';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
@@ -16,8 +17,17 @@ export enum PanelType {
   PasteAs = 'pasteAs',
 }
 
+/** What the user typed to open a panel. */
+export type PanelTrigger = '/' | '@' | '+' | '[[';
+
+type PanelTriggerCharacter = Exclude<PanelTrigger, '[['>;
+
 export interface PanelContextType {
   activePanel?: PanelType;
+  /** What the user typed to open the active panel. Absent when a menu opened it. */
+  activeTrigger?: PanelTrigger;
+  /** `performance.now()` when the active panel opened. */
+  panelOpenedAt?: number;
   panelPosition?: { top: number; left: number };
   setActivePanel: (panel: PanelType) => void;
   closePanel: () => void;
@@ -30,13 +40,15 @@ export interface PanelContextType {
 
 export const PanelContext = createContext<PanelContextType | undefined>(undefined);
 
-const panelTypeByTrigger: Record<string, PanelType> = {
+const panelTypeByTrigger: Record<PanelTriggerCharacter, PanelType> = {
   '/': PanelType.Slash,
   '+': PanelType.PageReference,
   '@': PanelType.Mention,
 };
 
-const panelTypeChars = Object.keys(panelTypeByTrigger);
+function isPanelTriggerCharacter(value: string): value is PanelTriggerCharacter {
+  return Object.prototype.hasOwnProperty.call(panelTypeByTrigger, value);
+}
 
 function getPanelPosition(editor: ReactEditor, selection: BaseRange) {
   const rect = getRangeRect();
@@ -60,6 +72,7 @@ export const PanelProvider = ({
   editor,
   triggers,
   triggerAtWordStart = false,
+  inlineEquations = true,
 }: {
   children: React.ReactNode;
   editor: ReactEditor;
@@ -70,8 +83,16 @@ export const PanelProvider = ({
    * address or "C++" stays text. `[[` always opens.
    */
   triggerAtWordStart?: boolean;
+  /**
+   * Whether the host turns `$…$` into an equation, so that a trigger typed after an open `$` is
+   * TeX and opens no panel. A plain-text host has no equations: there a `$` is a price, and a
+   * trigger typed after it on the same line still opens its panel.
+   */
+  inlineEquations?: boolean;
 }) => {
   const [activePanel, setActivePanel] = useState<PanelType | undefined>(undefined);
+  const [activeTrigger, setActiveTrigger] = useState<PanelTrigger | undefined>(undefined);
+  const [panelOpenedAt, setPanelOpenedAt] = useState<number | undefined>(undefined);
   const [panelPosition, setPanelPosition] = useState<{ top: number; left: number } | undefined>(undefined);
   const startSelection = useRef<BaseRange | null>(null);
   const endSelection = useRef<BaseRange | null>(null);
@@ -94,6 +115,8 @@ export const PanelProvider = ({
     openRef.current = false;
     activePanelRef.current = undefined;
     setActivePanel(undefined);
+    setActiveTrigger(undefined);
+    setPanelOpenedAt(undefined);
     startSelection.current = null;
     endSelection.current = null;
     pasteAsPayloadRef.current = undefined;
@@ -120,11 +143,13 @@ export const PanelProvider = ({
     });
   }, [editor]);
 
-  const openPanel = useCallback(
-    (panel: PanelType, position: { top: number; left: number }) => {
+  const showPanel = useCallback(
+    (panel: PanelType, position: { top: number; left: number }, trigger?: PanelTrigger) => {
       openRef.current = true;
       activePanelRef.current = panel;
       setActivePanel(panel);
+      setActiveTrigger(trigger);
+      setPanelOpenedAt(performance.now());
       setPanelPosition(position);
       pasteAsPayloadRef.current = undefined;
       const { selection } = editor;
@@ -134,6 +159,12 @@ export const PanelProvider = ({
       endSelection.current = editor.selection;
     },
     [editor]
+  );
+
+  // Opens a panel from a menu, such as the slash menu's "Link to page": no trigger was typed.
+  const openPanel = useCallback(
+    (panel: PanelType, position: { top: number; left: number }) => showPanel(panel, position),
+    [showPanel]
   );
 
   const isSlashPanelBlocked = useCallback(
@@ -148,17 +179,26 @@ export const PanelProvider = ({
             n.type === BlockType.AIMeetingSpeakerBlock),
       });
 
-      return Boolean(inNonPanelBlock);
+      return Boolean(inNonPanelBlock) || isCodeSelection(editor);
     },
     [editor]
   );
 
   const openTriggerPanel = useCallback(
-    (panelType: PanelType, triggerLength = 1) => {
+    (panelType: PanelType, trigger: PanelTrigger) => {
       const { selection } = editor;
+      const triggerLength = trigger.length;
 
-      if (!selection) return;
+      if (!selection || isCodeSelection(editor)) return;
       if (!isTriggerEnabled(panelType)) return;
+      // A plus sign or slash inside a pending $...$ equation is TeX input.
+      // Opening a mention panel here steals focus before the closing dollar.
+      if (inlineEquations && Editor.hasPath(editor, selection.anchor.path)) {
+        const [leaf] = Editor.node(editor, selection.anchor.path);
+
+        if (Text.isText(leaf) && (leaf.formula !== undefined || /(?:^|[^\\$])\${1,2}[^$\n]*$/.test(leaf.text.slice(0, selection.anchor.offset)))) return;
+      }
+
       if (triggerAtWordStart && triggerLength === 1) {
         // The character before the trigger, which may sit in the previous
         // text run (e.g. right after bold text).
@@ -175,7 +215,7 @@ export const PanelProvider = ({
 
       if (!position) return;
 
-      openPanel(panelType, position);
+      showPanel(panelType, position, trigger);
       startSelection.current = {
         anchor: {
           path: selection.anchor.path,
@@ -185,7 +225,7 @@ export const PanelProvider = ({
       };
       endSelection.current = editor.selection;
     },
-    [editor, isSlashPanelBlocked, isTriggerEnabled, openPanel, triggerAtWordStart]
+    [editor, inlineEquations, isSlashPanelBlocked, isTriggerEnabled, showPanel, triggerAtWordStart]
   );
 
   useEffect(() => {
@@ -201,6 +241,8 @@ export const PanelProvider = ({
 
       pasteAsPayloadRef.current = detail;
       setActivePanel(PanelType.PasteAs);
+      setActiveTrigger(undefined);
+      setPanelOpenedAt(performance.now());
       setPanelPosition({ top: rect.top, left: rect.left });
       setSearchText('');
       startSelection.current = detail.range;
@@ -228,6 +270,7 @@ export const PanelProvider = ({
   useEffect(() => {
     const { insertText } = editor;
 
+    // iPad Safari can deliver keydown before text input. Anchor the search after Slate inserts the trigger.
     editor.insertText = (text: string, options?: TextInsertTextOptions) => {
       insertText(text, options);
       const { selection } = editor;
@@ -235,11 +278,8 @@ export const PanelProvider = ({
       if (!selection) return;
       if (openRef.current) return;
 
-      if (panelTypeChars.includes(text)) {
-        const panelType = panelTypeByTrigger[text];
-
-        if (!panelType) return;
-        openTriggerPanel(panelType);
+      if (isPanelTriggerCharacter(text)) {
+        openTriggerPanel(panelTypeByTrigger[text], text);
         return;
       }
 
@@ -252,7 +292,7 @@ export const PanelProvider = ({
       });
 
       if (rangeText === '[[') {
-        openTriggerPanel(PanelType.PageReference, 2);
+        openTriggerPanel(PanelType.PageReference, '[[');
       }
     };
 
@@ -304,20 +344,7 @@ export const PanelProvider = ({
       const { key } = e;
       const target = e.target;
 
-      if (!(target instanceof Node) || !ReactEditor.hasEditableTarget(editor, target)) return;
-
-      if (!openRef.current) {
-        const panelType = panelTypeByTrigger[key];
-
-        if (!panelType || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-
-        window.setTimeout(() => {
-          if (!openRef.current) {
-            openTriggerPanel(panelType);
-          }
-        }, 0);
-        return;
-      }
+      if (!openRef.current || !(target instanceof Node) || !ReactEditor.hasEditableTarget(editor, target)) return;
 
       switch (key) {
         case 'Escape':
@@ -350,7 +377,7 @@ export const PanelProvider = ({
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [closePanel, editor, openTriggerPanel]);
+  }, [closePanel, editor]);
 
   useEffect(() => {
     const handleDocumentKeyDown = (e: KeyboardEvent) => {
@@ -371,6 +398,8 @@ export const PanelProvider = ({
   const contextValue = useMemo(
     () => ({
       activePanel,
+      activeTrigger,
+      panelOpenedAt,
       setActivePanel,
       closePanel,
       openPanel,
@@ -382,6 +411,8 @@ export const PanelProvider = ({
     }),
     [
       activePanel,
+      activeTrigger,
+      panelOpenedAt,
       closePanel,
       openPanel,
       isPanelOpen,

@@ -5,14 +5,21 @@ import { useContext } from 'react';
 import { UserService } from '@/application/services/domains';
 import { clearHttpResponseCaches } from '@/application/services/js-services/http/core';
 import { emit, EventType } from '@/application/session';
+import { signOutCurrentUser } from '@/application/session/sign-out';
+import { mentionPickMemoryStorageKey } from '@/components/editor/components/panels/mention-panel/mentionPickMemory';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
+import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
 import { useAppLanguage } from '@/components/main/useAppLanguage';
+
+import { clearDisplaySizeImageCache } from '@/utils/display-size-image-cache';
 
 import AppConfig from '../AppConfig';
 
 let mockTokenValid = false;
 let mockUserId: string | undefined = 'user-1';
+
+jest.mock('@/utils/display-size-image-cache', () => ({ clearDisplaySizeImageCache: jest.fn() }));
 
 jest.mock('dexie-react-hooks', () => ({
   useLiveQuery: jest.fn(() => undefined),
@@ -50,6 +57,7 @@ jest.mock('@/application/services/js-services/http/core', () => ({
 // Mirrors the real module: a stored token only parses when it resolves to a
 // stable user id, so "no user identity" and "no token" are the same outcome.
 jest.mock('@/application/session/token', () => ({
+  invalidToken: jest.fn(),
   getTokenParsed: jest.fn(() =>
     mockTokenValid && mockUserId
       ? {
@@ -64,6 +72,10 @@ jest.mock('@/application/session/token', () => ({
 
 jest.mock('@/components/main/hooks/useUserTimezone', () => ({
   useUserTimezone: jest.fn(),
+}));
+
+jest.mock('@/components/main/hooks/useServerErrorCatalog', () => ({
+  useServerErrorCatalog: jest.fn(),
 }));
 
 jest.mock('@/components/main/useAppLanguage', () => ({
@@ -89,6 +101,13 @@ function AuthenticationState() {
 }
 
 describe('AppConfig authentication startup', () => {
+  it('mounts public error catalog loading before authentication', () => {
+    mockTokenValid = false;
+    render(<AppConfig><AuthenticationState /></AppConfig>);
+    expect(screen.getByTestId('authentication-state').textContent).toBe('false');
+    expect(useServerErrorCatalog).toHaveBeenCalledWith('https://test.appflowy.cloud');
+  });
+
   const mockGetCurrent = UserService.getCurrent as jest.MockedFunction<typeof UserService.getCurrent>;
   const mockUpdateProfile = UserService.updateProfile as jest.MockedFunction<typeof UserService.updateProfile>;
   const mockUseUserTimezone = useUserTimezone as jest.MockedFunction<typeof useUserTimezone>;
@@ -211,6 +230,7 @@ describe('AppConfig authentication startup', () => {
     await waitFor(() => expect(mockGetCurrent).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId('authenticated-user-id').textContent).toBe('user-2');
     expect(mockClearHttpResponseCaches).toHaveBeenCalledTimes(1);
+    expect(clearDisplaySizeImageCache).toHaveBeenCalledTimes(1);
   });
 
   it('keeps user-scoped caches for a same-account token refresh from another tab', async () => {
@@ -231,6 +251,7 @@ describe('AppConfig authentication startup', () => {
     expect(screen.getByTestId('authentication-state').textContent).toBe('true');
     expect(screen.getByTestId('authenticated-user-id').textContent).toBe('user-1');
     expect(mockClearHttpResponseCaches).not.toHaveBeenCalled();
+    expect(clearDisplaySizeImageCache).not.toHaveBeenCalled();
     // Same identity: the profile effect does not re-run.
     expect(mockGetCurrent).toHaveBeenCalledTimes(1);
   });
@@ -254,5 +275,27 @@ describe('AppConfig authentication startup', () => {
     expect(screen.getByTestId('authentication-state').textContent).toBe('false');
     expect(screen.getByTestId('authenticated-user-id').textContent).toBe('none');
     expect(mockClearHttpResponseCaches).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes the @-mention pick memory of the user who signs out, and nobody else's", () => {
+    const mine = mentionPickMemoryStorageKey('workspace-1', '7') ?? '';
+    const theirs = mentionPickMemoryStorageKey('workspace-1', '8') ?? '';
+    const store = () => [mine, theirs].forEach((key) => localStorage.setItem(key, '{"v":1,"e":[]}'));
+    const { unmount } = render(
+      <AppConfig>
+        <AuthenticationState />
+      </AppConfig>
+    );
+
+    store();
+    signOutCurrentUser('7');
+    expect(localStorage.getItem(mine)).toBeNull();
+    expect(localStorage.getItem(theirs)).not.toBeNull();
+
+    // The app root registered the cleanup, so it goes with the root.
+    unmount();
+    store();
+    signOutCurrentUser('7');
+    expect(localStorage.getItem(mine)).not.toBeNull();
   });
 });

@@ -1,62 +1,68 @@
-import { type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type UIEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 import { PADDING_END, useDatabaseContext } from '@/application/database-yjs';
 import { GridDragContext } from '@/components/database/components/grid/drag-and-drop/GridDragContext';
 import { RenderColumn } from '@/components/database/components/grid/grid-column/useRenderFields';
 import GridGroupHeader from '@/components/database/components/grid/grid-group/GridGroupHeader';
-import { getRenderRowKey, RenderRowType } from '@/components/database/components/grid/grid-row';
+import { getRenderRowKey, type RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
 import GridLoadMoreRow from '@/components/database/components/grid/grid-row/GridLoadMoreRow';
 import GridNewRow from '@/components/database/components/grid/grid-row/GridNewRow';
 import GridVirtualRow from '@/components/database/components/grid/grid-row/GridVirtualRow';
 import GridStickyHeader from '@/components/database/components/grid/grid-table/GridStickyHeader';
 import { useGridDnd } from '@/components/database/components/grid/grid-table/useGridDnd';
 import { PADDING_INLINE, useGridVirtualizer } from '@/components/database/components/grid/grid-table/useGridVirtualizer';
+import { useStableVirtualItems } from '@/components/database/components/grid/grid-table/useStableVirtualItems';
+import { RowsLoadingRow } from '@/components/database/components/loading/RowsLoadingRow';
 import DatabaseStickyBottomOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyBottomOverlay';
 import DatabaseStickyHorizontalScrollbar from '@/components/database/components/sticky-overlay/DatabaseStickyHorizontalScrollbar';
 import DatabaseStickyTopOverlay from '@/components/database/components/sticky-overlay/DatabaseStickyTopOverlay';
-import { useGridContext } from '@/components/database/grid/useGridContext';
+import { useGridContext, useGridHydration } from '@/components/database/grid/useGridContext';
 import { getEmbeddedGridViewportStyle } from '@/components/database/layout';
+import { TooltipGroupProvider } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 import { useColumnResize } from '../grid-column/useColumnResize';
 
-const GRID_LOADING_DOT_COLORS = ['#00b5ff', '#e3006d', '#f7931e'] as const;
+/** The header row the sticky header draws; one object, so its memoized row keeps its render. */
+const STICKY_HEADER_ROW: RenderRow = Object.freeze({ key: 'sticky-header', type: RenderRowType.Header });
 
-const gridLoadingDots = (
-  <div className={'flex h-full items-center gap-1.5'}>
-    {GRID_LOADING_DOT_COLORS.map((color, index) => (
-      <span
-        key={color}
-        className={'h-1.5 w-1.5 animate-bounce rounded-full'}
-        style={{
-          animationDelay: `${index * 120}ms`,
-          animationDuration: '900ms',
-          backgroundColor: color,
-        }}
-      />
-    ))}
-  </div>
-);
+/**
+ * The loading row. For a view still reading its rows it reports how many it
+ * read, so a slow, large source never looks like an empty result.
+ */
+function GridLoadingRow() {
+  return (
+    <RowsLoadingRow
+      hydration={useGridHydration()}
+      testId={'grid-loading-indicator'}
+      progressTestId={'grid-loading-progress'}
+    />
+  );
+}
 
 function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
-  const { rows: data, rowResizeStore } = useGridContext();
+  const { rows: data, rowOrders } = useGridContext();
   const { handleResizeStart, isResizing } = useColumnResize(columns);
   const { dataSource, embeddedHeight, isDocumentBlock, paddingEnd } = useDatabaseContext();
   const isHistoryPreview = dataSource?.type === 'history';
 
-  const { parentRef, virtualizer, columnVirtualizer, scrollMarginTop, isReady } = useGridVirtualizer({
-    data,
-    columns,
-  });
+  const { parentRef, virtualizer, columnVirtualizer, getColumnWidth, scrollMarginTop, isReady, pinColumnHeader } =
+    useGridVirtualizer({
+      data,
+      columns,
+    });
 
   const rowItems = virtualizer.getVirtualItems();
-  const columnItems = columnVirtualizer.getVirtualItems();
+  // Rows take the column items as a prop: a sideways scroll that renders the
+  // same columns keeps every row's render.
+  const columnItems = useStableVirtualItems(columnVirtualizer.getVirtualItems());
   const totalSize = columnVirtualizer.getTotalSize();
   const gridContentHeight = virtualizer.getTotalSize();
   const embeddedViewportStyle = getEmbeddedGridViewportStyle({
     contentHeight: gridContentHeight,
     embeddedHeight,
     isDocumentBlock,
+    isLoading: rowOrders === undefined,
   });
 
   const contextValue = useGridDnd(columns, virtualizer, columnVirtualizer);
@@ -65,59 +71,26 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
   const handleMouseEnter = useCallback(() => setIsHover(true), []);
   const handleMouseLeave = useCallback(() => setIsHover(false), []);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
-  const rowsHeightRef = useRef<Map<string, number>>(new Map());
-  const [isScrolling, setIsScrolling] = useState(false);
   const { setShowStickyHeader } = useGridContext();
   const stickyHeaderVisibleRef = useRef<boolean | null>(null);
-  const rowIndexByKey = useMemo(
-    () => new Map(data.map((rowData, index) => [getRenderRowKey(rowData), index] as const)),
-    [data]
-  );
 
-  const onResizeRow = useCallback(
-    (rowKey: string, maxCellHeight: number) => {
-      const index = rowIndexByKey.get(rowKey);
-
-      if (index === undefined) return;
-
-      if (rowsHeightRef.current.has(rowKey) && rowsHeightRef.current.get(rowKey) === maxCellHeight) {
-        return; // No change in height, no need to resize
-      }
-
-      rowsHeightRef.current.set(rowKey, maxCellHeight);
-
-      virtualizer.resizeItem(index, maxCellHeight);
-    },
-    [rowIndexByKey, virtualizer]
-  );
-
+  // TanStack keeps the column sizes it computed until `measure()`, whatever
+  // `estimateSize` returns since. `getColumnWidth` is new whenever a width may
+  // change: new columns, or the New property column's fill once the grid or its
+  // paddings resize. While a column is dragged to a new width, its header
+  // follows the pointer outside React: re-measure when the drag ends.
   useEffect(() => {
     if (!isResizing) {
       columnVirtualizer.measure();
     }
-  }, [columnVirtualizer, isResizing, columns]);
-
-  const isScrollingRef = useRef(false);
-
-  useEffect(() => {
-    isScrollingRef.current = isScrolling;
-  }, [isScrolling]);
-
-  useEffect(
-    () =>
-      rowResizeStore.subscribe((rowKey, maxCellHeight) => {
-        if (!isScrollingRef.current) onResizeRow(rowKey, maxCellHeight);
-      }),
-    [onResizeRow, rowResizeStore]
-  );
+  }, [columnVirtualizer, isResizing, columns, getColumnWidth]);
 
   useEffect(() => {
     const scrollElement = virtualizer.scrollElement;
     const gridElement = parentRef.current;
 
-    if (!scrollElement || !gridElement) return;
-
-    let timeout: NodeJS.Timeout;
+    // Embedded grids have no external sticky header to position.
+    if (!scrollElement || !gridElement || !stickyHeaderRef.current) return;
 
     const onScroll = () => {
       const gridRect = gridElement.getBoundingClientRect();
@@ -137,17 +110,6 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
         stickyHeader.style.pointerEvents = shouldShowStickyHeader ? 'auto' : 'none';
         setShowStickyHeader(shouldShowStickyHeader);
       }
-
-      if (!isScrollingRef.current) {
-        isScrollingRef.current = true;
-        setIsScrolling(true);
-      }
-
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        isScrollingRef.current = false;
-        setIsScrolling(false);
-      }, 1000);
     };
 
     onScroll();
@@ -155,7 +117,6 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
 
     scrollElement.addEventListener('scroll', onScroll, scrollListenerOptions);
     return () => {
-      clearTimeout(timeout);
       scrollElement.removeEventListener('scroll', onScroll, scrollListenerOptions);
     };
   }, [isHistoryPreview, parentRef, scrollMarginTop, virtualizer.scrollElement, setShowStickyHeader]);
@@ -186,130 +147,132 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
 
   return (
     <GridDragContext.Provider value={contextValue}>
-      <div
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        ref={parentRef}
-        className={cn(
-          'appflowy-custom-scroller appflowy-hidden-horizontal-scrollbar',
-          isDocumentBlock && 'min-h-0',
-          isDocumentBlock && embeddedViewportStyle?.height === undefined && 'flex-1'
-        )}
-        style={{
-          height: embeddedViewportStyle?.height,
-          maxHeight: embeddedViewportStyle?.maxHeight,
-          overflowY: 'auto',
-          overflowX: 'auto',
-          scrollBehavior: 'auto',
-        }}
-        onScroll={handleScroll}
-      >
+      {/* One tooltip provider for the grid's rows and cells, not one per tooltip (W8). */}
+      <TooltipGroupProvider>
         <div
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          ref={parentRef}
+          data-parity-id='dash-widget-grid-scrollbar'
+          className={cn(
+            'appflowy-custom-scroller appflowy-hidden-horizontal-scrollbar',
+            isDocumentBlock && 'min-h-0',
+            isDocumentBlock && embeddedViewportStyle?.height === undefined && 'flex-1'
+          )}
           style={{
-            height: gridContentHeight,
-            position: 'relative',
-            opacity: isReady ? 1 : 0, // Hide content until parent offset is stable to prevent scroll jumps
+            height: embeddedViewportStyle?.height,
+            maxHeight: embeddedViewportStyle?.maxHeight,
+            overflowY: 'auto',
+            overflowX: 'auto',
+            scrollBehavior: 'auto',
           }}
+          onScroll={handleScroll}
         >
-          {rowItems.map((row) => {
-            const rowData = data[row.index];
-            const rowId = rowData.rowId;
-            const isPlaceholderRow = rowData.type === RenderRowType.PlaceholderRow;
-            const isFullWidthControlRow =
-              rowData.type === RenderRowType.NewRow ||
-              rowData.type === RenderRowType.LoadMoreRow ||
-              rowData.type === RenderRowType.GroupHeader ||
-              rowData.type === RenderRowType.GroupSeparator;
+          <div
+            style={{
+              height: gridContentHeight,
+              position: 'relative',
+              opacity: isReady ? 1 : 0, // Hide content until parent offset is stable to prevent scroll jumps
+            }}
+          >
+            {rowItems.map((row) => {
+              const rowData = data[row.index];
+              const rowId = rowData.rowId;
+              const isPlaceholderRow = rowData.type === RenderRowType.PlaceholderRow;
+              const isPinnedHeader = pinColumnHeader && rowData.type === RenderRowType.Header;
+              const isFullWidthControlRow =
+                rowData.type === RenderRowType.NewRow ||
+                rowData.type === RenderRowType.LoadMoreRow ||
+                rowData.type === RenderRowType.GroupHeader ||
+                rowData.type === RenderRowType.GroupSeparator;
 
-            return (
-              <div
-                key={row.key}
-                data-row-id={rowId}
-                data-row-key={getRenderRowKey(rowData)}
-                data-index={row.index}
-                ref={virtualizer.measureElement}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
-                  display: 'flex',
-                  right: isPlaceholderRow ? 0 : undefined,
-                  pointerEvents: isPlaceholderRow ? 'none' : undefined,
-                  zIndex: rowData.type === RenderRowType.NewRow ? 1 : undefined,
-                }}
-              >
-                {isPlaceholderRow ? (
-                  <div
-                    data-testid={'grid-loading-indicator'}
-                    className={'flex h-9 w-full items-center justify-center'}
-                    aria-label={'Loading rows'}
-                    role={'status'}
-                  >
-                    {gridLoadingDots}
-                  </div>
-                ) : isFullWidthControlRow ? (
-                  <div
-                    style={{
-                      paddingLeft: columnItems[0]?.start,
-                      paddingRight: isDocumentBlock ? 0 : PADDING_INLINE,
-                      width: totalSize - (paddingEnd ?? 0),
-                    }}
-                  >
-                    {rowData.type === RenderRowType.LoadMoreRow ? (
-                      <GridLoadMoreRow remainingCount={rowData.remainingRowCount ?? 0} />
-                    ) : rowData.type === RenderRowType.GroupHeader ? (
-                      <GridGroupHeader data={rowData} />
-                    ) : rowData.type === RenderRowType.GroupSeparator ? (
-                      <div aria-hidden className='h-3 min-w-full bg-fill-content' />
-                    ) : (
-                      <GridNewRow groupFieldId={rowData.groupFieldId} groupId={rowData.groupId} />
-                    )}
-                  </div>
-                ) : (
-                  <GridVirtualRow
-                    row={row}
-                    columns={columns}
-                    data={data}
-                    totalSize={totalSize}
-                    columnItems={columnItems}
-                    onResizeColumnStart={handleResizeStart}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-        {!isDocumentBlock && (
-          <DatabaseStickyTopOverlay>
-            <GridStickyHeader
-              // eslint-disable-next-line
-              // @ts-ignore
-              row={{
-                index: 0,
-              }}
-              ref={stickyHeaderRef}
-              columns={columns}
-              data={[{ key: 'sticky-header', type: RenderRowType.Header }]}
-              totalSize={totalSize}
-              columnItems={columnItems}
+              return (
+                <div
+                  key={row.key}
+                  data-row-id={rowId}
+                  data-row-key={getRenderRowKey(rowData)}
+                  data-index={row.index}
+                  ref={virtualizer.measureElement}
+                  className={isPinnedHeader ? 'bg-dash-card-bg' : undefined}
+                  style={{
+                    position: isPinnedHeader ? 'sticky' : 'absolute',
+                    top: 0,
+                    left: isPinnedHeader ? undefined : 0,
+                    width: isPinnedHeader ? totalSize : undefined,
+                    transform: isPinnedHeader
+                      ? undefined
+                      : `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
+                    display: 'flex',
+                    right: isPlaceholderRow ? 0 : undefined,
+                    pointerEvents: isPlaceholderRow ? 'none' : undefined,
+                    zIndex: isPinnedHeader ? 2 : rowData.type === RenderRowType.NewRow ? 1 : undefined,
+                  }}
+                >
+                  {isPlaceholderRow ? (
+                    <GridLoadingRow />
+                  ) : isFullWidthControlRow ? (
+                    <div
+                      style={{
+                        paddingLeft: columnItems[0]?.start,
+                        paddingRight: isDocumentBlock ? 0 : PADDING_INLINE,
+                        width: totalSize - (paddingEnd ?? 0),
+                      }}
+                    >
+                      {rowData.type === RenderRowType.LoadMoreRow ? (
+                        <GridLoadMoreRow remainingCount={rowData.remainingRowCount ?? 0} />
+                      ) : rowData.type === RenderRowType.GroupHeader ? (
+                        <GridGroupHeader data={rowData} />
+                      ) : rowData.type === RenderRowType.GroupSeparator ? (
+                        <div aria-hidden className='h-3 min-w-full bg-fill-content' />
+                      ) : (
+                        <GridNewRow groupFieldId={rowData.groupFieldId} groupId={rowData.groupId} />
+                      )}
+                    </div>
+                  ) : (
+                    <GridVirtualRow
+                      rowIndex={row.index}
+                      rowData={rowData}
+                      columns={columns}
+                      totalSize={totalSize}
+                      columnItems={columnItems}
+                      onResizeColumnStart={handleResizeStart}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {!isDocumentBlock && (
+            <DatabaseStickyTopOverlay>
+              <GridStickyHeader
+                ref={stickyHeaderRef}
+                columns={columns}
+                rowData={STICKY_HEADER_ROW}
+                totalSize={totalSize}
+                columnItems={columnItems}
+                onScrollLeft={handleScrollLeft}
+                onResizeColumnStart={handleResizeStart}
+              />
+            </DatabaseStickyTopOverlay>
+          )}
+
+          <DatabaseStickyBottomOverlay scrollElement={virtualizer.scrollElement}>
+            <DatabaseStickyHorizontalScrollbar
               onScrollLeft={handleScrollLeft}
-              onResizeColumnStart={handleResizeStart}
+              ref={bottomScrollbarRef}
+              totalSize={totalSize}
+              visible={Boolean(isHover && totalSize)}
             />
-          </DatabaseStickyTopOverlay>
-        )}
-
-        <DatabaseStickyBottomOverlay scrollElement={virtualizer.scrollElement}>
-          <DatabaseStickyHorizontalScrollbar
-            onScrollLeft={handleScrollLeft}
-            ref={bottomScrollbarRef}
-            totalSize={totalSize}
-            visible={Boolean(isHover && totalSize)}
-          />
-        </DatabaseStickyBottomOverlay>
-      </div>
+          </DatabaseStickyBottomOverlay>
+        </div>
+      </TooltipGroupProvider>
     </GridDragContext.Provider>
   );
 }
 
-export default GridVirtualizer;
+/**
+ * Memoized: its only prop is memoized and the contexts it reads keep their
+ * values on a tick that only moves the loading progress, so such a tick stops
+ * at the grid provider instead of re-rendering every row and cell.
+ */
+export default memo(GridVirtualizer);

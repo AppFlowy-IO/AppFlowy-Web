@@ -22,7 +22,9 @@ import {
   isDatabaseContainer,
   isDatabaseLayout,
 } from '@/application/view-utils';
+import { throwIfAborted } from '@/application/utils/shared-request';
 import { findSharedAccessLevel, findView } from '@/components/_shared/outline/utils';
+import { recordMentionViewOpened } from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 import { CollabDocResetPayload } from '@/components/ws/sync/types';
 import { Log } from '@/utils/log';
 import { getPlatform } from '@/utils/platform';
@@ -228,6 +230,7 @@ export function useViewOperations({
           throw new Error('Workspace not found');
         }
 
+        throwIfAborted(options?.signal);
         let view = findView(outline || [], viewId);
 
         if (!view && !isSubDocument && !options?.databaseId) {
@@ -247,6 +250,8 @@ export function useViewOperations({
         }
 
         if (loadAwareness) {
+          // The mention picker's local candidates count this open at once.
+          recordMentionViewOpened(currentWorkspaceId, viewId);
           // Add recent pages when view is loaded (fire and forget)
           void (async () => {
             try {
@@ -268,6 +273,7 @@ export function useViewOperations({
           databaseId: databaseIdHint,
           databaseMetadataOnly: options?.databaseMetadataOnly,
           forceFetch: options?.forceFetch,
+          ...(options?.signal ? { signal: options.signal } : {}),
         });
 
         // Use detected collab type, or override for sub-documents
@@ -291,6 +297,7 @@ export function useViewOperations({
             databaseId: collabObjectId,
             databaseMetadataOnly: options?.databaseMetadataOnly,
             forceFetch: options?.forceFetch,
+            ...(options?.signal ? { signal: options.signal } : {}),
           });
 
           doc = canonical.doc;
@@ -301,22 +308,24 @@ export function useViewOperations({
           });
         }
 
+        throwIfAborted(options?.signal);
         // Store metadata on docs that this load owns so callers can bind sync
-        // after render. Metadata-only database loads are auxiliary reads of the
-        // canonical database Y.Doc, which may already be owned and bound by the
-        // page hosting this linked view. Reassigning its view identity (or
+        // after render. Metadata reads and embedded views share the canonical
+        // database Y.Doc, which may already be owned and bound by the page
+        // hosting this linked view. Reassigning its view identity (or
         // clearing its sync flag) makes AppPage reject the still-current doc and
         // leaves the database behind a permanent transition overlay.
         const docWithMeta = doc as YDocWithMeta;
+        const preserveViewMetadata = options?.databaseMetadataOnly || options?.preserveViewMetadata;
 
         docWithMeta.object_id = collabObjectId;
         docWithMeta._collabType = collabType;
 
-        if (!options?.databaseMetadataOnly || docWithMeta.view_id === undefined) {
+        if (!preserveViewMetadata || docWithMeta.view_id === undefined) {
           docWithMeta.view_id = viewId;
         }
 
-        if (!options?.databaseMetadataOnly || docWithMeta._syncBound === undefined) {
+        if (!preserveViewMetadata || docWithMeta._syncBound === undefined) {
           docWithMeta._syncBound = false;
         }
 
@@ -500,6 +509,7 @@ export function useViewOperations({
           case ViewLayout.Gallery:
           case ViewLayout.Feed:
           case ViewLayout.Timeline:
+          case ViewLayout.Dashboard:
             searchParams.set('r', blockId);
             break;
           default:

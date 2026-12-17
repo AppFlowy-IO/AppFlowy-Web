@@ -6,20 +6,17 @@ import { defineConfig, loadEnv, type ViteDevServer } from 'vite';
 import istanbul from 'vite-plugin-istanbul';
 import svgr from 'vite-plugin-svgr';
 import { totalBundleSize } from 'vite-plugin-total-bundle-size';
-import { stripTestIdPlugin } from './vite-plugin-strip-testid';
+import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { VITE_DEDUPED_DEPENDENCIES, VITE_OPTIMIZED_DEPENDENCIES } from './vite.dependencies';
 import compatibilityPolicy from './src/application/compatibility/web-server-compatibility.json';
+import publicBuildSettings from './src/config/public-build-settings.json';
 
 const resourcesPath = path.resolve(__dirname, '../resources');
-const isDev = process.env.NODE_ENV ? process.env.NODE_ENV === 'development' : true;
-const isProd = process.env.NODE_ENV === 'production';
 const isTest = process.env.NODE_ENV === 'test' || process.env.COVERAGE === 'true';
 const webClientVersion = process.env.APPFLOWY_WEB_VERSION || compatibilityPolicy.reviewed_through_client_version;
 
 // Namespace redirect plugin for dev mode - mirrors deploy/server.ts behavior
-function namespaceRedirectPlugin() {
-  const baseURL = process.env.APPFLOWY_BASE_URL || 'http://localhost:8000';
-
+function namespaceRedirectPlugin(baseURL = 'http://localhost:8000') {
   return {
     name: 'namespace-redirect',
     apply: 'serve' as const,
@@ -109,29 +106,38 @@ function namespaceRedirectPlugin() {
 // locally (no favicon / title / image). The handler uses Node's IncomingMessage
 // / ServerResponse, which is exactly what the connect dev-server middleware
 // passes, so we can invoke it directly.
-function linkPreviewApiPlugin() {
+function linkPreviewApiPlugin(configuredBaseURL?: string) {
   return {
     name: 'link-preview-api',
     apply: 'serve' as const,
     configureServer(server: ViteDevServer) {
       server.middlewares.use((req, res, next) => {
-        if (!req.url || !req.url.startsWith('/api/link-preview')) {
+        const pathname = req.url?.split('?')[0];
+        const youtube = pathname === '/api/youtube-audio';
+        const pdf = pathname === '/api/pdf-proxy';
+
+        if (!youtube && !pdf && pathname !== '/api/link-preview') {
           return next();
         }
 
+        const backend = youtube && configuredBaseURL ? new URL(configuredBaseURL) : undefined;
+        const localCloud = backend?.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(backend.hostname) && ['8000', '8100'].includes(backend.port);
+        const baseURL = localCloud ? process.env.APPFLOWY_DEV_API_PROXY_TARGET || LOCAL_GATEWAY_TARGET : configuredBaseURL;
+
         server
-          .ssrLoadModule('/api/link-preview.ts')
+          .ssrLoadModule(youtube ? '/api/youtube-audio.ts' : pdf ? '/api/pdf-proxy.ts' : '/api/link-preview.ts')
           .then((mod) =>
-            (mod.default as (req: IncomingMessage, res: ServerResponse) => Promise<void>)(
+            (mod.default as (req: IncomingMessage, res: ServerResponse, options?: { baseURL?: string }) => Promise<void>)(
               req as IncomingMessage,
-              res as ServerResponse
+              res as ServerResponse,
+              youtube ? { baseURL } : undefined
             )
           )
           .catch((error: unknown) => {
-            server.config.logger.error(`[link-preview] ${error instanceof Error ? error.message : String(error)}`);
+            server.config.logger.error(`[local-api] ${error instanceof Error ? error.message : String(error)}`);
             res.statusCode = 502;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(JSON.stringify({ error: 'Failed to fetch link preview' }));
+            res.end(JSON.stringify(youtube ? { code: 502, message: 'Failed to load YouTube import handler' } : { error: pdf ? 'Failed to load PDF' : 'Failed to fetch link preview' }));
           });
       });
     },
@@ -162,8 +168,9 @@ async function isLocalGatewayRunning(): Promise<boolean> {
  * reaches them through these proxies instead; in production nginx serves all
  * of them on one domain and the client never uses the dev server.
  *
- * The API target is detected once when the dev server starts (restart it after
- * starting or stopping the gateway). APPFLOWY_DEV_API_PROXY_TARGET,
+ * General API traffic is detected once when the dev server starts. Workspace
+ * usage always goes to the gateway: Cloud does not implement that endpoint,
+ * and the gateway may start after Vite. APPFLOWY_DEV_API_PROXY_TARGET,
  * APPFLOWY_DEV_WS_PROXY_TARGET and APPFLOWY_DEV_BILLING_PROXY_TARGET override
  * the detection. WebSocket traffic always goes to the cloud unless overridden,
  * because the gateway does not proxy it. The client sends requests here only
@@ -180,6 +187,10 @@ async function localDevProxyConfig() {
   console.warn(`[local-dev] proxying /api -> ${apiTarget}, /ws -> ${wsTarget}, /billing -> ${billingTarget}`);
 
   return {
+    '^/api/workspace/[^/]+/usage-and-limit(?:\\?.*)?$': {
+      target: explicitApiTarget || LOCAL_GATEWAY_TARGET,
+      changeOrigin: true,
+    },
     '/api': { target: apiTarget, changeOrigin: true },
     '/ws': { target: wsTarget, changeOrigin: true, ws: true },
     '/billing': { target: billingTarget, changeOrigin: true },
@@ -188,23 +199,27 @@ async function localDevProxyConfig() {
 
 export default defineConfig(async ({ command, mode }) => {
   // Vite evaluates this config before loading .env files into the app environment.
-  const env = loadEnv(mode, process.cwd(), '');
+  const env = loadEnv(mode, process.cwd(), ['APPFLOWY_', 'PORT']);
+  // Only the listed settings enter the browser. New names win even when intentionally empty.
+  const browserConfig = Object.fromEntries(
+    Object.entries(publicBuildSettings).map(([key, publicName]) => [key, env[publicName] ?? env[key]])
+  );
+  const isDev = command === 'serve';
   // Dev server only; `vite build` (production) and config loads in test mode skip the proxies.
   const localDevProxy = command === 'serve' && mode !== 'test' ? await localDevProxyConfig() : {};
 
   return {
     define: {
+      __APPFLOWY_PUBLIC_CONFIG__: JSON.stringify(browserConfig),
       __APPFLOWY_WEB_VERSION__: JSON.stringify(webClientVersion),
-      'process.env.EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED': JSON.stringify(
-        env.EXPERIMENTAL_DATABASE_VIEW_CREATION_ENABLED ?? 'false'
-      ),
     },
     plugins: [
+      viteStaticCopy({ targets: ['cmaps', 'standard_fonts', 'wasm'].map((directory) => ({
+        src: path.resolve(__dirname, `node_modules/pdfjs-dist/${directory}`), dest: 'pdfjs',
+      })) }),
       react(),
-      isDev ? namespaceRedirectPlugin() : undefined,
-      isDev ? linkPreviewApiPlugin() : undefined,
-      // Strip data-testid attributes in production builds
-      isProd ? stripTestIdPlugin() : undefined,
+      isDev ? namespaceRedirectPlugin(browserConfig.APPFLOWY_BASE_URL || undefined) : undefined,
+      isDev ? linkPreviewApiPlugin(browserConfig.APPFLOWY_BASE_URL) : undefined,
       svgr({
         svgrOptions: {
           prettier: false,
@@ -251,7 +266,9 @@ export default defineConfig(async ({ command, mode }) => {
         : undefined,
       process.env.ANALYZE_MODE
         ? visualizer({
-            emitFile: true,
+            // Reports contain the module graph and must stay outside the static web root.
+            filename: 'coverage/bundle/stats.html',
+            emitFile: false,
           })
         : undefined,
       process.env.ANALYZE_MODE
@@ -279,7 +296,7 @@ export default defineConfig(async ({ command, mode }) => {
           rewrite: (path) => path.replace(/^\/s3/, ''),
         },
         '/gotrue': {
-          target: 'http://localhost:9999',
+          target: process.env.APPFLOWY_DEV_GOTRUE_PROXY_TARGET || 'http://localhost:9999',
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/gotrue/, ''),
         },
@@ -289,26 +306,33 @@ export default defineConfig(async ({ command, mode }) => {
       cors: false,
       sourcemapIgnoreList: false,
     },
-    envPrefix: ['APPFLOWY'],
+    // Vite's automatic prefix matching would also expose unrelated or newly added settings.
+    // Built-in DEV, MODE and BASE_URL remain available.
+    envPrefix: [],
     esbuild: {
-      keepNames: true,
-      sourcesContent: true,
-      sourcemap: true,
-      minifyIdentifiers: false, // Disable identifier minification in development
-      minifySyntax: false, // Disable syntax minification in development
+      keepNames: isDev,
       drop: !isDev ? ['debugger'] : [],
       pure: !isDev ? ['console.log', 'console.debug'] : [],
     },
     build: {
+      sourcemap: false,
+      minify: 'esbuild',
       target: `esnext`,
       reportCompressedSize: true,
       chunkSizeWarningLimit: 1600,
-      rollupOptions: isProd
+      rollupOptions: !isDev
         ? {
             output: {
               chunkFileNames: 'static/js/[name]-[hash].js',
               entryFileNames: 'static/js/[name]-[hash].js',
-              assetFileNames: 'static/[ext]/[name]-[hash].[ext]',
+              // Browsers only run a module script, such as the PDF.js worker, when it is
+              // served as JavaScript, and common MIME maps (Debian's nginx mime.types and
+              // deploy/routes.ts) know `.js` but not `.mjs`. Emitting `.mjs` assets as `.js`
+              // keeps them loadable on any server (AppFlowy-IO/AppFlowy#9116).
+              assetFileNames: ({ names }) =>
+                names.some((name) => name.endsWith('.mjs'))
+                  ? 'static/js/[name]-[hash].js'
+                  : 'static/[ext]/[name]-[hash].[ext]',
               manualChunks(id) {
                 if (
                   // id.includes('/react@') ||
@@ -338,6 +362,7 @@ export default defineConfig(async ({ command, mode }) => {
       dedupe: [...VITE_DEDUPED_DEPENDENCIES],
       alias: [
         { find: '@protobufjs/inquire', replacement: path.resolve(__dirname, 'src/shims/protobufjs-inquire.cjs') },
+        { find: /^long$/, replacement: path.resolve(__dirname, 'src/shims/protobufjs-long.cjs') },
         { find: 'src/', replacement: `${__dirname}/src/` },
         { find: '@/', replacement: `${__dirname}/src/` },
       ],

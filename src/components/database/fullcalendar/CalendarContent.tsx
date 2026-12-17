@@ -9,6 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import './FullCalendar.styles.scss';
 
 import { useDatabaseContext } from '@/application/database-yjs';
+import { RowsLoadingPill } from '@/components/database/components/loading/RowsLoadingRow';
 import { useConditionsContext } from '@/components/database/components/conditions/context';
 import { AddButton } from '@/components/database/fullcalendar/AddButton';
 import { useCalendarDraft } from '@/components/database/fullcalendar/draft/useCalendarDraft';
@@ -58,6 +59,10 @@ export const useEventContext = () => {
 
   return context;
 };
+
+// FullCalendar compares `eventOrder` by identity: a new array on every render
+// would make it rebuild the content of every event.
+const TIME_GRID_EVENT_ORDER = ['start', 'title'];
 
 /**
  * Calendar data and handlers interface for parent components
@@ -112,7 +117,7 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
   } = useCalendarHandlers();
 
   // Get calendar data and setup
-  const { events, emptyEvents, firstDayOfWeek } = useFullCalendarSetup(
+  const { events, emptyEvents, loading, firstDayOfWeek } = useFullCalendarSetup(
     newEventRowIds,
     openEventRowId,
     updateEventRowIds,
@@ -178,6 +183,12 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
       return newSet;
     });
   }, []);
+
+  // Every event reads this context: a new value on each render would re-render them all.
+  const eventContext = useMemo(
+    () => ({ clearNewEvent, setOpenEventRowId, markEventAsNew, markEventAsUpdate, clearUpdateEvent }),
+    [clearNewEvent, markEventAsNew, markEventAsUpdate, clearUpdateEvent]
+  );
 
   // Empty slots remain local until the user edits or explicitly submits the editor.
   const handleAdd = useCallback(
@@ -492,10 +503,13 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
 
   return (
     <CalendarDraftContext.Provider value={draftContext}>
-      <EventContext.Provider
-        value={{ clearNewEvent, setOpenEventRowId, markEventAsNew, markEventAsUpdate, clearUpdateEvent }}
-      >
-        <div ref={setContainerRef} style={containerStyle} className={containerClassName}>
+      <EventContext.Provider value={eventContext}>
+        <div
+          ref={setContainerRef}
+          style={containerStyle}
+          className={containerClassName}
+          aria-busy={loading ? 'true' : undefined}
+        >
           <FullCalendar
             initialView={currentView}
             views={CALENDAR_CUSTOM_VIEWS}
@@ -527,7 +541,7 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
             moreLinkContent={renderMoreLinkContent}
             dayPopoverFormat={dayPopoverFormat}
             // eslint-disable-next-line
-            eventOrder={isTimeGridView(currentView) ? ['start', 'title'] : (eventOrder as any)}
+            eventOrder={isTimeGridView(currentView) ? TIME_GRID_EVENT_ORDER : (eventOrder as any)}
             eventOrderStrict={false}
             editable={permissions.editable}
             selectable={permissions.selectable}
@@ -540,6 +554,8 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
             fixedMirrorParent={document.body}
             dragScroll={true}
           />
+          {/* Rows still loading: the month is not the result yet, so it never reads as empty. */}
+          {loading ? <RowsLoadingPill testId={'calendar-loading-indicator'} /> : null}
         </div>
         <AddButton
           ref={addButtonRef}

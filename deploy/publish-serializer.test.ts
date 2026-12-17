@@ -156,8 +156,11 @@ describe('serializePublishedPage', () => {
       ).toBe('<figure><img src="https://x/1.png" alt=""></figure>');
     });
 
-    it('renders embedded database blocks as nothing', () => {
-      expect(body([blk('grid', null, { view_id: 'x' })])).toBe('');
+    it.each(['grid', 'dashboard'])('leaves embedded %s rendering to the client', (type) => {
+      expect(body([blk(type, null, { view_id: 'x' })])).toBe('');
+      expect(body([blk(type, null, { view_id: 'x' }, [blk('paragraph', [leaf('Nested content')])])])).toBe(
+        '<p>Nested content</p>'
+      );
     });
 
     it('skips the outline block, whose headings are already rendered', () => {
@@ -335,6 +338,13 @@ describe('links to other published pages', () => {
   };
 
   const hrefs = new Map([[childId, '/docs/child-page']]);
+
+  it('falls back before repeated references expand beyond the SSR work budget', () => {
+    const subpage = blk('sub_page', null, { view_id: childId });
+    const snapshot = doc(Array(5).fill(subpage), '', { childViews: [{ view_id: childId, name: 'a'.repeat(1024 * 1024) }] });
+
+    expect(serializePublishedPage(snapshot)).toEqual({ ok: false, reason: 'resource_limit' });
+  });
 
   it('links sub-page blocks and page mentions when their URL resolved', () => {
     expect(render([blk('sub_page', null, { view_id: childId })], hrefs)).toBe(

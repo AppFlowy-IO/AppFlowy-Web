@@ -11,6 +11,7 @@ import { isSameUserUid } from '@/application/user-uid';
 import { notify } from '@/components/_shared/notify';
 import { useLoadMentionableUsers, useGetSubscriptions, useUserWorkspaceInfo } from '@/components/app/app.hooks';
 import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
+import { useWorkspaceSubscriptionPlan } from '@/components/app/hooks/useWorkspaceSubscriptionPlan';
 import { CopyLink } from '@/components/app/share/CopyLink';
 import { GeneralAccess } from '@/components/app/share/GeneralAccess';
 import { InviteGuest } from '@/components/app/share/InviteGuest';
@@ -18,12 +19,12 @@ import { PeopleWithAccess } from '@/components/app/share/PeopleWithAccess';
 import { ShareSectionType } from '@/components/app/share/shareSectionType';
 import { UpgradeBanner } from '@/components/app/share/UpgradeBanner';
 import { useCurrentUser } from '@/components/main/app.hooks';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 
 import type { ShareAccessRefreshResult } from './useShareAccessDetails';
 
 function SharePanel({
   viewId,
+  shareUrl,
   people,
   groups,
   editableGroupIds,
@@ -33,12 +34,14 @@ function SharePanel({
   updateGroupInAccessList,
   hasFullAccess,
   canManageFullAccess,
+  canManageGroupAccess: serverCanManageGroupAccess,
   disablePersonAccessChanges,
   currentUserAccessLevel,
   generalAccessLevel,
   sectionType,
 }: {
   viewId: string;
+  shareUrl?: string;
   people: IPeopleWithAccessType[];
   groups: WorkspaceGroupViewPermission[];
   editableGroupIds: ReadonlySet<string>;
@@ -48,6 +51,7 @@ function SharePanel({
   updateGroupInAccessList: (groupId: string, accessLevel: AccessLevel | null) => void;
   hasFullAccess: boolean;
   canManageFullAccess: boolean;
+  canManageGroupAccess?: boolean;
   disablePersonAccessChanges: boolean;
   currentUserAccessLevel?: AccessLevel;
   generalAccessLevel?: AccessLevel | null;
@@ -63,9 +67,10 @@ function SharePanel({
   const [mentionableError, setMentionableError] = useState<string | null>(null);
   const isOwner = role === Role.Owner || isSameUserUid(selectedWorkspace?.owner?.uid, currentUser?.uid);
   const isMember = role === Role.Member;
-  const showInviteControls = currentUserAccessLevel !== undefined && currentUserAccessLevel !== AccessLevel.ReadOnly;
-  // Page Full Access does not make a Guest part of the workspace group boundary.
-  const canManageGroupAccess = hasFullAccess && (isOwner || isMember);
+  const showInviteControls =
+    hasFullAccess || (currentUserAccessLevel !== undefined && currentUserAccessLevel !== AccessLevel.ReadOnly);
+  // Only older servers require the workspace role fallback.
+  const canManageGroupAccess = hasFullAccess && (serverCanManageGroupAccess ?? (isOwner || isMember));
 
   // Load mentionable users
   const loadMentionableData = useCallback(async () => {
@@ -112,7 +117,9 @@ function SharePanel({
   const getSubscriptions = useGetSubscriptions();
 
   const isHosted = useIsOfficialHosted();
-  const { activeSubscriptionPlan } = useSubscriptionPlan(getSubscriptions, {
+  const { activeSubscriptionPlan } = useWorkspaceSubscriptionPlan({
+    getSubscriptions,
+    workspaceId: selectedWorkspace?.id,
     enabled: showInviteControls && (isOwner || isMember),
   });
 
@@ -159,7 +166,7 @@ function SharePanel({
           sectionType={sectionType}
         />
         <GeneralAccess sectionType={sectionType} accessLevel={generalAccessLevel} />
-        <CopyLink />
+      <CopyLink url={shareUrl} />
       </div>
     </div>
   );

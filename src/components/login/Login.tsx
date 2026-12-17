@@ -82,7 +82,7 @@ export function Login({ redirectTo }: { redirectTo: string }) {
           <Logo className={'h-9 w-9'} />
           <div className={'text-xl font-semibold'}>{t('welcomeTo')} AppFlowy</div>
         </div>
-        <EmailLogin redirectTo={redirectTo} />
+        <EmailLogin redirectTo={redirectTo} samlEnabled={loginProviders.providers.includes(AuthProvider.SAML)} />
         <div
           className={
             'w-[300px] overflow-hidden whitespace-pre-wrap break-words text-center text-[12px] tracking-[0.36px] text-text-secondary'

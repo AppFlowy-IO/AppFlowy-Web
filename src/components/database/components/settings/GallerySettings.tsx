@@ -5,6 +5,7 @@ import { DatabaseViewLayout } from '@/application/types';
 import GalleryLayoutSettings, {
   GALLERY_POPOVER_SHELL_CLASS_NAME,
 } from '@/components/database/components/settings/GalleryLayoutSettings';
+import GallerySettingGroup from '@/components/database/components/settings/GallerySettingGroup';
 import Layout from '@/components/database/components/settings/Layout';
 import Properties from '@/components/database/components/settings/Properties';
 import {
@@ -17,6 +18,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 
 import type { ReactNode } from 'react';
+
+/** The Gallery settings rows; also rendered by a dashboard widget's settings host. */
+export function GallerySettingsItems() {
+  return (
+    <>
+      <Properties gallery />
+      <Layout currentLayout={DatabaseViewLayout.Gallery}>
+        <GalleryLayoutSettings />
+      </Layout>
+      <GallerySettingGroup />
+    </>
+  );
+}
 
 export function GallerySettings({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -35,13 +49,11 @@ export function GallerySettings({ children }: { children: ReactNode }) {
       </Tooltip>
       <DropdownMenuContent
         align='end'
-        className={cn(GALLERY_POPOVER_SHELL_CLASS_NAME, 'w-[240px] !min-w-[240px] p-1.5')}
+        className={cn(GALLERY_POPOVER_SHELL_CLASS_NAME, 'w-[240px] !min-w-[240px] p-2')}
         side='bottom'
       >
         <DropdownMenuGroup>
-          <Properties />
-          <Layout currentLayout={DatabaseViewLayout.Gallery} />
-          <GalleryLayoutSettings />
+          <GallerySettingsItems />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

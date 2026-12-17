@@ -5,11 +5,14 @@ import { ReactEditor, Slate, withReact } from 'slate-react';
 import * as Y from 'yjs';
 
 import { isDatabaseBlockType } from '@/application/database-block';
+import type { FirstBodyOwner } from '@/application/row-document/first-body-owner';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { withYjs, YjsEditor } from '@/application/slate-yjs/plugins/withYjs';
 import { ensureValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { CollabOrigin, YDoc } from '@/application/types';
+import { useVideoUploadAccount } from '@/components/editor/components/blocks/video/video-upload-ownership';
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { notify } from '@/components/_shared/notify';
 import { DockableOutline } from '@/components/editor/components/blocks/outline/DockableOutline';
 import { OutlineNavigationProvider } from '@/components/editor/components/blocks/outline/OutlineNavigation';
@@ -81,16 +84,19 @@ function isDatabaseBlockLifecycleOperation(editor: YjsEditor, op: Operation): bo
 
 function CollaborativeEditor({
   doc,
+  firstBody,
   dockableOutline = false,
   onEditorConnected,
   onSelectionChange,
 }: {
   doc: YDoc;
+  firstBody?: FirstBodyOwner;
   dockableOutline?: boolean;
   onEditorConnected?: (editor: YjsEditor) => void;
   onSelectionChange?: (editor: YjsEditor) => void;
 }) {
   const context = useEditorContext();
+  const uploadAccount = useAuthenticatedUserIdOptional();
   const contextRef = useRef(context);
 
   contextRef.current = context;
@@ -168,30 +174,47 @@ function CollaborativeEditor({
     },
     [onSelectionChange, debounceCalculateWordCount]
   );
+  // Keep the editor and its history across profile changes, while selection
+  // updates use the current awareness callback rather than its initial avatar.
+  const selectionChangeRef = useRef(handleSelectionChange);
 
+  useLayoutEffect(() => {
+    selectionChangeRef.current = handleSelectionChange;
+  }, [handleSelectionChange]);
+
+  const retainedEditor = useRef<YjsEditor>();
   const editor = useMemo(
-    () =>
-      doc &&
-      (withPlugins(
+    () => {
+      // The detached row-page owner already rebound this mounted editor after
+      // replaying staged input. Preserve its DOM and selection across handoff.
+      if (retainedEditor.current?.sharedRoot.doc === doc) return retainedEditor.current;
+      const next = withPlugins(
         withReact(
           withYHistory(
             withYjs(createEditor(), doc, {
+              firstBody,
               readOnly,
               localOrigin: CollabOrigin.Local,
               readSummary,
               onContentChange,
               uploadFile,
               id: viewId,
-              onSelectionChange: handleSelectionChange,
+              onSelectionChange: (editor) => selectionChangeRef.current(editor),
             })
           ),
           clipboardFormatKey
         ),
         () => contextRef.current
-      ) as YjsEditor),
+      ) as YjsEditor;
+
+      retainedEditor.current = next;
+      return next;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [viewId, doc]
   );
+
+  useVideoUploadAccount(editor, uploadAccount);
 
   const databaseDeletionTracker = useMemo(() => createDatabaseBlockDeletionTracker(
     () => ({
@@ -382,7 +405,10 @@ function CollaborativeEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
-  const key = `${viewId}:${doc.version}`;
+  // A first-body handoff changes the backing document, not the mounted Slate
+  // editor. A genuinely new editor (including a restore) still remounts Slate.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const key = useMemo(() => `${viewId}:${doc.clientID}`, [editor, viewId]);
 
   return (
     <Slate key={key} editor={editor} initialValue={defaultInitialValue} onChange={handleSlateChange}>

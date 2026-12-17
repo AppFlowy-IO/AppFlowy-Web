@@ -1,5 +1,5 @@
 import { expect } from '@jest/globals';
-import { render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { DocumentHistoryModal } from '../DocumentHistoryModal';
@@ -26,7 +26,7 @@ jest.mock('@/components/editor', () => ({
 }));
 
 jest.mock('@/components/_shared/progress/ComponentLoading', () => () => null);
-jest.mock('../DocumentHistoryVersionList', () => ({ VersionList: () => null }));
+jest.mock('@/components/app/hooks/useServerInfo', () => ({ useIsOfficialHosted: () => false }));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -69,21 +69,98 @@ jest.mock('@/components/main/app.hooks', () => ({
 }));
 
 describe('DocumentHistoryModal version preview', () => {
+  const version = {
+    versionId: 'version-1',
+    parentId: null,
+    name: 'Version 1',
+    createdAt: new Date('2026-05-21T09:38:06Z'),
+    deletedAt: null,
+    editors: [1],
+  };
+
   beforeEach(() => {
     lastEditorProps = null;
     jest.clearAllMocks();
 
-    getCollabHistory.mockResolvedValue([
-      {
-        versionId: 'version-1',
-        parentId: null,
-        name: 'Version 1',
-        createdAt: new Date('2026-05-21T09:38:06Z'),
-        deletedAt: null,
-        editors: [1],
-      },
-    ]);
+    getCollabHistory.mockResolvedValue([version]);
     previewCollabVersion.mockResolvedValue(new Y.Doc());
+  });
+
+  it('shows a public preview error and only enables Restore after retrying the selected version', async () => {
+    previewCollabVersion.mockRejectedValueOnce({ code: -2, message: 'missing collab' });
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    const restore = screen.getByTestId<HTMLButtonElement>('version-history-restore-button');
+    const alert = await screen.findByRole('alert');
+
+    expect(alert.textContent).toContain("We couldn't find this content.");
+    expect(alert.textContent).not.toContain('missing collab');
+    expect(restore.disabled).toBe(true);
+    fireEvent.click(restore);
+    expect(revertCollabVersion).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(previewCollabVersion).toHaveBeenCalledTimes(2);
+    expect(previewCollabVersion.mock.calls[1]).toEqual(previewCollabVersion.mock.calls[0]);
+    expect(getCollabHistory).toHaveBeenCalledTimes(1);
+    expect(lastEditorProps?.readOnly).toBe(true);
+  });
+
+  it('disables Restore while switching versions and ignores a late failure after returning to a cached version', async () => {
+    let rejectPreview!: (error: Error) => void;
+    const pending = new Promise<Y.Doc>((_, reject) => { rejectPreview = reject; });
+
+    getCollabHistory.mockResolvedValueOnce([version, { ...version, versionId: 'version-2', name: 'Version 2' }]);
+    previewCollabVersion.mockResolvedValueOnce(new Y.Doc()).mockReturnValueOnce(pending);
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    const restore = screen.getByTestId<HTMLButtonElement>('version-history-restore-button');
+
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(screen.getByText('Version 2'));
+    expect(restore.disabled).toBe(true);
+    fireEvent.click(screen.getByText('Version 1'));
+    await act(async () => { rejectPreview(new Error('stale preview')); });
+    expect(restore.disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(previewCollabVersion).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats an empty preview response as a recoverable error', async () => {
+    previewCollabVersion.mockResolvedValueOnce(undefined);
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    await screen.findByRole('alert');
+    expect(screen.getByTestId<HTMLButtonElement>('version-history-restore-button').disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'button.retry' })).toBeTruthy();
+  });
+
+  it('shows public guidance when loading history rejects with an API error object', async () => {
+    getCollabHistory.mockRejectedValueOnce({ code: 1054, message: 'internal history diagnostic' });
+
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    await screen.findByText("AppFlowy isn't available right now. Try again later.");
+    expect(screen.queryByText('[object Object]')).toBeNull();
+    expect(screen.queryByText('internal history diagnostic')).toBeNull();
+  });
+
+  it('keeps the dialog open and shows public guidance when restoring fails', async () => {
+    const onOpenChange = jest.fn();
+
+    revertCollabVersion.mockRejectedValueOnce({ code: 1020, message: 'internal restore diagnostic' });
+    render(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-1' />);
+
+    const restore = screen.getByTestId<HTMLButtonElement>('version-history-restore-button');
+
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(restore);
+
+    await screen.findByText('There was a problem processing data.');
+    expect(revertCollabVersion).toHaveBeenCalledWith('view-1', 'version-1');
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it('forwards loadView and bindViewSync to the preview Editor so embedded databases can load', async () => {

@@ -9,11 +9,15 @@ import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/
 import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { generateRowMeta } from '@/application/database-yjs/row_meta';
+import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
+import { resolveTemplate, TemplateActor } from '@/application/database-yjs/template/variables';
+import { rowDocumentIdFromRowId } from '@/application/row-document/lifecycle';
 import { readDatabaseRowTemplateState } from '@/application/database-yjs/template';
 import {
   YDatabase,
   YDatabaseCell,
   YDatabaseCells,
+  YDatabaseFilters,
   YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
@@ -91,14 +95,28 @@ export class CalendarEventDraft {
   readonly templateId?: string;
   saving = false;
   savedId: string | null = null;
+  private readonly linkedSource?: ReturnType<typeof linkedRowSource>;
   private baseline: string;
   private pending?: Promise<string | null>;
   private readonly files = new Map<string, { file: File; remote?: string }>();
   private readonly originalOptions = new Map<string, ReturnType<typeof parseSelectOptionTypeOptions>>();
 
-  constructor(readonly source: DatabaseContextState, readonly dateFieldId: string, selection: CalendarDraftSelection) {
+  /**
+   * `prefillFilters`: the filters the calendar applies right now (in a
+   * dashboard widget, the viewer's private ones and the global filters,
+   * `useEffectiveViewFilters`); without them, the view's saved filters.
+   */
+  constructor(
+    readonly source: DatabaseContextState,
+    readonly dateFieldId: string,
+    selection: CalendarDraftSelection,
+    prefillFilters?: YDatabaseFilters,
+    actor?: TemplateActor
+  ) {
     const database = source.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
 
+    this.linkedSource = linkedRowSource(source.databaseDoc, source.activeViewId);
+    this.linkedSource?.assertCurrent();
     this.database = new Y.Map() as YDatabase;
     this.database.set(YjsDatabaseKey.id, database.get(YjsDatabaseKey.id));
     this.database.set(YjsDatabaseKey.fields, cloneDraftSchema(database.get(YjsDatabaseKey.fields)));
@@ -113,8 +131,15 @@ export class CalendarEventDraft {
 
     this.cells = row.get(YjsDatabaseKey.cells);
     this.meta = root.get(YjsEditorKey.meta) as Y.Map<unknown>;
-    const templates = readDatabaseRowTemplateState(database);
-    const template = templates.templates.find((item) => item.templateId === templates.defaultTemplateId);
+    // A slot selection must use the same live default as New, while the
+    // preview still owns the calendar field, filters and selected dates.
+    const catalog = this.linkedSource?.database ?? database;
+    const templates = readDatabaseRowTemplateState(catalog, undefined, source.activeViewId);
+    const selected = templates.templates.find((item) => item.templateId === templates.defaultTemplateId);
+    const template = selected
+      ? resolveTemplate(selected, { documentId: rowDocumentIdFromRowId(this.id), rowId: this.id, database: catalog }, actor)
+          .template
+      : undefined;
 
     this.templateId = template?.templateId;
     const start = selection.allDay ? dayjs(selection.start).startOf('day').toDate() : selection.start;
@@ -141,7 +166,9 @@ export class CalendarEventDraft {
         row,
         database: this.database,
         template,
-        filters: this.database.get(YjsDatabaseKey.views)?.get(source.activeViewId)?.get(YjsDatabaseKey.filters),
+        filters:
+          prefillFilters ??
+          this.database.get(YjsDatabaseKey.views)?.get(source.activeViewId)?.get(YjsDatabaseKey.filters),
         calendarFieldId: dateFieldId,
         cellsData: isSystemTime ? undefined : { [dateFieldId]: dateData },
       });
@@ -221,6 +248,7 @@ export class CalendarEventDraft {
       snapshotDoc.getMap('snapshot').set('meta', meta);
       try {
         await this.resolveUploads(cells);
+        this.linkedSource?.assertCurrent();
         const id = await persist({ id: this.id, cells, meta });
 
         if (!id) throw new Error('The calendar row could not be saved');

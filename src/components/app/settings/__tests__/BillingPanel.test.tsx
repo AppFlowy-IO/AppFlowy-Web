@@ -7,7 +7,7 @@ import { resetPricingCatalogCache } from '@/components/app/hooks/usePricingCatal
 import { BillingPanel } from '@/components/app/settings/BillingPanel';
 import { renderDate } from '@/utils/time';
 
-import { BillingTestProviders, PERIOD_END, freeUsage, proUsage, translate, workspaceStatus } from './billing-test-utils';
+import { BillingTestProviders, PERIOD_END, freeUsage, proUsage, setBillingHostingMode, translate, workspaceStatus } from './billing-test-utils';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
 jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ uid: '7', metadata: {} }) }));
@@ -67,6 +67,7 @@ function renderPanel() {
 describe('BillingPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setBillingHostingMode();
     resetPricingCatalogCache();
     window.open = jest.fn();
     api.getWorkspaceSubscriptionStatus.mockResolvedValue([]);
@@ -141,7 +142,7 @@ describe('BillingPanel', () => {
     expect(screen.getByText('Annually')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('billing-edit-payment-method'));
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_self'));
 
     fireEvent.click(screen.getByTestId('billing-edit-period'));
     const confirm = await screen.findByTestId('change-period-confirm');
@@ -164,7 +165,7 @@ describe('BillingPanel', () => {
     api.getWorkspaceSubscriptionStatus.mockRejectedValueOnce(new Error('billing down')).mockResolvedValue([]);
     renderPanel();
 
-    expect((await screen.findByTestId('billing-error')).textContent).toContain('billing down');
+    expect((await screen.findByTestId('billing-error')).textContent).toContain('Something went wrong. Contact support if this keeps happening.');
     fireEvent.click(screen.getByText('Retry'));
     expect(await screen.findByText('Personal')).toBeTruthy();
   });
@@ -179,7 +180,7 @@ describe('BillingPanel', () => {
     expect(await screen.findByText('Pro')).toBeTruthy();
     expect(screen.getByText('Annually')).toBeTruthy();
     fireEvent.click(screen.getByTestId('billing-edit-payment-method'));
-    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_current'));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://portal', '_self'));
 
     fireEvent.click(screen.getByTestId('billing-edit-period'));
     await screen.findByText('$12.5');

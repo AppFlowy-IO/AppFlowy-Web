@@ -28,15 +28,16 @@ import {
   reorderChildrenInOutline,
   updateViewInOutline,
 } from '@/components/_shared/outline/mergeOutline';
-import { findParentView, findShareWithMeSpace, findView, findViewByLayout } from '@/components/_shared/outline/utils';
+import { filterOutByCondition, findParentView, findShareWithMeSpace, findView, findViewByLayout } from '@/components/_shared/outline/utils';
 import {
   limitSidebarOutlineExpandedViewIds,
   type SidebarOutlineRevalidationResult,
 } from '@/components/app/outline/sidebarRevalidation';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { notification } from '@/proto/messages';
-import { createDeduplicatedNoArgsRequest, createDeduplicatedRequest } from '@/utils/deduplicateRequest';
+import { createDeduplicatedRequest } from '@/utils/deduplicateRequest';
 import { Log } from '@/utils/log';
+import { normalizeAppRouteId } from '@/utils/url';
 
 import { useAuthInternal } from '../contexts/AuthInternalContext';
 import { useSyncInternal } from '../contexts/SyncInternalContext';
@@ -241,29 +242,6 @@ function upsertNavigationRoot(outline: View[], navigationRoot: View): View[] {
   return upsertSiblingView(outline, navigationRoot);
 }
 
-function mergeNavigationView(
-  view: View,
-  targetViewId: string,
-  cachedById: Map<string, View>,
-  loadedViewIds: Set<string>
-): View {
-  const cached = cachedById.get(view.view_id);
-  const navigationChildren = view.children ?? [];
-  const preserveCachedChildren =
-    navigationChildren.length === 0 &&
-    cached?.children &&
-    cached.children.length > 0 &&
-    (view.view_id === targetViewId || loadedViewIds.has(view.view_id));
-
-  return {
-    ...cached,
-    ...view,
-    children: preserveCachedChildren
-      ? cached.children
-      : navigationChildren.map((child) => mergeNavigationView(child, targetViewId, cachedById, loadedViewIds)),
-  };
-}
-
 export function mergeNavigationTreeIntoOutline(
   outline: View[],
   navigationRoot: View,
@@ -271,9 +249,26 @@ export function mergeNavigationTreeIntoOutline(
   loadedViewIds: Set<string>
 ): View[] {
   const cachedById = buildViewIndex(outline);
-  const mergedRoot = mergeNavigationView(navigationRoot, targetViewId, cachedById, loadedViewIds);
+  const navigationById = buildViewIndex([navigationRoot]);
+  const returnedInNavigation = (child: View) => ({ remove: navigationById.has(child.view_id) });
 
-  return upsertNavigationRoot(outline, mergedRoot);
+  const merge = (view: View): View => {
+    const cached = cachedById.get(view.view_id);
+    const children = view.children ?? [];
+    // At the navigation depth limit, has_children distinguishes an omitted list
+    // from an empty one. Older servers omit the flag, so use the known load state.
+    const hasChildren = view.has_children ?? (view.view_id === targetViewId || loadedViewIds.has(view.view_id));
+    const keepCached = children.length === 0 && hasChildren && cached?.children?.length;
+
+    return {
+      ...cached,
+      ...view,
+      // A page returned elsewhere in this response already has a known parent.
+      children: keepCached ? filterOutByCondition(cached.children, returnedInNavigation) : children.map(merge),
+    };
+  };
+
+  return upsertNavigationRoot(outline, merge(navigationRoot));
 }
 
 export function preserveLoadedChildren(
@@ -619,6 +614,7 @@ export function useWorkspaceData() {
   const permissionRefreshRevisionRef = useRef(0);
 
   const mentionableUsersRef = useRef<WorkspaceSnapshot<MentionablePerson[]>>();
+  const rosterRevision = useRef(0);
 
   if (currentWorkspaceIdRef.current !== currentWorkspaceId) {
     currentWorkspaceIdRef.current = currentWorkspaceId;
@@ -920,17 +916,16 @@ export function useWorkspaceData() {
             return;
           }
 
-          const wId = window.location.pathname.split('/')[2];
-          const pageId = window.location.pathname.split('/')[3];
+          const [, , routeWorkspaceId, routeViewId] = window.location.pathname.split('/');
           const search = window.location.search;
 
           // Skip /app/trash and /app/*other-pages
-          if (wId && !uuidValidate(wId)) {
+          if (routeWorkspaceId && !normalizeAppRouteId(routeWorkspaceId)) {
             return;
           }
 
           // Skip /app/:workspaceId/:pageId
-          if (pageId && uuidValidate(pageId) && wId && uuidValidate(wId) && wId === workspaceId) {
+          if (routeWorkspaceId === workspaceId && routeViewId && normalizeAppRouteId(routeViewId)) {
             return;
           }
 
@@ -986,6 +981,7 @@ export function useWorkspaceData() {
             ViewLayout.Feed,
             ViewLayout.Form,
             ViewLayout.Timeline,
+            ViewLayout.Dashboard,
           ]);
 
           if (firstView) {
@@ -1026,6 +1022,7 @@ export function useWorkspaceData() {
                   ViewLayout.Feed,
                   ViewLayout.Form,
                   ViewLayout.Timeline,
+                  ViewLayout.Dashboard,
                 ]);
 
                 if (firstChild) {
@@ -3076,8 +3073,28 @@ export function useWorkspaceData() {
     [favoriteViews, loadFavoriteViews, loadRecentViews, outline, recentViews]
   );
 
-  // Load mentionable users
-  const _loadMentionableUsers = useCallback(async () => {
+  // Clear the snapshot before subscribers ask for a changed person. A request already in
+  // flight belongs to the previous roster and must not fill the new cache.
+  useEffect(() => {
+    if (!eventEmitter) return;
+    const invalidate = () => {
+      rosterRevision.current += 1;
+      mentionableUsersRef.current = undefined;
+    };
+
+    const handleRosterChanged = (change?: notification.IMentionablePersonListChanged) => {
+      if (!change?.pageMention) invalidate();
+    };
+
+    eventEmitter.prependListener(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, handleRosterChanged);
+    eventEmitter.prependListener(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, invalidate);
+    return () => {
+      eventEmitter.off(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, handleRosterChanged);
+      eventEmitter.off(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, invalidate);
+    };
+  }, [eventEmitter]);
+
+  const _loadMentionableUsers = useCallback(async (revision: number) => {
     if (!currentWorkspaceId) {
       throw new Error('No workspace found');
     }
@@ -3088,7 +3105,7 @@ export function useWorkspaceData() {
       const res = await WorkspaceService.getMentionableUsers(currentWorkspaceId);
 
       if (isStaleWorkspaceRequest(currentWorkspaceId, workspaceRevision)) return [];
-      if (res) {
+      if (res && revision === rosterRevision.current) {
         mentionableUsersRef.current = { workspaceId: currentWorkspaceId, revision: workspaceRevision, value: res };
       }
 
@@ -3100,7 +3117,9 @@ export function useWorkspaceData() {
   }, [currentWorkspaceId, isStaleWorkspaceRequest, workspaceRevision]);
 
   const loadMentionableUsers = useMemo(() => {
-    return createDeduplicatedNoArgsRequest(_loadMentionableUsers);
+    const load = createDeduplicatedRequest(_loadMentionableUsers);
+
+    return () => load(rosterRevision.current);
   }, [_loadMentionableUsers]);
 
   // Get mention user

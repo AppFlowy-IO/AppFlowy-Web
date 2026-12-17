@@ -5,7 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
 import { APP_EVENTS } from '@/application/constants';
+import { ViewService, WorkspaceService } from '@/application/services/domains';
+import { getAxiosInstance } from '@/application/services/js-services/http';
 import {
+  MentionSearchOptions,
   MentionSearchRequest,
   UIVariant,
   View,
@@ -15,7 +18,7 @@ import {
   YDoc,
   YDocWithMeta,
 } from '@/application/types';
-import { getFirstChildView } from '@/application/view-utils';
+import { getFirstChildView, isDatabaseContainer } from '@/application/view-utils';
 import { ReactComponent as ArrowDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as ExpandIcon } from '@/assets/icons/full_screen.svg';
@@ -34,16 +37,19 @@ import {
   useSetOpenPageModalEffectiveViewId,
 } from '@/components/app/app.hooks';
 import DatabaseView from '@/components/app/DatabaseView';
+import { PAGE_PREVIEW_WIDTH, type PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import MoreActions from '@/components/app/header/MoreActions';
+import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import { type SetPanelSearch, usePanelSearch } from '@/components/app/hooks/usePanelSearch';
+import {
+  INITIAL_VIEW_OBJECT_CAPABILITIES,
+  useViewObjectPermission,
+} from '@/components/app/hooks/useViewObjectPermission';
 import {
   getViewCanCommentStatus,
   getViewCanWriteStatus,
   useViewOperations,
 } from '@/components/app/hooks/useViewOperations';
-import {
-  INITIAL_VIEW_OBJECT_CAPABILITIES,
-  useViewObjectPermission,
-} from '@/components/app/hooks/useViewObjectPermission';
 import MovePagePopover from '@/components/app/view-actions/MovePagePopover';
 import { Document } from '@/components/document';
 import RecordNotFound from '@/components/error/RecordNotFound';
@@ -52,9 +58,10 @@ import {
   useInlineCommentPanelOptional,
 } from '@/components/inline-comment/InlineCommentContext';
 import { useCurrentUser } from '@/components/main/app.hooks';
+import { usePresentationEntryEnabled } from '@/components/presentation/feature-flags';
+import PresentEntry from '@/components/presentation/PresentEntry';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
-import { ViewService, WorkspaceService } from '@/application/services/domains';
-import { getAxiosInstance } from '@/application/services/js-services/http';
 
 import ShareButton from 'src/components/app/share/ShareButton';
 
@@ -69,7 +76,10 @@ const Transition = React.forwardRef(function Transition(
   return <Zoom ref={ref} {...props} />;
 });
 
-function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; onClose: () => void }) {
+function ViewModal({ viewId, open, onClose, previewOptions }: {
+  viewId?: string; open: boolean; onClose: () => void; previewOptions?: PagePreviewOptions;
+}) {
+  const presentationEntryEnabled = usePresentationEntryEnabled();
   const workspaceId = useCurrentWorkspaceId();
   const { t } = useTranslation();
   const operations = useAppOperations();
@@ -92,12 +102,12 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
   const getMentionUser = useGetMentionUser();
   const loadDatabaseRelations = useLoadDatabaseRelations();
   const searchMentions = useCallback(
-    (request: MentionSearchRequest) => {
+    (request: MentionSearchRequest, options?: MentionSearchOptions) => {
       if (!workspaceId) {
         return Promise.reject(new Error('workspaceId is required'));
       }
 
-      return WorkspaceService.searchMentions(workspaceId, request);
+      return WorkspaceService.searchMentions(workspaceId, request, options);
     },
     [workspaceId]
   );
@@ -126,21 +136,11 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
     return findView(outline, viewId);
   }, [outline, viewId]);
 
-  // Compute effective view ID (for database containers, use first child)
-  const effectiveViewId = useMemo(() => {
-    if (!viewId) return undefined;
-
-    // Try outline first, then fallback
-    const meta = outlineView || fallbackMeta;
-
-    if (meta) {
-      const firstChild = getFirstChildView(meta as Parameters<typeof getFirstChildView>[0]);
-
-      return firstChild?.view_id ?? viewId;
-    }
-
-    return viewId;
-  }, [viewId, outlineView, fallbackMeta]);
+  // A collapsed container can be present in the sidebar before its tabs are loaded.
+  const requestedView = outlineView && (!isDatabaseContainer(outlineView) || outlineView.children?.length)
+    ? outlineView : fallbackMeta?.view_id === viewId ? fallbackMeta : undefined;
+  const primaryTab = getFirstChildView(requestedView);
+  const effectiveViewId = primaryTab?.view_id ?? viewId;
 
   // A database container and the child it mounts are independent permission
   // targets. Report the effective child to AppBusinessLayer, then consume only
@@ -164,32 +164,26 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
 
   // Fetch fallback metadata when view not in outline
   useEffect(() => {
-    // Skip if modal closed, view already in outline, or missing dependencies
-    if (!open || effectiveOutlineView || !effectiveViewId || !workspaceId) {
-      // Clear fallback when no longer needed
-      if (fallbackMeta && (effectiveOutlineView || !open)) {
-        setFallbackMeta(null);
-      }
-
-      return;
-    }
+    if (!open || requestedView || !viewId || !workspaceId) return;
 
     let cancelled = false;
 
-    ViewService.get(workspaceId, effectiveViewId)
+    ViewService.get(workspaceId, viewId)
       .then((fetchedView) => {
-        if (!cancelled && fetchedView) {
-          setFallbackMeta(fetchedView);
-        }
+        if (cancelled) return;
+        if (fetchedView) setFallbackMeta(fetchedView);
+        else setNotFound(true);
       })
       .catch((e) => {
-        console.warn('[ViewModal] Failed to fetch view metadata for', effectiveViewId, e);
+        if (cancelled) return;
+        setNotFound(true);
+        console.warn('[ViewModal] Failed to fetch view metadata for', viewId, e);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [open, effectiveOutlineView, effectiveViewId, workspaceId, fallbackMeta]);
+  }, [open, requestedView, viewId, workspaceId]);
 
   // Load document
   const loadPageDoc = useCallback(
@@ -217,7 +211,7 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
   // Wait for metadata (outline or fallback) before loading the doc.
   // This ensures database containers resolve to their first child view,
   // and the correct layout is known for the page-view API call.
-  const resolvedView = effectiveOutlineView || fallbackMeta;
+  const resolvedView = primaryTab ? effectiveOutlineView || primaryTab : requestedView;
 
   // Gate on metadata availability via a boolean so outline updates (e.g. a
   // title edit propagating through the outline tree) don't churn the dep
@@ -273,18 +267,18 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
   }, [onClose]);
 
   // AppBusinessLayer can close this modal directly when permission is
-  // revoked, bypassing handleClose. Clear the retained Y.Doc before paint so
-  // revoked content cannot remain mounted during the exit transition or flash
-  // when the same target is reopened.
+  // revoked, bypassing handleClose. An explicit read denial must also clear
+  // the retained document, even before the parent closes the modal. Pending
+  // permission checks keep the already authorized document in read-only mode.
   useLayoutEffect(() => {
-    if (open) return;
+    if (open && probedObjectPermission?.can_read !== false) return;
 
     loadRequestRevisionRef.current += 1;
     setDoc(undefined);
     setSyncBound(false);
     setFallbackMeta(null);
     setNotFound(false);
-  }, [open]);
+  }, [open, probedObjectPermission?.can_read]);
 
   useEffect(
     () => () => {
@@ -328,21 +322,37 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
 
   const ref = useRef<HTMLDivElement | null>(null);
   const [movePageOpen, setMovePageOpen] = useState(false);
+  const sidePanel = previewOptions?.placement === 'side';
+  const [panelSearch, setPanelSearch] = usePanelSearch(previewOptions);
+
+  // New options are another opening, so choosing the same source again returns the keyboard to it.
+  useEffect(() => {
+    if (!open || !sidePanel) return;
+    const trigger = document.activeElement;
+    const panel = ref.current;
+
+    panel?.focus();
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected &&
+        (panel?.contains(document.activeElement) || document.activeElement === document.body)) trigger.focus();
+    };
+  }, [open, previewOptions, sidePanel, viewId]);
 
   const renderModalTitle = useCallback(() => {
     if (!effectiveViewId) return null;
     const space = findAncestors(outline || [], effectiveViewId)?.find((item) => item.extra?.is_space);
 
     return (
-      <div
-        className={'sticky top-0 z-[10] flex w-full items-center justify-between gap-2 bg-surface-primary px-4 py-4'}
-      >
+      <div className={'sticky top-0 z-[10] flex w-full items-center justify-between gap-2 bg-surface-primary px-4 py-4'}>
         <div className={'flex items-center gap-4'}>
           <Tooltip title={t('tooltip.openAsPage')}>
             <IconButton
               size={'small'}
               onClick={async () => {
-                await toView(effectiveViewId);
+                await toView(
+                  panelSearch.get(DATABASE_TAB_VIEW_ID_QUERY_PARAM) || effectiveViewId,
+                  panelSearch.get('r') || undefined
+                );
                 handleClose();
               }}
             >
@@ -380,6 +390,9 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
 
         <div className={'flex items-center gap-4'}>
           <Users viewId={effectiveViewId} />
+          {presentationEntryEnabled && resolvedView?.layout === ViewLayout.Document && (
+            <PresentEntry viewId={effectiveViewId} />
+          )}
           <ShareButton viewId={effectiveViewId} />
           {ref.current && (
             <MoreActions
@@ -394,13 +407,13 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
           )}
 
           <Divider orientation={'vertical'} className={'h-4'} />
-          <IconButton data-testid={'view-modal-close'} size={'small'} onClick={handleClose}>
+          <IconButton aria-label={t('button.close')} data-testid={'view-modal-close'} size={'small'} onClick={handleClose}>
             <CloseIcon />
           </IconButton>
         </div>
       </div>
     );
-  }, [effectiveViewId, handleClose, movePageOpen, outline, resolvedView, t, toView]);
+  }, [effectiveViewId, handleClose, movePageOpen, outline, panelSearch, presentationEntryEnabled, resolvedView, t, toView]);
 
   // Check if view is in shareWithMe and determine readonly status.
   // `resolvedView` includes the server-fetched fallback, so locked pages opened
@@ -436,23 +449,29 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
       case ViewLayout.Feed:
       case ViewLayout.Form:
       case ViewLayout.Timeline:
+      case ViewLayout.Dashboard:
         return DatabaseView;
       default:
         return null;
     }
-  }, [layout]) as React.FC<ViewComponentProps>;
+  }, [layout]) as React.FC<ViewComponentProps & { panelSearch?: URLSearchParams; setPanelSearch?: SetPanelSearch }>;
 
   const viewDom = useMemo(() => {
-    if (!open || !canReadEffectiveView || !doc || !viewMeta || doc.id !== viewMeta.viewId) return null;
+    // A visibility-triggered re-probe temporarily removes the permission entry.
+    // Loading still requires confirmed read access above, but unmounting an
+    // already loaded editor here would reload PDFs and lose their scroll state.
+    if (!open || probedObjectPermission?.can_read === false || !doc || !viewMeta || doc.id !== viewMeta.viewId) return null;
     return (
       <View
+        key={previewOptions?.rowId}
+        {...(sidePanel && View === DatabaseView && { panelSearch, setPanelSearch })}
         requestInstance={requestInstance}
         workspaceId={workspaceId || ''}
         doc={doc.doc}
-        readOnly={isReadOnly}
-        canComment={canComment}
-        canWrite={canWrite}
-        canShare={canShare}
+        readOnly={!canReadEffectiveView || isReadOnly}
+        canComment={canReadEffectiveView && canComment}
+        canWrite={canReadEffectiveView && canWrite}
+        canShare={canReadEffectiveView && canShare}
         viewMeta={viewMeta}
         navigateToView={toView}
         loadViewMeta={loadViewMeta}
@@ -493,8 +512,13 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
     );
   }, [
     doc,
+    previewOptions?.rowId,
+    sidePanel,
+    panelSearch,
+    setPanelSearch,
     open,
     canReadEffectiveView,
+    probedObjectPermission?.can_read,
     viewMeta,
     View,
     requestInstance,
@@ -543,6 +567,35 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
     };
   }, [eventEmitter, effectiveViewId, currentUser?.email]);
 
+  const content = <>
+    {renderModalTitle()}
+    {notFound ? <RecordNotFound viewId={effectiveViewId} /> : <div className={'h-full w-full'}>{viewDom}</div>}
+  </>;
+
+  if (sidePanel && open) {
+    return (
+      <div
+        ref={ref}
+        role='complementary'
+        aria-label={resolvedView?.name || t('chat.view.placeholder')}
+        data-testid='chat-source-panel'
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          // This Escape cancels the text an input method is composing.
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
+            handleClose();
+          }
+        }}
+        style={{ width: PAGE_PREVIEW_WIDTH }}
+        className='appflowy-scroll-container appflowy-scroller fixed inset-y-0 right-0 z-40 flex flex-col overflow-auto border-l border-line-border bg-background-primary outline-none max-sm:!w-full'
+      >
+        {/* The reader is still in the chat, so typing must not rename the source. */}
+        <TitleAutoFocusContext.Provider value={false}>{content}</TitleAutoFocusContext.Provider>
+      </div>
+    );
+  }
+
   return (
     <Dialog
       open={open}
@@ -567,8 +620,7 @@ function ViewModal({ viewId, open, onClose }: { viewId?: string; open: boolean; 
         ),
       }}
     >
-      {renderModalTitle()}
-      {notFound ? <RecordNotFound viewId={effectiveViewId} /> : <div className={'h-full w-full'}>{viewDom}</div>}
+      {content}
     </Dialog>
   );
 }

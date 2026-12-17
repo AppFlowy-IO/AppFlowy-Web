@@ -1,5 +1,6 @@
 import { Element, Node, Text } from 'slate';
 
+import { hasDirectBlockText } from '@/application/slate-yjs/command/const';
 import { BlockJson } from '@/application/slate-yjs/types';
 import { sortTableCells } from '@/application/slate-yjs/utils/table';
 import {
@@ -57,16 +58,7 @@ export function traverseBlock(id: string, sharedRoot: YSharedRoot): Element | un
   let textId = block.external_id as string;
 
   // SimpleTable and SimpleTableRow are containers but should not have text content directly
-  if (
-    slateNode.type === BlockType.SimpleTableBlock ||
-    slateNode.type === BlockType.SimpleTableRowBlock ||
-    slateNode.type === BlockType.SimpleTableCellBlock ||
-    slateNode.type === BlockType.AIMeetingBlock ||
-    slateNode.type === BlockType.AIMeetingSummaryBlock ||
-    slateNode.type === BlockType.AIMeetingNotesBlock ||
-    slateNode.type === BlockType.AIMeetingTranscriptionBlock ||
-    slateNode.type === BlockType.AIMeetingSpeakerBlock
-  ) {
+  if (!hasDirectBlockText(slateNode.type as BlockType)) {
     textId = '';
   }
 
@@ -98,25 +90,30 @@ export function traverseBlock(id: string, sharedRoot: YSharedRoot): Element | un
   }
 
   try {
-    const slateDelta = delta.flatMap(deltaInsertToSlateNode);
-
-    if (slateDelta.length === 0) {
-      slateDelta.push({
-        text: '',
-      });
-    }
-
-    const textNode: Element = {
-      textId,
-      type: YjsEditorKey.text,
-      children: slateDelta,
-    };
-
-    children.unshift(textNode);
+    children.unshift(deltaToSlateTextNode(delta, textId));
     return slateNode;
   } catch (e) {
     return;
   }
+}
+
+function deltaToSlateTextNode(delta: YDelta[], textId: string | undefined): Element {
+  const leaves = delta.flatMap(deltaInsertToSlateNode);
+
+  return { type: YjsEditorKey.text, textId, children: leaves.length ? leaves : [{ text: '' }] };
+}
+
+/** Resolve the direct text row when projecting incremental block changes. */
+export function blockTextToSlateNode(
+  node: Element,
+  externalId: string | undefined,
+  root: YSharedRoot
+): Element | undefined {
+  if (!hasDirectBlockText(node.type as BlockType)) return;
+  const text = externalId ? getText(externalId, root) : undefined;
+  const delta = text ? text.toDelta() : (node.data as BlockData | undefined)?.delta;
+
+  return Array.isArray(delta) ? deltaToSlateTextNode(delta, text ? externalId : node.blockId) : undefined;
 }
 
 export function yDataToSlateContent(sharedRoot: YSharedRoot): Element | undefined {

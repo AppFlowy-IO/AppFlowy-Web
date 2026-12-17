@@ -1,5 +1,5 @@
 import { debounce } from 'lodash-es';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SearchService, ViewService } from '@/application/services/domains';
@@ -8,6 +8,7 @@ import type {
   SearchDocumentResponseItem,
   SearchSummary,
 } from '@/application/services/domains/search';
+import { SearchStreamUnsupportedError } from '@/application/services/domains/search';
 import { View } from '@/application/types';
 import { getDatabaseIdFromExtra } from '@/application/view-utils';
 import { notify } from '@/components/_shared/notify';
@@ -15,8 +16,16 @@ import { findView } from '@/components/_shared/outline/utils';
 import { isSpaceView } from '@/components/ai-chat/rag-scope';
 import type { AIChatRagSource } from '@/components/ai-chat/rag-scope';
 import { useAIEnabled, useAppOutline, useCurrentWorkspaceId } from '@/components/app/app.hooks';
-import { SearchAIOverview, SearchOverviewSource } from '@/components/app/search/SearchAIOverview';
+import { describeEvidence, evidenceBlockId, primaryEvidence } from '@/components/app/search/search-evidence';
+import { SearchPresentationObservation } from '@/components/app/search/search-presentation-observation';
+import type { SearchOverviewSource } from '@/components/app/search/SearchAIOverview';
+import { loadSummarySourceViews } from '@/components/app/search/summary-source-views';
 import ViewList, { SearchViewListItem } from '@/components/app/search/ViewList';
+import { getErrorMessage } from '@/utils/errors';
+
+const SearchAIOverview = lazy(() =>
+  import('@/components/app/search/SearchAIOverview').then(({ SearchAIOverview }) => ({ default: SearchAIOverview }))
+);
 
 function findViewByDatabaseId(views: View[], databaseId?: string | null): View | undefined {
   if (!databaseId) return;
@@ -59,30 +68,6 @@ async function loadSearchResultView(
   }
 }
 
-async function loadSummarySourceViews(
-  outline: View[],
-  currentWorkspaceId: string,
-  sourceIds: string[],
-  searchResults: SearchDocumentResponseItem[]
-): Promise<Map<string, View>> {
-  const resultSourceIds = new Set(
-    searchResults.flatMap((item) => [item.object_id, item.database_row_id].filter(Boolean) as string[])
-  );
-  const unresolvedSourceIds = Array.from(
-    new Set(sourceIds.filter((sourceId) => !resultSourceIds.has(sourceId) && !findView(outline, sourceId)))
-  );
-
-  if (unresolvedSourceIds.length === 0) return new Map();
-
-  try {
-    const views = await ViewService.getMultiple(currentWorkspaceId, unresolvedSourceIds, 0);
-
-    return new Map(views.filter((view) => !isSpaceView(view)).map((view) => [view.view_id, view]));
-  } catch {
-    return new Map();
-  }
-}
-
 function previewLines(text?: string | null, limit = 2): string | undefined {
   const lines = text
     ?.split('\n')
@@ -101,15 +86,23 @@ function mergeSearchResults(
   current: SearchDocumentResponseItem[],
   next: SearchDocumentResponseItem[]
 ): SearchDocumentResponseItem[] {
-  const seen = new Set<string>();
+  const indexByKey = new Map<string, number>();
   const merged: SearchDocumentResponseItem[] = [];
 
   for (const item of [...current, ...next]) {
     const key = searchResultKey(item);
+    const index = indexByKey.get(key);
 
-    if (seen.has(key)) continue;
+    if (index !== undefined) {
+      // Keep why a later page of the same result matched, such as one of its images.
+      if (item.evidence?.length) {
+        merged[index] = { ...merged[index], evidence: [...(merged[index].evidence ?? []), ...item.evidence] };
+      }
 
-    seen.add(key);
+      continue;
+    }
+
+    indexByKey.set(key, merged.length);
     merged.push(item);
   }
 
@@ -132,164 +125,268 @@ function createSearchStreamId(prefix: string): string {
 function BestMatch({
   onClose,
   searchValue,
+  queryStartedAt,
+  submitted = false,
+  onOverviewFailure,
   askingAI,
   onAskAI,
 }: {
   onClose: () => void;
   searchValue: string;
+  queryStartedAt?: number;
+  submitted?: boolean;
+  onOverviewFailure?: () => void;
   askingAI: boolean;
   onAskAI: (query: string, sources?: AIChatRagSource[]) => void;
 }) {
-  const [items, setItems] = useState<SearchViewListItem[] | undefined>(undefined);
   const [searchResults, setSearchResults] = useState<SearchDocumentResponseItem[]>([]);
+  const [resultViews, setResultViews] = useState<Map<string, View>>(() => new Map());
+  const keywordResultsRef = useRef<SearchDocumentResponseItem[]>([]);
   const [summary, setSummary] = useState<SearchSummary | null>(null);
   const [summarySourceViews, setSummarySourceViews] = useState<Map<string, View>>(() => new Map());
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const { t } = useTranslation();
   const outline = useAppOutline();
+  const outlineRef = useRef(outline);
+
+  useLayoutEffect(() => {
+    outlineRef.current = outline;
+  }, [outline]);
   const [loading, setLoading] = useState<boolean>(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hydrating, setHydrating] = useState(false);
+  const [finalSnapshot, setFinalSnapshot] = useState(false);
+  const presentationRef = useRef<SearchPresentationObservation | null>(null);
+  const presentationInput = useRef<{ workspaceId?: string; query: string; startedAt?: number }>();
+  const [resultIdentity, setResultIdentity] = useState('');
+  const activeSearch = useRef<AbortController | null>(null);
   const aiEnabled = useAIEnabled();
   const currentWorkspaceId = useCurrentWorkspaceId();
+  const identity = `${currentWorkspaceId || ''}:${searchValue}`;
+  const currentResults = resultIdentity === identity;
   const searchSeqRef = useRef(0);
   const [keywordSearchStreamId] = useState(() => createSearchStreamId('best-match-keyword'));
 
-  const buildSearchItems = useCallback(
+  // Metadata helps route results but is not a search input. Read the latest
+  // outline when resolving a response without restarting requests on renames.
+  const loadResultViews = useCallback(
     async (results: SearchDocumentResponseItem[]) => {
-      if (!outline || !currentWorkspaceId) return [];
+      const views = new Map<string, View>();
 
-      const seenTargets = new Set<string>();
-      const items: SearchViewListItem[] = [];
+      if (!currentWorkspaceId) return views;
       const resolvedViews = await Promise.all(
         results.map(
-          async (item) => resolveSearchResultView(outline, item) || loadSearchResultView(item, currentWorkspaceId)
+          async (item) =>
+            resolveSearchResultView(outlineRef.current || [], item) || loadSearchResultView(item, currentWorkspaceId)
         )
       );
 
       for (const [index, item] of results.entries()) {
         const view = resolvedViews[index];
-        const rowId = item.database_row_id || undefined;
 
-        if (!view || isSpaceView(view)) continue;
-
-        const viewName = view.name.trim() || t('menuAppHeader.defaultNewPageName');
-        const contentPreview = previewLines(item.content || item.preview);
-        const targetId = `${view.view_id}:${rowId || ''}`;
-
-        if (seenTargets.has(targetId)) continue;
-
-        seenTargets.add(targetId);
-        items.push({
-          id: targetId,
-          view,
-          rowId,
-          title: rowId
-            ? `${t('document.grid.referencedGridPrefix', { defaultValue: 'View of' })} ${viewName}`
-            : undefined,
-          preview: contentPreview,
-        });
+        if (view) views.set(searchResultKey(item), view);
       }
 
-      return items;
+      return views;
     },
-    [currentWorkspaceId, outline, t]
+    [currentWorkspaceId]
   );
+
+  const items = useMemo<SearchViewListItem[]>(() => {
+    if (!currentResults) return [];
+    const targets = new Map<string, { view: View; item: SearchDocumentResponseItem }>();
+
+    for (const item of searchResults) {
+      const view = resolveSearchResultView(outline || [], item) || resultViews.get(searchResultKey(item));
+      const rowId = item.database_row_id || undefined;
+
+      if (!view || isSpaceView(view)) continue;
+      const targetId = `${view.view_id}:${rowId || ''}`;
+
+      const existing = targets.get(targetId);
+
+      if (existing) {
+        // Distinct search objects can open the same page or row. Keep all their
+        // evidence before selecting the match to display and navigate to.
+        if (item.evidence?.length) {
+          existing.item = { ...existing.item, evidence: [...(existing.item.evidence ?? []), ...item.evidence] };
+        }
+      } else {
+        targets.set(targetId, { view, item });
+      }
+    }
+
+    return Array.from(targets, ([id, { view, item }]) => {
+      const rowId = item.database_row_id || undefined;
+      const viewName = view.name.trim() || t('menuAppHeader.defaultNewPageName');
+      const evidence = primaryEvidence(item);
+
+      return {
+        id,
+        view,
+        rowId,
+        blockId: evidenceBlockId(item, evidence),
+        evidence: evidence ? describeEvidence(evidence) : undefined,
+        title: rowId
+          ? item.title?.trim() || `${t('document.grid.referencedGridPrefix', { defaultValue: 'View of' })} ${viewName}`
+          : undefined,
+        preview: previewLines(item.content || item.preview),
+      };
+    });
+  }, [currentResults, outline, resultViews, searchResults, t]);
 
   const handleSearch = useCallback(
     async (searchTerm: string) => {
-      if (!outline) return;
       if (!currentWorkspaceId) return;
-      const searchSeq = searchSeqRef.current + 1;
+      activeSearch.current?.abort();
+      const controller = new AbortController();
 
-      searchSeqRef.current = searchSeq;
-      setSummary(null);
-      setSummarySourceViews(new Map());
-      setSummaryLoading(false);
-      if (!searchTerm) {
-        setItems([]);
-        setSearchResults([]);
-        setHasMore(false);
-        setNextOffset(null);
-        setLoading(false);
-        setLoadingMore(false);
-        return;
-      }
+      activeSearch.current = controller;
+      const searchSeq = ++searchSeqRef.current;
+      const isCurrent = () => searchSeqRef.current === searchSeq && !controller.signal.aborted;
 
-      setLoading(true);
+      setResultIdentity(`${currentWorkspaceId}:${searchTerm}`);
+      setResultViews(new Map());
       setLoadingMore(false);
-      setItems(undefined);
+      setHydrating(false);
+      setFinalSnapshot(false);
       setSearchResults([]);
       setHasMore(false);
       setNextOffset(null);
+      setLoading(Boolean(searchTerm.trim()));
+      if (!searchTerm.trim()) return;
 
-      const summaryRequest = aiEnabled
-        ? SearchService.generateSearchSummary(currentWorkspaceId, searchTerm).catch(() => null)
-        : null;
+      let results: SearchDocumentResponseItem[] = [];
+      let revision = 0;
+      let keywordWindowFull = false;
+      const routes = new Map<string, Promise<View | undefined>>();
+      const presentation = presentationRef.current;
+      // Publish rows before optional metadata reads finish. Each phase replaces the list; late
+      // keyword hydration may add neither rows nor routing metadata to a newer final snapshot.
+      const publish = (snapshot: SearchDocumentResponseItem[], isFinal: boolean) => {
+        if (!isCurrent()) return;
+        const snapshotRevision = ++revision;
+        const routeKey = (item: SearchDocumentResponseItem) =>
+          JSON.stringify([item.object_id, item.database_view_id, item.database_id]);
+        const previousRoutes = new Map(results.map((item) => [searchResultKey(item), routeKey(item)]));
 
-      try {
-        const page = await SearchService.searchWorkspaceDocumentPage(
-          currentWorkspaceId,
-          searchTerm,
-          0,
-          keywordSearchStreamId
+        results = mergeSearchResults([], snapshot);
+        const retainedKeys = new Set(
+          results.filter((item) => previousRoutes.get(searchResultKey(item)) === routeKey(item)).map(searchResultKey)
         );
 
-        if (searchSeqRef.current !== searchSeq) return;
+        keywordResultsRef.current = results;
+        setSearchResults(results);
+        setFinalSnapshot(isFinal);
+        // Retain routing for unchanged rows so a final reorder cannot briefly remove the
+        // selected row while its already-resolved metadata promise runs again.
+        setResultViews((previous) => new Map([...previous].filter(([key]) => retainedKeys.has(key))));
+        setHydrating(true);
+        const reads = results.map(async (item) => {
+          const key = routeKey(item);
+          let request = routes.get(key);
 
-        const res = mergeSearchResults([], page.items || []);
-        const shouldGenerateSummary = summaryRequest !== null;
-        const searchItems = await buildSearchItems(res);
+          if (!request) {
+            request = Promise.resolve(
+              resolveSearchResultView(outlineRef.current || [], item) || loadSearchResultView(item, currentWorkspaceId)
+            );
+            routes.set(key, request);
+          }
 
-        if (searchSeqRef.current !== searchSeq) return;
+          const view = await request;
 
-        setSearchResults(res);
-        setItems(searchItems);
-        setHasMore(canLoadMoreSearchResults(page, 0));
-        setNextOffset(page.next_offset ?? null);
-        setSummaryLoading(shouldGenerateSummary);
-        setLoading(false);
+          if (view && isCurrent() && revision === snapshotRevision) {
+            setResultViews((previous) => new Map(previous).set(searchResultKey(item), view));
+          }
+        });
 
-        if (shouldGenerateSummary) {
-          const summaryResult = await summaryRequest;
+        void Promise.allSettled(reads).then(() => {
+          if (isCurrent() && revision === snapshotRevision) setHydrating(false);
+        });
+      };
 
-          if (searchSeqRef.current !== searchSeq) return;
+      try {
+        presentation?.issue();
+        try {
+          const completion = await SearchService.searchWorkspaceDocumentStream(currentWorkspaceId, searchTerm, {
+            signal: controller.signal,
+            requestStreamId: keywordSearchStreamId,
+            mode: 'keyword',
+            onSnapshot: (snapshot) => {
+              if (snapshot.phase === 'keyword') keywordWindowFull = snapshot.items.length >= 10;
+              publish(snapshot.items, snapshot.phase === 'final');
+            },
+          });
 
-          const nextSummary = summaryResult?.summaries[0] || null;
-          const sourceViews = nextSummary
-            ? await loadSummarySourceViews(outline, currentWorkspaceId, nextSummary.sources, res)
-            : new Map<string, View>();
+          if (!isCurrent()) return;
+          if (completion.outcome === 'superseded') {
+            presentation?.terminate('superseded');
+            revision += 1;
+            setHydrating(false);
+            keywordResultsRef.current = [];
+            setSearchResults([]);
+            setResultViews(new Map());
+            return;
+          }
 
-          if (searchSeqRef.current !== searchSeq) return;
+          presentation?.received(completion.outcome);
 
-          setSummarySourceViews(sourceViews);
-          setSummary(nextSummary);
-          setSummaryLoading(false);
+          // The stream has no cursor. Continue from zero and deduplicate against the initial rows.
+          setHasMore(keywordWindowFull || results.length >= 10);
+          setNextOffset(0);
+        } catch (error) {
+          if (!isCurrent()) return;
+          if (!(error instanceof SearchStreamUnsupportedError)) throw error;
+          presentation?.useLegacy();
+          const page = await SearchService.searchWorkspaceDocumentPage(
+            currentWorkspaceId,
+            searchTerm,
+            0,
+            keywordSearchStreamId,
+            controller.signal
+          );
+
+          if (!isCurrent()) return;
+          presentation?.received('complete');
+          publish(page.items || [], true);
+          setHasMore(canLoadMoreSearchResults(page, 0));
+          setNextOffset(page.next_offset ?? null);
         }
-        // eslint-disable-next-line
-      } catch (e: any) {
-        if (searchSeqRef.current !== searchSeq) return;
-        notify.error(e.message);
+      } catch (error) {
+        if (!isCurrent()) return;
+        presentation?.terminate('error');
+        revision += 1;
+        setHydrating(false);
+        notify.error(getErrorMessage(error));
+        keywordResultsRef.current = [];
         setSearchResults([]);
-        setItems([]);
-        setSummary(null);
-        setSummaryLoading(false);
+        setResultViews(new Map());
         setHasMore(false);
         setNextOffset(null);
       } finally {
-        if (searchSeqRef.current === searchSeq) {
+        if (isCurrent()) {
           setLoading(false);
-          setLoadingMore(false);
         }
       }
     },
-    [aiEnabled, buildSearchItems, currentWorkspaceId, keywordSearchStreamId, outline]
+    [currentWorkspaceId, keywordSearchStreamId]
   );
 
   const handleLoadMore = useCallback(async () => {
-    if (!currentWorkspaceId || !searchValue || loading || loadingMore || !hasMore || nextOffset === null) return;
+    if (
+      !currentResults ||
+      !currentWorkspaceId ||
+      !searchValue ||
+      loading ||
+      loadingMore ||
+      !hasMore ||
+      nextOffset === null
+    )
+      return;
 
+    presentationRef.current?.finishInitialWindow();
     const searchSeq = searchSeqRef.current;
 
     setLoadingMore(true);
@@ -299,31 +396,32 @@ function BestMatch({
         currentWorkspaceId,
         searchValue,
         nextOffset,
-        keywordSearchStreamId
+        keywordSearchStreamId,
+        activeSearch.current?.signal
       );
 
       if (searchSeqRef.current !== searchSeq) return;
 
       const mergedResults = mergeSearchResults(searchResults, page.items || []);
-      const searchItems = await buildSearchItems(mergedResults);
-
-      if (searchSeqRef.current !== searchSeq) return;
 
       setSearchResults(mergedResults);
-      setItems(searchItems);
+      const views = await loadResultViews(page.items || []);
+
+      if (searchSeqRef.current !== searchSeq) return;
+      setResultViews((previous) => new Map([...previous, ...views]));
       setHasMore(canLoadMoreSearchResults(page, nextOffset));
       setNextOffset(page.next_offset ?? null);
-      // eslint-disable-next-line
-    } catch (e: any) {
-      if (searchSeqRef.current !== searchSeq) return;
-      notify.error(e.message);
+    } catch (error) {
+      if (searchSeqRef.current !== searchSeq || activeSearch.current?.signal.aborted) return;
+      notify.error(getErrorMessage(error));
     } finally {
       if (searchSeqRef.current === searchSeq) {
         setLoadingMore(false);
       }
     }
   }, [
-    buildSearchItems,
+    loadResultViews,
+    currentResults,
     currentWorkspaceId,
     hasMore,
     keywordSearchStreamId,
@@ -338,16 +436,104 @@ function BestMatch({
     return debounce(handleSearch, 300);
   }, [handleSearch]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const previous = presentationInput.current;
+    const changedInput = !previous || previous.query !== searchValue || previous.startedAt !== queryStartedAt;
+    const changedContext = previous && previous.workspaceId !== currentWorkspaceId;
+    // A workspace switch starts new work even when the input itself did not change.
+    const startedAt = changedContext && !changedInput ? performance.now() : queryStartedAt ?? performance.now();
+
+    presentationInput.current = {
+      workspaceId: currentWorkspaceId,
+      query: searchValue,
+      startedAt: queryStartedAt,
+    };
+    const observation =
+      currentWorkspaceId && searchValue.trim()
+        ? new SearchPresentationObservation({
+            startedAt,
+            mode: 'keyword',
+            report: (metrics) => {
+              void SearchService.reportSearchPresentationMetrics(currentWorkspaceId, metrics);
+            },
+          })
+        : null;
+
+    keywordResultsRef.current = [];
+    presentationRef.current = observation;
     void debounceSearch(searchValue);
 
     return () => {
       debounceSearch.cancel();
+      activeSearch.current?.abort();
+      observation?.terminate('cancelled');
+      // Ignore old responses immediately, including during the next debounce
+      // interval and after the search dialog has unmounted.
+      searchSeqRef.current += 1;
     };
-  }, [searchValue, debounceSearch]);
+  }, [currentWorkspaceId, queryStartedAt, searchValue, debounceSearch]);
+
+  useLayoutEffect(() => {
+    setSummary(null);
+    setSummarySourceViews(new Map());
+    setSummaryLoading(false);
+    if (!submitted || !currentWorkspaceId || !searchValue.trim()) return;
+
+    // Submit also dispatches any pending keyword search, without restarting one already in progress.
+    void debounceSearch.flush();
+    if (!aiEnabled) return;
+    const controller = new AbortController();
+
+    setSummaryLoading(true);
+    void (async () => {
+      // A lazy mount can be replayed in StrictMode. Only the surviving request should reach the API.
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      try {
+        const response = await SearchService.generateSearchSummary(
+          currentWorkspaceId,
+          searchValue,
+          controller.signal
+        ).catch(() => {
+          if (!controller.signal.aborted) onOverviewFailure?.();
+          return null;
+        });
+
+        if (!response || controller.signal.aborted) return;
+        const answer = response.summaries[0];
+
+        if (!answer) return;
+        // Citation routing can require another read. Show the answer as soon as the model returns.
+        setSummary(answer);
+        setSummaryLoading(false);
+        const sources = await loadSummarySourceViews(
+          outlineRef.current || [],
+          currentWorkspaceId,
+          answer.sources,
+          keywordResultsRef.current
+        );
+
+        if (controller.signal.aborted) return;
+        setSummarySourceViews(sources);
+      } catch {
+        // The search results and the explicit Ask AI action remain available if the overview fails.
+      } finally {
+        if (!controller.signal.aborted) setSummaryLoading(false);
+      }
+    })();
+
+    return () => controller.abort();
+  }, [aiEnabled, currentWorkspaceId, debounceSearch, onOverviewFailure, searchValue, submitted]);
+
+  useLayoutEffect(() => {
+    presentationRef.current?.committedRows(
+      currentResults && items.length > 0,
+      currentResults && finalSnapshot && !hydrating && (items.length > 0 || !loading)
+    );
+  }, [currentResults, finalSnapshot, hydrating, items, loading]);
 
   const overviewSources = useMemo<SearchOverviewSource[]>(() => {
-    if (!summary || !outline) return [];
+    if (!submitted || !summary) return [];
 
     const resultByObjectId = new Map(searchResults.map((item) => [item.object_id, item]));
     const resultByRowId = new Map(
@@ -358,9 +544,11 @@ function BestMatch({
     return summary.sources.reduce<SearchOverviewSource[]>((sources, sourceId) => {
       const result = resultByObjectId.get(sourceId) || resultByRowId.get(sourceId);
       const view =
-        findView(outline, sourceId) ||
+        findView(outline || [], sourceId) ||
         summarySourceViews.get(sourceId) ||
-        (result ? resolveSearchResultView(outline, result) : undefined);
+        (result
+          ? resolveSearchResultView(outline || [], result) || resultViews.get(searchResultKey(result))
+          : undefined);
 
       if (!result && !view) return sources;
 
@@ -382,38 +570,49 @@ function BestMatch({
         ownerViewId: view?.view_id || result?.database_view_id || (!targetRowId ? targetViewId : undefined),
         ownerDatabaseId: result?.database_id || undefined,
         view,
-        name: view?.name?.trim() || t('menuAppHeader.defaultNewPageName'),
+        name:
+          (targetRowId && result?.title?.trim()) ||
+          summary.source_sections?.find((section) => section.source_id === sourceId)?.title?.trim() ||
+          view?.name?.trim() ||
+          t('menuAppHeader.defaultNewPageName'),
       });
 
       return sources;
     }, []);
-  }, [outline, searchResults, summary, summarySourceViews, t]);
+  }, [submitted, outline, resultViews, searchResults, summary, summarySourceViews, t]);
 
-  const summarySourceCount = new Set(summary?.sources || []).size;
+  const visibleSummary = submitted ? summary : null;
+  const searchPending = currentResults
+    ? loading || (hydrating && items.length === 0)
+    : Boolean(currentWorkspaceId && searchValue.trim());
+  const summarySourceCount = new Set(visibleSummary?.sources || []).size;
   const canAskFollowUp = summarySourceCount > 0 && overviewSources.length === summarySourceCount;
 
   return (
     <ViewList
       items={items}
-      loading={loading}
+      loading={searchPending}
+      selectionKey={identity}
       query={searchValue}
       title={t('commandPalette.bestMatches')}
-      hasMore={hasMore}
+      hasMore={currentResults && !loading && hasMore}
       loadingMore={loadingMore}
       onClose={onClose}
       onLoadMore={handleLoadMore}
       header={
         aiEnabled ? (
-          <SearchAIOverview
-            askingAI={askingAI}
-            loading={loading || summaryLoading}
-            query={searchValue}
-            sources={overviewSources}
-            summary={summary}
-            canAskFollowUp={canAskFollowUp}
-            onClose={onClose}
-            onAskAI={(sources) => onAskAI(searchValue, sources)}
-          />
+          <Suspense fallback={null}>
+            <SearchAIOverview
+              askingAI={askingAI}
+              loading={submitted && summaryLoading}
+              query={searchValue}
+              sources={overviewSources}
+              summary={visibleSummary}
+              canAskFollowUp={canAskFollowUp}
+              onClose={onClose}
+              onAskAI={(sources) => onAskAI(searchValue, sources)}
+            />
+          </Suspense>
         ) : undefined
       }
     />

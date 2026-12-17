@@ -2,6 +2,7 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 import { AuthSelectors, SpaceSelectors, SidebarSelectors } from './selectors';
 import { createConfirmedPasswordUser, signInTestUser } from './auth-utils';
+import { runtimeConfigFromEnv } from './test-config';
 
 /**
  * Authentication flow helpers for Playwright E2E tests
@@ -88,6 +89,16 @@ async function waitForAppReady(page: Page, waitMs: number): Promise<void> {
 }
 
 async function enableTestMode(page: Page): Promise<void> {
+  // Bind only this disposable browser context to explicitly supplied test services.
+  // The app's saved configuration and the developer's .env remain untouched.
+  const runtime = runtimeConfigFromEnv();
+
+  if ('config' in runtime) {
+    await page.context().addInitScript((config) => {
+      window.__APP_CONFIG__ = config;
+    }, runtime.config);
+  }
+
   // Context-level init scripts also run in popups and newly opened tabs.
   await page.context().addInitScript(() => {
     (window as Window & { Cypress?: boolean }).Cypress = true;
@@ -109,11 +120,14 @@ export async function signInWithPasswordViaUi(
   page: Page,
   email: string,
   password: string,
-  waitMs: number = 3000
+  waitMs: number = 3000,
+  redirectTo?: string
 ): Promise<void> {
   await enableTestMode(page);
 
-  await visitLoginPage(page, 1000);
+  await visitAuthPath(page, redirectTo ? `/login?redirectTo=${encodeURIComponent(redirectTo)}` : '/login', {
+    waitMs: 1000,
+  });
   await expect(AuthSelectors.emailInput(page)).toBeVisible({ timeout: 30000 });
   await AuthSelectors.emailInput(page).fill(email);
   await expect(AuthSelectors.passwordSignInButton(page)).toBeVisible({ timeout: 10000 });

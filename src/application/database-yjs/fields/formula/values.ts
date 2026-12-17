@@ -6,6 +6,7 @@
  * milliseconds so `timestamp()`/`fromTimestamp()` match Notion, and are
  * converted to AppFlowy's unix-second cells only at the boundary.
  */
+import dayjs from 'dayjs';
 
 export type FormulaScalarType = 'text' | 'number' | 'boolean' | 'date';
 
@@ -21,8 +22,25 @@ export interface FormulaDate {
   includeTime: boolean;
 }
 
+export type FormulaTextColor = 'gray' | 'brown' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink' | 'red';
+
+export type FormulaTextStyle = 'b' | 'i' | 'u' | 's' | 'c' | FormulaTextColor | `${FormulaTextColor}_background`;
+
+export interface FormulaTextRun {
+  text: string;
+  styles: FormulaTextStyle[];
+}
+
+export interface FormulaTextValue {
+  type: 'text';
+  /** Plain text remains the source for comparisons, searches and exports. */
+  value: string;
+  /** Nonempty runs cover the entire value; omitted when all text is unstyled. */
+  runs?: FormulaTextRun[];
+}
+
 export type FormulaValue =
-  | { type: 'text'; value: string }
+  | FormulaTextValue
   | { type: 'number'; value: number }
   | { type: 'boolean'; value: boolean }
   | { type: 'date'; value: FormulaDate }
@@ -31,7 +49,7 @@ export type FormulaValue =
 
 export const EMPTY: FormulaValue = { type: 'empty' };
 
-export const text = (value: string): FormulaValue => ({ type: 'text', value });
+export const text = (value: string): FormulaTextValue => ({ type: 'text', value });
 export const num = (value: number): FormulaValue => (Number.isFinite(value) ? { type: 'number', value } : EMPTY);
 export const bool = (value: boolean): FormulaValue => ({ type: 'boolean', value });
 export const date = (value: FormulaDate): FormulaValue => ({ type: 'date', value });
@@ -113,6 +131,11 @@ export function isEmptyValue(value: FormulaValue): boolean {
   }
 }
 
+/** Compare calendar days when both operands are date-only. */
+export function compareDateTimes(left: number, right: number, includeTime: boolean): number {
+  return includeTime ? left - right : dayjs(left).startOf('day').diff(dayjs(right).startOf('day'));
+}
+
 export function valuesEqual(a: FormulaValue, b: FormulaValue, visit?: () => void): boolean {
   visit?.();
   if (a.type === 'empty' || b.type === 'empty') return isEmptyValue(a) && isEmptyValue(b);
@@ -124,9 +147,17 @@ export function valuesEqual(a: FormulaValue, b: FormulaValue, visit?: () => void
     case 'boolean':
       return a.value === (b as typeof a).value;
     case 'date': {
-      const other = (b as typeof a).value;
+      const left = a.value;
+      const right = (b as typeof a).value;
+      const includeTime = left.includeTime || right.includeTime;
 
-      return a.value.start === other.start && (a.value.end ?? null) === (other.end ?? null);
+      if (compareDateTimes(left.start, right.start, includeTime) !== 0) return false;
+
+      const leftEnd = left.end ?? null;
+      const rightEnd = right.end ?? null;
+
+      if (leftEnd === null || rightEnd === null) return leftEnd === rightEnd;
+      return compareDateTimes(leftEnd, rightEnd, includeTime) === 0;
     }
 
     case 'list': {

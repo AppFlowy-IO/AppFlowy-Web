@@ -1,4 +1,6 @@
-import { DatabaseNodeData } from '@/application/types';
+import { DatabaseNodeData, View } from '@/application/types';
+import { isDashboardOwnedView, isDatabaseContainer, isDatabaseLayout, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
+import { getErrorDiagnostic } from '@/utils/errors';
 
 /**
  * Utility functions for database block view_ids operations
@@ -21,6 +23,22 @@ export function getViewIds(data: DatabaseNodeData): string[] {
   }
 
   return [];
+}
+
+export function hasLegacyTabMembership(data: DatabaseNodeData): boolean {
+  return Boolean(data.view_id) && !Array.isArray(data.view_ids);
+}
+
+/** Older Desktop blocks stored one ID and kept their other tabs directly beneath it in Folder order. */
+export function getLegacyTabIds(primary: View, databaseId: string | undefined): string[] {
+  const children = (primary.children ?? []).filter((child) =>
+    child.view_id && (!child.parent_view_id || child.parent_view_id === primary.view_id) &&
+    isDatabaseLayout(child.layout) && !isDashboardOwnedView(child) &&
+    (!isDatabaseContainer(child) || isEmbeddedDatabaseViewWithoutChildren(child)) &&
+    (!databaseId || !child.extra?.database_id || child.extra.database_id === databaseId)
+  );
+
+  return [...new Set([primary.view_id, ...children.map((child) => child.view_id)])];
 }
 
 /**
@@ -69,6 +87,23 @@ export function createDatabaseDuplicatePlaceholderData(parentId?: string): Datab
 
 export function isDatabaseDuplicatePlaceholder(data: DatabaseNodeData): boolean {
   return data.is_database_duplicate_placeholder === true;
+}
+
+/**
+ * Data of a database block whose view is still being made: the block shows a
+ * loading placeholder until it gets its view. Desktop writes exactly this data
+ * for its own loading blocks, so each client shows the other's as loading. No
+ * `database_id`: the block would look for a view to recover.
+ */
+export function createLoadingDatabaseNodeData(parentId: string): DatabaseNodeData {
+  return {
+    parent_id: parentId,
+    is_loading: true,
+  };
+}
+
+export function isLoadingDatabaseBlock(data: DatabaseNodeData): boolean {
+  return data.is_loading === true;
 }
 
 /**
@@ -153,14 +188,13 @@ const VIEW_GONE_MESSAGE_PATTERN = /\b(not\s*found|not\s*exist)\b/i;
 export function isViewGoneError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
 
-  const { code, httpStatus, message } = error as {
+  const { code, httpStatus } = error as {
     code?: number;
     httpStatus?: number;
-    message?: string;
   };
 
   if (httpStatus === 404 || httpStatus === 410) return true;
   if (code === 404 || code === -2 || code === -4) return true;
 
-  return typeof message === 'string' && VIEW_GONE_MESSAGE_PATTERN.test(message);
+  return VIEW_GONE_MESSAGE_PATTERN.test(getErrorDiagnostic(error));
 }

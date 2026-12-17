@@ -1,94 +1,49 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
+import { usesAutomaticWorkspaceScope } from '@/components/ai-chat/rag-scope';
+import { useChatContext } from '@/components/chat/chat/context';
+import { StarterQuestions } from '@/components/chat/components/chat-messages/starter-questions';
+import { useChatSession } from '@/components/chat/hooks/use-chat-session';
 import { useMessagesHandlerContext } from '@/components/chat/provider/messages-handler-provider';
 import { User } from '@/components/chat/types';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
 
 export function EmptyMessages({ currentUser }: { currentUser?: User }) {
-  const { t } = useTranslation();
-  const { chatSettings, submitQuestion, updateChatSettings, ragScopeState } = useMessagesHandlerContext();
-  const initialPromptSubmittedRef = useRef(false);
+  const { t, i18n } = useTranslation();
+  const { workspaceId, chatId } = useChatContext();
+  const session = useChatSession();
+  const { chatSettings, submitInitialPrompt, failedInitialPrompt, ragScopeState } = useMessagesHandlerContext();
+
+  const metadata = chatSettings?.metadata;
+  const initialPrompt = typeof metadata?.initial_prompt === 'string' && metadata.initial_prompt_consumed !== true
+    ? metadata.initial_prompt.trim()
+    : '';
+  const parentId = ragScopeState.parentView?.view_id;
+  const canSendInitialPrompt = ragScopeState.status === 'ready' || usesAutomaticWorkspaceScope(chatSettings);
+
+  const sourceKey = JSON.stringify([chatSettings?.source_mode, chatSettings?.full_workspace, chatSettings?.rag_ids]);
 
   useEffect(() => {
-    const metadata = chatSettings?.metadata;
-    const initialPrompt = typeof metadata?.initial_prompt === 'string' ? metadata.initial_prompt.trim() : '';
-    const consumed = metadata?.initial_prompt_consumed === true;
-
-    if (ragScopeState.status !== 'ready' || !initialPrompt || consumed || initialPromptSubmittedRef.current) {
-      return;
-    }
-
-    initialPromptSubmittedRef.current = true;
-    void (async () => {
-      try {
-        await submitQuestion(initialPrompt);
-        await updateChatSettings({
-          metadata: {
-            ...metadata,
-            initial_prompt_consumed: true,
-          },
-        });
-      } catch (e) {
-        initialPromptSubmittedRef.current = false;
-        console.error(e);
-      }
-    })();
-  }, [chatSettings, ragScopeState.status, submitQuestion, updateChatSettings]);
-
-  const handleClick = useCallback(
-    async (content: string) => {
-      try {
-        await submitQuestion(content);
-      } catch (e) {
-        console.error(e);
-      }
-    },
-    [submitQuestion]
-  );
+    if (canSendInitialPrompt && initialPrompt) void submitInitialPrompt(initialPrompt);
+  }, [initialPrompt, canSendInitialPrompt, submitInitialPrompt]);
 
   return (
-    <div className={'flex h-full w-full flex-col items-center justify-center gap-8'}>
-      <div className={'flex w-full flex-col items-center justify-center gap-6'}>
-        <Logo className={'h-10 w-10 text-text-secondary'} />
-        <Label className={'text-foreground/70'}>
-          {t('chat.placeholder', {
-            name: currentUser?.name || t('chat.dear'),
-          })}
-        </Label>
-      </div>
-      <div className={'flex w-full flex-col items-center justify-center gap-4 text-foreground/60'}>
-        <Button
-          onClick={() => handleClick(t('chat.questions.one'))}
-          variant={'outline'}
-          className={'rounded-full px-4 py-2 shadow-sm'}
-        >
-          {t('chat.questions.one')}
+    <div className={'flex min-h-full w-full flex-col items-center justify-center gap-8 py-4'}>
+      <Logo className={'h-10 w-10 text-text-secondary'} />
+      {initialPrompt && failedInitialPrompt === initialPrompt && (
+        <Button variant='outline' onClick={() => void submitInitialPrompt(initialPrompt, true)}>
+          {t('chat.button.tryAgain')}
         </Button>
-        <Button
-          onClick={() => handleClick(t('chat.questions.two'))}
-          variant={'outline'}
-          className={'rounded-full px-4 py-2 shadow-sm'}
-        >
-          {t('chat.questions.two')}
-        </Button>
-        <Button
-          onClick={() => handleClick(t('chat.questions.three'))}
-          variant={'outline'}
-          className={'rounded-full px-4 py-2 shadow-sm'}
-        >
-          {t('chat.questions.three')}
-        </Button>
-        <Button
-          onClick={() => handleClick(t('chat.questions.four'))}
-          variant={'outline'}
-          className={'rounded-full px-4 py-2 shadow-sm'}
-        >
-          {t('chat.questions.four')}
-        </Button>
-      </div>
+      )}
+      {parentId && !initialPrompt && session.userId && session.userId === currentUser?.uuid && (
+        <StarterQuestions
+          key={`${workspaceId}:${chatId}:${parentId}:${session.generation}:${i18n.language}:${sourceKey}`}
+          pageContextId={parentId}
+          session={session}
+        />
+      )}
     </div>
   );
 }

@@ -46,7 +46,7 @@ const SSR_ENV_KEYS = [
 ];
 const NOINDEX = 'noindex, nofollow, noarchive, nosnippet';
 
-const json = (body: unknown, ok = true) => Promise.resolve({ ok, status: ok ? 200 : 500, json: async () => body });
+const json = (body: unknown, ok = true) => Promise.resolve(Response.json(body, { status: ok ? 200 : 500 }));
 
 const metadata = (config?: unknown) => ({
   code: 0,
@@ -56,6 +56,10 @@ const metadata = (config?: unknown) => ({
     ancestor_views: [],
     ...(config === undefined ? {} : { config }),
   },
+});
+
+const metadataWithChildren = (childViews: unknown[]) => ({
+  code: 0, data: { ...metadata().data, child_views: childViews },
 });
 
 type Upstream = {
@@ -139,6 +143,32 @@ describe('published page SSR', () => {
       expect(mockBunFetch).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['declared bytes', () => Promise.resolve(new Response('{}', { headers: { 'Content-Length': String(5 * 1024 * 1024) } }))],
+      ['decoded bytes', () => json(metadataWithChildren(['d'.repeat(4 * 1024 * 1024)]))],
+      ['metadata tree', () => json(metadataWithChildren(Array(100_001).fill('child')))],
+    ] as const)('leaves the page to the SPA when metadata exceeds its budget for %s', async (_label, oversized) => {
+      mockUpstream({ metadata: oversized });
+
+      const response = await request('/docs/page');
+
+      expect((await response.clone().text())).not.toContain('appflowy-publish-error');
+      await expectShell(response);
+      expect(snapshotCalls()).toHaveLength(0);
+    });
+
+    it('cancels an unfinished metadata body at the page deadline and serves the SPA', async () => {
+      process.env.APPFLOWY_SSR_SNAPSHOT_TIMEOUT_MS = '100';
+      const cancel = jest.fn();
+
+      mockUpstream({ metadata: () => Promise.resolve(new Response(new ReadableStream({ cancel }))) });
+      const response = await request('/docs/page');
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect((await response.clone().text())).not.toContain('appflowy-publish-error');
+      await expectShell(response);
+    });
+
     it('ignores a malformed publisher flag', async () => {
       mockUpstream({ metadata: () => json(metadata({ indexing_enabled: 'true' })) });
 
@@ -175,6 +205,23 @@ describe('published page SSR', () => {
       expect($('head #appflowy-publish-snapshot').length).toBe(0);
       // Head metadata is still produced as before.
       expect($('title').text()).toBe('Doc | AppFlowy');
+    });
+
+    it('only inlines the public document fields and keeps the editor data intact', async () => {
+      const snapshot = publishedRichDocumentPayload;
+      const data = { page_id: 'published', blocks: {}, meta: {} };
+      const extra = { diagnostic: 'upstream-only fixture' };
+
+      mockUpstream({ snapshot: snapshotOk({
+        ...snapshot, ...extra,
+        view: { ...snapshot.view, ...extra },
+        document: { ...snapshot.document, ...extra, raw: { data, ...extra } },
+      }) });
+
+      const html = await (await request('/docs/page')).text();
+
+      expect(html).not.toContain(extra.diagnostic);
+      expect(inlinedSnapshot(html)).toEqual({ ...snapshot, document: { ...snapshot.document, raw: { data } } });
     });
 
     it('fetches the snapshot anonymously from the v2 published endpoint', async () => {
@@ -288,6 +335,29 @@ describe('published page SSR', () => {
       expect($('[data-appflowy-ssr]').length).toBe(1);
       expect($('#root p').filter((_, el) => $(el).text() === 'Child page').length).toBe(1);
       expect($('#root a[href^="/docs/child"]').length).toBe(0);
+    });
+
+    it('skips oversized link metadata and can resolve the same link on a later render', async () => {
+      mockUpstream({ viewInfo: () => json({ code: 0, data: { padding: 'a'.repeat(64 * 1024) } }) });
+      const html = await (await request('/docs/page')).text();
+
+      expect(load(html)('[data-appflowy-ssr]').length).toBe(1);
+      expect(load(html)('#root a[href="/docs/child-page"]').length).toBe(0);
+      mockUpstream({ viewInfo: childInfo('docs') });
+      const recovered = load(await (await request('/docs/page')).text());
+
+      expect(recovered('#root a[href="/docs/child-page"]').length).toBe(2);
+    });
+
+    it('cancels the link response body when the link resolution deadline expires', async () => {
+      process.env.APPFLOWY_SSR_SNAPSHOT_TIMEOUT_MS = '100';
+      const cancel = jest.fn();
+
+      mockUpstream({ viewInfo: () => Promise.resolve(new Response(new ReadableStream({ cancel }))) });
+      const html = await (await request('/docs/page')).text();
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(load(html)('[data-appflowy-ssr]').length).toBe(1);
     });
 
     it('caches a 4xx lookup as "not published" but retries after a 5xx', async () => {
@@ -446,7 +516,10 @@ describe('published page SSR', () => {
       ['network error', () => Promise.reject(new Error('down'))],
       ['HTTP 500', () => json({}, false)],
       ['API error code', () => json({ code: 1024, message: 'nope' })],
-      ['invalid JSON', () => Promise.resolve({ ok: true, json: async () => JSON.parse('{') })],
+      ['invalid JSON', () => Promise.resolve(new Response('{'))],
+      ['over the declared snapshot budget', () => Promise.resolve(new Response('{}', { headers: { 'Content-Length': String(5 * 1024 * 1024) } }))],
+      ['over the decoded snapshot budget', snapshotOk({ ...publishedRichDocumentPayload, padding: 'x'.repeat(4 * 1024 * 1024) })],
+      ['over the rendering work budget', snapshotOk({ ...publishedRichDocumentPayload, padding: Array(100_001).fill(0) })],
       ['null data', () => json({ code: 0, data: null })],
       ['database snapshot', snapshotOk(publishedDatabasePayload)],
       ['unknown schema version', snapshotOk({ ...publishedRichDocumentPayload, schemaVersion: 2 })],
@@ -503,6 +576,7 @@ describe('published page SSR', () => {
       '/app',
       '/accept-invitation',
       '/import',
+      '/oauth',
     ])('%s and its sub-paths serve the bare app shell', async (appPath) => {
       // Worst case: every app namespace allowlisted and upstream claiming opt-in.
       process.env.APPFLOWY_INDEXABLE_NAMESPACES = appNamespaces().join(',');
@@ -527,6 +601,7 @@ describe('published page SSR', () => {
         '/app',
         '/accept-invitation',
         '/import',
+        '/oauth',
       ]);
     });
   });

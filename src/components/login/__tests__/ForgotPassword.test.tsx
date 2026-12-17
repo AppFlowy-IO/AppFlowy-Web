@@ -35,7 +35,6 @@ function renderForgotPassword() {
   return render(
     <MemoryRouter
       initialEntries={['/login?action=resetPassword&redirectTo=%2Fapp']}
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <ForgotPassword email='alice@example.com' redirectTo='/app' />
       <LocationProbe />
@@ -81,13 +80,13 @@ describe('ForgotPassword', () => {
   });
 
   it('stays on the recovery form and reports an error when the request fails', async () => {
-    mockForgotPassword.mockRejectedValue(new Error('Network unavailable'));
+    mockForgotPassword.mockRejectedValue({ code: -1, sourceDomain: 'transport', diagnosticMessage: 'private network diagnostic' });
     renderForgotPassword();
 
     fireEvent.click(screen.getByTestId('forgot-password-submit-button'));
 
     await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('Network unavailable');
+      expect(mockToastError).toHaveBeenCalledWith('There was a network connection problem.');
     });
 
     const params = new URLSearchParams(screen.getByTestId('location-search').textContent || '');

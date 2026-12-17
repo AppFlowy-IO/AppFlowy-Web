@@ -2,7 +2,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import { Types, User, YDoc } from '@/application/types';
-import { collab, messages } from '@/proto/messages';
+import { collab } from '@/proto/messages';
 
 const UUID_REGEX =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
@@ -31,10 +31,12 @@ export interface RegisterSyncContext {
   doc: YDoc;
   awareness?: awarenessProtocol.Awareness;
   collabType: Types;
-  emit?: (reply: messages.IMessage) => void;
+  emit?: SyncContext['emit'];
 }
 
 export interface ApplyCollabMessageOptions {
+  /** Supplemental cross-tab server coverage; do not replay the upload response. */
+  confirmManifestOnly?: boolean;
   allowVersionReset?: boolean;
   user?: User;
   isCancelled?: () => boolean;
@@ -130,25 +132,8 @@ export const versionChanged = (context: SyncContext, message: collab.ICollabMess
   }
 
   const incomingVersion = message.update?.version || message.syncRequest?.version || null;
-  const localVersion = context.doc.version;
-  const incomingKnown = isCollabVersionId(incomingVersion);
-  const localKnown = isCollabVersionId(localVersion);
 
-  // Both unknown — no conflict, apply the update normally.
-  if (!incomingKnown && !localKnown) {
-    return false;
-  }
-
-  // Server has a known version but local doesn't → reset to adopt the server's version.
-  if (!localKnown) {
-    return true;
-  }
-
-  // Local has a known version but incoming doesn't → the server lost/cleared its
-  // version (e.g. cache eviction). Reset so local state re-syncs from scratch.
-  if (!incomingKnown) {
-    return true;
-  }
-
-  return incomingVersion !== localVersion;
+  // Omitted metadata carries no branch information. A legacy reply or failed version lookup
+  // must not erase a known local branch and its unsent edits; only a concrete version can reset it.
+  return isCollabVersionId(incomingVersion) && incomingVersion !== context.doc.version;
 };

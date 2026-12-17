@@ -71,7 +71,7 @@ test.describe('Board Operations', () => {
       // When: creating the first Board database
       await AddPageSelectors.inlineAddButton(page).first().click({ force: true });
       await page.waitForTimeout(1000);
-      await page.locator('[role="menuitem"]').filter({ hasText: 'Board' }).click({ force: true });
+      await page.locator('[role="menuitem"]').filter({ hasText: /^Board$/ }).click({ force: true });
       await page.waitForTimeout(5000);
 
       // Then: the first board should load with default columns and cards
@@ -157,7 +157,7 @@ test.describe('Board Operations', () => {
       await page.waitForTimeout(1500);
 
       // Then: the modal should show the original title
-      const dialog = page.locator('.MuiDialog-paper').filter({ has: page.getByTestId('row-title-input') }).first();
+      const dialog = RowDetailSelectors.modal(page);
       await expect(dialog).toBeVisible({ timeout: 10000 });
       await expect(dialog.getByTestId('row-title-input')).toHaveText(originalName, { timeout: 10000 });
 
@@ -316,7 +316,7 @@ test.describe('Board Operations', () => {
       await BoardSelectors.boardContainer(page).getByText(cardName).click({ force: true });
       await page.waitForTimeout(1500);
 
-      const dialog = page.locator('.MuiDialog-paper').filter({ has: page.getByTestId('row-title-input') }).first();
+      const dialog = RowDetailSelectors.modal(page);
       await expect(dialog).toBeVisible({ timeout: 10000 });
 
       await dialog.locator('[data-block-type]').first().click({ force: true });

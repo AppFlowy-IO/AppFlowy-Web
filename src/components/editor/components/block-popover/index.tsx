@@ -1,22 +1,24 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { PopoverActions } from '@mui/material/Popover';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType } from '@/application/types';
 import { calculateOptimalOrigins, Origins, Popover } from '@/components/_shared/popover';
-import AudioBlockPopoverContent from '@/components/editor/components/block-popover/AudioBlockPopoverContent';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
-import FileBlockPopoverContent from '@/components/editor/components/block-popover/FileBlockPopoverContent';
-import GalleryBlockPopoverContent from '@/components/editor/components/block-popover/GalleryBlockPopoverContent';
-import GoogleDriveBlockPopoverContent from '@/components/editor/components/block-popover/GoogleDriveBlockPopoverContent';
-import ImageBlockPopoverContent from '@/components/editor/components/block-popover/ImageBlockPopoverContent';
-import LinkPreviewPopoverContent from '@/components/editor/components/block-popover/LinkPreviewPopoverContent';
-import PDFBlockPopoverContent from '@/components/editor/components/block-popover/PDFBlockPopoverContent';
 import { useEditorLocalState } from '@/components/editor/EditorContext';
 
 import MathEquationPopoverContent from './MathEquationPopoverContent';
-import VideoBlockPopoverContent from './VideoBlockPopoverContent';
+
+const AudioBlockPopoverContent = lazy(() => import('./AudioBlockPopoverContent'));
+const FileBlockPopoverContent = lazy(() => import('./FileBlockPopoverContent'));
+const GalleryBlockPopoverContent = lazy(() => import('./GalleryBlockPopoverContent'));
+const GoogleDriveBlockPopoverContent = lazy(() => import('./GoogleDriveBlockPopoverContent'));
+const ImageBlockPopoverContent = lazy(() => import('./ImageBlockPopoverContent'));
+const LinkPreviewPopoverContent = lazy(() => import('./LinkPreviewPopoverContent'));
+const PDFBlockPopoverContent = lazy(() => import('./PDFBlockPopoverContent'));
+const VideoBlockPopoverContent = lazy(() => import('./VideoBlockPopoverContent'));
 
 const defaultOrigins: Origins = {
   anchorOrigin: {
@@ -33,7 +35,14 @@ function BlockPopover() {
   const { open, anchorEl, close, type, blockId } = usePopoverContext();
   const { setSelectedBlockIds } = useEditorLocalState();
   const editor = useSlateStatic() as YjsEditor;
-  const [origins, setOrigins] = React.useState<Origins>(defaultOrigins);
+  const mediaPicker =
+    type === BlockType.AudioBlock ||
+    type === BlockType.VideoBlock ||
+    type === BlockType.PDFBlock ||
+    type === BlockType.ImageBlock ||
+    type === BlockType.GoogleDriveBlock ||
+    type === BlockType.LinkPreview;
+  const [origins, setOrigins] = useState<Origins>(defaultOrigins);
 
   const handleClose = useCallback(() => {
     window.getSelection()?.removeAllRanges();
@@ -41,7 +50,7 @@ function BlockPopover() {
 
     const entry = findSlateEntryByBlockId(editor, blockId);
 
-    if (!entry) return;
+    if (!entry) { close(); return; }
 
     const [, path] = entry;
 
@@ -58,38 +67,56 @@ function BlockPopover() {
       case BlockType.PDFBlock:
         return <PDFBlockPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.ImageBlock:
-        return <ImageBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <ImageBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.EquationBlock:
         return <MathEquationPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.VideoBlock:
-        return <VideoBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <VideoBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.LinkPreview:
-        return <LinkPreviewPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <LinkPreviewPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.GalleryBlock:
         return <GalleryBlockPopoverContent blockId={blockId} onClose={handleClose} />;
       case BlockType.AudioBlock:
-        return <AudioBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        return <AudioBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       case BlockType.GoogleDriveBlock:
-        return <GoogleDriveBlockPopoverContent blockId={blockId} onClose={handleClose} />;
+        // A new target owns a fresh draft, replacement guard, and account picker.
+        return <GoogleDriveBlockPopoverContent key={blockId} blockId={blockId} onClose={handleClose} />;
       default:
         return null;
     }
   }, [type, blockId, handleClose]);
 
-  const paperRef = useRef<HTMLDivElement>(null);
+  const [paper, setPaper] = useState<HTMLDivElement | null>(null);
+  const popoverActions = useRef<PopoverActions>(null);
 
   useEffect(() => {
-    if (blockId) {
+    if (!open || !mediaPicker || !paper) return;
+    // The lazy picker initially has no height. Reposition after it loads and
+    // whenever switching tabs or resizing changes its measured dimensions.
+    const observer = new ResizeObserver(() => popoverActions.current?.updatePosition());
+
+    observer.observe(paper);
+    return () => observer.disconnect();
+  }, [open, mediaPicker, paper]);
+
+  useEffect(() => {
+    // Desktop keeps media placeholders in its neutral active state while
+    // uploading; whole-block selection belongs to the six-dot action menu.
+    if (blockId && !mediaPicker) {
       setSelectedBlockIds?.([blockId]);
     } else {
       setSelectedBlockIds?.([]);
     }
-  }, [blockId, setSelectedBlockIds]);
+  }, [blockId, mediaPicker, setSelectedBlockIds]);
 
   useEffect(() => {
     if (!open) return;
+    // Keyboard conversion can focus the TeX input while Slate is updating its
+    // selection. Slate ignores blur events during that update, so explicitly
+    // release its focus state when handing editing over to the popover.
+    if (type === BlockType.EquationBlock || type === BlockType.LinkPreview) ReactEditor.blur(editor);
     editor.deselect();
-  }, [open, editor]);
+  }, [open, editor, type]);
 
   useEffect(() => {
     const panelPosition = anchorEl?.getBoundingClientRect();
@@ -109,7 +136,7 @@ function BlockPopover() {
           BlockType.GoogleDriveBlock,
         ].includes(type as BlockType)
           ? 366
-          : 200,
+          : type === BlockType.PDFBlock ? 347 : 200,
         defaultOrigins,
         16
       );
@@ -120,29 +147,36 @@ function BlockPopover() {
           horizontal: 'center',
         },
         anchorOrigin: {
-          vertical: origins.anchorOrigin.vertical,
+          vertical: mediaPicker && origins.anchorOrigin.vertical === 'top'
+            ? -4
+            : mediaPicker && origins.anchorOrigin.vertical === 'bottom'
+            ? panelPosition.height + 4
+            : origins.anchorOrigin.vertical,
           horizontal: 'center',
         },
       });
     }
-  }, [open, anchorEl, type]);
+  }, [open, anchorEl, type, mediaPicker]);
 
   return (
     <Popover
       open={open}
       onClose={handleClose}
       anchorEl={anchorEl}
+      action={mediaPicker ? popoverActions : undefined}
       adjustOrigins={false}
       slotProps={{
         paper: {
-          ref: paperRef,
-          className: 'w-[400px] max-h-[366px]',
+          ref: setPaper,
+          className: `w-[400px] ${mediaPicker ? '!max-h-[calc(100dvh-32px)] !rounded-lg !bg-surface-layer-04 !shadow-[0_2px_16px_#0000001f]' : 'max-h-[366px]'} ${type === BlockType.EquationBlock ? 'math-equation-popover !rounded-xl !bg-surface-layer-04' : ''}`,
         },
       }}
       {...origins}
+      // Google Picker owns a portal outside this popover and manages its own focus.
+      disableEnforceFocus={type === BlockType.GoogleDriveBlock}
       disableRestoreFocus={true}
     >
-      {content}
+      <Suspense fallback={null}>{content}</Suspense>
     </Popover>
   );
 }

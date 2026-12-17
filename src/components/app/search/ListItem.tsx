@@ -1,18 +1,22 @@
 import { IconButton, Paper, Tooltip } from '@mui/material';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { View } from '@/application/types';
+import { UIVariant, View } from '@/application/types';
 import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
-import { findAncestors } from '@/components/_shared/outline/utils';
+import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
+import { useBreadcrumbTitle } from '@/components/_shared/breadcrumb/useBreadcrumbTitle';
 import { RichTooltip } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAppOutline, useToView } from '@/components/app/app.hooks';
+import ResultEvidence from '@/components/app/search/ResultEvidence';
+import type { SearchResultEvidence } from '@/components/app/search/search-evidence';
 
 function ListItem({
   itemId,
   preview,
+  evidence,
   query,
   selected,
   subtitle,
@@ -23,6 +27,7 @@ function ListItem({
 }: {
   itemId: string;
   preview?: string;
+  evidence?: SearchResultEvidence;
   query?: string;
   selected: boolean;
   subtitle?: string;
@@ -38,7 +43,7 @@ function ListItem({
 
   const ancestors = useMemo(() => {
     if (!outline) return [];
-    return findAncestors(outline, view.view_id)?.slice(0, -1) || [];
+    return findBreadcrumbPath(outline, view.view_id)?.slice(0, -1) || [];
   }, [outline, view.view_id]);
 
   const renderBreadcrumb = useCallback(
@@ -146,15 +151,24 @@ function ListItem({
       <div className={'min-w-0 flex-1'}>
         <div className={'flex min-w-0 items-center gap-2'}>
           <div className={'min-w-0 truncate text-base font-medium leading-[22px] text-text-primary'}>
-            <HighlightedText text={displayTitle} query={query} />
+            {!title && !query && view.extra?.row_document?.source ? (
+              <RecentRowTitle view={view} />
+            ) : (
+              <HighlightedText text={displayTitle} query={query} />
+            )}
           </div>
-          {!preview && !displaySubtitle && (
+          {!preview && !evidence && !displaySubtitle && (
             <div className={'flex min-w-0 items-center gap-2 overflow-hidden text-sm text-text-secondary'}>
               {breadcrumbs}
             </div>
           )}
         </div>
-        {preview ? (
+        {evidence ? (
+          <ResultEvidence
+            evidence={evidence}
+            matchedText={evidence.matchedText && <HighlightedText text={evidence.matchedText} query={query} />}
+          />
+        ) : preview ? (
           <div
             className={'mt-1 overflow-hidden whitespace-pre-line text-sm leading-[22px] text-text-secondary'}
             style={{
@@ -173,6 +187,27 @@ function ListItem({
       </div>
     </div>
   );
+}
+
+// A recent row's Folder name may be its document id. Subscribe to the same
+// primary cell as the header, but only for rows visible in the search list.
+function RecentRowTitle({ view }: { view: View }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  const title = useBreadcrumbTitle(view, visible ? UIVariant.App : undefined);
+
+  useEffect(() => {
+    if (!ref.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const fallback = view.name === view.view_id ? '' : view.name.trim();
+
+  return <span ref={ref}>{(visible && title) || fallback || t('menuAppHeader.defaultNewPageName')}</span>;
 }
 
 function escapeRegExp(value: string) {

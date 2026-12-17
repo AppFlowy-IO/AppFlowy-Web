@@ -1,9 +1,9 @@
-import { expect, Page } from '@playwright/test';
+import { expect, type Locator, Page } from '@playwright/test';
 
 import { CalculationType } from '../../src/application/database-yjs/database.type';
 import { createDatabaseView, waitForGridReady } from './database-ui-helpers';
 import { renameCurrentPage } from './duplicate-test-helpers';
-import { addFieldWithType, typeTextIntoCell } from './field-type-helpers';
+import { addFieldWithType, getFieldIdByName, typeTextIntoCell } from './field-type-helpers';
 import { expandSpaceByName } from './page-utils';
 import {
   DatabaseFilterSelectors,
@@ -739,7 +739,7 @@ export async function getFieldTypeDirect(page: Page, fieldId: string): Promise<n
 
 /**
  * Drives the production "Add property → Relation" UI flow:
- *   1. Click + new property in the active grid.
+ *   1. Click + new property in the active grid or template.
  *   2. Hover the property type submenu trigger.
  *   3. Click the Relation option, which opens RelationCreationDialog.
  *   4. Pick the target database from the candidate list.
@@ -748,16 +748,21 @@ export async function getFieldTypeDirect(page: Page, fieldId: string): Promise<n
  */
 export async function createRelationViaCreationDialog(
   page: Page,
-  args: { fieldName?: string; relatedDatabaseId: string; relatedDatabaseName: string }
+  args: { fieldName?: string; relatedDatabaseId: string; relatedDatabaseName: string; reciprocalFieldName?: string },
+  newPropertyButton?: Locator
 ): Promise<string> {
   const before = new Set(await getDatabaseFieldIdsDirect(page));
 
-  await PropertyMenuSelectors.newPropertyButton(page).first().scrollIntoViewIfNeeded();
-  await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="grid-new-property-button"]');
+  if (newPropertyButton) {
+    await newPropertyButton.click();
+  } else {
+    await PropertyMenuSelectors.newPropertyButton(page).first().scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="grid-new-property-button"]');
 
-    if (el) (el as HTMLElement).click();
-  });
+      if (el) (el as HTMLElement).click();
+    });
+  }
 
   const trigger = PropertyMenuSelectors.propertyTypeTrigger(page).first();
 
@@ -783,7 +788,10 @@ export async function createRelationViaCreationDialog(
   const candidate = page.getByTestId(`relation-candidate-${args.relatedDatabaseId}`);
 
   await expect(candidate).toBeVisible({ timeout: 15000 });
-  await candidate.click({ force: true });
+  const list = dialog.getByRole('listbox');
+
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await candidate.click();
 
   // Selecting a database applies the desktop-derived default relation name,
   // so set an explicit test name only after choosing the target.
@@ -794,8 +802,18 @@ export async function createRelationViaCreationDialog(
     await fieldNameInput.fill(args.fieldName);
   }
 
+  if (args.reciprocalFieldName) {
+    const toggle = dialog.getByTestId('relation-two-way-switch');
+
+    if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+    await dialog.getByTestId('relation-reciprocal-name-input').fill(args.reciprocalFieldName);
+  }
+
   await page.getByTestId('modal-ok-button').last().click({ force: true });
   await expect(dialog).toBeHidden({ timeout: 15000 });
+
+  // A self-relation can add two columns to this grid at once.
+  if (args.reciprocalFieldName && args.fieldName) return getFieldIdByName(page, args.fieldName);
 
   let newFieldId = '';
 

@@ -78,6 +78,18 @@ describe('Connections settings', () => {
     expect(screen.getByRole('menuitem', { name: 'Google Calendar' })).toBeTruthy();
   });
 
+  it('keeps a connected calendar manageable while Web meeting reminders are disabled', async () => {
+    api.listConnections.mockResolvedValue([calendar]);
+    render(<ConnectionsPanel workspaceId='workspace' />);
+
+    const row = await screen.findByTestId('connection-calendar-1');
+
+    expect(screen.queryByText(translations.settings.connections.calendarReminderHint)).toBeNull();
+    expect(screen.queryByRole('button', { name: translations.settings.connections.enableBrowserNotifications })).toBeNull();
+    openMenu(within(row).getByRole('button'));
+    expect(await screen.findByRole('menuitem', { name: 'Disconnect account' })).toBeTruthy();
+  });
+
   it('does not open a popup for unconfigured providers and refreshes after server setup', async () => {
     const open = jest.spyOn(window, 'open').mockReturnValue(null);
 
@@ -138,7 +150,7 @@ describe('Connections settings', () => {
     open.mockReturnValue(popup);
     api.connectProvider.mockRejectedValue(new Error('Network unavailable'));
     fireEvent.click(screen.getByTestId('connect-google-drive'));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Network unavailable'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Unable to connect this account. Please try again.'));
     expect(popup.close).toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -163,7 +175,7 @@ describe('Connections settings', () => {
       .mockRejectedValueOnce(new Error('Server unavailable'))
       .mockResolvedValueOnce(['google-drive']);
     render(<ConnectionsPanel workspaceId='workspace' />);
-    expect((await screen.findByRole('alert')).textContent).toContain('Server unavailable');
+    expect((await screen.findByRole('alert')).textContent).toContain('Unable to load connections. Please try again.');
     expect(screen.getByRole('button', { name: 'Add connection' }).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect((await screen.findByTestId('connect-google-drive')).disabled).toBe(false);

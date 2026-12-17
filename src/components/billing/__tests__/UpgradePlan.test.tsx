@@ -18,6 +18,8 @@ import UpgradePlan from '@/components/billing/UpgradePlan';
 import { getConfigValue } from '@/utils/runtime-config';
 import { updateServerInfo } from '@/utils/server-info';
 
+import { presentationPricing, presentationRows } from './fixtures/presentation-pricing';
+
 const defaultTranslations: Record<string, string> = {
   'subscribe.free': 'Client Free name',
   'subscribe.pro': 'Client Pro name',
@@ -180,7 +182,7 @@ function renderModal(
     info: { enable_page_history: true, self_hosted: !isOfficialHosted },
   });
   const content = (workspaceId: string) => (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/?action=change_plan']}>
       <AuthInternalContext.Provider
         value={{
           currentWorkspaceId: workspaceId,
@@ -191,7 +193,7 @@ function renderModal(
         <AppOperationsContext.Provider
           value={{ getSubscriptions, getPricingCatalog } as unknown as AppOperationsContextType}
         >
-          <UpgradePlan open onClose={() => undefined} onOpen={() => undefined} />
+          <UpgradePlan />
         </AppOperationsContext.Provider>
       </AuthInternalContext.Provider>
     </MemoryRouter>
@@ -213,11 +215,41 @@ describe('UpgradePlan', () => {
     jest.restoreAllMocks();
   });
 
+  it('renders every new presentation benefit in server order without client translations', async () => {
+    renderModal(async () => presentationPricing);
+    const pro = await screen.findByTestId('pricing-plan-pro');
+    const free = screen.getByTestId('pricing-plan-free');
+    const table = screen.getByTestId('plan-comparison');
+
+    for (const row of presentationRows) {
+      expect(within(table).getByText(row.label)).toBeTruthy();
+      expect(within(free).getByText(row.values.free.display)).toBeTruthy();
+      expect(within(pro).getByText(row.values.pro.display)).toBeTruthy();
+    }
+
+    const labels = presentationRows.map((row) => within(table).getByText(row.label));
+
+    labels.slice(1).forEach((label, index) => {
+      expect(labels[index].compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+    expect(within(free).queryByText(/decks/i)).toBeNull();
+    await waitFor(() => expect(within(pro).getByTestId('pricing-upgrade-pro').hasAttribute('disabled')).toBe(false));
+  });
+
   it('renders the comparison table with Pro highlighted as the upgrade target', async () => {
-    renderModal(async () => catalog);
+    let resolveSubscriptions!: (subscriptions: Subscription[]) => void;
+    const subscriptions = new Promise<Subscription[]>((resolve) => {
+      resolveSubscriptions = resolve;
+    });
+
+    renderModal(async () => catalog, { getSubscriptions: () => subscriptions });
 
     const proColumn = await screen.findByTestId('pricing-plan-pro');
     const freeColumn = screen.getByTestId('pricing-plan-free');
+
+    // Catalog columns can render before the independent subscription request finishes.
+    expect(screen.getByTestId('subscription-loading')).toBeTruthy();
+    expect(within(freeColumn).queryByTestId('current-plan-badge')).toBeNull();
 
     // Server copy wins even when this client has translations for known plan IDs.
     expect(within(freeColumn).getByText('Personal')).toBeTruthy();
@@ -226,7 +258,8 @@ describe('UpgradePlan', () => {
     expect(within(proColumn).getByText('Server pro description')).toBeTruthy();
 
     // Free is the current plan; Pro is the upgrade target and therefore highlighted, like the desktop dialog.
-    expect(within(freeColumn).getByTestId('current-plan-badge')).toBeTruthy();
+    resolveSubscriptions([]);
+    expect(await within(freeColumn).findByTestId('current-plan-badge')).toBeTruthy();
     expect(within(proColumn).queryByTestId('current-plan-badge')).toBeNull();
     expect(proColumn.getAttribute('data-highlighted')).toBe('true');
     expect(freeColumn.getAttribute('data-highlighted')).toBe('false');
@@ -263,7 +296,7 @@ describe('UpgradePlan', () => {
 
     fireEvent.click(within(proColumn).getByTestId('pricing-upgrade-pro'));
     expect(screen.queryByTestId('change-period-confirm')).toBeNull();
-    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout.example', '_current'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout.example', '_self'));
     expect(BillingService.getSubscriptionLink).toHaveBeenCalledWith(
       'workspace-id',
       SubscriptionPlan.Pro,
@@ -294,7 +327,7 @@ describe('UpgradePlan', () => {
     expect(screen.queryByTestId('change-period-confirm')).toBeNull();
 
     await act(async () => resolveCheckout('https://checkout/monthly'));
-    expect(openSpy).toHaveBeenCalledWith('https://checkout/monthly', '_current');
+    expect(openSpy).toHaveBeenCalledWith('https://checkout/monthly', '_self');
   });
 
   it('shows checkout errors and allows a direct monthly retry', async () => {
@@ -313,7 +346,7 @@ describe('UpgradePlan', () => {
     expect(upgrade.disabled).toBe(false);
     expect(openSpy).not.toHaveBeenCalled();
     fireEvent.click(upgrade);
-    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/retry', '_current'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/retry', '_self'));
     expect(BillingService.getSubscriptionLink).toHaveBeenLastCalledWith(
       'workspace-id', SubscriptionPlan.Pro, SubscriptionInterval.Month
     );
@@ -332,7 +365,7 @@ describe('UpgradePlan', () => {
     fireEvent.click(await screen.findByTestId('pricing-upgrade-pro'));
     view.changeWorkspace('workspace-b');
     fireEvent.click(await screen.findByTestId('pricing-upgrade-pro'));
-    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/workspace-b', '_current'));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith('https://checkout/workspace-b', '_self'));
     expect(BillingService.getSubscriptionLink).toHaveBeenLastCalledWith(
       'workspace-b', SubscriptionPlan.Pro, SubscriptionInterval.Month
     );
@@ -427,11 +460,17 @@ describe('UpgradePlan', () => {
     expect(getPricingCatalog).toHaveBeenCalledTimes(2);
   });
 
-  it('hides paid plans when server-info did not confirm the official cloud', async () => {
-    renderModal(async () => catalog, { isOfficialHosted: false });
+  it('hides the dialog without fetching prices or subscriptions on self-hosted servers', () => {
+    const getPricingCatalog = jest.fn().mockResolvedValue(catalog);
+    const getSubscriptions = jest.fn().mockResolvedValue([]);
 
-    await screen.findByTestId('pricing-plan-free');
+    renderModal(getPricingCatalog, { isOfficialHosted: false, getSubscriptions });
+
+    expect(screen.queryByTestId('pricing-plan-free')).toBeNull();
     expect(screen.queryByTestId('pricing-plan-pro')).toBeNull();
+    expect(screen.queryByTestId('plan-comparison')).toBeNull();
+    expect(getPricingCatalog).not.toHaveBeenCalled();
+    expect(getSubscriptions).not.toHaveBeenCalled();
   });
 
   it('shows subscription loading and keeps actions unavailable until the current plan is known', async () => {

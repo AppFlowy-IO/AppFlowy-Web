@@ -5,6 +5,27 @@ AppFlowy Web requires AppFlowy Cloud as its backend. You can set up this pair in
 - **🛠️ Development Mode** (`dev.env`) - For local development and testing
 - **🚀 Production Mode** (`deploy.env`) - For production deployments with Docker
 
+## Browser configuration and public contributions
+
+The browser receives only the settings listed in
+[`public-build-settings.json`](../src/config/public-build-settings.json) plus the Web release
+version. The file maps each existing runtime name to its preferred build-time name.
+For example, use `APPFLOWY_PUBLIC_BASE_URL=https://cloud.example.com` when building Web.
+The corresponding legacy `APPFLOWY_BASE_URL` still works. An explicitly empty public value
+suppresses the legacy build value. Docker deployments continue to inject their existing URL
+settings at startup, which take priority over the build. An empty runtime MCP override lets
+Cloud advertise the MCP origin.
+
+Treat every value in this list as public. Use only browser credentials intended for the
+configured sites and APIs. Keep server credentials, internal service addresses, operational
+runbooks and incident evidence out of this repository. Document client behavior, public
+contracts and self-hosting requirements here. Use synthetic fixtures for tests and examples.
+The backend checks access independently of the UI and its feature flags.
+
+Use `pnpm build` for distribution. It checks the emitted files, including copied static
+assets, for source maps and the bundle report. `pnpm analyze` writes the report to
+`coverage/bundle/stats.html`, outside the deployment directory.
+
 ## 📋 Prerequisites
 
 Before you begin, ensure you have:
@@ -52,6 +73,20 @@ pnpm install
 pnpm run dev
 ```
 
+### Test a new chat under Page ABC
+
+Run `just restart-server` in the Cloud checkout and `pnpm dev` in the Web checkout. With a chat model configured in the local installation, run this in another Web terminal.
+
+```sh
+pnpm test:e2e:bdd:page-abc
+```
+
+The scenario creates a disposable account, a document and a database under Page ABC. It opens a new chat in Chromium, selects a suggested question and checks the answer's database-row citation. The command uses Web at `http://localhost:3000`, whose development proxies forward to Cloud on port 8000 and GoTrue on port 9999. For another local Web port set `BASE_URL`. You can also override `APPFLOWY_BASE_URL`, `APPFLOWY_GOTRUE_BASE_URL` and `APPFLOWY_WS_BASE_URL` individually.
+
+The `@zero-selected-employees` scenario creates an Employees database beside Page ABC, types “How many employees do we have?” with zero selected sources, and opens the answer’s citation to verify all three named rows. Its `employee-headcount.json` test artifact contains the disposable login email, chat URL, answer, and citations. The fixture password defaults to `AppFlowy!@123`. Set `APPFLOWY_E2E_CHAT_MODEL` to a configured model name to select it in the fixture chat. An empty value uses the installation’s default.
+
+The separate `@page-starter-recording` scenario inspects the request that reaches the AI provider. For a suggested row question, it verifies that the model receives the child briefing and exactly the selected task row with its saved field values. The three blank sibling rows and the database-wide count stay out of the prompt. Set `APPFLOWY_E2E_MODEL_RECORDER_URL` to the recorder used by the test installation and run `pnpm test:e2e:bdd --grep @page-starter-recording` with its service URLs.
+
 ### Hosted plan restrictions
 
 `src/application/workspace-plan-policy.ts` defines the shared abstract
@@ -81,6 +116,60 @@ subscription; Team and AI add-ons do not qualify. Self-hosted instances are exem
 Web development/test mode bypasses this client check. To test creation without Pro, also run a
 debug Cloud server (`debug_assertions` enabled); a release Cloud server still enforces Pro.
 Production-policy tests explicitly disable the development bypass.
+
+### Board viewport loading
+
+A board keeps its Kanban skeleton while its group field initializes and through its first row
+grouping. Grouped rows can also arrive before TanStack Virtual measures the column viewport. A
+visible column with persisted cards keeps a loading card and `aria-busy` until the virtual range
+is available; empty columns and intentionally unmounted offscreen columns do not. The focused
+`CardList.test.tsx` regression covers this handoff, and `CardList.sizing.test.tsx` exercises the
+real virtualizer's viewport and scroll behavior. The cloud BDD scenario “Board, calendar and
+timeline widgets of a slow source” also checks that no empty widget appears before its data.
+
+### Collaboration branch recovery
+
+Collab versions identify history branches. A server Update or Manifest that omits its version
+carries no branch-change information: keep the document's known version, cache, and pending edits.
+A concrete differing version still enters the existing history-recovery flow. Server write fences
+remain responsible for rejecting uploads from the wrong branch.
+
+Sibling-tab updates can be broadcast before the server accepts them. They need a matching version
+to enter a known branch; an unversioned peer frame is ignored without resetting local state.
+Subsequent authoritative server state can still catch the document up normally.
+
+The versionless-message cases in `src/components/ws/__tests__/useSync.test.ts` exercise the real
+Yjs protocol with queued edits before and after both Update and Manifest delivery. They verify
+that neither WebSocket nor sibling-tab traffic destroys the local branch, and that drained
+uploads retain its version and carry both edits to a server replica.
+
+### React subscriptions and request ownership
+
+Yjs handles keep their identity when their contents change. Database field readers should use
+`useDatabaseSelector` for primitive values or stable handles, and `useFieldSelector`'s `clock`
+when memoizing a field's contents. Keep `useDatabase` for consumers that need the whole database's
+deep revision. Test hydration, handle replacement, nested edits, and mutations between render
+and subscription; memoizing a Y.Map handle alone can leave derived values stale.
+
+Feed and Gallery search index hydrated row text separately from the query. Query changes should
+filter the index without decoding every row again. Row/schema changes still invalidate the
+relevant text, and Gallery applies its normal card budget to search matches (50 initially,
+then 30 per page), resetting the budget for a new query.
+
+Associate asynchronous document results with their source and loader before rendering or
+inserting content. Clearing state in an effect alone does not prevent a previous document from
+rendering with the next source's metadata. A chat answer stream belongs to both its provider's
+workspace/chat and the mounted assistant request. Pass its AbortSignal through to fetch so
+teardown also cancels requests still waiting for headers. Fence in-flight suggestions with the
+same ownership check, including late failures. Teardown ignores late callbacks and cancels
+handles that arrive after teardown. Manual Stop can persist the final partial answer. Exercise
+the real consumer under Strict Mode so effect replay starts a replacement request instead of
+leaving a canceled answer on screen.
+
+Optimistic reaction intent must be computed outside React state updaters. Serialize changes to
+the same reaction and rebase pending intent on the initial server read so rapid toggles retain
+their order. Remote cursor geometry also needs local content and layout invalidation; peer
+awareness events alone cannot track an image loading or a local edit moving a cursor.
 
 
 ## 🚀 Production Mode Setup

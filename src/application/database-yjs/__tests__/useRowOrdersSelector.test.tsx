@@ -1,11 +1,15 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { type ReactNode, useEffect } from 'react';
 import * as Y from 'yjs';
 
 import {
   DatabaseContext,
   DatabaseContextState,
+  DatabaseExtraFiltersContext,
+  DatabaseSearchQueryContext,
+  DatabaseViewOverlayContext,
   FieldType,
+  FieldVisibility,
   FilterType,
   NumberFilterCondition,
   SortCondition,
@@ -13,7 +17,7 @@ import {
   useFieldCellsByRowsSelector,
   useRowOrdersSelector,
 } from '@/application/database-yjs';
-import { CalculationType } from '@/application/database-yjs/database.type';
+import { CalculationType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import {
   useAddAdvancedFilterAndRebuild,
   useCalculateFieldDispatch,
@@ -24,7 +28,11 @@ import * as databaseFilter from '@/application/database-yjs/filter';
 import { DatabaseHistoryRowStore } from '@/application/database-yjs/history-row-store';
 import * as rollupCache from '@/application/database-yjs/rollup/cache';
 import * as rowOrderVisibility from '@/application/database-yjs/row-order-visibility';
+import { createViewConditionsOverlay } from '@/application/database-yjs/view-conditions-overlay';
+import { createRowOrdersStore, usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
+import { RowPeekRowNavigation } from '@/components/database/row-peek/RowPeekRowNavigation';
 import {
+  MentionablePerson,
   RowId,
   YDatabase,
   YDatabaseCalculation,
@@ -43,6 +51,7 @@ import {
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
+import * as mentionableUsers from '@/components/database/components/cell/person/useMentionableUsers';
 
 import { createCell, createRowDoc } from './test-helpers';
 
@@ -182,6 +191,206 @@ describe('useRowOrdersSelector', () => {
     jest.useRealTimers();
   });
 
+  it('reuses mounted view orders without adding filter work for row edits', () => {
+    const fixture = createDatabaseFixture();
+
+    fixture.filters.push([createTextFilter('match')]);
+    const navigateToRow = jest.fn();
+    const wrapper = createWrapper(fixture, { rowOrdersStore: createRowOrdersStore(), navigateToRow });
+    const filterSpy = jest.spyOn(databaseFilter, 'filterBy');
+    const rowRoot = fixture.rowMap['row-b'].getMap(YjsEditorKey.data_section);
+    const observeSpy = jest.spyOn(rowRoot, 'observeDeep');
+    const unobserveSpy = jest.spyOn(rowRoot, 'unobserveDeep');
+    const view = renderHook(() => useRowOrdersSelector(), { wrapper });
+
+    expect(filterSpy).toHaveBeenCalledTimes(1);
+    filterSpy.mockClear();
+    act(() => {
+      const row = rowRoot.get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      row.get(YjsDatabaseKey.cells)?.get(fieldId)?.set(YjsDatabaseKey.data, 'no longer included');
+      jest.advanceTimersByTime(250);
+    });
+    const filterPassesWithoutPeek = filterSpy.mock.calls.length;
+
+    expect(filterPassesWithoutPeek).toBeGreaterThan(0);
+    act(() => {
+      const row = rowRoot.get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      row.get(YjsDatabaseKey.cells)?.get(fieldId)?.set(YjsDatabaseKey.data, 'match again');
+      jest.advanceTimersByTime(250);
+    });
+    filterSpy.mockClear();
+    const peek = render(<RowPeekRowNavigation rowId='row-a' />, { wrapper });
+
+    expect(filterSpy).not.toHaveBeenCalled();
+    expect(observeSpy.mock.calls.length - unobserveSpy.mock.calls.length).toBe(1);
+    fireEvent.click(screen.getByTestId('row-peek-next'));
+    expect(navigateToRow).toHaveBeenCalledWith('row-b');
+
+    filterSpy.mockClear();
+    act(() => {
+      const row = rowRoot.get(YjsEditorKey.database_row) as YDatabaseRow;
+
+      row.get(YjsDatabaseKey.cells)?.get(fieldId)?.set(YjsDatabaseKey.data, 'no longer included');
+      jest.advanceTimersByTime(250);
+    });
+
+    expect(filterSpy).toHaveBeenCalledTimes(filterPassesWithoutPeek);
+    expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(true);
+    peek.unmount();
+    expect(observeSpy.mock.calls.length - unobserveSpy.mock.calls.length).toBe(1);
+    view.unmount();
+    expect(observeSpy.mock.calls.length).toBe(unobserveSpy.mock.calls.length);
+    filterSpy.mockRestore();
+    observeSpy.mockRestore();
+    unobserveSpy.mockRestore();
+  });
+
+  it('takes over orders when the background view closes and releases them when it returns', () => {
+    const fixture = createDatabaseFixture();
+
+    fixture.filters.push([createTextFilter('match')]);
+    const wrapper = createWrapper(fixture, { rowOrdersStore: createRowOrdersStore(), navigateToRow: jest.fn() });
+    const rowRoot = fixture.rowMap['row-a'].getMap(YjsEditorKey.data_section);
+    const observeSpy = jest.spyOn(rowRoot, 'observeDeep');
+    const unobserveSpy = jest.spyOn(rowRoot, 'unobserveDeep');
+    const view = renderHook(() => useRowOrdersSelector(), { wrapper });
+    const peek = render(<RowPeekRowNavigation rowId='row-a' />, { wrapper });
+
+    view.unmount();
+    expect(observeSpy.mock.calls.length - unobserveSpy.mock.calls.length).toBe(1);
+    expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(false);
+
+    const returnedView = renderHook(() => useRowOrdersSelector(), { wrapper });
+
+    expect(observeSpy.mock.calls.length - unobserveSpy.mock.calls.length).toBe(1);
+    peek.unmount();
+    returnedView.unmount();
+    expect(observeSpy.mock.calls.length).toBe(unobserveSpy.mock.calls.length);
+    observeSpy.mockRestore();
+    unobserveSpy.mockRestore();
+  });
+
+  it.each(['feed', 'gallery'] as const)(
+    'preserves %s ordering and search after its tab unmounts, with live updates and cleanup',
+    async (layout) => {
+      const fixture = createDatabaseFixture();
+      const fieldOrders = new Y.Array<{ id: string }>();
+
+      fieldOrders.push([{ id: fieldId }]);
+      fixture.view.set(YjsDatabaseKey.field_orders, fieldOrders);
+      fixture.fields.get(fieldId)!.set(YjsDatabaseKey.is_primary, true);
+      ['row-a', 'row-b', 'row-c'].forEach((id, index) => {
+        const row = fixture.rowMap[id].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+        row.set(YjsDatabaseKey.created_at, (index + 1) * 100);
+      });
+      const navigateToRow = jest.fn();
+      const rowOrdersStore = createRowOrdersStore();
+      const wrapper = createWrapper(fixture, {
+        rowOrdersStore,
+        navigateToRow,
+        ensureRow: async (id) => fixture.rowMap[id],
+        loadRowFromSeed: async (id) => fixture.rowMap[id],
+      });
+      const rows = (layout === 'feed' ? ['row-c', 'row-b', 'row-a'] : ['row-a', 'row-b']).map((id) => ({
+        id,
+        height: 44,
+      }));
+      const presentation = { layout, query: layout === 'gallery' ? 'match' : '' };
+      const observeSpy = jest.spyOn(fixture.rowOrders, 'observeDeep');
+      const unobserveSpy = jest.spyOn(fixture.rowOrders, 'unobserveDeep');
+      const view = renderHook(() => usePublishRowOrders(rows, true, presentation), { wrapper });
+      const peek = render(<RowPeekRowNavigation rowId={rows[0].id} />, { wrapper });
+
+      fireEvent.click(screen.getByTestId('row-peek-next'));
+      expect(navigateToRow).toHaveBeenLastCalledWith('row-b');
+      expect(screen.getByTestId<HTMLButtonElement>('row-peek-previous').disabled).toBe(true);
+      view.unmount();
+      // Wait for the lazy fallback's real row selector, not the retained
+      // snapshot shown while its chunk loads, to subscribe to this view.
+      await waitFor(() => {
+        expect(observeSpy.mock.calls.length - unobserveSpy.mock.calls.length).toBeGreaterThan(0);
+        expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(false);
+      });
+      fireEvent.click(screen.getByTestId('row-peek-next'));
+      expect(navigateToRow).toHaveBeenLastCalledWith('row-b');
+      expect(screen.getByTestId<HTMLButtonElement>('row-peek-previous').disabled).toBe(true);
+
+      // Deleting the next row while its tab is absent must update the peek;
+      // simply retaining an old array would leave a dead navigation target.
+      act(() => {
+        fixture.rowOrders.delete(2, 1);
+        jest.advanceTimersByTime(250);
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(layout === 'gallery');
+      });
+      if (layout === 'feed') {
+        fireEvent.click(screen.getByTestId('row-peek-next'));
+        expect(navigateToRow).toHaveBeenLastCalledWith('row-a');
+      }
+
+      const returnedRows = (layout === 'feed' ? ['row-a', 'row-c'] : ['row-c', 'row-a']).map((id) => ({ id, height: 44 }));
+      const returnedView = renderHook(() => usePublishRowOrders(returnedRows, true, { layout, query: '' }), { wrapper });
+
+      expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(true);
+      fireEvent.click(screen.getByTestId('row-peek-previous'));
+      expect(navigateToRow).toHaveBeenLastCalledWith(layout === 'feed' ? 'row-a' : 'row-c');
+      expect(observeSpy.mock.calls.length).toBe(unobserveSpy.mock.calls.length);
+      returnedView.unmount();
+      peek.unmount();
+      expect(rowOrdersStore.get(fixture.databaseDoc, fixture.viewId).getSnapshot()).toBeUndefined();
+      expect(observeSpy.mock.calls.length).toBe(unobserveSpy.mock.calls.length);
+      observeSpy.mockRestore();
+      unobserveSpy.mockRestore();
+    }
+  );
+
+  it('does not start a second filter pass when the view and peek mount together', () => {
+    const fixture = createDatabaseFixture();
+
+    fixture.filters.push([createTextFilter('match')]);
+    const filterSpy = jest.spyOn(databaseFilter, 'filterBy');
+    const wrapper = createWrapper(fixture, { rowOrdersStore: createRowOrdersStore(), navigateToRow: jest.fn() });
+
+    function ViewRows() {
+      useRowOrdersSelector();
+      return null;
+    }
+
+    const { unmount } = render(
+      <>
+        <ViewRows />
+        <RowPeekRowNavigation rowId='row-a' />
+      </>,
+      { wrapper }
+    );
+
+    expect(filterSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(false);
+    unmount();
+    filterSpy.mockRestore();
+  });
+
+  it('does not reuse another database document with the same view id', () => {
+    const fixture = createDatabaseFixture();
+    const related = createDatabaseFixture();
+    const rowOrdersStore = createRowOrdersStore();
+
+    fixture.filters.push([createTextFilter('match')]);
+    related.filters.push([createTextFilter('skip')]);
+    const view = renderHook(() => useRowOrdersSelector(), { wrapper: createWrapper(fixture, { rowOrdersStore }) });
+    const peek = render(<RowPeekRowNavigation rowId='row-a' />, {
+      wrapper: createWrapper(related, { rowOrdersStore, navigateToRow: jest.fn() }),
+    });
+
+    expect(screen.getByTestId<HTMLButtonElement>('row-peek-next').disabled).toBe(true);
+    peek.unmount();
+    view.unmount();
+  });
+
   it('filters and sorts every historical row without retaining a full row observer map', async () => {
     const fixture = createDatabaseFixture();
     const store = new DatabaseHistoryRowStore('history:conditions');
@@ -272,6 +481,53 @@ describe('useRowOrdersSelector', () => {
     await waitFor(() => {
       expect(result.current?.map((row) => row.id)).toEqual(['row-a', 'row-b']);
     });
+  });
+
+  it('keeps the rows of a complete filtered result computed again with the same matches', async () => {
+    const fixture = createDatabaseFixture();
+    let contextValue: DatabaseContextState = {
+      readOnly: false,
+      databaseDoc: fixture.databaseDoc,
+      databasePageId: fixture.viewId,
+      activeViewId: fixture.viewId,
+      rowMap: fixture.rowMap,
+      workspaceId: 'workspace-id',
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={contextValue}>{children}</DatabaseContext.Provider>
+    );
+
+    fixture.filters.push([createTextFilter('match')]);
+    const { result, rerender } = renderHook(() => useRowOrdersSelector(), { wrapper });
+
+    act(() => {
+      jest.advanceTimersByTime(250);
+    });
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual(['row-a', 'row-b']));
+    const rows = result.current;
+
+    // A row doc that loads is a new row map: the filter runs again and finds the same rows.
+    contextValue = { ...contextValue, rowMap: { ...fixture.rowMap } };
+    rerender();
+    act(() => {
+      jest.advanceTimersByTime(250);
+    });
+    expect(result.current).toBe(rows);
+
+    // A cell the filter reads changes: a new result.
+    act(() => {
+      fixture.rowMap['row-c']
+        .getMap(YjsEditorKey.data_section)
+        .get(YjsEditorKey.database_row)
+        .get(YjsDatabaseKey.cells)
+        .get(fieldId)
+        .set(YjsDatabaseKey.data, 'match third');
+    });
+    act(() => {
+      jest.advanceTimersByTime(250);
+    });
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual(['row-c', 'row-a', 'row-b']));
+    expect(result.current).not.toBe(rows);
   });
 
   it('keeps current rows visible when a blank filter is created', async () => {
@@ -900,5 +1156,243 @@ describe('useAddAdvancedFilterAndRebuild', () => {
 
     expect(rollupFilter.get(YjsDatabaseKey.condition)).toBe(NumberFilterCondition.Equal);
     expect(rollupFilter.get(YjsDatabaseKey.rollup_target_type)).toBe(FieldType.Number);
+  });
+});
+
+describe('useRowOrdersSelector row search (WP09 §1.2)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  /** The selector under a search query (and optionally a viewer overlay and global filters). */
+  function renderSearch(
+    fixture: DatabaseFixture,
+    initial: { query: string; overlay?: YDatabaseView; extraFilters?: Record<string, unknown>[] }
+  ) {
+    const state = { ...initial };
+    const contextValue: DatabaseContextState = {
+      readOnly: false,
+      databaseDoc: fixture.databaseDoc,
+      databasePageId: fixture.viewId,
+      activeViewId: fixture.viewId,
+      rowMap: fixture.rowMap,
+      workspaceId: 'workspace-id',
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={contextValue}>
+        <DatabaseViewOverlayContext.Provider value={state.overlay}>
+          <DatabaseExtraFiltersContext.Provider value={state.extraFilters as never}>
+            <DatabaseSearchQueryContext.Provider value={state.query}>{children}</DatabaseSearchQueryContext.Provider>
+          </DatabaseExtraFiltersContext.Provider>
+        </DatabaseViewOverlayContext.Provider>
+      </DatabaseContext.Provider>
+    );
+    const rendered: Array<string[] | undefined> = [];
+    const hook = renderHook(
+      () => {
+        const rows = useRowOrdersSelector();
+
+        rendered.push(rows?.map((row) => row.id));
+        return rows;
+      },
+      { wrapper }
+    );
+
+    return {
+      ...hook,
+      rendered,
+      setQuery(query: string) {
+        state.query = query;
+        hook.rerender();
+      },
+      ids: () => hook.result.current?.map((row) => row.id),
+    };
+  }
+
+  it('lists only the rows that match the trimmed, case-insensitive query', async () => {
+    const fixture = createDatabaseFixture();
+    const search = renderSearch(fixture, { query: '  FIRST ' });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-a']));
+    search.setQuery('');
+    await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
+  });
+
+  it.each([FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy])(
+    'loads names on demand and matches member names for field type %s',
+    async (fieldType) => {
+      const fixture = createDatabaseFixture();
+      const personField = new Y.Map() as YDatabaseField;
+      const member = { uid: '123', person_id: 'person-uuid', name: 'Alice', email: 'alice@example.com' } as MentionablePerson;
+      const users = jest.spyOn(mentionableUsers, 'useMentionableUsersWithAutoFetch').mockReturnValue({
+        users: [],
+        usersByUid: new Map(),
+        loading: false,
+      });
+
+      personField.set(YjsDatabaseKey.id, 'person');
+      personField.set(YjsDatabaseKey.name, 'Person');
+      personField.set(YjsDatabaseKey.type, fieldType);
+      fixture.fields.set('person', personField);
+      if (fieldType === FieldType.Person) {
+        // Modern Person cells store workspace UUIDs, with no legacy type-option names.
+        fixture.rowMap['row-a'] = createRowDoc('row-a', databaseId, {
+          person: createCell(FieldType.Person, JSON.stringify([member.person_id])),
+        });
+      } else {
+        const row = fixture.rowMap['row-a'].getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+        row.set(fieldType === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by, member.uid);
+      }
+
+      const search = renderSearch(fixture, { query: '' });
+
+      await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
+      expect(users).toHaveBeenLastCalledWith(false);
+      search.setQuery('alice');
+      expect(users).toHaveBeenLastCalledWith(true);
+      // The request completes after the search starts; its new names recompute the rows.
+      users.mockReturnValue({ users: [member], usersByUid: new Map([['123', member]]), loading: false });
+      search.rerender();
+      await waitFor(() => expect(search.ids()).toEqual(['row-a']));
+
+      search.setQuery('');
+      await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
+      expect(users).toHaveBeenLastCalledWith(false);
+    }
+  );
+
+  it.each([RollupDisplayMode.OriginalList, RollupDisplayMode.UniqueList])(
+    'loads names for an attribution rollup without a direct author field (mode %s)',
+    async (mode) => {
+      const fixture = createDatabaseFixture();
+      const rollup = createRollupField('authors');
+
+      fixture.fields.set('authors', rollup);
+      rollup.get(YjsDatabaseKey.type_option)?.get(String(FieldType.Rollup))?.set(YjsDatabaseKey.show_as, mode);
+      const member = { uid: '101', name: 'Alice' } as MentionablePerson;
+      const users = jest.spyOn(mentionableUsers, 'useMentionableUsersWithAutoFetch').mockReturnValue({
+        users: [],
+        usersByUid: new Map(),
+        loading: false,
+      });
+
+      jest.spyOn(rollupCache, 'readRollupCellSync').mockImplementation(({ rowId }) =>
+        rowId === 'row-a'
+          ? { value: '101, 9007199254740991', list: ['101', '9007199254740991'], targetFieldType: FieldType.CreatedBy }
+          : { value: '' }
+      );
+      const search = renderSearch(fixture, { query: 'Alice, AppFlowy Automation' });
+
+      expect(users).toHaveBeenLastCalledWith(true);
+      await waitFor(() => expect(search.ids()).toEqual([]));
+      users.mockReturnValue({ users: [member], usersByUid: new Map([['101', member]]), loading: false });
+      search.rerender();
+      await waitFor(() => expect(search.ids()).toEqual(['row-a']));
+    }
+  );
+
+  it('does not request member names when the search has no visible person fields', async () => {
+    const fixture = createDatabaseFixture();
+    const users = jest.spyOn(mentionableUsers, 'useMentionableUsersWithAutoFetch').mockReturnValue({
+      users: [],
+      usersByUid: new Map(),
+      loading: false,
+    });
+    const search = renderSearch(fixture, { query: 'first' });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-a']));
+    expect(users).toHaveBeenLastCalledWith(false);
+
+    act(() => {
+      const personField = new Y.Map() as YDatabaseField;
+      const settings = new Y.Map();
+      const personSettings = new Y.Map();
+
+      personField.set(YjsDatabaseKey.id, 'person');
+      personField.set(YjsDatabaseKey.type, FieldType.Person);
+      personSettings.set(YjsDatabaseKey.visibility, FieldVisibility.AlwaysHidden);
+      settings.set('person', personSettings);
+      fixture.view.set(YjsDatabaseKey.field_settings, settings as never);
+      fixture.fields.set('person', personField);
+    });
+
+    expect(users).toHaveBeenLastCalledWith(false);
+    expect(search.ids()).toEqual(['row-a']);
+  });
+
+  it('ANDs the search with the view filters', async () => {
+    const fixture = createDatabaseFixture();
+
+    fixture.filters.push([createTextFilter('match')]);
+    const search = renderSearch(fixture, { query: 'second' });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-b']));
+    search.setQuery('skip');
+    await waitFor(() => expect(search.ids()).toEqual([]));
+  });
+
+  it("ANDs the search with a viewer's private overlay filters", async () => {
+    const fixture = createDatabaseFixture();
+    const overlay = createViewConditionsOverlay(fixture.view);
+
+    (overlay.view.get(YjsDatabaseKey.filters) as Y.Array<unknown>).push([createTextFilter('second', 'private')]);
+    const search = renderSearch(fixture, { query: 'match', overlay: overlay.view });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-b']));
+    // The shared view itself has no filter: the overlay holds it.
+    expect(fixture.filters.length).toBe(0);
+    overlay.destroy();
+  });
+
+  it('ANDs the search with the dashboard global filters', async () => {
+    const fixture = createDatabaseFixture();
+    const search = renderSearch(fixture, {
+      query: 'match',
+      extraFilters: [
+        {
+          id: 'gf-first',
+          filter_type: FilterType.Data,
+          field_id: fieldId,
+          ty: FieldType.RichText,
+          condition: TextFilterCondition.TextContains,
+          content: 'first',
+        },
+      ],
+    });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-a']));
+  });
+
+  it('keeps the sorted order of the matching rows', async () => {
+    const fixture = createDatabaseFixture();
+    const sort = new Y.Map() as YDatabaseSort;
+
+    sort.set(YjsDatabaseKey.id, 'sort-desc');
+    sort.set(YjsDatabaseKey.field_id, fieldId);
+    sort.set(YjsDatabaseKey.condition, SortCondition.Descending);
+    fixture.sorts.push([sort]);
+    const search = renderSearch(fixture, { query: 'match' });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-b', 'row-a']));
+  });
+
+  it('keeps the previous rows for the render that brings a new query, never the loading state', async () => {
+    const fixture = createDatabaseFixture();
+    const search = renderSearch(fixture, { query: 'match' });
+
+    await waitFor(() => expect(search.ids()).toEqual(['row-a', 'row-b']));
+    const before = search.rendered.length;
+
+    search.setQuery('second');
+    await waitFor(() => expect(search.ids()).toEqual(['row-b']));
+    search.setQuery('');
+    await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
+    expect(search.rendered.slice(before)).not.toContain(undefined);
   });
 });

@@ -25,6 +25,11 @@ const MARKETING_META: Record<
     title: 'Login | AppFlowy',
     description: 'Login to AppFlowy',
   },
+  '/oauth/mcp/setup': {
+    title: 'Connect AI apps | AppFlowy',
+    description:
+      'Use AppFlowy from Claude, ChatGPT, Cursor, VS Code and other AI apps through the Model Context Protocol (MCP).',
+  },
 };
 
 export const renderMarketingPage = (pathname: string) => {
@@ -262,8 +267,8 @@ export const renderPublishPage = ({
   return $.html();
 };
 
-const appendPublishErrorScript = ($: CheerioAPI, error: PublishErrorPayload) => {
-  const serialized = JSON.stringify(error)
+const appendPublishErrorScript = ($: CheerioAPI, { code, message, namespace, publishName }: PublishErrorPayload) => {
+  const serialized = JSON.stringify({ code, message, namespace, publishName })
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e');
 

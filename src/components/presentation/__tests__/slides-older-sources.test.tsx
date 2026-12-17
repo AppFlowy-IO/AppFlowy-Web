@@ -1,0 +1,104 @@
+import { render, screen } from '@testing-library/react';
+import * as React from 'react';
+
+import { sourceToSnapshot } from '../server-adapter';
+import SlidesWorkflow from '../SlidesWorkflow';
+
+import { cellId } from './fixtures/database-source';
+import { blockCitation, editedPageSource, mediaCitation } from './fixtures/edited-page-source';
+
+import type { SlideSourceReference } from '../slide-sources';
+import type { SlidesWorkflowProps } from '../SlidesWorkflow';
+import type { PageSnapshot, Slide } from '../types';
+
+jest.mock('../ServerSlideCanvas', () => ({
+  __esModule: true,
+  default: () => null,
+  ServerSlideSceneProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('../SlideGenerationSetup', () => ({ __esModule: true, default: () => null }));
+jest.mock('../FullscreenControl', () => ({ __esModule: true, default: () => null }));
+jest.mock('../presentation-client', () => ({ PresentationAPIError: class extends Error {} }));
+jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
+jest.mock('@mui/material/Dialog', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/ui/tooltip', () => ({
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  TooltipContent: () => null,
+}));
+jest.mock('../ui', () => ({
+  Action: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button {...props}>{children}</button>
+  ),
+  Notice: ({ children }: { children: React.ReactNode }) => <div role='note'>{children}</div>,
+  // What each chip of the slide says on hover.
+  SourceLinks: ({ ids, references }: { ids: string[]; references: ReadonlyMap<string, SlideSourceReference> }) => (
+    <ul aria-label='Sources'>
+      {ids.map((id) => {
+        const reference = references.get(id);
+
+        return <li key={id}>{[reference?.number, reference?.documentTitle, reference?.section, reference?.excerpt].join(' | ')}</li>;
+      })}
+    </ul>
+  ),
+}));
+
+const removed = blockCitation('removed', 'earlier');
+const slide: Slide = {
+  id: 'a', title: 'First', message: '', points: [], layout: 'summary', notes: '', warnings: [],
+  // The body block twice, by the earlier revision and by the current one: one source.
+  sourceIds: [cellId, blockCitation('body', 'earlier'), mediaCitation, removed, blockCitation('body')],
+};
+const style = {
+  id: 'theme', name: 'Theme', description: '', color: '#000000', background: '#ffffff', font: 'Arial', footer: '', guidelines: '',
+};
+
+function preview(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProps> = {}) {
+  const base = {
+    snapshot: sourceSnapshot,
+    sourceSnapshot,
+    options: { audience: '', slideCount: 3, instructions: '', includeProperties: false, allowWebSearch: false },
+    styles: [style],
+    style,
+    plan: { title: 'Story', slides: [slide] },
+    onPlan: () => undefined,
+    onStage: () => undefined,
+    stage: 'preview',
+    canEdit: false,
+    hasOutlineChanges: false,
+    sourceChanged: true,
+    origin: 'Saved presentation',
+  } as unknown as SlidesWorkflowProps;
+
+  render(<SlidesWorkflow {...base} {...props} />);
+  return screen.getAllByRole('listitem').map((item) => item.textContent);
+}
+
+test('a deck made before the page was edited describes its sources by what the page has for them now', () => {
+  expect(preview(sourceToSnapshot(editedPageSource))).toEqual([
+    '1 | LLM Experiments | v4 Hard examples › Passing answers | 88',
+    '2 | Lab | Iteration process | Each change is measured before the next one starts.',
+    '3 | Lab | Iteration process | Image',
+    '4 | Source unavailable |  | This location is not available in the saved document snapshot.',
+    // The same block as source 2, cited by the current revision.
+    '2 | Lab | Iteration process | Each change is measured before the next one starts.',
+  ]);
+});
+
+test('a deck shown without a page read has nothing to describe its sources with', () => {
+  const unread: PageSnapshot = { pageId: 'page', title: 'Lab', revision: '', kind: 'document', blocks: [], properties: [], warnings: [] };
+
+  expect(preview(unread, { sourceChanged: false })).toEqual(
+    [1, 2, 3, 4, 5].map((number) => `${number} | Source unavailable |  | This location is not available in the saved document snapshot.`)
+  );
+});
+
+test('a slide warning names what it cites where the model wrote citation IDs into it', () => {
+  const warned = { ...slide, warnings: [`Demo figures (see ${blockCitation('body', 'earlier')} and ${removed}).`] };
+
+  preview(sourceToSnapshot(editedPageSource), { plan: { title: 'Story', slides: [warned] } });
+  expect(screen.getAllByRole('note').map((note) => note.textContent)).toContain(
+    'Demo figures (see “Iteration process” and [source unavailable]).'
+  );
+  expect(document.body.textContent).not.toContain(':rev:');
+});

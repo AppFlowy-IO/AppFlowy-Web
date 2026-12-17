@@ -7,6 +7,7 @@ import * as Y from 'yjs';
 import { AttributionUid, resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { getStoredCellFieldType, setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { useDatabase, useDatabaseContext, useRowMap, useSharedRoot } from '@/application/database-yjs/context';
+import { CommittedRowActivationError, createCloudRow } from '@/application/database-yjs/creation/create-row';
 import { waitForDatabaseHydration } from '@/application/database-yjs/database.hydration';
 import { FieldType, FieldVisibility } from '@/application/database-yjs/database.type';
 import { normalizeRelationTypeOption, parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
@@ -23,6 +24,7 @@ import {
   executeDatabaseOperations as executeOperations,
   runDatabaseAction,
   runDatabaseRowAction,
+  runDatabaseRowActionForDatabase,
 } from '@/application/database-yjs/history';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
@@ -30,6 +32,7 @@ import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydr
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import {
   FieldId,
+  LoadViewMeta,
   RowId,
   YDatabase,
   YDatabaseCell,
@@ -43,6 +46,7 @@ import {
   YjsEditorKey,
   YMapFieldTypeOption,
 } from '@/application/types';
+import { isDatabaseContainer } from '@/application/view-utils';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
@@ -60,6 +64,8 @@ type EffectiveRelationCellChanges = {
   removedRowIds: RowId[];
 };
 
+type PlannedRelationCell = { rowIds: RowId[]; limit: RelationLimit };
+
 function uniq(ids: RowId[]) {
   return Array.from(new Set(ids.filter(Boolean)));
 }
@@ -72,9 +78,9 @@ const boundRelatedDocs = new WeakSet<YDoc>();
 
 // Different cell hosts can edit the same source cell. Share their queue by
 // database doc and cell identity so hydration cannot reorder those edits.
-const pendingRelationWrites = new WeakMap<YDoc, Map<string, Promise<void>>>();
+const pendingRelationWrites = new WeakMap<YDoc, Map<string, Promise<CellWriteStatus>>>();
 
-function queueRelationCellWrite(databaseDoc: YDoc, rowId: RowId, fieldId: FieldId, write: () => Promise<void>) {
+function queueRelationCellWrite(databaseDoc: YDoc, rowId: RowId, fieldId: FieldId, write: () => Promise<CellWriteStatus>) {
   let pending = pendingRelationWrites.get(databaseDoc);
 
   if (!pending) {
@@ -200,9 +206,10 @@ export function setRelationCellRowIds(
   rowDoc: YDoc,
   fieldId: FieldId,
   rowIds: RowId[],
-  actorUid?: AttributionUid
+  actorUid?: AttributionUid,
+  limit = RelationLimit.NoLimit
 ): CellWriteStatus {
-  let status: CellWriteStatus = 'written';
+  let status: CellWriteStatus = 'cancelled';
 
   runDatabaseRowAction(rowDoc, { type: 'relation.update-cell', fieldId, fieldType: FieldType.Relation }, () => {
     const row = getRowFromDoc(rowDoc);
@@ -221,13 +228,37 @@ export function setRelationCellRowIds(
 
     if (!row || !cell) return;
 
-    const data = new Y.Array<string>();
+    if (limit === RelationLimit.OneOnly) {
+      // Concurrent one-only selections retain the existing replacement semantics.
+      const data = new Y.Array<string>();
 
-    if (ids.length > 0) {
       data.push(ids);
+      cell.set(YjsDatabaseKey.data, data);
+    } else {
+      // Keep the shared array's identity. Replacing it makes independent
+      // unlimited inserts compete as map assignments and loses one writer.
+      const data = cell.get(YjsDatabaseKey.data) as Y.Array<string>;
+      const current = data.toArray();
+
+      for (let index = 0; index < ids.length; index += 1) {
+        const id = ids[index];
+
+        if (current[index] === id) continue;
+        const previous = current.indexOf(id, index);
+
+        if (previous >= 0) {
+          data.delete(previous, 1);
+          current.splice(previous, 1);
+        }
+
+        data.insert(index, [id]);
+        current.splice(index, 0, id);
+      }
+
+      if (data.length > ids.length) data.delete(ids.length, data.length - ids.length);
     }
 
-    cell.set(YjsDatabaseKey.data, data);
+    status = 'written';
     setCellStoredType(cell, FieldType.Relation);
     // Drop any leftover source-type marker — getRelationRowIdsFromCell uses it
     // to ignore preserved-on-conversion payloads, but we just wrote canonical
@@ -249,13 +280,13 @@ function applyRelationCellChanges(
   const existing = getRelationRowIdsFromCell(getRowFromDoc(rowDoc)?.get(YjsDatabaseKey.cells)?.get(fieldId));
   const result = applyRelationCellChangeset(existing, changes, limit);
 
-  // A refused cell changes nothing, so its reciprocal side must not change either.
-  if (setRelationCellRowIds(rowDoc, fieldId, result.nextRowIds, actorUid) === 'refused-rich-text-newer') {
-    notifyRichTextNewer();
-    return { insertedRowIds: [], removedRowIds: [] };
-  }
+  const status = setRelationCellRowIds(rowDoc, fieldId, result.nextRowIds, actorUid, limit);
 
-  return result.effectiveChanges;
+  if (status === 'refused-rich-text-newer') notifyRichTextNewer();
+  // A refused cell changes nothing, so its reciprocal side must not change either.
+  const effective = status === 'written' ? result.effectiveChanges : { insertedRowIds: [], removedRowIds: [] };
+
+  return { ...effective, status };
 }
 
 function ensureRelationTypeOptionMap(field: YDatabaseField): YMapFieldTypeOption {
@@ -370,7 +401,9 @@ async function loadRowDoc(args: {
   rowId: RowId;
   rowMap?: Record<RowId, YDoc> | null;
   createRow?: (rowKey: string) => Promise<YDoc>;
+  assertCurrent?: () => void;
 }) {
+  args.assertCurrent?.();
   const cached = args.rowMap?.[args.rowId];
 
   if (cached) return cached;
@@ -378,7 +411,11 @@ async function loadRowDoc(args: {
 
   const rowDoc = await args.createRow(getRowKey(args.databaseDoc.guid, args.rowId));
 
-  return waitForDatabaseRowHydration(rowDoc);
+  args.assertCurrent?.();
+  const hydrated = await waitForDatabaseRowHydration(rowDoc);
+
+  args.assertCurrent?.();
+  return hydrated;
 }
 
 async function loadRelatedDatabaseDoc(args: {
@@ -388,7 +425,9 @@ async function loadRelatedDatabaseDoc(args: {
   loadView?: (viewId: string) => Promise<YDoc | null>;
   getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
   bindViewSync?: (doc: YDoc) => unknown;
+  assertCurrent?: () => void;
 }) {
+  args.assertCurrent?.();
   const sourceDatabaseId = args.sourceDatabase.get(YjsDatabaseKey.id);
 
   if (sourceDatabaseId === args.relatedDatabaseId) {
@@ -397,9 +436,13 @@ async function loadRelatedDatabaseDoc(args: {
 
   const relatedViewId = await args.getViewIdFromDatabaseId?.(args.relatedDatabaseId);
 
+  args.assertCurrent?.();
+
   if (!relatedViewId || !args.loadView) return null;
 
   const doc = await args.loadView(relatedViewId);
+
+  args.assertCurrent?.();
 
   // loadView may return a cache-only doc that is not bound to server sync.
   // Bind it so reciprocal field/cell mutations propagate to other clients;
@@ -421,6 +464,7 @@ async function loadRelatedDatabaseDoc(args: {
   // is the only channel that can deliver the missing `database` map, and waiting first would let
   // the timeout expire before that channel even opens.
   if (doc) await waitForDatabaseHydration(doc);
+  args.assertCurrent?.();
 
   return doc;
 }
@@ -556,6 +600,12 @@ export async function applyRelationReciprocalInserts(args: {
   getViewIdFromDatabaseId?: (databaseId: string) => Promise<string | null>;
   bindViewSync?: (doc: YDoc) => unknown;
   actorUid?: AttributionUid;
+  /** The activated source, whose links can change while related rows hydrate. */
+  sourceRowDoc?: YDoc;
+  /** Capture duplication's reciprocal changes with its committed membership. */
+  historyGroup?: object;
+  /** Retire asynchronous follow-up when the creation's caller or restore branch changes. */
+  assertCurrent?: () => void;
   /**
    * The related database doc, when the caller already resolved it. Resolving it again means a
    * second `loadView` round-trip — and a second wait on {@link waitForDatabaseHydration} for a
@@ -563,6 +613,7 @@ export async function applyRelationReciprocalInserts(args: {
    */
   relatedDoc?: YDoc | null;
 }) {
+  args.assertCurrent?.();
   if (args.insertedRowIds.length === 0) return;
 
   const field = args.database.get(YjsDatabaseKey.fields)?.get(args.sourceFieldId);
@@ -584,60 +635,117 @@ export async function applyRelationReciprocalInserts(args: {
       loadView: args.loadView,
       getViewIdFromDatabaseId: args.getViewIdFromDatabaseId,
       bindViewSync: args.bindViewSync,
+      assertCurrent: args.assertCurrent,
     }));
 
+  args.assertCurrent?.();
   if (!relatedDoc) return;
 
   const relatedDatabase = getDatabaseFromDoc(relatedDoc);
   const reciprocalFieldId = typeOption.reciprocal_field_id;
-  const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(reciprocalFieldId);
-  const reciprocalLimit = reciprocalField
-    ? parseRelationTypeOption(reciprocalField).source_limit
-    : RelationLimit.NoLimit;
+  const sourceStillReferences = (targetRowId: RowId) => {
+    if (!args.sourceRowDoc) return true;
+    const currentField = args.database.get(YjsDatabaseKey.fields)?.get(args.sourceFieldId);
+
+    if (!currentField || Number(currentField.get(YjsDatabaseKey.type)) !== FieldType.Relation) return false;
+    const currentOption = parseRelationTypeOption(currentField);
+
+    if (
+      !currentOption.is_two_way ||
+      currentOption.database_id !== typeOption.database_id ||
+      currentOption.reciprocal_field_id !== reciprocalFieldId ||
+      !getRelationRowIdsFromCell(getRowFromDoc(args.sourceRowDoc)?.get(YjsDatabaseKey.cells)?.get(args.sourceFieldId)).includes(
+        targetRowId
+      )
+    ) return false;
+
+    for (const view of args.database.get(YjsDatabaseKey.views).values()) {
+      const orders = view.get(YjsDatabaseKey.row_orders)?.toArray() as Array<{ id?: RowId; is_deleted?: boolean }> | undefined;
+
+      if (orders?.some((row) => row.id === args.sourceRowId && !row.is_deleted)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  const writeCell = (doc: YDoc, fieldId: FieldId, changes: RelationCellChanges, limit: RelationLimit) => {
+    let result: EffectiveRelationCellChanges = { insertedRowIds: [], removedRowIds: [] };
+    const write = () => {
+      result = applyRelationCellChanges(doc, fieldId, changes, limit, args.actorUid);
+    };
+
+    if (args.historyGroup) {
+      // Ordinary relation edits deliberately skip undo. This compound action
+      // owns both the new membership and all its reciprocal row mutations.
+      runDatabaseRowActionForDatabase(
+        args.databaseDoc,
+        doc,
+        { type: 'row.duplicate-relation', rowId: getRowFromDoc(doc)?.get(YjsDatabaseKey.id), fieldId, historyGroup: args.historyGroup },
+        write
+      );
+    } else {
+      write();
+    }
+
+    return result;
+  };
 
   await Promise.all(
     args.insertedRowIds.map(async (targetRowId) => {
+      if (!sourceStillReferences(targetRowId)) return;
       const targetRowDoc = await loadRowDoc({
         databaseDoc: relatedDoc,
         rowId: targetRowId,
         createRow: args.createRow,
         rowMap: relatedDoc === args.databaseDoc ? args.rowMap : undefined,
+        assertCurrent: args.assertCurrent,
       });
 
+      args.assertCurrent?.();
       if (!targetRowDoc) return;
+      const displaced = new Map<RowId, YDoc | null>();
 
-      const reciprocalChanges = applyRelationCellChanges(
-        targetRowDoc,
-        reciprocalFieldId,
-        { insertedRowIds: [args.sourceRowId] },
-        reciprocalLimit,
-        args.actorUid
-      );
+      for (;;) {
+        args.assertCurrent?.();
+        if (!sourceStillReferences(targetRowId)) return;
+        const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(reciprocalFieldId);
+        const reciprocalLimit = reciprocalField
+          ? parseRelationTypeOption(reciprocalField).source_limit
+          : RelationLimit.NoLimit;
+        const existing = getRelationRowIdsFromCell(getRowFromDoc(targetRowDoc)?.get(YjsDatabaseKey.cells)?.get(reciprocalFieldId));
+        const removed = reciprocalLimit === RelationLimit.OneOnly ? existing.filter((id) => id !== args.sourceRowId) : [];
+        const missing = removed.filter((id) => !displaced.has(id));
 
-      if (reciprocalLimit !== RelationLimit.OneOnly) return;
-
-      await Promise.all(
-        reciprocalChanges.removedRowIds.map(async (removedSourceRowId) => {
-          if (removedSourceRowId === args.sourceRowId) return;
-
-          const removedSourceRowDoc = await loadRowDoc({
-            databaseDoc: args.databaseDoc,
-            rowId: removedSourceRowId,
-            rowMap: args.rowMap,
-            createRow: args.createRow,
-          });
-
-          if (!removedSourceRowDoc) return;
-
-          applyRelationCellChanges(
-            removedSourceRowDoc,
-            args.sourceFieldId,
-            { removedRowIds: [targetRowId] },
-            typeOption.source_limit,
-            args.actorUid
+        if (missing.length > 0) {
+          await Promise.all(
+            missing.map(async (id) => {
+              displaced.set(id, await loadRowDoc({
+                databaseDoc: args.databaseDoc,
+                rowId: id,
+                rowMap: args.rowMap,
+                createRow: args.createRow,
+                assertCurrent: args.assertCurrent,
+              }));
+            })
           );
-        })
-      );
+          // A remote edit may have replaced a one-only participant during hydration.
+          continue;
+        }
+
+        if (removed.some((id) => !displaced.get(id))) throw new Error('A displaced relation Row is unavailable');
+        // No await from the final source/participant checks through either side's writes.
+        const changes = writeCell(targetRowDoc, reciprocalFieldId, { insertedRowIds: [args.sourceRowId] }, reciprocalLimit);
+
+        for (const id of changes.removedRowIds) {
+          const doc = displaced.get(id);
+
+          if (doc) writeCell(doc, args.sourceFieldId, { removedRowIds: [targetRowId] }, typeOption.source_limit);
+        }
+
+        return;
+      }
     })
   );
 }
@@ -655,10 +763,10 @@ export function useUpdateRelationCellDispatch() {
   const actorUid = resolveUserAttributionUid(currentUser);
 
   const update = useCallback(
-    async (rowId: RowId, fieldId: FieldId, changes: RelationCellChanges) => {
+    async (rowId: RowId, fieldId: FieldId, changes: RelationCellChanges): Promise<CellWriteStatus> => {
       const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
 
-      if (!field) return;
+      if (!field || Number(field.get(YjsDatabaseKey.type)) !== FieldType.Relation) return 'cancelled';
 
       const typeOption = parseRelationTypeOption(field);
       const sourceRowDoc = await loadRowDoc({
@@ -668,21 +776,17 @@ export function useUpdateRelationCellDispatch() {
         createRow,
       });
 
-      if (!sourceRowDoc) return;
+      if (!sourceRowDoc) return 'cancelled';
 
       // The template editor edits a hidden source row that never joins
       // row_orders; reciprocal links would point real rows at that phantom
       // row id. The default is applied to real rows created from the
       // template, whose reciprocals are backfilled by useNewRowDispatch.
-      if (
-        !typeOption.is_two_way ||
-        !typeOption.database_id ||
-        !typeOption.reciprocal_field_id ||
-        context.templateEditingRowId === rowId
-      ) {
-        applyRelationCellChanges(sourceRowDoc, fieldId, changes, typeOption.source_limit, actorUid);
-        return;
+      if (!typeOption.is_two_way || context.templateEditingRowId === rowId) {
+        return applyRelationCellChanges(sourceRowDoc, fieldId, changes, typeOption.source_limit, actorUid).status;
       }
+
+      if (!typeOption.database_id || !typeOption.reciprocal_field_id) return 'cancelled';
 
       const relatedDoc = await loadRelatedDatabaseDoc({
         sourceDatabase: database,
@@ -693,13 +797,14 @@ export function useUpdateRelationCellDispatch() {
         bindViewSync,
       });
 
-      if (!relatedDoc) return;
+      if (!relatedDoc) return 'cancelled';
 
       const relatedDatabase = getDatabaseFromDoc(relatedDoc);
       const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(typeOption.reciprocal_field_id);
-      const reciprocalLimit = reciprocalField
-        ? parseRelationTypeOption(reciprocalField).source_limit
-        : RelationLimit.NoLimit;
+
+      if (!reciprocalField || Number(reciprocalField.get(YjsDatabaseKey.type)) !== FieldType.Relation)
+        return 'cancelled';
+      const reciprocalLimit = parseRelationTypeOption(reciprocalField).source_limit;
 
       // Hydrate every participant before writing. Rebuild the plan after each
       // await so remote edits during hydration cannot leave a stale plan.
@@ -708,7 +813,7 @@ export function useUpdateRelationCellDispatch() {
 
       for (;;) {
         const loading = new Map<string, Promise<void>>();
-        const plan = new Map<YDoc, Map<FieldId, RowId[]>>();
+        const plan = new Map<YDoc, Map<FieldId, PlannedRelationCell>>();
         let unavailable = false;
         const getRow = (databaseDoc: YDoc, id: RowId, required: boolean) => {
           const key = getRowKey(databaseDoc.guid, id);
@@ -743,12 +848,12 @@ export function useUpdateRelationCellDispatch() {
         };
 
         const stage = (doc: YDoc, id: FieldId, update: RelationCellChanges, limit: RelationLimit) => {
-          const fields = plan.get(doc) ?? new Map<FieldId, RowId[]>();
+          const fields = plan.get(doc) ?? new Map<FieldId, PlannedRelationCell>();
           const existing =
-            fields.get(id) ?? getRelationRowIdsFromCell(getRowFromDoc(doc)?.get(YjsDatabaseKey.cells)?.get(id));
+            fields.get(id)?.rowIds ?? getRelationRowIdsFromCell(getRowFromDoc(doc)?.get(YjsDatabaseKey.cells)?.get(id));
           const result = applyRelationCellChangeset(existing, update, limit);
 
-          fields.set(id, result.nextRowIds);
+          fields.set(id, { rowIds: result.nextRowIds, limit });
           plan.set(doc, fields);
           return result.effectiveChanges;
         };
@@ -784,28 +889,35 @@ export function useUpdateRelationCellDispatch() {
           continue;
         }
 
-        if (unavailable) return;
+        if (unavailable) return 'cancelled';
 
         for (const [doc, fields] of plan) {
-          for (const [id, ids] of fields) {
+          for (const [id, { rowIds }] of fields) {
             if (
               checkExistingCellWrite(getRowFromDoc(doc)?.get(YjsDatabaseKey.cells)?.get(id), {
-                set: { [YjsDatabaseKey.data]: ids },
+                set: { [YjsDatabaseKey.data]: rowIds },
                 delete: [YjsDatabaseKey.source_field_type],
               }) === 'refuse'
             ) {
               notifyRichTextNewer();
-              return;
+              return 'refused-rich-text-newer';
             }
           }
         }
 
         // No await between the final checks and the writes to either side.
+        let changed = false;
+
         for (const [doc, fields] of plan) {
-          for (const [id, ids] of fields) setRelationCellRowIds(doc, id, ids, actorUid);
+          for (const [id, { rowIds, limit }] of fields) {
+            const status = setRelationCellRowIds(doc, id, rowIds, actorUid, limit);
+
+            if (status !== 'written' && status !== 'noop') return status;
+            if (status === 'written') changed = true;
+          }
         }
 
-        return;
+        return changed ? 'written' : 'noop';
       }
     },
     [actorUid, bindViewSync, context, createRow, database, getViewIdFromDatabaseId, loadView, rowMap]
@@ -1032,42 +1144,77 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
 
 /**
  * Create a new row in a (possibly different) related database with the
- * primary cell pre-filled, then return its row id. Mirrors the desktop
- * `_handleCreateAndLinkRow` flow (see commit c811059939, AppFlowy#8644):
- *   1. Resolve the target's primary field from its loaded view doc.
- *   2. Create a fresh row doc and seed the primary cell with `primaryText`.
- *   3. Append the row id to every view's `row_orders` in the target db.
+ * primary cell pre-filled, then return its committed row id. Preparation is private:
+ * the server atomically publishes the row and membership, and the shared creation
+ * component activates the returned database before the caller can link it.
  * The caller is expected to pipe the returned row id through the existing
  * relation-update path (`useUpdateRelationCell` / `onAddRelationRowId`)
  * so the source cell, OneOnly limits, and reciprocal back-links all get
  * the same handling as a normal "select existing row" action.
  */
 export async function createRowInRelatedDatabase(args: {
+  workspaceId: string;
+  sourceViewId: string;
+  loadViewMeta?: LoadViewMeta;
   relatedDatabaseDoc: YDoc;
   primaryFieldId: FieldId;
   primaryText: string;
   createRow?: (rowKey: string) => Promise<YDoc>;
   bindViewSync?: (doc: YDoc) => unknown;
   actorUid?: AttributionUid;
+  assertCurrent: () => void;
 }): Promise<RowId | null> {
   const trimmed = args.primaryText.trim();
 
   if (!trimmed) return null;
   if (!args.createRow) return null;
+  args.assertCurrent();
 
   const relatedDatabase = getDatabaseFromDoc(args.relatedDatabaseDoc);
 
   if (!relatedDatabase) return null;
 
   const databaseId = relatedDatabase.get(YjsDatabaseKey.id) || args.relatedDatabaseDoc.guid;
+  const views = relatedDatabase.get(YjsDatabaseKey.views);
+  let sourceViewId = args.sourceViewId;
+  let sourceView = views?.get(sourceViewId);
+
+  // Relation targets name the Folder container, which has no row_orders of its
+  // own. Resolve only that container's current children, never an arbitrary
+  // linked view in the same collab (which may have different permissions).
+  if (!sourceView && args.loadViewMeta) {
+    const container = await args.loadViewMeta(sourceViewId, undefined, { authoritative: true });
+
+    args.assertCurrent();
+    if (
+      container?.view_id === sourceViewId &&
+      isDatabaseContainer(container) &&
+      container.extra.database_id === databaseId
+    ) {
+      const child = container.children?.find((item) => {
+        const view = views?.get(item.view_id);
+
+        return view && !view.get(YjsDatabaseKey.is_inline);
+      });
+
+      if (child) {
+        sourceViewId = child.view_id;
+        sourceView = views?.get(sourceViewId);
+      }
+    }
+  }
+
+  if (!args.workspaceId || !sourceView || sourceView.get(YjsDatabaseKey.is_inline)) {
+    throw new Error('A readable related database view is required to create a row');
+  }
+
   const rowId = uuidv4();
   const rowKey = getRowKey(args.relatedDatabaseDoc.guid, rowId);
-  const rowDoc = await args.createRow(rowKey);
+  const rowDoc = new Y.Doc({ guid: rowId }) as YDoc;
+  let committed = false;
 
-  runDatabaseRowAction(
-    rowDoc,
-    { type: 'relation.create-related-row-primary-cell', fieldId: args.primaryFieldId },
-    () => {
+  try {
+    rowDoc.transact(() => {
       initialDatabaseRow(rowId, databaseId, rowDoc, args.actorUid);
       const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as Y.Map<unknown>;
       const row = rowSharedRoot.get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
@@ -1086,33 +1233,35 @@ export async function createRowInRelatedDatabase(args: {
       primaryCell.set(YjsDatabaseKey.field_type, FieldType.RichText);
       primaryCell.set(YjsDatabaseKey.data, trimmed);
       cells.set(args.primaryFieldId, primaryCell);
-    }
-  );
-
-  // Add the new row to every view's row_orders so it shows up in any open
-  // grid/board/calendar of the target database.
-  runDatabaseAction(args.relatedDatabaseDoc, { type: 'relation.create-related-row-order', policy: 'skip' }, () => {
-    const views = relatedDatabase.get(YjsDatabaseKey.views);
-
-    if (!views) return;
-
-    Object.keys(views.toJSON()).forEach((viewId) => {
-      const view = views.get(viewId) as YDatabaseView | undefined;
-      const rowOrders = view?.get(YjsDatabaseKey.row_orders);
-
-      if (rowOrders) {
-        rowOrders.push([{ id: rowId, height: 36 }]);
-      }
     });
-  });
+    await createCloudRow({
+      workspaceId: args.workspaceId,
+      databaseId,
+      databaseDoc: args.relatedDatabaseDoc,
+      sourceViewId,
+      rowId,
+      rowKey,
+      rowDoc,
+      position: { kind: 'end' },
+      assertCurrent: args.assertCurrent,
+      registerRow: () => args.createRow!(rowKey),
+    });
+    committed = true;
+    args.assertCurrent();
 
-  // Bind sync if the target db hasn't been opened yet so the new row
-  // propagates. The shared `boundRelatedDocs` WeakSet keeps this idempotent
-  // across multiple create-and-link calls in one session.
-  if (args.bindViewSync && !boundRelatedDocs.has(args.relatedDatabaseDoc)) {
-    boundRelatedDocs.add(args.relatedDatabaseDoc);
-    args.bindViewSync(args.relatedDatabaseDoc);
+    // Bind sync if the target db hasn't been opened yet so the new row
+    // propagates. The shared `boundRelatedDocs` WeakSet keeps this idempotent
+    // across multiple create-and-link calls in one session.
+    if (args.bindViewSync && !boundRelatedDocs.has(args.relatedDatabaseDoc)) {
+      args.bindViewSync(args.relatedDatabaseDoc);
+      boundRelatedDocs.add(args.relatedDatabaseDoc);
+    }
+
+    return rowId;
+  } catch (error) {
+    if (committed) throw new CommittedRowActivationError(rowId, error);
+    throw error;
+  } finally {
+    rowDoc.destroy();
   }
-
-  return rowId;
 }

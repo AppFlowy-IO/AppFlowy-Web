@@ -1,10 +1,11 @@
+import { getErrorMessage } from '@/utils/errors';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
 import { AuthService } from '@/application/services/domains';
-import { isPublicFormRedirectUrl } from '@/application/session/sign_in';
+import { isFlowBoundRedirectUrl } from '@/application/session/sign_in';
 import { invalidToken } from '@/application/session/token';
 import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
 import { getPasswordErrors } from '@/components/login/password-validation';
@@ -36,7 +37,8 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
 
           next.delete('email');
           next.delete('action');
-          if (redirectTo && !isPublicFormRedirectUrl(redirectTo)) {
+          // A flow-bound destination stays behind the flow ID still in the URL.
+          if (redirectTo && !isFlowBoundRedirectUrl(redirectTo)) {
             next.set('redirectTo', redirectTo);
           } else {
             next.delete('redirectTo');
@@ -101,14 +103,14 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
     setPasswordErrors([]);
 
     try {
-      await AuthService.changePassword({ password: newPassword });
+      await AuthService.resetPassword({ password: newPassword });
       toast.success(t('changePassword.success'));
 
       invalidToken();
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-      setError(error.message);
+      setError(getErrorMessage(error));
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -116,7 +118,7 @@ export function ChangePassword({ email, redirectTo }: { email: string; redirectT
   };
 
   const hasPasswordErrors = passwordErrors.length > 0;
-  const hasConfirmError = error?.includes('match');
+  const hasConfirmError = Boolean(error) && newPassword !== confirmPassword;
   const isFormValid = newPassword && confirmPassword && !hasPasswordErrors && newPassword === confirmPassword;
 
   return (

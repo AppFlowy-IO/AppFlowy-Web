@@ -3,7 +3,7 @@ import { ReactNode } from 'react';
 import { createEditor, Editor, Transforms } from 'slate';
 import { Editable, Slate, withReact } from 'slate-react';
 
-import { MentionSearchRequest, MentionTargetKind, View, ViewLayout } from '@/application/types';
+import { MentionSearchRequest, MentionTargetKind, MentionType, View, ViewLayout } from '@/application/types';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 
 import { MentionPanel } from '../MentionPanel';
@@ -50,6 +50,8 @@ describe('MentionPanel composition', () => {
     mockPanelContext.searchText = 'Target';
     mockEditorContext.searchMentions = undefined;
     mockEditorContext.enableReminderMentions = undefined;
+    mockEditorContext.addPage = undefined;
+    mockEditorContext.viewId = undefined;
     mockLoadViews.mockResolvedValue([{ view_id: 'target-page', name: 'Target', layout: ViewLayout.Document } as View]);
   });
 
@@ -137,6 +139,106 @@ describe('MentionPanel composition', () => {
       expect(mockNotifyPerson).toHaveBeenCalledWith(expect.objectContaining({ person_id: 'ada' }), false);
   });
 
+  describe('in a host that lists the kinds it takes', () => {
+    const person = { kind: 'person', object_id: 'ada', title: 'Ada', mention: { type: 'person', person_id: 'ada', person_name: 'Ada' } };
+    const page = { kind: 'page', object_id: 'plan', title: 'Ada plan', mention: { type: 'page', page_id: 'plan' } };
+    const database = {
+      kind: 'database', object_id: 'db', title: 'Ada tasks', database_id: 'db', database_view_id: 'grid',
+      mention: { type: 'database', database_id: 'db', database_view_id: 'grid' },
+    };
+    // What a server that reads no `include` answers with, besides the kinds that were asked for.
+    const unasked = [
+      { kind: 'pages', title: 'Pages', items: [
+        { kind: 'database_row', object_id: 'row', title: 'Ada row', database_id: 'db', mention: { type: 'databaseRow', database_id: 'db', row_id: 'row' } },
+      ] },
+      { kind: 'dates', title: 'Dates', items: [{ kind: 'date', object_id: 'today', title: 'Ada day', mention: { type: 'date', date: '2026-10-05' } }] },
+      { kind: 'links', title: 'Links', items: [{ kind: 'external_link', object_id: 'link', title: 'Ada link', mention: { type: 'externalLink', url: 'https://ada.example' } }] },
+    ];
+
+    function openMentionPanel(query: string) {
+      mockPanelContext.activePanel = PanelType.Mention;
+      mockPanelContext.isPanelOpen = (panel: PanelType) => panel === PanelType.Mention;
+      mockPanelContext.searchText = query;
+    }
+
+    function renderPanel(include: MentionTargetKind[], hideNotificationToggle = true) {
+      const editor = Object.assign(withReact(createEditor()), { flushLocalChanges: jest.fn() });
+
+      render(
+        <Slate editor={editor} initialValue={[{ type: 'paragraph', children: [{ text: '@Ada' }] }]}>
+          <Editable />
+          <MentionPanel notifyOnInsert={false} include={include} hideNotificationToggle={hideNotificationToggle} />
+        </Slate>
+      );
+    }
+
+    it('asks for those kinds only, shows no other and has no notification switch', async () => {
+      const search = jest.fn(async (_request: MentionSearchRequest) => ({
+        sections: [
+          { kind: 'people', title: 'People', items: [person] },
+          { kind: 'pages', title: 'Pages', items: [page] },
+          { kind: 'databases', title: 'Databases', items: [database] },
+          ...unasked,
+        ],
+      }));
+
+      openMentionPanel('Ada');
+      mockEditorContext.searchMentions = search;
+      renderPanel([MentionTargetKind.Database, MentionTargetKind.Page, MentionTargetKind.Person]);
+
+      // A person's button is named by the avatar's initials and the name.
+      expect(await screen.findByRole('button', { name: /Ada$/ })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Ada plan' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Ada tasks' })).toBeTruthy();
+      for (const name of ['Ada row', 'Ada day', 'Ada link']) expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(screen.queryByRole('switch')).toBeNull();
+      // One request: a typed query asks for rows separately only where rows are offered.
+      expect(search.mock.calls.map(([request]) => request.include)).toEqual([
+        [MentionTargetKind.Person, MentionTargetKind.Page, MentionTargetKind.Database],
+      ]);
+    });
+
+    it('offers one kind alone', async () => {
+      const search = jest.fn(async (_request: MentionSearchRequest) => ({
+        sections: [{ kind: 'people', title: 'People', items: [person] }, { kind: 'pages', title: 'Pages', items: [page] }],
+      }));
+
+      openMentionPanel('Ada');
+      mockEditorContext.searchMentions = search;
+      renderPanel([MentionTargetKind.Person], false);
+
+      expect(await screen.findByRole('button', { name: /Ada$/ })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Ada plan' })).toBeNull();
+      // The switch is a choice of its own.
+      expect(screen.getByRole('switch')).toBeTruthy();
+      expect(search.mock.calls.map(([request]) => request.include)).toEqual([[MentionTargetKind.Person]]);
+    });
+
+    it('sends nothing for a list without kinds, which a server would read as every kind', async () => {
+      const search = jest.fn(async (_request: MentionSearchRequest) => ({ sections: [] }));
+
+      openMentionPanel('Ada');
+      mockEditorContext.searchMentions = search;
+      renderPanel([]);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+
+      expect(search).not.toHaveBeenCalled();
+      expect(screen.queryAllByRole('button')).toEqual([]);
+    });
+
+    it('lists no dates from the pages this tab holds', async () => {
+      openMentionPanel('To');
+      mockLoadViews.mockResolvedValue([{ view_id: 'today-page', name: 'Today', layout: ViewLayout.Document } as View]);
+      renderPanel([MentionTargetKind.Page]);
+
+      expect(await screen.findByRole('button', { name: 'Today' })).toBeTruthy();
+      // `relativeDates.today` and `relativeDates.tomorrow` both hold the query.
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+    });
+  });
+
   it.each([false, true])('leaves composing Enter to the IME (highlighted result: %s)', async (highlighted) => {
     const editor = Object.assign(withReact(createEditor()), { flushLocalChanges: jest.fn() });
 
@@ -187,5 +289,85 @@ describe('MentionPanel composition', () => {
       expect(mockRemoveContent).toHaveBeenCalledTimes(1);
       expect(mockAddMark).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('offers Retry instead of "No result" when the local pages cannot load, and loads them again', async () => {
+    const loadError = new Error('views unavailable');
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    mockLoadViews.mockRejectedValueOnce(loadError);
+    const editor = withReact(createEditor());
+
+    render(
+      <Slate editor={editor} initialValue={[{ type: 'paragraph', children: [{ text: '@Target' }] }]}>
+        <Editable />
+        <MentionPanel notifyOnInsert={false} />
+      </Slate>
+    );
+    const retry = await screen.findByTestId('mention-panel-retry');
+
+    expect(retry.getAttribute('data-status')).toBe('unavailable');
+    expect(screen.queryByText('findAndReplace.noResult')).toBeNull();
+    expect(errorSpy).toHaveBeenCalledWith(loadError);
+
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(await screen.findByRole('button', { name: 'Target' })).toBeTruthy();
+    expect(screen.queryByTestId('mention-panel-retry')).toBeNull();
+    expect(mockLoadViews).toHaveBeenCalledTimes(2);
+    errorSpy.mockRestore();
+  });
+
+  it('highlights the create-page options by key and runs the highlighted one on Enter', async () => {
+    const addPage = jest.fn(async () => ({ view_id: 'new-page' }));
+
+    mockEditorContext.addPage = addPage;
+    mockEditorContext.viewId = 'current-page';
+    const editor = Object.assign(withReact(createEditor()), { flushLocalChanges: jest.fn() });
+
+    render(
+      <Slate editor={editor} initialValue={[{ type: 'paragraph', children: [{ text: '@Target' }] }]}>
+        <Editable data-testid='editor' />
+        <MentionPanel notifyOnInsert={false} />
+      </Slate>
+    );
+    const editable = screen.getByTestId('editor');
+
+    await screen.findByRole('button', { name: 'Target' });
+    const createButtons = Array.from(document.querySelectorAll<HTMLElement>('[data-option-key^="createPage:"]'));
+    const scrollIntoView = jest.fn();
+
+    expect(createButtons.map((button) => button.getAttribute('data-option-key'))).toEqual([
+      'createPage:childPage',
+      'createPage:pageReference',
+    ]);
+    document.querySelectorAll('[data-option-index]').forEach((button) => {
+      Object.defineProperty(button, 'scrollIntoView', { value: scrollIntoView });
+    });
+    await act(async () => {
+      Transforms.select(editor, Editor.end(editor, []));
+    });
+
+    // From no highlight, ArrowUp wraps to the last option, then moves up one.
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'ArrowUp' });
+    });
+    expect(createButtons[1].getAttribute('data-selected')).toBe('true');
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'ArrowUp' });
+    });
+    expect(createButtons[0].getAttribute('data-selected')).toBe('true');
+    expect(createButtons[1].getAttribute('data-selected')).toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: 'Enter', keyCode: 13, which: 13 });
+    });
+    expect(addPage).toHaveBeenCalledWith('current-page', { name: 'Target', layout: ViewLayout.Document });
+    expect(mockAddMark).toHaveBeenCalledWith(
+      editor,
+      expect.objectContaining({ value: { page_id: 'new-page', type: MentionType.childPage } })
+    );
   });
 });

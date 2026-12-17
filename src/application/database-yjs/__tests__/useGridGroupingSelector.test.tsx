@@ -7,14 +7,17 @@ import {
   DatabaseContextState,
   DateGroupCondition,
   FieldType,
+  CheckboxFilterCondition,
   FilterType,
   SortCondition,
   TextFilterCondition,
+  useCreateDatabaseSelectGroupDispatch,
   useDatabaseGroupingSelector,
   useGroupByFieldDispatch,
   useGridGroupingSelector,
   useListGroupingSelector,
   useTimelineGroupingSelector,
+  useToggleDatabaseHideEmptyGroups,
   useUpdateCellDispatch,
   useUpdateDateGroupConditionDispatch,
   useUpdateGroupContentDispatch,
@@ -316,6 +319,8 @@ describe('useGridGroupingSelector refresh behavior', () => {
       createYDatabaseGroupColumn({ id: 'number_range_0_100' }),
     ]);
     fixture.rowOrders.push([{ id: 'not-hydrated', height: 36 }]);
+    // The row is still syncing; a row whose load fails would settle instead.
+    fixture.contextValue.ensureRow = () => new Promise(() => undefined);
     const { result, unmount } = renderHook(useGroupingWithMetadataSync, { wrapper: fixture.wrapper });
 
     await waitFor(() => expect(result.current.activeGroupIds).toEqual(['name', 'number_value_9007199254740993', 'number_value_10', 'number_value_2']));
@@ -410,6 +415,108 @@ describe('useGridGroupingSelector refresh behavior', () => {
     fixture.databaseDoc.destroy();
   });
 
+  it('uses Gallery slot 5 for hide-empty settings independently of Grid', async () => {
+    const fixture = createGridGroupingFixture();
+    const galleryLayoutSetting = new Y.Map<unknown>();
+
+    galleryLayoutSetting.set(YjsDatabaseKey.hide_empty_groups, false);
+    fixture.view.get(YjsDatabaseKey.layout_settings).set('5', galleryLayoutSetting);
+    fixture.view.set(YjsDatabaseKey.layout, DatabaseViewLayout.Gallery);
+    const { result, unmount } = renderHook(
+      () => ({
+        generic: useDatabaseGroupingSelector(DatabaseViewLayout.Gallery),
+      }),
+      { wrapper: fixture.wrapper }
+    );
+
+    await waitFor(() => {
+      expect(result.current.generic.hideEmptyGroups).toBe(false);
+      expect(result.current.generic.visibleGroups.map(({ id }) => id)).toEqual(['name', 'A', 'B']);
+    });
+
+    act(() => {
+      galleryLayoutSetting.set(YjsDatabaseKey.hide_empty_groups, true);
+    });
+
+    await waitFor(() => {
+      expect(result.current.generic.hideEmptyGroups).toBe(true);
+      expect(result.current.generic.visibleGroups.map(({ id }) => id)).toEqual(['A', 'B']);
+    });
+
+    act(() => {
+      fixture.gridLayoutSetting.set(YjsDatabaseKey.hide_empty_groups, false);
+    });
+
+    unmount();
+    fixture.rowA.destroy();
+    fixture.rowB.destroy();
+    fixture.databaseDoc.destroy();
+  });
+
+  it('keeps a Gallery select group created through New group visible while it is empty', async () => {
+    const fixture = createGridGroupingFixture({
+      fieldType: FieldType.SingleSelect,
+      rowAValue: 'opt-a',
+      rowBValue: 'opt-a',
+    });
+    const database = fixture.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const field = database.get(YjsDatabaseKey.fields).get(fixture.fieldId);
+    const typeOptions = new Y.Map();
+    const selectTypeOption = new Y.Map();
+
+    selectTypeOption.set(
+      YjsDatabaseKey.content,
+      JSON.stringify({ disable_color: false, options: [{ color: 'Purple', id: 'opt-a', name: 'Alpha' }] })
+    );
+    typeOptions.set(String(FieldType.SingleSelect), selectTypeOption);
+    field.set(YjsDatabaseKey.type_option, typeOptions as never);
+    fixture.columns.push([createYDatabaseGroupColumn({ id: 'opt-a' })]);
+    fixture.view.set(YjsDatabaseKey.layout, DatabaseViewLayout.Gallery);
+
+    const { result, unmount } = renderHook(
+      () => ({
+        createGroup: useCreateDatabaseSelectGroupDispatch(DatabaseViewLayout.Gallery),
+        grouping: useDatabaseGroupingSelector(DatabaseViewLayout.Gallery),
+        toggleHideEmpty: useToggleDatabaseHideEmptyGroups(DatabaseViewLayout.Gallery),
+      }),
+      { wrapper: fixture.wrapper }
+    );
+    const visibleIds = () => result.current.grouping.visibleGroups.map(({ id }) => id);
+
+    await waitFor(() => expect(visibleIds()).toEqual(['opt-a']));
+
+    let createdId: string | undefined;
+
+    act(() => {
+      createdId = result.current.createGroup(fixture.fieldId, 'Fresh');
+    });
+
+    expect(createdId).toBeTruthy();
+    await waitFor(() => expect(visibleIds()).toEqual(['opt-a', createdId]));
+    expect(result.current.grouping.visibleGroups[1].option?.name).toBe('Fresh');
+
+    // A repeated name reveals the existing option instead of adding a duplicate.
+    act(() => {
+      expect(result.current.createGroup(fixture.fieldId, 'Fresh')).toBe(createdId);
+    });
+    expect(JSON.parse(selectTypeOption.get(YjsDatabaseKey.content) as string).options).toHaveLength(2);
+
+    // Showing every empty group retires the exception, so hiding them again hides the new group too.
+    act(() => {
+      result.current.toggleHideEmpty(false);
+    });
+    await waitFor(() => expect(visibleIds()).toEqual([fixture.fieldId, 'opt-a', createdId]));
+    act(() => {
+      result.current.toggleHideEmpty(true);
+    });
+    await waitFor(() => expect(visibleIds()).toEqual(['opt-a']));
+
+    unmount();
+    fixture.rowA.destroy();
+    fixture.rowB.destroy();
+    fixture.databaseDoc.destroy();
+  });
+
   it('refreshes group membership immediately after the grouping cell changes', async () => {
     const fixture = createGridGroupingFixture();
     const { result, unmount } = renderHook(useGridGroupingSelector, { wrapper: fixture.wrapper });
@@ -482,6 +589,41 @@ describe('useGridGroupingSelector refresh behavior', () => {
     fixture.databaseDoc.destroy();
   });
 
+  it('keeps the grouping object of an ungrouped grid while its rows load', async () => {
+    const fixture = createGridGroupingFixture();
+
+    fixture.groups.delete(0, 1);
+    const { result, rerender, unmount } = renderHook(useGridGroupingSelector, { wrapper: fixture.wrapper });
+
+    await waitFor(() => expect(result.current.rowOrders?.map(({ id }) => id)).toEqual(['row-a', 'row-b']));
+    const grouping = result.current;
+
+    expect(grouping.isGrouped).toBe(false);
+    // Each row doc that loads is a new row map; the ungrouped result does not change.
+    fixture.contextValue.rowMap = { ...fixture.contextValue.rowMap };
+    rerender();
+    expect(result.current).toBe(grouping);
+
+    // A new row is a new result.
+    const rowC = createRowDoc('row-c', 'grid-grouping-database', {
+      [fixture.fieldId]: createCell(FieldType.RichText, 'C'),
+    });
+
+    fixture.contextValue.rowMap = { ...fixture.contextValue.rowMap, 'row-c': rowC };
+    act(() => {
+      fixture.rowOrders.push([{ id: 'row-c', height: 36 }]);
+    });
+    rerender();
+    await waitFor(() => expect(result.current.rowOrders?.map(({ id }) => id)).toEqual(['row-a', 'row-b', 'row-c']));
+    expect(result.current).not.toBe(grouping);
+
+    unmount();
+    rowC.destroy();
+    fixture.rowA.destroy();
+    fixture.rowB.destroy();
+    fixture.databaseDoc.destroy();
+  });
+
   it('does not serialize row orders for unrelated view or field updates', async () => {
     const fixture = createGridGroupingFixture();
     const rowOrdersToJSON = jest.spyOn(fixture.rowOrders, 'toJSON');
@@ -534,7 +676,7 @@ describe('useGridGroupingSelector refresh behavior', () => {
     fixture.databaseDoc.destroy();
   });
 
-  it('rebuilds Date metadata when the grouping condition changes', async () => {
+  it('rewrites Date metadata in place when the grouping condition changes', async () => {
     const localTimestamp = (year: number, month: number, day: number) =>
       String(Math.floor(new Date(year, month - 1, day, 12).getTime() / 1000));
     const fixture = createGridGroupingFixture({
@@ -552,35 +694,94 @@ describe('useGridGroupingSelector refresh behavior', () => {
       { wrapper: fixture.wrapper }
     );
 
-    act(() => result.current.updateDateCondition(DateGroupCondition.Day));
-
-    await waitFor(() => {
-      expect(result.current.grouping.activeGroupIds).toEqual(['name', '2024/01/15', '2024/01/20']);
-      expect(
-        fixture.groups
-          .get(0)
-          ?.get(YjsDatabaseKey.groups)
-          .toJSON()
-          .map(({ id }: { id: string }) => id)
-      ).toEqual(['name', '2024/01/15', '2024/01/20']);
-    });
-
-    const dayGroupId = fixture.groups.get(0)?.get(YjsDatabaseKey.id);
-
-    act(() => result.current.updateDateCondition(DateGroupCondition.Month));
-
-    await waitFor(() => {
-      const monthGroup = fixture.groups.get(0);
-      const monthColumnIds = monthGroup
+    const columnIds = () =>
+      fixture.groups
+        .get(0)
         ?.get(YjsDatabaseKey.groups)
         .toJSON()
         .map(({ id }: { id: string }) => id);
 
-      expect(monthGroup?.get(YjsDatabaseKey.id)).not.toBe(dayGroupId);
+    await waitFor(() => expect(columnIds()).toEqual(['name', '2024/01/01']));
+
+    act(() => result.current.updateDateCondition(DateGroupCondition.Day));
+
+    await waitFor(() => {
+      // The Relative month bucket persisted before the switch is still a valid
+      // Day id, so it survives (desktop keeps every persisted id); it stays
+      // automatically hidden because no row maps onto it.
+      expect(result.current.grouping.activeGroupIds).toEqual(['name', '2024/01/01', '2024/01/15', '2024/01/20']);
+      expect(columnIds()).toEqual(['name', '2024/01/01', '2024/01/15', '2024/01/20']);
+      expect(result.current.grouping.visibleGroups.map(({ id }) => id)).toEqual(['2024/01/15', '2024/01/20']);
+    });
+
+    const dayGroup = fixture.groups.get(0);
+    const dayGroupId = dayGroup?.get(YjsDatabaseKey.id);
+
+    // Desktop keeps the same group setting and only rewrites its content, so
+    // the setting id, per-group visibility and still-valid collapsed ids all
+    // survive while IDs invalid under the new condition are pruned.
+    act(() => {
+      dayGroup?.get(YjsDatabaseKey.groups).get(0).set(YjsDatabaseKey.visible, false);
+      dayGroup?.set(YjsDatabaseKey.collapsed_group_ids, Y.Array.from(['name', '2024/01/15']));
+    });
+    act(() => result.current.updateDateCondition(DateGroupCondition.Month));
+
+    await waitFor(() => {
+      const monthGroup = fixture.groups.get(0);
+      const monthColumns = monthGroup?.get(YjsDatabaseKey.groups).toJSON() as Array<{ id: string; visible: boolean }>;
+      const monthColumnIds = monthColumns.map(({ id }) => id);
+      const collapsed = monthGroup?.get(YjsDatabaseKey.collapsed_group_ids);
+
+      expect(monthGroup).toBe(dayGroup);
+      expect(monthGroup?.get(YjsDatabaseKey.id)).toBe(dayGroupId);
       expect(result.current.grouping.activeGroupIds).toEqual(['name', '2024/01/01']);
       expect(monthColumnIds).toEqual(['name', '2024/01/01']);
-      expect(monthColumnIds).not.toContain('2024/01/15');
-      expect(monthColumnIds).not.toContain('2024/01/20');
+      expect(monthColumns[0].visible).toBe(false);
+      expect(collapsed instanceof Y.Array ? collapsed.toArray() : collapsed).toEqual(['name']);
+    });
+
+    unmount();
+    fixture.rowA.destroy();
+    fixture.rowB.destroy();
+    fixture.databaseDoc.destroy();
+  });
+
+  it('prunes a plain-array collapsed_group_ids (as desktop writes it) in place on a date condition change', async () => {
+    const localTimestamp = (year: number, month: number, day: number) =>
+      String(Math.floor(new Date(year, month - 1, day, 12).getTime() / 1000));
+    const fixture = createGridGroupingFixture({
+      fieldType: FieldType.DateTime,
+      rowAValue: localTimestamp(2024, 1, 15),
+      rowBValue: localTimestamp(2024, 1, 20),
+    });
+    const { result, unmount } = renderHook(
+      () => {
+        const grouping = useGroupingWithMetadataSync();
+        const updateDateCondition = useUpdateDateGroupConditionDispatch();
+
+        return { grouping, updateDateCondition };
+      },
+      { wrapper: fixture.wrapper }
+    );
+
+    await waitFor(() => expect(result.current.grouping.activeGroupIds).toEqual(['name', '2024/01/01']));
+    act(() => result.current.updateDateCondition(DateGroupCondition.Day));
+    await waitFor(() => {
+      expect(result.current.grouping.activeGroupIds).toEqual(['name', '2024/01/01', '2024/01/15', '2024/01/20']);
+    });
+
+    const dayGroup = fixture.groups.get(0);
+
+    act(() => {
+      (dayGroup as unknown as Y.Map<unknown>).set(YjsDatabaseKey.collapsed_group_ids, ['name', '2024/01/15']);
+    });
+    act(() => result.current.updateDateCondition(DateGroupCondition.Month));
+
+    await waitFor(() => {
+      const collapsed = fixture.groups.get(0)?.get(YjsDatabaseKey.collapsed_group_ids);
+
+      expect(fixture.groups.get(0)).toBe(dayGroup);
+      expect(collapsed instanceof Y.Array ? collapsed.toArray() : collapsed).toEqual(['name']);
     });
 
     unmount();
@@ -753,6 +954,9 @@ describe('useGridGroupingSelector refresh behavior', () => {
   it('does not prune persisted groups while a newly ordered row is still hydrating', async () => {
     const consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const fixture = createGridGroupingFixture();
+
+    // row-c is still syncing; a row whose load fails would settle instead.
+    fixture.contextValue.ensureRow = () => new Promise(() => undefined);
     const { result, unmount } = renderHook(useGroupingWithMetadataSync, { wrapper: fixture.wrapper });
 
     await waitFor(() => {
@@ -1015,6 +1219,39 @@ describe('useGridGroupingSelector refresh behavior', () => {
     fixture.databaseDoc.destroy();
   });
 
+  it.each([DatabaseViewLayout.Timeline, DatabaseViewLayout.Gallery])('preserves filters when grouping optional layout %s', async (layout) => {
+    const fixture = createGridGroupingFixture();
+    const database = fixture.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const doneField = new Y.Map() as YDatabaseField;
+
+    doneField.set(YjsDatabaseKey.id, 'done');
+    doneField.set(YjsDatabaseKey.name, 'Done');
+    doneField.set(YjsDatabaseKey.type, FieldType.Checkbox);
+    database.get(YjsDatabaseKey.fields).set('done', doneField);
+    fixture.view.set(YjsDatabaseKey.layout, layout);
+    const filter = new Y.Map() as YDatabaseFilter;
+
+    filter.set(YjsDatabaseKey.id, 'done-filter');
+    filter.set(YjsDatabaseKey.field_id, 'done');
+    filter.set(YjsDatabaseKey.filter_type, FilterType.Data);
+    filter.set(YjsDatabaseKey.condition, CheckboxFilterCondition.IsChecked);
+    filter.set(YjsDatabaseKey.content, '');
+    fixture.filters.push([filter]);
+    const { result, unmount } = renderHook(() => useGroupByFieldDispatch(), { wrapper: fixture.wrapper });
+
+    act(() => result.current('done'));
+
+    expect(fixture.filters.toArray().map((entry) => entry.get(YjsDatabaseKey.field_id))).toEqual(['done']);
+    expect(fixture.groups.get(0).get(YjsDatabaseKey.field_id)).toBe('done');
+    // Optional grouping preserves filters and initializes its own hide-empty setting.
+    expect(fixture.view.get(YjsDatabaseKey.layout_settings).get(String(layout) as '8' | '5')?.get(YjsDatabaseKey.hide_empty_groups)).toBe(true);
+
+    unmount();
+    fixture.rowA.destroy();
+    fixture.rowB.destroy();
+    fixture.databaseDoc.destroy();
+  });
+
   it('keeps metadata for groups temporarily excluded by a filter', async () => {
     const fixture = createGridGroupingFixture();
     const { result, unmount } = renderHook(useGroupingWithMetadataSync, { wrapper: fixture.wrapper });
@@ -1181,7 +1418,7 @@ describe('useGridGroupingSelector refresh behavior', () => {
 });
 
 
-test.each([DatabaseViewLayout.Grid, DatabaseViewLayout.List])('groups the complete historical layout %s with bounded row documents', async (layout) => {
+test.each([DatabaseViewLayout.Grid, DatabaseViewLayout.List, DatabaseViewLayout.Gallery])('groups the complete historical layout %s with bounded row documents', async (layout) => {
   const fixture = createGridGroupingFixture({ fieldType: FieldType.Checkbox, rowAValue: 'No', rowBValue: 'Yes' });
   const store = new DatabaseHistoryRowStore('history:groups');
   const rows = Array.from({ length: 400 }, (_, i) => ({ id: String(i), height: 36 }));

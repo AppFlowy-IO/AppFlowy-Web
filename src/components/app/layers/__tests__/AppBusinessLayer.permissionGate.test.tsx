@@ -2,11 +2,13 @@ import EventEmitter from 'events';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContext, useState, type MutableRefObject, type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
+import { ViewMetadataError } from '@/application/errors/view-metadata-error';
 import { AccessService, ViewService } from '@/application/services/domains';
+import { handleAPIError } from '@/application/services/js-services/http/core';
 import {
   getCachedWorkspaceViewMetadata,
   invalidateWorkspaceViewMetadata,
@@ -24,6 +26,12 @@ import { usePageOperations } from '@/components/app/hooks/usePageOperations';
 import { useRowOperations } from '@/components/app/hooks/useRowOperations';
 import { useViewOperations } from '@/components/app/hooks/useViewOperations';
 import { useWorkspaceData } from '@/components/app/hooks/useWorkspaceData';
+import RecentViews from '@/components/app/search/RecentViews';
+import {
+  clearMentionLocalIndex,
+  EMPTY_MENTION_LOCAL_SNAPSHOT,
+  getMentionLocalSnapshot,
+} from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 
 import { AppBusinessLayer } from '../AppBusinessLayer';
 
@@ -34,6 +42,7 @@ jest.mock('@/application/db', () => ({
 jest.mock('@/application/services/domains', () => ({
   AccessService: {
     getObjectPermission: jest.fn(),
+    invalidateObjectPermissionRequests: jest.fn(),
   },
   ViewService: {
     get: jest.fn(),
@@ -60,11 +69,13 @@ jest.mock('@/components/app/components/AppContextConsumer', () => ({
 }));
 
 jest.mock('@/components/app/contexts/AuthInternalContext', () => ({
+  ...jest.requireActual('@/components/app/contexts/AuthInternalContext'),
   useAuthInternal: jest.fn(),
 }));
 
 jest.mock('@/components/app/contexts/SyncInternalContext', () => ({
   useSyncInternal: jest.fn(),
+  useSyncInternalOptional: () => undefined,
 }));
 
 jest.mock('@/components/app/hooks/useDatabaseOperations', () => ({
@@ -150,6 +161,8 @@ function NavigationProbe({ modalTargetId, effectiveTargetId }: { modalTargetId: 
       )}
       <span data-testid={'modal-view-id'}>{navigation.openPageModalViewId ?? ''}</span>
       <span data-testid={'no-access'}>{String(navigation.viewNoAccess)}</span>
+      <span data-testid={'view-not-found'}>{String(navigation.notFound)}</span>
+      <span data-testid={'breadcrumbs'}>{JSON.stringify(navigation.breadcrumbs?.map((view) => view.view_id))}</span>
       <span data-testid={'object-permission'}>
         {JSON.stringify(navigation.objectPermissions?.[routeViewId] ?? null)}
       </span>
@@ -164,10 +177,12 @@ function OperationsProbe({
   targetViewId,
   authoritative = false,
   metadataOnly = false,
+  onError,
 }: {
   targetViewId: string;
   authoritative?: boolean;
   metadataOnly?: boolean;
+  onError?: (error: unknown) => void;
 }) {
   const operations = useContext(AppOperationsContext);
   const [loadedName, setLoadedName] = useState('');
@@ -195,7 +210,10 @@ function OperationsProbe({
               setRelations(JSON.stringify(view?.database_relations));
               setChildIds(JSON.stringify(view?.children.map((child) => child.view_id) ?? []));
             })
-            .catch(() => setLoadedName('View unavailable'));
+            .catch((error) => {
+              onError?.(error);
+              setLoadedName('View unavailable');
+            });
         }}
       >
         load metadata
@@ -236,7 +254,7 @@ function renderBusinessLayer(
   });
 
   return render(
-    <MemoryRouter initialEntries={[`/${routeViewId}`]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={[`/${routeViewId}`]}>
       <Routes>
         <Route path={'/:viewId'} element={<AppBusinessLayer>{child}</AppBusinessLayer>} />
       </Routes>
@@ -268,6 +286,28 @@ describe('AppBusinessLayer permission gates', () => {
     );
     (deleteCollabDB as jest.Mock).mockResolvedValue(undefined);
     (AccessService.getObjectPermission as jest.Mock).mockImplementation(resolveObjectPermission());
+  });
+
+  it('recognizes old-server missing routes after HTTP error presentation', async () => {
+    (ViewService.get as jest.Mock).mockRejectedValue(handleAPIError({
+      code: -2, message: 'Record not found: view no longer exists',
+    }));
+    renderBusinessLayer(new EventEmitter(), []);
+
+    await waitFor(() => expect(screen.getByTestId('view-not-found').textContent).toBe('true'));
+  });
+
+  it('does not let public wording mark an existing route as missing', async () => {
+    (ViewService.get as jest.Mock).mockRejectedValue(handleAPIError({
+      code: 1017,
+      message: 'Worker unavailable',
+      user_error: { schema_version: 1, reason: 'ACTION_PROBLEM', message: 'A worker was not found. Try again later.', locale: 'en' },
+    }));
+    renderBusinessLayer(new EventEmitter(), []);
+
+    await act(async () => { await Promise.resolve(); });
+    expect(ViewService.get).toHaveBeenCalled();
+    expect(screen.getByTestId('view-not-found').textContent).toBe('false');
   });
 
   it('exposes all canonical object capabilities to active page consumers', async () => {
@@ -351,6 +391,33 @@ describe('AppBusinessLayer permission gates', () => {
     expect(deleteCollabDB).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [false, ERROR_CODE.RECORD_NOT_FOUND],
+    [true, ERROR_CODE.RECORD_NOT_FOUND],
+    [false, ERROR_CODE.NOT_HAS_PERMISSION],
+    [true, ERROR_CODE.NOT_HAS_PERMISSION],
+    [false, ERROR_CODE.SERVICE_TEMPORARY_UNAVAILABLE],
+    [true, ERROR_CODE.SERVICE_TEMPORARY_UNAVAILABLE],
+  ])('preserves lookup failures (metadataOnly=%s, code=%s)', async (metadataOnly, code) => {
+    const error = handleAPIError({ code, message: 'Database metadata lookup failed', httpStatus: 200 });
+    const onError = jest.fn();
+
+    (ViewService.get as jest.Mock).mockImplementation((_workspaceId: string, viewId: string) =>
+      viewId === modalViewId ? Promise.reject(error) : Promise.resolve(undefined)
+    );
+    renderBusinessLayer(
+      new EventEmitter(),
+      [createView(routeViewId)],
+      modalViewId,
+      <OperationsProbe targetViewId={modalViewId} metadataOnly={Boolean(metadataOnly)} onError={onError} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'load metadata' }));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+    expect(onError.mock.calls[0][0]).toBe(error);
+  });
+
   it('loads materialized metadata through the recursively primed flat index', async () => {
     const eventEmitter = new EventEmitter();
     const outlineView = { ...createView(modalViewId), name: 'Materialized database view' };
@@ -372,6 +439,23 @@ describe('AppBusinessLayer permission gates', () => {
     expect(getCachedWorkspaceViewMetadata).toHaveBeenCalledWith(workspaceId, modalViewId);
     expect(resolveWorkspaceViewMetadata).not.toHaveBeenCalled();
     expect((ViewService.get as jest.Mock).mock.calls.some(([, viewId]) => viewId === modalViewId)).toBe(false);
+  });
+
+  it('identifies an empty metadata result without inventing a permission denial', async () => {
+    const onError = jest.fn();
+
+    (ViewService.get as jest.Mock).mockResolvedValue(undefined);
+    renderBusinessLayer(
+      new EventEmitter(),
+      [createView(routeViewId)],
+      modalViewId,
+      <OperationsProbe targetViewId={modalViewId} onError={onError} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'load metadata' }));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(onError.mock.calls[0][0]).toBeInstanceOf(ViewMetadataError);
+    expect(onError.mock.calls[0][0].reason).toBe('not_found');
   });
 
   it('does not promote a stale stable-outline value after the flat permission cache was cleared', async () => {
@@ -457,13 +541,14 @@ describe('AppBusinessLayer permission gates', () => {
 
   it.each([false, true])('only bypasses the rendered trash cache for authoritative lookups (%s)', async (authoritative) => {
     const restoredView = { ...createView(modalViewId), name: 'Restored page' };
+    const onError = jest.fn();
 
     (ViewService.refresh as jest.Mock).mockResolvedValue(restoredView);
     renderBusinessLayer(
       new EventEmitter(),
       [createView(routeViewId)],
       modalViewId,
-      <OperationsProbe targetViewId={modalViewId} authoritative={authoritative} />,
+      <OperationsProbe targetViewId={modalViewId} authoritative={authoritative} onError={onError} />,
       [createView(modalViewId)]
     );
 
@@ -472,8 +557,14 @@ describe('AppBusinessLayer permission gates', () => {
     await waitFor(() => {
       expect(screen.getByTestId('loaded-metadata-name').textContent).toBe(authoritative ? 'Restored page' : 'View unavailable');
     });
-    if (authoritative) expect(ViewService.refresh).toHaveBeenCalledWith(workspaceId, modalViewId);
-    else expect(ViewService.refresh).not.toHaveBeenCalledWith(workspaceId, modalViewId);
+    if (authoritative) {
+      expect(ViewService.refresh).toHaveBeenCalledWith(workspaceId, modalViewId);
+      expect(onError).not.toHaveBeenCalled();
+    } else {
+      expect(ViewService.refresh).not.toHaveBeenCalledWith(workspaceId, modalViewId);
+      expect(onError.mock.calls[0][0]).toBeInstanceOf(ViewMetadataError);
+      expect(onError.mock.calls[0][0].reason).toBe('in_trash');
+    }
   });
 
   it('loads metadata-only off-outline values from the global index before using the network resolver', async () => {
@@ -642,6 +733,38 @@ describe('AppBusinessLayer permission gates', () => {
     expect(deleteCollabDB).toHaveBeenCalledWith(modalDatabaseId, { destroyDoc: true });
   });
 
+  it('keeps the child permission when the database already open is opened again', async () => {
+    const databaseChild: View = {
+      ...createView(effectiveModalViewId),
+      layout: ViewLayout.Grid,
+      extra: { database_id: modalDatabaseId, is_space: false },
+      parent_view_id: modalViewId,
+    };
+    const modalContainer: View = {
+      ...createView(modalViewId, [databaseChild]),
+      layout: ViewLayout.Grid,
+      extra: { database_id: modalDatabaseId, is_database_container: true, is_space: false },
+    };
+    const childPermission = () => JSON.parse(screen.getByTestId('effective-modal-permission').textContent || 'null');
+
+    renderBusinessLayer(
+      new EventEmitter(),
+      [createView(routeViewId), modalContainer],
+      modalViewId,
+      <NavigationProbe modalTargetId={modalViewId} effectiveTargetId={effectiveModalViewId} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'open modal' }));
+    await waitFor(() => expect(screen.getByTestId('modal-view-id').textContent).toBe(modalViewId));
+    fireEvent.click(screen.getByRole('button', { name: 'report effective modal' }));
+    const permission = createObjectPermission(modalDatabaseId, Types.Database);
+
+    await waitFor(() => expect(childPermission()).toEqual(permission));
+    // The open page is not mounted again, so it does not report its child again.
+    fireEvent.click(screen.getByRole('button', { name: 'open modal' }));
+    expect(childPermission()).toEqual(permission);
+  });
+
   it('closes an exactly revoked modal even when it has the route view id', async () => {
     const eventEmitter = new EventEmitter();
 
@@ -772,6 +895,7 @@ describe('AppBusinessLayer permission gates', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(2));
+    expect(AccessService.invalidateObjectPermissionRequests).toHaveBeenCalledWith(workspaceId);
 
     act(() => {
       window.dispatchEvent(new Event('online'));
@@ -790,7 +914,112 @@ describe('AppBusinessLayer permission gates', () => {
         createObjectPermission(routeViewId, Types.Document, { can_share: false })
       );
     });
+    expect(AccessService.invalidateObjectPermissionRequests).toHaveBeenCalledTimes(3);
     visibilityState.mockRestore();
+  });
+
+  it.each<[string, (eventEmitter: AppEventEmitter) => void]>([
+    ['a return to the tab', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['coming online', () => window.dispatchEvent(new Event('online'))],
+    [
+      'a websocket reconnect',
+      (eventEmitter) => {
+        eventEmitter.webSocketReadyState = WebSocket.CONNECTING;
+        eventEmitter.emit(APP_EVENTS.WEBSOCKET_STATUS, WebSocket.CONNECTING);
+        eventEmitter.webSocketReadyState = WebSocket.OPEN;
+        eventEmitter.emit(APP_EVENTS.WEBSOCKET_STATUS, WebSocket.OPEN);
+      },
+    ],
+  ])('keeps verified capabilities while re-probing after %s', async (_trigger, revalidate) => {
+    const eventEmitter = new EventEmitter() as AppEventEmitter;
+    const visibilityState = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const verified = createObjectPermission(routeViewId);
+    const downgraded = createObjectPermission(routeViewId, Types.Document, { can_write: false });
+    let resolveRevalidation!: (permission: CollabObjectPermission) => void;
+    const pendingRevalidation = new Promise<CollabObjectPermission>((resolve) => {
+      resolveRevalidation = resolve;
+    });
+
+    try {
+      eventEmitter.webSocketReadyState = WebSocket.OPEN;
+      (AccessService.getObjectPermission as jest.Mock)
+        .mockResolvedValueOnce(verified)
+        .mockReturnValueOnce(pendingRevalidation);
+      renderBusinessLayer(eventEmitter, [createView(routeViewId)]);
+
+      await waitFor(() => {
+        expect(JSON.parse(screen.getByTestId('object-permission').textContent || 'null')).toEqual(verified);
+      });
+
+      act(() => {
+        revalidate(eventEmitter);
+      });
+
+      // Nothing says access changed, so the page keeps its capabilities instead
+      // of flipping to read-only until the server answers.
+      await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(2));
+      expect(JSON.parse(screen.getByTestId('object-permission').textContent || 'null')).toEqual(verified);
+
+      // A downgrade still applies as soon as it arrives.
+      await act(async () => {
+        resolveRevalidation(downgraded);
+        await pendingRevalidation;
+      });
+      expect(JSON.parse(screen.getByTestId('object-permission').textContent || 'null')).toEqual(downgraded);
+      expect(screen.getByTestId('no-access').textContent).toBe('false');
+    } finally {
+      visibilityState.mockRestore();
+    }
+  });
+
+  it('drops retained capabilities when a background re-probe is denied', async () => {
+    const eventEmitter = new EventEmitter();
+
+    (AccessService.getObjectPermission as jest.Mock)
+      .mockResolvedValueOnce(createObjectPermission(routeViewId))
+      .mockRejectedValueOnce({ code: ERROR_CODE.NOT_HAS_PERMISSION });
+    renderBusinessLayer(eventEmitter, [createView(routeViewId)]);
+
+    await waitFor(() => expect(screen.getByTestId('object-permission').textContent).not.toBe('null'));
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+
+    // The denial carries no permission body, so the retained capabilities must
+    // not survive behind the no-access page.
+    await waitFor(() => {
+      expect(screen.getByTestId('no-access').textContent).toBe('true');
+      expect(screen.getByTestId('object-permission').textContent).toBe('null');
+    });
+    expect(deleteCollabDB).toHaveBeenCalledWith(routeViewId, { destroyDoc: true });
+  });
+
+  it('keeps the held capability object when a background re-probe confirms it', async () => {
+    const eventEmitter = new EventEmitter();
+    const seen: Array<CollabObjectPermission | undefined> = [];
+
+    function PermissionIdentityProbe() {
+      const permission = useContext(AppNavigationContext)?.objectPermissions?.[routeViewId];
+
+      if (seen[seen.length - 1] !== permission) seen.push(permission);
+      return <span data-testid={'object-permission'}>{JSON.stringify(permission ?? null)}</span>;
+    }
+
+    renderBusinessLayer(eventEmitter, [createView(routeViewId)], modalViewId, <PermissionIdentityProbe />);
+    await waitFor(() => expect(screen.getByTestId('object-permission').textContent).not.toBe('null'));
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(2));
+    // Let the whole probe chain settle; an unchanged answer has no visible signal to wait for.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // An equal answer is a new object; consumers must not see it as a change.
+    expect(seen).toEqual([createObjectPermission(routeViewId)]);
   });
 
   it('re-probes the active route when access is restored', async () => {
@@ -837,6 +1066,7 @@ describe('AppBusinessLayer permission gates', () => {
       expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(2);
       expect(screen.getByTestId('no-access').textContent).toBe('true');
     });
+    expect(AccessService.invalidateObjectPermissionRequests).toHaveBeenCalledWith(workspaceId);
 
     await act(async () => {
       resolveInitialProbe(createObjectPermission(routeViewId));
@@ -968,7 +1198,6 @@ describe('AppBusinessLayer permission gates', () => {
     const makeTree = () => (
       <MemoryRouter
         initialEntries={[`/${routeViewId}`]}
-        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
       >
         <Routes>
           <Route
@@ -1003,4 +1232,237 @@ describe('AppBusinessLayer permission gates', () => {
     });
     expect(parentFetchCount()).toBe(1);
   });
+
+  it('gives the mention index only each workspace’s own sources across a workspace switch', async () => {
+    const otherWorkspaceId = '00000000-0000-4000-8000-0000000000ff';
+    const workspaceOutline = [createView(routeViewId)];
+    const workspaceTrash = [createView(modalViewId)];
+    const otherRecent = [createView(modalViewId)];
+    const stableOutlineRef = { current: workspaceOutline } as MutableRefObject<View[]>;
+    const workspaceData = (outline: View[], trashList: View[] | undefined, recentViews: View[] | undefined) => ({
+      outline,
+      favoriteViews: [],
+      recentViews,
+      trashList,
+      workspaceDatabases: {},
+      stableOutlineRef,
+      loadedViewIds: new Set<string>(),
+    });
+    const viewIds = (id: string) => getMentionLocalSnapshot(id).views.map((view) => view.viewId);
+    const auth = (currentWorkspaceId: string) => ({
+      currentWorkspaceId,
+      isAuthenticated: true,
+      onChangeWorkspace: jest.fn(),
+      userWorkspaceInfo: { userId: 'requester-id' },
+    });
+    // Fresh elements per render, so React re-renders the layer.
+    const makeTree = () => (
+      <MemoryRouter
+        initialEntries={[`/${routeViewId}`]}
+      >
+        <Routes>
+          <Route
+            path={'/:viewId'}
+            element={
+              <AppBusinessLayer>
+                <NavigationProbe modalTargetId={modalViewId} />
+              </AppBusinessLayer>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    clearMentionLocalIndex();
+    // The route view leaves the outline after the switch, so the layer checks it with the server.
+    (ViewService.get as jest.Mock).mockResolvedValue(createView(routeViewId));
+    (useSyncInternal as jest.Mock).mockReturnValue({
+      eventEmitter: new EventEmitter(),
+      awarenessMap: {},
+      flushAllSync: jest.fn(),
+      revertCollabVersion: jest.fn(),
+      scheduleDeferredCleanup: jest.fn(),
+      syncAllToServer: jest.fn(),
+    });
+    (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(workspaceOutline, workspaceTrash, []));
+
+    const { rerender, unmount } = render(makeTree());
+
+    expect(viewIds(workspaceId)).toEqual([routeViewId]);
+
+    // `useWorkspaceData` resets the outline and the trash in an effect after a switch, so the first
+    // render for the next workspace still returns the previous one's. Recent views are tagged with
+    // their workspace, so they are unset until the next workspace's load.
+    (useAuthInternal as jest.Mock).mockReturnValue(auth(otherWorkspaceId));
+    (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(workspaceOutline, workspaceTrash, undefined));
+    rerender(makeTree());
+
+    expect(getMentionLocalSnapshot(workspaceId)).toBe(EMPTY_MENTION_LOCAL_SNAPSHOT);
+    expect(getMentionLocalSnapshot(otherWorkspaceId).workspaceId).toBe(otherWorkspaceId);
+    expect(viewIds(otherWorkspaceId)).toEqual([]);
+
+    // The next workspace's own sources, once the data layer replaced the previous ones.
+    const otherOutline = [createView(effectiveModalViewId)];
+
+    (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(otherOutline, [], otherRecent));
+    rerender(makeTree());
+    expect(viewIds(otherWorkspaceId)).toEqual([effectiveModalViewId, modalViewId]);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    unmount();
+    expect(getMentionLocalSnapshot(otherWorkspaceId)).toBe(EMPTY_MENTION_LOCAL_SNAPSHOT);
+  });
+
+  // A space, member or group change reaches the app as PERMISSION_CHANGED on the sync layer's
+  // emitter, naming no view the user lost. The layer gives that emitter to the index's sources.
+  it('keeps a view only the recent views loaded before list out of the mention index after an access change', async () => {
+    const eventEmitter = new EventEmitter();
+    const outline = [createView(routeViewId)];
+    const stableOutlineRef = { current: outline } as MutableRefObject<View[]>;
+    // A page in a space the outline does not show: only the recent views list it.
+    const recentViews = () => [{ ...createView(modalViewId), parent_view_id: parentViewId }];
+    const workspaceData = (recent: View[]) => ({
+      outline,
+      favoriteViews: [],
+      recentViews: recent,
+      trashList: [],
+      workspaceDatabases: {},
+      stableOutlineRef,
+      loadedViewIds: new Set<string>(),
+    });
+    const viewIds = () => getMentionLocalSnapshot(workspaceId).views.map((view) => view.viewId);
+    // Fresh elements per render, so React re-renders the layer.
+    const makeTree = () => (
+      <MemoryRouter
+        initialEntries={[`/${routeViewId}`]}
+      >
+        <Routes>
+          <Route
+            path={'/:viewId'}
+            element={
+              <AppBusinessLayer>
+                <NavigationProbe modalTargetId={modalViewId} />
+              </AppBusinessLayer>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    clearMentionLocalIndex();
+    (useSyncInternal as jest.Mock).mockReturnValue({
+      eventEmitter,
+      awarenessMap: {},
+      flushAllSync: jest.fn(),
+      revertCollabVersion: jest.fn(),
+      scheduleDeferredCleanup: jest.fn(),
+      syncAllToServer: jest.fn(),
+    });
+    (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(recentViews()));
+
+    const { rerender } = render(makeTree());
+
+    await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(1));
+    expect(viewIds()).toEqual([routeViewId, modalViewId]);
+
+    act(() => {
+      eventEmitter.emit(APP_EVENTS.PERMISSION_CHANGED, { objectId: 'workspace-group-id' });
+    });
+    expect(viewIds()).toEqual([routeViewId]);
+    await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(2));
+
+    // Recent views loaded since reflect the user's access.
+    (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(recentViews()));
+    rerender(makeTree());
+    expect(viewIds()).toEqual([routeViewId, modalViewId]);
+  });
+
+  it.each(['row', 'subpage'])('uses the database path when a recent %s is also in Shared with me', async (page) => {
+    const rowId = parentViewId;
+    const subpage = {
+      ...createView('00000000-0000-4000-8000-000000000006'),
+      name: 'Notes',
+      parent_view_id: rowId,
+    };
+    const row = {
+      ...createView(rowId, page === 'row' ? [] : [subpage]),
+      name: 'Dec 14 - Dec 27',
+      parent_view_id: rowId,
+      extra: {
+        is_space: false,
+        row_document: {
+          source: { database_id: modalDatabaseId, database_view_id: modalViewId, row_id: 'row' },
+        },
+      },
+    };
+    const shared = {
+      ...createView('shared', [row]),
+      extra: { is_space: true, is_hidden_space: true },
+    };
+    const list = { ...createView(modalViewId), name: 'List', layout: ViewLayout.List, parent_view_id: effectiveModalViewId };
+    const database = { ...createView(effectiveModalViewId, [list]), name: 'Weekly sync', parent_view_id: 'space' };
+    const space = { ...createView('space', [database, createView(routeViewId)]), name: 'General', parent_view_id: workspaceId };
+    const recent = page === 'row' ? row : subpage;
+
+    (useViewOperations as jest.Mock).mockImplementation(function useTestViewOperations() {
+      const navigate = useNavigate();
+
+      return { awarenessMap: {}, toView: (id: string) => navigate('/' + id) };
+    });
+
+    renderBusinessLayer(new EventEmitter(), [space, shared], modalViewId, (
+      <>
+        <RecentViews recentViews={[recent]} loading={false} onClose={jest.fn()} />
+        <NavigationProbe modalTargetId={modalViewId} />
+      </>
+    ));
+
+    expect(screen.getByText('General')).toBeTruthy();
+    expect(screen.queryByText('shared')).toBeNull();
+    fireEvent.click(screen.getByText(recent.name));
+
+    await waitFor(() => {
+      expect(JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]')).toEqual([
+        'space', effectiveModalViewId, modalViewId, rowId, ...(page === 'row' ? [] : [subpage.view_id]),
+      ]);
+    });
+  });
+
+  it.each(['missing', 'partial'])(
+    'connects a row subpage breadcrumb to its source database with a %s outline path',
+    async (outlinePath) => {
+      const rowView = {
+        ...createView(parentViewId),
+        parent_view_id: parentViewId,
+        extra: {
+          row_document: {
+            source: { database_id: modalDatabaseId, database_view_id: modalViewId, row_id: 'row' },
+          },
+        },
+      };
+      const subpage = { ...createView(routeViewId), parent_view_id: parentViewId };
+      const database = { ...createView(modalViewId), parent_view_id: effectiveModalViewId };
+      const space = { ...createView(effectiveModalViewId, [database]), parent_view_id: workspaceId };
+
+      (ViewService.get as jest.Mock).mockImplementation(async (_workspaceId: string, id: string) => {
+        if (id === routeViewId) return subpage;
+        if (id === parentViewId) return rowView;
+        throw new Error(`Unexpected view lookup: ${id}`);
+      });
+
+      const outline = outlinePath === 'partial'
+        ? [space, { ...rowView, parent_view_id: undefined, children: [subpage] }]
+        : [space];
+
+      renderBusinessLayer(new EventEmitter(), outline);
+
+      await waitFor(() => {
+        expect(JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]')).toEqual([
+          effectiveModalViewId, modalViewId, parentViewId, routeViewId,
+        ]);
+      });
+    }
+  );
 });

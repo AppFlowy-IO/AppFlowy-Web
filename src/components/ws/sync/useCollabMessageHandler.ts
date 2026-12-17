@@ -6,7 +6,7 @@ import * as Y from 'yjs';
 import { invalidateDatabaseRowDocSeed } from '@/application/database-blob';
 import { deleteCollabDB, openCollabDB, openRowCollabDBWithProvider } from '@/application/db';
 import { cacheCanonicalRowDoc } from '@/application/services/js-services/cache';
-import { handleMessage, SyncContext } from '@/application/services/js-services/sync-protocol';
+import { confirmManifestSync, handleMessage, SyncContext } from '@/application/services/js-services/sync-protocol';
 import { Types, YDoc } from '@/application/types';
 import type { BroadcastChannelType } from '@/components/ws/useBroadcastChannel';
 import { collab } from '@/proto/messages';
@@ -46,11 +46,15 @@ export function useCollabMessageHandler(
   eventEmitter: EventEmitter,
   registerSyncContext: (context: RegisterSyncContext) => SyncContext,
   scheduleDeferredCleanup: (objectId: string, delayMs?: number) => void,
-  beforeApply?: (objectId: string, type: Types, marker?: string, rootVersionChanged?: boolean) => Promise<boolean>,
-  subscribeBcCollabMessages?: BroadcastChannelType['subscribeCollabMessages']
+  beforeApply?: (objectId: string, type: Types, marker?: string, rootVersionHint?: string) => Promise<boolean>,
+  subscribeBcCollabMessages?: BroadcastChannelType['subscribeCollabMessages'],
+  subscribeServerManifests?: BroadcastChannelType['subscribeServerManifests']
 ) {
   const lastHandledWsMessageRef = useRef<ICollabMessage | null>(null);
   const lastHandledBcMessageRef = useRef<ICollabMessage | null>(null);
+  // Weak keys preserve provenance through version-reset replay without keeping
+  // every received frame alive. Ordinary BC frames may come from any peer.
+  const peerMessages = useRef(new WeakSet<ICollabMessage>());
 
   const applyCollabMessage = useCallback(
     async (message: ICollabMessage, options?: ApplyCollabMessageOptions) => {
@@ -58,6 +62,16 @@ export function useCollabMessageHandler(
 
       if (isApplyCancelled(options)) {
         return false;
+      }
+
+      if (options?.confirmManifestOnly) {
+        const context = refs.registeredContexts.current.get(objectId);
+
+        if (context && message.syncRequest && !refs.resettingObjectIds.current.has(objectId)) {
+          confirmManifestSync(context, message.syncRequest);
+        }
+
+        return Boolean(context);
       }
 
       // Revocation is authoritative across every restore generation. Its
@@ -81,7 +95,7 @@ export function useCollabMessageHandler(
         const rootVersionChanged = message.collabType === Types.Database && contextBeforeCheck &&
           isCollabVersionId(rootVersion) && rootVersion !== contextBeforeCheck.doc.version;
         const allowed = rootVersionChanged
-          ? await beforeApply(objectId, message.collabType, marker, true)
+          ? await beforeApply(objectId, message.collabType, marker, rootVersion)
           : await beforeApply(objectId, message.collabType, marker);
 
         // A root branch switch belongs to aggregate recovery. Its partial frame must never
@@ -140,6 +154,11 @@ export function useCollabMessageHandler(
           const activeVersion = activeContext.doc.version;
           const activeVersionKnown = isCollabVersionId(activeVersion);
           const incomingVersionKnown = isCollabVersionId(incomingVersion);
+          const isPeerMessage = peerMessages.current.has(message);
+          // Server replies can omit version metadata without changing branches. Sibling-tab
+          // edits have not passed the server's write fence, so they still need a matching version.
+          const versionMismatch = activeVersionKnown &&
+            (incomingVersionKnown ? incomingVersion !== activeVersion : isPeerMessage);
 
           Log.debug(
             `[Version] handleOnActiveContext guard: objectId=${objectId}, activeVersion=${JSON.stringify(
@@ -147,11 +166,11 @@ export function useCollabMessageHandler(
             )}, activeVersionKnown=${activeVersionKnown}, incomingVersion=${JSON.stringify(
               incomingVersion
             )}, incomingVersionKnown=${incomingVersionKnown}, guardWillFire=${
-              activeVersionKnown && (!incomingVersionKnown || incomingVersion !== activeVersion)
+              versionMismatch
             }`
           );
 
-          if (activeVersionKnown && (!incomingVersionKnown || incomingVersion !== activeVersion)) {
+          if (versionMismatch) {
             Log.debug('Skipped collab message with mismatched version on active context', {
               objectId,
               incomingVersion,
@@ -162,7 +181,12 @@ export function useCollabMessageHandler(
           }
 
           context = activeContext;
-          handleMessage(activeContext, message);
+          if (isPeerMessage) {
+            handleMessage(activeContext, message, false);
+          } else {
+            handleMessage(activeContext, message);
+          }
+
           return true;
         };
 
@@ -269,27 +293,18 @@ export function useCollabMessageHandler(
                   let nextDoc: YDoc & SyncDocMeta;
 
                   try {
-                    const shouldForceResetCache =
-                      !isCollabVersionId(newVersion) && isCollabVersionId(previousDoc.version);
                     const openOptions: {
                       expectedVersion?: string;
                       currentUser?: string;
-                      forceReset?: boolean;
                     } = {
                       currentUser: options?.user?.uid,
+                      expectedVersion: newVersion,
                     };
 
-                    if (isCollabVersionId(newVersion)) {
-                      openOptions.expectedVersion = newVersion;
-                    } else if (shouldForceResetCache) {
-                      openOptions.forceReset = true;
-                    }
-
                     Log.debug(
-                      '[Version] opening new doc: objectId=%s, expectedVersion=%s, forceReset=%s, previousDocVersion=%s, incomingVersion=%s',
+                      '[Version] opening new doc: objectId=%s, expectedVersion=%s, previousDocVersion=%s, incomingVersion=%s',
                       objectId,
                       openOptions.expectedVersion,
-                      openOptions.forceReset,
                       previousDoc.version,
                       newVersion
                     );
@@ -304,15 +319,6 @@ export function useCollabMessageHandler(
                     }
 
                     Log.debug('[Version] opened new doc: objectId=%s, nextDocVersion=%s', objectId, nextDoc.version);
-                    if (!isCollabVersionId(newVersion)) {
-                      // Align with desktop Option<version> semantics after mismatch reset:
-                      // local doc should become version-unknown until a new authoritative version is learned.
-                      nextDoc.version = undefined;
-                      Log.debug(
-                        '[Version] newVersion is unknown, set nextDoc.version=undefined for objectId=%s',
-                        objectId
-                      );
-                    }
                   } catch (error) {
                     // Keep the page usable if cache replacement/open fails after teardown.
                     // Rehydrate a best-effort in-memory doc from the previous snapshot so
@@ -534,6 +540,7 @@ export function useCollabMessageHandler(
     }
 
     lastHandledBcMessageRef.current = message;
+    peerMessages.current.add(message);
     void enqueueIncomingCollabMessage(message).catch((error) => {
       Log.error('Failed to enqueue BroadcastChannel collab message', error);
     });
@@ -546,12 +553,19 @@ export function useCollabMessageHandler(
 
     return subscribeBcCollabMessages((message) => {
       if (!message.collabMessage) return;
+      peerMessages.current.add(message.collabMessage);
 
       void enqueueIncomingCollabMessage(message.collabMessage).catch((error) => {
         Log.error('Failed to enqueue BroadcastChannel collab message', error);
       });
     });
   }, [subscribeBcCollabMessages, enqueueIncomingCollabMessage]);
+
+  useEffect(() => subscribeServerManifests?.((message) => {
+    void enqueueIncomingCollabMessage(message, { confirmManifestOnly: true }).catch((error) => {
+      Log.error('Failed to apply relayed server coverage', error);
+    });
+  }), [subscribeServerManifests, enqueueIncomingCollabMessage]);
 
   return { applyCollabMessage, enqueueIncomingCollabMessage };
 }

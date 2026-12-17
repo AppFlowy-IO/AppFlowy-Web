@@ -66,6 +66,24 @@ Web verifies the popup, origin, and state, then submits the query unchanged to t
 exchanges the code. The popup listener accepts one callback, handles denial/closure, and times out
 after two minutes. Cloud retains the desktop deep-link flow for desktop launches.
 
+## Unsplash image picker
+
+Configure `APPFLOWY_UNSPLASH_ACCESS_KEY` as a deployment secret on each **Cloud** replica and
+restart Cloud. Use a new Unsplash Access Key and revoke any key shipped in an older Web bundle.
+Keep this setting out of Web builds and runtime configuration. The picker needs no Secret Key
+or connected account.
+
+The signed-in picker sends a query to `POST /api/integrations/unsplash/photos`. Web displays
+the returned thumbnail and photographer credit, and inserts the original full image URL. It
+sends the one-use selection ID to `POST /api/integrations/unsplash/download` in the background.
+Cloud handles the [required download notification](https://help.unsplash.com/en/articles/2511258-guideline-triggering-a-download).
+Tracking failure leaves the inserted image in place.
+
+Deploy Cloud before Web. With an earlier server, a missing key, or outbound connections off,
+the picker displays its existing image-load error. Uploads and link embeds remain available.
+The browser never retries against the provider API. Test locally with
+`pnpm exec playwright test --config playwright.image.config.ts --grep Unsplash`.
+
 ## Preview
 
 ![Available connections](images/connections-light.png)

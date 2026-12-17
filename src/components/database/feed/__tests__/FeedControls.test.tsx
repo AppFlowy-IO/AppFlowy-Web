@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { toast } from 'sonner';
 
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch';
+import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { FeedEmptyState, FeedLoadMore, FeedNewRow } from '../FeedControls';
@@ -22,7 +23,7 @@ describe('Feed controls', () => {
     mockUseNewRowDispatch.mockReturnValue(createRow);
   });
 
-  it('creates a trailing row and opens its detail page like Desktop feedAddRowButtonKey', async () => {
+  it('creates a trailing row from the Figma New page card and opens its detail page', async () => {
     render(<FeedNewRow />);
 
     await act(async () => {
@@ -30,7 +31,7 @@ describe('Feed controls', () => {
     });
 
     expect(createRow).toHaveBeenCalledWith({ openAfterCreate: true, tailing: true });
-    expect(screen.getByTestId('feed-new-row').textContent).toContain('grid.row.newRow');
+    expect(screen.getByTestId('feed-new-row').textContent).toContain('newPageText');
   });
 
   it('reports creation failures', async () => {
@@ -41,7 +42,7 @@ describe('Feed controls', () => {
       fireEvent.click(screen.getByTestId('feed-new-row'));
     });
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(getErrorMessage(new Error('boom'))));
     expect(Log.error).toHaveBeenCalled();
     expect(screen.getByTestId<HTMLButtonElement>('feed-new-row').disabled).toBe(false);
   });

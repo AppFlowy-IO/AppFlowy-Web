@@ -123,6 +123,10 @@ jest.mock('@/components/app/view-actions/MorePageActions', () => ({
   default: () => <div data-testid='more-page-actions' />,
 }));
 
+jest.mock('@/components/app/view-actions/DocumentWidthMenu', () => ({
+  DocumentWidthMenu: () => <div data-testid='document-width-action' />,
+}));
+
 jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
   useViewActionPermissions: (...args: unknown[]) => mockUseViewActionPermissions(...args),
 }));
@@ -172,6 +176,7 @@ describe('view action permission gates', () => {
     );
 
     expect(screen.getByTestId('more-page-duplicate')).toBeTruthy();
+    expect(screen.getByTestId('document-width-action')).toBeTruthy();
     expect(screen.getByTestId('more-page-lock')).toBeTruthy();
     expect(screen.queryByTestId('more-page-move-to')).toBeNull();
     expect(screen.queryByTestId('view-action-delete')).toBeNull();
@@ -190,6 +195,7 @@ describe('view action permission gates', () => {
     );
 
     expect(screen.queryByTestId('more-page-duplicate')).toBeNull();
+    expect(screen.queryByTestId('document-width-action')).toBeNull();
     expect(screen.queryByTestId('more-page-lock')).toBeNull();
   });
 
@@ -458,4 +464,43 @@ describe('view action permission gates', () => {
 
     expect(screen.getByTestId('add-page-actions')).toBeTruthy();
   });
+
+  it.each([
+    ['denied', false, true, false],
+    ['unresolved', true, false, false],
+    ['loading', true, true, true],
+  ] as const)(
+    'honors %s permissions supplied by the row instead of independently granting Add',
+    (_name, canCreateViewActions, hasLoadedViewActionPermissions, isLoadingViewActionPermissions) => {
+      mockUseViewActionPermissions.mockReturnValue({
+        canCreateViewActions: true,
+        canManageViewActions: true,
+        hasLoadedViewActionPermissions: true,
+        isLoadingViewActionPermissions: false,
+      });
+
+      render(
+        <ViewActionsPopover
+          view={mockDocumentView}
+          popoverType={{ category: 'page', type: 'add' }}
+          viewActionPermissions={{
+            canCreateViewActions,
+            canManageViewActions: false,
+            hasLoadedViewActionPermissions,
+            isLoadingViewActionPermissions,
+          }}
+          open
+          onOpenChange={jest.fn()}
+        >
+          <button type='button'>trigger</button>
+        </ViewActionsPopover>
+      );
+
+      expect(mockUseViewActionPermissions).toHaveBeenCalledWith(mockDocumentView, false);
+      expect(screen.queryByTestId('add-page-actions')).toBeNull();
+      expect(Boolean(screen.queryByTestId('add-page-permission-loading'))).toBe(
+        !hasLoadedViewActionPermissions || isLoadingViewActionPermissions
+      );
+    }
+  );
 });

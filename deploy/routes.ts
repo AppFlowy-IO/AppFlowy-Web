@@ -1,8 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 
-import { fetchPublishedViewRoute, fetchPublishMetadata, fetchPublishSnapshot, type SnapshotFetchResult } from './api';
-import { APP_PATHS, matchesAppPath } from './app-paths';
+import { handleLinkPreview } from '../api/_lib/link-preview-response';
+import { handlePDFProxy } from '../api/_lib/pdf-proxy-response';
+import { handleYoutubeImport } from '../api/_lib/youtube-import';
+
+import { fetchPublishedViewRoute, fetchPublishMetadata, fetchPublishSnapshot, PublishReadError, type SnapshotFetchResult } from './api';
+import { APP_PATHS, FRAME_DENY_HEADERS, isFrameDenyPath, matchesAppPath } from './app-paths';
 import { defaultSite, distDir } from './config';
 import { type PublishPageSsr, renderMarketingPage, renderPublishPage } from './html';
 import {
@@ -11,10 +15,16 @@ import {
   parseNamespaceAllowlist,
   resolvePublishRenderMode,
 } from './indexing-policy';
+import { renderLlmsTxt } from './llms-txt';
 import { logger } from './logger';
 import { type PublishErrorPayload } from './publish-error';
 import { resolveViewHrefs } from './publish-links';
-import { collectLinkedViewIds, extractPageDescription, serializePublishedPage } from './publish-serializer';
+import {
+  collectLinkedViewIds,
+  extractPageDescription,
+  serializeInlineDocument,
+  serializePublishedPage,
+} from './publish-serializer';
 import { type RequestContext } from './server';
 import { readSsrSettings, type SsrSettings } from './ssr-config';
 
@@ -22,7 +32,7 @@ import { readSsrSettings, type SsrSettings } from './ssr-config';
 type RouteHandler = (context: RequestContext) => Promise<Response | undefined>;
 
 // Static file paths that should be served from dist
-const STATIC_PATHS = ['/static/', '/af_icons/', '/covers/', '/.well-known/'];
+const STATIC_PATHS = ['/static/', '/af_icons/', '/covers/', '/.well-known/', '/pdfjs/'];
 const STATIC_FILES = ['/appflowy.ico', '/appflowy.svg', '/og-image.png'];
 
 // Vite emits content-hashed filenames under /static/, so they can be cached
@@ -31,6 +41,9 @@ const STATIC_FILES = ['/appflowy.ico', '/appflowy.svg', '/og-image.png'];
 const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const STATIC_CACHE_CONTROL = 'public, max-age=3600';
 const HTML_CACHE_CONTROL = 'no-cache';
+
+const frameDenyHeaders = (pathname: string): Record<string, string> =>
+  isFrameDenyPath(pathname) ? FRAME_DENY_HEADERS : {};
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html',
@@ -70,13 +83,13 @@ const staticRoute = async ({ req, url }: RequestContext) => {
     decodedPath = decodeURIComponent(relativePath);
   } catch {
     // Invalid URL encoding
-    logger.warn(`Invalid URL encoding blocked: ${url.pathname}`);
+    logger.warn('Invalid URL encoding blocked');
     return new Response('Bad Request', { status: 400 });
   }
 
   // Check for path traversal patterns in the decoded path
   if (decodedPath.includes('..')) {
-    logger.warn(`Path traversal attempt blocked: ${url.pathname}`);
+    logger.warn('Path traversal attempt blocked');
     return new Response('Forbidden', { status: 403 });
   }
 
@@ -87,7 +100,7 @@ const staticRoute = async ({ req, url }: RequestContext) => {
   const normalizedDistDir = path.resolve(distDir);
 
   if (!filePath.startsWith(normalizedDistDir + path.sep) && filePath !== normalizedDistDir) {
-    logger.warn(`Path traversal attempt blocked: ${url.pathname}`);
+    logger.warn('Path traversal attempt blocked');
     return new Response('Forbidden', { status: 403 });
   }
 
@@ -104,9 +117,39 @@ const staticRoute = async ({ req, url }: RequestContext) => {
       },
     });
   } catch {
-    logger.warn(`Static file not found: ${filePath}`);
+    logger.warn('Static file not found');
     return;
   }
+};
+
+// Every deployment serves an llms.txt that describes itself: see llms-txt.ts.
+// Without this route the path reaches the publish route as a namespace and
+// comes back as a 200 HTML shell. No published page can live at this path,
+// because Cloud allows only letters, digits, '-' and '_' in a namespace.
+const llmsTxtRoute: RouteHandler = async ({ req, url, hostname }) => {
+  // HEAD is answered too: link checkers and `curl -I` probe this file with it.
+  if (url.pathname !== '/llms.txt' || (req.method !== 'GET' && req.method !== 'HEAD')) {
+    return;
+  }
+
+  let content: string | null = null;
+
+  try {
+    content = renderLlmsTxt(hostname);
+  } catch {
+    logger.warn('llms.txt not found');
+  }
+
+  if (content === null) {
+    return new Response('Not Found', { status: 404 });
+  }
+
+  return new Response(content, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': STATIC_CACHE_CONTROL,
+    },
+  });
 };
 
 const appRoute = async ({ req, url }: RequestContext) => {
@@ -114,13 +157,16 @@ const appRoute = async ({ req, url }: RequestContext) => {
     return;
   }
 
-  if (APP_PATHS.some(path => matchesAppPath(url.pathname, path))) {
+  // A percent-encoded variant of a frame-deny path (`/%6Fauth/...`) renders the
+  // same SPA page, so it gets the app shell and its headers too.
+  if (APP_PATHS.some(path => matchesAppPath(url.pathname, path)) || isFrameDenyPath(url.pathname)) {
     const html = renderMarketingPage(url.pathname);
 
     return new Response(html, {
       headers: {
         'Content-Type': 'text/html',
         'Cache-Control': HTML_CACHE_CONTROL,
+        ...frameDenyHeaders(url.pathname),
       },
     });
   }
@@ -151,6 +197,7 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
 
   const env = process.env;
   const ssrSettings = readSsrSettings(env);
+  const deadline = Date.now() + ssrSettings.snapshotTimeoutMs;
 
   // SSR only applies to a specific page. When the decision can already be made
   // without metadata (i.e. the namespace is allowlisted and the kill switch is
@@ -165,25 +212,21 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
       : undefined;
 
   let metaData;
-  let redirectAttempted = false;
   let publishError: PublishErrorPayload | null = null;
 
   try {
-    const data = await fetchPublishMetadata(namespace, publishName);
+    const data = await fetchPublishMetadata(namespace, publishName, ssrSettings.snapshotTimeoutMs);
 
     if (publishName) {
       if (data && data.code === 0) {
         metaData = data.data;
       } else {
-        logger.error(
-          `Publish view lookup failed for namespace="${namespace}" publishName="${publishName}" response=${JSON.stringify(data)}`
-        );
+        logger.error('Published view lookup failed');
         publishError = {
           code: 'PUBLISH_VIEW_LOOKUP_FAILED',
           message: "The page you're looking for doesn't exist or has been unpublished.",
           namespace,
           publishName,
-          response: data,
         };
       }
     } else {
@@ -192,38 +235,40 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
       if (publishInfo?.namespace && publishInfo?.publish_name) {
         const newURL = `/${encodeURIComponent(publishInfo.namespace)}/${encodeURIComponent(publishInfo.publish_name)}`;
 
-        logger.debug(`Redirecting to default page in: ${JSON.stringify(publishInfo)}`);
-        redirectAttempted = true;
+        logger.debug('Redirecting to default published page');
 
         return new Response(null, {
           status: 302,
           headers: { Location: newURL },
         });
       } else {
-        logger.warn(`Namespace "${namespace}" has no default publish page. response=${JSON.stringify(data)}`);
+        logger.warn('Namespace has no default publish page');
         publishError = {
           code: 'NO_DEFAULT_PAGE',
           message: "This workspace doesn't have a default published page. Please check the URL or contact the workspace owner.",
           namespace,
-          response: data,
         };
       }
     }
   } catch (error) {
-    logger.error(`Error fetching meta data: ${error}`);
+    if (publishName && error instanceof PublishReadError && (error.reason === 'resource_limit' || error.reason === 'timeout')) {
+      // The client can still load the page. A resource limit is not a missing page.
+      return new Response(renderPublishPage({ hostname, pathname: url.pathname }), {
+        headers: { 'Content-Type': 'text/html', 'Cache-Control': HTML_CACHE_CONTROL },
+      });
+    }
+
+    logger.error('Error fetching publish metadata');
     publishError = {
       code: 'FETCH_ERROR',
       message: 'Unable to load this page. Please check your internet connection and try again.',
       namespace,
       publishName,
-      detail: error instanceof Error ? error.message : String(error),
     };
   }
 
   if (!metaData) {
-    logger.warn(
-      `Serving fallback landing page for namespace="${namespace}" publishName="${publishName ?? ''}". redirectAttempted=${redirectAttempted}`
-    );
+    logger.warn('Serving fallback landing page');
     if (!publishError) {
       publishError = {
         code: 'UNKNOWN_FALLBACK',
@@ -244,14 +289,16 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
 
     if (modeRendersBody(decision.mode)) {
       // Opted in via metadata (rule 3) and not fetched early: fetch now.
-      pendingSnapshot ??= startSnapshotFetch(namespace, publishName, ssrSettings.snapshotTimeoutMs);
-      ssr = await buildSsrBody(pendingSnapshot, ssrSettings, namespace, publishName);
+      const remainingMs = deadline - Date.now();
+
+      if (!pendingSnapshot && remainingMs > 0) pendingSnapshot = startSnapshotFetch(namespace, publishName, remainingMs);
+      if (pendingSnapshot) ssr = await buildSsrBody(pendingSnapshot, ssrSettings, namespace);
     }
 
     const level = decision.reason === 'default_off' ? 'debug' : 'info';
 
     logger[level](
-      `Publish render namespace="${namespace}" publishName="${publishName}" mode=${decision.mode} reason=${decision.reason} ssr=${ssr ? 'rendered' : 'none'}`
+      `Publish render mode=${decision.mode} reason=${decision.reason} ssr=${ssr ? 'rendered' : 'none'}`
     );
   }
 
@@ -322,8 +369,8 @@ const resolveLinkHrefs = async (
       timeoutMs,
       isLinkableNamespace: (target) => target === namespace || allowlist.has(target),
     });
-  } catch (error) {
-    logger.warn(`SSR link resolution failed, rendering names without links: namespace="${namespace}" error=${error}`);
+  } catch {
+    logger.warn('SSR link resolution failed, rendering names without links');
     return new Map();
   }
 };
@@ -340,16 +387,13 @@ const resolveLinkHrefs = async (
 const buildSsrBody = async (
   pending: PendingSnapshot,
   settings: SsrSettings,
-  namespace: string,
-  publishName: string
+  namespace: string
 ): Promise<PublishPageSsr | undefined> => {
-  const context = `namespace="${namespace}" publishName="${publishName}"`;
-
   try {
     const result = await pending.result;
 
     if (!result.ok) {
-      logger.warn(`SSR snapshot unavailable (${result.reason}), serving shell: ${context}`);
+      logger.warn(`SSR snapshot unavailable (${result.reason}), serving shell`);
       return undefined;
     }
 
@@ -359,23 +403,24 @@ const buildSsrBody = async (
     const serialized = serializePublishedPage(result.snapshot, { viewHrefs });
 
     if (!serialized.ok) {
-      logger.warn(`SSR serializer declined (${serialized.reason}), serving shell: ${context}`);
+      logger.warn(`SSR serializer declined (${serialized.reason}), serving shell`);
       return undefined;
     }
 
     // Inlining lets the client skip its own fetch, but the snapshot also carries
     // the raw block data, roughly doubling large pages. Past the limit, keep the
     // server-rendered body and let the client fetch the snapshot as it does today.
-    const snapshotJson = JSON.stringify(result.snapshot);
-    const inlineSize = Buffer.byteLength(snapshotJson, 'utf8');
+    const snapshotJson = serializeInlineDocument(result.snapshot);
 
     return {
       bodyHtml: serialized.html,
-      snapshotJson: inlineSize <= settings.maxInlineBytes ? snapshotJson : undefined,
+      snapshotJson: snapshotJson && Buffer.byteLength(snapshotJson, 'utf8') <= settings.maxInlineBytes
+        ? snapshotJson
+        : undefined,
       description: extractPageDescription(result.snapshot),
     };
-  } catch (error) {
-    logger.error(`SSR failed unexpectedly, serving shell: ${context} error=${error}`);
+  } catch {
+    logger.error('SSR failed unexpectedly, serving shell');
     return undefined;
   }
 };
@@ -389,4 +434,16 @@ const methodNotAllowed = async ({ req }: RequestContext) => {
 
 const notFound = async () => new Response('Not Found', { status: 404 });
 
-export const routes: RouteHandler[] = [staticRoute, appRoute, publishRoute, methodNotAllowed, notFound];
+const linkPreviewRoute: RouteHandler = async ({ req, url }) => url.pathname === '/api/link-preview'
+  ? handleLinkPreview(req)
+  : undefined;
+
+const youtubeImportRoute: RouteHandler = async ({ req, url }) => url.pathname === '/api/youtube-audio'
+  ? handleYoutubeImport(req, { baseURL: process.env.APPFLOWY_BASE_URL })
+  : undefined;
+
+const pdfProxyRoute: RouteHandler = async ({ req, url }) => url.pathname === '/api/pdf-proxy'
+  ? handlePDFProxy(req)
+  : undefined;
+
+export const routes: RouteHandler[] = [staticRoute, llmsTxtRoute, linkPreviewRoute, youtubeImportRoute, pdfProxyRoute, appRoute, publishRoute, methodNotAllowed, notFound];

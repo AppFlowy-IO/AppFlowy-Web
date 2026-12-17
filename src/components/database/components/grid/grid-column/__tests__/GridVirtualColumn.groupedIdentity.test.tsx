@@ -10,7 +10,6 @@ import type { RenderColumn } from '@/components/database/components/grid/grid-co
 import { RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
 import {
   createGridInteractionStore,
-  createGridRowResizeStore,
   GridContext,
   GridInteractionContext,
 } from '@/components/database/grid/useGridContext';
@@ -106,7 +105,6 @@ function renderColumns({
     const [interactionStore] = useState(() =>
       createGridInteractionStore({ activeCell: initialActiveCell, hoverRowKey })
     );
-    const [rowResizeStore] = useState(createGridRowResizeStore);
     const gridContextValue = {
       activePropertyId: undefined,
       isGrouped: true,
@@ -114,13 +112,11 @@ function renderColumns({
       loadMoreRows: jest.fn(),
       remainingRowCount: 0,
       revealCreatedRow: jest.fn(),
-      rowResizeStore,
       rowOrders: [],
       rows,
       setActivePropertyId: jest.fn(),
       setRows: jest.fn(),
       setShowStickyHeader: jest.fn(),
-      showStickyHeader: false,
     };
     const interactionContextValue = {
       historyScopeId: 'test-history-scope',
@@ -137,18 +133,8 @@ function renderColumns({
       <DatabaseContext.Provider value={createDatabaseContext()}>
         <GridContext.Provider value={gridContextValue}>
           <GridInteractionContext.Provider value={interactionContextValue}>
-            <GridVirtualColumn
-              columns={columns}
-              data={rows}
-              row={virtualItem(0, rows[0].key!)}
-              column={virtualItem(0, 'tags')}
-            />
-            <GridVirtualColumn
-              columns={columns}
-              data={rows}
-              row={virtualItem(1, rows[1].key!)}
-              column={virtualItem(0, 'tags')}
-            />
+            <GridVirtualColumn columns={columns} rowIndex={0} rowData={rows[0]} column={virtualItem(0, 'tags')} />
+            <GridVirtualColumn columns={columns} rowIndex={1} rowData={rows[1]} column={virtualItem(0, 'tags')} />
           </GridInteractionContext.Provider>
         </GridContext.Provider>
       </DatabaseContext.Provider>

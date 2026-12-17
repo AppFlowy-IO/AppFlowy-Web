@@ -82,8 +82,17 @@ export function parseDateGroupConfiguration(content?: string): DateGroupConfigur
   }
 }
 
-export function areGroupRowsHydrated(rows: Row[], rowMetas: Record<RowId, YDoc>) {
-  return rows.every((row) => hasRowConditionData(rowMetas[row.id]));
+/**
+ * Whether every row can be grouped. Rows the background loader could not load
+ * count as settled, so one missing DatabaseRow cannot keep a grouped view in
+ * its loading state forever.
+ */
+export function areGroupRowsHydrated(
+  rows: Row[],
+  rowMetas: Record<RowId, YDoc>,
+  settledRowIds?: ReadonlySet<RowId>
+) {
+  return rows.every((row) => hasRowConditionData(rowMetas[row.id]) || Boolean(settledRowIds?.has(row.id)));
 }
 
 export function groupByField(
@@ -228,6 +237,13 @@ function getIdentifierGroupIds(rowId: RowId, rowMetas: Record<RowId, YDoc>, fiel
 
   return normalizeGroupIdentifiers(data);
 }
+
+/**
+ * The group ids of a Person, Created by / Last edited by (canonical uid) or
+ * Relation cell: the board's identifier grouping, also read by chart
+ * categories (WP11).
+ */
+export const getRowIdentifierGroupIds = getIdentifierGroupIds;
 
 export function groupByIdentifier(rows: Row[], rowMetas: Record<RowId, YDoc>, field: YDatabaseField) {
   const fieldId = field.get(YjsDatabaseKey.id);

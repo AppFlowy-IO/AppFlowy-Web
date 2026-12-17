@@ -14,6 +14,7 @@ import {
   AIMeetingSpeakerBlock,
 } from '@/components/editor/components/blocks/ai-meeting';
 import { AudioBlock } from '@/components/editor/components/blocks/audio';
+import { BreadcrumbBlock } from '@/components/editor/components/blocks/breadcrumb/BreadcrumbBlock';
 import { BulletedList } from '@/components/editor/components/blocks/bulleted-list';
 import { Callout } from '@/components/editor/components/blocks/callout';
 import { CodeBlock } from '@/components/editor/components/blocks/code';
@@ -45,6 +46,7 @@ import { usePopoverMountSignal } from '@/components/editor/components/block-popo
 import { BlockNotFound } from '@/components/editor/components/element/BlockNotFound';
 import { EditorElementProps, TextNode } from '@/components/editor/editor.type';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
+import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { ElementFallbackRender } from '@/components/error/ElementFallbackRender';
 import { renderColor } from '@/utils/color';
 
@@ -59,7 +61,8 @@ export const Element = ({
 }: RenderElementProps & {
   element: EditorElementProps['node'];
 }) => {
-  const { jumpBlockId, onJumpedBlockId, readOnly } = useEditorContext();
+  const { jumpBlockId, onJumpedBlockId, readOnly, viewId } = useEditorContext();
+  const previewId = useEditorPreviewId();
   const { selectedBlockIds } = useEditorLocalState();
 
   const { blockId, type } = node;
@@ -75,6 +78,8 @@ export const Element = ({
       [
         ...CONTAINER_BLOCK_TYPES,
         ...SOFT_BREAK_TYPES,
+        // Closing the menu restores a Slate caret. Only block selection paints the breadcrumb.
+        BlockType.BreadcrumbBlock,
         BlockType.HeadingBlock,
         BlockType.TableBlock,
         BlockType.TableCell,
@@ -200,6 +205,8 @@ export const Element = ({
         return MathEquation;
       case BlockType.ImageBlock:
         return ImageBlock;
+      case BlockType.BreadcrumbBlock:
+        return BreadcrumbBlock;
       case BlockType.OutlineBlock:
         return Outline;
       case BlockType.TableBlock:
@@ -286,6 +293,8 @@ export const Element = ({
     const data = (node.data as BlockData) || {};
     const properties = {
       backgroundColor: !selected && data.bgColor ? renderColor(data.bgColor) : undefined,
+      // Desktop paints the background on the content container with a 4px radius.
+      borderRadius: data.bgColor && node.type !== BlockType.CalloutBlock ? 4 : undefined,
       color: data.font_color ? renderColor(data.font_color) : undefined,
     };
 
@@ -317,7 +326,7 @@ export const Element = ({
 
   if ([BlockType.SimpleTableRowBlock, BlockType.SimpleTableCellBlock].includes(node.type as BlockType)) {
     return (
-      <Component node={node} {...attributes}>
+      <Component node={node} {...attributes} data-block-id={blockId} data-document-id={previewId ? undefined : viewId}>
         {children}
       </Component>
     );
@@ -328,6 +337,8 @@ export const Element = ({
       <div
         {...attributes}
         data-block-type={type}
+        data-block-id={blockId}
+        data-document-id={previewId ? undefined : viewId}
         className={`${className} ${allowBlockDrop && isDraggingOver ? 'block-drop-target' : ''}`}
         style={blockStyle}
       >

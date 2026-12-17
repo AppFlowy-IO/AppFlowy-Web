@@ -112,7 +112,16 @@ export function sanitizeTemplateCells(
       const raw = typedRaw ?? (string ? Number(string) : Number.NaN);
 
       if (Number.isSafeInteger(raw)) {
-        sanitized = fieldType === FieldType.DateTime ? { type: 'date_time', value: raw } : { type: 'time', value: raw };
+        sanitized =
+          fieldType === FieldType.DateTime
+            ? {
+                type: 'date_time',
+                value: raw,
+                ...(value.type === 'date_time' && value.includeTime !== undefined
+                  ? { includeTime: value.includeTime }
+                  : {}),
+              }
+            : { type: 'time', value: raw };
       }
     } else if (fieldType === FieldType.Checkbox) {
       if (value.type === 'checkbox') {
@@ -205,6 +214,10 @@ export function createTemplateCell(fieldId: string, fieldType: FieldType, value:
     cell.set(YjsDatabaseKey.data, templateCellToRawData(value, fieldType));
   }
 
+  if (value.type === 'date_time' && value.includeTime !== undefined) {
+    cell.set(YjsDatabaseKey.include_time, value.includeTime);
+  }
+
   cell.set(YjsDatabaseKey.field_type, fieldType);
   cell.set(YjsDatabaseKey.created_at, now);
   cell.set(YjsDatabaseKey.last_modified, now);
@@ -289,7 +302,7 @@ export function extractTemplateCellsFromRow(row: YDatabaseRow, database: YDataba
   return values;
 }
 
-/** Initializes (or resets) the hidden row collab used as a live Web template editor. */
+/** Initializes the detached row that backs the template title and property editors. */
 export function initializeTemplateSourceRow(
   rowDoc: YDoc,
   database: YDatabase,
@@ -337,7 +350,7 @@ export function updateTemplateFromSourceRow(
 ): DatabaseRowTemplate {
   const root = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
   const row = root.get(YjsEditorKey.database_row);
-  const meta = getMetaJSON(template.templateId, root.get(YjsEditorKey.meta));
+  const meta = getMetaJSON(row.get(YjsDatabaseKey.id), root.get(YjsEditorKey.meta));
   const primaryField = Array.from(database.get(YjsDatabaseKey.fields)?.values() ?? []).find((field) =>
     Boolean(field.get(YjsDatabaseKey.is_primary))
   );

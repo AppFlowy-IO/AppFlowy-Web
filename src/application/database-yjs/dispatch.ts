@@ -1,31 +1,49 @@
 import dayjs from 'dayjs';
 import { t } from 'i18next';
 import { nanoid } from 'nanoid';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import * as Y from 'yjs';
 
+import { atomicRead, captureAtomicCreationOwner } from '@/application/atomic-creation';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
-import { calculateFieldValue } from '@/application/database-yjs/calculation';
-import { CalendarLayoutUpdate, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
+import { boardNeedsGroupingField } from '@/application/database-yjs/board-default-group';
 import {
-  initializeTimelineLayoutSetting,
-  TimelineLayoutUpdate,
-  updateTimelineLayoutSetting,
-} from '@/application/database-yjs/timeline-layout';
+  insertBoardInitializationValue,
+  setBoardInitializationValue,
+} from '@/application/database-yjs/board-initialization';
+import { CalendarLayoutUpdate, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
+import type { ChartExtendedSettingsUpdate } from '@/application/database-yjs/chart-extended-settings';
+import { applyChartLayoutUpdate, CHART_LAYOUT_SETTINGS_KEY, type ChartLayoutSetting } from '@/application/database-yjs/chart.type';
 import { DEFAULT_FIELD_WRAP } from '@/application/database-yjs/const';
 import {
   useDatabase,
   useDatabaseContext,
   useDatabaseFields,
+  useDatabaseSelectedView,
   useDatabaseView,
   useDatabaseViewId,
-  useRowMap,
   useReadOnly,
+  useRowMap,
   useSharedRoot,
 } from '@/application/database-yjs/context';
+import { initializeDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
+import {
+  convertViewToDashboard,
+  duplicateDatabaseViewWithOwnedWidgets,
+} from '@/application/database-yjs/dashboard-owned-view-ops';
+import { markDashboardCreatedThisSession } from '@/application/database-yjs/dashboard-session';
+import { DashboardLayoutUpdate } from '@/application/database-yjs/dashboard.type';
+import {
+  AddDatabaseViewOptions,
+  createDatabaseViewInDoc,
+  DatabaseViewDocDeps,
+  deleteDatabaseViewInDoc,
+} from '@/application/database-yjs/database-view-doc-ops';
+import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   AITranslateLanguage,
   CalculationType,
@@ -33,14 +51,12 @@ import {
   DateGroupCondition,
   FieldType,
   FieldVisibility,
-  FilterType,
   isAttributionFieldType,
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
-import { normalizeCreatedDatabaseFeedView, updateCreatesExactFeedView } from '@/application/database-yjs/feed-layout';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -56,6 +72,7 @@ import {
   SelectTypeOption,
 } from '@/application/database-yjs/fields';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
+import { generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
@@ -63,18 +80,15 @@ import { createRollupField } from '@/application/database-yjs/fields/rollup/util
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
 import { createDateTimeField } from '@/application/database-yjs/fields/text/utils';
-import { getDefaultFilterCondition, resolveRollupFilterTargetFieldType } from '@/application/database-yjs/filter';
 import { isFormQuestionFieldType } from '@/application/database-yjs/form-field-types';
-import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import { attachNewFormQuestion } from '@/application/database-yjs/form-writer';
-import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { observeFormulaRelatedDocuments, resolveFormulaRowContext } from '@/application/database-yjs/formula/materialize';
 import {
   initializeGalleryLayoutSetting,
-  normalizeCreatedDatabaseGalleryView,
-  updateCreatesExactGalleryView as updateCreatesExactDatabaseView,
 } from '@/application/database-yjs/gallery-layout';
 import {
+  getDateGroupId,
+  getGroupCellData,
   getGroupColumns,
   isDatabaseGroupableFieldType,
   parseDateGroupConfiguration,
@@ -93,11 +107,10 @@ import {
   registerDatabaseHistoryRowDoc,
   runDatabaseRowAction,
 } from '@/application/database-yjs/history';
-import type { DatabaseHistoryAction } from '@/application/database-yjs/history';
+import type { DatabaseHistoryAction, DatabaseHistoryPolicy } from '@/application/database-yjs/history';
+import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
 import {
   initializeListLayoutSetting,
-  normalizeCreatedDatabaseListView,
-  removeCreatedDatabaseView,
 } from '@/application/database-yjs/list-layout';
 import {
   createNumberGroupingPolicy,
@@ -108,13 +121,16 @@ import {
   validateNumberGroupConfiguration,
 } from '@/application/database-yjs/number-grouping';
 import {
-  newRollupFilterMetadata,
   migrateRollupFilters, migrateRollupsForRelation,
   rollupResultType,
 } from '@/application/database-yjs/rollup/filter';
-import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
-import { useCalculationFieldType, useCalendarLayoutSetting, useFieldType } from '@/application/database-yjs/selector';
+import { useCalendarLayoutSetting, useFieldType } from '@/application/database-yjs/selector';
+import {
+  initializeTimelineLayoutSetting,
+  TimelineLayoutUpdate,
+  updateTimelineLayoutSetting,
+} from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB } from '@/application/db';
 import { deleteOutboxByObjectId } from '@/application/sync-outbox';
 import {
@@ -126,22 +142,16 @@ import {
   TimeFormat,
   UpdatePagePayload,
   View,
-  ViewLayout,
   YDatabase,
   YDatabaseBoardLayoutSetting,
-  YDatabaseCalculation,
-  YDatabaseCalculations,
   YDatabaseCalendarLayoutSetting,
   YDatabaseCell,
   YDatabaseCells,
-  YDatabaseChartLayoutSetting,
   YDatabaseField,
   YDatabaseFieldOrders,
   YDatabaseFields,
   YDatabaseFieldSetting,
   YDatabaseFieldTypeOption,
-  YDatabaseFilter,
-  YDatabaseFilters,
   YDatabaseGroup,
   YDatabaseGroupColumns,
   YDatabaseGroups,
@@ -150,7 +160,6 @@ import {
   YDatabaseListLayoutSetting,
   YDatabaseTimelineLayoutSetting,
   YDatabaseRow,
-  YDatabaseRowOrders,
   YDatabaseSort,
   YDatabaseSorts,
   YDatabaseView,
@@ -162,7 +171,8 @@ import {
 } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
 import { isDatabaseContainer, isEmbeddedDatabaseViewWithoutChildren, isEmbeddedView } from '@/application/view-utils';
-import { applyYDoc } from '@/application/ydoc/apply';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
@@ -248,7 +258,7 @@ export function useReorderColumnDispatch() {
   );
 }
 
-function generateGroupByField(field: YDatabaseField) {
+function generateGroupByField(field: YDatabaseField, groupId = `g:${nanoid(6)}`) {
   const group = new Y.Map() as YDatabaseGroup;
 
   const fieldId = field.get(YjsDatabaseKey.id);
@@ -257,7 +267,7 @@ function generateGroupByField(field: YDatabaseField) {
   const columns = new Y.Array() as YDatabaseGroupColumns;
 
   group.set(YjsDatabaseKey.field_id, fieldId);
-  group.set(YjsDatabaseKey.id, `g:${nanoid(6)}`);
+  group.set(YjsDatabaseKey.id, groupId);
   group.set(YjsDatabaseKey.type, fieldType);
   group.set(YjsDatabaseKey.collapsed_group_ids, new Y.Array<string>());
 
@@ -326,8 +336,11 @@ function generateGroupByField(field: YDatabaseField) {
   return group;
 }
 
-export function useGroupByFieldDispatch() {
+export function useGroupByFieldDispatch({ preserveFilters = false }: { preserveFilters?: boolean } = {}) {
   const view = useDatabaseView();
+  // Grouping writes the shared view; in a View-mode dashboard widget `view`
+  // is the viewer's overlay for filters, so the filter cleanup reads the real one.
+  const sharedView = useDatabaseSelectedView(useDatabaseViewId());
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
 
@@ -361,12 +374,16 @@ export function useGroupByFieldDispatch() {
         [
           () => {
             const layout = Number(view.get(YjsDatabaseKey.layout)) as DatabaseViewLayout;
-            const supportsOptionalGrouping = layout === DatabaseViewLayout.Grid || layout === DatabaseViewLayout.List;
+            const supportsOptionalGrouping =
+              layout === DatabaseViewLayout.Grid ||
+              layout === DatabaseViewLayout.List ||
+              layout === DatabaseViewLayout.Timeline ||
+              layout === DatabaseViewLayout.Gallery;
 
-            if (!supportsOptionalGrouping) {
+            if (!supportsOptionalGrouping && !preserveFilters) {
               // Board keeps its existing behavior: a field cannot simultaneously
               // act as the grouping source and as a filter.
-              const filters = view.get(YjsDatabaseKey.filters);
+              const filters = (sharedView ?? view).get(YjsDatabaseKey.filters);
               const filterIndex = filters
                 ?.toArray()
                 .findIndex((filter) => filter.get(YjsDatabaseKey.field_id) === fieldId);
@@ -402,6 +419,111 @@ export function useGroupByFieldDispatch() {
         ],
         'groupByField'
       );
+    },
+    [database, sharedRoot, sharedView, view, preserveFilters]
+  );
+}
+
+/** Desktop and the server name the property they create for an ungroupable Board "Status". */
+export const BOARD_GROUPING_FIELD_NAME = 'Status';
+
+/**
+ * Create a "Status" Single select property and group the current Board by it,
+ * as Desktop does for a Board with nothing to group by. `automatic` marks that
+ * lazy initialization, which is not a user edit and so is not undoable.
+ */
+export function useCreateBoardGroupingFieldDispatch() {
+  const view = useDatabaseView();
+  const database = useDatabase();
+  const sharedRoot = useSharedRoot();
+
+  return useCallback(
+    ({ automatic = false }: { automatic?: boolean } = {}) => {
+      if (!view) {
+        throw new Error('View not found');
+      }
+
+      const fields = database.get(YjsDatabaseKey.fields);
+
+      if (automatic && !boardNeedsGroupingField(view, fields)) {
+        return view.get(YjsDatabaseKey.groups)?.get(0)?.get(YjsDatabaseKey.field_id);
+      }
+
+      let fieldId = nanoid(6);
+
+      if (automatic) {
+        let index = 0;
+
+        // Database-scoped defaults also converge when different Boards open.
+        // Retain tombstones in this check so deleting Status permits a fresh
+        // initialization without resurrecting its old cells or Yjs objects.
+        while (fields._map.has(`board_status_${index}`)) index++;
+        fieldId = `board_status_${index}`;
+      }
+
+      executeOperations(
+        sharedRoot,
+        [
+          () => {
+            const field = createField(
+              FieldType.SingleSelect,
+              fieldId,
+              BOARD_GROUPING_FIELD_NAME,
+              // Automatic defaults cannot depend on either editor's clock.
+              automatic ? '0' : undefined
+            );
+
+            if (automatic) setBoardInitializationValue(fields, fieldId, field);
+            else fields.set(fieldId, field);
+
+            database.get(YjsDatabaseKey.views).forEach((databaseView) => {
+              const orders = databaseView.get(YjsDatabaseKey.field_orders);
+
+              if (orders) {
+                if (automatic) insertBoardInitializationValue(orders, { id: fieldId });
+                else orders.push([{ id: fieldId }]);
+              }
+
+              const fieldSettings = databaseView.get(YjsDatabaseKey.field_settings);
+
+              if (!fieldSettings) return;
+              const setting = new Y.Map() as YDatabaseFieldSetting;
+
+              setting.set(YjsDatabaseKey.visibility, FieldVisibility.AlwaysShown);
+              setting.set(YjsDatabaseKey.wrap, DEFAULT_FIELD_WRAP);
+              if (automatic) setBoardInitializationValue(fieldSettings, fieldId, setting);
+              else fieldSettings.set(fieldId, setting);
+            });
+
+            if (automatic) {
+              const groups = new Y.Array() as YDatabaseGroups;
+
+              groups.push([generateGroupByField(fields.get(fieldId), `default-board:${fieldId}`)]);
+              setBoardInitializationValue(view, YjsDatabaseKey.groups, groups);
+              return;
+            }
+
+            let groups = view.get(YjsDatabaseKey.groups);
+
+            if (!groups) {
+              groups = new Y.Array() as YDatabaseGroups;
+              view.set(YjsDatabaseKey.groups, groups);
+            }
+
+            groups.delete(0, groups.length);
+            groups.insert(0, [generateGroupByField(field)]);
+          },
+        ],
+        'createBoardGroupingField',
+        {
+          type: 'database.create-board-grouping-field',
+          fieldId,
+          fieldType: FieldType.SingleSelect,
+          policy: automatic ? 'skip' : 'capture',
+        }
+      );
+
+      return fieldId;
     },
     [database, sharedRoot, view]
   );
@@ -441,7 +563,11 @@ export function useUpdateGroupContentDispatch() {
             if (!group) throw new Error('Group not found');
             const layout = Number(view?.get(YjsDatabaseKey.layout)) as DatabaseViewLayout;
 
-            if (layout === DatabaseViewLayout.Grid || layout === DatabaseViewLayout.List) {
+            if (
+              layout === DatabaseViewLayout.Grid ||
+              layout === DatabaseViewLayout.List ||
+              layout === DatabaseViewLayout.Gallery
+            ) {
               markLocalDatabaseGroupInitialization(group);
             }
 
@@ -517,7 +643,11 @@ export function useUpdateNumberGroupConfigurationDispatch() {
         if (columns && additions.length) columns.push(additions);
         const layout = Number(view?.get(YjsDatabaseKey.layout)) as DatabaseViewLayout;
 
-        if (layout === DatabaseViewLayout.Grid || layout === DatabaseViewLayout.List) {
+        if (
+          layout === DatabaseViewLayout.Grid ||
+          layout === DatabaseViewLayout.List ||
+          layout === DatabaseViewLayout.Gallery
+        ) {
           markLocalDatabaseGroupInitialization(group);
         }
       }
@@ -536,35 +666,63 @@ export function useUpdateDateGroupConditionDispatch() {
         sharedRoot,
         [
           () => {
-            const groups = view?.get(YjsDatabaseKey.groups);
-            const currentGroup = groups?.get(0);
-            const fieldId = currentGroup?.get(YjsDatabaseKey.field_id);
+            const group = view?.get(YjsDatabaseKey.groups)?.toArray()[0];
+            const fieldId = group?.get(YjsDatabaseKey.field_id);
             const field = fieldId ? database.get(YjsDatabaseKey.fields)?.get(fieldId) : undefined;
 
-            if (!groups || !currentGroup || !field) throw new Error('Date group not found');
+            if (!group || !field) throw new Error('Date group not found');
             if (Number(field.get(YjsDatabaseKey.type)) !== FieldType.DateTime) {
               throw new Error('Grouping field is not a date field');
             }
 
-            const configuration = parseDateGroupConfiguration(currentGroup.get(YjsDatabaseKey.content));
+            const configuration = parseDateGroupConfiguration(group.get(YjsDatabaseKey.content));
 
             if (configuration.condition === condition) return;
 
-            // Desktop rebuilds the group setting when its date condition
-            // changes. Old day/week/month/year IDs are categorically invalid
-            // under the new condition, so replacing this map is safe even when
-            // some offscreen row documents are only seed snapshots.
-            const replacement = generateGroupByField(field);
+            // Desktop (database_editor_group.rs set_group_by_field) keeps the
+            // setting for the same field and only rewrites its content, so the
+            // setting id, per-group visibility/colour and collapsed ids survive
+            // a condition change. Old day/week/month/year IDs are categorically
+            // invalid under the new condition, so prune them the way the Number
+            // path does: an ID is still valid only when the date it encodes maps
+            // back onto itself under the new condition.
+            group.set(YjsDatabaseKey.content, JSON.stringify({ ...configuration, condition }));
 
-            replacement.set(YjsDatabaseKey.content, JSON.stringify({ ...configuration, condition }));
-            const layout = Number(view?.get(YjsDatabaseKey.layout)) as DatabaseViewLayout;
+            const isValid = (id: string) => {
+              if (id === fieldId) return true;
 
-            if (layout === DatabaseViewLayout.Grid || layout === DatabaseViewLayout.List) {
-              markLocalDatabaseGroupInitialization(replacement);
+              const value = getGroupCellData(id, field);
+
+              return value !== undefined && getDateGroupId(value, condition) === id;
+            };
+
+            const columns = group.get(YjsDatabaseKey.groups);
+
+            if (columns) {
+              for (let index = columns.length - 1; index >= 0; index--) {
+                if (!isValid(getDatabaseGroupColumnId(columns.get(index)) ?? '')) columns.delete(index);
+              }
             }
 
-            groups.delete(0, groups.length);
-            groups.insert(0, [replacement]);
+            const collapsed = group.get(YjsDatabaseKey.collapsed_group_ids);
+
+            if (collapsed instanceof Y.Array) {
+              for (let index = collapsed.length - 1; index >= 0; index--) {
+                if (!isValid(collapsed.get(index))) collapsed.delete(index);
+              }
+            } else if (Array.isArray(collapsed)) {
+              group.set(YjsDatabaseKey.collapsed_group_ids, Y.Array.from(collapsed.filter(isValid)));
+            }
+
+            const layout = Number(view?.get(YjsDatabaseKey.layout)) as DatabaseViewLayout;
+
+            if (
+              layout === DatabaseViewLayout.Grid ||
+              layout === DatabaseViewLayout.List ||
+              layout === DatabaseViewLayout.Gallery
+            ) {
+              markLocalDatabaseGroupInitialization(group);
+            }
           },
         ],
         'updateDateGroupCondition'
@@ -961,14 +1119,14 @@ export function useSyncListGroupColumnsDispatch(groupId?: string) {
   return useSyncDatabaseGroupColumnsDispatch(groupId);
 }
 
-function readShownEmptyGroupIds(layoutSetting: YDatabaseBoardLayoutSetting) {
-  const storedIds = layoutSetting.get(YjsDatabaseKey.shown_empty_group_ids) as unknown;
+function readShownEmptyGroupIds(layoutSetting: Y.Map<unknown>) {
+  const storedIds = layoutSetting.get(YjsDatabaseKey.shown_empty_group_ids);
   const ids = storedIds instanceof Y.Array ? storedIds.toArray() : Array.isArray(storedIds) ? storedIds : [];
 
   return new Set(ids.filter((id): id is string => typeof id === 'string'));
 }
 
-function setEmptyGroupOverride(layoutSetting: YDatabaseBoardLayoutSetting, columnId: string, shown: boolean) {
+function setEmptyGroupOverride(layoutSetting: Y.Map<unknown>, columnId: string, shown: boolean) {
   const shownIds = readShownEmptyGroupIds(layoutSetting);
 
   if (shownIds.has(columnId) === shown) return;
@@ -1055,7 +1213,11 @@ function getOrCreateBoardLayoutSetting(view: YDatabaseView) {
 }
 
 /** Layouts whose grouping options live under `layout_settings[String(layout)]`. */
-export type GroupableDatabaseLayout = DatabaseViewLayout.Grid | DatabaseViewLayout.List | DatabaseViewLayout.Timeline;
+export type GroupableDatabaseLayout =
+  | DatabaseViewLayout.Grid
+  | DatabaseViewLayout.List
+  | DatabaseViewLayout.Timeline
+  | DatabaseViewLayout.Gallery;
 
 function getOrCreateDatabaseGroupingLayoutSetting(
   view: YDatabaseView,
@@ -1073,6 +1235,8 @@ function getOrCreateDatabaseGroupingLayoutSetting(
       ? layoutSettings.get('4')
       : layout === DatabaseViewLayout.Timeline
       ? layoutSettings.get('8')
+      : layout === DatabaseViewLayout.Gallery
+      ? layoutSettings.get('5')
       : layoutSettings.get('0');
 
   if (!layoutSetting) {
@@ -1094,13 +1258,64 @@ export function useToggleDatabaseHideEmptyGroups(layout: GroupableDatabaseLayout
         [
           () => {
             if (!view) throw new Error('Unable to toggle database empty groups');
-            getOrCreateDatabaseGroupingLayoutSetting(view, layout).set(YjsDatabaseKey.hide_empty_groups, hide);
+            const layoutSetting = getOrCreateDatabaseGroupingLayoutSetting(view, layout);
+
+            layoutSetting.set(YjsDatabaseKey.hide_empty_groups, hide);
+            // Like the Board, showing every empty group retires the per-group exceptions.
+            if (!hide && layoutSetting.has(YjsDatabaseKey.shown_empty_group_ids)) {
+              layoutSetting.set(YjsDatabaseKey.shown_empty_group_ids, []);
+            }
           },
         ],
         'toggleDatabaseHideEmptyGroups'
       );
     },
     [layout, sharedRoot, view]
+  );
+}
+
+/**
+ * Adds a select option as a new group of a non-Board layout and keeps it
+ * visible while it is still empty, so "Hide empty groups" does not hide the
+ * group the user just created. An existing option with the same name is shown
+ * instead of duplicated. Returns the group id, or undefined when the field is
+ * not a select field.
+ */
+export function useCreateDatabaseSelectGroupDispatch(layout: GroupableDatabaseLayout) {
+  const database = useDatabase();
+  const view = useDatabaseView();
+  const sharedRoot = useSharedRoot();
+  const addSelectOption = useAddSelectOptionDispatch();
+
+  return useCallback(
+    (fieldId: string, name: string) => {
+      const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+      const fieldType = Number(field?.get(YjsDatabaseKey.type));
+
+      if (!field || !view || ![FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType)) return undefined;
+
+      const options = parseSelectOptionTypeOptions(field)?.options ?? [];
+      const existing = options.find((option) => option.name === name);
+      const optionId = existing?.id ?? generateOptionId();
+      const historyGroup = createDatabaseHistoryGroup();
+
+      if (!existing) {
+        addSelectOption(fieldId, { id: optionId, name, color: getColorByOption(options) }, historyGroup);
+      }
+
+      executeOperations(
+        sharedRoot,
+        [
+          () => {
+            setEmptyGroupOverride(getOrCreateDatabaseGroupingLayoutSetting(view, layout), optionId, true);
+          },
+        ],
+        'showCreatedDatabaseGroup',
+        { type: 'database.show-created-group', fieldId, historyGroup }
+      );
+      return optionId;
+    },
+    [addSelectOption, database, layout, sharedRoot, view]
   );
 }
 
@@ -1470,118 +1685,10 @@ export function useBulkDeleteRowDispatch() {
   );
 }
 
-export function useCalculateFieldDispatch(fieldId: string) {
-  const view = useDatabaseView();
-  const sharedRoot = useSharedRoot();
-  const fieldType = useCalculationFieldType(fieldId);
-
-  return useCallback(
-    (cells: Map<string, unknown>) => {
-      const calculations = view?.get(YjsDatabaseKey.calculations);
-      const index = (calculations?.toArray() || []).findIndex((calculation) => {
-        return calculation.get(YjsDatabaseKey.field_id) === fieldId;
-      });
-
-      if (index === -1 || !calculations) {
-        return;
-      }
-
-      const cellValues = Array.from(cells.values());
-
-      const item = calculations.get(index);
-      const type = Number(item.get(YjsDatabaseKey.type)) as CalculationType;
-      const oldValue = item.get(YjsDatabaseKey.calculation_value) as string | number;
-
-      const newValue = calculateFieldValue({
-        fieldType,
-        calculationType: type,
-        cellValues,
-      });
-
-      if (newValue !== null && newValue !== oldValue) {
-        executeOperations(
-          sharedRoot,
-          [
-            () => {
-              item.set(YjsDatabaseKey.calculation_value, newValue);
-            },
-          ],
-          'calculateFieldDispatch',
-          { type: 'database.calculate-field-value', policy: 'skip' }
-        );
-      }
-    },
-    [view, fieldId, fieldType, sharedRoot]
-  );
-}
-
-export function useUpdateCalculate(fieldId: string) {
-  const sharedRoot = useSharedRoot();
-  const view = useDatabaseView();
-
-  return useCallback(
-    (type: CalculationType) => {
-      if (!view) return;
-      executeOperations(
-        sharedRoot,
-        [
-          () => {
-            let calculations = view?.get(YjsDatabaseKey.calculations);
-
-            if (!calculations) {
-              calculations = new Y.Array() as YDatabaseCalculations;
-              view.set(YjsDatabaseKey.calculations, calculations);
-            }
-
-            let item = calculations.toArray().find((calculation) => {
-              return calculation.get(YjsDatabaseKey.field_id) === fieldId;
-            });
-
-            if (!item) {
-              item = new Y.Map() as YDatabaseCalculation;
-              item.set(YjsDatabaseKey.id, nanoid(6));
-              item.set(YjsDatabaseKey.field_id, fieldId);
-              calculations.push([item]);
-            }
-
-            item.set(YjsDatabaseKey.type, type);
-          },
-        ],
-        'updateCalculate'
-      );
-    },
-    [fieldId, sharedRoot, view]
-  );
-}
-
-export function useClearCalculate(fieldId: string) {
-  const sharedRoot = useSharedRoot();
-  const view = useDatabaseView();
-
-  return useCallback(() => {
-    executeOperations(
-      sharedRoot,
-      [
-        () => {
-          const calculations = view?.get(YjsDatabaseKey.calculations);
-
-          if (!calculations) {
-            throw new Error(`Calculations not found`);
-          }
-
-          const index = calculations.toArray().findIndex((calculation) => {
-            return calculation.get(YjsDatabaseKey.field_id) === fieldId;
-          });
-
-          if (index !== -1) {
-            calculations.delete(index);
-          }
-        },
-      ],
-      'clearCalculate'
-    );
-  }, [fieldId, sharedRoot, view]);
-}
+// One implementation of the footer calculation hooks: this module shadows
+// `dispatch/index.ts` in Vite, so the dashboard-widget guard (WP07 P0-5) must
+// live in the one copy both bundler paths reach.
+export { useCalculateFieldDispatch, useUpdateCalculate, useClearCalculate } from './dispatch/calculation';
 
 export function useUpdatePropertyNameDispatch(fieldId: string) {
   const database = useDatabase();
@@ -1611,12 +1718,12 @@ export function useUpdatePropertyNameDispatch(fieldId: string) {
   );
 }
 
-function createField(type: FieldType, fieldId: string, fieldName?: string) {
+function createField(type: FieldType, fieldId: string, fieldName?: string, createdAt?: string) {
   const createSimpleField = (fieldType: FieldType, initTypeOption?: (typeOption: YMapFieldTypeOption) => void) => {
     const field = new Y.Map() as YDatabaseField;
     const typeOptionMap = new Y.Map() as YDatabaseFieldTypeOption;
     const typeOption = new Y.Map() as YMapFieldTypeOption;
-    const timestamp = String(dayjs().unix());
+    const timestamp = createdAt ?? String(dayjs().unix());
 
     field.set(YjsDatabaseKey.name, fieldName ?? getFieldName(fieldType));
     field.set(YjsDatabaseKey.id, fieldId);
@@ -2730,336 +2837,59 @@ function useEnhanceCalendarLayoutByFieldExists() {
   );
 }
 
-/**
- * Hook to add a new database view (Grid, Board, or Calendar tab).
- * Creates a new view tab as a child of the main database page.
- */
-interface AddDatabaseViewOptions {
-  /** Place the new folder child immediately before this existing database view. */
-  insertBeforeViewId?: string;
-  /** Validate the returned child in an isolated Y.Doc before applying its update. */
-  requireExactCreatedView?: boolean;
-}
+// The view operations that need no hook live in `database-view-doc-ops.ts`
+// (create, duplicate, delete, the owner marker). The layout table and the
+// types of the hooks below stay importable from here.
+export { DATABASE_VIEW_LAYOUT_TO_VIEW_LAYOUT } from '@/application/database-yjs/database-view-doc-ops';
+export type { AddDatabaseViewOptions, DatabaseViewDocDeps } from '@/application/database-yjs/database-view-doc-ops';
 
-export const FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION =
-  'Edit access is required to create or duplicate a Form view.';
-
-export function useAddDatabaseView() {
-  // databasePageId: The main database page in folder (used as parent for new views)
+function useDatabaseViewDocDeps(): DatabaseViewDocDeps {
   const {
+    workspaceId,
     databasePageId,
     activeViewId,
     createDatabaseView,
     databaseDoc,
     deletePage,
     loadViewMeta,
+    updatePage,
+    loadView,
+    bindViewSync,
+    scheduleDeferredCleanup,
     isDocumentBlock,
     readOnly,
     canWrite,
   } = useDatabaseContext();
-  const sharedRoot = useSharedRoot();
 
-  const database = useMemo(() => {
-    const dataSection = sharedRoot || (databaseDoc.getMap(YjsEditorKey.data_section) as YSharedRoot | undefined);
-
-    return dataSection?.get(YjsEditorKey.database) as YDatabase | undefined;
-  }, [databaseDoc, sharedRoot]);
-
-  const databaseId = useMemo(() => {
-    return database?.get(YjsDatabaseKey.id);
-  }, [database]);
-
-  return useCallback(
-    async (layout: DatabaseViewLayout, nameOverride?: string, options?: AddDatabaseViewOptions) => {
-      if (layout === DatabaseViewLayout.Form && (readOnly || canWrite === false)) {
-        throw new Error(FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION);
-      }
-
-      if (!createDatabaseView) {
-        throw new Error('createDatabaseView not found');
-      }
-
-      if (!databasePageId) {
-        throw new Error('databasePageId not found');
-      }
-
-      const requestViewId = activeViewId || databasePageId;
-
-      if (!databaseId) {
-        throw new Error('databaseId not found');
-      }
-
-      const layoutToViewLayout: Record<DatabaseViewLayout, ViewLayout> = {
-        [DatabaseViewLayout.Grid]: ViewLayout.Grid,
-        [DatabaseViewLayout.Board]: ViewLayout.Board,
-        [DatabaseViewLayout.Calendar]: ViewLayout.Calendar,
-        [DatabaseViewLayout.Chart]: ViewLayout.Chart,
-        [DatabaseViewLayout.List]: ViewLayout.List,
-        [DatabaseViewLayout.Gallery]: ViewLayout.Gallery,
-        [DatabaseViewLayout.Feed]: ViewLayout.Feed,
-        [DatabaseViewLayout.Form]: ViewLayout.Form,
-        [DatabaseViewLayout.Timeline]: ViewLayout.Timeline,
-      };
-      const layoutToName: Record<DatabaseViewLayout, string> = {
-        [DatabaseViewLayout.Grid]: 'Grid',
-        [DatabaseViewLayout.Board]: 'Board',
-        [DatabaseViewLayout.Calendar]: 'Calendar',
-        [DatabaseViewLayout.Chart]: 'Chart',
-        [DatabaseViewLayout.List]: 'List',
-        [DatabaseViewLayout.Gallery]: 'Gallery',
-        [DatabaseViewLayout.Feed]: 'Feed',
-        [DatabaseViewLayout.Form]: 'Form builder',
-        [DatabaseViewLayout.Timeline]: 'Timeline',
-      };
-      const viewLayout = layoutToViewLayout[layout];
-      const name = layoutToName[layout];
-
-      const getLastChildViewId = (view: View | null | undefined): string | undefined => {
-        const children = view?.children ?? [];
-
-        return children.length > 0 ? children[children.length - 1].view_id : undefined;
-      };
-
-      const getInsertionPrevViewId = (view: View | null | undefined, fallbackViewId?: string): string | undefined => {
-        const insertBeforeViewId = options?.insertBeforeViewId;
-        const children = view?.children ?? [];
-
-        if (insertBeforeViewId) {
-          const insertBeforeIndex = children.findIndex((child) => child.view_id === insertBeforeViewId);
-
-          if (insertBeforeIndex >= 0) {
-            return insertBeforeIndex > 0 ? children[insertBeforeIndex - 1].view_id : undefined;
-          }
-        }
-
-        return getLastChildViewId(view) ?? fallbackViewId;
-      };
-
-      const { tabsParentViewId, prevViewId, embedded } = await (async (): Promise<{
-        tabsParentViewId: string;
-        prevViewId?: string;
-        embedded: boolean;
-      }> => {
-        // Best-effort: fall back to previous behavior if meta lookup isn't available.
-        if (!loadViewMeta) {
-          return { tabsParentViewId: databasePageId, embedded: isDocumentBlock ?? false };
-        }
-
-        const safeLoadViewMeta = async (viewId: string): Promise<View | null> => {
-          try {
-            return await loadViewMeta(viewId);
-          } catch {
-            return null;
-          }
-        };
-
-        // A child lookup can fail while the page's container is still available.
-        // Resolve that known identity before falling back to presentation state.
-        const currentMeta =
-          (await safeLoadViewMeta(requestViewId)) ??
-          (requestViewId !== databasePageId ? await safeLoadViewMeta(databasePageId) : null);
-
-        // Scope belongs to the saved container, even when an embedded database
-        // is opened full-page or a standalone database is shown in a document.
-        // Legacy linked leaves may carry a container marker without children.
-        if (isDatabaseContainer(currentMeta) && !isEmbeddedDatabaseViewWithoutChildren(currentMeta)) {
-          return {
-            tabsParentViewId: currentMeta.view_id,
-            prevViewId: getInsertionPrevViewId(currentMeta),
-            embedded: isEmbeddedView(currentMeta),
-          };
-        }
-
-        const parentId = currentMeta?.parent_view_id;
-        const embedded = isEmbeddedView(currentMeta) || (isDocumentBlock ?? false);
-
-        if (!parentId) {
-          return { tabsParentViewId: databasePageId, embedded };
-        }
-
-        // If parent is a database container, attach under the container (Scenario 4).
-        const parentMeta = await safeLoadViewMeta(parentId);
-
-        if (isDatabaseContainer(parentMeta)) {
-          return {
-            tabsParentViewId: parentId,
-            prevViewId: getInsertionPrevViewId(parentMeta),
-            embedded: isEmbeddedView(parentMeta),
-          };
-        }
-
-        // Embedded databases without a container attach under the document (Scenario 3).
-        if (embedded) {
-          return {
-            tabsParentViewId: parentId,
-            prevViewId: getInsertionPrevViewId(parentMeta, currentMeta?.view_id),
-            embedded,
-          };
-        }
-
-        // Backward-compatible fallback: attach under the current database view.
-        const databasePageMeta =
-          currentMeta?.view_id === databasePageId ? currentMeta : await safeLoadViewMeta(databasePageId);
-
-        return {
-          tabsParentViewId: databasePageId,
-          prevViewId: getInsertionPrevViewId(databasePageMeta),
-          embedded,
-        };
-      })();
-
-      const existingViewIds = new Set(database?.get(YjsDatabaseKey.views)?.keys() ?? []);
-      const requiresIsolatedValidation =
-        layout === DatabaseViewLayout.Gallery ||
-        layout === DatabaseViewLayout.Feed ||
-        options?.requireExactCreatedView === true;
-      const preRequestState = requiresIsolatedValidation ? Y.encodeStateAsUpdate(databaseDoc) : undefined;
-
-      // Create new view as a child of the database container (or document for embedded linked views).
-      const response = await createDatabaseView(requestViewId, {
-        parent_view_id: tabsParentViewId,
-        prev_view_id: prevViewId,
-        database_id: databaseId,
-        layout: viewLayout,
-        name: nameOverride ?? name,
-        embedded,
-      });
-
-      if (requiresIsolatedValidation) {
-        const returnedViewWasNew = Boolean(response.view_id) && !existingViewIds.has(response.view_id);
-        const databaseUpdate = response.database_update;
-        const hasExactDatabaseUpdate =
-          Boolean(response.view_id) &&
-          response.database_id === databaseId &&
-          preRequestState !== undefined &&
-          databaseUpdate !== undefined &&
-          databaseUpdate.length > 0 &&
-          (layout === DatabaseViewLayout.Feed ? updateCreatesExactFeedView : updateCreatesExactDatabaseView)({
-            databaseId,
-            existingViewIds,
-            preRequestState,
-            update: databaseUpdate,
-            viewId: response.view_id,
-          });
-
-        if (!hasExactDatabaseUpdate) {
-          if (response.view_id && returnedViewWasNew) {
-            try {
-              await deletePage?.(response.view_id);
-            } catch (error) {
-              Log.warn('[useAddDatabaseView] failed to compensate an invalid database view', {
-                viewId: response.view_id,
-                layout,
-                error,
-              });
-            }
-          }
-
-          throw new Error(`The server did not return the requested ${name} database view`);
-        }
-      }
-
-      if (response.database_update?.length) {
-        applyYDoc(databaseDoc, new Uint8Array(response.database_update));
-      }
-
-      if (layout === DatabaseViewLayout.List) {
-        const createdView = database?.get(YjsDatabaseKey.views)?.get(response.view_id);
-        const createdViewWasNew = !existingViewIds.has(response.view_id);
-        const isExactReturnedView =
-          Boolean(response.view_id) &&
-          createdViewWasNew &&
-          response.database_id === databaseId &&
-          Boolean(createdView?.get(YjsDatabaseKey.field_orders));
-
-        if (
-          !isExactReturnedView ||
-          normalizeCreatedDatabaseListView(databaseDoc, response.view_id) !== response.view_id
-        ) {
-          if (response.view_id && createdViewWasNew) {
-            removeCreatedDatabaseView(databaseDoc, response.view_id);
-
-            try {
-              await deletePage?.(response.view_id);
-            } catch (error) {
-              Log.warn('[useAddDatabaseView] failed to roll back an invalid List view', {
-                viewId: response.view_id,
-                error,
-              });
-            }
-          }
-
-          throw new Error('The server did not return the requested List database view');
-        }
-      }
-
-      if (layout === DatabaseViewLayout.Gallery) {
-        const createdView = database?.get(YjsDatabaseKey.views)?.get(response.view_id);
-        const isExactReturnedView =
-          Boolean(response.view_id) &&
-          !existingViewIds.has(response.view_id) &&
-          Boolean(createdView?.get(YjsDatabaseKey.field_orders));
-
-        if (
-          !isExactReturnedView ||
-          normalizeCreatedDatabaseGalleryView(databaseDoc, response.view_id) !== response.view_id
-        ) {
-          if (response.view_id && !existingViewIds.has(response.view_id)) {
-            removeCreatedDatabaseView(databaseDoc, response.view_id);
-
-            try {
-              await deletePage?.(response.view_id);
-            } catch (error) {
-              Log.warn('[useAddDatabaseView] failed to roll back an invalid Gallery view', {
-                viewId: response.view_id,
-                error,
-              });
-            }
-          }
-
-          throw new Error('The server did not return the requested Gallery database view');
-        }
-      }
-
-      if (layout === DatabaseViewLayout.Feed) {
-        const createdView = database?.get(YjsDatabaseKey.views)?.get(response.view_id);
-        const isExactReturnedView =
-          Boolean(response.view_id) &&
-          !existingViewIds.has(response.view_id) &&
-          Boolean(createdView?.get(YjsDatabaseKey.field_orders));
-
-        if (
-          !isExactReturnedView ||
-          normalizeCreatedDatabaseFeedView(databaseDoc, response.view_id) !== response.view_id
-        ) {
-          if (response.view_id && !existingViewIds.has(response.view_id)) {
-            removeCreatedDatabaseView(databaseDoc, response.view_id);
-
-            try {
-              await deletePage?.(response.view_id);
-            } catch (error) {
-              Log.warn('[useAddDatabaseView] failed to roll back an invalid Feed view', {
-                viewId: response.view_id,
-                error,
-              });
-            }
-          }
-
-          throw new Error('The server did not return the requested Feed database view');
-        }
-      }
-
-      return response.view_id;
-    },
-    [
-      createDatabaseView,
-      database,
-      databaseDoc,
+  return useMemo(
+    () => ({
+      workspaceId,
       databasePageId,
-      databaseId,
       activeViewId,
+      createDatabaseView,
+      databaseDoc,
       deletePage,
       loadViewMeta,
+      updatePage,
+      loadView,
+      bindViewSync,
+      scheduleDeferredCleanup,
+      isDocumentBlock,
+      readOnly,
+      canWrite,
+    }),
+    [
+      workspaceId,
+      databasePageId,
+      activeViewId,
+      createDatabaseView,
+      databaseDoc,
+      deletePage,
+      loadViewMeta,
+      updatePage,
+      loadView,
+      bindViewSync,
+      scheduleDeferredCleanup,
       isDocumentBlock,
       readOnly,
       canWrite,
@@ -3067,170 +2897,157 @@ export function useAddDatabaseView() {
   );
 }
 
-const DUPLICATED_DATABASE_VIEW_CONFIGURATION_KEYS = [
-  YjsDatabaseKey.field_orders,
-  YjsDatabaseKey.field_settings,
-  YjsDatabaseKey.form_field_settings,
-  YjsDatabaseKey.filters,
-  YjsDatabaseKey.groups,
-  YjsDatabaseKey.layout_settings,
-  YjsDatabaseKey.sorts,
-  YjsDatabaseKey.calculations,
-] as const;
+export const FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION =
+  'Edit access is required to create or duplicate a Form view.';
 
-function cloneDatabaseViewConfigurationValue(value: unknown): unknown {
-  if (value instanceof Y.Map) {
-    const clone = new Y.Map<unknown>();
+export function useAddDatabaseView() {
+  const docDeps = useDatabaseViewDocDeps();
+  const { databasePageId, activeViewId, databaseDoc, workspaceId, isDocumentBlock, readOnly, canWrite } = useDatabaseContext();
+  const outline = useContext(AppOutlineContext);
+  const outlineRef = useRef(outline);
+  const canCreate = !readOnly && canWrite !== false;
+  const canCreateRef = useRef(canCreate);
 
-    value.forEach((childValue, key) => {
-      clone.set(key, cloneDatabaseViewConfigurationValue(childValue));
-    });
-    return clone;
-  }
+  outlineRef.current = outline;
+  canCreateRef.current = canCreate;
+  const lifetime = useMemo(() => ({ current: true, databaseDoc, workspaceId, databasePageId }), [databaseDoc, workspaceId, databasePageId]);
 
-  if (value instanceof Y.Array) {
-    const clone = new Y.Array<unknown>();
+  useEffect(() => {
+    lifetime.current = true;
+    const retire = () => { lifetime.current = false; };
 
-    clone.push(value.toArray().map(cloneDatabaseViewConfigurationValue));
-    return clone;
-  }
+    databaseDoc.on('destroy', retire);
+    return () => { retire(); databaseDoc.off('destroy', retire); };
+  }, [lifetime, databaseDoc]);
 
-  if (value instanceof Uint8Array) return value.slice();
-  if (Array.isArray(value)) return value.map(cloneDatabaseViewConfigurationValue);
+  return useCallback(async (layout: DatabaseViewLayout, nameOverride?: string, options?: AddDatabaseViewOptions) => {
+    if (!canCreateRef.current) throw new Error(FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION);
+    if (layout === DatabaseViewLayout.Dashboard || options?.dashboardOwner) {
+      const id = await createDatabaseViewInDoc(docDeps, layout, nameOverride, options);
 
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(([key, childValue]) => [
-        key,
-        cloneDatabaseViewConfigurationValue(childValue),
-      ])
-    );
-  }
-
-  return value;
-}
-
-export function copyDatabaseViewConfiguration(
-  source: YDatabaseView,
-  target: YDatabaseView,
-  canonicalRowOrders?: YDatabaseRowOrders
-) {
-  const sourceMap = source as unknown as Y.Map<unknown>;
-  const targetMap = target as unknown as Y.Map<unknown>;
-
-  DUPLICATED_DATABASE_VIEW_CONFIGURATION_KEYS.forEach((key) => {
-    const value = sourceMap.get(key);
-
-    if (value === undefined) {
-      targetMap.delete(key);
-      return;
+      if (layout === DatabaseViewLayout.Dashboard) markDashboardCreatedThisSession(id);
+      return id;
     }
 
-    targetMap.set(key, cloneDatabaseViewConfigurationValue(value));
-  });
+    const database = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase | undefined;
+    const databaseId = database?.get(YjsDatabaseKey.id);
 
-  const sourceRowOrders = source.get(YjsDatabaseKey.row_orders);
+    if (!databaseId || !databasePageId) throw new Error('Database creation source is unavailable');
+    const assertCurrent = () => {
+      if (!lifetime.current) throw new Error('Database creation owner changed');
+      if (!canCreateRef.current) throw new Error(FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION);
+    };
 
-  if (!sourceRowOrders) {
-    targetMap.delete(YjsDatabaseKey.row_orders);
-    return;
-  }
+    const names = ['Grid', 'Board', 'Calendar', 'Chart', 'List', 'Gallery', 'Feed', 'Form builder', 'Timeline'];
+    const name = nameOverride ?? names[layout];
+    const preview = templatePreview(databaseDoc);
 
-  const visibleRowOrders = materializeVisibleRowOrders(sourceRowOrders.toJSON(), canonicalRowOrders?.toJSON()) ?? [];
-  const copiedRowOrders = new Y.Array() as YDatabaseRowOrders;
+    // Draft tabs belong to the template archive, even for linked databases.
+    // Their primary view has no corresponding Folder node to look up.
+    if (preview) {
+      return preview.addView({
+        workspaceId, databaseDoc, databaseId, parentViewId: preview.parent,
+        sourceViewId: options?.sourceViewId, layout, name, embedded: true, assertCurrent,
+      });
+    }
 
-  copiedRowOrders.push(
-    visibleRowOrders.map((rowOrder) => cloneDatabaseViewConfigurationValue(rowOrder)) as Array<{
-      id: RowId;
-      height: number;
-      is_deleted?: boolean;
-    }>
-  );
-  target.set(YjsDatabaseKey.row_orders, copiedRowOrders);
+    const owner = captureAtomicCreationOwner(workspaceId, assertCurrent);
+
+    // Older linked tabs can be nested beneath the primary. New tabs belong beside the block's primary view.
+    const primaryView = database?.get(YjsDatabaseKey.views)?.get(databasePageId);
+    const useBlockPrimary =
+      isDocumentBlock && !options?.insertBeforeViewId && primaryView && !primaryView.get(YjsDatabaseKey.is_inline);
+    const requestViewId = useBlockPrimary ? databasePageId : activeViewId || databasePageId;
+    const load = (id: string) => atomicRead<View>(owner, `/api/workspace/${workspaceId}/view/${id}`, { depth: 1 });
+    const current = await load(requestViewId);
+    let container: View;
+
+    if (!useBlockPrimary && isDatabaseContainer(current) && !isEmbeddedDatabaseViewWithoutChildren(current)) container = current;
+    else {
+      const parent = current.parent_view_id ? await load(current.parent_view_id) : undefined;
+
+      if (isDatabaseContainer(parent)) container = parent as View;
+      else if ((isEmbeddedView(current) || isDocumentBlock) && parent) container = parent;
+      else container = current.view_id === databasePageId ? current : await load(databasePageId);
+    }
+
+    owner.assertCurrent();
+    const index = options?.insertBeforeViewId
+      ? (container.children ?? []).findIndex((child) => child.view_id === options.insertBeforeViewId) : -1;
+
+    if (options?.insertBeforeViewId && index < 0) throw new Error('The source view is no longer in its Folder parent');
+
+    return createDefaultDatabaseView({
+      workspaceId, databaseDoc, databaseId, parentViewId: container.view_id,
+      sourceViewId: options?.sourceViewId, layout, name,
+      embedded: isDatabaseContainer(container) ? isEmbeddedView(container) : isEmbeddedView(current) || Boolean(isDocumentBlock),
+      position: index >= 0 ? { kind: 'index', index } : { kind: 'end' },
+      assertCurrent: () => owner.assertCurrent(),
+      activate: async (id) => {
+        const ensure = outlineRef.current?.ensureViewVisibleInOutline;
+
+        if (!ensure) throw new Error('The sidebar creation owner is unavailable');
+        owner.assertCurrent();
+        const ancestors = await ensure(id);
+
+        owner.assertCurrent();
+        if (ancestors.length === 0) throw new Error('Created view is missing from the sidebar');
+      },
+    });
+  }, [databasePageId, activeViewId, databaseDoc, workspaceId, isDocumentBlock, lifetime, docDeps]);
+}
+
+/** Clone current authoritative view settings in the same graph transaction as its Folder child. */
+export function useDuplicateDatabaseView() {
+  const deps = useDatabaseViewDocDeps();
+  const database = useDatabase();
+  const addDatabaseView = useAddDatabaseView();
+
+  return useCallback(async (sourceViewId: string, duplicatedName?: string) => {
+    const source = database.get(YjsDatabaseKey.views)?.get(sourceViewId);
+
+    if (!source) throw new Error('Database view not found');
+    if (Number(source.get(YjsDatabaseKey.layout)) === DatabaseViewLayout.Dashboard) {
+      return duplicateDatabaseViewWithOwnedWidgets(deps, sourceViewId, duplicatedName);
+    }
+
+    return addDatabaseView(Number(source.get(YjsDatabaseKey.layout)) as DatabaseViewLayout,
+      duplicatedName?.trim() || `${source.get(YjsDatabaseKey.name) || 'View'} (Copy)`,
+      { insertBeforeViewId: sourceViewId, sourceViewId });
+  }, [addDatabaseView, database, deps]);
 }
 
 /**
- * Duplicate a database tab while retaining the source database and rows.
- * The server creates the new child view/folder entry; the client then copies
- * the source's per-view configuration into that exact returned view.
+ * The latest layout choice per database view, across every menu that makes
+ * one. A pending Dashboard conversion applies only while no later choice was
+ * made, and keeps running after the menu that started it closes.
  */
-export function useDuplicateDatabaseView() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-  const { databaseDoc, deletePage } = useDatabaseContext();
-  const addDatabaseView = useAddDatabaseView();
+const layoutChoiceRevisions = new WeakMap<YDoc, Map<string, number>>();
 
-  return useCallback(
-    async (sourceViewId: string, duplicatedName?: string) => {
-      const views = database.get(YjsDatabaseKey.views);
-      const sourceView = views?.get(sourceViewId);
+function claimLayoutChoice(databaseDoc: YDoc, viewId: string): () => boolean {
+  const revisions = layoutChoiceRevisions.get(databaseDoc) ?? new Map<string, number>();
+  const revision = (revisions.get(viewId) ?? 0) + 1;
 
-      if (!views || !sourceView) throw new Error('Database view not found');
-
-      const layout = Number(sourceView.get(YjsDatabaseKey.layout)) as DatabaseViewLayout;
-      const targetName = duplicatedName?.trim() || `${sourceView.get(YjsDatabaseKey.name) || 'View'} (Copy)`;
-      const existingViewIds = new Set(views.keys());
-      let duplicatedViewId: string | undefined;
-      let duplicatedViewWasNew = false;
-
-      try {
-        duplicatedViewId = await addDatabaseView(layout, targetName, {
-          insertBeforeViewId: sourceViewId,
-          requireExactCreatedView: true,
-        });
-        duplicatedViewWasNew = Boolean(duplicatedViewId) && !existingViewIds.has(duplicatedViewId);
-
-        if (!duplicatedViewId || !duplicatedViewWasNew) {
-          throw new Error('The server did not return a new duplicated database view');
-        }
-
-        const duplicatedView = views.get(duplicatedViewId);
-        const exactDuplicatedViewId = (duplicatedView as unknown as Y.Map<unknown> | undefined)?.get(YjsDatabaseKey.id);
-
-        if (!duplicatedView || exactDuplicatedViewId !== duplicatedViewId) {
-          throw new Error('Duplicated database view not found');
-        }
-
-        const canonicalRowOrders = getInlineViewRowOrders(database);
-
-        executeOperations(
-          sharedRoot,
-          [() => copyDatabaseViewConfiguration(sourceView, duplicatedView, canonicalRowOrders)],
-          'duplicateDatabaseView',
-          { type: 'view.duplicate', policy: 'skip' }
-        );
-      } catch (error) {
-        if (!duplicatedViewId || !duplicatedViewWasNew) throw error;
-
-        removeCreatedDatabaseView(databaseDoc, duplicatedViewId);
-
-        try {
-          await deletePage?.(duplicatedViewId);
-        } catch (rollbackError) {
-          Log.warn('[useDuplicateDatabaseView] failed to roll back duplicated view', {
-            viewId: duplicatedViewId,
-            error: rollbackError,
-          });
-        }
-
-        throw error;
-      }
-
-      if (!duplicatedViewId) throw new Error('Duplicated database view not found');
-
-      return duplicatedViewId;
-    },
-    [addDatabaseView, database, databaseDoc, deletePage, sharedRoot]
-  );
+  revisions.set(viewId, revision);
+  layoutChoiceRevisions.set(databaseDoc, revisions);
+  return () => layoutChoiceRevisions.get(databaseDoc)?.get(viewId) === revision;
 }
 
 export function useUpdateDatabaseLayout(viewId: string) {
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
+  const viewDocDeps = useDatabaseViewDocDeps();
+
   const enhanceCalendarLayoutByFieldExists = useEnhanceCalendarLayoutByFieldExists();
 
   return useCallback(
-    (layout: DatabaseViewLayout) => {
+    /**
+     * `history: 'skip'` keeps the switch out of the undo history: the add
+     * flow's "New view" type pick is part of creating the widget's view
+     * (WP06 §1.5). Default `'capture'`.
+     */
+    (layout: DatabaseViewLayout, options?: { history?: DatabaseHistoryPolicy }) => {
+      const isLatestChoice = claimLayoutChoice(viewDocDeps.databaseDoc, viewId);
       const applyLayout = () => executeOperations(
         sharedRoot,
         [
@@ -3300,6 +3117,10 @@ export function useUpdateDatabaseLayout(viewId: string) {
               initializeGalleryLayoutSetting(view);
             }
 
+            if (layout === DatabaseViewLayout.Dashboard) {
+              initializeDashboardLayoutSetting(view);
+            }
+
             if (
               currentLayout === DatabaseViewLayout.Board &&
               (layout === DatabaseViewLayout.Grid || layout === DatabaseViewLayout.Feed)
@@ -3322,7 +3143,8 @@ export function useUpdateDatabaseLayout(viewId: string) {
             view.set(YjsDatabaseKey.layout, layout);
           },
         ],
-        'updateDatabaseLayout'
+        'updateDatabaseLayout',
+        { type: 'database.updateDatabaseLayout', policy: options?.history ?? 'capture' }
       );
 
       if (Number(database.get(YjsDatabaseKey.views)?.get(viewId)?.get(YjsDatabaseKey.layout)) === layout) return;
@@ -3341,9 +3163,20 @@ export function useUpdateDatabaseLayout(viewId: string) {
         return Promise.reject(new Error(t('databaseViewCreation.useAddView', { defaultValue: message }) || message));
       }
 
+      if (layout === DatabaseViewLayout.Dashboard) {
+        // Converting keeps the view: an owned copy of it becomes the dashboard's
+        // first widget (WP05 §1.6). A view converted before keeps its rows.
+        return convertViewToDashboard(viewDocDeps, { viewId, applyLayout, isCurrent: isLatestChoice }).then(
+          (converted) => {
+            // R-MODE: a dashboard made here opens in Edit mode on its first load.
+            if (converted) markDashboardCreatedThisSession(viewId);
+          }
+        );
+      }
+
       applyLayout();
     },
-    [database, enhanceCalendarLayoutByFieldExists, sharedRoot, viewId]
+    [database, enhanceCalendarLayoutByFieldExists, sharedRoot, viewDocDeps, viewId]
   );
 }
 
@@ -3412,42 +3245,11 @@ export function useUpdateDatabaseView() {
 }
 
 export function useDeleteView() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-  const { deletePage } = useDatabaseContext();
+  const { databaseDoc, deletePage } = useDatabaseContext();
 
   return useCallback(
-    async (viewId: string) => {
-      // Attempt to remove the view from the folder (move to trash).
-      // This is a secondary cleanup — the primary operation is the Yjs deletion below.
-      // Database views may not exist in the folder (created via collab sync without a
-      // corresponding folder entry), or the folder's space ancestry may be broken.
-      // In either case we log the failure and proceed with the Yjs deletion so the
-      // user is never stuck with an undeletable view tab.
-      try {
-        await deletePage?.(viewId);
-      } catch (e) {
-        Log.warn('[useDeleteView] Failed to move view to trash, proceeding with Yjs deletion:', e);
-      }
-
-      executeOperations(
-        sharedRoot,
-        [
-          () => {
-            const view = database.get(YjsDatabaseKey.views)?.get(viewId);
-
-            if (!view) {
-              throw new Error(`View not found`);
-            }
-
-            database.get(YjsDatabaseKey.views)?.delete(viewId);
-          },
-        ],
-        'deleteView',
-        { type: 'view.delete', policy: 'skip' }
-      );
-    },
-    [database, deletePage, sharedRoot]
+    (viewId: string) => deleteDatabaseViewInDoc({ databaseDoc, deletePage }, viewId),
+    [databaseDoc, deletePage]
   );
 }
 
@@ -3726,6 +3528,7 @@ export function useSwitchPropertyType() {
               // Check if the field type is supported for type options
               if (
                 [
+                  FieldType.RichText,
                   FieldType.Number,
                   FieldType.SingleSelect,
                   FieldType.MultiSelect,
@@ -5127,132 +4930,9 @@ export function useReorderSorts() {
   );
 }
 
-export function useAddFilter() {
-  const view = useDatabaseView();
-  const sharedRoot = useSharedRoot();
-  const fields = useDatabaseFields();
-
-  return useCallback(
-    (fieldId: string) => {
-      Log.debug('[useAddFilter] Creating filter', { fieldId });
-
-      // Guard: Don't create filter if fieldId is missing or empty
-      if (!view || !fieldId || fieldId.trim() === '') {
-        Log.warn('[useAddFilter] Skipping filter creation: view or fieldId is missing', {
-          hasView: !!view,
-          fieldId,
-        });
-        return;
-      }
-
-      const id = `${nanoid(6)}`;
-
-      Log.debug('[useAddFilter] Generated filter id', { filterId: id, fieldId });
-
-      executeOperations(
-        sharedRoot,
-        [
-          () => {
-            const field = fields.get(fieldId);
-
-            if (!field) {
-              Log.warn('[useAddFilter] Field not found for fieldId:', fieldId);
-              return;
-            }
-
-            const fieldType = Number(field.get(YjsDatabaseKey.type));
-
-            Log.debug('[useAddFilter] Field info', { fieldId, fieldType });
-
-            let filters = view.get(YjsDatabaseKey.filters);
-
-            if (!filters) {
-              Log.debug('[useAddFilter] Creating new filters array');
-              filters = new Y.Array() as YDatabaseFilters;
-              view.set(YjsDatabaseKey.filters, filters);
-            }
-
-            const filter = new Y.Map() as YDatabaseFilter;
-
-            filter.set(YjsDatabaseKey.id, id);
-            filter.set(YjsDatabaseKey.field_id, fieldId);
-            const conditionData = getDefaultFilterCondition(fieldType, field);
-
-            if (!conditionData) {
-              Log.warn('[useAddFilter] No default condition for fieldType:', fieldType);
-              return;
-            }
-
-            Log.debug('[useAddFilter] Setting filter data', {
-              filterId: id,
-              fieldId,
-              fieldType,
-              condition: conditionData.condition,
-              content: conditionData.content,
-            });
-
-            filter.set(YjsDatabaseKey.condition, conditionData.condition);
-            if (conditionData.content !== undefined) {
-              filter.set(YjsDatabaseKey.content, conditionData.content);
-            }
-
-            filter.set(YjsDatabaseKey.type, fieldType);
-            filter.set(YjsDatabaseKey.filter_type, FilterType.Data);
-            const rollupTargetFieldType = resolveRollupFilterTargetFieldType(fieldType, field);
-
-            if (rollupTargetFieldType !== undefined) {
-              filter.set(YjsDatabaseKey.rollup_target_type, rollupTargetFieldType);
-              if (field && fieldType === FieldType.Rollup) {
-                filter.set(YjsDatabaseKey.rollup_meta, newRollupFilterMetadata(field));
-              }
-            }
-
-            filters.push([filter]);
-
-            Log.debug('[useAddFilter] Filter created successfully', { filterId: id, filter: filter.toJSON() });
-          },
-        ],
-        'addFilter'
-      );
-
-      return id;
-    },
-    [view, sharedRoot, fields]
-  );
-}
-
-export function useRemoveFilter() {
-  const view = useDatabaseView();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (filterId: string) => {
-      if (!view) return;
-      executeOperations(
-        sharedRoot,
-        [
-          () => {
-            const filters = view.get(YjsDatabaseKey.filters);
-
-            if (!filters) {
-              return;
-            }
-
-            const index = filters.toArray().findIndex((filter) => filter.get(YjsDatabaseKey.id) === filterId);
-
-            if (index === -1) {
-              return;
-            }
-
-            filters.delete(index);
-          },
-        ],
-        'removeFilter'
-      );
-    },
-    [view, sharedRoot]
-  );
-}
+// One implementation for both import paths: the filter editors route these
+// through a detached filter store when one is provided.
+export { useAddFilter, useRemoveFilter } from './dispatch/sort-filter';
 
 export type { UpdateFilterParams } from './dispatch/filter-update';
 
@@ -5346,6 +5026,27 @@ export function useUpdateTimelineSetting() {
   );
 }
 
+/**
+ * Patch the dashboard view's layout setting (rows, global filters, widget
+ * titles). Rows are normalized before they are written.
+ */
+export function useUpdateDashboardSetting() {
+  const viewId = useDatabaseViewId();
+  const readOnly = useReadOnly();
+  const sharedRoot = useSharedRoot();
+
+  return useCallback(
+    (update: DashboardLayoutUpdate) => {
+      const database = sharedRoot.get(YjsEditorKey.database);
+      const view = database?.get(YjsDatabaseKey.views)?.get(viewId);
+
+      if (readOnly || !view) return;
+      executeOperations(sharedRoot, [() => updateDashboardLayoutSetting(view, update)], 'updateDashboardSetting');
+    },
+    [sharedRoot, viewId, readOnly]
+  );
+}
+
 // Re-export advanced filter hooks from modular dispatch
 export {
   useEnterAdvancedMode,
@@ -5361,22 +5062,20 @@ export {
   useUpdateAdvancedFilterAndRebuild,
 } from './dispatch/sort-filter';
 
-export interface ChartLayoutSetting {
-  chartType?: number;
-  xFieldId?: string;
-  showEmptyValues?: boolean;
-  aggregationType?: number;
-  yFieldId?: string;
-  cumulative?: boolean;
-  dateCondition?: number;
-}
+export type { ChartLayoutSetting } from '@/application/database-yjs/chart.type';
 
+/**
+ * Write chart settings: the base fields in `settings` and the
+ * `chart-extended-settings.ts` fields in `extended` (`null` resets one), in one
+ * undoable operation. Only the fields passed in are written, and unchanged
+ * values are skipped (see `applyChartLayoutUpdate`).
+ */
 export function useUpdateChartSetting() {
   const view = useDatabaseView();
   const sharedRoot = useSharedRoot();
 
   return useCallback(
-    (settings: Partial<ChartLayoutSetting>) => {
+    (settings: Partial<ChartLayoutSetting>, extended?: ChartExtendedSettingsUpdate) => {
       executeOperations(
         sharedRoot,
         [
@@ -5392,40 +5091,15 @@ export function useUpdateChartSetting() {
               view.set(YjsDatabaseKey.layout_settings, layoutSettings);
             }
 
-            let layoutSetting = layoutSettings.get('3') as Y.Map<unknown> | undefined;
+            const storedSetting: unknown = layoutSettings.get(CHART_LAYOUT_SETTINGS_KEY);
+            // Like desktop's `get_or_init`, an entry that is not a map is replaced.
+            const layoutSetting = storedSetting instanceof Y.Map ? storedSetting : new Y.Map<unknown>();
 
-            if (!layoutSetting) {
-              layoutSetting = new Y.Map();
-              layoutSettings.set('3', layoutSetting as unknown as YDatabaseChartLayoutSetting);
+            if (layoutSetting !== storedSetting) {
+              layoutSettings.set(CHART_LAYOUT_SETTINGS_KEY, layoutSetting);
             }
 
-            if (settings.chartType !== undefined) {
-              layoutSetting.set('chartType', settings.chartType);
-            }
-
-            if (settings.xFieldId !== undefined) {
-              layoutSetting.set('xFieldId', settings.xFieldId);
-            }
-
-            if (settings.showEmptyValues !== undefined) {
-              layoutSetting.set('showEmptyValues', settings.showEmptyValues);
-            }
-
-            if (settings.aggregationType !== undefined) {
-              layoutSetting.set('aggregationType', settings.aggregationType);
-            }
-
-            if (settings.yFieldId !== undefined) {
-              layoutSetting.set('yFieldId', settings.yFieldId);
-            }
-
-            if (settings.cumulative !== undefined) {
-              layoutSetting.set('cumulative', settings.cumulative);
-            }
-
-            if (settings.dateCondition !== undefined) {
-              layoutSetting.set('dateCondition', settings.dateCondition);
-            }
+            applyChartLayoutUpdate(layoutSetting, settings, extended);
           },
         ],
         'updateChartSetting'
