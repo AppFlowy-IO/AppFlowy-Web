@@ -30,7 +30,6 @@ import {
   loadSavedMap,
   loadSourceSnapshot,
   uiOptions,
-  themeToStyle,
   saveSession,
   serverOptions,
   styleReference,
@@ -40,7 +39,7 @@ import PresentationLoading, { MindMapLoading, PresentationState } from './Presen
 import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
 import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
-import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
+import { AUTOMATIC_STYLE } from './automatic-style';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
 import { citedBy, readableMap, resolveCitations } from './source-citations';
@@ -187,7 +186,7 @@ export default function PresentationStudio({
         : storedOptions,
     [mode, stage, storedOptions]
   );
-  const [style, setStyle] = useState<PresentationStyle>(APPFLOWY_SLIDE_THEMES[0]);
+  const [style, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
   const preferences = useRef({ options, style });
 
   preferences.current = { options, style };
@@ -318,7 +317,7 @@ export default function PresentationStudio({
     setLoadedIdentity(undefined);
     setSavedMapIdentity(undefined);
     setCompanyStyles([]);
-    setStyle(initialDeck?.style ?? APPFLOWY_SLIDE_THEMES[0]);
+    setStyle(initialDeck?.style ?? AUTOMATIC_STYLE);
     setOptions(withAutoCount(initialDeck?.options ?? DEFAULT_OPTIONS));
     setStage(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
     session.current = undefined;
@@ -355,12 +354,9 @@ export default function PresentationStudio({
           const template = saved?.options.design === 'template'
             ? loaded.styles.find((item) => item.id === saved.style?.id)
             : undefined;
-          const palette = loaded.status.themes.find((theme) => theme.id === saved?.options.themeId)
-            ?? loaded.status.themes[0];
 
-          // Older sessions can retain a template reference after returning to automatic design.
-          if (template) setStyle(template);
-          else if (palette) setStyle(themeToStyle(palette));
+          // Session palettes are retired. An opened deck still uses its pinned scene.
+          setStyle(template ?? AUTOMATIC_STYLE);
         }
 
         setStatus(loaded.status);
@@ -1040,7 +1036,7 @@ export default function PresentationStudio({
                   options={options}
                   onOptions={changeOptions}
                   onCancel={busy ? () => generation.current?.abort() : onClose}
-                  styles={[...companyStyles, ...(status?.themes.map(themeToStyle) ?? [])]}
+                  styles={companyStyles}
                   style={style}
                   onStyle={changeStyle}
                   plan={plan}

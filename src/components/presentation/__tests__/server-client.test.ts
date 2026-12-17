@@ -415,12 +415,11 @@ test('source resolution sends only selected page IDs and ignores editor snapshot
   expect(resolved.serverSource?.sources[0].revision).toBe('native-page-revision');
 });
 
-test('theme design mode resolves sources with the selected theme identity', async () => {
+test('a legacy theme resolves sources using automatic layout', async () => {
   mockRequest.mockResolvedValue(response(source));
   await loadSourceSnapshot(scope.workspaceId, scope.pageId, { ...options, designMode: 'theme' }, undefined, themeToStyle(theme));
 
-  // Cloud rejects theme mode without a trusted theme ID before resolving any source.
-  expect(mockRequest.mock.calls[0][0].data.options).toMatchObject({ design: 'theme', themeId: theme.id });
+  expect(mockRequest.mock.calls[0][0].data.options).toMatchObject({ design: 'auto', themeId: null });
 });
 
 test('select evidence shows option names, not the ids kept for filters', () => {

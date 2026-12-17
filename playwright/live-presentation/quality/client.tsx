@@ -6,11 +6,10 @@ import {
   assessPresentation, exportDeck, loadSavedDeck, loadSourceSnapshot, runGeneration, tryOpenReusableGeneration,
 } from '../../../src/components/presentation/presentation-client';
 import {
-  generationRequest, reviewedStyleToStyle, serverOptions, themeToStyle,
+  generationRequest, reviewedStyleToStyle, serverOptions,
 } from '../../../src/components/presentation/server-adapter';
 import { getPresentationStatus, PresentationAPIError, readArtifact } from '../../../src/components/presentation/server-client';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from '../../../src/components/presentation/ServerSlideCanvas';
-import { APPFLOWY_SLIDE_THEMES } from '../../../src/components/presentation/slide-themes';
 
 import type { JobStatus, Json, PresentationScope, ReviewedStyle, ServerSourceBlock, VersionedId } from '../../../src/components/presentation/server-contract';
 import type { GenerationOptions } from '../../../src/components/presentation/types';
@@ -121,11 +120,9 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
     throw new Error('Source import missed a selected figure. Inspect the editor before generating.');
 
   const assessment = await assessPresentation({ scope, source, options, style });
-  const recommended = before.themes.find((theme) => theme.id === assessment.assessment.recommendedThemeId)
-    ?? before.themes[0];
   const input = {
     task: 'slides' as const, scope, options, source,
-    style: style ?? (recommended ? themeToStyle(recommended) : APPFLOWY_SLIDE_THEMES[0]), requestId: crypto.randomUUID(),
+    style, requestId: crypto.randomUUID(),
   };
   const request = generationRequest(input, input.requestId);
 

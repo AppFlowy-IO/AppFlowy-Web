@@ -172,7 +172,6 @@ export interface SlideAssessment {
   recommendations: Array<{ layout: Exclude<SlidePreference, 'auto'>; reason: string }>;
   question?: string;
   similarTemplate: boolean;
-  recommendedThemeId?: string;
   recommendedSlideCount?: number;
   templateReason?: string;
 }

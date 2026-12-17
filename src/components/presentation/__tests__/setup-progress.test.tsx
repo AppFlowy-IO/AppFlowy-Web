@@ -134,7 +134,7 @@ test('a failed source preparation can be retried without assessing or submitting
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
   expect(base.onGenerate).toHaveBeenCalledWith({
-    source: base.snapshot, options: base.options, style: base.style,
+    source: base.snapshot, options: base.options, style: expect.objectContaining({ id: '', name: '' }),
   });
 });
 

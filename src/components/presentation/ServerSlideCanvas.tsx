@@ -428,6 +428,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
                 fontSize: `${(element.size / scene.width) * 100}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.25,
+                textAlign: 'left',
                 whiteSpace: 'pre-wrap',
                 overflowWrap: 'anywhere',
                 letterSpacing: 0,

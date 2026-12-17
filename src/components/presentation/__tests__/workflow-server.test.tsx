@@ -389,7 +389,7 @@ test('a legacy review preference opens the generated deck directly without a sec
     task: 'slides',
     scope: { workspaceId: 'workspace', pageId: 'page' },
     source,
-    style,
+    style: { id: '', name: '' },
   });
   expect(run.mock.calls[0][0]).not.toHaveProperty('system');
   expect(run.mock.calls[0][0]).not.toHaveProperty('aiUsage');

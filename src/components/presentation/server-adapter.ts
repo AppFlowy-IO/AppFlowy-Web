@@ -35,8 +35,8 @@ export function serverOptions(options?: Partial<GenerationOptions>, style?: Pres
 
   return {
     allowWebSearch: options?.allowWebSearch ?? false,
-    design: options?.designMode ?? (template ? 'template' : style ? 'theme' : 'auto'),
-    themeId: style?.serverStyle?.theme.id ?? style?.id ?? null,
+    design: options?.designMode === 'template' || (!options?.designMode && template) ? 'template' : 'auto',
+    themeId: style?.serverStyle?.theme.id || null,
     // Older local options did not retain which count control was selected. New selections and
     // restored server sessions always provide the explicit intent, including Custom 4/6/8/12.
     slideCountMode: fixed ? options?.slideCountSelection ?? (SLIDE_COUNT_PRESETS.some((preset) => preset === count) ? 'preset' : 'custom') : 'auto',
@@ -52,7 +52,7 @@ export function serverOptions(options?: Partial<GenerationOptions>, style?: Pres
 
 export function uiOptions(options: ServerGenerationOptions): GenerationOptions {
   return {
-    allowWebSearch: options.allowWebSearch, designMode: options.design, slideCountMode: options.slideCountMode === 'auto' ? 'auto' : 'fixed',
+    allowWebSearch: options.allowWebSearch, designMode: options.design === 'template' ? 'template' : 'auto', slideCountMode: options.slideCountMode === 'auto' ? 'auto' : 'fixed',
     slideCountSelection: options.slideCountMode === 'auto' ? undefined : options.slideCountMode,
     slideCount: options.slideCount ?? 6, instructions: options.instructions, audience: options.audience ?? '',
     tone: options.tone, contentDensity: options.contentDensity, reviewOutline: false,

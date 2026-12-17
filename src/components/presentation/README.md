@@ -28,7 +28,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 
 | Operation | Server contract |
 | --- | --- |
-| Access, themes, reservations, remaining quota | `GET /status` |
+| Access, reservations, remaining quota | `GET /status` |
 | Resolve current evidence and assess slides | `POST /sources`, `POST /slides/assess` |
 | Find an unchanged saved result | `POST /reusable` |
 | Generate, poll, cancel | `POST /generate`, `GET /jobs/{id}`, `DELETE /jobs/{id}` |
@@ -60,7 +60,10 @@ When the selected request exceeds the allowance, an existing match still opens f
 otherwise, the primary action offers workspace upgrade before assessment or generation.
 Source preparation remains unavailable until status loads or when edit access is missing.
 Completed assessments survive panel visits in a bounded studio cache and saved jobs. Reuse requires
-matching source revisions, extraction options, purpose, reviewed template and prompt bundle.
+matching source revisions, extraction options, purpose, audience, tone, density, enabled
+instructions, template reuse, reviewed template and prompt bundle. A visual instruction in
+automatic mode can change the typography, colors, layout and editable artwork. The server
+pins the resulting design with the generated deck. Selecting a template preserves its design.
 Changing settings or leaving the panel cancels the submitted analysis and ignores late replies.
 Existing background saved-result lookups never start assessment; an explicit click waits for their
 result before opening or analyzing the selected source.

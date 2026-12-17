@@ -21,7 +21,7 @@ import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
 import { effectiveSlideOptions } from './slide-guidance';
 import { SLIDE_COUNT_PRESETS } from './slide-limits';
-import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
+import { AUTOMATIC_STYLE } from './automatic-style';
 import SlideCountDropdown from './SlideCountDropdown';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
@@ -43,9 +43,9 @@ export default function SlideGenerationSetup({
   busy?: boolean;
 }) {
   const { snapshot, options, onOptions, style, onStyle, onGenerate, canGenerate, plan, onStage } = props;
-  const designMode = options.designMode ?? (style.templateName ? 'template' : 'auto');
-  // Palette and slide count affect generation, not source analysis. Reviewed template content
-  // still participates, as do evidence, purpose and the active prompt contract.
+  const designMode = (options.designMode ?? (style.templateName ? 'template' : 'auto')) === 'template' ? 'template' : 'auto';
+  // Assessment uses the effective brief, including visual instructions. A count change
+  // alone can reuse the same source analysis and visual direction.
   const assessmentIdentity = (
     revision = snapshot.revision,
     selectedOptions = options,
@@ -255,12 +255,11 @@ export default function SlideGenerationSetup({
       ...patch,
     });
 
-  const defaultStyle = props.styles.find((item) => !item.serverStyle) ?? APPFLOWY_SLIDE_THEMES[0];
   const clearTemplate = () => {
     cancelTemplateRequest();
     setDraft(undefined);
     setNotice('');
-    onStyle(defaultStyle);
+    onStyle(AUTOMATIC_STYLE);
   };
 
   const chooseDesign = (mode: 'auto' | 'template') => {
@@ -269,7 +268,7 @@ export default function SlideGenerationSetup({
     setDraft(undefined);
     setNotice('');
     change({ designMode: mode, ...(mode === 'auto' && { layoutPreference: 'auto' }) });
-    if (mode === 'auto' && style.serverStyle) onStyle(defaultStyle);
+    if (mode === 'auto' && style.serverStyle) onStyle(AUTOMATIC_STYLE);
   };
 
   async function analyzeAndGenerate() {
@@ -310,13 +309,9 @@ export default function SlideGenerationSetup({
         if (!options.purpose?.trim()) return;
       }
 
-      const selectedStyle = designMode === 'auto'
-        ? props.styles.find((theme) => !theme.serverStyle && theme.id === result.recommendedThemeId) ?? defaultStyle
-        : style;
-
-      if (selectedStyle.id !== style.id) onStyle(selectedStyle);
-      // Pass the exact resolved selection; React preference updates need not finish first.
-      onGenerate({ source, options, style: selectedStyle });
+      // A saved deck may carry a retired palette. Only an explicit template
+      // selection carries styling into a new full generation.
+      onGenerate({ source, options, style: designMode === 'template' ? style : AUTOMATIC_STYLE });
     } catch (error) {
       if (!controller.signal.aborted) {
         setAssessed(undefined);
@@ -763,7 +758,9 @@ export default function SlideGenerationSetup({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
-                Tell the AI about audience, tone or what to emphasize.
+                {designMode === 'template'
+                  ? 'Tell the AI about your audience, tone or key points. Your template controls the design.'
+                  : 'Describe your audience, key points, colors, layout or a visual motif for the slides.'}
               </TooltipContent>
             </AppTooltip>
           </div>
@@ -772,7 +769,11 @@ export default function SlideGenerationSetup({
             aria-label='Additional instructions'
             rows={3}
             maxLength={6000}
-            placeholder='e.g. Keep it exec-friendly. Lead with metrics and call out risks.'
+            placeholder={
+              designMode === 'template'
+                ? 'e.g. Lead with the main risks and summarize next steps.'
+                : 'e.g. Lead with the main risks. Use a navy background and a skyline illustration.'
+            }
             value={options.instructionsEnabled === false ? '' : options.instructions}
             onChange={(e) => change({ instructions: e.target.value, instructionsEnabled: true })}
           />

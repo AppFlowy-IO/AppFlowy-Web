@@ -274,7 +274,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
             <div className='ps-preview-title'>
               <h2 title={plan.title}>{plan.title}</h2>
               <p>
-                {style.name} · {plan.slides.length} slides · {origin}
+                {style.name && <>{style.name} · </>}{plan.slides.length} slides · {origin}
               </p>
             </div>
             <div className='ps-preview-actions' role='group' aria-label='Presentation preview actions'>
