@@ -23,6 +23,7 @@ for (const type of ['url', 'mention'] as const) {
     for (let i = 0; i < 12 && !await editor.evaluate((el) => el === document.activeElement); i++) {
       await page.keyboard.press('Tab');
     }
+
     await expect(editor).toBeFocused();
     await page.keyboard.press('Home');
     await page.keyboard.press('Shift+F10');
@@ -47,6 +48,8 @@ for (const type of ['url', 'mention'] as const) {
     await page.keyboard.press('Tab');
     await expect(popup.locator('summary')).toBeFocused();
     await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(popup.getByRole('button', { name: type === 'url' ? 'Mention' : 'URL', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(popup.getByRole('button', { name: 'Bookmark', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');

@@ -163,7 +163,10 @@ export const CustomEditor = {
 
   setBlockData<T = BlockData>(editor: YjsEditor, blockId: string, updateData: T, select?: boolean) {
     const block = getBlock(blockId, editor.sharedRoot);
-    const oldData = dataStringTOJson(block.get(YjsEditorKey.block_data));
+    const entry = findSlateEntryByBlockId(editor, blockId);
+    const oldData = entry?.[0].type === BlockType.VideoBlock && block.get(YjsEditorKey.block_type) === BlockType.LinkPreview
+      ? entry[0].data as BlockData
+      : dataStringTOJson(block.get(YjsEditorKey.block_data));
     const newData = {
       ...oldData,
       ...updateData,
@@ -172,7 +175,6 @@ export const CustomEditor = {
     const newProperties = {
       data: newData,
     } as Partial<Element>;
-    const entry = findSlateEntryByBlockId(editor, blockId);
 
     if (!entry) {
       Log.error('Block not found');

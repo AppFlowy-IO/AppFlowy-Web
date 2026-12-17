@@ -5,7 +5,7 @@ import { YEvent, YMapEvent, YTextEvent } from 'yjs';
 import { YjsEditor } from '@/application/slate-yjs';
 import { BlockJson } from '@/application/slate-yjs/types';
 import { applyTextYEvent } from '@/application/slate-yjs/utils/applyTextToSlate';
-import { blockTextToSlateNode, blockToSlateNode } from '@/application/slate-yjs/utils/convert';
+import { blockTextToSlateNode, blockToSlateNode, webBlock } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
 import { BlockData, YBlock, YjsEditorKey } from '@/application/types';
@@ -78,8 +78,10 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
 function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapEvent<unknown>) {
   const { target } = event;
   const block = target as YBlock;
-  const newType = block.get(YjsEditorKey.block_type);
-  const newData = dataStringTOJson(block.get(YjsEditorKey.block_data)) as BlockData;
+  const { type: newType, data: newData } = webBlock(
+    block.get(YjsEditorKey.block_type),
+    dataStringTOJson(block.get(YjsEditorKey.block_data)) as BlockData
+  );
   const entry = findSlateEntryByBlockId(editor, blockId);
 
   if (!entry) {

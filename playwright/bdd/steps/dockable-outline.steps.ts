@@ -350,7 +350,20 @@ Then('the dockable outline indicator has keyboard focus', async ({ page }) => {
 });
 
 When('I remember the outline article layout', async ({ page }) => {
-  articleLayouts.set(page, await articleLayout(page));
+  // Typing a new heading can still be scrolling the caret into view.
+  // Capture the baseline only after consecutive samples agree.
+  let previousTop: number | undefined;
+
+  await expect
+    .poll(async () => {
+      const layout = await articleLayout(page);
+      const settled = previousTop === layout.scrollTop;
+
+      previousTop = layout.scrollTop;
+      if (settled) articleLayouts.set(page, layout);
+      return settled;
+    })
+    .toBe(true);
 });
 
 Then('the outline article layout and scroll position are unchanged', async ({ page }) => {

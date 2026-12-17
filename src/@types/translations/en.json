@@ -3416,6 +3416,7 @@
       "createNewPageIn": "Create new page in..."
     },
     "toolbar": {
+      "insert": "Insert",
       "resetToDefaultFont": "Reset to default"
     },
     "errorBlock": {
@@ -4407,6 +4408,10 @@
     },
     "bookmark": {
       "title": "Web Bookmark",
+      "embedTitle": "Web Embed",
+      "previewFailed": "Preview unavailable",
+      "address": "Page or URL",
+      "linkName": "Link Name",
       "placeholder": "Add a web bookmark",
       "pasteLink": "Paste a link...",
       "create": "Create bookmark",

@@ -131,6 +131,8 @@ export enum LinkPreviewType {
 }
 
 export interface LinkPreviewBlockData extends BlockData {
+  width_factor?: number;
+  height_factor?: number;
   url?: string;
   preview_type?: LinkPreviewType;
   caption?: string;
