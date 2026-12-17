@@ -9,7 +9,7 @@ import { useLinkPreviewPopover } from '@/components/editor/components/leaf/useLi
 import { ThemeModeContext } from '@/components/main/useAppThemeMode';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
-import { openUrl, parseAppFlowyPageLink } from '@/utils/url';
+import { openUrl, parseAppFlowyPageRoute } from '@/utils/url';
 import { isValidVideoUrl } from '@/utils/video-url';
 
 interface RemoteLinkPreviewData {
@@ -30,8 +30,11 @@ const MentionExternalLink = memo(function MentionExternalLink ({
   const [remotePreview, setRemotePreview] = useState<RemoteLinkPreviewData | null>(null);
   // Converting a workspace hyperlink to a mention keeps the original URL.
   // Never send it to the external link preview service, even for legacy links without the flag.
-  const isPage = !!text?.mention?.is_page_link ||
-    (typeof window !== 'undefined' && !!parseAppFlowyPageLink(url, window.location.hostname));
+  const isPageRoute = useMemo(
+    () => typeof window !== 'undefined' && !!parseAppFlowyPageRoute(url, window.location.hostname),
+    [url]
+  );
+  const isPage = !!text?.mention?.is_page_link || isPageRoute;
   const data = !isPage && remotePreview?.url === url ? remotePreview.data : fallbackData;
   const preview = useLinkPreviewPopover(120, 240);
   const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);

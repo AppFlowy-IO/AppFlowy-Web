@@ -12,7 +12,7 @@ import { EditorElementProps, LinkPreviewNode } from '@/components/editor/editor.
 import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
-import { parseAppFlowyPageLink } from '@/utils/url';
+import { parseAppFlowyPageRoute } from '@/utils/url';
 
 import { DriveCaption } from '../google-drive/DriveCaption';
 import { ImageIcon } from '../image/ImageIcons';
@@ -40,20 +40,30 @@ export const LinkPreview = memo(
     const [focusCaption, setFocusCaption] = useState(false);
     const metadataRequest = useRef<AbortController>();
     const { workspaceId, loadViewMeta } = useEditorContext();
-    const [preview, setPreview] = useState<{ url: string; data: LinkPreviewData; cover?: ViewCover; pageId?: string }>();
+    const [preview, setPreview] = useState<{
+      url: string;
+      data: LinkPreviewData;
+      cover?: ViewCover;
+      pageId?: string;
+      coverRevision?: number;
+    }>();
     const [failedImage, setFailedImage] = useState('');
     const url = node.data.url || '';
     const source = bookmarkUrl(url);
     const fallback = useMemo(() => buildFallbackLinkPreviewData(url), [url]);
-    const page =
-      source && typeof window !== 'undefined' ? parseAppFlowyPageLink(source, window.location.hostname) : undefined;
+    const page = useMemo(
+      () => source && typeof window !== 'undefined' ? parseAppFlowyPageRoute(source, window.location.hostname) : undefined,
+      [source]
+    );
     const pageId =
-      page && !page.rowId && page.workspaceId.toLowerCase() === workspaceId?.toLowerCase() ? page.viewId : undefined;
+      page && !page.searchParams.has('r') && page.workspaceId.toLowerCase() === workspaceId?.toLowerCase()
+        ? page.viewId
+        : undefined;
     const isPage = !!page || !!node.data.is_page_link;
     const current = preview?.url === url && preview.pageId === pageId ? preview : undefined;
     const data = current?.data ?? fallback;
     const pageCover = isPage ? (
-      <PageLinkCover key={url} cover={current?.cover} failedImage={failedImage} onError={setFailedImage} />
+      <PageLinkCover key={`${url}:${current?.coverRevision ?? 0}`} cover={current?.cover} />
     ) : null;
     const title = node.data.link_name || data.title || url;
     const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
@@ -74,7 +84,14 @@ export const LinkPreview = memo(
         void loadViewMeta(pageId, undefined, { metadataOnly: true, authoritative: refresh })
           .then((view) => {
             if (controller.signal.aborted) return;
-            setPreview({ url, pageId, data: { title: view?.name || url, description: '' }, cover: view?.extra?.cover });
+            setPreview((last) => ({
+              url,
+              pageId,
+              data: { title: view?.name || url, description: '' },
+              cover: view?.extra?.cover,
+              // Reload must restart the authenticated image request even if the cover URL is unchanged.
+              coverRevision: (last?.coverRevision ?? 0) + (refresh ? 1 : 0),
+            }));
           })
           .catch(() => {
             if (!controller.signal.aborted) setPreview({ url, pageId, data: fallback });

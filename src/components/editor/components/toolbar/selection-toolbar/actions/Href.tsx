@@ -5,10 +5,10 @@ import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { ReactComponent as LinkSvg } from '@/assets/icons/link.svg';
 import HrefPopover from '@/components/editor/components/leaf/href/HrefPopover';
 import { InsertLinkPopover, LinkSelection } from '@/components/editor/components/leaf/href/InsertLinkPopover';
+import { inlineLinkRange } from '@/components/editor/components/leaf/href/inline-link-range';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
 import { openLinkPreviewForText } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { PanelContext } from '@/components/editor/components/panels/PanelsContext';
@@ -46,10 +46,13 @@ export function Href() {
     if (!range || Range.isCollapsed(range) || editor.readOnly) return;
     if (YjsEditor.isYjsEditor(editor)) {
       panels?.closePanel();
-      if (CustomEditor.isMarkActive(editor, EditorMarkFormat.Href)) {
-        const link = CustomEditor.getTextNodes(editor).find((text) => text.href);
+      const link = CustomEditor.getTextNodes(editor)[0];
 
-        if (link && openLinkPreviewForText(editor, link)) return;
+      if (link?.href) {
+        const target = inlineLinkRange(editor, link);
+
+        if (target && Range.includes(target, range.anchor) && Range.includes(target, range.focus) &&
+          openLinkPreviewForText(editor, link)) return;
       }
 
       const rect = getRangeRect();

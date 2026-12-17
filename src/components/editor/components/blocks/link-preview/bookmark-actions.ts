@@ -19,8 +19,6 @@ import { LinkPreviewNode } from '@/components/editor/editor.type';
 import { processUrl } from '@/utils/url';
 import { parseVideoLink, videoTypeData } from '@/utils/video-url';
 
-import { markVideoConversion } from '../video/video-embed-history';
-
 export const BOOKMARK_ACTION_EVENT = 'appflowy:bookmark-action';
 export type BookmarkAction = 'reload' | 'caption' | 'ask' | 'fullscreen';
 
@@ -78,7 +76,6 @@ export function embedBookmarkVideo(editor: YjsEditor, node: LinkPreviewNode, url
     ],
     'embedBookmarkVideo'
   );
-  markVideoConversion(editor, node.blockId);
   return true;
 }
 

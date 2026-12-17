@@ -25,34 +25,25 @@ interface HrefPopoverProps {
   updatedSelection?: () => void;
 }
 
-function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
+function HrefPopover({ open, ...props }: HrefPopoverProps) {
+  return open ? <OpenHrefPopover {...props} /> : null;
+}
+
+function OpenHrefPopover({ onClose, updatedSelection }: Omit<HrefPopoverProps, 'open'>) {
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
-  const [isActivated, setIsActivated] = React.useState(CustomEditor.isMarkActive(editor, EditorMarkFormat.Href));
-  const [popoverType, setPopoverType] = React.useState<'add' | 'update' | undefined>(undefined);
+  const [isActivated] = React.useState(() => CustomEditor.isMarkActive(editor, EditorMarkFormat.Href));
   const [anchorPosition, setAnchorPosition] = React.useState<undefined | PopoverPosition>(undefined);
 
   useEffect(() => {
-    if (isActivated) {
-      setPopoverType('update');
-    } else {
-      setPopoverType('add');
-    }
-  }, [isActivated]);
+    const rect = getRangeRect();
 
-  useEffect(() => {
-    if (open) {
-      setIsActivated(CustomEditor.isMarkActive(editor, EditorMarkFormat.Href));
-      const rect = getRangeRect();
-
-      if (!rect) return;
-      setUrlValid(true);
-      setAnchorPosition({
-        top: rect.bottom + 10,
-        left: rect.left,
-      });
-    }
-  }, [open, editor]);
+    if (!rect) return;
+    setAnchorPosition({
+      top: rect.bottom + 10,
+      left: rect.left,
+    });
+  }, []);
 
   const handleClose = useCallback(() => {
     setAnchorPosition(undefined);
@@ -72,7 +63,6 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
         value,
       });
       handleClose();
-      setIsActivated(true);
     },
     [editor, handleClose]
   );
@@ -113,7 +103,6 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
       });
 
       updatedSelection?.();
-      setIsActivated(true);
     },
     [editor, updatedSelection]
   );
@@ -121,7 +110,6 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
   const removeLink = useCallback(() => {
     CustomEditor.removeMark(editor, EditorMarkFormat.Href);
     handleClose();
-    setIsActivated(false);
   }, [editor, handleClose]);
 
   const urlRef = useRef<HTMLInputElement | null>(null);
@@ -129,7 +117,7 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const [urlValid, setUrlValid] = React.useState(true);
   const addLink = useMemo(() => {
-    if (!open || popoverType !== 'add') return null;
+    if (isActivated) return null;
     return (
       <div className={'flex flex-col gap-2'}>
         <OutlinedInput
@@ -162,10 +150,10 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
         {urlValid ? null : <div role='alert' className={'text-xs text-function-error'}>{t('editor.incorrectLink')}</div>}
       </div>
     );
-  }, [formatLink, open, popoverType, t, urlValid]);
+  }, [formatLink, isActivated, t, urlValid]);
 
   const updateLink = useMemo(() => {
-    if (!open || popoverType !== 'update') return null;
+    if (!isActivated) return null;
     const texts = CustomEditor.getTextNodes(editor);
     const hrefNode = texts.find((n) => {
       if (n.href) return true;
@@ -269,7 +257,7 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
         </Button>
       </div>
     );
-  }, [urlValid, open, popoverType, editor, t, removeLink, formatLink, updateText]);
+  }, [urlValid, isActivated, editor, t, removeLink, formatLink, updateText]);
 
   const paperRef = useRef<HTMLDivElement | null>(null);
 
@@ -293,7 +281,7 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
       disableRestoreFocus={true}
-      open={open && !!anchorPosition}
+      open={!!anchorPosition}
       onClose={handleClose}
       adjustOrigins={false}
       anchorPosition={anchorPosition}
@@ -307,7 +295,7 @@ function HrefPopover({ open, onClose, updatedSelection }: HrefPopoverProps) {
       }}
       onTransitionEnd={debouncePosition}
     >
-      {popoverType && (popoverType === 'add' ? addLink : updateLink)}
+      {isActivated ? updateLink : addLink}
     </Popover>
   );
 }

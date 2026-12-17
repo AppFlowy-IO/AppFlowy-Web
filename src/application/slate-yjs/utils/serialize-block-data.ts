@@ -20,7 +20,13 @@ export function sharedVideoBlock(data: VideoBlockData) {
     const link = parseVideoLink(data.url);
 
     if (link?.isVideo && !nativeVideo(new URL(link.url))) {
-      return { type: BlockType.LinkPreview, data: { ...data, preview_type: LinkPreviewType.Embed } };
+      // Inverse of webBlock: Flutter's link preview reads its label from link_name.
+      const { name, ...rest } = data;
+
+      return {
+        type: BlockType.LinkPreview,
+        data: { ...rest, preview_type: LinkPreviewType.Embed, ...(name && { link_name: name }) },
+      };
     }
   }
 

@@ -192,6 +192,8 @@ it.each([
   const data = JSON.parse(block.get(YjsEditorKey.block_data));
 
   expect(data.preview_type).toBe(type === BlockType.LinkPreview ? 'embed' : undefined);
+  expect(data.link_name).toBe(type === BlockType.LinkPreview ? 'Film' : undefined);
+  expect(data.name).toBe(type === BlockType.VideoBlock ? 'Film' : undefined);
   for (const key of ['ty', 'type']) {
     const request = [{ [key]: BlockType.VideoBlock, data: after?.[0].data }];
 
@@ -245,4 +247,74 @@ it('undoes delayed metadata with the conversion and keeps the next edit independ
   expect(editor.children[0]).toMatchObject({ type: BlockType.LinkPreview, data: { preview_type: 'bookmark' } });
   editor.redo();
   expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { width: 480, height: 270 } });
+});
+
+it('preserves a named Vimeo embed in the shared link preview when its caption changes', () => {
+  const { editor, id } = setup();
+  const block = getBlock(id, editor.sharedRoot);
+  const source = 'https://vimeo.com/76979871';
+  const original = { url: source, preview_type: 'embed', link_name: 'My trip', caption: 'Old' };
+
+  block.set(YjsEditorKey.block_data, JSON.stringify(original));
+  expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { name: 'My trip' } });
+  CustomEditor.setBlockData(editor, id, { caption: 'New' });
+  editor.flushLocalChanges();
+  expect(block.get(YjsEditorKey.block_type)).toBe(BlockType.LinkPreview);
+  const saved = JSON.parse(block.get(YjsEditorKey.block_data));
+
+  expect(saved).toMatchObject({ ...original, caption: 'New' });
+  // Flutter changes preview_type when converting the embed back to a bookmark.
+  block.set(YjsEditorKey.block_data, JSON.stringify({ ...saved, preview_type: '' }));
+  convertBookmark(editor, id, 'url');
+  expect(editor.string([0])).toBe('My trip');
+});
+
+it('keeps Redo available when metadata arrives after undoing a caption edit', () => {
+  const { editor, id } = setup();
+
+  CustomEditor.setBlockData(editor, id, { url: 'https://example.com/movie.mp4' });
+  editor.flushLocalChanges();
+  convertBookmark(editor, id, 'embed');
+  CustomEditor.setBlockData(editor, id, { caption: 'Updated' });
+  editor.flushLocalChanges();
+  editor.undoManager.stopCapturing();
+  editor.undo();
+  expect(editor.children[0]).toMatchObject({ data: { caption: 'Caption' } });
+  expect(editor.undoManager.redoStack).toHaveLength(1);
+
+  updateVideoMetadata(editor, id, { width: 480, height: 270 });
+  editor.flushLocalChanges();
+  editor.redo();
+  expect(editor.children[0]).toMatchObject({ data: { caption: 'Updated' } });
+});
+
+it('keeps a pending caption edit undoable when metadata arrives in the same tick', () => {
+  const { editor, id } = setup();
+
+  CustomEditor.setBlockData(editor, id, { url: 'https://example.com/movie.mp4' });
+  editor.flushLocalChanges();
+  convertBookmark(editor, id, 'embed');
+  CustomEditor.setBlockData(editor, id, { caption: 'Updated' });
+  updateVideoMetadata(editor, id, { width: 480, height: 270 });
+  expect(editor.children[0]).toMatchObject({ data: { caption: 'Updated', width: 480 } });
+  editor.undo();
+  expect(editor.children[0]).toMatchObject({ type: BlockType.VideoBlock, data: { caption: 'Caption' } });
+  editor.undo();
+  expect(editor.children[0].type).toBe(BlockType.LinkPreview);
+});
+
+it('undoes a redone conversion in one step when the first dimensions arrive after Redo', () => {
+  const { editor, id } = setup();
+
+  CustomEditor.setBlockData(editor, id, { url: 'https://example.com/movie.mp4' });
+  editor.flushLocalChanges();
+  convertBookmark(editor, id, 'embed');
+  editor.undo();
+  editor.redo();
+  expect(editor.children[0].type).toBe(BlockType.VideoBlock);
+  editor.undoManager.stopCapturing();
+  updateVideoMetadata(editor, id, { width: 480, height: 270 });
+  editor.flushLocalChanges();
+  editor.undo();
+  expect(editor.children[0].type).toBe(BlockType.LinkPreview);
 });

@@ -1,9 +1,21 @@
-import { openUrl, parseAppFlowyPageLink, workspaceIdFromAppPathname } from '@/utils/url';
+import { openUrl, parseAppFlowyPageLink, parseAppFlowyPageRoute, workspaceIdFromAppPathname } from '@/utils/url';
 
 const workspaceId = '3df0c6bb-417f-4f81-939a-c6114f160f9a';
 const viewId = '5d62b705-fee1-43c5-bd20-75a40aef254d';
 const rowId = '439bd5d7-6b22-4117-8465-539dcc6c55d9';
 const databaseViewId = 'b709de16-f480-43cb-a175-03b1808449cf';
+
+describe('parseAppFlowyPageRoute', () => {
+  it.each([`v=${databaseViewId}`, 'custom=target', 'r=invalid'])('keeps a local page private with query %s', (query) => {
+    const url = `https://app.example.com/app/${workspaceId}/${viewId}?${query}`;
+    const route = parseAppFlowyPageRoute(url, 'app.example.com');
+
+    expect(route).toMatchObject({ workspaceId, viewId });
+    expect(route?.searchParams.toString()).toBe(query);
+    expect(parseAppFlowyPageLink(url, 'app.example.com')).toBeUndefined();
+    expect(parseAppFlowyPageRoute(url, 'other.example.com')).toBeUndefined();
+  });
+});
 
 describe('parseAppFlowyPageLink', () => {
   it('resolves a database page on the current AppFlowy host', () => {

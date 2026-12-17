@@ -29,8 +29,6 @@ import { parseAudioLink } from '@/components/editor/components/blocks/audio/audi
 import { driveLinkData, validDriveSource } from '@/components/editor/components/blocks/google-drive/drive-data';
 import { parseVideoLink, videoTypeData } from '@/utils/video-url';
 
-import { markVideoConversion } from '../video/video-embed-history';
-
 import { imageName, imageURL } from '../image/image-data';
 import { parsePDFLink } from '../pdf/pdf-data';
 
@@ -161,7 +159,6 @@ export function replaceInlineLinkWithBlock(
     'replaceInlineLinkWithBlock'
   );
 
-  if (cardId && target.ty === BlockType.VideoBlock) markVideoConversion(editor, cardId);
   const entry = cardId && findSlateEntryByBlockId(editor, cardId);
 
   if (entry) editor.select(editor.start(entry[1]));

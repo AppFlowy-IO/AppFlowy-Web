@@ -15,44 +15,51 @@ import { processUrl } from '@/utils/url';
 import { LinkToolbarTooltip } from '../../blocks/link-preview/LinkToolbar';
 import { bookmarkUrl } from '../../blocks/link-preview/bookmark-actions';
 
+import { inlineLinkRange, removeInlineLink } from './inline-link-range';
+
 export function EditPastedLink({ text, onClose }: { text: Text; onClose: () => void }) {
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
   const [address, setAddress] = useState(text.href || '');
   const nameInput = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(text.text);
+  const [originalLabel] = useState(() => {
+    const range = inlineLinkRange(editor, text);
+
+    return range && Editor.string(editor, range);
+  });
+  const [name, setName] = useState(originalLabel ?? text.text);
   const href = processUrl(address.trim());
 
   const apply = (remove: boolean) => {
     if (editor.readOnly || editor.isElementReadOnly(text as unknown as Element)) return onClose();
-    let path: number[];
+    const range = inlineLinkRange(editor, text);
 
-    try {
-      path = ReactEditor.findPath(editor, text);
-    } catch {
-      return onClose();
-    }
-
-    if (!Editor.hasPath(editor, path) || Editor.node(editor, path)[0] !== text) return onClose();
+    if (!range || Editor.string(editor, range) !== originalLabel) return onClose();
     if (!remove && (!href || !bookmarkUrl(href))) return;
 
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     Editor.withoutNormalizing(editor, () => {
       if (remove) {
-        Transforms.unsetNodes(editor, ['href', 'link_name', 'is_page_link'], { at: path });
+        removeInlineLink(editor, range);
         return;
       }
 
-      const label = name.trim() || href!;
-      const replacement = { ...text, text: label, href: href! };
+      const label = name === originalLabel ? name : name.trim() || href!;
+      const marks = {
+        href: href!,
+        link_name: label !== href ? label : undefined,
+        is_page_link: href === text.href ? text.is_page_link : undefined,
+      };
 
-      if (label !== href) replacement.link_name = label;
-      else delete replacement.link_name;
-      if (href !== text.href) delete replacement.is_page_link;
-      Transforms.select(editor, Editor.range(editor, path));
+      if (label === originalLabel) {
+        Transforms.setNodes<Text>(editor, marks, { at: range, match: Text.isText });
+        return;
+      }
+
+      Transforms.select(editor, range);
       Transforms.delete(editor);
-      Transforms.insertNodes(editor, replacement, { select: true });
+      Transforms.insertNodes(editor, { ...text, ...marks, text: label }, { select: true });
     });
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();

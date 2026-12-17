@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 import { ViewCover } from '@/application/types';
 import { useAuthenticatedImage } from '@/components/_shared/hooks/useAuthenticatedImage';
@@ -7,16 +7,9 @@ import { coverOffsetToObjectPosition, resolveViewCover } from '@/utils/cover';
 
 const defaultCover = '/covers/m_cover_image_1.png';
 
-export function PageLinkCover({
-  cover,
-  failedImage,
-  onError,
-}: {
-  cover?: ViewCover;
-  failedImage: string;
-  onError: (image: string) => void;
-}) {
+export function PageLinkCover({ cover }: { cover?: ViewCover }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const [failedImage, setFailedImage] = useState<string>();
   const resolved = resolveViewCover(cover);
   const color = resolved?.coverType === 'color' ? renderColor(resolved.coverValue) : undefined;
   const image = useAuthenticatedImage(color ? undefined : resolved?.coverValue, { fit: 'cover', boxRef });
@@ -31,7 +24,7 @@ export function PageLinkCover({
           alt=''
           className='h-full w-full object-cover'
           style={{ objectPosition: coverOffsetToObjectPosition(showCover ? cover?.offset : 0) }}
-          onError={showCover ? () => onError(image) : undefined}
+          onError={showCover ? () => setFailedImage(image) : undefined}
         />
       )}
     </div>
