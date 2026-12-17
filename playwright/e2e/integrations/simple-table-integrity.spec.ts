@@ -543,6 +543,7 @@ test.describe('table interactions', () => {
     await button(page, 'Align').hover();
     await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(0);
     await expect(button(page, 'Align')).toBeFocused();
     await expect(outline).toBeVisible();
     await page.keyboard.press('Escape');
@@ -566,6 +567,7 @@ test.describe('table interactions', () => {
         await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCSS('text-align', direction.toLowerCase());
       } else await expect(checked).toHaveCount(0);
       await page.keyboard.press('Escape');
+      await expect(page.getByRole('menuitemradio')).toHaveCount(0);
       await expect(button(page, 'Align')).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
@@ -840,6 +842,7 @@ test.describe('table interactions', () => {
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(0);
     await expect(button(page, 'Align')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
