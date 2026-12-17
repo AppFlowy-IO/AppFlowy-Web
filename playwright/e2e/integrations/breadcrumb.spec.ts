@@ -216,6 +216,31 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('a long row title contributes to the breadcrumb collapse threshold', async ({ page, integrationsURL }) => {
+  const url = new URL('/breadcrumb-test?block-type=document_breadcrumb&row-breadcrumb&wide-row-trail', integrationsURL);
+
+  url.searchParams.set('seed', JSON.stringify({ type: 'document_breadcrumb', data: {}, children: [{ text: '' }] }));
+  await page.route('**/breadcrumb-test*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('image') })
+  );
+  await page.goto(url.href);
+  const trail = page.getByRole('navigation', { name: 'Breadcrumbs' });
+  const label = trail.getByText('Review customer interviews');
+  const more = trail.getByRole('button', { name: 'More options' });
+
+  await expect(label).toBeVisible({ timeout: 60000 });
+  await expect(trail.getByText('Team')).toBeVisible();
+  await trail.evaluate((row) => { row.style.width = '390px'; });
+  await expect(more).toBeVisible();
+  await expect(label).toBeVisible();
+  await more.click();
+  await expect(page.getByRole('menuitem', { name: 'Team' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await trail.evaluate((row) => { row.style.removeProperty('width'); });
+  await expect(trail.getByText('Team')).toBeVisible();
+  await expect(more).toHaveCount(0);
+});
+
 test('opens a Flutter block and preserves text before a second insertion', async ({ page, integrationsURL }) => {
   const native = process.env.NATIVE_BLOCK
     ? JSON.parse(readFileSync(process.env.NATIVE_BLOCK, 'utf8'))

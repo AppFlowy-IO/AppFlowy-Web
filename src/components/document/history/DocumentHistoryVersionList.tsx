@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { CollabVersionRecord } from '@/application/collab-version.type';
 import { ReactComponent as CrownIcon } from '@/assets/icons/crown.svg';
 import { ReactComponent as UserIcon } from '@/assets/icons/user.svg';
-import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
 import {
   VersionHistoryDateFilter,
   VersionHistoryFooter,
@@ -13,6 +12,7 @@ import {
   VersionHistoryItem,
   type HistoryDateFilter,
 } from '@/components/_shared/version-history';
+import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -30,6 +30,7 @@ export const VersionList = memo(function VersionList({
   onDateFilterChange,
   onOnlyShowMineChange,
   onRestoreClicked,
+  restoreError,
   isRestoring = false,
   onClose,
 }: {
@@ -42,6 +43,7 @@ export const VersionList = memo(function VersionList({
   onDateFilterChange: (filter: HistoryDateFilter) => void;
   onOnlyShowMineChange: (onlyShowMine: boolean) => void;
   onRestoreClicked?: () => void;
+  restoreError?: string;
   isRestoring?: boolean;
   onClose?: () => void;
 }) {
@@ -102,7 +104,9 @@ export const VersionList = memo(function VersionList({
         onRestore={onRestoreClicked}
         disabled={!selectedVersionId || !onRestoreClicked || isRestoring}
         loading={isRestoring}
-      />
+      >
+        {restoreError && <p role='alert' className='text-sm text-text-error'>{restoreError}</p>}
+      </VersionHistoryFooter>
     </div>
   );
 });

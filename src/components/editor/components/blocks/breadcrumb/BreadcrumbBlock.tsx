@@ -1,9 +1,10 @@
-import { Fragment, ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { Dispatch, Fragment, ReactNode, SetStateAction, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { UIVariant, View } from '@/application/types';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as Divider } from '@/assets/icons/title_bar_divider.svg';
+import { BreadcrumbSource, DatabaseRowBreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
 import { useBreadcrumbTitle } from '@/components/_shared/breadcrumb/useBreadcrumbTitle';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
@@ -18,23 +19,48 @@ import { useDocumentPath } from './useDocumentPath';
 // Cloud's default for a space whose folder metadata omits the icon.
 const DEFAULT_SPACE_ICON = 'interface_essential/home-3';
 
+// A row's primary-cell subscription must survive the switch between an
+// inline button and a closed overflow menu, even while its title changes.
+function RowTitle({
+  view,
+  identity,
+  setTitles,
+}: {
+  view: View;
+  identity: string;
+  setTitles: Dispatch<SetStateAction<Map<string, string>>>;
+}) {
+  const title = useBreadcrumbTitle(view, UIVariant.App);
+
+  useLayoutEffect(() => {
+    if (!title) return;
+    setTitles((previous) => new Map(previous).set(identity, title));
+    return () => setTitles((previous) => {
+      const next = new Map(previous);
+
+      next.delete(identity);
+      return next;
+    });
+  }, [identity, title, setTitles]);
+
+  return null;
+}
+
 function Crumb({
   view,
-  variant,
+  title,
   current,
   onActivate,
   menu,
   label,
 }: {
   view: View;
-  variant: UIVariant;
+  title: string;
   current?: boolean;
   onActivate?: () => void;
   menu?: boolean;
   label?: boolean;
 }) {
-  const { t } = useTranslation();
-  const title = useBreadcrumbTitle(view, variant) || t('menuAppHeader.defaultNewPageName');
   const space = view.is_space || view.extra?.is_space;
   const spaceIcon = view.extra?.space_icon?.trim() || DEFAULT_SPACE_ICON;
   const content = (
@@ -114,13 +140,24 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
   const { views, deleted, rowLabel, currentId, currentContainer, variant, navigate } = useDocumentPath();
   const { t } = useTranslation();
   const row = useRef<HTMLElement>(null);
+  const [rowTitles, setRowTitles] = useState(() => new Map<string, string>());
   const [collapsed, setCollapsed] = useState(false);
+  const trail = useMemo(() => {
+    const pages = rowLabel ? [...views, rowLabel] : views;
+
+    return pages.map((view) => {
+      const source = BreadcrumbSource.fromView(view, variant);
+      const title = rowTitles.get(source.identity) || source.initialTitle || t('menuAppHeader.defaultNewPageName');
+
+      return { view, source, title };
+    });
+  }, [views, rowLabel, variant, rowTitles, t]);
 
   useLayoutEffect(() => {
     const element = row.current;
 
     if (!element || views.length < 4) return;
-    // Measure the full trail before shrinking. Keep the first and last two pages.
+    // Measure the full trail, including hidden titles and the final row label.
     const context = document.createElement('canvas').getContext('2d');
 
     if (!context) return;
@@ -128,14 +165,15 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
 
     context.font = style.font;
     if ('letterSpacing' in context) context.letterSpacing = style.letterSpacing;
-    const width = views.reduce((sum, view, index) => {
-      const text = context.measureText(view.name || t('menuAppHeader.defaultNewPageName')).width;
+    const width = trail.reduce((sum, { view, title }, index) => {
+      const label = view === rowLabel;
 
+      if (label) context.font = `500 ${style.fontSize} ${style.fontFamily}`;
       const padding = index === 0 ? 10 : 12;
-      const icon = view.is_space || view.extra?.is_space || view.icon?.value ? 20 : 0;
+      const icon = !label && (view.is_space || view.extra?.is_space || view.icon?.value) ? 20 : 0;
 
-      return sum + Math.min(text + padding + icon, 240);
-    }, (views.length - 1) * 12);
+      return sum + Math.min(context.measureText(title).width + padding + icon, 240);
+    }, (trail.length - 1) * 12);
 
     const measure = () => setCollapsed(width > element.clientWidth);
 
@@ -144,10 +182,10 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
 
     observer.observe(element);
     return () => observer.disconnect();
-  }, [views, t]);
+  }, [views.length, rowLabel, trail]);
 
   const collapse = views.length > 3 && collapsed;
-  const renderPage = (view: View, menu = false) => {
+  const renderPage = ({ view, title }: typeof trail[number], menu = false) => {
     const current = view.view_id === currentId;
     const inert =
       view.is_space || view.extra?.is_space || !navigate || (variant === UIVariant.Publish && !view.is_published);
@@ -159,7 +197,7 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
         : () => navigate(view.view_id);
 
     return (
-      <Crumb key={view.view_id} view={view} variant={variant} current={current} onActivate={activate} menu={menu} />
+      <Crumb key={view.view_id} view={view} title={title} current={current} onActivate={activate} menu={menu} />
     );
   };
 
@@ -173,6 +211,9 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
         className='flex min-h-7 w-full select-none items-center overflow-hidden text-sm tracking-[0.2px] text-text-secondary'
         onMouseDown={(event) => event.stopPropagation()}
       >
+        {trail.map(({ view, source }) => source instanceof DatabaseRowBreadcrumbSource ? (
+          <RowTitle key={source.identity} view={view} identity={source.identity} setTitles={setRowTitles} />
+        ) : null)}
         {deleted && (
           <>
             <span className='px-1'>{t('trash.text')}</span>
@@ -186,9 +227,9 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
             <Fragment key={view.view_id}>
               {index > 0 && <Divider className='h-3 w-3 shrink-0 text-icon-primary' />}
               {collapse && index === 1 ? (
-                <MiddlePages>{views.slice(1, -2).map((page) => renderPage(page, true))}</MiddlePages>
+                <MiddlePages>{trail.slice(1, views.length - 2).map((page) => renderPage(page, true))}</MiddlePages>
               ) : (
-                renderPage(view)
+                renderPage(trail[index])
               )}
             </Fragment>
           );
@@ -196,7 +237,7 @@ export function BreadcrumbBlock({ children, style, className }: EditorElementPro
         {rowLabel && (
           <>
             {views.length > 0 && <Divider className='h-3 w-3 shrink-0 text-icon-primary' />}
-            <Crumb view={rowLabel} variant={variant} label />
+            <Crumb view={rowLabel} title={trail[views.length].title} label />
           </>
         )}
       </nav>

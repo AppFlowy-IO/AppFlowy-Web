@@ -44,6 +44,53 @@ export interface FeedSearchData extends Loaders {
   users: readonly MentionablePerson[];
 }
 
+// A visible rollup can share a relation with other fields, even when the
+// relation itself is hidden. Keep this cache local to one rebuild because
+// Yjs can edit field options without replacing the field object.
+function prepareSearchFields(fields: YDatabaseFields | undefined, fieldIds: string[]) {
+  const targets = new Map<string, string>();
+  const searchable = [];
+
+  for (const id of fieldIds) {
+    const field = fields?.get(id);
+
+    if (!field) continue;
+    try {
+      const type = Number(field.get(YjsDatabaseKey.type)) as FieldType;
+      const rollup = type === FieldType.Rollup ? parseRollupTypeOption(field) : undefined;
+
+      if (
+        type === FieldType.Rollup &&
+        rollup?.show_as !== RollupDisplayMode.OriginalList &&
+        rollup?.show_as !== RollupDisplayMode.UniqueList
+      ) {
+        searchable.push(null);
+        continue;
+      }
+
+      const cellId = rollup?.relation_field_id ?? id;
+
+      if ((rollup || type === FieldType.Relation) && !targets.has(cellId)) {
+        const relation = fields?.get(cellId);
+
+        targets.set(
+          cellId,
+          relation && Number(relation.get(YjsDatabaseKey.type)) === FieldType.Relation
+            ? parseRelationTypeOption(relation).database_id
+            : ''
+        );
+      }
+
+      searchable.push({ field, type, cellId, databaseId: targets.get(cellId), rollup });
+    } catch {
+      // A malformed field contributes an empty string, just like a malformed cell.
+      searchable.push(null);
+    }
+  }
+
+  return searchable;
+}
+
 /**
  * Data-only search reads hydrated docs immediately, then registers candidates
  * through the Database's existing sync lifecycle so offscreen remote edits
@@ -193,12 +240,7 @@ export function createFeedSearchIndex() {
 
   function rebuild() {
     if (!data) return;
-    const fields = data.database.get(YjsDatabaseKey.fields);
-    const searchableFields = data.fieldIds.flatMap((id) => {
-      const field = fields?.get(id);
-
-      return field ? [[id, field] as const] : [];
-    });
+    const searchableFields = prepareSearchFields(data.database.get(YjsDatabaseKey.fields), data.fieldIds);
     const byPerson = new Map(data.users.map((user) => [user.person_id, user]));
     const byUid = new Map(data.users.map((user) => [canonicalizeUserUid(user.uid), user]));
     const personText = (user: MentionablePerson | undefined) => (user ? `${user.name} ${user.email}` : '');
@@ -275,10 +317,11 @@ export function createFeedSearchIndex() {
       const row = doc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
       const cells = row?.get(YjsDatabaseKey.cells);
       const text = searchableFields
-        .map(([fieldId, field]) => {
-          try {
-            const type = Number(field.get(YjsDatabaseKey.type)) as FieldType;
+        .map((searchable) => {
+          if (!searchable) return '';
+          const { field, type, cellId, databaseId, rollup } = searchable;
 
+          try {
             if (type === FieldType.CreatedBy || type === FieldType.LastEditedBy) {
               const uid = canonicalizeUserUid(
                 row?.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
@@ -287,26 +330,13 @@ export function createFeedSearchIndex() {
               return uid ? attributionName(uid, (id) => personText(byUid.get(id))) || `User ${uid}` : '';
             }
 
-            // Computed lists have no stored cell. Reuse the feed's bounded
-            // related-row subscriptions, even when the relation itself is hidden.
-            if (type === FieldType.Rollup) {
-              const rollup = parseRollupTypeOption(field);
-
-              if (rollup?.show_as !== RollupDisplayMode.OriginalList && rollup?.show_as !== RollupDisplayMode.UniqueList)
-                return '';
-              const relation = fields?.get(rollup.relation_field_id);
-
-              if (!relation || Number(relation.get(YjsDatabaseKey.type)) !== FieldType.Relation) return '';
-              return relationText(
-                parseRelationTypeOption(relation).database_id,
-                getRelationRowIdsFromCell(cells?.get(rollup.relation_field_id)),
-                rollup
-              );
-            }
-
-            const cell = cells?.get(fieldId);
+            const cell = cells?.get(cellId);
 
             if (!cell) return '';
+            if (rollup || type === FieldType.Relation) {
+              return databaseId ? relationText(databaseId, getRelationRowIdsFromCell(cell), rollup) : '';
+            }
+
             if (type === FieldType.Person) {
               const value = parseYDatabaseCellToCell(cell, field).data;
               const ids: unknown = typeof value === 'string' ? JSON.parse(value) : [];
@@ -318,10 +348,6 @@ export function createFeedSearchIndex() {
                     )
                     .join(' ')
                 : '';
-            }
-
-            if (type === FieldType.Relation) {
-              return relationText(parseRelationTypeOption(field).database_id, getRelationRowIdsFromCell(cell));
             }
 
             return decodeCellToText(cell, field);

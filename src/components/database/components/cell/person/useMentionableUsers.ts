@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { db } from '@/application/db';
 import { WorkspaceService } from '@/application/services/domains';
@@ -10,11 +10,14 @@ import { recordMentionRoster } from '@/components/editor/components/panels/menti
 interface CacheEntry {
   users: MentionablePerson[];
   timestamp: number;
+  /** Display-only profiles from IndexedDB, never a complete roster for formulas. */
+  partial?: MentionablePerson[];
 }
 
 // Module-level in-memory cache: workspaceId -> CacheEntry
 const cache = new Map<string, CacheEntry>();
-const diskLoads = new Map<string, Promise<{ users: MentionablePerson[]; fresh: boolean }>>();
+const listeners = new Map<string, Set<() => void>>();
+const diskLoads = new Map<string, Promise<void>>();
 const refreshes = new Map<string, Promise<MentionablePerson[]>>();
 const userIndexes = new WeakMap<readonly MentionablePerson[], ReadonlyMap<string, MentionablePerson>>();
 const EMPTY_USERS: MentionablePerson[] = [];
@@ -47,21 +50,36 @@ function writeMemberListSyncedAt(workspaceId: string, syncedAt: number): void {
 }
 
 /** Caches a member list in memory, and gives it to the mention picker's local candidates. */
-function cacheUsers(workspaceId: string, users: MentionablePerson[]): void {
-  cache.set(workspaceId, { users, timestamp: Date.now() });
-  recordMentionRoster(workspaceId, users);
+function cacheUsers(workspaceId: string, users: MentionablePerson[], fresh = true): void {
+  if (fresh) {
+    cache.set(workspaceId, { users, timestamp: Date.now() });
+    recordMentionRoster(workspaceId, users);
+  } else {
+    const previous = cache.get(workspaceId);
+
+    cache.set(workspaceId, { users: previous?.users ?? EMPTY_USERS, timestamp: 0, partial: users });
+  }
+
+  listeners.get(workspaceId)?.forEach((notify) => notify());
 }
 
 function isMemoryCacheValid(entry: CacheEntry | undefined): entry is CacheEntry {
-  if (!entry) return false;
+  if (!entry || entry.partial) return false;
   return Date.now() - entry.timestamp < MEMORY_CACHE_TTL_MS;
 }
 
-function getMemoryCachedUsers(workspaceId: string | undefined): MentionablePerson[] {
-  if (!workspaceId) return EMPTY_USERS;
+function needsDiskRead(workspaceId: string) {
+  return !refreshes.has(workspaceId) && !isMemoryCacheValid(cache.get(workspaceId));
+}
+
+// Check the required actor only against cached data. An API response
+// without that actor is final for this request, including for late readers.
+function cachedRoster(workspaceId: string, requiredUid?: string | null) {
   const cached = cache.get(workspaceId);
 
-  return isMemoryCacheValid(cached) ? cached.users : EMPTY_USERS;
+  if (refreshes.has(workspaceId) || !isMemoryCacheValid(cached)) return;
+  if (requiredUid && !getMentionableUserIndex(cached.users).has(requiredUid)) return;
+  return cached.users;
 }
 
 /**
@@ -75,20 +93,9 @@ export function peekMentionableUsers(workspaceId: string | undefined): readonly 
 /** Await names before persisting a derived value; a cold cache is not an empty member list. */
 export async function loadMentionableUsers(workspaceId: string | undefined): Promise<readonly MentionablePerson[]> {
   if (!workspaceId) throw new Error('A workspace is required to resolve formula member names');
-  const pending = refreshes.get(workspaceId);
+  if (needsDiskRead(workspaceId)) await loadFromDiskDeduplicated(workspaceId);
 
-  if (pending) return pending;
-  const cached = cache.get(workspaceId);
-
-  if (isMemoryCacheValid(cached)) return cached.users;
-  const { users, fresh } = await loadFromDiskDeduplicated(workspaceId);
-
-  if (fresh) {
-    cacheUsers(workspaceId, users);
-    return users;
-  }
-
-  return refreshFromApi(workspaceId);
+  return cachedRoster(workspaceId) ?? refreshFromApi(workspaceId);
 }
 
 /** Build one lossless UID index per shared member-list snapshot. */
@@ -151,7 +158,13 @@ function loadFromDiskDeduplicated(workspaceId: string) {
   let load = diskLoads.get(workspaceId);
 
   if (!load) {
-    load = loadFromDisk(workspaceId);
+    const before = cache.get(workspaceId);
+
+    load = loadFromDisk(workspaceId).then(({ users, fresh }) => {
+      // A forced refresh can finish while an earlier IndexedDB read is pending.
+      if (cache.get(workspaceId) !== before || refreshes.has(workspaceId)) return;
+      if (users.length) cacheUsers(workspaceId, users, fresh);
+    });
     diskLoads.set(workspaceId, load);
     void load.finally(() => {
       if (diskLoads.get(workspaceId) === load) diskLoads.delete(workspaceId);
@@ -203,109 +216,70 @@ function refreshFromApi(workspaceId: string): Promise<MentionablePerson[]> {
   return refresh;
 }
 
-export function useMentionableUsers() {
+export function useMentionableUsers(enabled = true, requiredUid?: string | null) {
   const workspaceId = useCurrentWorkspaceIdOptional();
-
-  // Track current workspaceId for race condition prevention
   const workspaceIdRef = useRef(workspaceId);
 
   workspaceIdRef.current = workspaceId;
 
-  const [users, setUsers] = useState<MentionablePerson[]>(() => getMemoryCachedUsers(workspaceId));
-  const [loading, setLoading] = useState(false);
+  const subscribe = useCallback((notify: () => void) => {
+    if (!workspaceId || !enabled) return () => undefined;
+    const readers = listeners.get(workspaceId) ?? new Set<() => void>();
 
-  // Sync users state when workspaceId changes
-  useEffect(() => {
-    setUsers(getMemoryCachedUsers(workspaceId));
-    setLoading(false);
-  }, [workspaceId]);
+    listeners.set(workspaceId, readers);
+    readers.add(notify);
+    return () => {
+      readers.delete(notify);
+      if (!readers.size) listeners.delete(workspaceId);
+    };
+  }, [workspaceId, enabled]);
+  const getSnapshot = () => workspaceId ? cache.get(workspaceId) : undefined;
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const [loadingWorkspace, setLoadingWorkspace] = useState<string>();
+  const users = useMemo(() => {
+    if (snapshot?.partial) return snapshot.partial;
+    return isMemoryCacheValid(snapshot) ? snapshot.users : EMPTY_USERS;
+  }, [snapshot]);
 
   const fetchUsers = useCallback(async (forceRefresh = false) => {
-    if (!workspaceId) return;
+    if (!workspaceId || (!forceRefresh && cachedRoster(workspaceId, requiredUid))) return;
 
-    // Consumers mounted during a refresh must join it to receive the completed roster.
-    const needsApi = forceRefresh || refreshes.has(workspaceId);
-    const memoryCached = cache.get(workspaceId);
-
-    if (!needsApi && isMemoryCacheValid(memoryCached)) {
-      setUsers(memoryCached.users);
-      return;
-    }
-
-    // A cold picker cannot label missing selections until IndexedDB or the API resolves them.
-    setLoading(true);
-    const { users: diskUsers, fresh } = needsApi
-      ? { users: [] as MentionablePerson[], fresh: false }
-      : await loadFromDiskDeduplicated(workspaceId);
-
-    if (workspaceIdRef.current !== workspaceId) return;
-
-    if (diskUsers.length > 0) {
-      // Individual profiles can be displayed now, but only a complete, fresh
-      // roster can satisfy other consumers without a refresh.
-      setUsers(diskUsers);
-      if (fresh) {
-        cacheUsers(workspaceId, diskUsers);
-        setLoading(false);
-        return;
-      }
-    }
-
+    setLoadingWorkspace(workspaceId);
     try {
-      const fetchedUsers = await refreshFromApi(workspaceId);
-
-      // Only update state if workspaceId hasn't changed during fetch
-      if (workspaceIdRef.current === workspaceId) {
-        setUsers(fetchedUsers);
+      if (!forceRefresh && needsDiskRead(workspaceId)) {
+        await loadFromDiskDeduplicated(workspaceId);
+        if (workspaceIdRef.current !== workspaceId || cachedRoster(workspaceId, requiredUid)) return;
       }
+
+      await refreshFromApi(workspaceId);
     } catch (error) {
       if (workspaceIdRef.current === workspaceId) {
         console.error('Failed to fetch mentionable users:', error);
       }
     } finally {
-      if (workspaceIdRef.current === workspaceId) {
-        setLoading(false);
-      }
+      setLoadingWorkspace((loading) => loading === workspaceId ? undefined : loading);
     }
-  }, [workspaceId]);
+  }, [workspaceId, requiredUid]);
 
-  // Invalidate cache for this workspace
   const invalidateCache = useCallback(() => {
-    if (workspaceId) {
-      cache.delete(workspaceId);
-    }
+    if (workspaceId && cache.delete(workspaceId)) listeners.get(workspaceId)?.forEach((notify) => notify());
   }, [workspaceId]);
 
   return {
     users,
-    loading,
+    loading: !!workspaceId && loadingWorkspace === workspaceId,
     fetchUsers,
     invalidateCache,
   };
 }
 
-// Hook to auto-fetch when needed (e.g., when menu opens)
 export function useMentionableUsersWithAutoFetch(shouldFetch: boolean, requiredUid?: string | null) {
-  const { users, loading, fetchUsers } = useMentionableUsers();
+  const { users, loading, fetchUsers } = useMentionableUsers(shouldFetch, requiredUid);
   const usersByUid = useMemo(() => getMentionableUserIndex(users), [users]);
-  const hasRequiredUser =
-    requiredUid === undefined ||
-    requiredUid === null ||
-    usersByUid.has(requiredUid);
-  const shouldForceRefresh = users.length > 0 && !hasRequiredUser;
 
   useEffect(() => {
-    if (shouldFetch) {
-      // A cached member list can legitimately predate a newly added workspace
-      // member. Attribution rows only carry the numeric UID, so force one API
-      // refresh when that UID is absent instead of showing a stale fallback for
-      // the full cache TTL.
-      // Let an empty memory cache consult IndexedDB first. If that cached list
-      // loads without the required actor, this derived flag changes and the
-      // next effect pass upgrades the shared request to an API refresh.
-      void fetchUsers(shouldForceRefresh);
-    }
-  }, [shouldFetch, fetchUsers, requiredUid, shouldForceRefresh]);
+    if (shouldFetch) void fetchUsers();
+  }, [shouldFetch, fetchUsers]);
 
   return { users, usersByUid, loading };
 }

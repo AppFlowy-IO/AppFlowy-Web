@@ -61,7 +61,12 @@ export function useDocumentPath() {
     return [...(findBreadcrumbPath(outline ?? [], database_view_id) ?? []), row];
   }, [deleted, trail, viewId, publicPage, outline, row_id, database_id, database_view_id]);
 
-  const [resolved, setResolved] = useState<{ local: View[]; path: View[]; workspaceId: string }>();
+  const [resolved, setResolved] = useState<{
+    local: View[];
+    path: View[];
+    workspaceId: string;
+    loader: typeof loadViewMeta;
+  }>();
 
   useEffect(() => {
     if (publicPage || deleted || !loadViewMeta) return;
@@ -81,7 +86,9 @@ export function useDocumentPath() {
         id = BreadcrumbSource.fromView(view, UIVariant.App).parentViewId;
       }
 
-      if (!cancelled && path.length > local.length) setResolved({ local, path, workspaceId });
+      if (!cancelled) {
+        setResolved(path.length > local.length ? { local, path, workspaceId, loader: loadViewMeta } : undefined);
+      }
     }
 
     void completePath();
@@ -90,7 +97,11 @@ export function useDocumentPath() {
     };
   }, [local, viewId, workspaceId, publicPage, deleted, loadViewMeta]);
 
-  const path = resolved?.local === local && resolved.workspaceId === workspaceId ? resolved.path : local;
+  // Trash and access changes can replace the loader without changing the local trail.
+  const path =
+    resolved?.local === local && resolved.workspaceId === workspaceId && resolved.loader === loadViewMeta
+      ? resolved.path
+      : local;
   const views = useMemo(
     () =>
       path.filter((view) => view.view_id !== workspaceId && !view.extra?.is_hidden_space && !(guest && isSpace(view))),

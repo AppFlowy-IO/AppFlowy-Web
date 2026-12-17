@@ -38,7 +38,7 @@ type PreviewEditorProps = Pick<
 >;
 
 type VersionPreview = { viewId: string; versionId: string } & (
-  | { doc: Y.Doc; error?: never }
+  | { doc: Y.Doc; error?: never; restoreError?: string }
   | { doc?: never; error: string }
 );
 
@@ -122,7 +122,7 @@ export function DocumentHistoryModal({
   const { t } = useTranslation();
   const [versions, setVersions] = useState<CollabVersionRecord[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [dateFilter, setDateFilter] = useState<'all' | 'last7Days' | 'last30Days' | 'last60Days'>('all');
   const [onlyShowMine, setOnlyShowMine] = useState(false);
@@ -130,13 +130,9 @@ export function DocumentHistoryModal({
   const [preview, setPreview] = useState<VersionPreview | null>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [isRestoring, setIsRestoring] = useState(false);
-  const selectedVersionIdRef = useRef(selectedVersionId);
   const activeViewIdRef = useRef(viewId);
-  const versionsRef = useRef(versions);
 
-  selectedVersionIdRef.current = selectedVersionId;
   activeViewIdRef.current = viewId;
-  versionsRef.current = versions;
 
   const visibleVersions = useMemo(() => {
     let filtered = [...versions];
@@ -177,7 +173,7 @@ export function DocumentHistoryModal({
     const requestViewId = viewId;
 
     setLoading(true);
-    setError(null);
+    setListError(null);
     try {
       const data = await getCollabHistory(requestViewId);
 
@@ -194,7 +190,7 @@ export function DocumentHistoryModal({
         return [];
       }
 
-      setError(getErrorMessage(error));
+      setListError(getErrorMessage(error));
       return [];
     } finally {
       if (activeViewIdRef.current === requestViewId) {
@@ -210,20 +206,23 @@ export function DocumentHistoryModal({
     previewYDocRef.current.clear();
   }, []);
 
-  const handleRestore = useCallback(async () => {
-    const versionId = selectedVersionIdRef.current;
+  // Only the document displayed for this selection can be restored.
+  const currentPreview = preview?.viewId === viewId && preview.versionId === selectedVersionId ? preview : null;
+  const previewLoading = Boolean(selectedVersionId && previewCollabVersion && !currentPreview);
+  const visiblePreview = open && !loading && !listError && currentPreview?.doc ? currentPreview : null;
 
-    if (!viewId || !versionId || !revertCollabVersion) {
-      return;
-    }
+  const handleRestore = useCallback(async () => {
+    if (!visiblePreview || !revertCollabVersion) return;
+
+    const { versionId } = visiblePreview;
 
     setIsRestoring(true);
-    setError(null);
     try {
-      const versionRecord = versionsRef.current.find((v) => v.versionId === versionId);
+      const versionRecord = versions.find((v) => v.versionId === versionId);
 
       Log.debug('[Version] Reverting document to version', { viewId, versionId, createdAt: versionRecord?.createdAt });
       await revertCollabVersion(viewId, versionId);
+      if (activeViewIdRef.current !== viewId) return;
       Log.debug('[Version] Document reverted to version', { viewId, versionId, createdAt: versionRecord?.createdAt });
 
       // Wait for the server to broadcast the reverted state over WebSocket before
@@ -233,14 +232,17 @@ export function DocumentHistoryModal({
       // re-deliver the correct state so the editor shows reverted content on close.
       await refreshVersions();
 
-      onOpenChange(false);
+      if (activeViewIdRef.current === viewId) onOpenChange(false);
     } catch (err) {
       Log.error('Failed to restore document version', err);
-      setError(getErrorMessage(err));
+      const restoreError = getErrorMessage(err);
+
+      // A late failure belongs to the original preview, even if its doc is later reopened from cache.
+      setPreview((current) => (current === visiblePreview ? { ...visiblePreview, restoreError } : current));
     } finally {
       setIsRestoring(false);
     }
-  }, [viewId, revertCollabVersion, refreshVersions, onOpenChange]);
+  }, [viewId, visiblePreview, versions, revertCollabVersion, refreshVersions, onOpenChange]);
 
   const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
   const retryPreview = useCallback(() => {
@@ -257,17 +259,9 @@ export function DocumentHistoryModal({
   }, [open, refreshVersions]);
 
   useEffect(() => {
-    if (visibleVersions.length === 0) {
-      if (selectedVersionIdRef.current) {
-        setSelectedVersionId('');
-      }
-
-      return;
-    }
-
-    if (!visibleVersions.some((v) => v.versionId === selectedVersionIdRef.current)) {
-      setSelectedVersionId(visibleVersions[0].versionId);
-    }
+    setSelectedVersionId((current) =>
+      visibleVersions.some((v) => v.versionId === current) ? current : visibleVersions[0]?.versionId ?? ''
+    );
   }, [visibleVersions]);
 
   useEffect(() => {
@@ -317,7 +311,7 @@ export function DocumentHistoryModal({
   useEffect(() => {
     setVersions([]);
     setSelectedVersionId('');
-    setError(null);
+    setListError(null);
     setLoading(open);
     setPreview(null);
     clearPreviewDocs();
@@ -328,10 +322,6 @@ export function DocumentHistoryModal({
       clearPreviewDocs();
     };
   }, [clearPreviewDocs]);
-
-  // Never show or restore the previous selection while the next preview is loading.
-  const currentPreview = preview?.viewId === viewId && preview.versionId === selectedVersionId ? preview : null;
-  const previewLoading = Boolean(selectedVersionId && previewCollabVersion && !currentPreview);
 
   return (
     <VersionHistoryDialog
@@ -348,7 +338,8 @@ export function DocumentHistoryModal({
           onlyShowMine={onlyShowMine}
           onDateFilterChange={setDateFilter}
           onOnlyShowMineChange={setOnlyShowMine}
-          onRestoreClicked={currentPreview?.doc && !loading && revertCollabVersion ? handleRestore : undefined}
+          onRestoreClicked={visiblePreview && revertCollabVersion ? handleRestore : undefined}
+          restoreError={isRestoring ? undefined : visiblePreview?.restoreError}
           isRestoring={isRestoring}
           onClose={handleClose}
           isPro={isPro}
@@ -357,9 +348,9 @@ export function DocumentHistoryModal({
     >
       <VersionPreviewBody
         loading={loading || previewLoading}
-        error={error ?? currentPreview?.error ?? null}
-        onRetry={!error && currentPreview?.error ? retryPreview : undefined}
-        activeDoc={currentPreview?.doc ?? null}
+        error={listError ?? currentPreview?.error ?? null}
+        onRetry={!listError && currentPreview?.error ? retryPreview : undefined}
+        activeDoc={visiblePreview?.doc ?? null}
         workspaceId={workspaceId}
         viewId={viewId}
         loadView={loadView}

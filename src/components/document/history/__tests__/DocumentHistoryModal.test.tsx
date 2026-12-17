@@ -21,7 +21,7 @@ let lastEditorProps: Record<string, unknown> | null = null;
 jest.mock('@/components/editor', () => ({
   Editor: (props: Record<string, unknown>) => {
     lastEditorProps = props;
-    return null;
+    return <div data-testid='history-preview'>{(props.doc as Y.Doc).guid}</div>;
   },
 }));
 
@@ -147,9 +147,13 @@ describe('DocumentHistoryModal version preview', () => {
     expect(screen.queryByText('internal history diagnostic')).toBeNull();
   });
 
-  it('keeps the dialog open and shows public guidance when restoring fails', async () => {
+  it('keeps the preview visible after a failed restore and clears the error when selecting another version', async () => {
     const onOpenChange = jest.fn();
 
+    getCollabHistory.mockResolvedValueOnce([version, { ...version, versionId: 'version-2', name: 'Version 2' }]);
+    previewCollabVersion
+      .mockResolvedValueOnce(new Y.Doc({ guid: 'first' }))
+      .mockResolvedValueOnce(new Y.Doc({ guid: 'second' }));
     revertCollabVersion.mockRejectedValueOnce({ code: 1020, message: 'internal restore diagnostic' });
     render(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-1' />);
 
@@ -161,6 +165,62 @@ describe('DocumentHistoryModal version preview', () => {
     await screen.findByText('There was a problem processing data.');
     expect(revertCollabVersion).toHaveBeenCalledWith('view-1', 'version-1');
     expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('history-preview').textContent).toBe('first');
+    expect(restore.disabled).toBe(false);
+
+    fireEvent.click(screen.getByText('Version 2'));
+    expect(restore.disabled).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await screen.findByText('second');
+    expect(restore.disabled).toBe(false);
+    fireEvent.click(restore);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(revertCollabVersion).toHaveBeenLastCalledWith('view-1', 'version-2');
+  });
+
+  it('ignores a late restore error when another preview has replaced the original', async () => {
+    let rejectRestore!: (error: Error) => void;
+
+    getCollabHistory.mockResolvedValueOnce([version, { ...version, versionId: 'version-2', name: 'Version 2' }]);
+    previewCollabVersion
+      .mockResolvedValueOnce(new Y.Doc({ guid: 'first' }))
+      .mockResolvedValueOnce(new Y.Doc({ guid: 'second' }));
+    revertCollabVersion.mockReturnValueOnce(new Promise<void>((_, reject) => { rejectRestore = reject; }));
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    const restore = screen.getByTestId<HTMLButtonElement>('version-history-restore-button');
+
+    await screen.findByText('first');
+    fireEvent.click(restore);
+    fireEvent.click(screen.getByText('Version 2'));
+    await screen.findByText('second');
+    expect(restore.disabled).toBe(true);
+    await act(async () => { rejectRestore(new Error('late restore failure')); });
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('history-preview').textContent).toBe('second');
+    expect(restore.disabled).toBe(false);
+  });
+
+  it('leaves the new document open when a restore finishes in the previous document', async () => {
+    const onOpenChange = jest.fn();
+    let finishRestore!: () => void;
+
+    revertCollabVersion.mockReturnValueOnce(new Promise<void>((resolve) => { finishRestore = resolve; }));
+    previewCollabVersion
+      .mockResolvedValueOnce(new Y.Doc({ guid: 'first' }))
+      .mockResolvedValueOnce(new Y.Doc({ guid: 'second' }));
+    const { rerender } = render(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-1' />);
+
+    await screen.findByText('first');
+    fireEvent.click(screen.getByTestId('version-history-restore-button'));
+    rerender(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-2' />);
+    await screen.findByText('second');
+    await act(async () => { finishRestore(); });
+
+    expect(getCollabHistory.mock.calls).toEqual([['view-1'], ['view-2']]);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('history-preview').textContent).toBe('second');
   });
 
   it('forwards loadView and bindViewSync to the preview Editor so embedded databases can load', async () => {

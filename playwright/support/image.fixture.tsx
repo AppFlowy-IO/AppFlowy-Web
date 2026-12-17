@@ -87,6 +87,7 @@ const linkPage = (view_id: string, name: string, overrides: Partial<View> = {}):
 const rowBreadcrumb = query.has('row-breadcrumb') ? {
   breadcrumbs: [
     linkPage('demo', 'Dashboard Demo', { extra: { is_space: true, space_icon: 'unknown/demo' } }),
+    ...(query.has('wide-row-trail') ? [linkPage('team', 'Team')] : []),
     linkPage('tasks', 'Tasks', {
       layout: ViewLayout.Grid,
       extra: { is_space: false, is_database_container: true },

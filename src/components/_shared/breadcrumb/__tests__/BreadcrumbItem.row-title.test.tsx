@@ -53,7 +53,10 @@ function fixture(name = 'Stale view title') {
     parent_view_id: 'row-document',
     name,
     layout: ViewLayout.Document,
-    extra: { row_document: { source: { database_id: 'database', database_view_id: 'database-view', row_id: 'row' } } },
+    extra: {
+      is_space: false,
+      row_document: { source: { database_id: 'database', database_view_id: 'database-view', row_id: 'row' } },
+    },
     icon: null,
     children: [],
     is_published: false,
@@ -276,6 +279,27 @@ describe('document breadcrumb block', () => {
     f.rowDoc.destroy();
   });
 
+  it('drops a fetched parent when a refreshed metadata loader loses access to it', async () => {
+    const f = fixture();
+    const parent = { ...f.crumb, view_id: 'parent', name: 'Previous parent', extra: null, parent_view_id: 'workspace' };
+    const child = { ...parent, view_id: 'child', parent_view_id: 'parent', name: 'Child' };
+    const trail = [child];
+    const initial = jest.fn().mockResolvedValue(parent);
+    let reject!: (reason: Error) => void;
+    const updated = jest.fn(() => new Promise<View>((_, fail) => { reject = fail; }));
+    const { rerender, unmount } = render(f.block(trail, child, [], { loadViewMeta: initial }));
+
+    await screen.findByText('Previous parent');
+    rerender(f.block(trail, child, [parent], { loadViewMeta: updated }));
+    expect(updated).toHaveBeenCalledWith('parent');
+    expect(screen.getByRole('navigation').textContent).toBe('Child');
+    await act(async () => { reject(new Error('in_trash')); });
+    expect(screen.getByRole('navigation').textContent).toBe('Child');
+    unmount();
+    f.databaseDoc.destroy();
+    f.rowDoc.destroy();
+  });
+
   it('keeps the database view current while a row title changes', async () => {
     const f = fixture();
     const grid = { ...f.crumb, view_id: 'database-view', name: 'Grid', extra: null, layout: ViewLayout.Grid };
@@ -291,6 +315,45 @@ describe('document breadcrumb block', () => {
     unmount();
     f.databaseDoc.destroy();
     f.rowDoc.destroy();
+  });
+
+  it('keeps a live row ancestor subscribed while collapsed and expands again when its title shrinks', async () => {
+    const f = fixture('Unused folder name');
+    const grid = { ...f.crumb, view_id: 'database-view', name: 'Grid', extra: null };
+    const parent = { ...grid, view_id: 'parent', name: 'Page' };
+    const child = { ...grid, view_id: 'child', name: 'Child' };
+    const canvas = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      measureText: (text: string) => ({ width: text.length * 8 }),
+    } as CanvasRenderingContext2D);
+    const width = jest.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(260);
+    const observer = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
+
+    Object.defineProperty(window, 'ResizeObserver', {
+      configurable: true,
+      value: jest.fn(() => ({ observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn() })),
+    });
+    try {
+      f.cell.set(YjsDatabaseKey.data, 'Row');
+      const { unmount } = render(f.block([grid, f.crumb, parent, child], child));
+
+      await screen.findByText('Row');
+      await act(async () => { f.cell.set(YjsDatabaseKey.data, 'A much longer row title'); });
+      expect(screen.getByRole('button', { name: 'Untitled' }).getAttribute('aria-haspopup')).toBe('menu');
+      expect(f.scheduleDeferredCleanup).not.toHaveBeenCalled();
+      await act(async () => { f.cell.set(YjsDatabaseKey.data, 'Short'); });
+      expect(screen.getByText('Short')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Untitled' })).toBeNull();
+      expect(f.registerSyncContext).toHaveBeenCalledTimes(1);
+      unmount();
+      expect(f.scheduleDeferredCleanup).toHaveBeenCalledTimes(1);
+    } finally {
+      canvas.mockRestore();
+      width.mockRestore();
+      if (observer) Object.defineProperty(window, 'ResizeObserver', observer);
+      else Reflect.deleteProperty(window, 'ResizeObserver');
+      f.databaseDoc.destroy();
+      f.rowDoc.destroy();
+    }
   });
 
   it('uses the primary cell for a new row without a folder entry', async () => {
