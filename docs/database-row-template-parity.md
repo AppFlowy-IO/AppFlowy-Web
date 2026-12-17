@@ -167,6 +167,22 @@ Both use the same serialized rule and reopen without changing the time zone.
   the link. Verify a source field rename and restoring a trashed row in its
   original position. Open two linked grids for the same source, remove one
   and use **New** in the other. Check legacy archives without `is_linked`.
+- **Linked grid archives.** Edit only the parent text of a legacy template,
+  then duplicate the original. Both saves must preserve view settings, row
+  order and the permission source while omitting source rows and template
+  metadata. Repeat with a self-link missing `is_linked`. Owned grids keep
+  their nested templates and repeat settings.
+- **Linked row creation.** With the draft open, change the source and try
+  **New** with inherited, named and blank defaults. Use the current source
+  catalog and ignore retired templates in the archive. Disconnect or restore
+  the source while a body loads and verify that creation stops. Compare
+  `draft.test.ts` and `useNewRowTemplateDispatch.test.tsx` with Desktop's
+  `linked_row_template_archive_test.dart`.
+- **Linked calendars and relations.** Select a calendar slot and check the
+  current default, its body and an explicit blank override. Create a row
+  with an uncached legacy body and a two-way relation. Verify that private
+  field menus and row editors cannot use the creation callbacks to delete
+  reciprocal fields or submit a first body under a draft view ID.
 - **Resolution.** Resolve `appflowy_template_variables`,
   `appflowy_template_fields`, `template_when` and the **This row** relation
   filter on a copy. Preserve fixed values. Existing-page Apply keeps the

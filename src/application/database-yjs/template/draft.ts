@@ -226,12 +226,7 @@ export class TemplateDraft {
     let preview = this.databases.get(databaseId);
 
     if (!preview) {
-      preview = new DraftDatabase(
-        { ...archive, views: [view], row_templates_meta: undefined },
-        this.doc.guid,
-        true,
-        this.changed
-      );
+      preview = new DraftDatabase({ ...archive, views: [view] }, this.doc.guid, true, this.changed);
       this.databases.set(preview.id, preview);
     } else {
       if (!preview.linked) throw new Error('Cannot link an owned template draft');
