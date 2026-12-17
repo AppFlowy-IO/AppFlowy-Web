@@ -585,6 +585,24 @@ test.describe('table interactions', () => {
     });
   }
 
+  test('alignment hover keeps the checkmark and only keyboard navigation shows an outline', async ({ page }) => {
+    await open(page, 'Column');
+    await button(page, 'Align').focus();
+    await page.keyboard.press('ArrowRight');
+    const left = page.getByRole('menuitemradio', { name: 'Left' });
+    const center = page.getByRole('menuitemradio', { name: 'Center' });
+
+    await expect(left).toBeFocused();
+    await expect(left).toHaveCSS('outline-width', '2px');
+    await center.hover();
+    await expect(center).toBeFocused();
+    await expect(center).toHaveCSS('outline-width', '0px');
+    await expect(left).toBeChecked();
+    await expect(center).not.toBeChecked();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemradio', { name: 'Right' })).toHaveCSS('outline-width', '2px');
+  });
+
   test('first row menu uses shared controls and keyboard navigation', async ({ page }) => {
     await open(page, 'Row', 0, 0);
     const toggle = page.getByRole('switch', { name: 'Header row' });

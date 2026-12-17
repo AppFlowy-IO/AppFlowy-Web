@@ -298,6 +298,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## Simple Table data integrity (2026-12-16)
 
+- Alignment options use the hover fill without a blue outline, including when moving from keyboard navigation to pointer hover. Preserve the checked direction and visible keyboard focus.
 - Use a dedicated diagonal resize icon button at the table corner. Its tooltip explains dragging both axes and clicking to add one row and one column.
 - Switching directly from Cell actions to Row or Column actions must leave only the requested menu open, including when a cell submenu was visible. Check the alignment tick and keyboard focus against the rendered text after inherited and explicit changes. Mixed rows and columns have no tick.
 - Row and column menu correction (2026-12-17). Preserve the 20px circular grips, 14px two-line glyphs, original compact action icons and square-edged menu rows. Verify both grips open and closed in both themes separately from cell and block actions.
