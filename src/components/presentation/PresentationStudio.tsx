@@ -38,6 +38,7 @@ import {
 import { aiMapUpgradeMessage, CUSTOM_SLIDE_MESSAGE, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
+import { savedDeckScene } from './server-scene';
 import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
 import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
@@ -260,8 +261,11 @@ export default function PresentationStudio({
     () => activeDeck?.plan.slides.some((slide) => slideSourceIds(slide).length > 0),
     [activeDeck]
   );
+  // A failed regeneration may have read the row without the properties the saved deck cites.
+  const includeSavedProperties = activeDeck?.options?.includeProperties ?? (incoming.kind === 'row');
+  const missingEvidence = !snapshot.serverSource || (includeSavedProperties && snapshotEvidence?.includeProperties === false);
   const needsSources = mode === 'slides' && stage === 'preview' && loadedIdentity === identity &&
-    !!activeDeck?.version && hasCitations && !snapshot.serverSource && !otherPage && !busy;
+    !!activeDeck?.version && hasCitations && missingEvidence && !otherPage && !busy;
   const sourceFailed = needsSources && failedSourceKey === deckKey;
   const pageCheckDue = sharedDeck && deckPage?.key !== deckKey &&
     ((canWrite && sourceChanged) || (needsSources && !sourceFailed));
@@ -425,7 +429,7 @@ export default function PresentationStudio({
     const controller = new AbortController();
     const read = {
       allowWebSearch: false,
-      includeProperties: activeDeck.options?.includeProperties ?? (incoming.kind === 'row'),
+      includeProperties: includeSavedProperties,
     };
 
     void loadSourceSnapshot(scope.workspaceId, scope.pageId, read, controller.signal)
@@ -438,7 +442,7 @@ export default function PresentationStudio({
         if (!controller.signal.aborted) setFailedSourceKey(deckKey);
       });
     return () => controller.abort();
-  }, [readSources, activeDeck, scope, deckKey, incoming.kind, setSnapshot]);
+  }, [readSources, activeDeck, scope, deckKey, incoming.kind, includeSavedProperties, setSnapshot]);
 
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
   function persistSession(patch: Partial<PresentationSession>) {
@@ -1050,7 +1054,7 @@ export default function PresentationStudio({
                     void generate('slides', prepared);
                   }}
                   onSource={(id) => {
-                    const saved = activeDeck?.scene?.value.citations?.[id];
+                    const saved = savedDeckScene(activeDeck, scope.workspaceId)?.citations?.[id];
 
                     if (saved?.url && onSource) {
                       onSource(id, undefined, saved);

@@ -26,9 +26,16 @@ def source_figures(blocks):
                     for cell in row.get('cells', []):
                         yield cell.get('text', '')
             yield from visible(block.get('children', []))
-    number = re.compile(r'(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?')
-    return {value.replace(',', '') for text in visible(blocks)
-            for value in number.findall(unicodedata.normalize('NFKC', text))}
+    number = re.compile(r'(?<![\d.+-])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?')
+    return {value.replace(',', '').removeprefix('+') for text in visible(blocks)
+            for value in number.findall(unicodedata.normalize('NFKC', text).replace('−', '-'))}
+
+
+def anchor_value(anchor, html):
+    value = unicodedata.normalize('NFKC', anchor).replace('−', '-').removeprefix('+')
+    if value.isdigit() and re.search(r'[$€£¥]\s*' + value + r',000(?!\d|\.\d)', html):
+        return value + '000'
+    return value.replace(',', '')
 
 
 def sha(data):
@@ -127,8 +134,7 @@ def compare(root, astra=None, *, direct_astra=None, astra_appflowy=False):
             opts = result['request']['options']
             source = json.loads((folder / 'source.json').read_text())
             figures = source_figures(source.get('blocks', []))
-            if not all(a.replace(',', '') in figures or
-                       (a.isdigit() and int(a) >= 90 and a + '000' in figures) for a in task['anchors']):
+            if not all(anchor_value(a, task['html']) in figures for a in task['anchors']):
                 raise ValueError(f'Missing numeric source anchor for {stage}/{group}/{key}')
             plan = json.loads((folder / 'plan.json').read_text())
             fixed = group.startswith('fixed')
@@ -146,6 +152,9 @@ def compare(root, astra=None, *, direct_astra=None, astra_appflowy=False):
                     or result['reopened'] is not True or job['state'] != 'succeeded'
                     or result['exportJob']['state'] != 'succeeded'):
                 raise ValueError(f'Invalid or reused job for {stage}/{group}/{key}')
+            if (export.get('artifactId') != job['artifactId']
+                    or export.get('sourceRevision') != job['sourceRevision']):
+                raise ValueError(f'Export does not match generation for {stage}/{group}/{key}')
             jobs.update([job['id'], export['id']])
             pptx = batch / f'{key}.pptx'
             captured = json.loads((folder / 'scene.json').read_text())

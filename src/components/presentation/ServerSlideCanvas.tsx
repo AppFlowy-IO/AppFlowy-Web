@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
+import { savedDeckScene } from './server-scene';
 
 import type { PresentationScope } from './server-contract';
 import type { DeckScene, SceneElement } from './server-scene';
@@ -75,10 +76,7 @@ export function ServerSlideSceneProvider({
 }) {
   const key = `${scope.workspaceId}:${deck.id}:${deck.version}`;
   // A deck read with its scene (loadSavedDeck, runGeneration) only needs its images.
-  const known =
-    deck.scene?.workspaceId === scope.workspaceId && deck.scene.id === deck.id && deck.scene.version === deck.version
-      ? deck.scene.value
-      : undefined;
+  const known = savedDeckScene(deck, scope.workspaceId);
   const images = useMemo(createSceneImages, [key]);
   const [state, setState] = useState<SceneState>(() => ({
     key,
@@ -250,7 +248,7 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
       boxSizing: 'border-box',
       fontSize: cell.size,
       fontWeight: cell.bold ? 700 : 400,
-      color: rgb(cell.color),
+      color: tableInk(rgb(cell.fill), rgb(cell.color)),
       background: rgb(cell.fill),
       textAlign: cell.right ? 'right' : 'left',
       verticalAlign: 'middle',
@@ -372,9 +370,11 @@ function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'char
                 }}
               >
                 <div>{item.label}</div>
-                <div style={{ marginTop: 4 }}>
-                  {item.value} {element.unit}
-                </div>
+                {element.labels !== false && (
+                  <div style={{ marginTop: 4 }}>
+                    {item.value} {element.unit}
+                  </div>
+                )}
               </div>
             </foreignObject>
           </g>

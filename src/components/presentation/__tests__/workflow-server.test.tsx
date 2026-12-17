@@ -63,6 +63,9 @@ jest.mock('../SlidesWorkflow', () => ({
       </button>
       <button onClick={() => props.onOptions({ ...props.options, reviewOutline: true })}>Review first</button>
       <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: true })}>Search the web</button>
+      <button onClick={() => props.onOptions({ ...props.options, includeProperties: false })}>Exclude properties</button>
+      <button onClick={() => props.onStage('setup')}>Regenerate deck</button>
+      <button onClick={() => props.onStage('preview')}>Return to saved deck</button>
       <button onClick={props.onStyles}>Styles</button>
       <button onClick={() => void props.onDownload?.('export-retry-id', new AbortController().signal)}>Download</button>
       <span data-testid='allowance'>{props.remainingSlides}</span>
@@ -211,6 +214,20 @@ const savedOptions = { audience: '', slideCount: 8, instructions: '', includePro
 const readsDifferentlyWithWebSearch = async (_workspace: string, _page: string, read?: { allowWebSearch?: boolean }) =>
   read?.allowWebSearch ? changedSource : source;
 
+test('returning after a failed regeneration restores the properties cited by the saved deck', async () => {
+  run.mockRejectedValue(new PresentationAPIError('The AI service is busy.', 'AI_EXECUTION_BUSY', 503));
+  openSavedDeck(true, { options: savedOptions });
+  await screen.findByText('loaded');
+  fireEvent.click(screen.getByText('Regenerate deck'));
+  fireEvent.click(screen.getByText('Exclude properties'));
+  fireEvent.click(screen.getByText('Generate'));
+  await screen.findByText('The AI service is busy.');
+  expect(jest.mocked(loadSourceSnapshot).mock.calls.at(-1)?.[2]).toMatchObject({ includeProperties: false });
+  fireEvent.click(screen.getByText('Return to saved deck'));
+  await waitFor(() => expect(jest.mocked(loadSourceSnapshot).mock.calls.at(-1)?.[2])
+    .toMatchObject({ includeProperties: true, allowWebSearch: false }));
+});
+
 test('a failed generation under other settings does not report the deck’s page as changed', async () => {
   jest.mocked(loadSourceSnapshot).mockImplementation(readsDifferentlyWithWebSearch);
   run.mockRejectedValue(new PresentationAPIError('The AI service is busy.', 'AI_EXECUTION_BUSY', 503));
@@ -326,7 +343,7 @@ test('saved excerpts keep current page checks and cannot reopen a deleted block'
   const citations = {
     [blockCitation('removed', 'earlier')]: { pageId: 'page', blockId: 'removed', excerpt: 'Original wording' },
   };
-  const scene = { value: { citations } } as unknown as SavedDeck['scene'];
+  const scene = { id: olderDeck.id, version: olderDeck.version, workspaceId: 'workspace', value: { citations } } as unknown as SavedDeck['scene'];
 
   jest.mocked(loadSourceSnapshot).mockResolvedValue(page);
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite

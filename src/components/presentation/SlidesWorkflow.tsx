@@ -17,6 +17,7 @@ import FullscreenControl from './FullscreenControl';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
+import { savedDeckScene } from './server-scene';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
@@ -129,7 +130,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const previewRef = useRef<HTMLDivElement>(null);
   // An empty historical projection still means the original evidence was unavailable.
   // Never substitute today's wording for an omitted or deleted historical passage.
-  const savedCitations = props.activeDeck?.scene?.value.citations;
+  const scene = savedDeckScene(props.activeDeck, props.scope?.workspaceId);
+  const savedCitations = scene?.citations;
   const citations = useMemo(
     () => resolveCitations(plan?.slides.flatMap(slideSourceIds) ?? [], sourceSnapshot),
     [plan, sourceSnapshot]
@@ -140,13 +142,20 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     return new Map(Object.entries(savedCitations).map(([id, citation]) => [id, {
       ...citation,
       saved: true,
-      excerpt: citation.excerpt || 'The original excerpt is unavailable.',
+      canOpen: !!citation.url || citations.has(id),
+      excerpt: citation.excerpt,
     }]));
   }, [sourceSnapshot, citations, savedCitations]);
-  const identities = useMemo(
-    () => citedBy(sourceIdentities(sourceSnapshot), citations),
-    [sourceSnapshot, citations]
-  );
+  const identities = useMemo(() => {
+    const known = citedBy(sourceIdentities(sourceSnapshot), citations);
+
+    // Measurements and line ranges may share a navigation target but have distinct saved excerpts.
+    for (const id of Object.keys(savedCitations ?? {})) {
+      if (/:(?:figure|lines):\d+-\d+$/.test(id)) known.set(id, JSON.stringify(['span', id]));
+    }
+
+    return known;
+  }, [sourceSnapshot, citations, savedCitations]);
   const sourceReferences = useMemo(
     () => numberSlideSources(plan, sourceDetails, identities),
     [plan, sourceDetails, identities]
@@ -352,13 +361,14 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   <p role='status' className='ps-notes'>Loading sources…</p>
                 ) : props.onRetrySources ? (
                   <Notice>Couldn’t load sources. <Action onClick={props.onRetrySources}>Try again</Action></Notice>
-                ) : (
+                ) : null}
+                {(savedCitations || (!props.loadingSources && !props.onRetrySources)) && (
                   <SourceLinks ids={slideSourceIds(slide)} references={sourceReferences} onSource={onSource} />
                 )}
                 <p className='ps-notes'>{slide.notes || 'No speaker notes.'}</p>
                 {[...new Set([
                   ...slide.warnings,
-                  ...(props.activeDeck?.scene?.value.slides.find((item) => item.id === slide.id)?.warnings ?? []),
+                  ...(scene?.slides.find((item) => item.id === slide.id)?.warnings ?? []),
                 ])].map((warning) => (
                   <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, sourceDetails)}</Notice>
                 ))}

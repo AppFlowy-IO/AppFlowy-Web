@@ -78,7 +78,7 @@ export function SourceLinks({
                   {reference.retrievedAt
                     ? 'Retrieved ' + reference.retrievedAt
                     : 'Saved evidence' + (reference.revision ? ' · revision ' + reference.revision.slice(0, 12) : '')}
-                  {' · Open current source'}
+                  {reference.canOpen ? ' · Open current source' : ' · Current source unavailable'}
                 </span>
               ) : (
                 <span className='text-xs opacity-75'>Saved excerpt unavailable</span>

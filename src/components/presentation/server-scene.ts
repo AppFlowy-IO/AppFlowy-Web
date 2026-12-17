@@ -1,4 +1,13 @@
 import type { Theme } from './server-contract';
+import type { SavedDeck } from './types';
+
+/** Geometry, citations and warnings must all belong to this workspace and deck version. */
+export function savedDeckScene(deck?: SavedDeck, workspaceId?: string): DeckScene | undefined {
+  const scene = deck?.scene;
+
+  return workspaceId && deck?.version && scene?.workspaceId === workspaceId
+    && scene.id === deck.id && scene.version === deck.version ? scene.value : undefined;
+}
 
 /** The server scene is the geometry used by the native PowerPoint renderer (1280 × 720). */
 export interface SceneBounds {

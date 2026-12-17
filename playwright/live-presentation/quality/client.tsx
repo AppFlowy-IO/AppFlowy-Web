@@ -6,7 +6,7 @@ import {
   assessPresentation, exportDeck, loadSavedDeck, loadSourceSnapshot, runGeneration, tryOpenReusableGeneration,
 } from '../../../src/components/presentation/presentation-client';
 import {
-  generationRequest, reviewedStyleToStyle, themeToStyle,
+  generationRequest, reviewedStyleToStyle, serverOptions, themeToStyle,
 } from '../../../src/components/presentation/server-adapter';
 import { getPresentationStatus, PresentationAPIError, readArtifact } from '../../../src/components/presentation/server-client';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from '../../../src/components/presentation/ServerSlideCanvas';
@@ -53,8 +53,8 @@ export async function run(scope: PresentationScope, task: Case, template: Versio
 function sourceFigures(blocks: ServerSourceBlock[]) {
   const figures = new Set<string>();
   const read = (text: string) => {
-    for (const value of text.normalize('NFKC').match(/(?<![\d.])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g) ?? [])
-      figures.add(value.replace(/,/g, ''));
+    for (const value of text.normalize('NFKC').replace(/−/g, '-').match(/(?<![\d.+-])[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g) ?? [])
+      figures.add(value.replace(/,/g, '').replace(/^\+/, ''));
   };
   const field = (value: Json | undefined, name: string) =>
     value && typeof value === 'object' && !Array.isArray(value) ? value[name] : undefined;
@@ -78,6 +78,17 @@ function sourceFigures(blocks: ServerSourceBlock[]) {
   return figures;
 }
 
+// Several kit checks abbreviate thousands. Expand only amounts actually written
+// in full in this case, so a percentage such as 95 cannot match 95,000.
+function anchorValue(anchor: string, html: string) {
+  const value = anchor.normalize('NFKC').replace(/−/g, '-').replace(/^\+/, '');
+
+  if (/^\d+$/.test(value) && new RegExp('[$€£¥]\\s*' + value + ',000(?!\\d|\\.\\d)').test(html))
+    return value + '000';
+
+  return value.replace(/,/g, '');
+}
+
 function sameTemplate(actual: VersionedId | null | undefined, approved: VersionedId) {
   return actual?.id === approved.id && actual.version === approved.version;
 }
@@ -92,6 +103,9 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
   if (task.group.endsWith('template') !== !!template) throw new Error('Missing or unexpected template.');
 
   const options = task.options;
+  const countMode = task.group.startsWith('fixed') ? 'preset' : 'auto';
+
+  if (serverOptions(options).slideCountMode !== countMode) throw new Error('Incorrect slide count mode.');
   const style = template
     ? reviewedStyleToStyle((await readArtifact<ReviewedStyle>(scope, template.id, template.version)).content, false)
     : undefined;
@@ -101,8 +115,7 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
   if (!resolved || !resolved.sources.some((item) => item.pageId === scope.pageId))
     throw new Error('The imported source is unavailable.');
   const figures = sourceFigures(resolved.blocks);
-  const present = (value: string) => figures.has(value.replace(/,/g, ''))
-    || (/^\d+$/.test(value) && Number(value) >= 90 && figures.has(value + '000'));
+  const present = (value: string) => figures.has(anchorValue(value, task.html));
 
   if (!task.anchors.every(present))
     throw new Error('Source import missed a selected figure. Inspect the editor before generating.');
@@ -118,7 +131,7 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
 
   if (template ? !sameTemplate(request.style, template) : request.style != null)
     throw new Error('The generation request does not match the approved template.');
-  if (request.options.slideCount !== (task.group.startsWith('fixed') ? 6 : null)
+  if (request.options.slideCountMode !== countMode || request.options.slideCount !== (countMode === 'preset' ? 6 : null)
     || request.options.allowWebSearch || request.options.reviewOutline || !request.options.instructions)
     throw new Error('The effective request differs from the case.');
   if (await tryOpenReusableGeneration(input)) throw new Error('A reusable result exists. Use a fresh test page.');
@@ -138,6 +151,9 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
     throw new Error('The rendered scene does not match the approved template.');
   const generatedMs = Math.round(performance.now() - submitted);
   const file = await exportDeck(scope, { id: deck.id, version: deck.version }, crypto.randomUUID(), undefined, record);
+  if (job.artifactId !== deck.id || job.resultVersion !== deck.version
+    || file.job.artifactId !== deck.id || file.job.sourceRevision !== job.sourceRevision)
+    throw new Error('The export does not belong to the generated deck and source revision.');
   const reopened = await loadSavedDeck(scope, deck.id, deck.version);
   const afterReopen = await getPresentationStatus(scope);
 

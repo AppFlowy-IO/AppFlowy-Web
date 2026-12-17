@@ -38,10 +38,10 @@ async function importSource(page: Page, task: Case) {
     data.setData('text/html', html);
     target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, task.html);
-  await expect(editor).toContainText('Presentation requirements');
+  await expect.poll(async () => (await editor.textContent())?.includes('Presentation requirements')).toBe(true);
   await expect(editor.locator('table').first()).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(editor).toContainText('Presentation requirements');
+  await expect.poll(async () => (await editor.textContent())?.includes('Presentation requirements')).toBe(true);
   return pageId;
 }
 
@@ -66,7 +66,7 @@ async function reviewedTemplate(page: Page, file: string): Promise<VersionedId> 
   const payload = await (await saved).json();
 
   expect(payload.code).toBe(0);
-  expect(payload.data.content.templateSlides).toHaveLength(8);
+  expect(payload.data.content.templateSlides.length).toBe(8);
   await page.reload({ waitUntil: 'domcontentloaded' });
   return payload.data.content.reference;
 }
@@ -85,7 +85,7 @@ test('capture fresh presentation pairs on one explicitly selected release', asyn
   const templateFile = path.join(root, 'Consulting-Strategy-Template.pptx');
 
   expect(digest(await readFile(templateFile))).toBe(matrix.templateHash);
-  expect(matrix.tasks).toHaveLength(40);
+  expect(matrix.tasks.length).toBe(40);
   expect(new Set(matrix.tasks.map((task) => task.group + '/' + task.key)).size).toBe(40);
   for (const task of matrix.tasks) {
     expect(digest(task.html)).toBe(task.sourceHash);
@@ -95,6 +95,7 @@ test('capture fresh presentation pairs on one explicitly selected release', asyn
     expect(task.options.designMode).toBe(task.group.endsWith('template') ? 'template' : 'auto');
     expect(task.options.slideCountMode).toBe(task.group.startsWith('fixed') ? 'fixed' : 'auto');
     expect(task.options.slideCount).toBe(6);
+    expect(task.options.slideCountSelection).toBe(task.group.startsWith('fixed') ? 'preset' : undefined);
     expect(task.options.allowWebSearch).toBe(false);
     expect(task.options.instructionsEnabled).toBe(true);
   }
@@ -150,7 +151,7 @@ test('capture fresh presentation pairs on one explicitly selected release', asyn
       await writeFile(path.join(batch, task.key + '.pptx'), bytes, { flag: 'wx', mode: 0o600 });
       for (const key of ['source', 'scene', 'plan'] as const) await save(path.join(folder, key + '.json'), result[key]);
 
-      if (task.group.startsWith('fixed')) expect(result.scene.slides).toHaveLength(6);
+      if (task.group.startsWith('fixed')) expect(result.scene.slides.length).toBe(6);
       for (let i = 0; i < result.scene.slides.length; i++) {
         for (const miniature of [false, true]) {
           await page.evaluate(async ({ index, miniature }) => {

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from benchmark import compare, GROUPS, score_pairs, sha, source_figures
+from benchmark import anchor_value, compare, GROUPS, score_pairs, sha, source_figures
 
 
 class BenchmarkTest(unittest.TestCase):
@@ -25,7 +25,7 @@ class BenchmarkTest(unittest.TestCase):
                 tasks.append({
                     'group': group, 'key': key, 'sourceHash': 'hash',
                     'instructionHash': sha(options['instructions'].encode()), 'options': options,
-                    'anchors': ['12'], 'check': 'Review',
+                    'html': '12 items', 'anchors': ['12'], 'check': 'Review',
                 })
                 for release in ['before', 'after']:
                     self.case(release, group, key, options)
@@ -63,7 +63,8 @@ class BenchmarkTest(unittest.TestCase):
             }},
             'job': {'id': job, 'state': 'succeeded', 'kind': 'slides', 'committedUnits': len(slides),
                     'artifactId': job, 'resultVersion': 1, 'sourceRevision': 'source'},
-            'exportJob': {'id': job + '-export', 'state': 'succeeded', 'kind': 'export', 'committedUnits': 1},
+            'exportJob': {'id': job + '-export', 'state': 'succeeded', 'kind': 'export', 'committedUnits': 1,
+                          'artifactId': job, 'sourceRevision': 'source'},
         }))
 
     def test_blind_review_has_no_results_or_job_ids(self):
@@ -82,13 +83,20 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(jobs[0]['generation ms'], '2')
         self.assertTrue(all(row['billed amount'] == row['actual model'] == '' for row in jobs))
 
+    def test_thousands_require_an_explicit_currency_amount_in_the_input(self):
+        self.assertEqual(anchor_value('240', 'Shortfall $240,000.'), '240000')
+        self.assertEqual(anchor_value('650', 'Price €650,000'), '650000')
+        self.assertEqual(anchor_value('95', 'Goal 95%, budget $195,000'), '95')
+        self.assertEqual(anchor_value('−1.2', 'Change −1.2%'), '-1.2')
+        self.assertEqual(anchor_value('+1.2', 'Change +1.2%'), '1.2')
+
     def test_source_anchors_use_whole_numbers_from_visible_text_only(self):
-        blocks = [{'id': 'block-12', 'text': '112 customers and 11.2% growth', 'children': [
+        blocks = [{'id': 'block-12', 'text': '112 customers, 11.2% growth, −12 sales, -1.2% delta', 'children': [
             {'text': '1,200 units', 'semantic': {'table': {'rows': [
                 {'cells': [{'text': '€650,000'}]}
             ]}}}
         ]}]
-        self.assertEqual(source_figures(blocks), {'112', '11.2', '1200', '650000'})
+        self.assertEqual(source_figures(blocks), {'112', '11.2', '1200', '650000', '-12', '-1.2'})
         path = self.root / 'after/fixed-ai/01/source.json'
         path.write_text(json.dumps({'revision': 'source', 'blocks': blocks}))
         with self.assertRaisesRegex(ValueError, 'Missing numeric source anchor'):
@@ -110,6 +118,16 @@ class BenchmarkTest(unittest.TestCase):
             path.write_text(original)
         (self.root / 'after/template.json').unlink()
         with self.assertRaisesRegex(ValueError, 'approved template'):
+            compare(self.root)
+        self.assertFalse((self.root / 'review').exists())
+
+    def test_swapped_export_receipts_are_rejected(self):
+        paths = [self.root / 'after/fixed-ai' / case / 'result.json' for case in ('01', '02')]
+        first, second = (json.loads(path.read_text()) for path in paths)
+        first['exportJob'], second['exportJob'] = second['exportJob'], first['exportJob']
+        for path, result in zip(paths, [first, second]):
+            path.write_text(json.dumps(result))
+        with self.assertRaisesRegex(ValueError, 'Export does not match generation'):
             compare(self.root)
         self.assertFalse((self.root / 'review').exists())
 

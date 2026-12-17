@@ -34,6 +34,11 @@ class ExportTest(unittest.TestCase):
             same = list(inspect_pages(slides, render([(value.replace('−', '-'), 10)])))
             self.assertEqual(same[0][2], 0)
 
+    def test_quarter_and_value_are_not_interchangeable(self):
+        slides = [{'elements': [{'kind': 'text', 'text': 'Q1 2'}]}]
+        lost = list(inspect_pages(slides, render([('Q2', 10), ('1', 50)])))
+        self.assertEqual(lost[0][2], 2)
+
     def test_detects_off_slide_and_overlapping_words(self):
         result = list(inspect_pages(self.slides, render(self.words + [('x', 348), ('y', 953)])))
         self.assertEqual(result[0][-2:], (1, 1))

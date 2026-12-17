@@ -144,7 +144,7 @@ test('rejects unsupported image formats without hiding the rest of the deck', as
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-test('narrow charts keep label proportions and wrap each complete label inside its own column', async () => {
+test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })
   );
@@ -158,6 +158,7 @@ test('narrow charts keep label proportions and wrap each complete label inside i
           {
             id: 'chart',
             kind: 'chart',
+            labels,
             bounds: { x: 64, y: 280, width: 704, height: 330 },
             unit: 'answers',
             items,
@@ -172,6 +173,8 @@ test('narrow charts keep label proportions and wrap each complete label inside i
   render(<Preview />);
   const charts = await screen.findAllByRole('img', { name: /v2 Clear instructions/ });
 
+  const numbersVisible = labels !== false;
+
   for (const chart of charts) {
     expect(chart.getAttribute('viewBox')).toBe('0 0 704 330');
     expect(chart.getAttribute('preserveAspectRatio')).not.toBe('none');
@@ -180,7 +183,7 @@ test('narrow charts keep label proportions and wrap each complete label inside i
     expect(labels).toHaveLength(items.length);
     labels.forEach((label, index) => {
       expect(label.textContent).toContain(items[index].label);
-      expect(label.textContent).toContain(`${items[index].value} answers`);
+      expect(label.textContent?.includes(`${items[index].value} answers`)).toBe(numbersVisible);
       expect((label.firstElementChild as HTMLElement).style.overflowWrap).toBe('anywhere');
       if (index + 1 < labels.length) {
         expect(Number(label.getAttribute('x')) + Number(label.getAttribute('width'))).toBeLessThan(
