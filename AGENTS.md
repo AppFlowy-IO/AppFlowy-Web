@@ -298,6 +298,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## Simple Table data integrity (2026-12-16)
 
+- Start with a caret in a different cell or a dragged range, then open Cell, Row or Column actions. Release the old Slate selection when the menu opens. Verify one outline, no stale highlight after Escape and a fresh selection on the next click.
 - Keep floating toolbar Align visible and disabled in table cells. Cell actions outline only the target cell while open. Check dismissal, submenu navigation, and direct switches to row and column actions.
 - Keep Reset alignment visible in Cell actions → Align. Disable it while the cell inherits alignment and enable it for an explicit cell override.
 - Match Flutter’s 30px rounded hover fill for row and column actions and alignment. Distribute columns uses a filtered image and must stay transparent behind the icon on hover. The default background swatch is blank, with a blue border when selected. Verify reset and reload.

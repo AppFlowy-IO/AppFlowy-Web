@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Editor, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -135,6 +136,11 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const update = (data: Record<string, unknown>) => CustomEditor.updateTableData(editor, cell?.blockId ?? id, data);
   const toggle = (next: boolean) => {
     if (!next && !open) return;
+    // The menu owns the target highlight until it closes. Release any prior cell range.
+    if (next && editor.selection && Editor.above(editor, { at: editor.selection.anchor, match: isSimpleTableCellNode })) {
+      Transforms.deselect(editor);
+    }
+
     context.setInteraction(next ? axis : null);
     if (!next) context.setHoveringCell(null);
   };

@@ -471,6 +471,35 @@ test.describe('table interactions', () => {
     });
   }
 
+  for (const kind of ['Cell', 'Row', 'Column']) {
+    test(kind + ' actions release a previous cell selection', async ({ page }) => {
+      const selected = table(page).locator('.simple-table-cell-selected');
+      const outline = table(page).locator('.simple-table-menu-selection:visible');
+
+      await cell(page, 2, 0).locator('[data-slate-string]').click();
+      await expect(selected).toHaveText(['Golf']);
+      await open(page, kind, 0, 1);
+      await expect(selected).toHaveCount(0, { timeout: 3000 });
+      await expect(outline).toHaveCount(1);
+      await expect(outline).toHaveClass(new RegExp(kind.toLowerCase()));
+      await page.keyboard.press('Escape');
+      await expect(outline).toHaveCount(0);
+      await expect(selected).toHaveCount(0);
+      await cell(page, 1, 2).locator('[data-slate-string]').click();
+      await expect(selected).toHaveText(['Fox']);
+    });
+  }
+
+  test('column actions release a dragged range without changing the cells', async ({ page }) => {
+    await drag(page, [1, 0], [2, 1]);
+    await open(page, 'Column', 0, 2);
+    await expect(table(page).locator('.range-cell')).toHaveCount(0, { timeout: 3000 });
+    await expect(table(page).locator('.simple-table-menu-selection.column')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(table(page).locator('.simple-table-cell-selected')).toHaveCount(0);
+    await check(page, initial);
+  });
+
   test('floating Align stays visible and disabled in cells and works in a paragraph', async ({ page }) => {
     const toolbar = page.getByTestId('selection-toolbar');
     const align = toolbar.getByRole('button', { name: 'Align', exact: true });
