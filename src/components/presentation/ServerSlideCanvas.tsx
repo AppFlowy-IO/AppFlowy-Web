@@ -238,12 +238,31 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
   const table = useRef<HTMLTableElement>(null);
   const header = rgb(element.accent);
   const ink = tableInk(TABLE_SURFACE, rgb(element.color));
+  const grid = element.layout;
+  const cellStyle = (row: number, column: number): CSSProperties | undefined => {
+    const cell = grid?.cells[row]?.[column];
+
+    if (!grid || !cell) return;
+
+    return {
+      height: grid.heights[row],
+      padding: grid.padding[1] + 'px ' + grid.padding[0] + 'px',
+      boxSizing: 'border-box',
+      fontSize: cell.size,
+      fontWeight: cell.bold ? 700 : 400,
+      color: rgb(cell.color),
+      background: rgb(cell.fill),
+      textAlign: cell.right ? 'right' : 'left',
+      verticalAlign: 'middle',
+      whiteSpace: 'pre-wrap',
+    };
+  };
 
   // Measure in scene units once, so resizing and thumbnails retain identical wrapping.
   useLayoutEffect(() => {
     const node = table.current;
 
-    if (!node) return;
+    if (!node || element.layout) return;
     const fit = () => {
       // The export uses 15 pt (20 scene pixels) for ordinary tables.
       for (let size = 20; size >= 12; size--) {
@@ -282,10 +301,11 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
             background: TABLE_SURFACE,
           }}
         >
+          {grid && <colgroup>{grid.widths.map((width, col) => <col key={col} style={{ width }} />)}</colgroup>}
           <thead style={{ background: header, color: tableInk(header, '#FFFFFF') }}>
             <tr>
               {element.columns.map((cell, i) => (
-                <th key={i} scope='col' style={{ padding: '4.8px 9.6px', fontWeight: 700, textAlign: 'left' }}>
+                <th key={i} scope='col' style={cellStyle(0, i) ?? { padding: '4.8px 9.6px', fontWeight: 700, textAlign: 'left' }}>
                   {cell}
                 </th>
               ))}
@@ -295,7 +315,7 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
             {element.rows.map((row, i) => (
               <tr key={i}>
                 {row.map((cell, j) => (
-                  <td key={j} style={{ padding: '4.8px 9.6px', border: `1px solid ${header}` }}>
+                  <td key={j} style={cellStyle(i + 1, j) ?? { padding: '4.8px 9.6px', border: `1px solid ${header}` }}>
                     {cell}
                   </td>
                 ))}

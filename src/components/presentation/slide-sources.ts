@@ -5,6 +5,9 @@ import type { ServerSourceBlock } from './server-contract';
 import type { PageSnapshot, Slide, SourceBlock, StoryPlan } from './types';
 
 export interface SourceDetails {
+  saved?: boolean;
+  revision?: string | null;
+  retrievedAt?: string | null;
   documentTitle: string;
   section?: string;
   excerpt: string;

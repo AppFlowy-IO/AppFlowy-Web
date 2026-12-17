@@ -80,7 +80,7 @@ interface Props {
   initialMode?: Mode;
   presentMindMap?: boolean;
   onClose?: () => void;
-  onSource?: (id: string, source?: PageSnapshot) => void;
+  onSource?: (id: string, source?: PageSnapshot, saved?: import('./server-scene').SavedCitation) => void;
   canWrite?: boolean;
   onUpgrade?: () => void;
   canManageStyles?: boolean;
@@ -261,7 +261,7 @@ export default function PresentationStudio({
     [activeDeck]
   );
   const needsSources = mode === 'slides' && stage === 'preview' && loadedIdentity === identity &&
-    !!activeDeck?.version && hasCitations && !snapshot.serverSource && !otherPage && !busy;
+    !!activeDeck?.version && hasCitations && !activeDeck.scene?.value.citations && !snapshot.serverSource && !otherPage && !busy;
   const sourceFailed = needsSources && failedSourceKey === deckKey;
   const pageCheckDue = sharedDeck && deckPage?.key !== deckKey &&
     ((canWrite && sourceChanged) || (needsSources && !sourceFailed));
@@ -418,7 +418,7 @@ export default function PresentationStudio({
     return () => controller.abort();
   }, [pageCheckDue, scope, deckId, deckKey, needsSources]);
 
-  // A restored scene includes citation IDs but no passages. Read only the authorized
+  // Legacy scenes may include only citation IDs. Read only the authorized
   // page, never repeat a web search or start a slide job to populate the preview.
   useEffect(() => {
     if (!readSources || !activeDeck) return;
@@ -1050,6 +1050,13 @@ export default function PresentationStudio({
                     void generate('slides', prepared);
                   }}
                   onSource={(id) => {
+                    const saved = activeDeck?.scene?.value.citations?.[id];
+
+                    if (saved && onSource && (saved.url || saved.pageId)) {
+                      onSource(id, undefined, saved);
+                      return;
+                    }
+
                     // Resolve older citations against the current page before navigating.
                     const current = resolveCitations([id], snapshot).get(id);
 

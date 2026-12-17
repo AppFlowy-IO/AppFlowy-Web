@@ -227,3 +227,30 @@ test.each([
 
   expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
 });
+
+test('uses the server grid unchanged at full size and in thumbnails', async () => {
+  const cell = { size: 19, bold: false, color: '111827', fill: 'F3F4F6', right: false };
+  const focus = { ...cell, size: 22, bold: true, right: true, fill: '164E63', color: 'FFFFFF' };
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        kind: 'table', id: 'table', bounds: { x: 64, y: 280, width: 1152, height: 290 },
+        columns: ['Market', 'Readiness'], rows: [['Singapore', '82/100']],
+        font: 'Arial', color: '111827', accent: '164E63',
+        layout: { widths: [740, 412], heights: [90, 200], padding: [10, 5], cells: [[cell, focus], [cell, focus]] },
+      }],
+    }],
+  });
+  render(<Preview />);
+  const values = await screen.findAllByText('82/100');
+
+  expect(values).toHaveLength(2);
+  for (const value of values) {
+    expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
+    expect(value.closest('table')?.style.transform).toBe('');
+    expect(value.closest('table')?.querySelector('col')?.style.width).toBe('740px');
+  }
+});

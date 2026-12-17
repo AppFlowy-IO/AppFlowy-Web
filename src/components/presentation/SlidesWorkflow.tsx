@@ -127,16 +127,22 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const retryId = useRef<string>();
   const downloadController = useRef<AbortController>();
   const previewRef = useRef<HTMLDivElement>(null);
-  // A deck made before the page changed still cites the rows, images and blocks the page has
-  // now. They are described and numbered by what the page has for them; the rest stay unavailable.
+  // An empty historical projection still means the original evidence was unavailable.
+  // Never substitute today's wording for an omitted or deleted historical passage.
+  const savedCitations = props.activeDeck?.scene?.value.citations;
   const citations = useMemo(
     () => resolveCitations(plan?.slides.flatMap(slideSourceIds) ?? [], sourceSnapshot),
     [plan, sourceSnapshot]
   );
-  const sourceDetails = useMemo(
-    () => citedBy(describeSlideSources(sourceSnapshot), citations),
-    [sourceSnapshot, citations]
-  );
+  const sourceDetails = useMemo(() => {
+    if (!savedCitations) return citedBy(describeSlideSources(sourceSnapshot), citations);
+
+    return new Map(Object.entries(savedCitations).map(([id, citation]) => [id, {
+      ...citation,
+      saved: true,
+      excerpt: citation.excerpt || 'The original excerpt is unavailable.',
+    }]));
+  }, [sourceSnapshot, citations, savedCitations]);
   const identities = useMemo(
     () => citedBy(sourceIdentities(sourceSnapshot), citations),
     [sourceSnapshot, citations]
@@ -350,7 +356,10 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   <SourceLinks ids={slideSourceIds(slide)} references={sourceReferences} onSource={onSource} />
                 )}
                 <p className='ps-notes'>{slide.notes || 'No speaker notes.'}</p>
-                {slide.warnings.map((warning) => (
+                {[...new Set([
+                  ...slide.warnings,
+                  ...(props.activeDeck?.scene?.value.slides.find((item) => item.id === slide.id)?.warnings ?? []),
+                ])].map((warning) => (
                   <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, sourceDetails)}</Notice>
                 ))}
               </details>

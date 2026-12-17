@@ -18,6 +18,7 @@ import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/compone
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { COMPANY_STYLE_MESSAGE, CUSTOM_SLIDE_MESSAGE, presentationUpgradeRequired, slideCountLimitMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
+import { serverOptions } from './server-adapter';
 import { effectiveSlideOptions } from './slide-guidance';
 import { SLIDE_COUNT_PRESETS } from './slide-limits';
 import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
@@ -50,8 +51,10 @@ export default function SlideGenerationSetup({
     selectedOptions = options,
     selectedStyle = style,
     bundle = props.promptBundleVersion
-  ) =>
-    JSON.stringify([
+  ) => {
+    const brief = serverOptions(selectedOptions);
+
+    return JSON.stringify([
       scope?.workspaceId,
       scope?.pageId,
       revision,
@@ -59,8 +62,15 @@ export default function SlideGenerationSetup({
       selectedOptions.allowWebSearch,
       selectedStyle.serverStyle?.reference ?? null,
       bundle,
-      selectedOptions.purpose,
+      brief.purpose,
+      brief.audience,
+      brief.tone,
+      brief.contentDensity,
+      brief.instructions,
+      brief.templateReuse,
     ]);
+  };
+
   const assessmentKey = assessmentIdentity();
   const savedDeck = props.activeDeck;
   const savedAssessment =
@@ -301,7 +311,7 @@ export default function SlideGenerationSetup({
       }
 
       const selectedStyle = designMode === 'auto'
-        ? props.styles.find((theme) => !theme.serverStyle && theme.id === result.recommendedThemeId) ?? style
+        ? props.styles.find((theme) => !theme.serverStyle && theme.id === result.recommendedThemeId) ?? defaultStyle
         : style;
 
       if (selectedStyle.id !== style.id) onStyle(selectedStyle);

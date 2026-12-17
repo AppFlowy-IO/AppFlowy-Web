@@ -190,13 +190,22 @@ export default function PresentationDialog({
     closeRef.current();
   }, [fullScreenFailure, failure]);
 
-  function source(referenceId: string, resolved = snapshot) {
+  function source(referenceId: string, resolved = snapshot, saved?: import('./server-scene').SavedCitation) {
+    if (saved?.pageId) {
+      close();
+      if (saved.blockId && revealDocumentBlock(saved.pageId, saved.blockId)) return;
+      void toView(saved.pageId, saved.rowId ?? saved.blockId ?? undefined).catch(() => undefined);
+      return;
+    }
+
     const location = resolved?.serverSource?.references[referenceId]?.location;
 
-    if (resolved?.serverSource && !location) return;
-    if (location?.kind === 'web') {
+    if (resolved?.serverSource && !location && !saved?.url) return;
+    const external = saved?.url ?? (location?.kind === 'web' ? location.url : undefined);
+
+    if (external) {
       try {
-        const url = new URL(location.url);
+        const url = new URL(external);
 
         if (url.protocol === 'https:' || url.protocol === 'http:')
           window.open(url.href, '_blank', 'noopener,noreferrer');
@@ -207,6 +216,7 @@ export default function PresentationDialog({
       return;
     }
 
+    if (location?.kind === 'web') return;
     if (location?.kind === 'database_cell') {
       // Database IDs are not navigable view IDs. Use the authorized prepared view and let
       // the normal database navigation open the row via its row parameter.
