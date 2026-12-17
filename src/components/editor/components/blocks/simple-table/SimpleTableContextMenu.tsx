@@ -219,8 +219,16 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
           }}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onKeyDown={(event) => {
-            if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !event.currentTarget.contains(event.target as Node))
+            if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+            // A just-unmounted submenu can still own Radix's document-level Escape listener.
+            if (event.key === 'Escape' && !event.currentTarget.querySelector('[aria-expanded="true"]')) {
+              event.preventDefault();
+              event.stopPropagation();
+              toggle(false);
               return;
+            }
+
+            if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
             event.preventDefault();
             const controls = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
             const i = controls.indexOf(document.activeElement as HTMLButtonElement);
