@@ -1,5 +1,6 @@
 import { Upload, X, ArrowLeft } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as InfoIcon } from '@/assets/icons/info.svg';
@@ -11,7 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
-import { COMPANY_STYLE_MESSAGE, CUSTOM_SLIDE_MESSAGE, presentationUpgradeRequired, slideCountLimitMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
+import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideCountLimitMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { effectiveSlideOptions } from './slide-guidance';
 import { SLIDE_COUNT_PRESETS } from './slide-limits';
@@ -36,6 +37,7 @@ export default function SlideGenerationSetup({
   scope?: { workspaceId: string; pageId: string };
   busy?: boolean;
 }) {
+  const { t } = useTranslation();
   const { snapshot, options, onOptions, style, onStyle, onGenerate, canGenerate, plan, onStage } = props;
   const designMode = options.designMode ?? (style.templateName ? 'template' : 'theme');
   // Palette and slide count affect generation, not source analysis. Reviewed template content
@@ -105,7 +107,7 @@ export default function SlideGenerationSetup({
       (!options.slideCountSelection && !slideCounts.includes(options.slideCount)));
   const customDenied = showCustomCount && props.customSlideCount === false;
   const canAssess = (props.canAssess ?? canGenerate) && !customDenied && (designMode !== 'template' || (templateApproved && !draft));
-  const countPaywall = props.reuse?.available ? undefined : customDenied ? CUSTOM_SLIDE_MESSAGE : props.isPro === false ? limitMessage : undefined;
+  const countPaywall = props.reuse?.available ? undefined : customDenied ? t('presentation.customLimit') : props.isPro === false ? limitMessage : undefined;
   const presetOptions = effectiveSlideOptions(options);
   const selectionKey = JSON.stringify([assessmentKey, options, style]);
   // A denial belongs to the submitted settings and access, not every later selection.
@@ -343,64 +345,64 @@ export default function SlideGenerationSetup({
   };
 
   return (
-    <section className='ps-ppt-setup' aria-label='Create presentation settings'>
+    <section className='ps-ppt-setup' aria-label={t('presentation.settings')}>
       <header className='ps-ppt-heading'>
         <div>
           <span className='ps-ppt-heading-icon'>
             <AIIcon />
           </span>
-          <h1>Create presentation</h1>
+          <h1>{t('presentation.create')}</h1>
         </div>
         {plan && (
           <Action onClick={() => onStage('preview')}>
             <ArrowLeft size={14} />
-            Back to presentation
+            {t('presentation.back')}
           </Action>
         )}
       </header>
       <div className='ps-ppt-setup-body'>
         <div className='ps-ppt-section-heading ps-ppt-source-heading'>
-          <h2>Select sources</h2>
+          <h2>{t('presentation.sources')}</h2>
           <AppTooltip>
             <TooltipTrigger asChild>
-              <Button variant='ghost' size='icon-sm' aria-label='About select sources' className='text-icon-secondary'>
+              <Button variant='ghost' size='icon-sm' aria-label={t('presentation.aboutSources')} className='text-icon-secondary'>
                 <InfoIcon className='h-5 w-5' aria-hidden='true' />
               </Button>
             </TooltipTrigger>
             <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
-              AI will generate slides based on your selected sources
+              {t('presentation.sourcesHint')}
             </TooltipContent>
           </AppTooltip>
         </div>
-        <div className='ps-ppt-source-card' aria-label='Selected source'>
+        <div className='ps-ppt-source-card' aria-label={t('presentation.selectedSource')}>
           <PageIcon className='h-5 w-5' />
           <strong>{snapshot.title}</strong>
-          <span>Current page</span>
+          <span>{t('presentation.currentPage')}</span>
         </div>
         <div className='ps-ppt-web-search-setting'>
           <div>
-            <label htmlFor={`${controlsId}-web-search`}>Allow web search</label>
+            <label htmlFor={`${controlsId}-web-search`}>{t('presentation.webSearch')}</label>
             <p id={`${controlsId}-web-search-description`} className='mt-1 text-xs text-text-secondary'>
-              Search the web using page titles and headings. External sources include links.
+              {t('presentation.webSearchHint')}
             </p>
           </div>
           <Switch
             id={`${controlsId}-web-search`}
-            aria-label='Allow web search'
+            aria-label={t('presentation.webSearch')}
             aria-describedby={`${controlsId}-web-search-description`}
             checked={options.allowWebSearch}
             onCheckedChange={(checked) => change({ allowWebSearch: checked })}
           />
         </div>
         <div className='ps-ppt-section-heading'>
-          <h2>Customize your design</h2>
+          <h2>{t('presentation.design')}</h2>
         </div>
-        <div className='ps-ppt-design-choices' role='group' aria-label='Customize your design'>
+        <div className='ps-ppt-design-choices' role='group' aria-label={t('presentation.design')}>
           {(
             [
-              { id: 'template', label: 'Import template', Icon: Upload },
-              { id: 'auto', label: 'Let AI choose', Icon: AIIcon },
-              { id: 'theme', label: 'AppFlowy themes', Icon: PaletteIcon },
+              { id: 'template', label: t('presentation.importTemplate'), Icon: Upload },
+              { id: 'auto', label: t('presentation.aiChoice'), Icon: AIIcon },
+              { id: 'theme', label: t('presentation.themes'), Icon: PaletteIcon },
             ] as const
           ).map(({ id, label, Icon }) => (
             <Button
@@ -427,11 +429,11 @@ export default function SlideGenerationSetup({
             />
             {props.styles.some((s) => s.company) && (
               <PresentationSettingsDropdown
-                label='Workspace theme'
+                label={t('presentation.workspaceTheme')}
                 labelClassName='text-sm font-medium leading-5 text-text-primary'
                 value={style.company ? style.id : ''}
                 options={[
-                  { value: '', label: 'AppFlowy preset' },
+                  { value: '', label: t('presentation.preset') },
                   ...props.styles
                     .filter((s) => s.company)
                     .map((s) => ({
@@ -452,10 +454,10 @@ export default function SlideGenerationSetup({
           <div className='ps-ppt-import'>
             {!!savedTemplates.length && (
               <PresentationSettingsDropdown
-                label='Saved templates'
+                label={t('presentation.savedTemplates')}
                 value={savedTemplates.some((item) => item.id === review?.id) ? review!.id : ''}
                 options={[
-                  { value: '', label: 'Upload a new template' },
+                  { value: '', label: t('presentation.newTemplate') },
                   ...savedTemplates.map((item) => ({
                     value: item.id,
                     label: `${item.name}${item.requiresReview || item.reviewed === false ? ' · Review required' : ''}`,
@@ -484,11 +486,11 @@ export default function SlideGenerationSetup({
               <label className={`ps-ppt-upload ${importing ? 'ps-disabled' : ''}`}>
                 <Upload size={23} />
                 <strong>
-                  {importing ? 'Reading your presentation…' : 'Upload a PowerPoint or Google Slides export'}
+                  {importing ? t('presentation.reading') : t('presentation.upload')}
                 </strong>
                 <span>{templateUploadHint(maxTemplateBytes)}</span>
                 <input
-                  aria-label='Import presentation template'
+                  aria-label={t('presentation.importLabel')}
                   type='file'
                   accept='.pptx,.potx'
                   disabled={importing || !scope || !(props.canImportTemplates ?? canGenerate)}
@@ -514,7 +516,7 @@ export default function SlideGenerationSetup({
             )}
             {!review && (
               <p className='ps-muted'>
-                In Google Slides, choose File → Download → Microsoft PowerPoint (.pptx), then upload it here.
+                {t('presentation.importHint')}
               </p>
             )}
             {review && (
@@ -522,7 +524,7 @@ export default function SlideGenerationSetup({
                 <div className='ps-inline ps-between'>
                   <strong>{review.templateName}</strong>
                   <Action
-                    aria-label='Remove template'
+                    aria-label={t('presentation.removeTemplate')}
                     onClick={clearTemplate}
                   >
                     <X size={15} />
@@ -672,7 +674,7 @@ export default function SlideGenerationSetup({
         )}
         <div className='ps-field ps-ppt-slide-count'>
           <div className='ps-ppt-section-heading'>
-            <h2 id={`${controlsId}-slide-count`}>Number of slides</h2>
+            <h2 id={`${controlsId}-slide-count`}>{t('presentation.slideCount')}</h2>
           </div>
           <div className='ps-ppt-count-options' role='group' aria-labelledby={`${controlsId}-slide-count`}>
             <Button
@@ -684,7 +686,7 @@ export default function SlideGenerationSetup({
                 change({ slideCountMode: 'auto', slideCountSelection: undefined });
               }}
             >
-              Auto
+              {t('presentation.auto')}
             </Button>
             {slideCounts.map((count) => (
               <button
@@ -719,8 +721,8 @@ export default function SlideGenerationSetup({
               <UpgradeIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
               <div className='min-w-0 flex-1'>
                 <p className='font-medium text-text-primary'>
-                  {!countPaywall ? 'Upgrade to continue' : remainingSlides === 0 ? 'Slide limit reached'
-                    : customDenied ? 'Choose a preset or upgrade' : 'Choose fewer slides or upgrade'}
+                  {!countPaywall ? t('presentation.upgradeRequired') : remainingSlides === 0 ? t('presentation.limit')
+                    : customDenied ? t('presentation.presetOrUpgrade') : t('presentation.fewerOrUpgrade')}
                 </p>
                 <p className='mt-1 text-text-secondary'>{countPaywall ?? notice}</p>
               </div>
@@ -731,8 +733,8 @@ export default function SlideGenerationSetup({
           <label className='ps-field ps-ppt-question'>
             {purposeQuestion.question}
             <input
-              aria-label='Presentation purpose'
-              placeholder='e.g. Help the team decide which project to prioritize'
+              aria-label={t('presentation.purpose')}
+              placeholder={t('presentation.purposeExample')}
               value={options.purpose ?? ''}
               onChange={(e) => change({ purpose: e.target.value })}
             />
@@ -740,63 +742,63 @@ export default function SlideGenerationSetup({
         )}
         <section className='ps-ppt-instructions-section' aria-labelledby={`${controlsId}-instructions-heading`}>
           <div className='ps-ppt-section-heading'>
-            <h2 id={`${controlsId}-instructions-heading`}>Additional instructions</h2>
-            <span>(optional)</span>
+            <h2 id={`${controlsId}-instructions-heading`}>{t('presentation.instructions')}</h2>
+            <span>{t('presentation.optional')}</span>
             <AppTooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant='ghost'
                   size='icon-sm'
-                  aria-label='About additional instructions'
+                  aria-label={t('presentation.aboutInstructions')}
                   className='text-icon-secondary'
                 >
                   <InfoIcon className='h-5 w-5' aria-hidden='true' />
                 </Button>
               </TooltipTrigger>
               <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
-                Tell the AI about audience, tone or what to emphasize.
+                {t('presentation.instructionsHint')}
               </TooltipContent>
             </AppTooltip>
           </div>
           <textarea
             className='ps-ppt-instructions'
-            aria-label='Additional instructions'
+            aria-label={t('presentation.instructions')}
             rows={3}
             maxLength={6000}
-            placeholder='e.g. Keep it exec-friendly. Lead with metrics and call out risks.'
+            placeholder={t('presentation.instructionsExample')}
             value={options.instructionsEnabled === false ? '' : options.instructions}
             onChange={(e) => change({ instructions: e.target.value, instructionsEnabled: true })}
           />
           <details className='ps-ppt-advanced'>
-            <summary>More settings</summary>
-            <div className='ps-ppt-presets' role='group' aria-label='Predefined settings'>
+            <summary>{t('presentation.moreSettings')}</summary>
+            <div className='ps-ppt-presets' role='group' aria-label={t('presentation.presets')}>
               <PresentationSettingsDropdown
-                label='Audience'
+                label={t('presentation.audience')}
                 labelClassName='text-sm font-medium leading-5 text-text-primary'
                 value={presetOptions.audience}
-                options={['Auto', 'Executives', 'Team', 'Clients', 'General'].map((value) => ({
+                options={(['Auto', 'Executives', 'Team', 'Clients', 'General'] as const).map((value) => ({
                   value,
-                  label: value === 'Auto' ? 'Let AI choose' : value,
+                  label: value === 'Auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
                 }))}
                 onValueChange={(audience) => changePreset({ audience })}
               />
               <PresentationSettingsDropdown
-                label='Tone'
+                label={t('presentation.tone')}
                 labelClassName='text-sm font-medium leading-5 text-text-primary'
                 value={presetOptions.tone ?? 'auto'}
                 options={SLIDE_TONES.map((value) => ({
                   value,
-                  label: value === 'auto' ? 'Let AI choose' : value.charAt(0).toUpperCase() + value.slice(1),
+                  label: value === 'auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
                 }))}
                 onValueChange={(tone) => changePreset({ tone: tone as typeof options.tone })}
               />
               <PresentationSettingsDropdown
-                label='Content density'
+                label={t('presentation.density')}
                 labelClassName='text-sm font-medium leading-5 text-text-primary'
                 value={presetOptions.contentDensity ?? 'auto'}
                 options={SLIDE_DENSITIES.map((value) => ({
                   value,
-                  label: value === 'auto' ? 'Let AI choose' : value.charAt(0).toUpperCase() + value.slice(1),
+                  label: value === 'auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
                 }))}
                 onValueChange={(contentDensity) =>
                   changePreset({ contentDensity: contentDensity as typeof options.contentDensity })
@@ -808,10 +810,10 @@ export default function SlideGenerationSetup({
         <section className='ps-ppt-outline-setting' aria-labelledby={`${controlsId}-outline-title`}>
           <div>
             <h2 id={`${controlsId}-outline-title`}>
-              <label htmlFor={`${controlsId}-outline`}>Review generated story plan</label>
+              <label htmlFor={`${controlsId}-outline`}>{t('presentation.outline')}</label>
             </h2>
             <p id={`${controlsId}-outline-description`}>
-              Review the outline before presenting. Editing it regenerates the slides.
+              {t('presentation.outlineHint')}
             </p>
           </div>
           <Switch
@@ -829,12 +831,12 @@ export default function SlideGenerationSetup({
               checked={options.includeProperties}
               onChange={(e) => change({ includeProperties: e.target.checked })}
             />
-            Include database properties
+            {t('presentation.properties')}
           </label>
         )}
         {props.reuse?.error && (
           <Notice>
-            {props.reuse.error} <Action onClick={props.reuse.onRetry}>Try again</Action>
+            {props.reuse.error} <Action onClick={props.reuse.onRetry}>{t('presentation.retry')}</Action>
           </Notice>
         )}
 
@@ -842,11 +844,11 @@ export default function SlideGenerationSetup({
           <Notice>
             {notice}{' '}
             {retryAnalysis && (
-              <Action onClick={retryAnalysis}>Retry analysis</Action>
+              <Action onClick={retryAnalysis}>{t('presentation.retryAnalysis')}</Action>
             )}
           </Notice>
         )}
-        {!hasSource && <Notice>Add some document content before generating.</Notice>}
+        {!hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
       </div>
       <footer className='ps-ppt-setup-footer'>
         <p className='ps-ppt-setup-progress' role={showProgress ? 'status' : undefined} aria-hidden={!showProgress}>
@@ -857,20 +859,20 @@ export default function SlideGenerationSetup({
                 className='h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none'
               />
               {assessing
-                ? 'Analyzing your sources…'
+                ? t('presentation.analyzing')
                 : waitingForResult
-                ? 'Preparing your presentation…'
+                ? t('presentation.preparing')
                 : busy
                 ? props.reuse?.available
-                  ? 'Opening your presentation…'
-                  : 'Generating your presentation…'
-                : 'Analyzing your sources…'}
+                  ? t('presentation.openingDeck')
+                  : t('presentation.generatingDeck')
+                : t('presentation.analyzing')}
             </>
           )}
         </p>
         {props.onCancel && (
           <Button variant='outline' size='lg' onClick={props.onCancel}>
-            Cancel
+            {t('button.cancel')}
           </Button>
         )}
         <Button
@@ -885,16 +887,16 @@ export default function SlideGenerationSetup({
         >
           {requiresUpgrade ? <UpgradeIcon className='h-5 w-5' aria-hidden='true' /> : <AIIcon className='h-4 w-4' />}
           {requiresUpgrade
-            ? 'Upgrade workspace'
+            ? t('presentation.upgrade')
             : submitting
             ? props.reuse?.available
-              ? 'Opening…'
-              : 'Generating…'
+              ? t('presentation.opening')
+              : t('presentation.generating')
             : props.reuse?.available
-            ? 'Open presentation'
+            ? t('presentation.open')
             : plan
-            ? 'Regenerate presentation'
-            : 'Generate presentation'}
+            ? t('presentation.regenerate')
+            : t('presentation.generate')}
         </Button>
       </footer>
     </section>
