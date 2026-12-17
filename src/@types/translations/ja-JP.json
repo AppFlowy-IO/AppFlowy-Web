@@ -5623,6 +5623,9 @@
     "retry": "作成を再試行",
     "finishRowPageFirst": "ページやデータベースを挿入する前に、この行ページにコンテンツを追加してください。"
   },
+  "presentationErrors": {
+    "accountingUnavailable": "AI の残り利用枠を確認できません。数分後にもう一度お試しください。"
+  },
   "userError": {
     "ACTION_PROBLEM": "問題が発生しました。繰り返し発生する場合は、サポートにお問い合わせください。",
     "CONTENT_UNAVAILABLE": "このコンテンツが見つかりません。",
