@@ -14,8 +14,8 @@ import * as Y from 'yjs';
 import { EditorMarkFormat, INLINE_COMMENT_IDS_KEY } from '@/application/slate-yjs/types';
 import { getNodeAtPath } from '@/application/slate-yjs/utils/editor';
 import { calculateOffsetRelativeToParent } from '@/application/slate-yjs/utils/positions';
-import { getBlock, getText } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { compatibleDataDeltaToYText, getBlock, getText } from '@/application/slate-yjs/utils/yjs';
+import { BlockData, BlockType, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { Log } from '@/utils/log';
 
 import { serializeBlockData, writeVideoBlock } from './serialize-block-data';
@@ -29,6 +29,16 @@ export function applyToYjs(ydoc: Y.Doc, editor: Editor, op: Operation, slateCont
       return applyInsertText(ydoc, editor, op, slateContent);
     case 'remove_text':
       return applyRemoveText(ydoc, editor, op, slateContent);
+    case 'remove_node':
+      // Slate removes whole middle leaves of a formatted range as nodes. Y.Text
+      // stores their characters in the same sequence as the two endpoints.
+      if (Text.isText(op.node) && op.node.text) {
+        const removal: RemoveTextOperation = { type: 'remove_text', path: op.path, offset: 0, text: op.node.text };
+
+        return applyRemoveText(ydoc, editor, removal, slateContent);
+      }
+
+      return;
     case 'set_node':
       return applySetNode(ydoc, editor, op, slateContent);
     case 'insert_node':
@@ -119,6 +129,9 @@ function applyInsertNode(ydoc: Y.Doc, editor: Editor, op: InsertNodeOperation, s
 
   if (!Text.isText(node)) return;
   const { text, ...attributes } = node;
+  // An optional Slate mark may be undefined. Yjs cannot encode undefined
+  // ContentFormat values when the document is saved or sent to a peer.
+  const marks = Object.fromEntries(Object.entries(attributes).filter(([, value]) => value !== undefined));
   const offset = 0;
 
   insertText(
@@ -129,7 +142,7 @@ function applyInsertNode(ydoc: Y.Doc, editor: Editor, op: InsertNodeOperation, s
       offset,
       text,
       type: 'insert_text',
-      attributes: attributes || {},
+      attributes: marks,
     },
     slateContent
   );
@@ -168,7 +181,7 @@ function applySetNode(ydoc: Y.Doc, editor: Editor, op: SetNodeOperation, slateCo
   const { newProperties, path, properties } = op;
   // Inline comment anchors are stored as a text delta attribute, so they take
   // the same Yjs `format` path as the formatting marks.
-  const leafKeys = [...Object.values(EditorMarkFormat), INLINE_COMMENT_IDS_KEY] as string[];
+  const leafKeys = [...Object.values(EditorMarkFormat), INLINE_COMMENT_IDS_KEY, 'link_name', 'is_page_link'] as string[];
 
   const isLeaf =
     Object.keys(newProperties).some((prop: string) => leafKeys.includes(prop)) ||
@@ -203,8 +216,8 @@ function applySetNode(ydoc: Y.Doc, editor: Editor, op: SetNodeOperation, slateCo
       ...newProperties,
     };
 
-    Object.entries(properties).forEach(([key, val]) => {
-      if (val && !(key in newProperties)) {
+    Object.keys(properties).forEach((key) => {
+      if (!(key in newProperties)) {
         formats[key] = null;
       }
     });
@@ -225,6 +238,18 @@ function applySetNode(ydoc: Y.Doc, editor: Editor, op: SetNodeOperation, slateCo
     const block = getBlock(blockId, sharedRoot);
 
     if ('data' in newProperties) {
+      // Legacy rows use the block ID as their Slate textId until an inline
+      // edit moves data.delta into the shared text map. Keep both writes atomic.
+      const delta = (node.data as BlockData)?.delta;
+
+      if (
+        Array.isArray(delta) &&
+        !(newProperties.data as BlockData)?.delta &&
+        !getText(block.get(YjsEditorKey.block_external_id), sharedRoot)
+      ) {
+        compatibleDataDeltaToYText(sharedRoot, delta, blockId);
+      }
+
       if (node.type === BlockType.VideoBlock && newProperties.data) {
         writeVideoBlock(block, newProperties.data);
       } else {

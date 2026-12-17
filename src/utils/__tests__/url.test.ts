@@ -6,6 +6,23 @@ const rowId = '439bd5d7-6b22-4117-8465-539dcc6c55d9';
 const databaseViewId = 'b709de16-f480-43cb-a175-03b1808449cf';
 
 describe('parseAppFlowyPageRoute', () => {
+  it.each([
+    [workspaceId.replace(/-/g, ''), viewId.replace(/-/g, '')],
+    [`%7B${workspaceId}%7D`, `urn:uuid:${viewId}`],
+    [workspaceId.toUpperCase(), viewId.toUpperCase()],
+  ])('recognizes alternate workspace and view IDs accepted by the router (%s, %s)', (workspace, view) => {
+    const url = `https://app.example.com/app/${workspace}/${view}?v=${databaseViewId}`;
+
+    expect(parseAppFlowyPageRoute(url, 'app.example.com')).toMatchObject({ workspaceId, viewId });
+    expect(parseAppFlowyPageLink(url, 'app.example.com')).toBeUndefined();
+  });
+
+  it.each(['%zz', 'not-a-view', 'a%2Fb'])('ignores invalid view IDs (%s)', (view) => {
+    expect(
+      parseAppFlowyPageRoute(`https://app.example.com/app/${workspaceId}/${view}`, 'app.example.com')
+    ).toBeUndefined();
+  });
+
   it.each([`v=${databaseViewId}`, 'custom=target', 'r=invalid'])('keeps a local page private with query %s', (query) => {
     const url = `https://app.example.com/app/${workspaceId}/${viewId}?${query}`;
     const route = parseAppFlowyPageRoute(url, 'app.example.com');

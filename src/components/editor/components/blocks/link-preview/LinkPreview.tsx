@@ -4,10 +4,11 @@ import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType, LinkPreviewType, ViewCover } from '@/application/types';
+import { BlockType, LinkPreviewType } from '@/application/types';
 import bookmarkIcon from '@/assets/icons/bookmark/bookmark.svg';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
+import { usePageReferenceMetadata } from '@/components/editor/components/leaf/mention/usePageReferenceMetadata';
 import { EditorElementProps, LinkPreviewNode } from '@/components/editor/editor.type';
 import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
@@ -39,14 +40,8 @@ export const LinkPreview = memo(
     const [assistant, setAssistant] = useState(false);
     const [focusCaption, setFocusCaption] = useState(false);
     const metadataRequest = useRef<AbortController>();
-    const { workspaceId, loadViewMeta } = useEditorContext();
-    const [preview, setPreview] = useState<{
-      url: string;
-      data: LinkPreviewData;
-      cover?: ViewCover;
-      pageId?: string;
-      coverRevision?: number;
-    }>();
+    const { workspaceId, loadViewMeta, eventEmitter } = useEditorContext();
+    const [preview, setPreview] = useState<{ url: string; data: LinkPreviewData }>();
     const [failedImage, setFailedImage] = useState('');
     const url = node.data.url || '';
     const source = bookmarkUrl(url);
@@ -60,12 +55,17 @@ export const LinkPreview = memo(
         ? page.viewId
         : undefined;
     const isPage = !!page || !!node.data.is_page_link;
-    const current = preview?.url === url && preview.pageId === pageId ? preview : undefined;
-    const data = current?.data ?? fallback;
+    const { view, accessRevision, retry } = usePageReferenceMetadata({
+      pageId: pageId ?? '',
+      metadataOnly: true,
+      loadViewMeta,
+      eventEmitter,
+    });
+    const data = !isPage && preview?.url === url ? preview.data : fallback;
     const pageCover = isPage ? (
-      <PageLinkCover key={`${url}:${current?.coverRevision ?? 0}`} cover={current?.cover} />
+      <PageLinkCover key={`${url}:${accessRevision}`} cover={view?.extra?.cover} />
     ) : null;
-    const title = node.data.link_name || data.title || url;
+    const title = node.data.link_name || view?.name || data.title || url;
     const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
     const image = data.image?.url || data.logo?.url;
     const safeImage = image && bookmarkUrl(image);
@@ -75,30 +75,14 @@ export const LinkPreview = memo(
     const loadPreview = useCallback((refresh = false) => {
       metadataRequest.current?.abort();
       if (!source) return;
-      const controller = new AbortController();
-
-      metadataRequest.current = controller;
-      // Private page URLs belong to the workspace resolver, never the public preview service.
       if (isPage) {
-        if (!pageId || !loadViewMeta) return;
-        void loadViewMeta(pageId, undefined, { metadataOnly: true, authoritative: refresh })
-          .then((view) => {
-            if (controller.signal.aborted) return;
-            setPreview((last) => ({
-              url,
-              pageId,
-              data: { title: view?.name || url, description: '' },
-              cover: view?.extra?.cover,
-              // Reload must restart the authenticated image request even if the cover URL is unchanged.
-              coverRevision: (last?.coverRevision ?? 0) + (refresh ? 1 : 0),
-            }));
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) setPreview({ url, pageId, data: fallback });
-          });
+        if (refresh) retry();
         return;
       }
 
+      const controller = new AbortController();
+
+      metadataRequest.current = controller;
       void fetchLinkPreviewData(source, controller.signal, refresh)
         .then((data) => {
           if (!controller.signal.aborted) setPreview({ url, data });
@@ -106,7 +90,7 @@ export const LinkPreview = memo(
         .catch(() => {
           if (!controller.signal.aborted) setPreview((last) => last?.url === url ? last : { url, data: fallback });
         });
-    }, [fallback, source, url, isPage, pageId, loadViewMeta]);
+    }, [fallback, source, url, isPage, retry]);
 
     useEffect(() => {
       loadPreview();

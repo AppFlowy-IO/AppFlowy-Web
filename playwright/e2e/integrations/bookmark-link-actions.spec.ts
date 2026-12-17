@@ -49,8 +49,10 @@ test('Remove link applies to the whole selected label across a bold boundary', a
 
 const formatted = [
   { text: 'Team ', bold: true, href: url },
-  { text: 'notes', 'comment-ids': ['discussion'], href: url },
+  { text: 'meeting ', 'comment-ids': ['discussion'], href: url },
+  { text: 'notes', italic: true, href: url },
 ];
+const label = 'Team meeting notes';
 const nextLink = { text: 'Archive', href: 'https://example.com/archive' };
 const paragraph = {
   type: 'paragraph',
@@ -58,7 +60,7 @@ const paragraph = {
   children: [{ type: 'text', children: [...formatted, nextLink] }],
 };
 
-test('editing a formatted link keeps both styles and leaves the next link alone', async ({ page, integrationsURL }) => {
+test('editing a formatted link preserves styles, comments and the next link', async ({ page, integrationsURL }) => {
   await openDocument(page, integrationsURL, paragraph);
   const links = page.locator('.href-link');
   const edit = async () => {
@@ -66,7 +68,7 @@ test('editing a formatted link keeps both styles and leaves the next link alone'
     await page.getByRole('button', { name: 'Edit link', exact: true }).click();
     const modal = page.getByRole('dialog', { name: 'Edit link' });
 
-    await expect(modal.getByLabel('Link Name')).toHaveValue('Team notes');
+    await expect(modal.getByLabel('Link Name')).toHaveValue(label);
     return modal;
   };
   const modal = await edit();
@@ -76,17 +78,39 @@ test('editing a formatted link keeps both styles and leaves the next link alone'
   await modal.getByRole('button', { name: 'Apply' }).click();
   await expect(snapshot(page)).toContainText(updated);
   await page.reload();
-  await expect(links).toHaveCount(3);
+  await expect(links).toHaveCount(4);
   const [saved] = JSON.parse((await snapshot(page).textContent())!);
 
   expect(saved.children[0].children).toEqual([
-    ...formatted.map((leaf) => ({ ...leaf, href: updated, link_name: 'Team notes' })),
+    ...formatted.map((leaf) => ({ ...leaf, href: updated, link_name: label })),
     nextLink,
   ]);
   await edit();
   await modal.getByLabel('Link Name').fill('Minutes');
   await modal.getByRole('button', { name: 'Apply' }).click();
   await expect(links).toHaveText(['Minutes', nextLink.text]);
+  await page.reload();
+  await expect(links).toHaveText(['Minutes', nextLink.text]);
+});
+
+test('a mention replaces all formatted link text in the shared document', async ({ page, integrationsURL }) => {
+  await openDocument(page, integrationsURL, paragraph);
+  const links = page.locator('.href-link');
+  const before = await snapshot(page).textContent();
+
+  await links.nth(1).hover();
+  const actions = page.getByTestId('inline-link-actions');
+
+  await actions.locator('summary').click();
+  await actions.getByRole('button', { name: 'Mention', exact: true }).click();
+  await expect(page.locator('[data-mention-link]')).toHaveText(label);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(snapshot(page)).toHaveText(before!);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(page.locator('[data-mention-link]')).toHaveText(label);
+  await page.reload();
+  await expect(page.locator('[data-mention-link]')).toHaveText(label);
+  await expect(links).toHaveText(nextLink.text);
 });
 
 test('converting from the second part of a formatted link keeps the entire label', async ({ page, integrationsURL }) => {
@@ -98,10 +122,10 @@ test('converting from the second part of a formatted link keeps the entire label
 
   await actions.locator('summary').click();
   await actions.getByRole('button', { name: 'Bookmark', exact: true }).click();
-  await expect(block(page).locator('.bookmark-title')).toHaveText('Team notes');
+  await expect(block(page).locator('.bookmark-title')).toHaveText(label);
   await expect(links).toHaveText(nextLink.text);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(links).toHaveCount(3);
+  await expect(links).toHaveCount(4);
   const [restored] = JSON.parse((await snapshot(page).textContent())!);
 
   expect(restored.children[0].children).toEqual([...formatted, nextLink]);
@@ -111,7 +135,9 @@ for (const kind of ['Mention', 'Bookmark', 'Embed']) {
   test(
     'a private database tab skips external previews after conversion to ' + kind,
     async ({ page, integrationsURL }) => {
-      const path = fixturePath.replace(/2$/, '3') + '?v=00000000-0000-4000-8000-000000000004';
+      const pagePath = fixturePath.replace(/2$/, '3');
+      const path =
+        (kind === 'Bookmark' ? pagePath : pagePath.replace(/-/g, '')) + '?v=00000000-0000-4000-8000-000000000004';
       const href = new URL(path, integrationsURL).href;
       const requests: string[] = [];
 
@@ -143,6 +169,59 @@ for (const kind of ['Mention', 'Bookmark', 'Embed']) {
     }
   );
 }
+
+test('revocation hides private metadata and prevents a late Reload from restoring it', async ({
+  page,
+  integrationsURL,
+}) => {
+  const path = fixturePath.replace(/2$/, '3');
+  const viewId = path.split('/').pop()!;
+  const href = new URL(path, integrationsURL).href;
+  const meta = '**/fixtures/page-meta/' + viewId;
+  let release: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+
+  await page.route(meta, async (route) => {
+    if (++requests === 2) await delayed;
+    await route.fulfill({ json: { cover: { type: 'built_in', value: '3' } } });
+  });
+  const access = (allowed: boolean) =>
+    page.evaluate(
+      (detail) => {
+        document.dispatchEvent(new CustomEvent('test-page-access', { detail }));
+      },
+      { viewId, allowed }
+    );
+
+  await openDocument(page, integrationsURL, {
+    type: 'link_preview',
+    data: { url: href, preview_type: 'bookmark' },
+    children: [{ type: 'text', children: [{ text: '' }] }],
+  });
+  const image = block(page).locator('.bookmark-thumbnail img');
+  const title = block(page).locator('.bookmark-title');
+
+  await expect(title).toHaveText('Project plan');
+  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_3.png');
+  await (await more(page)).getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect.poll(() => requests).toBe(2);
+  await access(false);
+  await expect(title).not.toHaveText('Project plan');
+  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_1.png');
+  const stale = page.waitForResponse(meta);
+
+  release!();
+  await (await stale).finished();
+  await expect(title).not.toHaveText('Project plan');
+  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_1.png');
+  await access(true);
+  await expect.poll(() => requests).toBe(3);
+  await expect(title).toHaveText('Project plan');
+  await expect(image).toHaveAttribute('src', '/covers/m_cover_image_3.png');
+});
 
 test('Reload retries a protected cover with the current session after access is restored', async ({
   page,

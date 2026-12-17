@@ -85,6 +85,18 @@ test('Flutter shortcut searches recent and workspace pages and keeps the selecte
   await expect(editor(page).locator('.href-link')).toHaveText('Read this');
 });
 
+test('Insert links the highlighted workspace page just like Enter', async ({ page }) => {
+  await selectText(page, 'Read this');
+  await page.keyboard.press('ControlOrMeta+k');
+  await menu(page).getByRole('combobox').fill('Design ref');
+  await expect(menu(page).getByRole('option', { name: 'Design reference' })).toHaveAttribute('aria-selected', 'true');
+  await menu(page).getByRole('button', { name: 'Insert' }).click();
+  await expect(menu(page)).toBeHidden();
+  await expect(editor(page).locator('.href-link')).toHaveText('Read this');
+  await expect(snapshot(page)).toContainText('/linked-page');
+  await expect(snapshot(page)).toContainText('"is_page_link":true');
+});
+
 test('invalid links stay editable, Escape cancels, and a URL suggestion commits once', async ({ page }) => {
   await selectText(page, 'Link label');
   await page.getByTestId('link-button').click();

@@ -26,7 +26,7 @@ export function isSingleURLText(input: string) {
 
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID_VALUE = new RegExp(`^${UUID_PATTERN}$`, 'i');
-const APPFLOWY_PAGE_PATH = new RegExp(`^/app/(${UUID_PATTERN})/(${UUID_PATTERN})/?$`, 'i');
+const APPFLOWY_PAGE_PATH = /^\/app\/([^/]+)\/([^/]+)\/*$/i;
 const APPFLOWY_WORKSPACE_PATH = new RegExp(`^/app/(${UUID_PATTERN})(?:/|$)`, 'i');
 
 /** Convert Cloud's supported UUID spellings to the IDs used in workspace navigation and caches. */
@@ -72,7 +72,12 @@ export function parseAppFlowyPageRoute(input: string, appHostname: string) {
 
     if (!match) return;
 
-    return { workspaceId: match[1], viewId: match[2], searchParams: url.searchParams };
+    // AuthLayout receives decoded params and canonicalizes compact, braced and URN UUIDs.
+    const workspaceId = normalizeAppRouteId(decodeURIComponent(match[1]));
+    const viewId = normalizeAppRouteId(decodeURIComponent(match[2]));
+
+    if (!workspaceId || !viewId) return;
+    return { workspaceId, viewId, searchParams: url.searchParams };
   } catch {
     return;
   }

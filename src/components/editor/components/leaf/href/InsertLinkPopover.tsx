@@ -16,6 +16,8 @@ import { processUrl } from '@/utils/url';
 import { useImageLinkPages } from '../../blocks/image/useImageLinkPages';
 import { bookmarkUrl } from '../../blocks/link-preview/bookmark-actions';
 
+import { prepareInlineLinkEdit } from './inline-link-range';
+
 export interface LinkSelection {
   range: Range;
   text: string;
@@ -106,9 +108,10 @@ export function InsertLinkPopover({ target, onClose }: { target: LinkSelection; 
 
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+    prepareInlineLinkEdit(editor, range);
     Transforms.setNodes<Text>(
       editor,
-      { href, is_page_link: !!pageId, link_name: undefined },
+      { href, is_page_link: pageId ? true : undefined, link_name: undefined },
       {
         at: range,
         match: Text.isText,
@@ -120,6 +123,10 @@ export function InsertLinkPopover({ target, onClose }: { target: LinkSelection; 
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     onClose();
     ReactEditor.focus(editor);
+  };
+
+  const insertActive = () => {
+    if (!loading) insert(pages[active]?.view_id);
   };
 
   return (
@@ -163,14 +170,19 @@ export function InsertLinkPopover({ target, onClose }: { target: LinkSelection; 
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (!loading) insert(pages[active]?.view_id);
+                  insertActive();
                 } else if (pages.length && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
                   event.preventDefault();
                   setIndex((active + (event.key === 'ArrowUp' ? -1 : 1) + pages.length) % pages.length);
                 }
               }}
             />
-            <Button type='button' className='h-8 min-w-[72px] px-2 font-semibold' onClick={() => insert()}>
+            <Button
+              type='button'
+              className='h-8 min-w-[72px] px-2 font-semibold'
+              disabled={loading}
+              onClick={insertActive}
+            >
               {t('document.toolbar.insert')}
             </Button>
           </div>

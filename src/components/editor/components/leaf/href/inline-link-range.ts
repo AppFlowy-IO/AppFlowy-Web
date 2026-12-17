@@ -1,5 +1,24 @@
-import { Editor, Path, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Path, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
+
+import { BlockData } from '@/application/types';
+
+/** Move any legacy inline delta to Y.Text in the same flush as the link edit. */
+export function prepareInlineLinkEdit(editor: Editor, range: Range) {
+  const rows = Editor.nodes<Element>(editor, {
+    at: range,
+    match: (node) => Element.isElement(node) && node.type === 'text',
+  });
+
+  for (const [, rowPath] of Array.from(rows)) {
+    const [block, path] = Editor.parent(editor, rowPath);
+
+    if (!Element.isElement(block) || !block.blockId || !Array.isArray((block.data as BlockData)?.delta)) continue;
+    const { delta: _delta, ...data } = block.data as BlockData;
+
+    Transforms.setNodes(editor, { data }, { at: path });
+  }
+}
 
 /** Formatting and comment marks can split one hyperlink into several sibling leaves. */
 export function inlineLinkRange(editor: ReactEditor, text: Text): Range | undefined {
@@ -29,6 +48,7 @@ export function inlineLinkRange(editor: ReactEditor, text: Text): Range | undefi
       leaf.is_page_link === text.is_page_link
     );
   };
+
   let start = path[path.length - 1];
   let end = start;
 

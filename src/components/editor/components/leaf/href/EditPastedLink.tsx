@@ -15,7 +15,7 @@ import { processUrl } from '@/utils/url';
 import { LinkToolbarTooltip } from '../../blocks/link-preview/LinkToolbar';
 import { bookmarkUrl } from '../../blocks/link-preview/bookmark-actions';
 
-import { inlineLinkRange, removeInlineLink } from './inline-link-range';
+import { inlineLinkRange, prepareInlineLinkEdit, removeInlineLink } from './inline-link-range';
 
 export function EditPastedLink({ text, onClose }: { text: Text; onClose: () => void }) {
   const { t } = useTranslation();
@@ -40,6 +40,7 @@ export function EditPastedLink({ text, onClose }: { text: Text; onClose: () => v
     editor.flushLocalChanges();
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     Editor.withoutNormalizing(editor, () => {
+      prepareInlineLinkEdit(editor, range);
       if (remove) {
         removeInlineLink(editor, range);
         return;

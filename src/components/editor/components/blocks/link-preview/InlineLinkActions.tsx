@@ -13,7 +13,11 @@ import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as ConvertIcon } from '@/assets/icons/turn_into.svg';
 import { notify } from '@/components/_shared/notify';
-import { inlineLinkRange, removeInlineLink } from '@/components/editor/components/leaf/href/inline-link-range';
+import {
+  inlineLinkRange,
+  prepareInlineLinkEdit,
+  removeInlineLink,
+} from '@/components/editor/components/leaf/href/inline-link-range';
 import { copyTextToClipboard } from '@/utils/copy';
 
 import { PDFMenuRow } from '../pdf/PDFMenuItems';
@@ -68,13 +72,16 @@ export function InlineLinkActions({
     if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     if (target === 'bookmark' || target === 'embed') {
       replaceInlineLinkWithBlock(editor, block.blockId, range, inlineLinkBlock(url, target, linkIdentity));
-    } else if (target === 'text' && !isMention) {
-      Transforms.select(editor, range);
-      removeInlineLink(editor, range);
-      Transforms.collapse(editor, { edge: 'end' });
     } else {
       Editor.withoutNormalizing(editor, () => {
+        prepareInlineLinkEdit(editor, range);
         Transforms.select(editor, range);
+        if (target === 'text' && !isMention) {
+          removeInlineLink(editor, range);
+          Transforms.collapse(editor, { edge: 'end' });
+          return;
+        }
+
         Transforms.delete(editor);
         Transforms.insertNodes(
           editor,

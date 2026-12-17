@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import * as Y from 'yjs';
 
 import en from '@/@types/translations/en.json';
-import { ERROR_CODE } from '@/application/constants';
+import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -179,8 +179,18 @@ function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
         CustomEditor.setBlockData(editor, node.blockId, (event as CustomEvent).detail);
     };
 
+    const access = (event: Event) => {
+      const { viewId, allowed } = (event as CustomEvent).detail;
+
+      events.emit(allowed ? APP_EVENTS.VIEW_ACCESS_RESTORED : APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId });
+    };
+
     document.addEventListener('test-image-update', update);
-    return () => document.removeEventListener('test-image-update', update);
+    document.addEventListener('test-page-access', access);
+    return () => {
+      document.removeEventListener('test-image-update', update);
+      document.removeEventListener('test-page-access', access);
+    };
   }, []);
 
   useEffect(() => {
