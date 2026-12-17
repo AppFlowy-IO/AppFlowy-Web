@@ -54,6 +54,20 @@ describe('TextCell', () => {
     jest.restoreAllMocks();
   });
 
+  it('keeps the complete multiline value available in an unwrapped preview', () => {
+    const value = '東京 회의\nReview notes ✓';
+    const cell = { fieldType: FieldType.RichText as const, data: value, createdAt: 0, lastModified: 0 };
+    const props = { rowId: 'r', fieldId: 'f', cell };
+    const view = render(<TextCell {...props} wrap={false} />);
+    const preview = view.container.querySelector('.truncate');
+
+    expect(preview?.textContent).toBe(value);
+    expect(preview?.getAttribute('title')).toBe(value);
+    view.rerender(<TextCell {...props} wrap />);
+    expect(view.container.querySelector('.truncate')).toBeNull();
+    expect(view.container.textContent).toBe(value);
+  });
+
   it("shows an empty URL property's placeholder as a hint, not as a link", () => {
     const { container, rerender } = render(
       <TextCell rowId='row-1' fieldId='field-1' wrap={false} placeholder='Add Website' fieldType={FieldType.URL} />
