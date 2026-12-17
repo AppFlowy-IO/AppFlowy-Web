@@ -731,6 +731,29 @@ describe('filterBy integration for attribution fields', () => {
   rowB.set(YjsDatabaseKey.created_by, 202);
   rowB.set(YjsDatabaseKey.last_edited_by, 101);
 
+  it.each([
+    [FieldType.CreatedBy, createdByFieldId, 'row-a'],
+    [FieldType.LastEditedBy, lastEditedByFieldId, 'row-b'],
+  ] as const)('matches any selected author in %s including automated rows', (fieldType, fieldId, humanRow) => {
+    const scheduled = createRowDoc('scheduled', databaseId, {});
+    const row = scheduled.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+
+    row.set(YjsDatabaseKey.created_by, '9007199254740991');
+    row.set(YjsDatabaseKey.last_edited_by, '9007199254740991');
+    const visible = (condition: PersonFilterCondition) => {
+      const filters = createFilters([{ fieldId, fieldType, condition, content: '["101","9007199254740991"]' }]);
+
+      return filterBy([...rows, { id: 'scheduled', height: 0 }], filters, fields, { ...rowMetas, scheduled })
+        .map(({ id }) => id);
+    };
+
+    expect(visible(PersonFilterCondition.PersonContains)).toEqual([humanRow, 'scheduled']);
+    expect(visible(PersonFilterCondition.PersonDoesNotContain)).toEqual([
+      humanRow === 'row-a' ? 'row-b' : 'row-a',
+      'legacy-row',
+    ]);
+  });
+
   it('matches created-by using the primitive numeric uid', () => {
     const filters = createFilters([
       {

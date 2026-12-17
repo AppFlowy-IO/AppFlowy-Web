@@ -6,6 +6,22 @@ import { canonicalizeUserUid, UserUid } from '@/application/user-uid';
 export type AttributionUid = UserUid;
 
 /**
+ * Display-only identity for rows created by the Cloud or local repeat worker.
+ * Keep it out of the workspace roster, assignments and mentions.
+ */
+export const AUTOMATION_ATTRIBUTION = {
+  uid: '9007199254740991',
+  name: 'AppFlowy Automation',
+  email: '',
+  avatar_url: null,
+} as const;
+
+/** Resolve a canonical attribution UID without depending on a member for automated rows. */
+export function attributionName(uid: string, lookup?: (uid: string) => string | undefined): string | undefined {
+  return uid === AUTOMATION_ATTRIBUTION.uid ? AUTOMATION_ATTRIBUTION.name : lookup?.(uid);
+}
+
+/**
  * Convert API and collab user IDs to the lossless primitive stored in rows.
  */
 export function normalizeAttributionUid(uid: AttributionUid): string | null {

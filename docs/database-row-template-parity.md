@@ -190,6 +190,13 @@ Both use the same serialized rule and reopen without changing the time zone.
   Recheck the relation target when copying and verify both sides after a
   rename and reload. An older reader can use its saved fixed default.
 - **Repeat.** Cloud owns top-level schedules for connected workspaces.
+  Check the generated row's `created_by` and initial `last_edited_by` both
+  display **AppFlowy Automation** (`9007199254740991`). Keep this ID out of
+  assignments and mentions. A manual copy still uses the current user.
+  Compare Web's `src/application/database-yjs/attribution.ts`,
+  `AttributionCell.test.tsx` and `shared-value-controls.test.tsx` with
+  Premium's `attribution_field.dart`, `database_attribution_cell_test.dart`
+  and `filter_picker_search_test.dart`.
   A failed request never starts a local timer. Only Premium Local runs
   schedules on the device. Nested `row_template_repeat:<id>` entries in
   `row_templates_meta` stay dormant until an owned copy is published.

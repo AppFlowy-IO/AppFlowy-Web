@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { normalizeAttributionUid } from '@/application/database-yjs/attribution';
+import { AUTOMATION_ATTRIBUTION, normalizeAttributionUid } from '@/application/database-yjs/attribution';
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useFieldType, useRowDataSelector } from '@/application/database-yjs/selector';
@@ -15,8 +15,9 @@ export function AttributionCell({ fieldId, onTextChange, rowId, style, wrap }: C
   const { row } = useRowDataSelector(rowId);
   const attribute = fieldType === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by;
   const uid = normalizeAttributionUid(row?.get(attribute));
-  const { usersByUid } = useMentionableUsersWithAutoFetch(uid !== null, uid);
-  const user = uid === null ? undefined : usersByUid.get(uid);
+  const automation = uid === AUTOMATION_ATTRIBUTION.uid ? AUTOMATION_ATTRIBUTION : undefined;
+  const { usersByUid } = useMentionableUsersWithAutoFetch(uid !== null && !automation, uid);
+  const user = automation ?? (uid === null ? undefined : usersByUid.get(uid));
   const displayName = user?.name || user?.email || (uid === null ? '' : `User ${uid}`);
 
   useEffect(() => {
