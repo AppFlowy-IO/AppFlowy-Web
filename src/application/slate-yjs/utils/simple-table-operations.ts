@@ -6,7 +6,7 @@
 
 import * as Y from 'yjs';
 
-import { BlockType, YBlock, YjsEditorKey, YBlocks, YChildrenMap, YMeta } from '@/application/types';
+import { BlockType, SimpleTableData, TableAlignType, YBlock, YjsEditorKey, YBlocks, YChildrenMap, YMeta } from '@/application/types';
 import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
 
 import { YHistoryEditor } from '../plugins/withHistory';
@@ -616,7 +616,7 @@ export function clearColumnContent(editor: YjsEditor, tableBlockId: string, colI
  * Reorder a row from one index to another.
  */
 export function reorderRow(editor: YjsEditor, tableBlockId: string, fromIndex: number, toIndex: number) {
-  if (fromIndex === toIndex) return;
+  if (editor.readOnly || fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
 
   const sharedRoot = getSharedRoot(editor);
   const operations: (() => void)[] = [];
@@ -630,24 +630,7 @@ export function reorderRow(editor: YjsEditor, tableBlockId: string, fromIndex: n
 
     if (fromIndex >= rowEntries.length || toIndex >= rowEntries.length) return;
 
-    const sourceRow = rowEntries[fromIndex];
-
-    // Deep copy, delete original, insert copy at target
-    const newRowId = deepCopyTableBlock(sharedRoot, sourceRow.block);
-
-    if (!newRowId) return;
-
-    const newRow = getBlock(newRowId, sharedRoot);
-
-    if (!newRow) return;
-
-    deleteBlock(sharedRoot, sourceRow.id);
-
-    const rowChildren = getChildrenArray(tableBlock.get(YjsEditorKey.block_children), sharedRoot);
-    const updatedRowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
-    const rawInsertIndex = getRawInsertionIndex(updatedRowEntries, toIndex, rowChildren?.length ?? 0);
-
-    updateBlockParent(sharedRoot, newRow, tableBlock, rawInsertIndex);
+    moveChild(sharedRoot, tableBlock, rowEntries, fromIndex, toIndex);
 
     // Remap row attributes
     const data = getTableData(tableBlock);
@@ -663,7 +646,7 @@ export function reorderRow(editor: YjsEditor, tableBlockId: string, fromIndex: n
  * Reorder a column from one index to another.
  */
 export function reorderColumn(editor: YjsEditor, tableBlockId: string, fromIndex: number, toIndex: number) {
-  if (fromIndex === toIndex) return;
+  if (editor.readOnly || fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
 
   const sharedRoot = getSharedRoot(editor);
   const operations: (() => void)[] = [];
@@ -675,27 +658,10 @@ export function reorderColumn(editor: YjsEditor, tableBlockId: string, fromIndex
 
     const rowEntries = getChildEntriesOfType(sharedRoot, tableBlock, BlockType.SimpleTableRowBlock);
 
-    for (const rowEntry of rowEntries) {
-      const sourceCell = getChildEntriesOfType(sharedRoot, rowEntry.block, BlockType.SimpleTableCellBlock)[fromIndex];
+    const cells = rowEntries.map(row => getChildEntriesOfType(sharedRoot, row.block, BlockType.SimpleTableCellBlock));
 
-      if (!sourceCell) continue;
-
-      const newCellId = deepCopyTableBlock(sharedRoot, sourceCell.block);
-
-      if (!newCellId) continue;
-
-      const newCell = getBlock(newCellId, sharedRoot);
-
-      if (!newCell) continue;
-
-      deleteBlock(sharedRoot, sourceCell.id);
-
-      const cellChildren = getChildrenArray(rowEntry.block.get(YjsEditorKey.block_children), sharedRoot);
-      const updatedCellEntries = getChildEntriesOfType(sharedRoot, rowEntry.block, BlockType.SimpleTableCellBlock);
-      const rawInsertIndex = getRawInsertionIndex(updatedCellEntries, toIndex, cellChildren?.length ?? 0);
-
-      updateBlockParent(sharedRoot, newCell, rowEntry.block, rawInsertIndex);
-    }
+    if (cells.some(row => !row[fromIndex] || !row[toIndex])) return;
+    rowEntries.forEach((row, i) => moveChild(sharedRoot, row.block, cells[i], fromIndex, toIndex));
 
     // Remap column attributes
     const data = getTableData(tableBlock);
@@ -861,4 +827,134 @@ export function pasteTableCells(editor: YjsEditor, cellId: string, values: strin
 
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
   return true;
+}
+
+// Only move the child ID in the parent array. Keep cell IDs, nested blocks and Y.Text intact.
+function moveChild(
+  root: YjsEditor['sharedRoot'],
+  parent: YBlock,
+  entries: IndexedTableChild[],
+  from: number,
+  to: number
+) {
+  const children = getChildrenArray(parent.get(YjsEditorKey.block_children), root);
+  const source = entries[from];
+
+  children.delete(source.rawIndex, 1);
+  children.insert(entries[to].rawIndex, [source.id]);
+}
+
+export function resizeTableGrid(editor: YjsEditor, id: string, height: number, width: number) {
+  if (editor.readOnly || !Number.isInteger(height) || !Number.isInteger(width) || height < 1 || width < 1) return;
+  editor.flushLocalChanges();
+  const root = editor.sharedRoot;
+  const table = getBlock(id, root);
+
+  if (table?.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock) return;
+  const rows = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock);
+  const cells = rows.map((row) => getChildEntriesOfType(root, row.block, BlockType.SimpleTableCellBlock));
+  const count = cells[0]?.length;
+
+  if (!count || cells.some((row) => row.length !== count)) return;
+  // Recheck the live document on release, including non-text embeds and whitespace.
+  for (const [r, row] of cells.entries()) {
+    for (const [c, cell] of row.entries()) {
+      if (r < height && c < width) continue;
+      const children = getChildrenArray(cell.block.get(YjsEditorKey.block_children), root);
+      const paragraph = children.length === 1 && getBlock(children.get(0), root);
+
+      if (
+        !paragraph ||
+        paragraph.get(YjsEditorKey.block_type) !== BlockType.Paragraph ||
+        getChildrenArray(paragraph.get(YjsEditorKey.block_children), root).length ||
+        getText(paragraph.get(YjsEditorKey.block_external_id), root)?.length !== 0
+      )
+        return;
+    }
+  }
+
+  executeOperations(
+    root,
+    [
+      () => {
+        let data = getTableData(table);
+
+        for (let r = rows.length - 1; r >= height; r--) {
+          deleteBlock(root, rows[r].id);
+          data = remapRowAttributes(data, 'delete', r);
+        }
+
+        for (let c = count - 1; c >= width; c--) {
+          for (const row of cells.slice(0, height)) deleteBlock(root, row[c].id);
+          data = remapColumnAttributes(data, 'delete', c);
+        }
+
+        for (const row of rows.slice(0, height)) {
+          for (let c = count; c < width; c++) {
+            updateBlockParent(
+              root,
+              createEmptyCell(root),
+              row.block,
+              getChildrenArray(row.block.get(YjsEditorKey.block_children), root).length
+            );
+          }
+        }
+
+        for (let r = rows.length; r < height; r++) {
+          updateBlockParent(
+            root,
+            createEmptyRow(root, width),
+            table,
+            getChildrenArray(table.get(YjsEditorKey.block_children), root).length
+          );
+        }
+
+        if (height < rows.length || width < count) setTableData(table, data);
+      },
+    ],
+    'resizeTableGrid'
+  );
+}
+
+// Save the ordinary Flutter axis map and resolve only conflicting intersections.
+// A second table-level index map would drift when Flutter reorders rows or columns.
+export function alignTableAxis(
+  editor: YjsEditor,
+  id: string,
+  axis: 'row' | 'column',
+  index: number,
+  align: TableAlignType
+) {
+  if (editor.readOnly) return;
+  const root = editor.sharedRoot;
+  const table = getBlock(id, root);
+
+  if (table?.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock) return;
+  const rows = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock);
+  const data = getTableData(table) as SimpleTableData;
+  const key = axis === 'row' ? 'row_aligns' : 'column_aligns';
+
+  if (index < 0 || index >= (axis === 'row' ? rows.length : getColumnCount(root, table))) return;
+  executeOperations(
+    root,
+    [
+      () => {
+        setTableData(table, { ...data, [key]: { ...data[key], [index]: align } });
+        rows.forEach((row, r) => {
+          if (axis === 'row' && r !== index) return;
+          const cells = getChildEntriesOfType(root, row.block, BlockType.SimpleTableCellBlock);
+
+          cells.forEach(({ block }, c) => {
+            if (axis === 'column' && c !== index) return;
+            const cell = getTableData(block);
+            const column = data.column_aligns?.[c];
+            const override = axis === 'row' && column && column !== align ? align + '/' + column : undefined;
+
+            if (cell.row_align_override !== override) setTableData(block, { ...cell, row_align_override: override });
+          });
+        });
+      },
+    ],
+    'alignTableAxis'
+  );
 }

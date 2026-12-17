@@ -2899,6 +2899,8 @@
         },
         "clickToAddNewRow": "Click to add a new row",
         "clickToAddNewColumn": "Click to add a new column",
+        "resetAlignment": "Reset alignment",
+        "resizeRowsAndColumns": "Drag to add or remove rows and columns together. Click to add one of each.",
         "clickToAddNewRowAndColumn": "Click to add a new row and column",
         "headerName": {
           "table": "Table",

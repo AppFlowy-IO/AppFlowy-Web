@@ -959,9 +959,9 @@ test.describe('SimpleTable', () => {
     await page.waitForTimeout(300);
 
     // Sub-menu should show Left, Center, Right options
-    await expect(page.getByRole('button', { name: 'Left', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Center', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Right', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitemradio', { name: 'Left', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitemradio', { name: 'Center', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitemradio', { name: 'Right', exact: true })).toBeVisible();
 
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -981,7 +981,7 @@ test.describe('SimpleTable', () => {
     await page.waitForTimeout(300);
 
     // Click Center
-    await page.getByRole('button', { name: 'Center', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Center', exact: true }).click();
     await page.waitForTimeout(500);
 
     // Cell should have center alignment attribute
@@ -998,14 +998,14 @@ test.describe('SimpleTable', () => {
     await openColumnContextMenu(page, 0);
     await page.locator('.simple-table-menu-item').filter({ hasText: 'Align' }).click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Center', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Center', exact: true }).click();
     await page.waitForTimeout(500);
 
     // Now set to left
     await openColumnContextMenu(page, 0);
     await page.locator('.simple-table-menu-item').filter({ hasText: 'Align' }).click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Left', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Left', exact: true }).click();
     await page.waitForTimeout(500);
 
     const alignAttr = await getCell(page, 0, 0).getAttribute('data-table-cell-horizontal-align');
@@ -1019,7 +1019,7 @@ test.describe('SimpleTable', () => {
     await openColumnContextMenu(page, 0);
     await page.locator('.simple-table-menu-item').filter({ hasText: 'Align' }).click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Right', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Right', exact: true }).click();
     await page.waitForTimeout(500);
 
     const alignAttr = await getCell(page, 0, 0).getAttribute('data-table-cell-horizontal-align');
@@ -1033,7 +1033,7 @@ test.describe('SimpleTable', () => {
     await openRowContextMenu(page, 0);
     await page.locator('.simple-table-menu-item').filter({ hasText: 'Align' }).click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Center', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Center', exact: true }).click();
     await page.waitForTimeout(500);
 
     const row = getTable(page).locator('tr[data-row-index="0"]');
