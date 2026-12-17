@@ -104,7 +104,10 @@ fresh snapshot.
 
 Rows created on a schedule show **AppFlowy Automation** in **Created by**
 and initially in **Last edited by**. Both filters use the reserved attribution
-UID `9007199254740991`. Editing a row changes only the editor. A manual copy
+UID `9007199254740991`. In a **Contains** filter, selecting a member and
+Automation matches rows attributed to either one. You can also search for
+AppFlowy Automation in a visible attribution rollup.
+Editing a row changes only the editor. A manual copy
 starts with the signed-in user. Automation is a display identity and never
 appears in the workspace roster, Person assignments or mentions. Older Web
 clients may show the numeric UID until upgraded.

@@ -3589,10 +3589,10 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const searchTextOptions = useMemo<SearchTextOptions>(
     () => ({
       getRelationCellText: relationTextGetter,
-      getRollupCellText: rollupTextGetter,
+      getRollupCellValue: rollupValueGetter,
       getUserName: searchNameGetter,
     }),
-    [relationTextGetter, rollupTextGetter, searchNameGetter]
+    [relationTextGetter, rollupValueGetter, searchNameGetter]
   );
 
   // Changes whenever something the conditions read, other than the row docs,

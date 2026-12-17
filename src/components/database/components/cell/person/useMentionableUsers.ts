@@ -214,6 +214,7 @@ export function useMentionableUsers() {
   // Sync users state when workspaceId changes
   useEffect(() => {
     setUsers(getMemoryCachedUsers(workspaceId));
+    setLoading(false);
   }, [workspaceId]);
 
   const fetchUsers = useCallback(async (forceRefresh = false) => {
@@ -227,7 +228,8 @@ export function useMentionableUsers() {
       return;
     }
 
-    // 2. Check disk cache (IndexedDB)
+    // A cold picker cannot label missing selections until IndexedDB or the API resolves them.
+    setLoading(true);
     const { users: diskUsers, fresh } = forceRefresh
       ? { users: [] as MentionablePerson[], fresh: false }
       : await loadFromDiskDeduplicated(workspaceId);
@@ -240,12 +242,13 @@ export function useMentionableUsers() {
       setUsers(diskUsers);
 
       // If disk cache is still fresh, no need to fetch from API
-      if (fresh) return;
+      if (fresh) {
+        setLoading(false);
+        return;
+      }
     }
 
-    // 3. Fetch from API (disk cache expired or empty)
-    setLoading(true);
-
+    // Fetch from API (disk cache expired or empty)
     try {
       const fetchedUsers = await refreshFromApi(workspaceId);
 

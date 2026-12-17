@@ -135,6 +135,7 @@ describe('useMentionableUsersWithAutoFetch', () => {
 
     await waitFor(() => {
       expect(result.current.users.map((user) => user.name)).toEqual(['Nathan']);
+      expect(result.current.loading).toBe(false);
     });
     expect(mockWorkspaceService.getMentionableUsers).not.toHaveBeenCalled();
   });
@@ -157,6 +158,7 @@ describe('useMentionableUsersWithAutoFetch', () => {
 
     await waitFor(() => {
       expect(toArray).toHaveBeenCalledTimes(1);
+      expect(first.result.current.loading).toBe(true);
     });
 
     await act(async () => {
@@ -166,6 +168,7 @@ describe('useMentionableUsersWithAutoFetch', () => {
 
     await waitFor(() => {
       expect(mockWorkspaceService.getMentionableUsers).toHaveBeenCalledTimes(1);
+      expect(first.result.current.loading).toBe(true);
     });
 
     await act(async () => {
@@ -175,6 +178,7 @@ describe('useMentionableUsersWithAutoFetch', () => {
 
     await waitFor(() => {
       expect(first.result.current.users).toBe(users);
+      expect(first.result.current.loading).toBe(false);
       expect(second.result.current.users).toBe(users);
       expect(deleteProfiles).toHaveBeenCalledTimes(1);
       expect(mockProfiles.bulkPut).toHaveBeenCalledTimes(1);

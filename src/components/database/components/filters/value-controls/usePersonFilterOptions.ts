@@ -92,14 +92,18 @@ export function usePersonFilterOptions({
     const users = matches.filter(
       ({ identifier }, index) => index < PERSON_FILTER_LIST_LIMIT || selected.has(identifier)
     );
+    // The static author can be selected before we know which members exist.
+    const unknownIds = loading
+      ? []
+      : selectedIds.filter(
+          (id) => !known.has(id) && `${unknownUserLabel} ${id}`.toLocaleLowerCase().includes(keyword)
+        );
 
     return {
-      loading: loading && options.length === 0,
+      loading: loading && users.length === 0,
       members: options,
       users,
-      unknownIds: selectedIds.filter(
-        (id) => !known.has(id) && `${unknownUserLabel} ${id}`.toLocaleLowerCase().includes(keyword)
-      ),
+      unknownIds,
       hiddenCount: matches.length - users.length,
     };
   }, [loading, options, search, selectedIds, unknownUserLabel]);
