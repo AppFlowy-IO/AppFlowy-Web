@@ -464,10 +464,52 @@ test.describe('table interactions', () => {
       await expect(page.locator('.simple-table-context-menu')).toHaveCount(1);
       await expect(page.getByRole('menuitemradio')).toHaveCount(0);
       await expect(button(page, 'Cell background color')).toHaveCount(0);
+      await expect(table(page).locator('.simple-table-menu-selection.cell')).toHaveCount(0);
+      await expect(table(page).locator('.simple-table-menu-selection.' + kind.toLowerCase())).toBeVisible();
       await button(page, 'Clear contents').click();
       await check(page, initial.map((row, r) => row.map((text, c) => ((kind === 'Row' ? r : c) === 1 ? '' : text))));
     });
   }
+
+  test('floating Align stays visible and disabled in cells and works in a paragraph', async ({ page }) => {
+    const toolbar = page.getByTestId('selection-toolbar');
+    const align = toolbar.getByRole('button', { name: 'Align', exact: true });
+
+    await cell(page, 1, 1).locator('[data-slate-string]').dblclick();
+    await expect(toolbar).toHaveCSS('opacity', '1');
+    await expect(align).toBeVisible();
+    await expect(align).toBeDisabled();
+    await expect(toolbar.getByRole('button', { name: 'Bold', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Second page' }).click();
+    await page.locator('[data-slate-string]').filter({ hasText: 'Notes' }).first().dblclick();
+    await expect(toolbar).toHaveCSS('opacity', '1');
+    await expect(align).toBeEnabled();
+    await align.click();
+    await page.getByRole('button', { name: 'Center', exact: true }).click();
+    await expect(page.locator('[data-slate-string]').first()).toHaveCSS('text-align', 'center');
+  });
+
+  test('cell actions outline only the target until dismissal', async ({ page }) => {
+    const target = cell(page, 1, 1);
+    const outline = table(page).locator('.simple-table-menu-selection.cell');
+
+    await open(page, 'Cell');
+    await expect(outline).toBeVisible();
+    await expect(outline).toHaveCSS('border-width', '2px');
+    await expect(outline).toHaveCSS('pointer-events', 'none');
+    await expect.poll(() => outline.boundingBox()).toEqual(await target.boundingBox());
+    await button(page, 'Align').hover();
+    await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Align')).toBeFocused();
+    await expect(outline).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(outline).toHaveCount(0);
+    await open(page, 'Cell', 0, 2);
+    await expect.poll(() => outline.boundingBox()).toEqual(await cell(page, 0, 2).boundingBox());
+    await page.getByRole('heading', { name: 'Design Backlog' }).click();
+    await expect(outline).toHaveCount(0);
+  });
 
   test('Align checks and focuses the rendered direction and leaves mixed axes unchecked', async ({ page }) => {
     const inspect = async (kind: string, direction?: string) => {

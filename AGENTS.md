@@ -298,6 +298,7 @@ Review findings, fixed at the user's request. Coverage: `database-source-navigat
 
 ## Simple Table data integrity (2026-12-16)
 
+- Keep floating toolbar Align visible and disabled in table cells. Cell actions outline only the target cell while open. Check dismissal, submenu navigation, and direct switches to row and column actions.
 - Keep Reset alignment visible in Cell actions → Align. Disable it while the cell inherits alignment and enable it for an explicit cell override.
 - Match Flutter’s 30px rounded hover fill for row and column actions and alignment. Distribute columns uses a filtered image and must stay transparent behind the icon on hover. The default background swatch is blank, with a blue border when selected. Verify reset and reload.
 - Alignment options use the hover fill without a blue outline, including when moving from keyboard navigation to pointer hover. Preserve the checked direction and visible keyboard focus.

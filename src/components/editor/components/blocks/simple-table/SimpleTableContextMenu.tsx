@@ -201,7 +201,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
         </PopoverTrigger>
         <PopoverContent
           align={row ? 'start' : 'center'}
-          sideOffset={4}
+          sideOffset={cell ? 10 : 4}
           collisionPadding={8}
           onInteractOutside={(event) => {
             // Keep the grips mounted through pointerdown so the sibling click can switch menus.

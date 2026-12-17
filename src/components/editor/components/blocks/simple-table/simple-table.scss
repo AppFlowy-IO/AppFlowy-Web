@@ -337,7 +337,7 @@
   }
 
   // ========================================================================
-  // Row / Column selection highlight (cyan border when menu is open)
+  // Cell / Row / Column selection highlight (cyan border when menu is open)
   // ========================================================================
 
   .simple-table-menu-selection {
@@ -348,6 +348,7 @@
     pointer-events: none;
   }
 
+  .simple-table-menu-selection.cell,
   .simple-table-action-overlay:has(.simple-table-row-trigger-container > .simple-table-action-btn.active) .simple-table-menu-selection.row,
   .simple-table-action-overlay:has(.simple-table-col-trigger-container > .simple-table-action-btn.active) .simple-table-menu-selection.column {
     display: block;

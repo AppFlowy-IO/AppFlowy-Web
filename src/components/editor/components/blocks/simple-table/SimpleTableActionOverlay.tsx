@@ -151,6 +151,12 @@ export function SimpleTableActionOverlay() {
       <div className={`simple-table-selection-viewport ${hasHorizontalOverflow ? 'clipped' : ''}`} aria-hidden="true">
         <div className="simple-table-selection-layer">
           {pos.table && <div className="simple-table-block-selection" style={pos.table} />}
+          {!readOnly && context.interaction === 'cell' && hoveringCell && pos.row && pos.col && (
+            <div
+              className="simple-table-menu-selection cell"
+              style={{ top: pos.row.top, height: pos.row.height, left: pos.col.left, width: pos.col.width }}
+            />
+          )}
           {!readOnly && pos.row && hoveringCell && (
             <div className="simple-table-menu-selection row" style={pos.row} />
           )}
