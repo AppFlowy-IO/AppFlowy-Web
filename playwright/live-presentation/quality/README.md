@@ -59,6 +59,36 @@ extraction and repeated axis labels can affect the result. Check units, labels, 
 image coverage and native editability separately. These checks cannot establish whether the model
 chose the right evidence or verify that a different Office build will render the same way.
 
+### Local export observations from 2026-12-17
+
+Web `9c0ab7063` and Cloud `9fd52af33` were checked with the supplied kit. Codex supplied
+the assessments and slide plans to an in-process Cloud service. The worker generated and
+exported the decks. Chromium rendered the saved scenes and LibreOffice rendered the PPTX
+files. These checks cover the output path. A separate unassisted run with local Qwen 3.5
+4B exported none of the ten fixed AI-design cases. See the Cloud presentation guide for
+the failure stages. Keep both local runs out of the live release scorecard.
+
+| Cases | Decks | Slides | Native tables | Native charts |
+| --- | ---: | ---: | ---: | ---: |
+| 01–10, six slides, AI design | 10 | 60 | 8 | 1 |
+| 05, six slides, imported template | 1 | 6 | 1 | 1 |
+| 05, Auto, AI design | 1 | 5 | 1 | 1 |
+| 05, Auto, imported template | 1 | 4 | 1 | 1 |
+
+The ten fixed AI-design decks retained all 30 selected figures. The 75 slides passed the
+browser fit and PDF text and geometry checks. Keep these manual checks when repeating the run.
+
+- In case 01, check that metric labels distinguish the actual, target and previous period.
+  Two comparison slides inherited the source column heading “Meaning” despite fitting the canvas.
+- In case 05, check the workbook for counts of 15 and 12. Verify that the slide explains
+  the overlap among 24 accounts and the allocation table keeps 10, 6 and 2 engineer-weeks
+  editable. The Auto template displayed 15 only as a chart
+  label, so the kit's text checker missed it. Web placed values below the bars and LibreOffice
+  placed them above. Compare the categories and values in both views.
+- In cases 04 and 10, review the prominence of 28% customer concentration and 1.64 years
+  estimated simple payback at thumbnail size. Both appeared in the exported text but were
+  less prominent than in the supplied Astra examples.
+
 ## Capture live releases when authorized
 
 1. Record the running Web, Cloud, AI and provider builds, selected presentation role, prompt
