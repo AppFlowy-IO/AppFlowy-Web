@@ -94,7 +94,7 @@ function AFDropdown({
   }, [open]);
 
   return (
-    <div ref={containerRef} className='relative'>
+    <div ref={containerRef}>
       <button
         type='button'
         data-testid={testId}
@@ -118,10 +118,9 @@ function AFDropdown({
         <div
           role='listbox'
           className={cn(
-            // AFPopover: layer-01 surface, radius m, small shadow, offset
-            // spacing.xs below the trigger, capped at 300px; the list itself
-            // is padded by spacing.m.
-            'absolute left-0 right-0 top-[calc(100%+4px)] z-10 max-h-[300px] overflow-y-auto',
+            // The dialog body scrolls independently of its footer. Keep
+            // the list in flow so it gets space for four rows and padding.
+            'mt-1 max-h-[min(13rem,30vh)] overflow-y-auto',
             'appflowy-scroller rounded-300 bg-surface-layer-01 p-2 shadow-popover'
           )}
         >
