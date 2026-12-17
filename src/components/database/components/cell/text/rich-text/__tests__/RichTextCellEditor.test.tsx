@@ -2,6 +2,7 @@ import EventEmitter from 'events';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Editor, Transforms } from 'slate';
+import { HistoryEditor } from 'slate-history';
 import { ReactEditor, RenderLeafProps } from 'slate-react';
 import * as Y from 'yjs';
 
@@ -129,6 +130,8 @@ async function renderEditor(props: Partial<RichTextCellEditorProps> = {}) {
   const allProps: RichTextCellEditorProps = { rowId: 'row-1', fieldId: 'field-1', value: 'Hello', onExit, ...props };
   const result = render(<RichTextCellEditor {...allProps} />);
   const editor = mockEditors[mockEditors.length - 1];
+
+  if (!HistoryEditor.isHistoryEditor(editor)) throw new Error('Expected the rich text editor to have history');
   const editable = screen.getByTestId(allProps.testId ?? 'rich-text-cell-editor');
 
   Object.defineProperty(editable, 'isContentEditable', { value: true });
@@ -466,6 +469,18 @@ describe('RichTextCellEditor', () => {
       await pressEnter(editable);
       expect(savedTexts()).toEqual(['Hello draft']);
       expect(onExit).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes a mounted title after applying properties without taking focus or writing it back', async () => {
+      const { editor, editable, rerenderWith } = await renderEditor({ variant: 'title' });
+
+      Transforms.deselect(editor);
+      rerenderWith({ value: 'From template' });
+      await flush();
+      expect(editable.textContent).toBe('From template');
+      expect(editor.selection).toBeNull();
+      expect(savedTexts()).toEqual([]);
+      expect(editor.history.undos).toHaveLength(0);
     });
 
     it('shows a change made elsewhere while the draft is clean', async () => {

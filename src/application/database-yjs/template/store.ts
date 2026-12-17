@@ -4,12 +4,9 @@ import { YDatabase, YDatabaseMetas, YjsDatabaseKey } from '@/application/types';
 
 import { sanitizeTemplateCells } from './cell';
 import { parseDatabaseRowTemplate, parseDatabaseRowTemplateState, serializeDatabaseRowTemplate } from './codec';
-import { readTemplateRecords, repairTemplateProjection, writeTemplateRecords } from './storage';
-import {
-  DATABASE_DEFAULT_ROW_TEMPLATE_KEY,
-  DatabaseRowTemplate,
-  DatabaseRowTemplateState,
-} from './types';
+import { NESTED_REPEAT_PREFIX, VIEW_DEFAULT_PREFIX } from './metadata';
+import { isTemplateRecordKey, readTemplateRecords, repairTemplateProjection, writeTemplateRecords } from './storage';
+import { DATABASE_DEFAULT_ROW_TEMPLATE_KEY, DatabaseRowTemplate, DatabaseRowTemplateState } from './types';
 
 function sanitizeEmbeddedDatabases(
   snapshots: DatabaseRowTemplate['embeddedDatabases']
@@ -44,11 +41,11 @@ function transact(database: YDatabase, operation: () => void) {
   }
 }
 
-function parseSnapshotState(snapshot: string): [unknown, unknown] | undefined {
+function parseSnapshotState(snapshot: string): [unknown, unknown, unknown] | undefined {
   try {
     const value: unknown = JSON.parse(snapshot);
 
-    if (Array.isArray(value)) return [value[0], value[1]];
+    if (Array.isArray(value)) return [value[0], value[1], value[3]];
   } catch {
     // Fall back to the live Yjs values if a caller supplies a stale or invalid snapshot.
   }
@@ -56,7 +53,11 @@ function parseSnapshotState(snapshot: string): [unknown, unknown] | undefined {
   return undefined;
 }
 
-export function readDatabaseRowTemplateState(database?: YDatabase | null, snapshot?: string): DatabaseRowTemplateState {
+export function readDatabaseRowTemplateState(
+  database?: YDatabase | null,
+  snapshot?: string,
+  viewId?: string
+): DatabaseRowTemplateState {
   const metas = database?.get(YjsDatabaseKey.metas);
   const snapshotState = snapshot === undefined ? undefined : parseSnapshotState(snapshot);
   const state = parseDatabaseRowTemplateState(
@@ -66,8 +67,25 @@ export function readDatabaseRowTemplateState(database?: YDatabase | null, snapsh
 
   if (!database) return state;
 
+  const override = viewId
+    ? snapshotState
+      ? snapshotState[2]
+      : (metas as Y.Map<unknown> | undefined)?.get(VIEW_DEFAULT_PREFIX + viewId)
+    : undefined;
+  const viewDefaultId =
+    typeof override === 'string' && (override === '' || state.templates.some((item) => item.templateId === override))
+      ? override
+      : undefined;
+
   return {
     ...state,
+    ...(viewId
+      ? {
+          databaseDefaultId: state.defaultTemplateId,
+          viewDefaultId,
+          defaultTemplateId: viewDefaultId === '' ? undefined : viewDefaultId ?? state.defaultTemplateId,
+        }
+      : {}),
     templates: state.templates.map((template) => ({
       ...template,
       embeddedDatabases: sanitizeEmbeddedDatabases(template.embeddedDatabases),
@@ -76,7 +94,7 @@ export function readDatabaseRowTemplateState(database?: YDatabase | null, snapsh
   };
 }
 
-export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null): string {
+export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null, viewId?: string): string {
   const metas = database?.get(YjsDatabaseKey.metas);
   const templates = JSON.stringify(readTemplateRecords(metas));
   const defaultId = metas?.get(DATABASE_DEFAULT_ROW_TEMPLATE_KEY);
@@ -97,18 +115,34 @@ export function getDatabaseRowTemplateSnapshot(database?: YDatabase | null): str
     templates,
     typeof defaultId === 'string' ? defaultId : '',
     fieldSchema,
+    ...(viewId ? [(metas as Y.Map<unknown> | undefined)?.get(VIEW_DEFAULT_PREFIX + viewId)] : []),
   ]);
 }
 
-export function subscribeDatabaseRowTemplates(database: YDatabase, onStoreChange: () => void): () => void {
+export function subscribeDatabaseRowTemplates(
+  database: YDatabase,
+  onStoreChange: () => void,
+  recordsOnly = false
+): () => void {
   let metas = database.get(YjsDatabaseKey.metas);
-  let fields = database.get(YjsDatabaseKey.fields);
+  let fields = recordsOnly ? undefined : database.get(YjsDatabaseKey.fields);
 
-  const onMetasChange = () => onStoreChange();
+  const onMetasChange = (event: Y.YMapEvent<unknown>) => {
+    for (const key of event.keysChanged) {
+      if (
+        isTemplateRecordKey(key) ||
+        (!recordsOnly && (key === DATABASE_DEFAULT_ROW_TEMPLATE_KEY || key.startsWith(VIEW_DEFAULT_PREFIX)))
+      ) {
+        onStoreChange();
+        return;
+      }
+    }
+  };
+
   const onFieldsChange = () => onStoreChange();
   const onDatabaseChange = () => {
     const nextMetas = database.get(YjsDatabaseKey.metas);
-    const nextFields = database.get(YjsDatabaseKey.fields);
+    const nextFields = recordsOnly ? undefined : database.get(YjsDatabaseKey.fields);
 
     if (nextMetas !== metas) {
       metas?.unobserve(onMetasChange);
@@ -194,7 +228,26 @@ export class DatabaseRowTemplateStore {
       const metas = ensureMetas(this.database);
 
       writeTemplateRecords(metas, records);
+      metas.delete(NESTED_REPEAT_PREFIX + templateId);
+      metas.forEach((value, key) => {
+        if (key.startsWith(VIEW_DEFAULT_PREFIX) && value === templateId) metas.delete(key);
+      });
       if (state.defaultTemplateId === templateId) metas.set(DATABASE_DEFAULT_ROW_TEMPLATE_KEY, '');
+    });
+
+    return true;
+  }
+
+  // Missing inherits the database default. An explicit empty ID starts a blank row.
+  setViewDefault(viewId: string, templateId?: string): boolean {
+    if (!viewId || (templateId && !this.read().templates.some((item) => item.templateId === templateId))) return false;
+
+    transact(this.database, () => {
+      const metas: Y.Map<unknown> = ensureMetas(this.database);
+      const key = VIEW_DEFAULT_PREFIX + viewId;
+
+      if (templateId === undefined) metas.delete(key);
+      else metas.set(key, templateId);
     });
 
     return true;
@@ -228,44 +281,6 @@ export class DatabaseRowTemplateStore {
 
     transact(this.database, () => {
       writeTemplateRecords(ensureMetas(this.database), records);
-    });
-
-    return true;
-  }
-
-  /**
-   * Publishes a server-only source while a Desktop snapshot is converted to a
-   * live row document. An empty name keeps the record out of both Web and
-   * Flutter template lists without changing Desktop's persisted field shape.
-   */
-  upsertTransientMigrationSource(template: DatabaseRowTemplate): DatabaseRowTemplate {
-    const updated: DatabaseRowTemplate = {
-      ...template,
-      name: '',
-      embeddedDatabases: sanitizeEmbeddedDatabases(template.embeddedDatabases),
-      defaultCells: sanitizeTemplateCells(this.database, template.defaultCells),
-      updatedAtMs: Date.now(),
-    };
-    const records = readTemplateRecords(this.database.get(YjsDatabaseKey.metas)).filter(
-      (record) => record.template_id !== updated.templateId
-    );
-
-    records.push({ ...serializeDatabaseRowTemplate(updated) });
-    transact(this.database, () => {
-      writeTemplateRecords(ensureMetas(this.database), records);
-    });
-
-    return updated;
-  }
-
-  deleteTransientMigrationSource(templateId: string): boolean {
-    const records = readTemplateRecords(this.database.get(YjsDatabaseKey.metas));
-    const remaining = records.filter((record) => record.template_id !== templateId);
-
-    if (remaining.length === records.length) return false;
-
-    transact(this.database, () => {
-      writeTemplateRecords(ensureMetas(this.database), remaining);
     });
 
     return true;

@@ -12,7 +12,6 @@
  */
 
 import dayjs from 'dayjs';
-import { fromBase64 } from 'lib0/buffer';
 import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
@@ -58,10 +57,9 @@ import {
   readDatabaseRowTemplateState,
   templateDecorationsNeedResolution,
 } from '@/application/database-yjs/template';
-import {
-  decodeTemplateDocumentSnapshot,
-  readTemplateDocumentEmptiness,
-} from '@/application/database-yjs/template/document';
+import { readRowDocumentEmptiness, readTemplateDocumentEmptiness } from '@/application/database-yjs/template/document';
+import { linkedRowSource } from '@/application/database-yjs/template/draft-database';
+import { resolveTemplate } from '@/application/database-yjs/template/variables';
 import { duplicateTimelineRowDependencyLinks } from '@/application/database-yjs/timeline-layout';
 import { deleteCollabDB, getCachedProviderDoc } from '@/application/db';
 import { ClientValidationError } from '@/application/errors/client-validation-error';
@@ -633,7 +631,9 @@ export function useNewRowDispatch() {
       if (isDatabaseHistoryDocumentImmutable(databaseDoc)) return null;
       const version = databaseDoc.version;
       const restoreId = databaseDoc.databaseRestoreId;
+      const source = linkedRowSource(databaseDoc, viewId);
       const assertCurrent = () => {
+        source?.assertCurrent();
         const current = ownerRef.current;
 
         if (
@@ -661,9 +661,14 @@ export function useNewRowDispatch() {
         throw new Error('No createRow function');
       }
 
-      const templateState = readDatabaseRowTemplateState(database);
+      // The preview keeps its filters. Resolve template IDs on the live database
+      // without copying its catalog or repairing its projection through the draft.
+      const sourceDatabase = source?.database ?? database;
+      const templateState = readDatabaseRowTemplateState(sourceDatabase, undefined, viewId);
       const selectedTemplateId = templateId || (skipDefaultTemplate ? undefined : templateState.defaultTemplateId);
-      const storedTemplate = selectedTemplateId
+      const storedTemplate = source
+        ? templateState.templates.find((item) => item.templateId === selectedTemplateId)
+        : selectedTemplateId
         ? new DatabaseRowTemplateStore(database).prepareForRowCreation(selectedTemplateId)
         : undefined;
 
@@ -671,13 +676,37 @@ export function useNewRowDispatch() {
         throw new Error('templateId does not match any row template');
       }
 
-      // Decode before creating even an unpublished row. Snapshot bytes are
-      // authoritative when legacy isDocumentEmpty metadata is stale.
-      const documentSnapshot = decodeTemplateDocumentSnapshot(storedTemplate?.documentData);
-      const effectiveTemplate =
-        storedTemplate && documentSnapshot
-          ? { ...storedTemplate, isDocumentEmpty: documentSnapshot.isDocumentEmpty }
-          : storedTemplate;
+      const rowId = draft?.id ?? uuidv4();
+      let live: YDoc | undefined;
+
+      if (storedTemplate && !storedTemplate.documentData?.length && !storedTemplate.isDocumentEmpty) {
+        const id = storedTemplate.docViewId;
+        const cached = getCachedRowSubDoc(id) ?? getCachedProviderDoc(id);
+        const loadBody = source ? source.services?.loadRowDocument : loadRowDocument;
+
+        try {
+          live =
+            cached && readTemplateDocumentEmptiness(cached) !== undefined
+              ? cached
+              : (await loadBody?.(id, { maxAttempts: 1 })) ?? undefined;
+        } catch (error) {
+          if (isRecordNotFoundError(error)) throw new ClientValidationError('ROW_TEMPLATE_CONTENT_UNAVAILABLE');
+          throw error;
+        }
+
+        assertCurrent();
+        if (!live) throw new Error('Template document is unavailable');
+      }
+
+      const resolved = storedTemplate
+        ? resolveTemplate(
+            storedTemplate,
+            { documentId: rowDocumentIdFromRowId(rowId), rowId, database: sourceDatabase },
+            currentUser,
+            live
+          )
+        : undefined;
+      const effectiveTemplate = resolved?.template;
       const templatePromise = (async () => {
         if (!effectiveTemplate) return undefined;
 
@@ -700,8 +729,6 @@ export function useNewRowDispatch() {
         return effectiveTemplate;
       })();
 
-      const rowId = draft?.id ?? uuidv4();
-
       // A reciprocal-link failure may occur after publication. A retry still
       // applies the latest draft and repairs links, without duplicating the row.
       const alreadyPublished =
@@ -717,6 +744,7 @@ export function useNewRowDispatch() {
       // A new row has no provider, IndexedDB record, or membership until the server commits.
       // An already published calendar draft is an ordinary edit on retry, not a second create.
       const rowDoc = alreadyPublished ? await createRow(rowKey) : (new Y.Doc({ guid: rowId }) as YDoc);
+      let activatedRowDoc = alreadyPublished ? rowDoc : undefined;
       let committed = alreadyPublished;
 
       try {
@@ -772,42 +800,6 @@ export function useNewRowDispatch() {
         });
 
         if (!alreadyPublished) {
-          let documentState: Uint8Array | undefined;
-
-          if (selectedTemplate && !selectedTemplate.isDocumentEmpty) {
-            let sourceDocument: YDoc | null | undefined;
-
-            try {
-              // An established template is a copy source, not a new row body
-              // awaiting materialization. Let the user retry or choose Empty row.
-              if (!documentSnapshot) {
-                const cachedDocument =
-                  getCachedRowSubDoc(selectedTemplate.docViewId) ?? getCachedProviderDoc(selectedTemplate.docViewId);
-
-                // A failed read leaves a cached shell. Its presence alone does
-                // not establish that the template body can be copied.
-                sourceDocument =
-                  cachedDocument && readTemplateDocumentEmptiness(cachedDocument) !== undefined
-                    ? cachedDocument
-                    : await loadRowDocument?.(selectedTemplate.docViewId, { maxAttempts: 1 });
-              }
-            } catch (error) {
-              if (isRecordNotFoundError(error)) {
-                throw new ClientValidationError('ROW_TEMPLATE_CONTENT_UNAVAILABLE');
-              }
-
-              throw error;
-            }
-
-            assertCurrent();
-            documentState = documentSnapshot
-              ? fromBase64(documentSnapshot.encodedState)
-              : sourceDocument
-              ? Y.encodeStateAsUpdate(sourceDocument)
-              : undefined;
-            if (!documentState) throw new Error('Template document is unavailable');
-          }
-
           if (!workspaceId) throw new Error('A workspace is required to create a row');
           await createCloudRow({
             workspaceId,
@@ -823,9 +815,12 @@ export function useNewRowDispatch() {
               ? { kind: 'after', row_id: beforeRowId }
               : { kind: 'start' },
             assertCurrent,
-            registerRow: () => createRow(rowKey),
+            registerRow: async () => {
+              activatedRowDoc = await createRow(rowKey);
+              return activatedRowDoc;
+            },
             template: selectedTemplate,
-            documentState,
+            documentState: resolved?.documentState,
             historyGroup,
           });
           committed = true;
@@ -837,26 +832,27 @@ export function useNewRowDispatch() {
           navigateToRow?.(rowId);
         }
 
-        // Backfill reciprocal links for two-way relations seeded from filter prefills.
-        // Done after row creation so related row docs can be loaded asynchronously.
-        // Independent prefills on different fields are processed in parallel.
+        // Related rows can load after the forward link or membership changes.
+        // Recheck both on the activated row and its live database, including on retries.
         await Promise.all(
-          Array.from(relationPrefills, ([fieldId, rowIds]) =>
-            applyRelationReciprocalInserts({
+          Array.from(relationPrefills, ([fieldId, rowIds]) => {
+            if (!activatedRowDoc) throw new Error('Created Row was not activated');
+            return applyRelationReciprocalInserts({
               sourceRowId: rowId,
               sourceFieldId: fieldId,
               insertedRowIds: rowIds,
-              database,
-              databaseDoc,
+              sourceRowDoc: activatedRowDoc,
+              database: sourceDatabase,
+              databaseDoc: source?.doc ?? databaseDoc,
               rowMap,
               createRow,
               loadView,
-              getViewIdFromDatabaseId,
+              getViewIdFromDatabaseId: source ? source.services?.getViewIdFromDatabaseId : getViewIdFromDatabaseId,
               bindViewSync,
               actorUid,
               assertCurrent,
-            })
-          )
+            });
+          })
         );
         assertCurrent();
 
@@ -877,6 +873,7 @@ export function useNewRowDispatch() {
     [
       bindViewSync,
       calendarSetting,
+      currentUser,
       actorUid,
       createRow,
       currentView,
@@ -981,7 +978,7 @@ export function useDuplicateRowDispatch() {
         let documentState: Uint8Array | undefined;
 
         const cachedDocument = getCachedRowSubDoc(sourceMeta.documentId) ?? getCachedProviderDoc(sourceMeta.documentId);
-        const hasCachedContent = cachedDocument && readTemplateDocumentEmptiness(cachedDocument) === false;
+        const hasCachedContent = cachedDocument && readRowDocumentEmptiness(cachedDocument) === false;
         // Legacy rows may have neither emptiness metadata nor a materialized body.
         // Only an explicit absence result can skip loading an unknown document.
         const needsDocument =
@@ -1005,7 +1002,7 @@ export function useDuplicateRowDispatch() {
 
           assertCurrent();
           if (!sourceDoc) throw new Error('Source Row document is unavailable');
-          const empty = readTemplateDocumentEmptiness(sourceDoc);
+          const empty = readRowDocumentEmptiness(sourceDoc);
 
           if (empty === undefined) throw new Error('Source Row document is incomplete');
           if (empty && sourceMeta.isEmptyDocument === false) throw new Error('Source Row document is still empty');
@@ -1055,7 +1052,9 @@ export function useDuplicateRowDispatch() {
         });
         committed = true;
         assertCurrent();
-        if (!activatedRowDoc) throw new Error('Created Row was not activated');
+        const sourceRowDoc = activatedRowDoc;
+
+        if (!sourceRowDoc) throw new Error('Created Row was not activated');
 
         // A one-only reciprocal link can unlink the original row. Preserve its
         // custom dependency metadata before that asynchronous follow-up runs.
@@ -1069,7 +1068,7 @@ export function useDuplicateRowDispatch() {
 
         // The committed row owns its final cells. Copying their forward values alone
         // leaves two-way targets unaware of the new row, so reuse the relation writer.
-        const activatedRow = activatedRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
+        const activatedRow = sourceRowDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow;
 
         await Promise.all(
           Array.from(activatedRow.get(YjsDatabaseKey.cells).entries(), ([fieldId, cell]) => {
@@ -1083,7 +1082,7 @@ export function useDuplicateRowDispatch() {
               sourceRowId: rowId,
               sourceFieldId: fieldId,
               insertedRowIds: rowIds,
-              sourceRowDoc: activatedRowDoc,
+              sourceRowDoc,
               historyGroup,
               database,
               databaseDoc,

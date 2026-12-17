@@ -65,7 +65,9 @@
   "chart.emptyState.title": "표시할 데이터가 없습니다",
   "chart.emptyValue": "비어 있음",
   "chart.groupBy": "그룹 기준",
-  "chart.groups.count": "그룹 {count}개",
+  "chart.groups.count": {
+    "other": "그룹 {count}개"
+  },
   "chart.groups.hideAll": "모두 숨기기",
   "chart.groups.hideGroup": "그룹 숨기기",
   "chart.groups.noGroups": "그룹 없음",

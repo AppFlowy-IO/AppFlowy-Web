@@ -5,13 +5,11 @@
  * These helpers are used across multiple test files to avoid code duplication.
  */
 import { Page, Locator } from '@playwright/test';
-import {
-  DatabaseGridSelectors,
-  GridFieldSelectors,
-  PropertyMenuSelectors,
-} from './selectors';
-import { generateRandomEmail, setupPageErrorHandling } from './test-config';
+
+import { addFieldWithType } from './field-type-helpers';
 import { loginAndCreateGrid, typeTextIntoCell } from './filter-test-helpers';
+import { DatabaseGridSelectors, GridFieldSelectors, PropertyMenuSelectors } from './selectors';
+import { generateRandomEmail, setupPageErrorHandling } from './test-config';
 
 // Re-export shared helpers for backwards compatibility
 export { generateRandomEmail, setupPageErrorHandling, loginAndCreateGrid, typeTextIntoCell };
@@ -28,9 +26,8 @@ export function setupFieldTypeTest(page: Page): void {
  * Helper to extract fieldId from the last field header's data-testid
  */
 export async function getLastFieldId(page: Page): Promise<string> {
-  const testId = await GridFieldSelectors.allFieldHeaders(page)
-    .last()
-    .getAttribute('data-testid');
+  const testId = await GridFieldSelectors.allFieldHeaders(page).last().getAttribute('data-testid');
+
   return testId?.replace('grid-field-header-', '') || '';
 }
 
@@ -52,29 +49,7 @@ export function getDataRowCellsForField(page: Page, fieldId: string): Locator {
  * Add a new property/field of the specified type
  */
 export async function addNewProperty(page: Page, fieldType: number): Promise<void> {
-  await PropertyMenuSelectors.newPropertyButton(page).first().scrollIntoViewIfNeeded();
-  await page.evaluate(() => {
-    const el = document.querySelector('[data-testid="grid-new-property-button"]');
-    if (el) (el as HTMLElement).click();
-  });
-  await page.waitForTimeout(1200);
-
-  // Hover over type trigger to open submenu
-  const trigger = PropertyMenuSelectors.propertyTypeTrigger(page).first();
-  await trigger.hover();
-  await page.waitForTimeout(600);
-
-  // Select the field type
-  await PropertyMenuSelectors.propertyTypeOption(page, fieldType)
-    .first()
-    .scrollIntoViewIfNeeded();
-  await PropertyMenuSelectors.propertyTypeOption(page, fieldType)
-    .first()
-    .click({ force: true });
-  await page.waitForTimeout(800);
-
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(500);
+  await addFieldWithType(page, fieldType);
 }
 
 /**
@@ -85,6 +60,7 @@ export async function editLastProperty(page: Page, newType: number): Promise<voi
   await page.waitForTimeout(600);
 
   const editMenuItem = PropertyMenuSelectors.editPropertyMenuItem(page);
+
   if ((await editMenuItem.count()) > 0) {
     await editMenuItem.click({ force: true });
     await page.waitForTimeout(500);
@@ -92,15 +68,12 @@ export async function editLastProperty(page: Page, newType: number): Promise<voi
 
   // Hover over type trigger to open submenu
   const trigger = PropertyMenuSelectors.propertyTypeTrigger(page).first();
+
   await trigger.hover();
   await page.waitForTimeout(600);
 
-  await PropertyMenuSelectors.propertyTypeOption(page, newType)
-    .first()
-    .scrollIntoViewIfNeeded();
-  await PropertyMenuSelectors.propertyTypeOption(page, newType)
-    .first()
-    .click({ force: true });
+  await PropertyMenuSelectors.propertyTypeOption(page, newType).first().scrollIntoViewIfNeeded();
+  await PropertyMenuSelectors.propertyTypeOption(page, newType).first().click({ force: true });
   await page.waitForTimeout(800);
 
   await page.keyboard.press('Escape');

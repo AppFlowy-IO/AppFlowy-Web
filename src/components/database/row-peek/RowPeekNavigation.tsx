@@ -7,7 +7,7 @@ type NavigationGuard = () => boolean | Promise<boolean>;
 /** Menus and higher dialogs own keyboard shortcuts; closed MUI popovers do not. */
 export function hasRowPeekOverlay(container: HTMLElement | null) {
   const overlays = document.querySelectorAll(
-    '[role="menu"], .MuiModal-root:not([aria-hidden="true"]):not([data-row-peek-open="false"]), [data-radix-popper-content-wrapper] [role="dialog"]'
+    '[role="menu"], [data-slot="dialog-content"][data-state="open"], [data-slot="alert-dialog-content"][data-state="open"], .MuiModal-root:not([aria-hidden="true"]):not([data-row-peek-open="false"]), [data-radix-popper-content-wrapper] [role="dialog"]'
   );
 
   return Array.from(overlays).some((overlay) => !overlay.contains(container));

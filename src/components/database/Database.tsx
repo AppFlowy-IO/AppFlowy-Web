@@ -1,3 +1,4 @@
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import EventEmitter from 'events';
 import type { CreateDatabaseViewPayload, CreateDatabaseViewResponse } from '@/application/types';
 
@@ -586,7 +587,10 @@ function Database(props: Database2Props) {
   });
 
   const [rowMap, setRowMap] = useState<Record<RowId, YDoc>>(() => props.initialRowMap ?? {});
-  const skipRowPrefetch = readOnly && (!props.loadReadOnlyRows || props.variant === UIVariant.Publish);
+  const preview = templatePreview(doc);
+  const localPreview = preview && !preview.linked ? preview : undefined;
+  const skipRowPrefetch =
+    !!localPreview || (readOnly && (!props.loadReadOnlyRows || props.variant === UIVariant.Publish));
   const [rowOrdersStore] = useState(createRowOrdersStore);
   const rowMapRef = useRef(rowMap);
   const pendingRowDocsRef = useRef<Map<RowId, Promise<YDoc | undefined>>>(new Map());
@@ -968,6 +972,7 @@ function Database(props: Database2Props) {
         return;
       }
 
+      if (localPreview) return localPreview.row(rowKey);
       const lifecycleRegistrations = rowSyncRegistrationsRef.current;
       const existingRegistration = lifecycleRegistrations.get(rowKey);
 
@@ -1068,7 +1073,7 @@ function Database(props: Database2Props) {
       registration.promise = promise;
       return promise;
     },
-    [createRow, databaseLifecycleIdentity, props.scheduleDeferredCleanup]
+    [createRow, databaseLifecycleIdentity, props.scheduleDeferredCleanup, localPreview]
   );
 
   const scheduleRowSyncReconciliation = useCallback(
@@ -1620,12 +1625,13 @@ function Database(props: Database2Props) {
   ]);
 
   useEffect(() => {
+    if (localPreview) return;
     retainDatabaseRowDocSeedCache(currentDatabaseId);
 
     return () => {
       releaseDatabaseRowDocSeedCache(currentDatabaseId);
     };
-  }, [currentDatabaseId]);
+  }, [currentDatabaseId, localPreview]);
 
   const createNewRow = useCallback(
     async (rowKey: string) => {
@@ -1689,6 +1695,13 @@ function Database(props: Database2Props) {
   const ensureRow = useCallback(
     async (rowId: string, priority: 'background' | 'interactive' = 'background') => {
       if (!createRow || !rowId) return;
+
+      if (localPreview) {
+        const row = localPreview.rows[rowId];
+
+        if (row && !rowMapRef.current[rowId]) setRowMap((prev) => ({ ...prev, [rowId]: row }));
+        return row;
+      }
 
       const ensureLifecycleIdentity = databaseLifecycleIdentity;
       const ensureGeneration = blobPrefetchGenerationRef.current;
@@ -1884,6 +1897,7 @@ function Database(props: Database2Props) {
       getDatabaseId,
       ensureBlobPrefetch,
       isRowDelivered,
+      localPreview,
       readOnly,
       registerRowDocWithHistory,
       registerRowSync,

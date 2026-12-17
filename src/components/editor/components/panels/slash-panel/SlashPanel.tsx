@@ -1,3 +1,5 @@
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
+import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -58,6 +60,7 @@ import { ReactComponent as ChartIcon } from '@/assets/icons/chart.svg';
 import { ReactComponent as ContinueWritingIcon } from '@/assets/icons/continue_writing.svg';
 import { ReactComponent as DashboardIcon } from '@/assets/icons/dashboard.svg';
 import { ReactComponent as DateIcon } from '@/assets/icons/date.svg';
+import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as DividerIcon } from '@/assets/icons/divider.svg';
 import { ReactComponent as OutlineIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as FeedIcon } from '@/assets/icons/feed.svg';
@@ -266,6 +269,8 @@ export function SlashPanel({
     updatePage,
   } = useEditorContext();
   const editorContext = useEditorContext();
+  const parentTemplate = useContext(TemplateParentContext);
+  const templateDraft = parentTemplate?.documentId === documentId ? parentTemplate.draft : undefined;
   const outline = useContext(AppOutlineContext);
   const creationOwnerRef = useRef({ documentId, workspaceId, outline });
 
@@ -497,7 +502,8 @@ export function SlashPanel({
 
       try {
         const name = t('document.plugins.database.newDatabase');
-        const response = layout === ViewLayout.Dashboard
+        const response =
+          layout === ViewLayout.Dashboard && !templateDraft
             ? await (() => {
                 if (!loadView || !bindViewSync || !deletePage || !createDatabaseView) {
                   throw new Error('Dashboard creation is not available right now');
@@ -567,6 +573,7 @@ export function SlashPanel({
       }
     },
     [
+      templateDraft,
       addPage,
       bindViewSync,
       createDatabaseView,
@@ -746,6 +753,28 @@ export function SlashPanel({
         const referencedName = prefix ? `${prefix} ${baseName}` : baseName;
         const sourceViewId = option.sourceViewId;
 
+        if (templateDraft) {
+          const slashBlockId = getBlockEntry(editor)?.[0].blockId;
+
+          if (!slashBlockId || !loadView) throw new Error('Linked template source unavailable');
+          const target = captureBlockCreationTarget(editor, slashBlockId);
+          const source = await loadView(sourceViewId);
+
+          target.assertCurrent();
+          const viewId = templateDraft.addLink(
+            source,
+            databaseId,
+            sourceViewId,
+            FOLDER_LAYOUTS.indexOf(linkedPicker.layout),
+            referencedName
+          );
+
+          target.replace((blockId) =>
+            turnInto(blockType, createDatabaseNodeData({ parentId: documentId, viewIds: [viewId], databaseId }), blockId)
+          );
+          return;
+        }
+
         if (linkedPicker.layout === ViewLayout.Dashboard) {
           if (!createDatabaseView) throw new Error('Dashboard creation is unavailable');
           const slashBlockId = getBlockEntry(editor)?.[0].blockId;
@@ -862,6 +891,7 @@ export function SlashPanel({
       }
     },
     [
+      templateDraft,
       linkedPicker,
       createDatabaseView,
       deletePage,
@@ -1731,6 +1761,14 @@ export function SlashPanel({
         onClick: () => {
           turnInto(BlockType.OutlineBlock, {});
         },
+      },
+      {
+        label: t('document.slashMenu.name.breadcrumb'),
+        key: 'breadcrumb',
+        icon: <BreadcrumbIcon />,
+        group: SlashMenuGroupKey.AdvancedBlocks,
+        keywords: ['breadcrumb', 'navigation', 'path', 'hierarchy'],
+        onClick: () => turnInto(BlockType.BreadcrumbBlock, {}),
       },
       {
         label: t('document.plugins.mathEquation.inline'),

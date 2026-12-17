@@ -65,7 +65,12 @@
   "chart.emptyState.title": "Немає даних для відображення",
   "chart.emptyValue": "Порожньо",
   "chart.groupBy": "Групувати за",
-  "chart.groups.count": "Груп: {count}",
+  "chart.groups.count": {
+    "one": "Груп: {count}",
+    "few": "Груп: {count}",
+    "many": "Груп: {count}",
+    "other": "Груп: {count}"
+  },
   "chart.groups.hideAll": "Приховати всі",
   "chart.groups.hideGroup": "Приховати групу",
   "chart.groups.noGroups": "Немає груп",

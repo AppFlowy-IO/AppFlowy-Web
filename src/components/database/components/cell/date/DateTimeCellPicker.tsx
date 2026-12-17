@@ -19,7 +19,11 @@ import { ReactComponent as ChevronRight } from '@/assets/icons/alt_arrow_right.s
 import { ReactComponent as DateSvg } from '@/assets/icons/date.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import DateTimeFormatMenu from '@/components/database/components/cell/date/DateTimeFormatMenu';
-import DateTimeInput from '@/components/database/components/cell/date/DateTimeInput';
+import DateTimeInput, { type DateTimeInputChange } from '@/components/database/components/cell/date/DateTimeInput';
+import {
+  TemplatePropertyOptions,
+  useTemplateProperty,
+} from '@/components/database/components/template/TemplateProperty';
 import { useCurrentUser } from '@/components/main/app.hooks';
 import { Calendar } from '@/components/ui/calendar';
 import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
@@ -49,6 +53,7 @@ function DateTimeCellPicker({
   const currentUser = useCurrentUser();
   const { t } = useTranslation();
   const { templateEditingRowId } = useDatabaseContext();
+  const property = useTemplateProperty(rowId, fieldId, FieldType.DateTime);
   // Isolated row editors stage cell values, not database-wide date formats.
   const canEditFieldFormat = templateEditingRowId !== rowId;
 
@@ -153,6 +158,7 @@ function DateTimeCellPicker({
     (dateRange: { from: Date | undefined; to?: Date | undefined } | undefined) => {
       const newDateRange = dateRange;
 
+      property?.select();
       setDateRange(newDateRange);
       const data = newDateRange?.from ? dayjs(newDateRange.from).unix().toString() : '';
       const endTimestamp = newDateRange?.to ? dayjs(newDateRange.to).unix().toString() : undefined;
@@ -171,7 +177,7 @@ function DateTimeCellPicker({
         lastModified: cell?.lastModified || 0,
       });
     },
-    [updateCell, onCellUpdated, cell]
+    [updateCell, onCellUpdated, cell, property]
   );
 
   const [month, setMonth] = useState<Date | undefined>(() => {
@@ -182,9 +188,13 @@ function DateTimeCellPicker({
     return dateRange.from;
   });
 
-  const onMonthChange = useCallback((date: Date) => {
-    setMonth(date);
-  }, []);
+  const onDateInput =
+    (endpoint: 'from' | 'to'): DateTimeInputChange =>
+    (date, source) => {
+      if (source === 'date') setMonth(date);
+
+      onSelect({ from: dateRange?.from, to: dateRange?.to, [endpoint]: date });
+    };
 
   const layout = useDatabaseViewLayout();
 
@@ -215,19 +225,20 @@ function DateTimeCellPicker({
         onCloseAutoFocus={(e) => e.preventDefault()}
         className={'w-[260px] overflow-y-auto'}
       >
+        {property && (
+          <>
+            <TemplatePropertyOptions property={property} onOpenChange={onOpenChange} />
+            <Separator />
+          </>
+        )}
         <div ref={dateInputsRef} className={'flex w-full flex-col gap-2 p-2'}>
           <DateTimeInput
-            autoFocus
+            autoFocus={!property}
             timeFormat={typeOptionValue.timeFormat}
             dateFormat={typeOptionValue.dateFormat}
             date={dateRange?.from}
             includeTime={includeTime}
-            onDateChange={(date) => {
-              onSelect({
-                from: date,
-                to: dateRange?.to,
-              });
-            }}
+            onDateChange={onDateInput('from')}
           />
           {isRange && (
             <DateTimeInput
@@ -235,12 +246,7 @@ function DateTimeCellPicker({
               dateFormat={typeOptionValue.dateFormat}
               date={dateRange?.to}
               includeTime={includeTime}
-              onDateChange={(date) => {
-                onSelect({
-                  from: dateRange?.from,
-                  to: date,
-                });
-              }}
+              onDateChange={onDateInput('to')}
             />
           )}
         </div>
@@ -249,7 +255,7 @@ function DateTimeCellPicker({
             defaultMonth={dateRange?.from || currentTime}
             showOutsideDays
             month={month}
-            onMonthChange={onMonthChange}
+            onMonthChange={setMonth}
             weekStartsOn={weekStartsOn}
             {...(isRange
               ? {

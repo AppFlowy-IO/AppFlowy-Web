@@ -91,6 +91,41 @@ const loadPreviewPage = async (id: string) => {
   return linkPage(id, 'Project plan', { extra: await response.json() });
 };
 
+const rowBreadcrumb = query.has('row-breadcrumb') ? {
+  breadcrumbs: [
+    linkPage('demo', 'Dashboard Demo', { extra: { is_space: true, space_icon: 'unknown/demo' } }),
+    linkPage('tasks', 'Tasks', {
+      layout: ViewLayout.Grid,
+      extra: { is_space: false, is_database_container: true },
+      children: query.has('shallow') ? [] : [
+        ...(query.has('board-first') ? [linkPage('board', 'Board', { layout: ViewLayout.Board })] : []),
+        linkPage('grid', 'Grid', { layout: ViewLayout.Grid }),
+      ],
+    }),
+    linkPage('grid', 'Grid', { layout: ViewLayout.Grid }),
+    linkPage('00000000-0000-4000-8000-000000000002', 'Review customer interviews'),
+  ],
+} : null;
+const breadcrumbPages = query.has('space-breadcrumb')
+  ? [
+      linkPage('general', 'General', { extra: { is_space: true, space_icon: 'interface_essential/home-3' } }),
+      linkPage('00000000-0000-4000-8000-000000000002', 'AI trascript publish test'),
+    ]
+  : [
+      linkPage('space', 'Engineering', { is_space: true }),
+      linkPage('planning', 'Quarterly planning'),
+      linkPage('roadmap', 'Product roadmap'),
+      linkPage('launch', 'Launch'),
+      linkPage('00000000-0000-4000-8000-000000000002', 'Release notes'),
+    ];
+const loadBreadcrumbPage = async (id: string) => {
+  const index = breadcrumbPages.findIndex(page => page.view_id === id);
+
+  return index < 0 ? null : { ...breadcrumbPages[index], parent_view_id: breadcrumbPages[index - 1]?.view_id };
+};
+const loadViewMeta = targetBlockType === BlockType.BreadcrumbBlock
+  ? loadBreadcrumbPage
+  : query.has('page-preview') ? loadPreviewPage : undefined;
 const recentLinkPages = [
   linkPage('science', 'CSC - IT Center for Science Ltd'),
   linkPage('weekly', 'Weekly sync', { icon: { ty: ViewIconType.Emoji, value: '⚡' } }),
@@ -128,7 +163,7 @@ function PageCover() {
   );
 }
 
-function Fixture() {
+function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
   const [readOnly, setReadOnly] = useState(query.has('read-only'));
   const [snapshot, setSnapshot] = useState('');
   const [ready, setReady] = useState(false);
@@ -236,9 +271,10 @@ function Fixture() {
                 viewId='00000000-0000-4000-8000-000000000002'
                 readOnly={readOnly}
                 loadViews={loadLinkViews}
-                loadViewMeta={query.has('page-preview') ? loadPreviewPage : undefined}
+                mentionContext={rowBreadcrumb ? { row_id: 'row', database_id: 'db', database_view_id: 'grid' } : undefined}
+                loadViewMeta={loadViewMeta}
                 openPageModal={query.has('navigation-only') ? undefined : setOpenedPage}
-                navigateToView={async (id) => setOpenedPage(id)}
+                navigateToView={async (id) => (onNavigate ?? setOpenedPage)(id)}
                 eventEmitter={events}
                 uploadFile={async (file) => {
                   if (query.has('controlled-upload')) {
@@ -288,6 +324,22 @@ function Fixture() {
   );
 }
 
+function BreadcrumbPreviewFixture() {
+  const [open, setOpen] = useState(true);
+  const [route, setRoute] = useState('launch');
+
+  return (
+    <AppNavigationContext.Provider value={{
+      viewId: route,
+      openPageModalViewId: open ? '00000000-0000-4000-8000-000000000002' : undefined,
+      closePageModal: () => setOpen(false),
+    }}>
+      <output data-testid='breadcrumb-route'>{route}</output>
+      {open && <div role='dialog'><Fixture onNavigate={setRoute} /></div>}
+    </AppNavigationContext.Provider>
+  );
+}
+
 function AIAvailabilityFixture() {
   const [aiEnabled, setAIEnabled] = useState(true);
 
@@ -307,7 +359,9 @@ void i18nInstance.changeLanguage('en').then(() =>
   createRoot(document.getElementById('root')!).render(
     <AppTheme>
       <div className='min-h-screen bg-surface-primary text-text-primary' style={{ minHeight: '100vh' }}>
-        {query.has('ai-setting') ? <AIAvailabilityFixture /> : <Fixture />}
+        <AppNavigationContext.Provider value={rowBreadcrumb}>
+          {query.has('preview-breadcrumb') ? <BreadcrumbPreviewFixture /> : query.has('ai-setting') ? <AIAvailabilityFixture /> : <Fixture />}
+        </AppNavigationContext.Provider>
         <Toaster />
       </div>
     </AppTheme>

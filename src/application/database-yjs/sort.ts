@@ -1,3 +1,4 @@
+import { attributionName } from '@/application/database-yjs/attribution';
 import { FieldType, RollupDisplayMode, SortCondition } from '@/application/database-yjs/database.type';
 import {
   ConditionSortValue,
@@ -147,7 +148,7 @@ export function sortBy(
 
         if (uid === null) return defaultData;
 
-        return options?.getAttributionName?.(uid)?.trim() || `User ${uid}`;
+        return attributionName(uid, options?.getAttributionName)?.trim() || `User ${uid}`;
       }
 
       if (fieldType === FieldType.Relation && options?.getRelationCellText) {

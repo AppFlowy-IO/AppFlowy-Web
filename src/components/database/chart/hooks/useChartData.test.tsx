@@ -1727,12 +1727,14 @@ describe('useChartData WP11 configuration', () => {
         { id: 'r1', cells: {}, createdBy: '1001' },
         { id: 'r2', cells: {}, createdBy: '1001' },
         { id: 'r3', cells: {}, createdBy: '2002' },
+        { id: 'r4', cells: {}, createdBy: '9007199254740991' },
       ],
       { xFieldId: 'creator' }
     );
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(toCategoryItems(result.current.seriesData).map((item) => [item.key, item.label, item.value])).toEqual([
+      ['9007199254740991', 'AppFlowy Automation', 1],
       ['1001', 'Cleo', 2],
       ['2002', 'Unknown user', 1],
     ]);

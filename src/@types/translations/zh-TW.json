@@ -72,7 +72,10 @@
     "LogInWithGoogle": "使用 Google 登入",
     "LogInWithGithub": "使用 Github 登入",
     "LogInWithDiscord": "使用 Discord 登入",
-    "loginAsGuestButtonText": "以訪客身分登入"
+    "loginAsGuestButtonText": "以訪客身分登入",
+    "signInWithPassword": "使用密碼登入",
+    "enterPasswordTip": "以 <email /> 登入",
+    "continueToSignInWithPassword": "繼續"
   },
   "workspace": {
     "chooseWorkspace": "選擇你的工作區",
@@ -121,7 +124,11 @@
     "unPublish": "取消發佈",
     "exportAsTab": "導出為",
     "publishTab": "發佈",
-    "shareTab": "分享"
+    "shareTab": "分享",
+    "findAndReplace": "尋找與取代",
+    "groupMembersCount_zero": "{{count}} 位成員",
+    "groupMembersCount_one": "{{count}} 位成員",
+    "groupMembersCount_other": "{{count}} 位成員"
   },
   "moreAction": {
     "small": "小",
@@ -141,7 +148,9 @@
     "documentFromV010": "來自 v0.1.0 的文件",
     "databaseFromV010": "來自 v0.1.0 的資料庫",
     "csv": "CSV",
-    "database": "資料庫"
+    "database": "資料庫",
+    "successCount_one": "已匯入 {{count}} 個檔案",
+    "successCount_other": "已匯入 {{count}} 個檔案"
   },
   "disclosureAction": {
     "rename": "重新命名",
@@ -154,7 +163,10 @@
     "addToFavorites": "加入最愛",
     "copyLink": "複製連結",
     "changeIcon": "更改圖示",
-    "collapseAllPages": "折疊所有子頁面"
+    "collapseAllPages": "折疊所有子頁面",
+    "lockPage": "鎖定頁面",
+    "movePageTo": "將頁面移動到",
+    "move": "移動"
   },
   "blankPageTitle": "空白頁面",
   "newPageText": "新增頁面",
@@ -213,7 +225,7 @@
       "thisChat": "此聊天"
     },
     "newChat": "AI 聊天",
-    "inputMessageHint": "詢問 @:appName AI",
+    "inputMessageHint": "詢問 AppFlowy AI",
     "inputLocalAIMessageHint": "詢問 @:appName 本機 AI",
     "unsupportedCloudPrompt": "此功能僅在使用 @:appName Cloud 時可用",
     "relatedQuestion": "相關問題",
@@ -416,7 +428,8 @@
     "previous": "上一個",
     "download": "下載",
     "backToHome": "回首頁",
-    "tryAGain": "再試一次"
+    "tryAGain": "再試一次",
+    "retry": "重試"
   },
   "label": {
     "welcome": "歡迎！",
@@ -461,9 +474,40 @@
       "login": {
         "title": "帳號登入",
         "loginLabel": "登入",
-        "logoutLabel": "登出"
+        "logoutLabel": "登出",
+        "description": "登出目前的帳號。"
       },
-      "description": "自訂您的個人資料、管理帳戶安全性和 AI API 金鑰，或登入您的帳號"
+      "description": "自訂您的個人資料、管理帳戶安全性和 AI API 金鑰，或登入您的帳號",
+      "menuLabelAccountApp": "帳號與應用程式",
+      "menuLabelProfile": "個人資料",
+      "profile": {
+        "title": "個人資料",
+        "displayName": "顯示名稱"
+      },
+      "accountAndApp": "帳號與應用程式",
+      "dateTime": {
+        "title": "日期與時間格式"
+      },
+      "language": {
+        "title": "語言"
+      },
+      "password": {
+        "title": "密碼",
+        "description": "用來登入帳號的密碼。",
+        "setupButton": "設定密碼",
+        "changeButton": "變更密碼",
+        "currentPassword": "目前的密碼",
+        "currentPasswordPlaceholder": "輸入目前的密碼",
+        "currentPasswordRequired": "請輸入目前的密碼以變更密碼。",
+        "success": "密碼已更新"
+      },
+      "deleteAccount": {
+        "title": "刪除帳號",
+        "description": "永久刪除帳號，並移除所有工作區的存取權限。",
+        "confirmDescription": "這會永久刪除你的帳號和資料，並移除所有工作區的存取權限。此操作無法復原。",
+        "success": "帳號已刪除",
+        "failed": "無法刪除帳號"
+      }
     },
     "menu": {
       "appearance": "外觀",
@@ -609,7 +653,11 @@
         "removeMember": "刪除成員",
         "areYouSureToRemoveMember": "確定要刪除該成員?",
         "inviteMemberSuccess": "邀請已成功發送",
-        "failedToInviteMember": "邀請成員失敗"
+        "failedToInviteMember": "邀請成員失敗",
+        "membersCount_zero": "{{count}} 位成員",
+        "membersCount_one": "{{count}} 位成員",
+        "membersCount_many": "{{count}} 位成員",
+        "membersCount_other": "{{count}} 位成員"
       }
     },
     "files": {
@@ -862,7 +910,10 @@
       "insertRecordBelow": "在下方插入記錄",
       "noContent": "無內容",
       "loadingRowsProgress": "正在載入列… {{loaded}}/{{total}}",
-      "rowsNotLoadedYet": "部分列尚未載入"
+      "rowsNotLoadedYet": "部分列尚未載入",
+      "deleteRowPrompt_one": "確定要刪除 {{count}} 列嗎？此操作無法復原。",
+      "deleteRowPrompt_many": "確定要刪除 {{count}} 列嗎？此操作無法復原。",
+      "deleteRowPrompt_other": "確定要刪除 {{count}} 列嗎？此操作無法復原。"
     },
     "selectOption": {
       "create": "建立",
@@ -899,6 +950,11 @@
       "copiedNotification": "已複製到剪貼簿"
     },
     "menuName": "網格",
+    "defaultFields": {
+      "name": "名稱",
+      "type": "類型",
+      "done": "完成"
+    },
     "referencedGridPrefix": "檢視",
     "calculate": "計算",
     "calculationTypeLabel": {
@@ -916,6 +972,84 @@
       "sidePeek": "側邊預覽",
       "centerPeek": "置中預覽",
       "fullPage": "整頁"
+    },
+    "rowTemplate": {
+      "templatesFor": "{{databaseName}} 的範本",
+      "choose": "選擇範本",
+      "emptyRow": "空白列",
+      "contentUnavailable": "無法取得所選範本的內容。選取「空白列」即可不使用範本建立資料列。",
+      "noTemplatesYet": "尚無範本",
+      "newTemplate": "新增範本",
+      "deleteTemplate": "刪除範本？",
+      "deleteTemplateConfirmation": "確定要刪除「{{templateName}}」嗎？",
+      "setAsDefault": "設為預設",
+      "clearDefault": "清除預設",
+      "editingTemplateIn": "你正在 {{databaseName}} 中編輯範本",
+      "failedToLoadDatabase": "無法載入資料庫",
+      "notSupported": "不支援",
+      "failedToLoadDocument": "無法載入文件",
+      "emptyPagePlaceholder": "按 Enter 以繼續使用空白頁面。",
+      "copySuffix": "（副本）",
+      "thisPage": "此列",
+      "saving": "正在儲存範本…",
+      "syncError": "無法儲存此快照。請等範本同步後再試。",
+      "inheritDefault": "使用資料庫的預設範本",
+      "emptyDefault": "在此檢視中從空白列開始",
+      "viewDefault": "檢視預設",
+      "invalidInterval": "請輸入 1 到 365 之間的整數。",
+      "invalidZone": "請選擇時區，例如 Europe/Paris。",
+      "nothingToApply": "此範本沒有可套用的內容、屬性、圖示或封面。",
+      "databaseDefault": "設為資料庫的預設範本",
+      "clearDatabaseDefault": "取消資料庫預設值",
+      "databaseDefaultBadge": "資料庫預設",
+      "invalidStart": "請輸入 1970 年至 2200 年之間的日期與時間。",
+      "applyMode": "頁面內容",
+      "discard": "捨棄我的變更",
+      "editorTitle": "編輯資料庫範本",
+      "editorDescription": "使用此範本建立資料列時，會套用對此頁面及其屬性所做的變更。",
+      "openTemplates": "開啟資料庫範本",
+      "actionsFor": "{{name}} 的操作",
+      "reorder": "調整 {{name}} 的順序",
+      "forThisView": "設為此檢視的預設範本",
+      "repeating": "重複",
+      "nesting": "範本最多可巢狀嵌套三層。每日重複的範本不能包含其他範本。",
+      "linkedSchedule": "開啟連結的資料庫以變更排程。",
+      "changed": "範本已變更。請重新開啟後再儲存。",
+      "scheduleUnavailable": "此伺服器尚不支援重複範本。你仍可手動建立資料列。",
+      "scheduleFailed": "請檢查網路連線，等待範本同步後再試。",
+      "frequency": "頻率",
+      "noRepeat": "不重複",
+      "interval": "間隔",
+      "repeatOn": "重複日期",
+      "scheduleEdit": "編輯重複排程",
+      "start": "首次執行時間",
+      "zone": "時區",
+      "repeatCloud": "即使關閉應用程式，伺服器也會依排程重複執行。",
+      "whenDuplicated": "複製時",
+      "today": "今天",
+      "now": "現在",
+      "nextWeek": "一週後",
+      "me": "我",
+      "expand": "複製時解析文字中的提及",
+      "fixedValue": "使用固定值",
+      "applyTemplate": "套用範本",
+      "partial": "已儲存部分變更。請檢查頁面後再試。",
+      "stale": "頁面或範本已變更。請關閉此對話框後再試。",
+      "applyFailed": "無法複製完整範本。頁面未變更。",
+      "confirmReplace": "要取代此頁面的內容嗎？",
+      "replaceWarning": "範本會取代此列中的所有區塊。其他變更僅限於你選取的選項。",
+      "template": "範本",
+      "append": "附加內容",
+      "replace": "取代內容",
+      "applyProperties": "套用已儲存的屬性",
+      "applyAppearance": "套用圖示和封面",
+      "insert": "插入內容",
+      "daily": "每天",
+      "weekly": "每週",
+      "monthly": "每月",
+      "yearly": "每年",
+      "creator": "列建立者",
+      "overwriteWarning": "已儲存的屬性包含標題。此列中對應的值會被覆寫。"
     }
   },
   "document": {
@@ -1165,6 +1299,33 @@
       "title": "選擇頁面",
       "failedToLoad": "載入頁面清單失敗",
       "noPagesFound": "沒有找到該頁面"
+    },
+    "aiMeeting": {
+      "import": {
+        "title": "AI 轉錄",
+        "welcome": "將每場會議整理成方便分享的筆記",
+        "upload": "轉錄音訊檔案",
+        "pasteUrl": "貼上 YouTube 網址",
+        "supportedTypes": "支援的檔案類型：mp3、mp4、mpeg、mpga、m4a、wav、webm、flac、aac、ogg、opus、mov",
+        "language": "轉錄語言",
+        "languageSupportMessage": "選取「自動」偵測語音語言，或選取英語、西班牙語、法語、德語、義大利語、葡萄牙語或日語。",
+        "dismissLanguageBanner": "關閉語言支援提示",
+        "languages": {
+          "auto": "自動",
+          "en": "英語",
+          "es": "西班牙語",
+          "fr": "法語",
+          "de": "德語",
+          "it": "義大利語",
+          "pt": "葡萄牙語",
+          "ja": "日語"
+        }
+      },
+      "tab": {
+        "summary": "摘要",
+        "notes": "筆記",
+        "transcript": "逐字稿"
+      }
     }
   },
   "board": {
@@ -1264,8 +1425,8 @@
   },
   "unSupportBlock": "目前版本不支援此區塊。",
   "views": {
-    "deleteContentTitle": "您確定要刪除 {pageType} 嗎？",
-    "deleteContentCaption": "如果您刪除此 {pageType}，您可以從垃圾桶中將其復原。"
+    "deleteContentTitle": "您確定要刪除 {{pageType}} 嗎？",
+    "deleteContentCaption": "如果您刪除此 {{pageType}}，您可以從垃圾桶中將其復原。"
   },
   "colors": {
     "custom": "自訂",
@@ -1683,7 +1844,7 @@
     },
     "emptyValue": "空白",
     "groups": {
-      "count": "{{count}} 個群組",
+      "count_other": "{{count}} 個群組",
       "hideAll": "全部隱藏",
       "hideGroup": "隱藏群組",
       "noGroups": "沒有群組",
@@ -2028,5 +2189,94 @@
     "clearSearch": "清除搜尋",
     "noResults": "無結果",
     "placeholder": "輸入以搜尋..."
+  },
+  "web": {
+    "continue": "繼續",
+    "or": "或",
+    "continueWithGoogle": "使用 Google 登入",
+    "continueWithGithub": "使用 GitHub 登入",
+    "continueWithDiscord": "使用 Discord 登入",
+    "continueWithApple": "使用 Apple 登入",
+    "continueWithSaml": "使用 SSO 登入",
+    "continueWithLdap": "使用 LDAP 登入",
+    "continueWithProvider": "使用 {{provider}} 登入",
+    "continueWithSso": "繼續",
+    "moreOptions": "更多選項",
+    "collapse": "收合",
+    "signInAgreement": "繼續即表示你同意 AppFlowy 的",
+    "and": "和",
+    "termOfUse": "條款",
+    "privacyPolicy": "隱私權政策",
+    "visitOurWebsite": "前往官方網站",
+    "accountSettings": "帳號設定",
+    "settings": "設定",
+    "startWeekOn": "每週開始於"
+  },
+  "rowComment": {
+    "commentPlaceholder": "輸入留言或用 @ 提及他人…",
+    "comments": "留言",
+    "addComment": "新增留言…",
+    "noComments": "尚無留言",
+    "editComment": "編輯",
+    "deleteComment": "刪除",
+    "confirmDelete": "確定要刪除這則留言嗎？",
+    "resolve": "標示為已解決",
+    "reopen": "重新開啟",
+    "reply": "回覆",
+    "open": "開啟",
+    "resolved": "已解決",
+    "edited": "（已編輯）",
+    "addReply": "新增回覆…",
+    "attachFile": "附加檔案",
+    "mention": "提及他人",
+    "addEmoji": "新增表情回應",
+    "moreActions": "更多操作"
+  },
+  "gallery": {
+    "menuName": "圖庫"
+  },
+  "feed": {
+    "menuName": "動態",
+    "untitled": "未命名",
+    "noItemsInFeed": "動態中沒有項目",
+    "referencedFeedPrefix": "檢視屬於",
+    "openRow": "開啟資料列",
+    "addReaction": "新增表情回應",
+    "removeReaction": "移除 {{emoji}} 表情回應",
+    "toggleReaction": "切換 {{emoji}} 表情回應",
+    "unknownCreator": "未知",
+    "loadMore": "載入更多"
+  },
+  "form": {
+    "menuName": "表單",
+    "builderName": "表單編輯器"
+  },
+  "list": {
+    "menuName": "清單"
+  },
+  "versionHistory": {
+    "versionHistory": "版本記錄",
+    "all": "全部",
+    "last7Days": "過去 7 天",
+    "last30Days": "過去 30 天",
+    "last60Days": "過去 60 天",
+    "onlyYours": "只有你的",
+    "restore": "還原",
+    "currentVersion": "目前版本",
+    "more": "更多...",
+    "upgrade": "升級",
+    "forLongerVersionHistory": "以取得更長的版本記錄",
+    "revertedDialogTitle": "頁面已還原",
+    "revertedDialogDescription": "此頁面已在其他裝置上還原至先前的版本。",
+    "databaseRestoredTitle": "資料庫已還原",
+    "databaseRestoredDescription": "此資料庫已還原至先前的版本。你可以繼續編輯還原後的版本。",
+    "revertedDismiss": "知道了"
+  },
+  "timeline": {
+    "menuName": "時間軸"
+  },
+  "userError": {
+    "CONTENT_UNAVAILABLE": "無法找到該內容。",
+    "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。"
   }
 }

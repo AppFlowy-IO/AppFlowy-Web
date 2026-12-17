@@ -684,6 +684,13 @@ describe('persisted formula input boundaries', () => {
 });
 
 describe('Created by and Last edited by', () => {
+  it('resolves the automation name without loading the workspace roster', () => {
+    const row = createRow('scheduled', {}, { createdBy: '9007199254740991', lastEditedBy: 101 }).row;
+
+    expect(run('prop("Author")', row, {}).text).toBe('AppFlowy Automation');
+    expect(run('prop("Editor")', row, {}).text).toBe('User 101');
+  });
+
   it('read member names', () => {
     expect(run('prop("Author")').text).toBe('Ada Lovelace');
     expect(run('prop("Editor").first()').text).toBe('Grace Hopper');

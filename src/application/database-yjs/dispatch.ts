@@ -43,6 +43,7 @@ import {
   deleteDatabaseViewInDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
 import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   AITranslateLanguage,
   CalculationType,
@@ -2932,10 +2933,26 @@ export function useAddDatabaseView() {
     const databaseId = database?.get(YjsDatabaseKey.id);
 
     if (!databaseId || !databasePageId) throw new Error('Database creation source is unavailable');
-    const owner = captureAtomicCreationOwner(workspaceId, () => {
+    const assertCurrent = () => {
       if (!lifetime.current) throw new Error('Database creation owner changed');
       if (!canCreateRef.current) throw new Error(FORM_VIEW_CREATION_REQUIRES_WRITE_PERMISSION);
-    });
+    };
+
+    const names = ['Grid', 'Board', 'Calendar', 'Chart', 'List', 'Gallery', 'Feed', 'Form builder', 'Timeline'];
+    const name = nameOverride ?? names[layout];
+    const preview = templatePreview(databaseDoc);
+
+    // Draft tabs belong to the template archive, even for linked databases.
+    // Their primary view has no corresponding Folder node to look up.
+    if (preview) {
+      return preview.addView({
+        workspaceId, databaseDoc, databaseId, parentViewId: preview.parent,
+        sourceViewId: options?.sourceViewId, layout, name, embedded: true, assertCurrent,
+      });
+    }
+
+    const owner = captureAtomicCreationOwner(workspaceId, assertCurrent);
+
     // Older linked tabs can be nested beneath the primary. New tabs belong beside the block's primary view.
     const primaryView = database?.get(YjsDatabaseKey.views)?.get(databasePageId);
     const useBlockPrimary =
@@ -2959,11 +2976,10 @@ export function useAddDatabaseView() {
       ? (container.children ?? []).findIndex((child) => child.view_id === options.insertBeforeViewId) : -1;
 
     if (options?.insertBeforeViewId && index < 0) throw new Error('The source view is no longer in its Folder parent');
-    const names = ['Grid', 'Board', 'Calendar', 'Chart', 'List', 'Gallery', 'Feed', 'Form builder', 'Timeline'];
 
     return createDefaultDatabaseView({
       workspaceId, databaseDoc, databaseId, parentViewId: container.view_id,
-      sourceViewId: options?.sourceViewId, layout, name: nameOverride ?? names[layout],
+      sourceViewId: options?.sourceViewId, layout, name,
       embedded: isDatabaseContainer(container) ? isEmbeddedView(container) : isEmbeddedView(current) || Boolean(isDocumentBlock),
       position: index >= 0 ? { kind: 'index', index } : { kind: 'end' },
       assertCurrent: () => owner.assertCurrent(),
