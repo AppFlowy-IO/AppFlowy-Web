@@ -37,6 +37,7 @@ function TrashPage() {
   }, [deleteViewId, trashList]);
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   const applyRowTrashAction = useCallback(
     async (
@@ -86,18 +87,21 @@ function TrashPage() {
 
   const handleRestore = useCallback(
     async (viewId?: string) => {
-      if (!currentWorkspaceId) return;
+      if (!currentWorkspaceId || restoring !== null) return;
+      setRestoring(viewId ?? 'all');
       try {
         await applyRowTrashAction(viewId, restoreSoftDeletedRowsInDatabase, restorePage);
-        void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
+        await loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after restoring a page', error);
         });
         // eslint-disable-next-line
       } catch (e: any) {
         notify.error(`Failed to restore page: ${e.message}`);
+      } finally {
+        setRestoring(null);
       }
     },
-    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction]
+    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, restoring]
   );
 
   const handleDelete = useCallback(
@@ -148,27 +152,36 @@ function TrashPage() {
         content = (
           <div className={'flex gap-2'}>
             <Tooltip title={t('trash.restore')}>
-              <IconButton
-                data-testid='trash-restore-button'
-                size={'small'}
-                onClick={() => {
-                  void handleRestore(row.view_id);
-                }}
-              >
-                <RestoreIcon />
-              </IconButton>
+              <span>
+                <IconButton
+                  data-testid='trash-restore-button'
+                  aria-label={t('trash.restore')}
+                  loading={restoring === row.view_id}
+                  disabled={restoring !== null}
+                  size={'small'}
+                  onClick={() => {
+                    void handleRestore(row.view_id);
+                  }}
+                >
+                  <RestoreIcon />
+                </IconButton>
+              </span>
             </Tooltip>
             <Tooltip title={t('button.delete')}>
-              <IconButton
-                data-testid='trash-delete-button'
-                size={'small'}
-                onClick={() => {
-                  setDeleteViewId(row.view_id);
-                }}
-                className={'hover:text-function-error'}
-              >
-                <TrashIcon />
-              </IconButton>
+              <span>
+                <IconButton
+                  data-testid='trash-delete-button'
+                  aria-label={t('button.delete')}
+                  disabled={restoring !== null}
+                  size={'small'}
+                  onClick={() => {
+                    setDeleteViewId(row.view_id);
+                  }}
+                  className={'hover:text-function-error'}
+                >
+                  <TrashIcon />
+                </IconButton>
+              </span>
             </Tooltip>
           </div>
         );
@@ -190,7 +203,7 @@ function TrashPage() {
         </TableCell>
       );
     },
-    [handleRestore, t]
+    [handleRestore, restoring, t]
   );
 
   return (
@@ -205,12 +218,20 @@ function TrashPage() {
           <span className={'text-xl font-medium text-text-primary'}>{t('trash.text')}</span>
           {trashList?.length ? (
             <div className={'flex gap-2'}>
-              <Button size={'small'} onClick={() => handleRestore()} startIcon={<RestoreIcon />} color={'inherit'}>
+              <Button
+                size={'small'}
+                loading={restoring === 'all'}
+                disabled={restoring !== null}
+                onClick={() => handleRestore()}
+                startIcon={<RestoreIcon />}
+                color={'inherit'}
+              >
                 {t('trash.restoreAll')}
               </Button>
               <Button
                 size={'small'}
                 className={'hover:text-function-error'}
+                disabled={restoring !== null}
                 onClick={() => setDeleteViewId('all')}
                 startIcon={<TrashIcon />}
                 color={'inherit'}
