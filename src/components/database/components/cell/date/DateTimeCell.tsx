@@ -59,6 +59,9 @@ export function DateTimeCell({
   const labelRef = useRef<HTMLSpanElement>(null);
   const [showFullDate, setShowFullDate] = useState(false);
   const showCopy = isHovering && !!dateStr;
+  // Clip a single timestamp from the date end, keeping the time and AM/PM
+  // visible next to Copy. Isolate the value to retain its original reading order.
+  const keepTimeVisible = cell?.includeTime && !cell.isRange;
   const displayValue = cell?.data ? dateStr : placeholder || null;
 
   const handleTooltipChange = (open: boolean) => {
@@ -97,8 +100,8 @@ export function DateTimeCell({
       {cell?.data && dateStr && !wrap ? (
         <Tooltip open={showFullDate && !editing} onOpenChange={handleTooltipChange}>
           <TooltipTrigger asChild>
-            <span ref={labelRef} className='truncate'>
-              {dateStr}
+            <span ref={labelRef} className='truncate text-left' dir={keepTimeVisible ? 'rtl' : undefined}>
+              {keepTimeVisible ? <bdi>{dateStr}</bdi> : dateStr}
             </span>
           </TooltipTrigger>
           <TooltipContent>{dateStr}</TooltipContent>
