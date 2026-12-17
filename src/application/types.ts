@@ -46,6 +46,7 @@ export enum BlockType {
   /// Cross-client document block for an embedded/linked Feed database view.
   /// Matches `DatabaseBlockKeys.feedType` on Desktop.
   FeedBlock = 'feed',
+  BreadcrumbBlock = 'document_breadcrumb',
   OutlineBlock = 'outline',
   TableBlock = 'table',
   TableCell = 'table/cell',
