@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import PresentEntry from '../PresentEntry';

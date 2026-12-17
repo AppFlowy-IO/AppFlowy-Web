@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as CheckIcon } from '@/assets/icons/check.svg';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ export default function SlideThemePicker({
   themes?: PresentationStyle[];
   onSelect: (style: PresentationStyle) => void;
 }) {
+  const { t } = useTranslation();
   const [intensity, setIntensity] = useState(style.id.includes('bold') ? 'bold' : 'soft');
   const [expanded, setExpanded] = useState(false);
   const matching = themes.filter((theme) => !theme.id.includes('appflowy-') || theme.id.includes(`-${intensity}-`));
@@ -34,15 +36,15 @@ export default function SlideThemePicker({
   return (
     <div className='ps-ppt-theme-picker'>
       <Tabs value={intensity} onValueChange={changeIntensity}>
-        <TabsList aria-label='Color intensity' className='ps-ppt-theme-tabs'>
+        <TabsList aria-label={t('presentation.intensity')} className='ps-ppt-theme-tabs'>
           {['soft', 'bold'].map((value) => (
             <TabsTrigger key={value} value={value}>
-              <TabLabel>{value === 'soft' ? 'Soft' : 'Bold'}</TabLabel>
+              <TabLabel>{value === 'soft' ? t('presentation.soft') : t('presentation.bold')}</TabLabel>
             </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
-      <div className='ps-ppt-theme-cards' role='group' aria-label='AppFlowy color themes'>
+      <div className='ps-ppt-theme-cards' role='group' aria-label={t('presentation.colorThemes')}>
         {visible.map((theme) => {
           const selected = style.id === theme.id;
           const label = theme.name;
@@ -87,13 +89,13 @@ export default function SlideThemePicker({
             className='ps-ppt-more-themes w-full self-start whitespace-normal border-dashed text-text-action'
             onClick={() => setExpanded(true)}
           >
-            +5 more
+            {t('presentation.moreThemes')}
           </Button>
         )}
       </div>
       {expanded && (
         <Button variant='ghost' onClick={() => setExpanded(false)}>
-          Show fewer themes
+          {t('presentation.fewerThemes')}
         </Button>
       )}
     </div>

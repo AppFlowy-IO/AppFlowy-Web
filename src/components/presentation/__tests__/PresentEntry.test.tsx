@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
@@ -122,7 +123,6 @@ jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
 jest.mock('../usePresentationAccess', () => ({
   usePresentationAccess: () => ({ isPro: false, canManageStyles: false, onUpgrade: mockUpgrade }),
 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
 
 function openPresentMenu() {
