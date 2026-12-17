@@ -61,26 +61,38 @@ export const getIconComponent = (icon: string) => {
 
 function SpaceIcon({
   value,
+  fallbackValue,
   char,
   bgColor,
   className: classNameProp,
 }: {
   value: string;
+  fallbackValue?: string;
   char?: string;
   bgColor?: string;
   className?: string;
 }) {
   const IconComponent = getIconComponent(value);
   const isDark = useContext(ThemeModeContext)?.isDark || false;
-  const [customIconContent, setCustomIconContent] = useState<string>('');
+  const [loaded, setLoaded] = useState<{ value: string; fallbackValue?: string; content: string }>();
+  const customIconContent = loaded?.value === value && loaded.fallbackValue === fallbackValue ? loaded.content : '';
 
   useEffect(() => {
-    if (value) {
-      void getIcon(value).then((icon) => {
-        setCustomIconContent(icon?.content || '');
+    if (!value || IconComponent) return;
+    let cancelled = false;
+
+    void getIcon(value)
+      .catch(() => null)
+      .then(async (icon) => {
+        const resolved =
+          icon || (fallbackValue && fallbackValue !== value ? await getIcon(fallbackValue).catch(() => null) : null);
+
+        if (!cancelled) setLoaded({ value, fallbackValue, content: resolved?.content || '' });
       });
-    }
-  }, [value]);
+    return () => {
+      cancelled = true;
+    };
+  }, [value, fallbackValue, IconComponent]);
 
   const customIcon = useMemo(() => {
     if (customIconContent) {

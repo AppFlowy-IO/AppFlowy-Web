@@ -50,6 +50,10 @@
 
 
 .block-element.selected {
+  &[data-block-type="document_breadcrumb"] {
+    @apply bg-fill-theme-select;
+  }
+
   &:not([data-block-type="table"]):not([data-block-type="simple_table"]):not([data-block-type="grid"]):not([data-block-type="board"]):not([data-block-type="calendar"]):not([data-block-type="list"]) {
     &[data-block-type="paragraph"],
     &[data-block-type="todo_list"],
@@ -164,6 +168,26 @@
   > .block-element[data-block-type="paragraph"] > div > .text-element {
     margin-top: 0;
     margin-bottom: 0;
+  }
+}
+
+#body .hover-controls.breadcrumb-controls {
+  @apply h-7 pr-2;
+
+  > .hover-controls-placeholder {
+    display: none;
+  }
+
+  > div {
+    @apply gap-0;
+  }
+
+  button {
+    @apply h-5 w-5 p-0 text-text-secondary;
+
+    svg {
+      @apply h-5 w-5;
+    }
   }
 }
 

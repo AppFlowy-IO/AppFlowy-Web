@@ -2797,6 +2797,7 @@
         "table": "Table",
         "callout": "Callout",
         "outline": "Table of contents",
+        "breadcrumb": "Breadcrumb",
         "mathEquation": "Block equation",
         "code": "Code",
         "toggleList": "Toggle list",
@@ -4700,7 +4701,8 @@
     "refresh": "here"
   },
   "breadcrumbs": {
-    "label": "Breadcrumbs"
+    "label": "Breadcrumbs",
+    "currentPageHint": "You are already on this page"
   },
   "time": {
     "justNow": "Just now",
