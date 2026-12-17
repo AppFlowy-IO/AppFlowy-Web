@@ -17,7 +17,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { Target, uniformAlignment } from './SimpleTable.styles';
+import { selectedAlignment, Target } from './SimpleTable.styles';
 import { SimpleTableMenuIcons } from './SimpleTableMenuIcons';
 
 const axisPaths = {
@@ -47,7 +47,7 @@ export function TableAlignmentMenu({
 }) {
   const { t } = useTranslation();
   const axisMenu = !!target && (target.row === undefined || target.column === undefined);
-  const current = table ? uniformAlignment(table, target) : undefined;
+  const current = table ? selectedAlignment(table, target) : undefined;
 
   return (
     <TableSubmenu

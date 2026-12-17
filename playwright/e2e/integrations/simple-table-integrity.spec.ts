@@ -7,10 +7,12 @@ const initial = [
   ['Delta', 'Echo', 'Fox'],
   ['Golf', 'Hat', 'Ink'],
 ];
-const test = base.extend<{ grid: { rows: string[][]; secondTable?: boolean } }>({ grid: { rows: initial } });
-const seed = (rows: string[][]) => ({
+
+type Grid = { rows: string[][]; secondTable?: boolean; rowAligns?: Record<number, string> };
+const test = base.extend<{ grid: Grid }>({ grid: { rows: initial } });
+const seed = ({ rows, rowAligns }: Grid) => ({
   type: 'simple_table',
-  data: {},
+  data: { row_aligns: rowAligns },
   children: rows.map((row) => ({
     type: 'simple_table_row',
     data: {},
@@ -62,7 +64,7 @@ test.beforeEach(async ({ page, integrationsURL, grid }, info) => {
   await page.route('**/table-test*', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('block-link') })
   );
-  const content = grid.secondTable ? [seed(grid.rows), seed(grid.rows)] : seed(grid.rows);
+  const content = grid.secondTable ? [seed(grid), seed(grid)] : seed(grid);
 
   await page.goto(new URL('/table-test?seed=' + encodeURIComponent(JSON.stringify(content)), integrationsURL).href);
   await expect(page.getByTestId('snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 90000 });
@@ -497,6 +499,39 @@ test.describe('table interactions', () => {
     await inspect('Row', 'Right');
     await inspect('Cell', 'Right');
     await inspect('Column');
+  });
+
+  test.describe('Flutter row alignment', () => {
+    test.use({ grid: { rows: initial, rowAligns: { 0: 'left', 1: 'center', 2: 'right' } } });
+
+    test('row menu shows the saved direction for each row, including after a cell override', async ({ page }) => {
+      const inspect = async (r: number, direction: string) => {
+        await open(page, 'Row', r, 0);
+        await button(page, 'Align').hover();
+        const selected = page.getByRole('menuitemradio', { checked: true });
+
+        await expect(selected).toHaveText(direction);
+        await expect(selected.locator('[data-slot="dropdown-menu-tick"]')).toBeVisible();
+        await expect(cell(page, r, 0).locator('[data-slate-string]')).toHaveCSS('text-align', direction.toLowerCase());
+        await page.keyboard.press('Escape');
+        await expect(selected).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+      };
+
+      await inspect(0, 'Left');
+      await inspect(1, 'Center');
+      await inspect(2, 'Right');
+      await open(page, 'Cell');
+      await button(page, 'Align').click();
+      await page.getByRole('menuitemradio', { name: 'Right' }).click();
+      await page.reload();
+      await inspect(1, 'Center');
+      await open(page, 'Cell');
+      await button(page, 'Align').hover();
+      await expect(page.getByRole('menuitemradio', { name: 'Right' })).toBeChecked();
+      await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCSS('text-align', 'right');
+    });
   });
 
   test('latest axis alignment wins, individual alignment stays local', async ({ page }) => {
