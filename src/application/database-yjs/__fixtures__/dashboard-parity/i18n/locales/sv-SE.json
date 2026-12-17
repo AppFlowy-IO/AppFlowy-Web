@@ -65,7 +65,10 @@
   "chart.emptyState.title": "Ingen data att visa",
   "chart.emptyValue": "Tom",
   "chart.groupBy": "Gruppera efter",
-  "chart.groups.count": "{count} grupper",
+  "chart.groups.count": {
+    "one": "{count} grupp",
+    "other": "{count} grupper"
+  },
   "chart.groups.hideAll": "Dölj alla",
   "chart.groups.hideGroup": "Dölj grupp",
   "chart.groups.noGroups": "Inga grupper",

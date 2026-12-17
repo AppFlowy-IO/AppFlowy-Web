@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { MentionablePerson } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
@@ -16,7 +17,7 @@ export const PERSON_FILTER_LIST_LIMIT = 50;
 export interface PersonFilterOption {
   /** What the filter stores for this person (see `usePersonFilterOptions`). */
   identifier: string;
-  user: MentionablePerson;
+  user: Pick<MentionablePerson, 'name' | 'email' | 'avatar_url'>;
 }
 
 interface SearchablePersonFilterOption extends PersonFilterOption {
@@ -63,16 +64,24 @@ export function usePersonFilterOptions({
   const { t } = useTranslation();
   const isAttribution = fieldType === FieldType.CreatedBy || fieldType === FieldType.LastEditedBy;
   const { users: members, loading } = useMentionableUsersWithAutoFetch(enabled);
-  const options = useMemo(
-    () =>
-      members.flatMap((user): SearchablePersonFilterOption[] => {
-        const identifier = isAttribution ? canonicalizeUserUid(user.uid) : user.person_id;
+  const options = useMemo(() => {
+    const entries = members.flatMap((user): SearchablePersonFilterOption[] => {
+      const identifier = isAttribution ? canonicalizeUserUid(user.uid) : user.person_id;
 
-        if (!identifier) return [];
-        return [{ identifier, user, searchText: `${user.name ?? ''} ${user.email ?? ''}`.toLocaleLowerCase() }];
-      }),
-    [isAttribution, members]
-  );
+      if (!identifier || (isAttribution && identifier === AUTOMATION_ATTRIBUTION.uid)) return [];
+      return [{ identifier, user, searchText: `${user.name ?? ''} ${user.email ?? ''}`.toLocaleLowerCase() }];
+    });
+
+    if (isAttribution) {
+      entries.unshift({
+        identifier: AUTOMATION_ATTRIBUTION.uid,
+        user: AUTOMATION_ATTRIBUTION,
+        searchText: AUTOMATION_ATTRIBUTION.name.toLocaleLowerCase(),
+      });
+    }
+
+    return entries;
+  }, [isAttribution, members]);
   const unknownUserLabel = t('grid.person.unknownUser');
 
   return useMemo(() => {
@@ -83,14 +92,18 @@ export function usePersonFilterOptions({
     const users = matches.filter(
       ({ identifier }, index) => index < PERSON_FILTER_LIST_LIMIT || selected.has(identifier)
     );
+    // The static author can be selected before we know which members exist.
+    const unknownIds = loading
+      ? []
+      : selectedIds.filter(
+          (id) => !known.has(id) && `${unknownUserLabel} ${id}`.toLocaleLowerCase().includes(keyword)
+        );
 
     return {
-      loading: loading && options.length === 0,
+      loading: loading && users.length === 0,
       members: options,
       users,
-      unknownIds: selectedIds.filter(
-        (id) => !known.has(id) && `${unknownUserLabel} ${id}`.toLocaleLowerCase().includes(keyword)
-      ),
+      unknownIds,
       hiddenCount: matches.length - users.length,
     };
   }, [loading, options, search, selectedIds, unknownUserLabel]);

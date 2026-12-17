@@ -65,7 +65,11 @@
   "chart.emptyState.title": "Aucune donnée à afficher",
   "chart.emptyValue": "Vide",
   "chart.groupBy": "Regrouper par",
-  "chart.groups.count": "{count} groupes",
+  "chart.groups.count": {
+    "one": "{count} groupe",
+    "many": "{count} groupes",
+    "other": "{count} groupes"
+  },
   "chart.groups.hideAll": "Tout masquer",
   "chart.groups.hideGroup": "Masquer le groupe",
   "chart.groups.noGroups": "Aucun groupe",

@@ -24,3 +24,4 @@ reviewed for wider use.
 | --- | --- | --- |
 | `CheckboxIndicator` | Only the visible check mark is shared. | Keep native form behavior, label association, focus, Space and disabled handling in the feature. |
 | `Button` | No selectable variant or built-in keyboard focus treatment. | Add an offset focus outline on the standalone action and an inset outline for list items. Weekdays use the theme selection fill with primary text. |
+| Document breadcrumb | The header collapses by item count and has no current-page hint. Flutter's document block collapses by available width. | `BreadcrumbBlock.tsx` combines the shared title resolver, ghost buttons, tooltips and a dropdown for hidden ancestors. One Web use, watching since 2026-12-17. |

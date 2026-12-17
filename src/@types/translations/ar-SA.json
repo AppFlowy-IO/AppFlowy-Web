@@ -1924,7 +1924,12 @@
     },
     "emptyValue": "فارغ",
     "groups": {
-      "count": "المجموعات: {{count}}",
+      "count_zero": "المجموعات: {{count}}",
+      "count_one": "المجموعات: {{count}}",
+      "count_two": "المجموعات: {{count}}",
+      "count_few": "المجموعات: {{count}}",
+      "count_many": "المجموعات: {{count}}",
+      "count_other": "المجموعات: {{count}}",
       "hideAll": "إخفاء الكل",
       "hideGroup": "إخفاء المجموعة",
       "noGroups": "لا توجد مجموعات",

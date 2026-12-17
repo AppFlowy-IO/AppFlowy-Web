@@ -65,7 +65,10 @@
   "chart.emptyState.title": "هیچ داتایەک نییە بۆ پیشاندان",
   "chart.emptyValue": "بەتاڵ",
   "chart.groupBy": "گروپکردن بەپێی",
-  "chart.groups.count": "{count} گروپ",
+  "chart.groups.count": {
+    "one": "{count} گروپ",
+    "other": "{count} گروپ"
+  },
   "chart.groups.hideAll": "شاردنەوەی هەموو",
   "chart.groups.hideGroup": "شاردنەوەی گروپ",
   "chart.groups.noGroups": "هیچ گروپێک نییە",

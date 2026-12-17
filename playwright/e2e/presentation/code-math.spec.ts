@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { mockEmojiStylesheet } from '../../support/emoji-stylesheet';
+
 async function openFixture(page: Page) {
+  await mockEmojiStylesheet(page);
   await page.route('**/presentation-code-math-fixture', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -71,9 +74,10 @@ test('renders code with the native surface, local syntax highlighting, language 
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-  page.on('request', (request) => {
-    if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(baseURL!).origin)
-      external.push(request.url());
+  const appOrigin = new URL(baseURL!).origin;
+  await page.route((url) => /^https?:$/.test(url.protocol) && url.origin !== appOrigin, (route) => {
+    external.push(route.request().url());
+    return route.abort('blockedbyclient');
   });
   await openFixture(page);
   const main = await goTo(page, 'TypeScript');

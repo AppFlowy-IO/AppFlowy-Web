@@ -167,6 +167,22 @@ Both use the same serialized rule and reopen without changing the time zone.
   the link. Verify a source field rename and restoring a trashed row in its
   original position. Open two linked grids for the same source, remove one
   and use **New** in the other. Check legacy archives without `is_linked`.
+- **Linked grid archives.** Edit only the parent text of a legacy template,
+  then duplicate the original. Both saves must preserve view settings, row
+  order and the permission source while omitting source rows and template
+  metadata. Repeat with a self-link missing `is_linked`. Owned grids keep
+  their nested templates and repeat settings.
+- **Linked row creation.** With the draft open, change the source and try
+  **New** with inherited, named and blank defaults. Use the current source
+  catalog and ignore retired templates in the archive. Disconnect or restore
+  the source while a body loads and verify that creation stops. Compare
+  `draft.test.ts` and `useNewRowTemplateDispatch.test.tsx` with Desktop's
+  `linked_row_template_archive_test.dart`.
+- **Linked calendars and relations.** Select a calendar slot and check the
+  current default, its body and an explicit blank override. Create a row
+  with an uncached legacy body and a two-way relation. Verify that private
+  field menus and row editors cannot use the creation callbacks to delete
+  reciprocal fields or submit a first body under a draft view ID.
 - **Resolution.** Resolve `appflowy_template_variables`,
   `appflowy_template_fields`, `template_when` and the **This row** relation
   filter on a copy. Preserve fixed values. Existing-page Apply keeps the
@@ -190,6 +206,13 @@ Both use the same serialized rule and reopen without changing the time zone.
   Recheck the relation target when copying and verify both sides after a
   rename and reload. An older reader can use its saved fixed default.
 - **Repeat.** Cloud owns top-level schedules for connected workspaces.
+  Check the generated row's `created_by` and initial `last_edited_by` both
+  display **AppFlowy Automation** (`9007199254740991`). Keep this ID out of
+  assignments and mentions. A manual copy still uses the current user.
+  Compare Web's `src/application/database-yjs/attribution.ts`,
+  `AttributionCell.test.tsx` and `shared-value-controls.test.tsx` with
+  Premium's `attribution_field.dart`, `database_attribution_cell_test.dart`
+  and `filter_picker_search_test.dart`.
   A failed request never starts a local timer. Only Premium Local runs
   schedules on the device. Nested `row_template_repeat:<id>` entries in
   `row_templates_meta` stay dormant until an owned copy is published.
