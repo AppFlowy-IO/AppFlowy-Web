@@ -1,4 +1,4 @@
-import React, { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { APP_EVENTS } from '@/application/constants';
@@ -184,7 +184,7 @@ function AppPage() {
   const showRevertedDialog = !!viewId && pendingExternalReverts.has(viewId);
 
   // Track in-progress loads to prevent duplicate requests and enable recovery.
-  const loadAttemptRef = useRef<{ viewId: string; timestamp: number } | null>(null);
+  const loadAttemptRef = useRef<{ viewId: string; timestamp: number; controller: AbortController } | null>(null);
   // Ref to access current doc in timer callbacks without stale closures.
   const docRef = useRef<YDoc | undefined>(undefined);
   // Track the previous doc so we can schedule deferred cleanup when navigating away.
@@ -201,9 +201,17 @@ function AppPage() {
     docRef.current = doc;
   }, [doc]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentViewIdRef.current = viewId;
-  }, [viewId]);
+
+    // A cached destination can reuse the current doc without starting another load.
+    // Retire the previous attempt as soon as navigation commits, even in that case.
+    return () => {
+      currentViewIdRef.current = undefined;
+      loadAttemptRef.current?.controller.abort();
+      loadAttemptRef.current = null;
+    };
+  }, [viewId, workspaceId]);
 
   // Manage prevDocRef lifecycle in a single effect to avoid fragile
   // cross-effect ordering on the shared mutable ref.
@@ -230,7 +238,12 @@ function AppPage() {
 
   const loadPageDoc = useCallback(
     async (targetViewId: string) => {
-      loadAttemptRef.current = { viewId: targetViewId, timestamp: Date.now() };
+      if (currentViewIdRef.current !== targetViewId) return;
+
+      loadAttemptRef.current?.controller.abort();
+      const attempt = { viewId: targetViewId, timestamp: Date.now(), controller: new AbortController() };
+
+      loadAttemptRef.current = attempt;
       setError(null);
 
       try {
@@ -238,7 +251,9 @@ function AppPage() {
         // 1. Opens from IndexedDB cache if available (instant)
         // 2. Fetches from server only if not cached
         // 3. Does NOT bind sync - that happens after render
-        const loadedDoc = await loadView(targetViewId, false, true);
+        const loadedDoc = await loadView(targetViewId, false, true, { signal: attempt.controller.signal });
+
+        if (loadAttemptRef.current !== attempt) return;
 
         Log.debug('[AppPage] loadPageDoc complete, setting doc state', {
           viewId: targetViewId,
@@ -252,20 +267,13 @@ function AppPage() {
 
         setDoc(loadedDoc);
         if (relabelled) setDocRelabelTick((tick) => tick + 1);
-
-        // Clear the attempt after successful load
-        if (loadAttemptRef.current?.viewId === targetViewId) {
-          loadAttemptRef.current = null;
-        }
       } catch (e) {
-        const appError = determineErrorType(e);
+        if (loadAttemptRef.current !== attempt) return;
 
-        setError(appError);
+        setError(determineErrorType(e));
         console.error('[AppPage] Error loading view:', formatErrorForLogging(e));
-        // Clear the attempt on error
-        if (loadAttemptRef.current?.viewId === targetViewId) {
-          loadAttemptRef.current = null;
-        }
+      } finally {
+        if (loadAttemptRef.current === attempt) loadAttemptRef.current = null;
       }
     },
     [loadView]
