@@ -147,8 +147,7 @@ When('the test user generates a custom {int} slide presentation through the UI',
   expect(source.revision.length).toBeGreaterThan(0);
   value.sourceRevision = source.revision;
   value.initialUsage = { ...status.usage };
-  await page.getByRole('button', { name: 'Custom', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: String(count), exact: true }).click();
+  await page.getByRole('textbox', { name: 'Additional instructions' }).fill(`Create exactly ${count} slides.`);
   await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
   const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
 
@@ -190,8 +189,8 @@ Then(
     const job = value.generation!;
     const submit = value.network.records.slice(value.actionStart).find((r) => r.request);
 
-    expect(submit?.request?.count).toBe(count);
-    expect(submit?.request?.countMode).toBe('custom');
+    expect(submit?.request?.count).toBeNull();
+    expect(submit?.request?.countMode).toBe('auto');
     expect(submit?.request?.artifact ?? null).toBeNull();
     expect(job.artifactId).toBeTruthy();
     expect(job.resultVersion).toBeGreaterThan(0);
@@ -298,7 +297,7 @@ When('the test user regenerates the presentation with six slides', async ({ page
   const value = state(page);
 
   await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await page.getByRole('button', { name: '6', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Additional instructions' }).fill('Create exactly 6 slides.');
   value.actionStart = value.network.records.length;
   await page.getByRole('button', { name: 'Regenerate presentation', exact: true }).click();
   value.generation = await value.network.job('slides', value.actionStart);

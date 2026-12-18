@@ -137,7 +137,7 @@ for (const failFirstAnalysis of [false, true]) {
       await expect(retry).toBeVisible();
       await expect(useTemplate).toBeDisabled();
       await expect(generate).toBeDisabled();
-      await page.getByRole('button', { name: '6', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Additional instructions' }).fill('Use six slides');
       await expect(retry).toBeVisible();
       await retry.click();
     }

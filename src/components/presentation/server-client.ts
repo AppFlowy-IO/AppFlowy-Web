@@ -93,6 +93,16 @@ export function presentationErrorMessage(reason: string): string | undefined {
       'We couldn’t check your AI allowance. Please try again in a few minutes.';
   }
 
+  if (reason === 'PRESENTATION_FILE_INVALID') {
+    return i18next.t('presentationErrors.fileInvalid') ||
+      'We couldn’t display this presentation. Try reopening it.';
+  }
+
+  if (reason === 'VALIDATION_FAILED') {
+    return i18next.t('presentationErrors.validationFailed') ||
+      'The generated content couldn’t be verified. Please try again.';
+  }
+
   return Object.hasOwn(ERROR_MESSAGES, reason) ? ERROR_MESSAGES[reason] : undefined;
 }
 

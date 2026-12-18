@@ -34,7 +34,7 @@ import {
   serverOptions,
   styleReference,
 } from './presentation-client';
-import { aiMapUpgradeMessage, CUSTOM_SLIDE_MESSAGE, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage, templateUploadLimit } from './presentation-policy';
+import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
@@ -98,17 +98,10 @@ const DEFAULT_OPTIONS: GenerationOptions = {
   layoutPreference: 'auto',
   templateReuse: 'auto',
   audience: '',
-  slideCount: 8,
-  slideCountMode: 'auto',
   instructions: '',
   includeProperties: true,
   allowWebSearch: false,
 };
-
-// A fixed count belongs to the previous run. Keep the saved deck itself unchanged.
-function withAutoCount(options: GenerationOptions): GenerationOptions {
-  return { ...options, slideCountMode: 'auto', slideCountSelection: undefined };
-}
 
 /** What a cited source says when the page, as it is now, does not have it. */
 const MISSING_SOURCE: SourceDetails = {
@@ -312,13 +305,14 @@ export default function PresentationStudio({
     setMapArtifact(undefined);
     setMapGenerationError(undefined);
     setBusy(false);
+    setJobState(undefined);
     generation.current = undefined;
     defaultMapAttempt.current = undefined;
     setLoadedIdentity(undefined);
     setSavedMapIdentity(undefined);
     setCompanyStyles([]);
     setStyle(initialDeck?.style ?? AUTOMATIC_STYLE);
-    setOptions(withAutoCount(initialDeck?.options ?? DEFAULT_OPTIONS));
+    setOptions(initialDeck?.options ?? DEFAULT_OPTIONS);
     setStage(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
     session.current = undefined;
     savedSession.current = undefined;
@@ -339,14 +333,14 @@ export default function PresentationStudio({
         if (selected && !initialDeck) {
           setActiveDeck(selected);
           setStyle(selected.style);
-          if (selected.options) setOptions(withAutoCount(selected.options));
+          if (selected.options) setOptions(selected.options);
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
         }
 
         if (!selected && loaded.session) {
           const restored = uiOptions(loaded.session.payload.options);
 
-          setOptions(initialMode === 'slides' ? withAutoCount(restored) : restored);
+          setOptions(restored);
         }
 
         if (!selected) {
@@ -553,6 +547,7 @@ export default function PresentationStudio({
 
     generation.current = controller;
     setBusy(true);
+    setJobState(undefined);
     setNotice('');
     setMapGenerationError(undefined);
     try {
@@ -612,11 +607,8 @@ export default function PresentationStudio({
     const style = prepared?.style ?? preferences.current.style;
 
     if (!canWrite || busy || !status) return;
-    const count = options.slideCountMode === 'auto' ? 1 : options.slideCount;
-    const custom = serverOptions(options, style).slideCountMode === 'custom';
     const denial = task === 'mindmap' ? aiMapUpgradeMessage(status)
-      : custom && capabilities?.customSlideCount === false ? CUSTOM_SLIDE_MESSAGE
-      : capabilities?.isPro === false ? slideCountLimitMessage(count, status) : undefined;
+      : capabilities?.isPro === false ? slideAllowanceMessage(status.remainingSlides) : undefined;
 
     if (denial) {
       setNotice(denial);
@@ -663,7 +655,10 @@ export default function PresentationStudio({
             }),
         },
         controller.signal,
-        (next) => setJobState(next.state)
+        (next) => {
+          // Cancellation can return a final status after another selection has started.
+          if (generation.current === controller && !controller.signal.aborted) setJobState(next.state);
+        }
       );
 
       if (controller.signal.aborted) return;
@@ -882,7 +877,6 @@ export default function PresentationStudio({
       onSlides={() => {
         if (currentArtifact) persistSelection(null, { id: currentArtifact.id, version: currentArtifact.version });
         setActiveDeck(undefined);
-        setOptions(withAutoCount);
         setStage('setup');
         setMode('slides');
       }}
@@ -1026,6 +1020,7 @@ export default function PresentationStudio({
                   sourceSnapshot={sourceMatches ? snapshot : activeDeck?.source ?? snapshot}
                   activeDeck={activeDeck}
                   busy={busy}
+                  jobState={jobState}
                   reuse={{
                     available: !!reuse.job,
                     checking: reuse.checking,
@@ -1041,10 +1036,7 @@ export default function PresentationStudio({
                   onStyle={changeStyle}
                   plan={plan}
                   stage={stage}
-                  onStage={(next) => {
-                    if (next === 'setup') setOptions(withAutoCount);
-                    setStage(next);
-                  }}
+                  onStage={setStage}
                   onPrepareGeneration={canUseAI ? prepareSlides : undefined}
                   onGenerate={(prepared) => {
                     void generate('slides', prepared);
@@ -1088,11 +1080,9 @@ export default function PresentationStudio({
                   }
                   promptBundleVersion={status?.promptBundleVersion}
                   assessmentCache={assessmentCache.current}
-                  maxSlides={status?.maxSlides}
                   maxTemplateBytes={templateUploadLimit(status)}
                   remainingSlides={status?.remainingSlides}
                   isPro={capabilities?.isPro}
-                  customSlideCount={capabilities?.customSlideCount}
                   companyStyles={capabilities?.companyStyles}
                   exportAvailable={capabilities?.exportAvailable}
                   maxExportSlides={capabilities?.maxExportSlides}

@@ -13,7 +13,6 @@ jest.mock('../presentation-client', () => ({
   importPresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -46,8 +45,6 @@ function Setup({ revision = 'revision' }: { revision?: string }) {
   const [options, setOptions] = React.useState<GenerationOptions>({
     designMode: 'auto',
     audience: '',
-    slideCount: 8,
-    slideCountMode: 'auto',
     instructions: '',
     includeProperties: false,
     allowWebSearch: false,
@@ -62,7 +59,6 @@ function Setup({ revision = 'revision' }: { revision?: string }) {
     onGenerate: jest.fn(),
     canGenerate: true,
     remainingSlides: 20,
-    maxSlides: 20,
     onStage: jest.fn(),
   } as unknown as SlidesWorkflowProps;
 

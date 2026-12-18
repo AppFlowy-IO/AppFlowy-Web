@@ -49,21 +49,27 @@ miss never silently submits paid generation. AI Slides first opens the saved dec
 page, without preparing sources or assessing them. Regenerate opens settings; a page with no deck
 opens settings directly.
 Loading, preview and settings share one dialog with fixed viewport-bounded dimensions. The footer
-stays at the bottom while the settings body scrolls; its progress line has reserved space.
+stays at the bottom while the settings body scrolls. Its single status shows source preparation,
+assessment and submission until the server returns a job ID. It then follows the job states
+reported by `waitForJob` through `PresentationStudio`. The disabled button keeps its action label.
+Polls can skip short stages. The provider returns a complete slide plan, so the footer shows
+only the current stage.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
 and then assesses the source before submitting generation. A matching result opens without an
 assessment or generation request. The same prepared source and selected design pass into generation,
 avoiding a second preparation read. Analysis shows progress after the click; an ambiguous source
 asks for a purpose, and answering it waits for another Generate click before reassessing.
-When the selected request exceeds the allowance, an existing match still opens for free;
-otherwise, the primary action offers workspace upgrade before assessment or generation.
+An existing match opens even with zero slides remaining. When the allowance is exhausted,
+the primary action for a new deck offers a workspace upgrade.
 Source preparation remains unavailable until status loads or when edit access is missing.
 Completed assessments survive panel visits in a bounded studio cache and saved jobs. Reuse requires
 matching source revisions, extraction options, purpose, audience, tone, density, enabled
-instructions, template reuse, reviewed template and prompt bundle. A visual instruction in
-automatic mode can change the typography, colors, layout and editable artwork. The server
-pins the resulting design with the generated deck. Selecting a template preserves its design.
+instructions, template reuse, reviewed template and prompt bundle. Web sends Auto with a null
+slide count for every new generation, including when reopening older preset or custom sessions.
+Additional instructions can specify the number of slides and, for automatic designs, the colors,
+layout and artwork. The existing assessment infers the length and design from the brief and
+source. An imported template keeps its approved design.
 Changing settings or leaving the panel cancels the submitted analysis and ignores late replies.
 Existing background saved-result lookups never start assessment; an explicit click waits for their
 result before opening or analyzing the selected source.
@@ -89,13 +95,12 @@ choice or its session selection.
 Slide setup checks saved results as part of the existing load/generation flow. The primary action
 is **Open presentation** for a match, **Generate presentation** for an allowed new selection, or
 **Upgrade workspace** for a known plan/slide restriction. It never asks users to run a separate
-saved-presentation search. A known limit has one explanatory prompt; changing to an available
-slide count restores Generate, and an existing match stays usable at zero allowance. Upgrade
+saved-presentation search. A known limit has one explanatory prompt. Upgrade
 uses the existing workspace-owner/member billing flow and preserves the settings draft.
 Request errors apply only to the settings and plan access that produced them, so changing to an
 allowed design or receiving updated plan access restores the appropriate primary action.
 
-The server owns slide/export quotas, AI accounting, source permissions and deployment policy. The UI uses returned maximum and remaining slide counts. Preset/custom choices retain their explicit request mode. Proactive controls explain known restrictions; the API remains authoritative for admission. Unknown or unavailable AI accounting does not become an unlimited allowance. Error reason, retryability, quota details and retry delay survive transport decoding.
+The server owns slide/export quotas, AI accounting, source permissions and deployment policy. Web checks for an exhausted allowance. Cloud bounds the inferred slide count. Unknown or unavailable AI accounting does not become an unlimited allowance. Error reason, retryability, quota details and retry delay survive transport decoding.
 
 ### Paywall and status integration
 
@@ -213,7 +218,6 @@ late probes, quota-independent opening, mounted-resource reuse and live restore/
 The setup toggle sends `allowWebSearch` with the existing source/generation options. Cloud
 retrieves bounded external snippets through appflowy-ai only when it is enabled; the helper
 explains that page titles and headings become search queries. Toggle changes invalidate the
-source/assessment identity, while layout/theme/count changes keep their existing assessment
-reuse behavior. External citation tooltips show the source hostname and snippet; citation
+source and assessment. Editing the brief also invalidates the assessment. External citation tooltips show the source hostname and snippet; citation
 navigation uses the validated web URL. Saved decks open directly as before. Cloud reuses web
 evidence for one hour while its provider configuration and native dependencies remain current.

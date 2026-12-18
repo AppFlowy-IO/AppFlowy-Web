@@ -14,12 +14,6 @@ jest.mock('../presentation-client', () => ({
   analyzePresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideCountDropdown', () => ({
-  __esModule: true,
-  default: ({ onValueChange }: { onValueChange: (value: number) => void }) => (
-    <button onClick={() => onValueChange(6)}>Choose custom 6</button>
-  ),
-}));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -41,8 +35,6 @@ test('failed server assessment prevents submission and offers an explicit retry 
   const options = {
     designMode: 'auto',
     audience: '',
-    slideCount: 8,
-    slideCountMode: 'auto',
     instructions: '',
     includeProperties: false,
     allowWebSearch: false,
@@ -67,7 +59,6 @@ test('failed server assessment prevents submission and offers an explicit retry 
     onGenerate,
     canGenerate: true,
     remainingSlides: 100,
-    maxSlides: 100,
     onStage: jest.fn(),
   } as unknown as SlidesWorkflowProps;
 
@@ -104,8 +95,6 @@ function setupProps(overrides: Partial<SlidesWorkflowProps> = {}): SlidesWorkflo
     options: {
       designMode: 'auto',
       audience: '',
-      slideCount: 8,
-      slideCountMode: 'auto',
       instructions: '',
       includeProperties: false,
       allowWebSearch: false,
@@ -117,72 +106,25 @@ function setupProps(overrides: Partial<SlidesWorkflowProps> = {}): SlidesWorkflo
     onGenerate: jest.fn(),
     canGenerate: true,
     remainingSlides: 19,
-    maxSlides: 17,
     onStage: jest.fn(),
     ...overrides,
   } as unknown as SlidesWorkflowProps;
 }
 
-test.each([
-  { remainingSlides: 19, maxSlides: 7 },
-  { remainingSlides: 3, maxSlides: 17 },
-])('Auto respects server remaining $remainingSlides and maximum $maxSlides', async ({ remainingSlides, maxSlides }) => {
-  jest.useFakeTimers();
-  try {
-    jest
-      .mocked(assessPresentation)
-      .mockResolvedValue({ assessment: { recommendedSlideCount: 18, condition: 'clear' } } as never);
-    const props = setupProps({ remainingSlides, maxSlides });
+test('additional instructions replace count controls and reach assessment and generation', async () => {
+  const props = setupProps({ remainingSlides: 7 });
+  const instructions = 'Create 6 slides with a navy background';
 
-    render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
-    await act(async () => {
-      jest.advanceTimersByTime(400);
-    });
-    // The recommendation of 18 exceeds both limits; Auto clamps it during render instead of writing it into options.
-    expect(screen.queryByText(/Choose at most|slides remaining/)).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' }).disabled).toBe(false);
-    expect(props.onOptions).not.toHaveBeenCalled();
-    expect(
-      screen.queryByText(
-        `${remainingSlides} slides available for this request. Generating and regenerating use this allowance.`
-      )
-    ).toBeNull();
-    expect(screen.queryByText(/of 12 free/)).toBeNull();
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
-test('fixed count uses the reported maximum and custom selection retains its own intent', async () => {
-  jest.useFakeTimers();
-  try {
-    jest
-      .mocked(assessPresentation)
-      .mockResolvedValue({ assessment: { recommendedSlideCount: 5, condition: 'clear' } } as never);
-    const base = setupProps();
-    const props = {
-      ...base,
-      maxSlides: 7,
-      options: { ...base.options, slideCountMode: 'fixed' as const, slideCountSelection: 'preset' as const },
-    };
-
-    render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
-    await act(async () => {
-      jest.advanceTimersByTime(400);
-    });
-    expect(screen.getByText('Choose at most 7 slides per presentation.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Generate presentation' }).disabled).toBe(true);
-    fireEvent.click(screen.getByText('Choose custom 6'));
-    expect(props.onOptions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ slideCount: 6, slideCountSelection: 'custom' })
-    );
-    fireEvent.click(screen.getByRole('button', { name: '6', exact: true }));
-    expect(props.onOptions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ slideCount: 6, slideCountSelection: 'preset' })
-    );
-  } finally {
-    jest.useRealTimers();
-  }
+  props.options = { ...props.options, instructions, instructionsEnabled: true };
+  jest.mocked(assessPresentation).mockResolvedValue({ assessment: { condition: 'clear', recommendedSlideCount: 6 } } as never);
+  render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
+  expect(screen.queryByRole('group', { name: 'Number of slides' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(4|6|8|12|Custom)$/ })).toBeNull();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Additional instructions' }).value).toBe(instructions);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Generate presentation' })); });
+  expect(assessPresentation).toHaveBeenCalledWith(expect.objectContaining({ options: props.options }), expect.any(AbortSignal));
+  expect(props.onGenerate).toHaveBeenCalledWith(expect.objectContaining({ options: props.options }));
+  expect(props.onOptions).not.toHaveBeenCalled();
 });
 
 const template: PresentationStyle = {
@@ -347,10 +289,10 @@ test('status refresh updates allowances without repeating completed source analy
     fireEvent.click(screen.getByRole('button', { name: 'Generate presentation' }));
     await act(async () => { jest.advanceTimersByTime(500); });
     expect(assessPresentation).toHaveBeenCalledTimes(1);
-    view.rerender(<SlideGenerationSetup props={{ ...props, isPro: false, maxSlides: 0, remainingSlides: 0, canAssess: false, canGenerate: false }} scope={scope} />);
+    view.rerender(<SlideGenerationSetup props={{ ...props, isPro: false, remainingSlides: 0, canAssess: false, canGenerate: false }} scope={scope} />);
     await act(async () => { jest.advanceTimersByTime(500); });
     // A subsequent entitlement refresh may enable generation again without changing evidence.
-    view.rerender(<SlideGenerationSetup props={{ ...props, isPro: true, maxSlides: 100, remainingSlides: 100, exportAvailable: true }} scope={scope} />);
+    view.rerender(<SlideGenerationSetup props={{ ...props, isPro: true, remainingSlides: 100, exportAvailable: true }} scope={scope} />);
     await act(async () => { jest.advanceTimersByTime(500); });
     expect(assessPresentation).toHaveBeenCalledTimes(1);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' }).disabled).toBe(false);
@@ -359,7 +301,7 @@ test('status refresh updates allowances without repeating completed source analy
   }
 });
 
-test('a saved deck reuses its analysis across theme and count changes without another request', async () => {
+test('a saved deck reuses its analysis until the source changes', async () => {
   jest.useFakeTimers();
   jest.mocked(assessPresentation).mockClear();
   const base = setupProps({ canAssess: true, promptBundleVersion: 'bundle-1', assessmentCache: new Map() });
@@ -373,25 +315,9 @@ test('a saved deck reuses its analysis across theme and count changes without an
   const scope = { workspaceId: 'workspace', pageId: 'page' };
   const view = render(<SlideGenerationSetup props={props} scope={scope} />);
 
-  for (const count of [4, 6, 8, 12]) {
-    view.rerender(
-      <SlideGenerationSetup
-        props={{
-          ...props,
-          style: { ...base.style, id: `theme-${count}` },
-          options: { ...base.options, slideCount: count, slideCountMode: 'fixed' },
-        }}
-        scope={scope}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Generate presentation' }));
-    await act(async () => {
-      jest.advanceTimersByTime(500);
-    });
-    expect(screen.queryByText('Analyzing your sources…')).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' }).disabled).toBe(false);
-  }
-
+  fireEvent.click(screen.getByRole('button', { name: 'Generate presentation' }));
+  await act(async () => { jest.advanceTimersByTime(500); });
+  expect(screen.queryByText('Analyzing your sources…')).toBeNull();
   expect(assessPresentation).not.toHaveBeenCalled();
   view.rerender(
     <SlideGenerationSetup
@@ -457,7 +383,7 @@ test('changing a submitted selection cancels its analysis and ignores the late r
       props={{
         ...props,
         style: { ...props.style, id: 'rose' },
-        options: { ...props.options, slideCount: 6 },
+        options: { ...props.options, instructions: 'Use six slides', instructionsEnabled: true },
         reuse: { available: false, checking: true, onOpen: jest.fn(), onRetry: jest.fn() },
       }}
       scope={scope}

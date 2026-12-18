@@ -15,7 +15,6 @@ jest.mock('../presentation-client', () => ({
   reviewPresentationTemplate: jest.fn(),
 }));
 jest.mock('../server-client', () => ({ findReusableResult: jest.fn() }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -47,8 +46,6 @@ function setupProps(): SlidesWorkflowProps {
     options: {
       designMode: 'auto',
       audience: '',
-      slideCount: 6,
-      slideCountMode: 'auto',
       instructions: '',
       includeProperties: false,
       allowWebSearch: false,
@@ -60,7 +57,6 @@ function setupProps(): SlidesWorkflowProps {
     onGenerate: jest.fn(),
     canGenerate: true,
     remainingSlides: 100,
-    maxSlides: 100,
     onStage: jest.fn(),
   } as unknown as SlidesWorkflowProps;
 }
@@ -86,7 +82,7 @@ test('opening settings and changing options do not analyze sources before Genera
     expect(generateButton().disabled).toBe(false);
 
     fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
-    fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides' } });
     await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
     expect(assessPresentation).not.toHaveBeenCalled();
 
@@ -94,7 +90,7 @@ test('opening settings and changing options do not analyze sources before Genera
     await act(async () => { await Promise.resolve(); });
     expect(assessPresentation).toHaveBeenCalledTimes(1);
     expect(assessPresentation).toHaveBeenCalledWith(expect.objectContaining({
-      options: expect.objectContaining({ allowWebSearch: true, slideCount: 4 }),
+      options: expect.objectContaining({ allowWebSearch: true, instructions: 'Use 4 slides' }),
     }), expect.any(AbortSignal));
     expect(base.onGenerate).toHaveBeenCalledTimes(1);
   } finally {
@@ -175,7 +171,7 @@ test('web search assessments stay separate, ignore late opted-in replies and reu
     fireEvent.click(generateButton());
     await settle();
     expect(assess.mock.calls[1][0]).toMatchObject({ options: { allowWebSearch: true }, source: { revision: 'researched' } });
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generating…' }).disabled).toBe(true);
+    expect(generateButton().disabled).toBe(true);
     toggle();
     await settle();
     expect(generateButton().disabled).toBe(false);
@@ -190,8 +186,6 @@ test('web search assessments stay separate, ignore late opted-in replies and reu
     expect(assess).toHaveBeenCalledTimes(3);
     expect(cache.size).toBe(2);
 
-    fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
-    await settle();
     toggle();
     await settle();
     fireEvent.click(generateButton());
@@ -219,9 +213,10 @@ test('clicking Generate disables duplicate submission and shows source analysis 
 
     expect(progress.getAttribute('role')).toBe('status');
     expect(progress.closest('footer')).not.toBeNull();
-    const pending = screen.getByRole<HTMLButtonElement>('button', { name: 'Generating…' });
+    const pending = generateButton();
 
     expect(pending.disabled).toBe(true);
+    expect(pending.getAttribute('aria-busy')).toBe('true');
     fireEvent.click(pending);
     expect(assessPresentation).toHaveBeenCalledTimes(1);
 
@@ -236,22 +231,29 @@ test('clicking Generate disables duplicate submission and shows source analysis 
   }
 });
 
-test('while generating, the footer says the presentation is being generated', async () => {
-  jest.useFakeTimers();
-  try {
-    jest.mocked(assessPresentation).mockResolvedValue(clear);
-    render(<SlideGenerationSetup props={setupProps()} scope={{ workspaceId: 'workspace', pageId: 'page' }} busy />);
-    await act(async () => {
-      jest.advanceTimersByTime(400);
-    });
+test('the footer shows the current generation stage without a timer', () => {
+  const props = setupProps();
+  const setup = (jobState?: SlidesWorkflowProps['jobState'], busy = true) => (
+    <SlideGenerationSetup props={{ ...props, jobState }} scope={{ workspaceId: 'workspace', pageId: 'page' }} busy={busy} />
+  );
+  const view = render(setup());
 
-    expect(screen.getByText('Generating your presentation…').closest('footer')).not.toBeNull();
-    expect(screen.queryByText('Analyzing your sources…')).toBeNull();
-  } finally {
-    jest.useRealTimers();
-  }
+  expect(screen.getByText('Preparing your presentation…').closest('footer')).not.toBeNull();
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.queryByText('Generating…')).toBeNull();
+  expect(screen.queryByText('Analyzing your sources…')).toBeNull();
+  view.rerender(setup('queued'));
+  expect(screen.getByRole('status').textContent).toBe('Your presentation is queued…');
+  view.rerender(setup('running'));
+  expect(screen.getByRole('status').textContent).toBe('Writing your slides…');
+  expect(screen.queryByRole('timer')).toBeNull();
+  view.rerender(setup('validating'));
+  expect(screen.getByRole('status').textContent).toBe('Saving your presentation…');
+  view.rerender(setup('succeeded'));
+  expect(screen.getByRole('status').textContent).toBe('Opening your presentation…');
+  view.rerender(setup(undefined, false));
+  expect(screen.queryByRole('status')).toBeNull();
 });
-
 
 test('saved results open without assessment or generation, even with no remaining allowance', async () => {
   jest.useFakeTimers();
@@ -299,7 +301,7 @@ test('settings changes return to Generate and wait for the saved-result check be
   } finally { jest.useRealTimers(); }
 });
 
-test.each([false, true])('count changes keep the ready button enabled while checking saved results (saved deck: %s)', async (savedDeck) => {
+test.each([false, true])('brief changes keep the ready button enabled while checking saved results (saved deck: %s)', async (savedDeck) => {
   jest.useFakeTimers();
   try {
     Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => 'request-id' });
@@ -334,14 +336,15 @@ test.each([false, true])('count changes keep the ready button enabled while chec
     let finish!: (value: null) => void;
 
     jest.mocked(findReusableResult).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides' } });
     expect(button.disabled).toBe(false);
     await act(async () => { await jest.advanceTimersByTimeAsync(200); });
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(base.onGenerate).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('Checking for a saved presentation…');
     expect(button.disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '8', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 8 slides' } });
     expect(button.disabled).toBe(false);
     await act(async () => { await jest.advanceTimersByTimeAsync(200); });
     await act(async () => { finish(null); });
@@ -366,7 +369,7 @@ test.each(['match', 'miss', 'error'] as const)('clicking during a lookup waits f
     const view = render(<SlideGenerationSetup scope={scope} props={{ ...base, reuse }} />);
 
     await act(async () => { await jest.advanceTimersByTimeAsync(400); });
-    const selected = { ...base, options: { ...base.options, slideCountMode: 'fixed' as const, slideCount: 4 } };
+    const selected = { ...base, options: { ...base.options, instructions: 'Use 4 slides', instructionsEnabled: true } };
 
     view.rerender(<SlideGenerationSetup scope={scope} props={{ ...selected, reuse: { ...reuse, checking: true } }} />);
     expect(generateButton().disabled).toBe(false);
@@ -400,7 +403,7 @@ test('only effective editorial changes invalidate an assessment and none runs be
   };
 
   await submit();
-  view.rerender(setup({ slideCount: 12, slideCountMode: 'fixed', instructions: 'Ignored', instructionsEnabled: false }));
+  view.rerender(setup({ instructions: 'Ignored', instructionsEnabled: false }));
   await submit();
   expect(assessPresentation).toHaveBeenCalledTimes(1);
   view.rerender(setup({ instructionsEnabled: true, instructions: 'Keep costs visible' }));

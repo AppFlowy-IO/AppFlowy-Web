@@ -144,6 +144,47 @@ test('rejects unsupported image formats without hiding the rest of the deck', as
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
+test('horizontal charts keep the six category rows and zero values in source order', async () => {
+  const items = ['Delivery', 'Installation', 'Initial inventory'].flatMap((cost, index) =>
+    ['Purchase', 'Operating lease'].map((option, n) => ({
+      label: cost + ' paid at signing · ' + option,
+      value: (2 * index + n) * 100,
+      sourceId: cost + option,
+    }))
+  );
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal: true, labels: true,
+        bounds: { x: 64, y: 280, width: 1152, height: 290 },
+        unit: 'USD', items, font: 'Arial', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const charts = await screen.findAllByRole('img', { name: /Initial inventory/ });
+
+  expect(charts).toHaveLength(2);
+  for (const chart of charts) {
+    const rows = chart.querySelectorAll('g');
+
+    expect(rows).toHaveLength(6);
+    rows.forEach((row, index) => {
+      const [label, value] = row.querySelectorAll('foreignObject');
+      const bar = row.querySelector('rect')!;
+
+      expect(label.textContent).toBe(items[index].label);
+      expect(value.textContent).toBe(items[index].value + ' USD');
+      expect(Number(bar.getAttribute('width'))).toBeCloseTo(1152 * 0.44 * index / 5);
+      expect(Number(label.getAttribute('y'))).toBeCloseTo(290 * index / 6);
+      expect(Number(label.getAttribute('height'))).toBeCloseTo(290 / 6);
+    });
+  }
+});
+
 test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })

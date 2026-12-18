@@ -123,7 +123,7 @@ async function openRegeneration(page: Page) {
   await expect(regenerate).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit story plan' })).toHaveCount(0);
   await regenerate.click();
-  await expect(page.getByRole('button', { name: 'Auto', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Number of slides' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit story plan' })).toHaveCount(0);
   await page.getByText('More settings', { exact: true }).click();
   await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
@@ -140,21 +140,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByText('Sources & speaker notes', { exact: true }).click();
     await openRegeneration(page);
     await expect(page.getByText(/story plan/i)).toHaveCount(0);
-    const six = page.getByRole('button', { name: '6', exact: true });
-
-    await six.click();
-    await expect(six).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('textbox', { name: 'Additional instructions' }).fill('Make this a five-slide presentation');
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    const custom = page.getByRole('button', { name: 'Custom', exact: true });
-
-    await custom.click();
-    await page.getByRole('menuitemradio', { name: '7', exact: true }).click();
-    await expect(custom).toContainText('Custom · 7');
     expect(calls.generate).toHaveLength(0);
     await page.getByRole('button', { name: 'Regenerate presentation' }).click();
     await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
     expect(calls.generate).toHaveLength(1);
-    expect(calls.generate[0]).toMatchObject({ options: { slideCount: 7, slideCountMode: 'custom', reviewOutline: false } });
+    expect(calls.generate[0]).toMatchObject({ options: { slideCount: null, slideCountMode: 'auto', instructions: 'Make this a five-slide presentation', reviewOutline: false } });
     expect(calls.generate[0]).not.toHaveProperty('storyPlan');
     expect(calls.generate[0]).not.toHaveProperty('storyPlanSourceRevision');
     expect(calls.errors).toEqual([]);

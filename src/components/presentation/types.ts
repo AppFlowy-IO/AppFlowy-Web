@@ -173,6 +173,7 @@ export interface SlideAssessment {
   question?: string;
   similarTemplate: boolean;
   recommendedSlideCount?: number;
+  exactSlideCount?: boolean;
   templateReason?: string;
 }
 export const SLIDE_TONES = ['auto', 'professional', 'conversational', 'persuasive', 'educational'] as const;
@@ -184,10 +185,6 @@ export interface GenerationOptions {
   contentDensity?: (typeof SLIDE_DENSITIES)[number];
   instructionsEnabled?: boolean;
   audience: string;
-  slideCount: number;
-  slideCountMode?: 'auto' | 'fixed';
-  /** Preserves the selected control even when a custom value equals a preset. */
-  slideCountSelection?: 'preset' | 'custom';
   instructions: string;
   includeProperties: boolean;
   allowWebSearch: boolean;

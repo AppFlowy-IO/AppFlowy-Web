@@ -13,7 +13,6 @@ jest.mock('../presentation-client', () => ({
   importPresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -49,8 +48,6 @@ function Setup({ designMode }: { designMode: GenerationOptions['designMode'] }) 
   const [options, setOptions] = React.useState<GenerationOptions>({
     designMode,
     audience: '',
-    slideCount: 8,
-    slideCountMode: 'auto',
     instructions: '',
     includeProperties: false,
     allowWebSearch: false,
@@ -72,7 +69,6 @@ function Setup({ designMode }: { designMode: GenerationOptions['designMode'] }) 
     onGenerate: jest.fn(),
     canGenerate: true,
     remainingSlides: 20,
-    maxSlides: 20,
     onStage: jest.fn(),
   } as unknown as SlidesWorkflowProps;
 
@@ -142,7 +138,8 @@ test('an assessment writes no derived condition or Auto count back into the opti
   expect(onOptions).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('Presentation purpose'), { target: { value: 'Decide' } });
   expect(onOptions).toHaveBeenCalledTimes(1);
-  expect(onOptions.mock.calls[0][0]).toMatchObject({ purpose: 'Decide', slideCount: 8, slideCountMode: 'auto' });
+  expect(onOptions.mock.calls[0][0]).toMatchObject({ purpose: 'Decide' });
+  expect(onOptions.mock.calls[0][0]).not.toHaveProperty('slideCount');
   expect(onOptions.mock.calls[0][0]).not.toHaveProperty('documentCondition');
   await advance(400);
   expect(onOptions).toHaveBeenCalledTimes(1);

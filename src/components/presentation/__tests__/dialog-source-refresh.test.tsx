@@ -206,7 +206,8 @@ test('a rename keeps an open AI Slides studio and its running generation', async
   await flush();
 
   expect(screen.getByRole('region', { name: 'Create presentation settings' })).toBe(setup);
-  expect(screen.getByRole('button', { name: 'Generating…' })).toBeTruthy();
+  expect(generate.getAttribute('aria-busy')).toBe('true');
+  expect((generate as HTMLButtonElement).disabled).toBe(true);
   expect(requests('DELETE', '/jobs/job')).toBe(0);
   expect(requests('POST', '/sources')).toBe(reads.sources);
   expect(requests('GET', '/status')).toBe(reads.status);
@@ -237,26 +238,28 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
   fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
-  fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides and a navy background' } });
   await flush();
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
 
   fireEvent.click(generate);
   await waitFor(() => expect(requests('POST', '/sources')).toBe(1));
-  expect(screen.getByText('Analyzing your sources…')).toBeTruthy();
+  expect(screen.getByText('Reading your sources…')).toBeTruthy();
   expect(generate.disabled).toBe(true);
   expect(requests('POST', '/slides/assess')).toBe(0);
   await act(async () => finishSource());
   await waitFor(() => expect(requests('POST', '/slides/assess')).toBe(1));
+  expect(screen.getByText('Analyzing your sources…')).toBeTruthy();
   expect(requests('POST', '/generate')).toBe(0);
   await act(async () => finishAssessment());
   await waitFor(() => expect(requests('POST', '/generate')).toBe(1));
+  expect((await screen.findByText('Writing your slides…')).closest('footer')).not.toBeNull();
   expect(requests('POST', '/sources')).toBe(1);
   expect(requests('POST', '/slides/assess')).toBe(1);
   const submitted = mockRequest.mock.calls.find(([config]) => config.url.endsWith('/generate'))![0].data;
 
-  expect(submitted.options).toMatchObject({ allowWebSearch: true, slideCount: 4 });
+  expect(submitted.options).toMatchObject({ allowWebSearch: true, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
   expect(submitted.sources).toEqual([{ pageId: 'document', expectedRevision: 'native-document' }]);
   unmount();
 });

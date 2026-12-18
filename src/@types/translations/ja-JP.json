@@ -5626,7 +5626,9 @@
     "finishRowPageFirst": "ページやデータベースを挿入する前に、この行ページにコンテンツを追加してください。"
   },
   "presentationErrors": {
-    "accountingUnavailable": "AI の残り利用枠を確認できません。数分後にもう一度お試しください。"
+    "accountingUnavailable": "AI の残り利用枠を確認できません。数分後にもう一度お試しください。",
+    "fileInvalid": "プレゼンテーションを表示できませんでした。もう一度開いてください。",
+    "validationFailed": "生成された内容を検証できませんでした。もう一度お試しください。"
   },
   "userError": {
     "ACTION_PROBLEM": "問題が発生しました。繰り返し発生する場合は、サポートにお問い合わせください。",
@@ -5964,20 +5966,16 @@
     "importLabel": "プレゼンテーションのテンプレートを読み込む",
     "importHint": "Google スライドで「ファイル → ダウンロード → Microsoft PowerPoint (.pptx)」を選び、ここにアップロードしてください。",
     "removeTemplate": "テンプレートを削除",
-    "slideCount": "スライドの枚数",
     "auto": "自動",
-    "custom": "カスタム",
-    "customCount": "スライド枚数を指定",
-    "loadLimits": "ワークスペースの上限を読み込むと枚数を指定できます",
     "purpose": "発表の目的",
     "purposeExample": "例：チームでプロジェクトの優先順位を決める",
     "instructions": "追加の指示",
     "optional": "（任意）",
     "aboutInstructions": "追加の指示について",
-    "instructionsHint": "聞き手や要点のほか、スライドの配色、レイアウト、モチーフなどを指定できます。",
-    "instructionsExample": "例：最初に主なリスクを示し、紺色の背景に街並みのイラストを使ってください。",
-    "templateInstructionsHint": "聞き手や口調、要点を AI に伝えてください。デザインにはテンプレートが使われます。",
-    "templateInstructionsExample": "例：最初に主なリスクを示し、次のステップをまとめてください。",
+    "instructionsHint": "スライドの枚数や使いたい色を指定できます。空欄にすると、AI が資料の内容に合わせて選びます。",
+    "instructionsExample": "例：背景をネイビーにして、主なリスクから始めるスライドを6枚作成してください。",
+    "templateInstructionsHint": "スライドの枚数、対象者、要点を指定できます。デザインにはテンプレートが適用されます。",
+    "templateInstructionsExample": "例：主なリスクと次のステップを6枚のスライドにまとめてください。",
     "moreSettings": "その他の設定",
     "presets": "プリセット",
     "audience": "聞き手",
@@ -6003,10 +6001,12 @@
     "analyzing": "ソースを分析中…",
     "preparing": "プレゼンテーションを準備中…",
     "openingDeck": "プレゼンテーションを開いています…",
-    "generatingDeck": "プレゼンテーションを作成中…",
+    "preparingSources": "資料を読み込んでいます…",
+    "checkingSavedDeck": "保存済みのプレゼンテーションを確認しています…",
+    "queuedDeck": "プレゼンテーションの生成待ちです…",
+    "writingSlides": "スライドを作成しています…",
+    "savingDeck": "プレゼンテーションを保存しています…",
     "upgrade": "ワークスペースをアップグレード",
-    "opening": "開いています…",
-    "generating": "生成中…",
     "open": "プレゼンテーションを開く",
     "regenerate": "プレゼンテーションを再生成",
     "generate": "プレゼンテーションを生成",
@@ -6018,9 +6018,6 @@
     "fewerThemes": "表示するテーマを減らす",
     "upgradeRequired": "続けるにはアップグレードしてください",
     "limit": "スライドの上限に達しました",
-    "presetOrUpgrade": "プリセットを選択するかアップグレードしてください",
-    "fewerOrUpgrade": "枚数を減らすかアップグレードしてください",
-    "upgradePro": "Pro にアップグレード",
-    "customLimit": "12 枚未満でも枚数の指定には Pro が必要です。自動、4、6、8、12 枚のいずれかを選択するか、Pro にアップグレードしてください。"
+    "upgradePro": "Pro にアップグレード"
   }
 }

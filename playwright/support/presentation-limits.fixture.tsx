@@ -40,15 +40,15 @@ function Fixture() {
   const { onUpgrade } = usePresentationAccess(false);
   const [openedSaved, setOpenedSaved] = useState(false);
   const [options, setOptions] = useState<GenerationOptions>({
-    designMode: 'auto', slideCountMode: 'fixed', slideCountSelection: 'preset', slideCount: 12,
+    designMode: 'auto',
     audience: '', instructions: '', includeProperties: false, allowWebSearch: false,
   });
   const [style, setStyle] = useState(AUTOMATIC_STYLE);
   const remaining = Number(query.get('remaining') ?? 4);
   const props = {
     snapshot: source, options, onOptions: setOptions, style, onStyle: setStyle, styles: [],
-    canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining, maxSlides: remaining,
-    isPro: false, customSlideCount: false, onUpgrade, onCancel: () => undefined, onStage: () => undefined,
+    canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining,
+    isPro: false, onUpgrade, onCancel: () => undefined, onStage: () => undefined,
     // `analysisError` stands in for a failed source analysis, which shows the Retry analysis notice.
     onPrepareGeneration: async () => { throw new Error(query.get('analysisError') ?? 'Quota-blocked setup must not prepare sources.'); },
     onGenerate: () => { throw new Error('This fixture never generates model output.'); },

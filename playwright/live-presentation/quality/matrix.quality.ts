@@ -93,9 +93,7 @@ test('capture fresh presentation pairs on one explicitly selected release', asyn
     expect(task.key).toMatch(/^(0[1-9]|10)$/);
     expect(task.group).toMatch(/^(auto|fixed)-(ai|template)$/);
     expect(task.options.designMode).toBe(task.group.endsWith('template') ? 'template' : 'auto');
-    expect(task.options.slideCountMode).toBe(task.group.startsWith('fixed') ? 'fixed' : 'auto');
-    expect(task.options.slideCount).toBe(6);
-    expect(task.options.slideCountSelection).toBe(task.group.startsWith('fixed') ? 'preset' : undefined);
+    if (task.group.startsWith('fixed')) expect(task.options.instructions).toContain('Create exactly 6 slides in total.');
     expect(task.options.allowWebSearch).toBe(false);
     expect(task.options.instructionsEnabled).toBe(true);
   }

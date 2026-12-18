@@ -72,9 +72,7 @@ export interface SlidesWorkflowProps {
   assessmentCache?: Map<string, SlideAssessment>;
   canRegenerate?: boolean;
   remainingSlides?: number | null;
-  maxSlides?: number;
   isPro?: boolean;
-  customSlideCount?: boolean;
   companyStyles?: boolean;
   exportAvailable?: boolean;
   maxExportSlides?: number;
@@ -96,6 +94,7 @@ export interface SlidesWorkflowProps {
   initialAction?: DeckAction;
   scope?: { workspaceId: string; pageId: string; userId?: string };
   busy?: boolean;
+  jobState?: JobStatus['state'];
   reuse?: { available: boolean; checking: boolean; error?: string; onOpen: () => void; onRetry: () => void };
 }
 

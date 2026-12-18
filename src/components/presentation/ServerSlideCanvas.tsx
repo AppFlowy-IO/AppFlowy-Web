@@ -329,9 +329,57 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
   );
 }
 
-function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'chart' }> }) {
+type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
+
+// Match the server's horizontal chart rows in scene pixels. Keep the number
+// outside the bar so even a zero or a short bar has a readable value.
+function HorizontalBars({ element, max }: { element: ChartElement; max: number }) {
+  const { width, height } = element.bounds;
+  const row = height / Math.max(1, element.items.length);
+  const start = width * 0.4;
+  const end = width * 0.84;
+  const labelStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    height: '100%',
+    fontSize: 16,
+    lineHeight: 1.2,
+    overflowWrap: 'anywhere',
+    color: rgb(element.color),
+  };
+
+  return (
+    <>
+      <line x1={start} x2={start} y1={0} y2={height} stroke={rgb(element.color)} strokeWidth={1} />
+      {element.items.map((item, index) => (
+        <g key={index}>
+          <foreignObject x={0} y={index * row} width={start - 16} height={row}>
+            <div title={item.label} style={{ ...labelStyle, justifyContent: 'flex-end', textAlign: 'right' }}>
+              {item.label}
+            </div>
+          </foreignObject>
+          <rect
+            x={start}
+            y={(index + 0.2) * row}
+            width={(end - start) * (item.value / (max || 1))}
+            height={row * 0.6}
+            fill={rgb(element.accent)}
+          />
+          {element.labels !== false && (
+            <foreignObject x={end + 12} y={index * row} width={width - end - 12} height={row}>
+              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>
+                {item.value} {element.unit}
+              </div>
+            </foreignObject>
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
+
+function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
   const min = Math.min(0, ...element.items.map((item) => item.value));
-  const max = Math.max(0, ...element.items.map((item) => item.value));
   const span = max - min || 1;
   // Use scene pixels so text scales uniformly with the slide, including narrower exhibit columns.
   const { width, height } = element.bounds;
@@ -340,12 +388,7 @@ function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'char
   const column = width / Math.max(1, element.items.length);
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      role='img'
-      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
-      style={{ width: '100%', height: '100%', fontFamily: element.font }}
-    >
+    <>
       <line x1={0} x2={width} y1={baseline} y2={baseline} stroke={rgb(element.color)} strokeWidth={1} />
       {element.items.map((item, index) => {
         const y = (plotHeight * (max - item.value)) / span;
@@ -380,6 +423,24 @@ function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'char
           </g>
         );
       })}
+    </>
+  );
+}
+
+function NativeChart({ element }: { element: ChartElement }) {
+  const max = Math.max(0, ...element.items.map((item) => item.value));
+  const { width, height } = element.bounds;
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      role='img'
+      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
+      style={{ width: '100%', height: '100%', fontFamily: element.font }}
+    >
+      {element.horizontal
+        ? <HorizontalBars element={element} max={max} />
+        : <ColumnBars element={element} max={max} />}
     </svg>
   );
 }
