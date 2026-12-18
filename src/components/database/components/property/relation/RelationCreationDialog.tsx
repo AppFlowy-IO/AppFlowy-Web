@@ -510,6 +510,8 @@ export function RelationCreationDialog({
               </div>
               <Input
                 data-testid='relation-reciprocal-name-input'
+                className='w-full min-w-0'
+                title={reciprocalFieldName}
                 value={reciprocalFieldName}
                 placeholder={t('grid.field.newProperty')}
                 onChange={(event) => setReciprocalFieldName(event.target.value)}

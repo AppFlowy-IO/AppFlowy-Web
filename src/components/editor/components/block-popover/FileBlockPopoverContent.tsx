@@ -8,6 +8,7 @@ import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType, FieldURLType, FileBlockData } from '@/application/types';
 import FileDropzone from '@/components/_shared/file-dropzone/FileDropzone';
 import { TabPanel, ViewTab, ViewTabs } from '@/components/_shared/tabs/ViewTabs';
+import { uploadFileBlock } from '@/components/editor/components/blocks/file/file-upload';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { FileHandler } from '@/utils/file';
 import { createPendingUploadId } from '@/utils/pending-upload';
@@ -54,20 +55,6 @@ function FileBlockPopoverContent({ blockId, onClose }: { blockId: string; onClos
     [blockId, editor, onClose]
   );
 
-  const uploadFileRemote = useCallback(
-    async (file: File) => {
-      try {
-        if (uploadFile) {
-          return await uploadFile(file);
-        }
-        // eslint-disable-next-line
-      } catch (e: any) {
-        return;
-      }
-    },
-    [uploadFile]
-  );
-
   const getData = useCallback(async (file: File, remoteUrl?: string) => {
     const data = {
       url: remoteUrl,
@@ -97,55 +84,6 @@ function FileBlockPopoverContent({ blockId, onClose }: { blockId: string; onClos
     return data;
   }, []);
 
-  const cleanupLocalFile = useCallback(async (retryLocalUrl?: string) => {
-    if (!retryLocalUrl) return;
-
-    const fileHandler = new FileHandler();
-
-    await fileHandler.cleanup(retryLocalUrl).catch(() => undefined);
-  }, []);
-
-  const uploadIntoFileBlock = useCallback(
-    async (targetBlockId: string, file: File, pendingData: FileBlockData) => {
-      const url = await uploadFileRemote(file);
-
-      if (!url) {
-        return;
-      }
-
-      await cleanupLocalFile(pendingData.retry_local_url);
-
-      // Popover closes before the upload settles, so the user may have
-      // deleted/edited/replaced the block. Skip the write if the placeholder
-      // we created is no longer there (block gone, URL already set, or
-      // pending_upload_id has changed because a different file was uploaded
-      // onto the same block).
-      let currentData: FileBlockData | undefined;
-
-      try {
-        const entry = findSlateEntryByBlockId(editor, targetBlockId);
-
-        currentData = entry ? (entry[0] as { data?: FileBlockData }).data ?? undefined : undefined;
-      } catch {
-        return;
-      }
-
-      if (!currentData) return;
-      if (currentData.url) return;
-      if (!pendingData.pending_upload_id || currentData.pending_upload_id !== pendingData.pending_upload_id) return;
-
-      CustomEditor.setBlockData(editor, targetBlockId, {
-        url,
-        name: file.name,
-        uploaded_at: Date.now(),
-        url_type: FieldURLType.Upload,
-        retry_local_url: '',
-        pending_upload_id: '',
-      } as FileBlockData);
-    },
-    [cleanupLocalFile, editor, uploadFileRemote]
-  );
-
   const handleChangeUploadFiles = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
@@ -159,7 +97,8 @@ function FileBlockPopoverContent({ blockId, onClose }: { blockId: string; onClos
 
         CustomEditor.setBlockData(editor, blockId, primaryData);
 
-        const pendingUploads: Promise<void>[] = [uploadIntoFileBlock(blockId, file, primaryData)];
+        const handler = new FileHandler();
+        const pendingUploads = [uploadFileBlock(editor, blockId, file, primaryData, uploadFile, handler)];
 
         // Each new block is inserted directly below `blockId`, so iterating
         // in reverse preserves the user's original file order in the doc.
@@ -169,7 +108,7 @@ function FileBlockPopoverContent({ blockId, onClose }: { blockId: string; onClos
           const newId = CustomEditor.addBelowBlock(editor, blockId, BlockType.FileBlock, d);
 
           if (newId) {
-            pendingUploads.push(uploadIntoFileBlock(newId, f, d));
+            pendingUploads.push(uploadFileBlock(editor, newId, f, d, uploadFile, handler));
           }
         }
 
@@ -179,7 +118,7 @@ function FileBlockPopoverContent({ blockId, onClose }: { blockId: string; onClos
         setUploading(false);
       }
     },
-    [blockId, editor, getData, onClose, uploadIntoFileBlock]
+    [blockId, editor, getData, onClose, uploadFile]
   );
 
   const tabOptions = useMemo(() => {

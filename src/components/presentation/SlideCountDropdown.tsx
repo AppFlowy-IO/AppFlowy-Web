@@ -1,5 +1,6 @@
 import Tooltip from '@mui/material/Tooltip';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { CUSTOM_SLIDE_MESSAGE } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
 
 export default function SlideCountDropdown({
@@ -31,6 +31,7 @@ export default function SlideCountDropdown({
 }) {
   const slideCounts = Array.from({ length: Math.max(0, Math.floor(maxCount ?? 0)) }, (_, index) => index + 1);
   const [open, setOpen] = useState(false);
+  const { t } = useTranslation();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
@@ -53,7 +54,7 @@ export default function SlideCountDropdown({
       }}
       modal={false}
     >
-      <Tooltip title={disabled ? 'Load workspace limits to choose a custom count' : ''} placement='top' describeChild>
+      <Tooltip title={disabled ? t('presentation.loadLimits') : ''} placement='top' describeChild>
         <span className='ps-ppt-custom-count' tabIndex={disabled ? 0 : undefined}>
           <DropdownMenuTrigger asChild>
             <Button
@@ -61,11 +62,11 @@ export default function SlideCountDropdown({
               type='button'
               variant='outline'
               disabled={disabled}
-              aria-label='Custom'
+              aria-label={t('presentation.custom')}
               aria-pressed={value !== undefined}
               className='focus-visible:border-border-theme-thick focus-visible:outline-none aria-pressed:border-border-theme-thick aria-pressed:bg-fill-theme-select aria-pressed:text-text-action data-[state=open]:border-border-theme-thick'
             >
-              {value === undefined ? 'Custom' : `Custom · ${value}`}
+              {value === undefined ? t('presentation.custom') : `${t('presentation.custom')} · ${value}`}
               <ChevronIcon aria-hidden='true' />
             </Button>
           </DropdownMenuTrigger>
@@ -77,8 +78,8 @@ export default function SlideCountDropdown({
         className={`z-[1500] max-h-[min(256px,var(--radix-dropdown-menu-content-available-height))] ${allowed === false ? 'w-80 max-w-[90vw]' : 'w-[var(--radix-dropdown-menu-trigger-width)] min-w-0'}`}
         onEscapeKeyDown={(event) => event.stopPropagation()}
       >
-        {allowed === false && onUpgrade ? <PresentationPaywall message={CUSTOM_SLIDE_MESSAGE} onUpgrade={onUpgrade} /> : <DropdownMenuRadioGroup
-          aria-label='Custom slide count'
+        {allowed === false && onUpgrade ? <PresentationPaywall message={t('presentation.customLimit')} onUpgrade={onUpgrade} /> : <DropdownMenuRadioGroup
+          aria-label={t('presentation.customCount')}
           value={value === undefined ? '' : String(value)}
           onValueChange={(next) => onValueChange(Number(next))}
         >

@@ -128,6 +128,18 @@ describe('DocumentHistoryModal version preview', () => {
     expect(previewCollabVersion).toHaveBeenCalledTimes(2);
   });
 
+  it('only shows the empty state once history finishes loading and keeps Restore disabled', async () => {
+    let finish!: () => void;
+
+    getCollabHistory.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve([]); }));
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+    expect(screen.queryByText('versionHistory.noVersions')).toBeNull();
+    finish();
+    expect(await screen.findByText('versionHistory.noVersions')).toBeTruthy();
+    expect(previewCollabVersion).not.toHaveBeenCalled();
+    expect(screen.getByTestId<HTMLButtonElement>('version-history-restore-button').disabled).toBe(true);
+  });
+
   it('treats an empty preview response as a recoverable error', async () => {
     previewCollabVersion.mockResolvedValueOnce(undefined);
     render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);

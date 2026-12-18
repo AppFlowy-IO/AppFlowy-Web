@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
