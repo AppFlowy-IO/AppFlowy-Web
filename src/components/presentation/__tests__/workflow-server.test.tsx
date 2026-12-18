@@ -73,7 +73,7 @@ jest.mock('../SlidesWorkflow', () => ({
       <span data-testid='source-changed'>{String(props.sourceChanged)}</span>
       <span data-testid='source-status'>{props.sourceStatus ?? 'none'}</span>
       <span data-testid='evidence'>{props.sourceSnapshot?.serverSource ? 'loaded' : 'pending'}</span>
-      <button onClick={() => void props.onPrepareGeneration?.(new AbortController().signal)}>Prepare</button>
+      <button onClick={() => void props.onPrepareGeneration?.(new AbortController().signal, jest.fn())}>Prepare</button>
       {props.plan?.slides.flatMap((slide) => slide.sourceIds).map((id, index) => (
         <button key={id} onClick={() => props.onSource(id)}>Open source {index + 1}</button>
       ))}

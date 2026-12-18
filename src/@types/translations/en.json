@@ -5608,6 +5608,8 @@
   "presentationErrors": {
     "accountingUnavailable": "We couldn’t check your AI allowance. Please try again in a few minutes.",
     "fileInvalid": "We couldn’t display this presentation. Try reopening it.",
+    "templateInvalid": "We couldn’t import this template. Choose a valid .pptx or .potx file.",
+    "exportFailed": "We couldn’t create the PowerPoint file. Please try exporting again.",
     "validationFailed": "The generated content couldn’t be verified. Please try again."
   },
   "userError": {

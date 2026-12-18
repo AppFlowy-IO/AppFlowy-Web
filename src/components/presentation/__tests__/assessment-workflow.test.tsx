@@ -68,7 +68,7 @@ test('failed server assessment prevents submission and offers an explicit retry 
     jest.advanceTimersByTime(400);
   });
   expect(screen.getByText('Analysis unavailable')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Generate presentation' }).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' }).disabled).toBe(false);
   expect(screen.queryByText('Add some document content before generating.')).toBeNull();
   expect(onGenerate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Retry analysis'));
@@ -246,7 +246,7 @@ test('completed assessment survives setup remount and busy transitions, but chan
   await act(async () => {
     jest.advanceTimersByTime(500);
   });
-  view.rerender(<SlideGenerationSetup props={{ ...props, canGenerate: false }} scope={scope} busy />);
+  view.rerender(<SlideGenerationSetup props={{ ...props, canGenerate: false, generationStage: 'running' }} scope={scope} />);
   view.rerender(<SlideGenerationSetup props={props} scope={scope} />);
   await act(async () => {
     jest.advanceTimersByTime(500);

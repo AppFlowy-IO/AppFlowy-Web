@@ -25,8 +25,10 @@ import { sourceIdentities } from './source-numbering';
 import {
   GenerationOptions,
   DeckAction,
+  GenerationStage,
   PageSnapshot,
   PresentationStyle,
+  ReuseStage,
   SavedDeck,
   SlideAssessment,
   SlidesStage,
@@ -62,7 +64,7 @@ export interface SlidesWorkflowProps {
    * Available when source reads and saved-result opening are allowed, independent of AI allowance.
    * Resolve fresh evidence on click; null means an unchanged saved result was opened.
    */
-  onPrepareGeneration?: (signal: AbortSignal) => Promise<PageSnapshot | null>;
+  onPrepareGeneration?: (signal: AbortSignal, onProgress: (stage: ReuseStage) => void) => Promise<PageSnapshot | null>;
   onSource: (id: string) => void;
   onStyles: () => void;
   canGenerate: boolean;
@@ -93,8 +95,7 @@ export interface SlidesWorkflowProps {
   ) => Promise<{ blob: Blob; fileName: string }>;
   initialAction?: DeckAction;
   scope?: { workspaceId: string; pageId: string; userId?: string };
-  busy?: boolean;
-  jobState?: JobStatus['state'];
+  generationStage?: GenerationStage;
   reuse?: { available: boolean; checking: boolean; error?: string; onOpen: () => void; onRetry: () => void };
 }
 
@@ -266,7 +267,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const content = (
     <div className='ps-slides-workflow'>
       {stage === 'setup' ? (
-        <SlideGenerationSetup props={props} scope={props.scope} busy={props.busy} />
+        <SlideGenerationSetup props={props} scope={props.scope} />
       ) : plan && slide ? (
         <div className='ps-deck-preview' ref={previewRef} tabIndex={-1}>
           <header className='ps-preview-heading'>

@@ -52,7 +52,6 @@ import { regenerationReference } from './workflow-state';
 
 import type {
   Artifact,
-  JobStatus,
   MindMapStyle,
   PresentationScope,
   PresentationSession,
@@ -63,10 +62,12 @@ import type {
 import type {
   DeckAction,
   GenerationOptions,
+  GenerationStage,
   MindMap,
   Mode,
   PageSnapshot,
   PresentationStyle,
+  ReuseStage,
   SavedDeck,
   SlideAssessment,
   SlidesStage,
@@ -205,9 +206,9 @@ export default function PresentationStudio({
   const [notice, setNotice] = useState('');
   const [mapGenerationError, setMapGenerationError] = useState<string>();
   const [upgradeRequired, setUpgradeRequired] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // Polling reports a new job object each time; only its state is shown, so an unchanged state does not render.
-  const [jobState, setJobState] = useState<JobStatus['state']>();
+  // Keep only the active stage so repeated polls of the same job state don't render again.
+  const [generationStage, setGenerationStage] = useState<GenerationStage>();
+  const busy = generationStage !== undefined;
   const generation = useRef<AbortController>();
   const [sourceNode, setSourceNode] = useState<string>();
   // A cited source that cannot be opened: the page, as it is now, does not have it, or the page
@@ -276,11 +277,12 @@ export default function PresentationStudio({
     options: mode === 'mindmap' ? mapOptions : options,
     style,
   };
+  // The submitted request already checked the prepared source for a saved deck.
   const reuse = useReusableGeneration(
     reuseInput,
     loadedIdentity === identity &&
       canWrite &&
-      (compactSetup || checkMapReuse) &&
+      ((compactSetup && !busy) || checkMapReuse) &&
       !style.requiresReview &&
       style.reviewed !== false &&
       (mode !== 'slides' || options.designMode !== 'template' || !!style.serverStyle),
@@ -304,8 +306,7 @@ export default function PresentationStudio({
     setActiveDeck(initialDeck);
     setMapArtifact(undefined);
     setMapGenerationError(undefined);
-    setBusy(false);
-    setJobState(undefined);
+    setGenerationStage(undefined);
     generation.current = undefined;
     defaultMapAttempt.current = undefined;
     setLoadedIdentity(undefined);
@@ -546,8 +547,7 @@ export default function PresentationStudio({
     const requestedView = mapContext.current.view;
 
     generation.current = controller;
-    setBusy(true);
-    setJobState(undefined);
+    setGenerationStage('opening');
     setNotice('');
     setMapGenerationError(undefined);
     try {
@@ -574,13 +574,13 @@ export default function PresentationStudio({
         reuse.refresh();
       }
     } finally {
-      if (generation.current === controller) setBusy(false);
+      if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
   // Settings only collect intent. Source extraction, saved-result reuse and assessment begin
   // together after Generate, using one fresh source for the entire submitted selection.
-  async function prepareSlides(signal: AbortSignal): Promise<PageSnapshot | null> {
+  async function prepareSlides(signal: AbortSignal, onProgress: (stage: ReuseStage) => void): Promise<PageSnapshot | null> {
     const source = {
       ...(await loadSourceSnapshot(workspaceId, snapshot.pageId, options, signal, style)),
       kind: snapshot.kind,
@@ -589,7 +589,7 @@ export default function PresentationStudio({
     if (signal.aborted) return null;
     const result = await tryOpenReusableGeneration({
       scope, task: 'slides', source, options, style,
-    }, signal);
+    }, signal, onProgress);
 
     if (signal.aborted) return null;
     if (result?.deck) {
@@ -622,8 +622,7 @@ export default function PresentationStudio({
     const requestedView = mapContext.current.view;
 
     generation.current = controller;
-    setBusy(true);
-    setJobState(undefined);
+    setGenerationStage('submitting');
     setNotice('');
     if (task === 'mindmap') setMapGenerationError(undefined);
     setUpgradeRequired(false);
@@ -657,7 +656,7 @@ export default function PresentationStudio({
         controller.signal,
         (next) => {
           // Cancellation can return a final status after another selection has started.
-          if (generation.current === controller && !controller.signal.aborted) setJobState(next.state);
+          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.state);
         }
       );
 
@@ -682,7 +681,7 @@ export default function PresentationStudio({
           setMapGenerationError(error instanceof Error ? error.message : 'Mind-map generation failed.');
       }
     } finally {
-      if (generation.current === controller) setBusy(false);
+      if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
@@ -980,7 +979,7 @@ export default function PresentationStudio({
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
-              {jobState ? `Presentation ${jobState}…` : 'Preparing your presentation…'}{' '}
+              {generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
                 onClick={() => {
                   generation.current?.abort();
@@ -1019,8 +1018,7 @@ export default function PresentationStudio({
                   snapshot={snapshot}
                   sourceSnapshot={sourceMatches ? snapshot : activeDeck?.source ?? snapshot}
                   activeDeck={activeDeck}
-                  busy={busy}
-                  jobState={jobState}
+                  generationStage={generationStage}
                   reuse={{
                     available: !!reuse.job,
                     checking: reuse.checking,

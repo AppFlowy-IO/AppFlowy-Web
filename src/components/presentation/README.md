@@ -49,11 +49,10 @@ miss never silently submits paid generation. AI Slides first opens the saved dec
 page, without preparing sources or assessing them. Regenerate opens settings; a page with no deck
 opens settings directly.
 Loading, preview and settings share one dialog with fixed viewport-bounded dimensions. The footer
-stays at the bottom while the settings body scrolls. Its single status shows source preparation,
-assessment and submission until the server returns a job ID. It then follows the job states
-reported by `waitForJob` through `PresentationStudio`. The disabled button keeps its action label.
-Polls can skip short stages. The provider returns a complete slide plan, so the footer shows
-only the current stage.
+stays at the bottom while the settings body scrolls. Its single status follows the active request
+through source preparation, saved-deck lookup, and either opening a match or assessing the brief
+and submitting a job. After submission, `waitForJob` reports the current stage to
+`PresentationStudio`. Polls can skip short stages. The disabled button keeps its action label.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
 and then assesses the source before submitting generation. A matching result opens without an
@@ -70,9 +69,10 @@ slide count for every new generation, including when reopening older preset or c
 Additional instructions can specify the number of slides and, for automatic designs, the colors,
 layout and artwork. The existing assessment infers the length and design from the brief and
 source. An imported template keeps its approved design.
-Changing settings or leaving the panel cancels the submitted analysis and ignores late replies.
-Existing background saved-result lookups never start assessment; an explicit click waits for their
-result before opening or analyzing the selected source.
+During source preparation, lookup and assessment, editing settings cancels the request and
+discards late replies. An explicit click waits for any background lookup for the selected source.
+Once a job starts or a deck opens, settings stay locked until the operation finishes or is canceled.
+Background lookups pause during the job to avoid checking the same source twice.
 
 Session writes are scheduled by preference edits and merge only those fields into the latest saved
 payload. Opening a studio does not clear deck/narrative references or another mode's map style.
@@ -111,8 +111,8 @@ fall back to `plan` and existing export usage. `maxSlides` is the current reques
 zero), separate from the immutable deck's export-size limit. The Free allowance counts **12
 generated slides per workspace**, not 12 decks; its single export is independent of generation.
 
-Free Custom is gated even for four slides. A request above the remaining slide allowance offers
-Auto/smaller presets and Upgrade while retaining settings. Known shared-AI exhaustion offers
+With a positive slide allowance, Cloud handles the requested length in the brief. At zero,
+Free workspaces can upgrade while retaining their settings. Known shared-AI exhaustion offers
 Upgrade for a new AI mind map; unknown, unmetered and unlimited accounting never manufacture an
 exhaustion claim. Explicit `aiResponses.unlimited: true` overrides stale finite/zero counters.
 Left-facing, two-sided, top-down and curved map edits are paid. After downgrade,
@@ -138,7 +138,10 @@ Space activation on buttons and ignore handled events, modified keys and other d
 
 ## Editing and compatibility
 
-Generation and regeneration open the finished preview directly. Count changes update settings without requesting an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
+Generation and regeneration open the finished preview directly. Editing the brief does not trigger an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
+
+Cloud can return `PRESENTATION_FILE_INVALID` during template upload, preview or PowerPoint export.
+Web keeps the error code and displays a localized recovery suggestion for the operation that failed.
 
 Reopening an imported-template deck restores its exact immutable style version, including layouts,
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new
@@ -181,8 +184,8 @@ Mocked HTTP contract tests do not prove a deployed provider's output quality or 
 
 | Requirement | Web regression coverage |
 | --- | --- |
-| Free Custom4 intercepted before model work; settings preserved | `server-controls`, `setup-paywalls`, `PresentEntry` |
-| 8 requested / 4 remaining: smaller preset plus Upgrade | `setup-paywalls` |
+| Positive allowance lets Cloud determine the slide count from the brief | `setup-paywalls`, `document-only-ppt` |
+| At zero allowance, Upgrade preserves the settings draft | `setup-paywalls`, `limits` |
 | Zero slides: saved Open, edit and preview stay available | `setup-paywalls`, `workflow-server`, `download-workflow`, existing `generation-reuse` suites |
 | Export exhaustion independent of generation; first export after zero slides; receipt retry | `presentation-paywall-policy`, `download-workflow`, `server-client` |
 | Shared AI exhausted / unknown / unlimited / unmetered | `ai-map-availability`, `presentation-paywall-policy`, `usePresentationAccess` |

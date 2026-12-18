@@ -2309,6 +2309,8 @@
   "presentationErrors": {
     "accountingUnavailable": "暫時無法查詢 AI 剩餘額度。請幾分鐘後再試一次。",
     "fileInvalid": "無法顯示此簡報，請嘗試重新開啟。",
+    "templateInvalid": "無法匯入此範本，請選擇有效的 .pptx 或 .potx 檔案。",
+    "exportFailed": "無法建立 PowerPoint 檔案，請重新匯出。",
     "validationFailed": "產生的內容未通過驗證，請再試一次。"
   },
   "userError": {

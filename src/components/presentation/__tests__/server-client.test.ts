@@ -330,6 +330,29 @@ test('a failed preview shows a readable message and keeps the server code', asyn
   expect(mockRequest).toHaveBeenCalledTimes(1);
 });
 
+test('an invalid upload identifies the template and preserves the original error details', async () => {
+  mockRequest.mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 400, data: { code: 1008, reason: 'PRESENTATION_FILE_INVALID', details: { retry: false } } },
+  });
+  await expect(importPresentationTemplate(scope, new File(['invalid'], 'brand.pptx'))).rejects.toMatchObject({
+    code: 'PRESENTATION_FILE_INVALID', status: 400, serverCode: 1008, details: { retry: false },
+    message: 'We couldn’t import this template. Choose a valid .pptx or .potx file.',
+  });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('a failed export explains the PowerPoint error for both submission and job failures', async () => {
+  const error = {
+    code: 'PRESENTATION_FILE_INVALID',
+    message: 'We couldn’t create the PowerPoint file. Please try exporting again.',
+  };
+
+  mockRequest.mockResolvedValueOnce({ status: 200, data: { code: 400, message: error.code } });
+  await expect(client.submitExport(scope, { id, version: 3 }, 'request')).rejects.toMatchObject(error);
+  await expect(waitForJob(scope, { ...job, kind: 'export', state: 'failed', errorReason: error.code })).rejects.toMatchObject(error);
+});
+
 test('a validation failure explains why the result could not be used without retrying the job', async () => {
   await expect(waitForJob(scope, { ...job, state: 'failed', errorReason: 'VALIDATION_FAILED' })).rejects.toMatchObject({
     code: 'VALIDATION_FAILED',

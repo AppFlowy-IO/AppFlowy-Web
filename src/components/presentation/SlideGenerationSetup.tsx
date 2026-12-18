@@ -26,21 +26,21 @@ import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
 
 import type { SlidesWorkflowProps } from './SlidesWorkflow';
-import type { SlideAssessment, PresentationStyle } from './types';
+import type { SlideAssessment, PresentationStyle, ReuseStage } from './types';
 
 type AnalysisRetry = 'template' | 'sources';
 
 export default function SlideGenerationSetup({
   props,
   scope,
-  busy = false,
 }: {
   props: SlidesWorkflowProps;
   scope?: { workspaceId: string; pageId: string };
-  busy?: boolean;
 }) {
   const { t } = useTranslation();
   const { snapshot, options, onOptions, style, onStyle, onGenerate, canGenerate, plan, onStage } = props;
+  const busy = props.generationStage !== undefined;
+  const openSaved = busy ? props.generationStage === 'opening' : props.reuse?.available;
   const designMode = (options.designMode ?? (style.templateName ? 'template' : 'auto')) === 'template' ? 'template' : 'auto';
   // The same brief controls the story, visual direction and length.
   const assessmentIdentity = (
@@ -96,7 +96,7 @@ export default function SlideGenerationSetup({
   const sourceKey = JSON.stringify([scope?.workspaceId, scope?.pageId, snapshot.revision]);
   const [asked, setAsked] = useState<{ key: string; question?: string }>();
   const purposeQuestion = asked?.key === sourceKey ? asked : undefined;
-  const [analysisStage, setAnalysisStage] = useState<'preparing' | 'analyzing'>();
+  const [analysisStage, setAnalysisStage] = useState<'preparing' | ReuseStage | 'analyzing'>();
   const assessing = !!analysisStage;
   const [importing, setImporting] = useState(false);
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
@@ -184,10 +184,11 @@ export default function SlideGenerationSetup({
     !!purposeQuestion &&
     assessment?.condition === 'ambiguous' &&
     !options.purpose?.trim();
-  const requiresUpgrade = !props.reuse?.available && (!!allowancePaywall || noticeUpgrade);
+  const requiresUpgrade = !openSaved && (!!allowancePaywall || noticeUpgrade);
   const [requestedSelection, setRequestedSelection] = useState<string>();
   const waitingForResult = requestedSelection === selectionKey;
-  const submitting = busy || waitingForResult || assessing;
+  const progress = props.generationStage ?? (waitingForResult ? 'checking' : analysisStage);
+  const submitting = progress !== undefined;
   const canPrepare = !!props.onPrepareGeneration;
   const canGenerateSelection = canGenerate && canAssess && !limitMessage;
   const ready =
@@ -201,13 +202,13 @@ export default function SlideGenerationSetup({
     (!question || props.reuse?.available);
 
   function progressMessage() {
-    if (waitingForResult) return t('presentation.checkingSavedDeck');
-    if (analysisStage === 'preparing') return t('presentation.preparingSources');
-    if (assessing) return t('presentation.analyzing');
-    if (props.reuse?.available || props.jobState === 'succeeded') return t('presentation.openingDeck');
-    if (props.jobState === 'queued') return t('presentation.queuedDeck');
-    if (props.jobState === 'running') return t('presentation.writingSlides');
-    if (props.jobState === 'validating') return t('presentation.savingDeck');
+    if (progress === 'checking') return t('presentation.checkingSavedDeck');
+    if (progress === 'preparing') return t('presentation.preparingSources');
+    if (progress === 'analyzing') return t('presentation.analyzing');
+    if (progress === 'opening' || progress === 'succeeded') return t('presentation.openingDeck');
+    if (progress === 'queued') return t('presentation.queuedDeck');
+    if (progress === 'running') return t('presentation.writingSlides');
+    if (progress === 'validating') return t('presentation.savingDeck');
 
     // The server can still be assessing the brief before it returns a job ID.
     return t('presentation.preparing');
@@ -272,7 +273,9 @@ export default function SlideGenerationSetup({
     setAnalysisStage(props.onPrepareGeneration ? 'preparing' : 'analyzing');
     setNotice('');
     try {
-      const source = props.onPrepareGeneration ? await props.onPrepareGeneration(controller.signal) : snapshot;
+      const source = props.onPrepareGeneration
+        ? await props.onPrepareGeneration(controller.signal, setAnalysisStage)
+        : snapshot;
 
       if (!source || controller.signal.aborted) return;
       // Opening an existing result is free. A miss must still respect AI admission before assessment.
@@ -375,7 +378,7 @@ export default function SlideGenerationSetup({
           </Button>
         )}
       </header>
-      <div className='ps-ppt-setup-body'>
+      <fieldset className='ps-ppt-setup-body min-w-0' disabled={busy || analysisStage === 'opening'}>
         <div className='ps-ppt-section-heading ps-ppt-source-heading'>
           <h2>{t('presentation.sources')}</h2>
           <AppTooltip>
@@ -764,7 +767,7 @@ export default function SlideGenerationSetup({
             {t('presentation.properties')}
           </Label>
         )}
-        {!allowancePaywall && limitMessage && !props.reuse?.available && <Notice>{limitMessage}</Notice>}
+        {!allowancePaywall && limitMessage && !openSaved && <Notice>{limitMessage}</Notice>}
         {requiresUpgrade && (
           <div
             role='status'
@@ -786,7 +789,7 @@ export default function SlideGenerationSetup({
           </Notice>
         )}
 
-        {notice && !props.reuse?.available && !requiresUpgrade && (
+        {notice && !openSaved && !requiresUpgrade && (
           <Notice>
             {notice}{' '}
             {retryAnalysis && (
@@ -795,7 +798,7 @@ export default function SlideGenerationSetup({
           </Notice>
         )}
         {!hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
-      </div>
+      </fieldset>
       <footer className='ps-ppt-setup-footer'>
         {submitting && (
           <p className='ps-ppt-setup-progress' role='status'>
@@ -820,7 +823,7 @@ export default function SlideGenerationSetup({
           {requiresUpgrade ? <UpgradeIcon className='h-5 w-5' aria-hidden='true' /> : <AIIcon className='h-4 w-4' />}
           {requiresUpgrade
             ? t('presentation.upgrade')
-            : props.reuse?.available
+            : openSaved
             ? t('presentation.open')
             : plan
             ? t('presentation.regenerate')

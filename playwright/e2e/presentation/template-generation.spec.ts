@@ -116,6 +116,41 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
   return { requests, generated, approved, errors, assessments };
 }
 
+test('a fresh source check reports lookup and opening separately without submitting a new job', async ({ page }) => {
+  const { requests, generated, assessments, errors } = await openTemplateSetup(page, false);
+  const progress = page.locator('footer').getByRole('status');
+  let finishLookup!: () => void;
+  let finishScene!: () => void;
+  const lookup = new Promise<void>((resolve) => { finishLookup = resolve; });
+  const scene = new Promise<void>((resolve) => { finishScene = resolve; });
+
+  await page.route('**/reusable', async (route) => {
+    await lookup;
+    await route.fulfill({ json: { code: 0, data: {
+      id: 'saved', kind: 'slides', state: 'succeeded', artifactId: 'deck', resultVersion: 1,
+    } } });
+  });
+  await page.route('**/artifacts/deck/scene?*', async (route) => {
+    await scene;
+    await route.fallback();
+  });
+
+  await page.getByRole('button', { name: 'Generate presentation', exact: true }).click();
+  try {
+    await expect(progress).toHaveText('Checking for a saved presentation…');
+    expect(requests).toEqual(['sources']);
+    finishLookup();
+    await expect(progress).toHaveText('Opening your presentation…');
+    await expect(page.getByRole('textbox', { name: 'Additional instructions' })).toBeDisabled();
+  } finally {
+    finishLookup();
+    finishScene();
+  }
+
+  await expect(page.getByRole('heading', { name: plan.title, exact: true })).toBeVisible();
+  expect({ generated, assessments, errors }).toEqual({ generated: [], assessments: [], errors: [] });
+});
+
 for (const failFirstAnalysis of [false, true]) {
   const scenario = failFirstAnalysis ? 'after retrying failed theme analysis' : 'on the first analysis';
 

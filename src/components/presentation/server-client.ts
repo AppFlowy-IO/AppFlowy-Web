@@ -85,8 +85,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   TEMPLATE_TOO_LARGE: 'This PowerPoint template is too large. Choose a smaller file.',
 };
 
-/** Readable text for a Cloud reason, or undefined when the reason has none. */
-export function presentationErrorMessage(reason: string): string | undefined {
+type FileOperation = 'template' | 'export' | 'preview';
+
+/** Cloud uses the same file error for template import, preview and PowerPoint export. */
+export function presentationErrorMessage(reason: string, operation: FileOperation = 'preview'): string | undefined {
   if (reason === 'AI_ACCOUNTING_UNAVAILABLE') {
     // Resolve on each failure, after the active workspace language has loaded.
     return i18next.t('presentationErrors.accountingUnavailable') ||
@@ -94,6 +96,16 @@ export function presentationErrorMessage(reason: string): string | undefined {
   }
 
   if (reason === 'PRESENTATION_FILE_INVALID') {
+    if (operation === 'template') {
+      return i18next.t('presentationErrors.templateInvalid') ||
+        'We couldn’t import this template. Choose a valid .pptx or .potx file.';
+    }
+
+    if (operation === 'export') {
+      return i18next.t('presentationErrors.exportFailed') ||
+        'We couldn’t create the PowerPoint file. Please try exporting again.';
+    }
+
     return i18next.t('presentationErrors.fileInvalid') ||
       'We couldn’t display this presentation. Try reopening it.';
   }
@@ -106,7 +118,7 @@ export function presentationErrorMessage(reason: string): string | undefined {
   return Object.hasOwn(ERROR_MESSAGES, reason) ? ERROR_MESSAGES[reason] : undefined;
 }
 
-function errorFromBody(body: unknown, status: number, retryAfter?: unknown): PresentationAPIError {
+function errorFromBody(body: unknown, status: number, retryAfter?: unknown, operation?: FileOperation): PresentationAPIError {
   const value = body && typeof body === 'object' ? body as Record<string, unknown> : {};
   const reason = typeof value.reason === 'string' ? value.reason
     : typeof value.message === 'string' ? value.message : 'PRESENTATION_REQUEST_FAILED';
@@ -116,7 +128,7 @@ function errorFromBody(body: unknown, status: number, retryAfter?: unknown): Pre
     ? templateUploadSizeMessage(limit) : undefined;
 
   return new PresentationAPIError(
-    sizeMessage ?? presentationErrorMessage(reason) ?? (typeof value.message === 'string' ? value.message : reason),
+    sizeMessage ?? presentationErrorMessage(reason, operation) ?? (typeof value.message === 'string' ? value.message : reason),
     reason, status, value.retryable === true, value.details,
     typeof value.code === 'number' ? value.code : undefined,
     delay !== undefined && Number.isFinite(delay) && delay >= 0 ? delay : undefined,
@@ -132,7 +144,7 @@ async function bodyValue(value: unknown): Promise<unknown> {
 }
 
 /** Uses the application's token-refresh and runtime-base client, never a local proxy/mock. */
-export async function presentationRequest<T>(config: AxiosRequestConfig): Promise<T> {
+export async function presentationRequest<T>(config: AxiosRequestConfig, operation?: FileOperation): Promise<T> {
   const client = getAxiosInstance();
 
   if (!client) throw new PresentationAPIError('Sign in before opening presentations.', 'AUTH_REQUIRED', 401);
@@ -145,13 +157,13 @@ export async function presentationRequest<T>(config: AxiosRequestConfig): Promis
     if (config.responseType === 'blob') return response as T;
     const body = response.data;
 
-    if (!body || body.code !== 0) throw errorFromBody(body, response.status, response.headers?.['retry-after']);
+    if (!body || body.code !== 0) throw errorFromBody(body, response.status, response.headers?.['retry-after'], operation);
     return body.data as T;
   } catch (error) {
     if (error instanceof PresentationAPIError || (error instanceof DOMException && error.name === 'AbortError')) throw error;
     if (axios.isCancel(error)) throw new DOMException('The operation was aborted.', 'AbortError');
     if (axios.isAxiosError(error)) {
-      if (error.response) throw errorFromBody(await bodyValue(error.response.data), error.response.status, error.response.headers?.['retry-after']);
+      if (error.response) throw errorFromBody(await bodyValue(error.response.data), error.response.status, error.response.headers?.['retry-after'], operation);
       throw new PresentationAPIError('Could not reach the presentation service. Retry keeps the same operation.', 'TRANSPORT_ERROR', 0, true);
     }
 
@@ -197,7 +209,7 @@ export const importDeck = (scope: WorkspaceScope, input: AssessmentInput & { id:
   presentationRequest<Artifact<ServerSlidePlan>>({ url: `${base(scope)}/decks`, method: 'POST', data: input, signal });
 export async function uploadTemplate(scope: WorkspaceScope, file: File, signal?: AbortSignal): Promise<TemplateCandidate> {
   return presentationRequest({ url: `${base(scope)}/template`, method: 'POST', params: { filename: file.name }, data: file,
-    headers: { 'Content-Type': file.type || 'application/octet-stream' }, signal });
+    headers: { 'Content-Type': file.type || 'application/octet-stream' }, signal }, 'template');
 }
 
 export const reviewStyle = (scope: WorkspaceScope, id: string, expectedVersion: number, style: ReviewedStyle, signal?: AbortSignal, company?: boolean) =>
@@ -215,12 +227,12 @@ export async function getArtifactAsset(scope: WorkspaceScope, id: string, versio
 }
 
 export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, requestId: string, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');
 
 export const findReusableResult = (scope: WorkspaceScope, request: GenerationRequest, signal?: AbortSignal) =>
   presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, signal });
 export async function downloadExport(scope: WorkspaceScope, jobId: string, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
-  const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal });
+  const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal }, 'export');
   const fileName = /filename="([^"\r\n]+)"/.exec(response.headers['content-disposition'] || '')?.[1] || 'presentation.pptx';
 
   return { blob: response.data, fileName: fileName.replace(/[/\\]/g, '_') };

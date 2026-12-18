@@ -7,7 +7,7 @@ import { createDocumentPageAndNavigate } from '../support/page-utils';
 
 import { livePresentationEnvironment } from './environment';
 import { signIn } from './login';
-import { PresentationNetwork, SOURCE_MARKER, type PresentationObservation } from './network';
+import { PresentationNetwork, SOURCE_MARKER } from './network';
 import { pptxEntries } from './pptx-entries';
 
 import type {
@@ -133,53 +133,54 @@ Given('the test user creates a task-owned presentation source document in the ed
     .toBe(true);
 });
 
+async function submitPresentation(page: Page, action: 'Generate presentation' | 'Regenerate presentation') {
+  const value = state(page);
+  const generate = page.getByRole('button', { name: action, exact: true });
+  const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
+  const requests = () => value.network.records.slice(value.actionStart).filter((r) =>
+    r.method === 'POST' && /\/(sources|reusable|slides\/assess|generate)$/.test(r.path));
+  const failure = () => requests().find((r) => r.status >= 400 || (r.code !== undefined && r.code !== 0));
+  const submitted = () => requests().some((r) => r.path.endsWith('/generate'));
+  const submit = async (allowQuestion: boolean) => {
+    await generate.click();
+    await expect.poll(async () => !!failure() || submitted() || (allowQuestion && await purpose.isVisible()), {
+      timeout: 180_000, message: 'Waiting for the presentation request or a purpose question',
+    }).toBe(true);
+    const error = failure();
+
+    if (error) throw new Error(`Preparing the deck failed (HTTP ${error.status}, ${error.reason ?? 'unspecified'}).`);
+  };
+
+  value.actionStart = value.network.records.length;
+  await submit(true);
+  if (!submitted()) {
+    await purpose.fill('Approve the project pilot and agree on its owner and next milestone.');
+    await submit(false);
+  }
+
+  value.generation = await value.network.job('slides', value.actionStart);
+}
+
 When('the test user generates a custom {int} slide presentation through the UI', async ({ page }, count: number) => {
   const value = state(page);
 
   await page.getByTestId('present-button').click();
   await page.getByRole('menuitem', { name: 'Generate AI ppt', exact: true }).click();
   const status = await value.network.status();
-  const source = await value.network.source(value.sourcePageId!);
 
   expect(status.plan).toBe('paid');
+  value.initialUsage = { ...status.usage };
+  await page.getByRole('textbox', { name: 'Additional instructions' }).fill(`Create exactly ${count} slides.`);
+  await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
+  await submitPresentation(page, 'Generate presentation');
+
+  // Source resolution starts with the first Generate click.
+  const source = await value.network.source(value.sourcePageId!);
+
   expect(source.containsMarker, 'Cloud must resolve the content created through the editor').toBe(true);
   expect(source.blockCount).toBeGreaterThan(0);
   expect(source.revision.length).toBeGreaterThan(0);
   value.sourceRevision = source.revision;
-  value.initialUsage = { ...status.usage };
-  await page.getByRole('textbox', { name: 'Additional instructions' }).fill(`Create exactly ${count} slides.`);
-  await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
-  const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
-
-  const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
-  let assessmentFailure: PresentationObservation | undefined;
-
-  await expect
-    .poll(
-      async () => {
-        if ((await purpose.isVisible()) && !(await purpose.inputValue())) {
-          await purpose.fill('Approve a bounded pilot and assign accountable launch owners.');
-        }
-
-        assessmentFailure = value.network.records.find(
-          (r) => r.path.endsWith('/slides/assess') && (r.status >= 400 || (r.code !== undefined && r.code !== 0))
-        );
-        return !!assessmentFailure || (await generate.isEnabled());
-      },
-      { timeout: 180_000, message: 'Waiting for real source assessment to enable generation' }
-    )
-    .toBe(true);
-  if (assessmentFailure) {
-    throw new Error(
-      `Source assessment failed: HTTP ${assessmentFailure.status}, code ${assessmentFailure.code ?? 'unknown'}, reason ${
-        assessmentFailure.reason ?? 'unspecified'
-      }.`
-    );
-  }
-
-  value.actionStart = value.network.records.length;
-  await generate.click();
-  value.generation = await value.network.job('slides', value.actionStart);
 });
 
 Then(
@@ -212,32 +213,9 @@ Then(
 );
 
 When('the test user generates a presentation with that reviewed template', async ({ page }) => {
-  const value = state(page);
-  const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
-  const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
-
   await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
-  value.sourceUrl = page.url();
-  value.actionStart = value.network.records.length;
-  await generate.click();
-  // A first assessment may ask the author for a purpose before submitting the job.
-  const requests = () => value.network.records.slice(value.actionStart).filter((r) =>
-    r.method === 'POST' && /\/(sources|reusable|slides\/assess|generate)$/.test(r.path));
-  const failure = () => requests().find((r) => r.status >= 400 || (r.code !== undefined && r.code !== 0));
-  const submitted = () => requests().some((r) => r.path.endsWith('/generate'));
-
-  await expect.poll(async () => !!failure() || submitted() || await purpose.isVisible(), {
-    timeout: 180_000, message: 'Waiting for Generate to submit the deck or ask for its purpose',
-  }).toBe(true);
-  const error = failure();
-
-  if (error) throw new Error(`Preparing the deck failed (HTTP ${error.status}, ${error.reason ?? 'unspecified'}).`);
-  if (!submitted()) {
-    await purpose.fill('Approve the project pilot and agree on its owner and next milestone.');
-    await generate.click();
-  }
-
-  value.generation = await value.network.job('slides', value.actionStart);
+  state(page).sourceUrl = page.url();
+  await submitPresentation(page, 'Generate presentation');
 });
 
 Then('the preview shows a saved deck in the approved template', async ({ page }) => {
@@ -294,13 +272,9 @@ Then('the same saved artifact and version are displayed without another generati
 });
 
 When('the test user regenerates the presentation with six slides', async ({ page }) => {
-  const value = state(page);
-
   await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
   await page.getByRole('textbox', { name: 'Additional instructions' }).fill('Create exactly 6 slides.');
-  value.actionStart = value.network.records.length;
-  await page.getByRole('button', { name: 'Regenerate presentation', exact: true }).click();
-  value.generation = await value.network.job('slides', value.actionStart);
+  await submitPresentation(page, 'Regenerate presentation');
 });
 
 Then('the same artifact has a newer version with six slides', async ({ page }) => {

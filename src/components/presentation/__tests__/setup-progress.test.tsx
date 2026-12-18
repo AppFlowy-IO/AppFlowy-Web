@@ -231,12 +231,13 @@ test('clicking Generate disables duplicate submission and shows source analysis 
   }
 });
 
-test('the footer shows the current generation stage without a timer', () => {
+test('the active job controls the footer even if a background lookup has a match', () => {
   const props = setupProps();
-  const setup = (jobState?: SlidesWorkflowProps['jobState'], busy = true) => (
-    <SlideGenerationSetup props={{ ...props, jobState }} scope={{ workspaceId: 'workspace', pageId: 'page' }} busy={busy} />
+  const reuse = { available: true, checking: false, onOpen: jest.fn(), onRetry: jest.fn() };
+  const setup = (generationStage?: SlidesWorkflowProps['generationStage']) => (
+    <SlideGenerationSetup props={{ ...props, generationStage, reuse }} scope={{ workspaceId: 'workspace', pageId: 'page' }} />
   );
-  const view = render(setup());
+  const view = render(setup('submitting'));
 
   expect(screen.getByText('Preparing your presentation…').closest('footer')).not.toBeNull();
   expect(screen.getAllByRole('status')).toHaveLength(1);
@@ -246,13 +247,23 @@ test('the footer shows the current generation stage without a timer', () => {
   expect(screen.getByRole('status').textContent).toBe('Your presentation is queued…');
   view.rerender(setup('running'));
   expect(screen.getByRole('status').textContent).toBe('Writing your slides…');
+  expect(generateButton().disabled).toBe(true);
   expect(screen.queryByRole('timer')).toBeNull();
   view.rerender(setup('validating'));
   expect(screen.getByRole('status').textContent).toBe('Saving your presentation…');
   view.rerender(setup('succeeded'));
   expect(screen.getByRole('status').textContent).toBe('Opening your presentation…');
-  view.rerender(setup(undefined, false));
+  view.rerender(setup());
   expect(screen.queryByRole('status')).toBeNull();
+});
+
+test('opening a known result retains Open at zero allowance while the background lookup is paused', () => {
+  const props = { ...setupProps(), isPro: false, remainingSlides: 0, canGenerate: false, generationStage: 'opening' as const };
+
+  render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
+  expect(screen.getByRole('status').textContent).toBe('Opening your presentation…');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open presentation' }).disabled).toBe(true);
+  expect(screen.queryByText('Slide limit reached')).toBeNull();
 });
 
 test('saved results open without assessment or generation, even with no remaining allowance', async () => {
@@ -311,7 +322,10 @@ test.each([false, true])('brief changes keep the ready button enabled while chec
     const scope = { workspaceId: 'workspace', pageId: 'page' };
     const source = {
       ...base.snapshot,
-      serverSource: { ...base.snapshot.serverSource!, sources: [{ pageId: 'page', revision: 'native' }] },
+      serverSource: {
+        ...base.snapshot.serverSource!,
+        sources: [{ pageId: 'page', title: 'Source', kind: 'document', revision: 'native', original: null }],
+      },
     };
 
     const Setup = () => {

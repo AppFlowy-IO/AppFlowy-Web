@@ -1,6 +1,6 @@
 import type { CalloutBlockData, Mention, ViewCover } from '@/application/types';
 
-import type { ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
+import type { JobStatus, ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
 
 /** Frontend contract for the presentation experiment. Backend enforcement is deliberately separate. */
 export interface SourceBlock {
@@ -195,6 +195,8 @@ export interface GenerationOptions {
 }
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
 export type SlidesStage = 'setup' | 'preview';
+export type ReuseStage = 'checking' | 'opening';
+export type GenerationStage = 'submitting' | 'opening' | JobStatus['state'];
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */
