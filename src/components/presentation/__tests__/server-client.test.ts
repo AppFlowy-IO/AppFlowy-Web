@@ -31,7 +31,7 @@ const source: SourceEnvelope = {
   references: { 'page:block:canonical': { location: { kind: 'document', pageId: scope.pageId, revision: 'native-page-revision', blockId: 'native-block', propertyId: null }, evidenceKind: 'original', numeric: null } },
   dependencyRevisions: [{ kind: 'page', id: scope.pageId, revision: 'native-page-revision' }], coverage: [],
 };
-const options: GenerationOptions = { slideCount: 6, slideCountMode: 'fixed', audience: '', instructions: '', includeProperties: false, allowWebSearch: false };
+const options: GenerationOptions = { audience: '', instructions: '', includeProperties: false, allowWebSearch: false };
 const plan: ServerSlidePlan = { schemaVersion: 2, title: 'Project', slides: [{ id: 'slide-a', title: 'Project', layout: 'title', message: 'Evidence', points: [], sourceIds: ['page:block:canonical'], notes: 'Notes', warnings: [], assets: [{ assetId: id, revision: 'image-v1', sourceId: 'media:canonical', attribution: 'Original source', kind: 'image', placement: { x: 0.2, y: 0.2, width: 0.5, height: 0.5 }, timeMs: null }] }] };
 const job: JobStatus = { id, state: 'succeeded', kind: 'slides', sourceRevision: source.revision, artifactId: id, resultVersion: 3, committedUnits: 1, errorReason: null };
 const artifact: Artifact<ServerSlidePlan> = { id, workspaceId: scope.workspaceId, version: 3, content: plan, resultHash: 'sha256', sourceRevision: source.revision, generationJobId: id, origin: 'ai', createdAt: '2026-10-28T00:00:00Z', mapStyle: { structure: 'right-facing', branchLine: 'rounded' }, promptBundleVersion: 'bundle-v1', compiledPromptChecksum: 'prompt-sha', providerModel: 'configured-model' };
@@ -76,19 +76,19 @@ test('generation sends IDs and version fences, never prototype authority or sour
   const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };
   const wire = generationRequest(input, id);
 
-  expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'preset', slideCount: 6 } });
+  expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'auto', slideCount: null } });
   for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system', 'narrative']) expect(wire).not.toHaveProperty(field);
   expect(JSON.stringify(wire)).not.toContain('server snapshot');
   expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow('Reload the authorized source');
 });
 
-test('custom count intent survives session round trips even when it equals a preset', () => {
-  const custom = serverOptions({ ...options, slideCount: 6, slideCountSelection: 'custom' });
+test.each(['preset', 'custom'] as const)('old %s settings cannot override the instructions', (mode) => {
+  const instructions = 'Make seven slides with a dark background';
+  const saved = { ...serverOptions({ ...options, instructions }), slideCountMode: mode, slideCount: 6 };
+  const restored = uiOptions(saved);
 
-  expect(custom.slideCountMode).toBe('custom');
-  expect(serverOptions(uiOptions(custom))).toEqual(custom);
-  expect(serverOptions({ ...options, slideCountSelection: 'preset' }).slideCountMode).toBe('preset');
-  expect(serverOptions({ ...options, slideCountMode: 'auto', slideCountSelection: 'custom' }).slideCountMode).toBe('auto');
+  expect(restored).not.toHaveProperty('slideCount');
+  expect(serverOptions(restored)).toMatchObject({ slideCountMode: 'auto', slideCount: null, instructions });
 });
 
 test.each(['free', 'paid'] as const)('uses reported limits without reconstructing %s quotas or export admission', (plan) => {
@@ -260,7 +260,7 @@ test('changed generation inputs allocate a fresh operation key after uncertain t
 
   mockRequest.mockRejectedValue({ isAxiosError: true });
   await expect(runner(input)).rejects.toBeDefined();
-  await expect(runner({ ...input, options: { ...options, slideCount: 8 } })).rejects.toBeDefined();
+  await expect(runner({ ...input, options: { ...options, instructions: 'Create eight slides' } })).rejects.toBeDefined();
   expect(mockRequest.mock.calls[0][0].data.requestId).not.toBe(mockRequest.mock.calls[1][0].data.requestId);
 });
 
@@ -319,6 +319,47 @@ test('a failed job reads as its reason; an AI provider without credit reads as a
   expect(failure).toMatchObject({ code: 'AI_PROVIDER_QUOTA_EXHAUSTED', retryable: false });
   expect((failure as Error).message).toContain('unavailable');
   expect((failure as Error).message).not.toContain('credit');
+});
+
+test('a failed preview shows a readable message and keeps the server code', async () => {
+  mockRequest.mockResolvedValueOnce({ status: 200, data: { code: 400, message: 'PRESENTATION_FILE_INVALID' } });
+  await expect(client.getArtifactScene(scope, id, 3)).rejects.toMatchObject({
+    code: 'PRESENTATION_FILE_INVALID',
+    message: 'We couldn’t display this presentation. Try reopening it.',
+  });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('an invalid upload identifies the template and preserves the original error details', async () => {
+  mockRequest.mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 400, data: { code: 1008, reason: 'PRESENTATION_FILE_INVALID', details: { retry: false } } },
+  });
+  await expect(importPresentationTemplate(scope, new File(['invalid'], 'brand.pptx'))).rejects.toMatchObject({
+    code: 'PRESENTATION_FILE_INVALID', status: 400, serverCode: 1008, details: { retry: false },
+    message: 'We couldn’t import this template. Choose a valid .pptx or .potx file.',
+  });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('a failed export explains the PowerPoint error for both submission and job failures', async () => {
+  const error = {
+    code: 'PRESENTATION_FILE_INVALID',
+    message: 'We couldn’t create the PowerPoint file. Please try exporting again.',
+  };
+
+  mockRequest.mockResolvedValueOnce({ status: 200, data: { code: 400, message: error.code } });
+  await expect(client.submitExport(scope, { id, version: 3 }, 'request')).rejects.toMatchObject(error);
+  await expect(waitForJob(scope, { ...job, kind: 'export', state: 'failed', errorReason: error.code })).rejects.toMatchObject(error);
+});
+
+test('a validation failure explains why the result could not be used without retrying the job', async () => {
+  await expect(waitForJob(scope, { ...job, state: 'failed', errorReason: 'VALIDATION_FAILED' })).rejects.toMatchObject({
+    code: 'VALIDATION_FAILED',
+    message: 'The generated content couldn’t be verified. Please try again.',
+    retryable: false,
+  });
+  expect(mockRequest).not.toHaveBeenCalled();
 });
 
 test('a failed job without readable text keeps the generic sentence', async () => {

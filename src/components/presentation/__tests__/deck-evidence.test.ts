@@ -2,7 +2,7 @@ import { comparableEvidence } from '../deck-evidence';
 
 import type { GenerationOptions, SavedDeck } from '../types';
 
-const options: GenerationOptions = { audience: 'Team', slideCount: 6, instructions: '', includeProperties: false, allowWebSearch: true };
+const options: GenerationOptions = { audience: 'Team', instructions: '', includeProperties: false, allowWebSearch: true };
 const saved = (deckOptions?: Partial<GenerationOptions>, createdAt = '2026-12-05T10:00:00.000Z') =>
   ({ id: 'deck', version: 1, createdAt, options: deckOptions && { ...options, ...deckOptions } }) as SavedDeck;
 

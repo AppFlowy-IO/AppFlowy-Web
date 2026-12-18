@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test.use({ viewport: null });
 
 for (const role of ['owner', 'member']) {
-  test(`Free Custom4 upgrade from fullscreen preserves the ${role}'s work`, async ({ page }) => {
+  test(`Slide limit upgrade from fullscreen preserves the ${role}'s work`, async ({ page }) => {
     const errors: string[] = [];
     const apiCalls: string[] = [];
 
@@ -28,13 +28,10 @@ for (const role of ['owner', 'member']) {
     await page.getByLabel('Instructions', { exact: true }).fill('Unsaved outline and settings');
     await page.getByRole('button', { name: 'Enter fullscreen' }).click();
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
-    await page.getByRole('button', { name: 'Custom', exact: true }).click();
-    await expect(page.getByText(/including counts below 12/)).toBeVisible();
-    await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+    await expect(page.getByText('Slide limit reached')).toBeVisible();
     await page.getByRole('button', { name: 'Upgrade to Pro', exact: true }).click();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
     await expect(page.getByLabel('Instructions', { exact: true })).toHaveValue('Unsaved outline and settings');
-    await expect(page.locator('button[aria-label="Custom"]')).toHaveText('Custom · 4');
     expect(new URL(page.url()).pathname).toBe('/presentation-paywall-fixture');
     expect(new URL(page.url()).searchParams.get('keep')).toBe('1');
     if (role === 'owner') {

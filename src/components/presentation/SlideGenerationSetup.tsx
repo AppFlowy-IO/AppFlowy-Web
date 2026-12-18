@@ -17,37 +17,32 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
-import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideCountLimitMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
+import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
 import { effectiveSlideOptions } from './slide-guidance';
-import { SLIDE_COUNT_PRESETS } from './slide-limits';
 import { AUTOMATIC_STYLE } from './automatic-style';
-import SlideCountDropdown from './SlideCountDropdown';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
 
 import type { SlidesWorkflowProps } from './SlidesWorkflow';
-import type { SlideAssessment, PresentationStyle } from './types';
+import type { SlideAssessment, PresentationStyle, ReuseStage } from './types';
 
 type AnalysisRetry = 'template' | 'sources';
-
-const slideCounts: readonly number[] = SLIDE_COUNT_PRESETS;
 
 export default function SlideGenerationSetup({
   props,
   scope,
-  busy = false,
 }: {
   props: SlidesWorkflowProps;
   scope?: { workspaceId: string; pageId: string };
-  busy?: boolean;
 }) {
   const { t } = useTranslation();
   const { snapshot, options, onOptions, style, onStyle, onGenerate, canGenerate, plan, onStage } = props;
+  const busy = props.generationStage !== undefined;
+  const openSaved = busy ? props.generationStage === 'opening' : props.reuse?.available;
   const designMode = (options.designMode ?? (style.templateName ? 'template' : 'auto')) === 'template' ? 'template' : 'auto';
-  // Assessment uses the effective brief, including visual instructions. A count change
-  // alone can reuse the same source analysis and visual direction.
+  // The same brief controls the story, visual direction and length.
   const assessmentIdentity = (
     revision = snapshot.revision,
     selectedOptions = options,
@@ -101,40 +96,29 @@ export default function SlideGenerationSetup({
   const sourceKey = JSON.stringify([scope?.workspaceId, scope?.pageId, snapshot.revision]);
   const [asked, setAsked] = useState<{ key: string; question?: string }>();
   const purposeQuestion = asked?.key === sourceKey ? asked : undefined;
-  const [assessing, setAssessing] = useState(false);
+  const [analysisStage, setAnalysisStage] = useState<'preparing' | ReuseStage | 'analyzing'>();
+  const assessing = !!analysisStage;
   const [importing, setImporting] = useState(false);
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
   const templateRequest = useRef<AbortController>();
   const canImport = props.canImportTemplates ?? canGenerate;
   const controlsId = useId();
-  const autoCount = options.slideCountMode === 'auto';
-  const selectedCount = options.slideCount;
-  const selection = options.slideCountSelection;
-  const { remainingSlides, maxSlides } = props;
+  const { remainingSlides } = props;
   const maxTemplateBytes = props.maxTemplateBytes === undefined ? 5 * 1024 * 1024 : props.maxTemplateBytes;
-  const recommendedCount = Math.min(
-    assessment?.recommendedSlideCount ?? options.slideCount,
-    maxSlides ?? Infinity,
-    remainingSlides ?? Infinity
-  );
-  const limitMessage = slideCountLimitMessage(autoCount ? recommendedCount : selectedCount, props);
-  const showCustomCount =
-    !autoCount &&
-    (selection === 'custom' || (!selection && !slideCounts.includes(selectedCount)));
-  const customDenied = showCustomCount && props.customSlideCount === false;
-  const canAssess = (props.canAssess ?? canGenerate) && !customDenied && (designMode !== 'template' || (templateApproved && !draft));
-  const countPaywall = props.reuse?.available ? undefined : customDenied ? t('presentation.customLimit') : props.isPro === false ? limitMessage : undefined;
+  const limitMessage = slideAllowanceMessage(remainingSlides);
+  const canAssess = (props.canAssess ?? canGenerate) && (designMode !== 'template' || (templateApproved && !draft));
+  const allowancePaywall = props.isPro === false ? limitMessage : undefined;
   const presetOptions = effectiveSlideOptions(options);
   // The assessment key already includes the versioned template reference. Never
   // serialize every imported slide and text slot on each instructions keystroke.
   const selectionKey = JSON.stringify([assessmentKey, options, style.id, style.serverStyle?.theme.id]);
-  // Template analysis can be retried after changing the count or instructions.
+  // Template analysis can be retried after editing instructions.
   const noticeKey = (retry?: AnalysisRetry) => JSON.stringify(retry === 'template' ? [
     scope?.workspaceId, scope?.pageId, snapshot.revision, designMode, canImport,
     props.isPro, props.companyStyles, maxTemplateBytes,
   ] : [
-    selectionKey, props.isPro, props.customSlideCount, props.companyStyles,
-    remainingSlides, maxSlides, maxTemplateBytes,
+    selectionKey, props.isPro, props.companyStyles,
+    remainingSlides, maxTemplateBytes,
   ]);
   const [feedback, setFeedback] = useState<{ key: string; message: string; upgrade: boolean; retry?: AnalysisRetry }>();
   const activeFeedback = feedback && feedback.key === noticeKey(feedback.retry) ? feedback : undefined;
@@ -200,12 +184,13 @@ export default function SlideGenerationSetup({
     !!purposeQuestion &&
     assessment?.condition === 'ambiguous' &&
     !options.purpose?.trim();
-  const requiresUpgrade = !props.reuse?.available && (!!countPaywall || noticeUpgrade);
+  const requiresUpgrade = !openSaved && (!!allowancePaywall || noticeUpgrade);
   const [requestedSelection, setRequestedSelection] = useState<string>();
   const waitingForResult = requestedSelection === selectionKey;
-  const submitting = busy || waitingForResult || assessing;
+  const progress = props.generationStage ?? (waitingForResult ? 'checking' : analysisStage);
+  const submitting = progress !== undefined;
   const canPrepare = !!props.onPrepareGeneration;
-  const canGenerateSelection = canGenerate && canAssess && !limitMessage && !customDenied;
+  const canGenerateSelection = canGenerate && canAssess && !limitMessage;
   const ready =
     (hasSource && (props.reuse?.available || canPrepare || canGenerateSelection)) &&
     !props.reuse?.error &&
@@ -215,10 +200,22 @@ export default function SlideGenerationSetup({
     !draft &&
     (designMode !== 'template' || templateApproved) &&
     (!question || props.reuse?.available);
-  const showProgress = submitting;
+
+  function progressMessage() {
+    if (progress === 'checking') return t('presentation.checkingSavedDeck');
+    if (progress === 'preparing') return t('presentation.preparingSources');
+    if (progress === 'analyzing') return t('presentation.analyzing');
+    if (progress === 'opening' || progress === 'succeeded') return t('presentation.openingDeck');
+    if (progress === 'queued') return t('presentation.queuedDeck');
+    if (progress === 'running') return t('presentation.writingSlides');
+    if (progress === 'validating') return t('presentation.savingDeck');
+
+    // The server can still be assessing the brief before it returns a job ID.
+    return t('presentation.preparing');
+  }
 
   useEffect(() => {
-    setAssessing(false);
+    setAnalysisStage(undefined);
     return () => {
       assessmentRequest.current?.abort();
       assessmentRequest.current = undefined;
@@ -242,11 +239,6 @@ export default function SlideGenerationSetup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedSelection, waitingForResult, ready, props.reuse]);
   const change = (patch: Partial<typeof options>) => onOptions({ ...options, ...patch });
-  const selectCount = (next: 'auto' | { count: number; selection: 'preset' | 'custom' }) => {
-    change(next === 'auto'
-      ? { slideCountMode: 'auto', slideCountSelection: undefined }
-      : { slideCount: next.count, slideCountMode: 'fixed', slideCountSelection: next.selection });
-  };
 
   const changePreset = (patch: Partial<Pick<typeof options, 'audience' | 'tone' | 'contentDensity'>>) =>
     change({
@@ -278,15 +270,17 @@ export default function SlideGenerationSetup({
     const controller = new AbortController();
 
     assessmentRequest.current = controller;
-    setAssessing(true);
+    setAnalysisStage(props.onPrepareGeneration ? 'preparing' : 'analyzing');
     setNotice('');
     try {
-      const source = props.onPrepareGeneration ? await props.onPrepareGeneration(controller.signal) : snapshot;
+      const source = props.onPrepareGeneration
+        ? await props.onPrepareGeneration(controller.signal, setAnalysisStage)
+        : snapshot;
 
       if (!source || controller.signal.aborted) return;
       // Opening an existing result is free. A miss must still respect AI admission before assessment.
       if (!canGenerateSelection) {
-        setNotice(countPaywall ?? 'New slides are unavailable right now. Please try again shortly.', !!countPaywall, 'sources');
+        setNotice(allowancePaywall ?? 'New slides are unavailable right now. Please try again shortly.', !!allowancePaywall, 'sources');
         return;
       }
 
@@ -296,6 +290,8 @@ export default function SlideGenerationSetup({
       ) ? savedDeck.assessment.value : undefined;
       const cached = props.assessmentCache?.get(key) ??
         (assessed?.key === assessmentKey && assessed.sourceRevision === source.revision ? assessed.assessment : saved);
+
+      if (!cached) setAnalysisStage('analyzing');
       const result = cached ?? (await assessPresentation({ scope, source, options, style }, controller.signal)).assessment;
 
       if (controller.signal.aborted) return;
@@ -323,7 +319,7 @@ export default function SlideGenerationSetup({
     } finally {
       if (assessmentRequest.current === controller) {
         assessmentRequest.current = undefined;
-        setAssessing(false);
+        setAnalysisStage(undefined);
       }
     }
   }
@@ -382,7 +378,7 @@ export default function SlideGenerationSetup({
           </Button>
         )}
       </header>
-      <div className='ps-ppt-setup-body'>
+      <fieldset className='ps-ppt-setup-body min-w-0' disabled={busy || analysisStage === 'opening'}>
         <div className='ps-ppt-section-heading ps-ppt-source-heading'>
           <h2>{t('presentation.sources')}</h2>
           <AppTooltip>
@@ -672,66 +668,6 @@ export default function SlideGenerationSetup({
             )}
           </div>
         )}
-        <div className='ps-ppt-slide-count'>
-          <div className='ps-ppt-section-heading'>
-            <h2 id={`${controlsId}-slide-count`}>{t('presentation.slideCount')}</h2>
-          </div>
-          <div className='ps-ppt-count-options' role='group' aria-labelledby={`${controlsId}-slide-count`}>
-            <Button
-              variant='outline'
-              className='min-w-0'
-              disabled={busy}
-              aria-pressed={autoCount}
-              onClick={() => {
-                // The Auto count is derived from the assessment; the server receives no count for it.
-                selectCount('auto');
-              }}
-            >
-              {t('presentation.auto')}
-            </Button>
-            {slideCounts.map((count) => (
-              <Button
-                variant='outline'
-                key={count}
-                type='button'
-                disabled={busy}
-                aria-pressed={!autoCount && !showCustomCount && selectedCount === count}
-                onClick={() => {
-                  selectCount({ count, selection: 'preset' });
-                }}
-              >
-                {count}
-              </Button>
-            ))}
-            <SlideCountDropdown
-              value={showCustomCount ? selectedCount : undefined}
-              maxCount={maxSlides}
-              disabled={busy || maxSlides === undefined}
-              allowed={props.customSlideCount}
-              onUpgrade={props.onUpgrade}
-              onValueChange={(slideCount) => {
-                selectCount({ count: slideCount, selection: 'custom' });
-              }}
-            />
-          </div>
-          {!countPaywall && limitMessage && !props.reuse?.available && <Notice>{limitMessage}</Notice>}
-          {requiresUpgrade && (
-            <div
-              role='status'
-              className='mt-2 flex items-start gap-3 rounded-300 border border-border-primary bg-surface-primary p-4 text-sm'
-              data-testid='presentation-upgrade-prompt'
-            >
-              <UpgradeIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
-              <div className='min-w-0 flex-1'>
-                <p className='font-medium text-text-primary'>
-                  {!countPaywall ? t('presentation.upgradeRequired') : remainingSlides === 0 ? t('presentation.limit')
-                    : customDenied ? t('presentation.presetOrUpgrade') : t('presentation.fewerOrUpgrade')}
-                </p>
-                <p className='mt-1 text-text-secondary'>{countPaywall ?? notice}</p>
-              </div>
-            </div>
-          )}
-        </div>
         {purposeQuestion && (
           <Label className='mt-4 flex-col items-stretch gap-2 text-sm text-text-primary'>
             {purposeQuestion.question}
@@ -831,13 +767,29 @@ export default function SlideGenerationSetup({
             {t('presentation.properties')}
           </Label>
         )}
+        {!allowancePaywall && limitMessage && !openSaved && <Notice>{limitMessage}</Notice>}
+        {requiresUpgrade && (
+          <div
+            role='status'
+            className='mt-2 flex items-start gap-3 rounded-300 border border-border-primary bg-surface-primary p-4 text-sm'
+            data-testid='presentation-upgrade-prompt'
+          >
+            <UpgradeIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
+            <div className='min-w-0 flex-1'>
+              <p className='font-medium text-text-primary'>
+                {allowancePaywall ? t('presentation.limit') : t('presentation.upgradeRequired')}
+              </p>
+              <p className='mt-1 text-text-secondary'>{allowancePaywall ?? notice}</p>
+            </div>
+          </div>
+        )}
         {props.reuse?.error && (
           <Notice>
             {props.reuse.error} <Button variant='link' size='sm' className='p-0' onClick={props.reuse.onRetry}>{t('presentation.retry')}</Button>
           </Notice>
         )}
 
-        {notice && !props.reuse?.available && !requiresUpgrade && (
+        {notice && !openSaved && !requiresUpgrade && (
           <Notice>
             {notice}{' '}
             {retryAnalysis && (
@@ -846,27 +798,17 @@ export default function SlideGenerationSetup({
           </Notice>
         )}
         {!hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
-      </div>
+      </fieldset>
       <footer className='ps-ppt-setup-footer'>
-        <p className='ps-ppt-setup-progress' role={showProgress ? 'status' : undefined} aria-hidden={!showProgress}>
-          {showProgress && (
-            <>
-              <span
-                aria-hidden='true'
-                className='h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none'
-              />
-              {assessing
-                ? t('presentation.analyzing')
-                : waitingForResult
-                ? t('presentation.preparing')
-                : busy
-                ? props.reuse?.available
-                  ? t('presentation.openingDeck')
-                  : t('presentation.generatingDeck')
-                : t('presentation.analyzing')}
-            </>
-          )}
-        </p>
+        {submitting && (
+          <p className='ps-ppt-setup-progress' role='status'>
+            <span
+              aria-hidden='true'
+              className='h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none'
+            />
+            {progressMessage()}
+          </p>
+        )}
         {props.onCancel && (
           <Button variant='outline' size='lg' onClick={props.onCancel}>
             {t('button.cancel')}
@@ -874,22 +816,14 @@ export default function SlideGenerationSetup({
         )}
         <Button
           size='lg'
-          disabled={
-            (requiresUpgrade ? busy || importing : !ready) ||
-            // An explicit click waits for the selected saved-result lookup before analysis.
-            waitingForResult ||
-            assessing
-          }
+          loading={submitting}
+          disabled={requiresUpgrade ? importing : !ready}
           onClick={requiresUpgrade ? props.onUpgrade : generate}
         >
           {requiresUpgrade ? <UpgradeIcon className='h-5 w-5' aria-hidden='true' /> : <AIIcon className='h-4 w-4' />}
           {requiresUpgrade
             ? t('presentation.upgrade')
-            : submitting
-            ? props.reuse?.available
-              ? t('presentation.opening')
-              : t('presentation.generating')
-            : props.reuse?.available
+            : openSaved
             ? t('presentation.open')
             : plan
             ? t('presentation.regenerate')

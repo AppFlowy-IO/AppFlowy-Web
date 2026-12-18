@@ -1,6 +1,6 @@
 import { Role } from '@/application/types';
 
-import { aiMapUpgradeMessage, presentationAIAccessReason, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage } from '../presentation-policy';
+import { aiMapUpgradeMessage, presentationAIAccessReason, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage } from '../presentation-policy';
 
 import type { PresentationStatus } from '../server-contract';
 
@@ -29,10 +29,10 @@ test.each([
   expect(presentationUpgradeRequired({ status, details: { upgradeRequired } })).toBe(expected);
 });
 
-test('known slide limits offer a smaller count and do not confuse deck count with slide allowance', () => {
-  expect(slideCountLimitMessage(8, free)).toMatch(/4 slides remaining.*Auto or a smaller/);
-  expect(slideCountLimitMessage(4, free)).toBeUndefined();
-  expect(slideCountLimitMessage(0, { remainingSlides: 0, maxSlides: 0 })).toMatch(/Saved presentations/);
+test('only an exhausted slide allowance prevents automatic generation', () => {
+  expect(slideAllowanceMessage(free.remainingSlides)).toBeUndefined();
+  expect(slideAllowanceMessage(undefined)).toBeUndefined();
+  expect(slideAllowanceMessage(0)).toMatch(/Saved presentations/);
 });
 
 test('only authoritative exhausted AI usage offers an upgrade', () => {

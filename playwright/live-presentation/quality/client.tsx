@@ -102,9 +102,8 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
   if (task.group.endsWith('template') !== !!template) throw new Error('Missing or unexpected template.');
 
   const options = task.options;
-  const countMode = task.group.startsWith('fixed') ? 'preset' : 'auto';
 
-  if (serverOptions(options).slideCountMode !== countMode) throw new Error('Incorrect slide count mode.');
+  if (serverOptions(options).slideCountMode !== 'auto') throw new Error('Incorrect slide count mode.');
   const style = template
     ? reviewedStyleToStyle((await readArtifact<ReviewedStyle>(scope, template.id, template.version)).content, false)
     : undefined;
@@ -128,7 +127,7 @@ async function capture(scope: PresentationScope, task: Case, template: Versioned
 
   if (template ? !sameTemplate(request.style, template) : request.style != null)
     throw new Error('The generation request does not match the approved template.');
-  if (request.options.slideCountMode !== countMode || request.options.slideCount !== (countMode === 'preset' ? 6 : null)
+  if (request.options.slideCountMode !== 'auto' || request.options.slideCount !== null
     || request.options.allowWebSearch || request.options.reviewOutline || !request.options.instructions)
     throw new Error('The effective request differs from the case.');
   if (await tryOpenReusableGeneration(input)) throw new Error('A reusable result exists. Use a fresh test page.');

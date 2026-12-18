@@ -1,7 +1,6 @@
 /** Presentation UI projections. The original evidence and immutable plan are retained verbatim. */
 import { presentationCapabilities } from './presentation-policy';
 import { PresentationAPIError } from './server-client';
-import { SLIDE_COUNT_PRESETS } from './slide-limits';
 
 import type {
   Artifact, GenerationRequest, Json, PresentationScope, PresentationStatus, ReviewedStyle, ServerGenerationOptions,
@@ -29,18 +28,15 @@ export function entitlementForStatus(status: PresentationStatus): PresentationEn
 }
 
 export function serverOptions(options?: Partial<GenerationOptions>, style?: PresentationStyle): ServerGenerationOptions {
-  const fixed = options?.slideCountMode === 'fixed';
-  const count = options?.slideCount;
   const template = Boolean(style?.serverStyle && style.serverStyle.templateSlides.length > 0);
 
   return {
     allowWebSearch: options?.allowWebSearch ?? false,
     design: options?.designMode === 'template' || (!options?.designMode && template) ? 'template' : 'auto',
     themeId: style?.serverStyle?.theme.id || null,
-    // Older local options did not retain which count control was selected. New selections and
-    // restored server sessions always provide the explicit intent, including Custom 4/6/8/12.
-    slideCountMode: fixed ? options?.slideCountSelection ?? (SLIDE_COUNT_PRESETS.some((preset) => preset === count) ? 'preset' : 'custom') : 'auto',
-    slideCount: fixed ? count : null,
+    // The model infers length from the brief. A saved deck's count only describes that deck.
+    slideCountMode: 'auto',
+    slideCount: null,
     instructions: options?.instructionsEnabled === false ? '' : options?.instructions ?? '',
     audience: options?.preconfigure === false ? null : options?.audience || null, tone: options?.preconfigure === false ? 'auto' : options?.tone ?? 'auto', contentDensity: options?.preconfigure === false ? 'auto' : options?.contentDensity ?? 'auto',
     reviewOutline: false, includeProperties: options?.includeProperties ?? false,
@@ -52,9 +48,8 @@ export function serverOptions(options?: Partial<GenerationOptions>, style?: Pres
 
 export function uiOptions(options: ServerGenerationOptions): GenerationOptions {
   return {
-    allowWebSearch: options.allowWebSearch, designMode: options.design === 'template' ? 'template' : 'auto', slideCountMode: options.slideCountMode === 'auto' ? 'auto' : 'fixed',
-    slideCountSelection: options.slideCountMode === 'auto' ? undefined : options.slideCountMode,
-    slideCount: options.slideCount ?? 6, instructions: options.instructions, audience: options.audience ?? '',
+    allowWebSearch: options.allowWebSearch, designMode: options.design === 'template' ? 'template' : 'auto',
+    instructions: options.instructions, audience: options.audience ?? '',
     tone: options.tone, contentDensity: options.contentDensity, reviewOutline: false,
     includeProperties: options.includeProperties, templateReuse: options.templateReuse,
     layoutPreference: options.layoutPreference === 'title' || options.layoutPreference === 'kpi' || options.layoutPreference === 'closing'

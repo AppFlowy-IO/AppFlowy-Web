@@ -73,7 +73,7 @@ jest.mock('../SlidesWorkflow', () => ({
       <span data-testid='source-changed'>{String(props.sourceChanged)}</span>
       <span data-testid='source-status'>{props.sourceStatus ?? 'none'}</span>
       <span data-testid='evidence'>{props.sourceSnapshot?.serverSource ? 'loaded' : 'pending'}</span>
-      <button onClick={() => void props.onPrepareGeneration?.(new AbortController().signal)}>Prepare</button>
+      <button onClick={() => void props.onPrepareGeneration?.(new AbortController().signal, jest.fn())}>Prepare</button>
       {props.plan?.slides.flatMap((slide) => slide.sourceIds).map((id, index) => (
         <button key={id} onClick={() => props.onSource(id)}>Open source {index + 1}</button>
       ))}
@@ -209,7 +209,7 @@ function pending<T>() {
   return { promise, resolve };
 }
 
-const savedOptions = { audience: '', slideCount: 8, instructions: '', includeProperties: true, allowWebSearch: false };
+const savedOptions = { audience: '', instructions: '', includeProperties: true, allowWebSearch: false };
 // Under a web search the same page reads as other evidence.
 const readsDifferentlyWithWebSearch = async (_workspace: string, _page: string, read?: { allowWebSearch?: boolean }) =>
   read?.allowWebSearch ? changedSource : source;
@@ -540,7 +540,7 @@ const savedMapArtifact = {
 
 /** A studio opened for slides, as the page menu opens it: its load skips the saved map. */
 async function openSlidesThenMindMap(narrative: typeof reference | null) {
-  jest.mocked(uiOptions).mockReturnValue({ includeProperties: true, slideCountMode: 'auto', slideCount: 8 } as never);
+  jest.mocked(uiOptions).mockReturnValue({ includeProperties: true } as never);
   jest.mocked(loadPresentation).mockResolvedValue({
     status, styles: [],
     session: { revision: 3, payload: { artifact: null, narrative, style: null, options: {}, mapStyle: savedMapArtifact.mapStyle } },

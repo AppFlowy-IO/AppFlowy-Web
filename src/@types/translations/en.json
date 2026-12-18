@@ -5606,7 +5606,11 @@
     "finishRowPageFirst": "Add content to this row page before inserting pages or databases."
   },
   "presentationErrors": {
-    "accountingUnavailable": "We couldn’t check your AI allowance. Please try again in a few minutes."
+    "accountingUnavailable": "We couldn’t check your AI allowance. Please try again in a few minutes.",
+    "fileInvalid": "We couldn’t display this presentation. Try reopening it.",
+    "templateInvalid": "We couldn’t import this template. Choose a valid .pptx or .potx file.",
+    "exportFailed": "We couldn’t create the PowerPoint file. Please try exporting again.",
+    "validationFailed": "The generated content couldn’t be verified. Please try again."
   },
   "userError": {
     "ACTION_PROBLEM": "Something went wrong. Contact support if this keeps happening.",
@@ -5946,20 +5950,16 @@
     "importLabel": "Import presentation template",
     "importHint": "In Google Slides, choose File → Download → Microsoft PowerPoint (.pptx), then upload it here.",
     "removeTemplate": "Remove template",
-    "slideCount": "Number of slides",
     "auto": "Auto",
-    "custom": "Custom",
-    "customCount": "Custom slide count",
-    "loadLimits": "Load workspace limits to choose a custom count",
     "purpose": "Presentation purpose",
     "purposeExample": "e.g. Help the team decide which project to prioritize",
     "instructions": "Additional instructions",
     "optional": "(optional)",
     "aboutInstructions": "About additional instructions",
-    "instructionsHint": "Describe your audience, key points, colors, layout or a visual motif for the slides.",
-    "instructionsExample": "e.g. Lead with the main risks. Use a navy background and a skyline illustration.",
-    "templateInstructionsHint": "Tell the AI about your audience, tone or key points. Your template controls the design.",
-    "templateInstructionsExample": "e.g. Lead with the main risks and summarize next steps.",
+    "instructionsHint": "Tell AI how many slides you want and which colors to use. Leave this blank to let AI choose based on your sources.",
+    "instructionsExample": "e.g. Create 6 slides with a navy background. Lead with the main risks.",
+    "templateInstructionsHint": "Specify the number of slides, audience or key points. Your template controls the design.",
+    "templateInstructionsExample": "e.g. Create 6 slides covering the main risks and next steps.",
     "moreSettings": "More settings",
     "presets": "Predefined settings",
     "audience": "Audience",
@@ -5985,10 +5985,12 @@
     "analyzing": "Analyzing your sources…",
     "preparing": "Preparing your presentation…",
     "openingDeck": "Opening your presentation…",
-    "generatingDeck": "Generating your presentation…",
+    "preparingSources": "Reading your sources…",
+    "checkingSavedDeck": "Checking for a saved presentation…",
+    "queuedDeck": "Your presentation is queued…",
+    "writingSlides": "Writing your slides…",
+    "savingDeck": "Saving your presentation…",
     "upgrade": "Upgrade workspace",
-    "opening": "Opening…",
-    "generating": "Generating…",
     "open": "Open presentation",
     "regenerate": "Regenerate presentation",
     "generate": "Generate presentation",
@@ -6000,9 +6002,6 @@
     "fewerThemes": "Show fewer themes",
     "upgradeRequired": "Upgrade to continue",
     "limit": "Slide limit reached",
-    "presetOrUpgrade": "Choose a preset or upgrade",
-    "fewerOrUpgrade": "Choose fewer slides or upgrade",
-    "upgradePro": "Upgrade to Pro",
-    "customLimit": "Custom slide counts require Pro, including counts below 12. Choose Auto or 4, 6, 8, or 12 slides, or upgrade to Pro."
+    "upgradePro": "Upgrade to Pro"
   }
 }

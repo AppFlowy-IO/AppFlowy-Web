@@ -101,7 +101,7 @@ function Fixture() {
         styles={[theme]}
         stage='preview'
         initialAction='present'
-        options={{ audience: '', slideCount: 3, instructions: '', includeProperties: false, allowWebSearch: false }}
+        options={{ audience: '', instructions: '', includeProperties: false, allowWebSearch: false }}
         onOptions={() => undefined}
         onStyle={() => undefined}
         onStage={() => undefined}

@@ -1997,35 +1997,20 @@
   @apply flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border-primary px-8 py-4;
 }
 .ps-root .ps-ppt-setup-progress {
-  @apply m-0 flex min-h-5 basis-full items-center justify-end gap-2 text-sm text-text-secondary;
+  @apply m-0 mr-auto flex min-h-5 items-center gap-2 text-sm text-text-secondary;
 }
 /* Match the #body scope of Tailwind utilities on shared controls. */
-#body .ps-ppt-setup :is(button, summary, .ps-ppt-custom-count):focus-visible,
+#body .ps-ppt-setup :is(button, summary):focus-visible,
 .ps-ppt-upload:has(input:focus-visible) {
   @apply outline outline-2 outline-offset-2 outline-border-theme-thick;
 }
 .ps-ppt-design-choices {
   @apply grid grid-cols-2 gap-3;
 }
-.ps-ppt-count-options {
-  @apply flex flex-wrap gap-2;
-}
-.ps-ppt-count-options > button {
-  @apply grow basis-10;
-}
-#body .ps-ppt-count-options button {
-  @apply min-h-10 rounded-400 px-3 py-2;
-}
-.ps-ppt-custom-count {
-  @apply inline-flex grow basis-24 rounded-400;
-}
-.ps-ppt-custom-count:has(button:disabled) {
-  @apply cursor-not-allowed;
-}
-#body .ps-ppt-setup :is(.ps-ppt-design-choices, .ps-ppt-count-options) button[aria-pressed='true']:enabled {
+#body .ps-ppt-setup .ps-ppt-design-choices button[aria-pressed='true']:enabled {
   @apply border-border-theme-thick bg-fill-theme-select text-text-action;
 }
-#body .ps-ppt-setup :is(.ps-ppt-design-choices, .ps-ppt-count-options) button[aria-pressed='true']:enabled:hover {
+#body .ps-ppt-setup .ps-ppt-design-choices button[aria-pressed='true']:enabled:hover {
   @apply border-border-theme-thick-hover text-text-action-hover;
 }
 .ps-ppt-import {
@@ -2116,6 +2101,9 @@
   .ps-ppt-setup-body,
   .ps-ppt-setup-footer {
     @apply p-4;
+  }
+  .ps-root .ps-ppt-setup-progress {
+    @apply basis-full;
   }
   .ps-ppt-design-choices {
     @apply gap-2;

@@ -19,7 +19,7 @@ class BenchmarkTest(unittest.TestCase):
             for n in range(1, 11):
                 key = f'{n:02}'
                 options = {
-                    'audience': 'board', 'instructions': 'show results',
+                    'audience': 'board', 'instructions': 'show results' + ('\nCreate exactly 6 slides in total.' if group.startswith('fixed') else ''),
                     'designMode': 'auto' if group.endswith('-ai') else 'template',
                 }
                 tasks.append({
@@ -58,8 +58,8 @@ class BenchmarkTest(unittest.TestCase):
             'usage': [{'ai': {'committed': n}} for n in (0, 1, 1, 1)],
             'promptBundleVersion': 'test', 'compiledPromptChecksum': 'hash',
             'style': style, 'request': {'style': style, 'options': {
-                **options, 'design': options['designMode'], 'slideCount': 6 if fixed else None,
-                'slideCountMode': 'preset' if fixed else 'auto', 'allowWebSearch': False, 'reviewOutline': False,
+                **options, 'design': options['designMode'], 'slideCount': None,
+                'slideCountMode': 'auto', 'allowWebSearch': False, 'reviewOutline': False,
             }},
             'job': {'id': job, 'state': 'succeeded', 'kind': 'slides', 'committedUnits': len(slides),
                     'artifactId': job, 'resultVersion': 1, 'sourceRevision': 'source'},

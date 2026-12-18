@@ -34,7 +34,7 @@ import {
   serverOptions,
   styleReference,
 } from './presentation-client';
-import { aiMapUpgradeMessage, CUSTOM_SLIDE_MESSAGE, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage, templateUploadLimit } from './presentation-policy';
+import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
@@ -52,7 +52,6 @@ import { regenerationReference } from './workflow-state';
 
 import type {
   Artifact,
-  JobStatus,
   MindMapStyle,
   PresentationScope,
   PresentationSession,
@@ -63,10 +62,12 @@ import type {
 import type {
   DeckAction,
   GenerationOptions,
+  GenerationStage,
   MindMap,
   Mode,
   PageSnapshot,
   PresentationStyle,
+  ReuseStage,
   SavedDeck,
   SlideAssessment,
   SlidesStage,
@@ -98,17 +99,10 @@ const DEFAULT_OPTIONS: GenerationOptions = {
   layoutPreference: 'auto',
   templateReuse: 'auto',
   audience: '',
-  slideCount: 8,
-  slideCountMode: 'auto',
   instructions: '',
   includeProperties: true,
   allowWebSearch: false,
 };
-
-// A fixed count belongs to the previous run. Keep the saved deck itself unchanged.
-function withAutoCount(options: GenerationOptions): GenerationOptions {
-  return { ...options, slideCountMode: 'auto', slideCountSelection: undefined };
-}
 
 /** What a cited source says when the page, as it is now, does not have it. */
 const MISSING_SOURCE: SourceDetails = {
@@ -212,9 +206,9 @@ export default function PresentationStudio({
   const [notice, setNotice] = useState('');
   const [mapGenerationError, setMapGenerationError] = useState<string>();
   const [upgradeRequired, setUpgradeRequired] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // Polling reports a new job object each time; only its state is shown, so an unchanged state does not render.
-  const [jobState, setJobState] = useState<JobStatus['state']>();
+  // Keep only the active stage so repeated polls of the same job state don't render again.
+  const [generationStage, setGenerationStage] = useState<GenerationStage>();
+  const busy = generationStage !== undefined;
   const generation = useRef<AbortController>();
   const [sourceNode, setSourceNode] = useState<string>();
   // A cited source that cannot be opened: the page, as it is now, does not have it, or the page
@@ -283,11 +277,12 @@ export default function PresentationStudio({
     options: mode === 'mindmap' ? mapOptions : options,
     style,
   };
+  // The submitted request already checked the prepared source for a saved deck.
   const reuse = useReusableGeneration(
     reuseInput,
     loadedIdentity === identity &&
       canWrite &&
-      (compactSetup || checkMapReuse) &&
+      ((compactSetup && !busy) || checkMapReuse) &&
       !style.requiresReview &&
       style.reviewed !== false &&
       (mode !== 'slides' || options.designMode !== 'template' || !!style.serverStyle),
@@ -311,14 +306,14 @@ export default function PresentationStudio({
     setActiveDeck(initialDeck);
     setMapArtifact(undefined);
     setMapGenerationError(undefined);
-    setBusy(false);
+    setGenerationStage(undefined);
     generation.current = undefined;
     defaultMapAttempt.current = undefined;
     setLoadedIdentity(undefined);
     setSavedMapIdentity(undefined);
     setCompanyStyles([]);
     setStyle(initialDeck?.style ?? AUTOMATIC_STYLE);
-    setOptions(withAutoCount(initialDeck?.options ?? DEFAULT_OPTIONS));
+    setOptions(initialDeck?.options ?? DEFAULT_OPTIONS);
     setStage(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
     session.current = undefined;
     savedSession.current = undefined;
@@ -339,14 +334,14 @@ export default function PresentationStudio({
         if (selected && !initialDeck) {
           setActiveDeck(selected);
           setStyle(selected.style);
-          if (selected.options) setOptions(withAutoCount(selected.options));
+          if (selected.options) setOptions(selected.options);
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
         }
 
         if (!selected && loaded.session) {
           const restored = uiOptions(loaded.session.payload.options);
 
-          setOptions(initialMode === 'slides' ? withAutoCount(restored) : restored);
+          setOptions(restored);
         }
 
         if (!selected) {
@@ -552,7 +547,7 @@ export default function PresentationStudio({
     const requestedView = mapContext.current.view;
 
     generation.current = controller;
-    setBusy(true);
+    setGenerationStage('opening');
     setNotice('');
     setMapGenerationError(undefined);
     try {
@@ -579,13 +574,13 @@ export default function PresentationStudio({
         reuse.refresh();
       }
     } finally {
-      if (generation.current === controller) setBusy(false);
+      if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
   // Settings only collect intent. Source extraction, saved-result reuse and assessment begin
   // together after Generate, using one fresh source for the entire submitted selection.
-  async function prepareSlides(signal: AbortSignal): Promise<PageSnapshot | null> {
+  async function prepareSlides(signal: AbortSignal, onProgress: (stage: ReuseStage) => void): Promise<PageSnapshot | null> {
     const source = {
       ...(await loadSourceSnapshot(workspaceId, snapshot.pageId, options, signal, style)),
       kind: snapshot.kind,
@@ -594,7 +589,7 @@ export default function PresentationStudio({
     if (signal.aborted) return null;
     const result = await tryOpenReusableGeneration({
       scope, task: 'slides', source, options, style,
-    }, signal);
+    }, signal, onProgress);
 
     if (signal.aborted) return null;
     if (result?.deck) {
@@ -612,11 +607,8 @@ export default function PresentationStudio({
     const style = prepared?.style ?? preferences.current.style;
 
     if (!canWrite || busy || !status) return;
-    const count = options.slideCountMode === 'auto' ? 1 : options.slideCount;
-    const custom = serverOptions(options, style).slideCountMode === 'custom';
     const denial = task === 'mindmap' ? aiMapUpgradeMessage(status)
-      : custom && capabilities?.customSlideCount === false ? CUSTOM_SLIDE_MESSAGE
-      : capabilities?.isPro === false ? slideCountLimitMessage(count, status) : undefined;
+      : capabilities?.isPro === false ? slideAllowanceMessage(status.remainingSlides) : undefined;
 
     if (denial) {
       setNotice(denial);
@@ -630,8 +622,7 @@ export default function PresentationStudio({
     const requestedView = mapContext.current.view;
 
     generation.current = controller;
-    setBusy(true);
-    setJobState(undefined);
+    setGenerationStage('submitting');
     setNotice('');
     if (task === 'mindmap') setMapGenerationError(undefined);
     setUpgradeRequired(false);
@@ -663,7 +654,10 @@ export default function PresentationStudio({
             }),
         },
         controller.signal,
-        (next) => setJobState(next.state)
+        (next) => {
+          // Cancellation can return a final status after another selection has started.
+          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.state);
+        }
       );
 
       if (controller.signal.aborted) return;
@@ -687,7 +681,7 @@ export default function PresentationStudio({
           setMapGenerationError(error instanceof Error ? error.message : 'Mind-map generation failed.');
       }
     } finally {
-      if (generation.current === controller) setBusy(false);
+      if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
@@ -882,7 +876,6 @@ export default function PresentationStudio({
       onSlides={() => {
         if (currentArtifact) persistSelection(null, { id: currentArtifact.id, version: currentArtifact.version });
         setActiveDeck(undefined);
-        setOptions(withAutoCount);
         setStage('setup');
         setMode('slides');
       }}
@@ -986,7 +979,7 @@ export default function PresentationStudio({
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
-              {jobState ? `Presentation ${jobState}…` : 'Preparing your presentation…'}{' '}
+              {generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
                 onClick={() => {
                   generation.current?.abort();
@@ -1025,7 +1018,7 @@ export default function PresentationStudio({
                   snapshot={snapshot}
                   sourceSnapshot={sourceMatches ? snapshot : activeDeck?.source ?? snapshot}
                   activeDeck={activeDeck}
-                  busy={busy}
+                  generationStage={generationStage}
                   reuse={{
                     available: !!reuse.job,
                     checking: reuse.checking,
@@ -1041,10 +1034,7 @@ export default function PresentationStudio({
                   onStyle={changeStyle}
                   plan={plan}
                   stage={stage}
-                  onStage={(next) => {
-                    if (next === 'setup') setOptions(withAutoCount);
-                    setStage(next);
-                  }}
+                  onStage={setStage}
                   onPrepareGeneration={canUseAI ? prepareSlides : undefined}
                   onGenerate={(prepared) => {
                     void generate('slides', prepared);
@@ -1088,11 +1078,9 @@ export default function PresentationStudio({
                   }
                   promptBundleVersion={status?.promptBundleVersion}
                   assessmentCache={assessmentCache.current}
-                  maxSlides={status?.maxSlides}
                   maxTemplateBytes={templateUploadLimit(status)}
                   remainingSlides={status?.remainingSlides}
                   isPro={capabilities?.isPro}
-                  customSlideCount={capabilities?.customSlideCount}
                   companyStyles={capabilities?.companyStyles}
                   exportAvailable={capabilities?.exportAvailable}
                   maxExportSlides={capabilities?.maxExportSlides}

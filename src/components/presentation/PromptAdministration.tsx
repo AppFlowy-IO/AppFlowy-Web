@@ -257,8 +257,6 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
                 sources: [{ pageId }],
                 options: serverOptions({
                   audience: '',
-                  slideCount: 8,
-                  slideCountMode: 'auto',
                   instructions: '',
                   includeProperties: true,
                   allowWebSearch: false,

@@ -22,8 +22,10 @@ node_modules/.bin/playwright test -c playwright.presentation-quality.config.ts -
 
 Preparation verifies each original HTML and instruction digest. It preserves the supplied
 template and scorecard. Skip preparation if the private directory already has `matrix.json`.
-The UI default count is six. The request sent for Auto has `slideCount: null`. Fixed cases
-send `slideCountMode: "preset"` and six. The harness checks both values before submission.
+Both modes send Auto with a null slide count. After verifying the original instruction digest,
+preparation appends a request for exactly six slides to each fixed case and hashes the resulting
+brief. Prepare a fresh matrix for this Web version. Keep previously captured matrices for
+comparing their existing results.
 
 ## Check a saved scene locally
 

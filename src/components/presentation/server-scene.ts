@@ -38,6 +38,7 @@ export type SceneElement = ElementBase &
     | {
         kind: 'chart';
         labels?: boolean;
+        horizontal?: boolean;
         unit: string;
         items: { label: string; value: number; sourceId: string }[];
         font: string;

@@ -72,16 +72,16 @@ def prepare(archive, out):
                         or sha(instructions.encode()) != request['instructions_sha256']
                         or (mode == 'auto' and 'six-slide' in html.decode().lower())):
                     raise ValueError(f'Input mismatch for {group}/{key}')
+                # Validate the kit before translating its retired preset into a Web brief.
+                if count:
+                    instructions += f'\nCreate exactly {count} slides in total.'
                 tasks.append({
                     'group': group, 'key': key, 'title': request['title'],
                     'html': html.decode(), 'sourceHash': sha(html),
-                    'instructionHash': request['instructions_sha256'],
+                    'instructionHash': sha(instructions.encode()),
                     'anchors': case['numbers'], 'check': case['check'],
                     'options': {
                         'designMode': 'auto' if design == 'ai' else 'template',
-                        'slideCountMode': 'fixed' if count else 'auto',
-                        'slideCount': count or 6,  # UI default only. serverOptions sends null for Auto.
-                        **({'slideCountSelection': 'preset'} if count else {}),
                         'instructions': instructions, 'instructionsEnabled': True,
                         'audience': request['audience'], 'preconfigure': True,
                         'allowWebSearch': False, 'includeProperties': False, 'reviewOutline': False,
@@ -138,12 +138,13 @@ def compare(root, astra=None, *, direct_astra=None, astra_appflowy=False):
                 raise ValueError(f'Missing numeric source anchor for {stage}/{group}/{key}')
             plan = json.loads((folder / 'plan.json').read_text())
             fixed = group.startswith('fixed')
+            legacy_preset = fixed and task['options'].get('slideCountMode') == 'fixed'
             if (not job['id'] or not export['id'] or job['id'] == export['id']
                     or jobs.intersection([job['id'], export['id']]) or not job['resultVersion']
                     or not job['artifactId'] or job['sourceRevision'] != source['revision']
                     or result['sourceHash'] != task['sourceHash']
-                    or opts['slideCount'] != (6 if fixed else None)
-                    or opts['slideCountMode'] != ('preset' if fixed else 'auto')
+                    or opts['slideCount'] != (6 if legacy_preset else None)
+                    or opts['slideCountMode'] != ('preset' if legacy_preset else 'auto')
                     or opts['allowWebSearch'] or opts['reviewOutline']
                     or opts['design'] != task['options']['designMode']
                     or opts['audience'] != task['options']['audience']

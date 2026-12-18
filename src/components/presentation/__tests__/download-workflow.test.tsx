@@ -78,7 +78,7 @@ function props(download: jest.Mock, id = 'deck-one'): SlidesWorkflowProps {
 
   return {
     snapshot: source,
-    options: { audience: '', slideCount: 4, instructions: '', includeProperties: false, allowWebSearch: false },
+    options: { audience: '', instructions: '', includeProperties: false, allowWebSearch: false },
     onOptions: jest.fn(),
     styles: [style],
     style,

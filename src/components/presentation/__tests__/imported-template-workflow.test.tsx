@@ -24,7 +24,6 @@ jest.mock('../PresentationSettingsDropdown', () => ({
     {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
   </select></label>,
 }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => children,
   TooltipTrigger: ({ children }: { children: React.ReactNode }) => children,

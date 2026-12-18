@@ -19,8 +19,6 @@ const input = (task: 'slides' | 'mindmap'): GenerateInput =>
     },
     options: {
       designMode: 'auto',
-      slideCountMode: 'auto',
-      slideCount: 6,
       includeProperties: true,
       allowWebSearch: false,
     },
@@ -61,7 +59,6 @@ test.each(['slides', 'mindmap'] as const)(
     const changes: Array<Partial<GenerateInput['options']>> = [
       { allowWebSearch: true },
       { includeProperties: false },
-      { slideCountMode: 'fixed', slideCount: 4 },
       { instructions: 'Use my instructions', instructionsEnabled: true },
       { audience: 'Leadership', preconfigure: true },
       { tone: 'professional', preconfigure: true },

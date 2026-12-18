@@ -109,9 +109,6 @@ const source = {
 const options: GenerationOptions = {
   designMode: 'theme',
   audience: '',
-  slideCount: 6,
-  slideCountMode: 'fixed',
-  slideCountSelection: 'preset',
   instructions: '',
   includeProperties: true,
   allowWebSearch: false,
@@ -217,7 +214,7 @@ test('a changed preference is written once', async () => {
 });
 
 test('opening a saved deck displays its old style but saves only reusable options', async () => {
-  const deckOptions: GenerationOptions = { ...options, slideCount: 4, slideCountSelection: 'custom' };
+  const deckOptions: GenerationOptions = { ...options, instructions: 'Create four slides' };
   const deck: SavedDeck = {
     id: 'deck',
     version: 2,
@@ -243,7 +240,7 @@ test('opening a saved deck displays its old style but saves only reusable option
   expect(saveSession).toHaveBeenCalledTimes(1);
   expect(jest.mocked(saveSession).mock.calls[0][2]).toMatchObject({
     artifact: { id: deck.id, version: deck.version },
-    options: { themeId: null, slideCount: 4, slideCountMode: 'custom' },
+    options: { themeId: null, slideCount: null, slideCountMode: 'auto' },
   });
 });
 
