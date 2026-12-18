@@ -99,6 +99,41 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
     }
 
+    test('wrapped list text stays inside the quote after reload in read-only mode', async ({ page }) => {
+      const quote = await startQuote(page);
+      const item = quote.locator('[data-block-type="bulleted_list"]');
+      const text = 'Plan a route through the park and follow the river until you reach the footbridge.';
+
+      await page.keyboard.type('- ');
+      await expect(item).toBeVisible();
+      await page.keyboard.type(text);
+      await expect(page.getByTestId('code-document-snapshot')).toContainText(text);
+      await page.reload();
+      await expect(item).toHaveText(text, { timeout: 30000 });
+      await page.getByRole('checkbox', { name: 'Read only' }).check();
+      await expect(page.getByTestId('editor-content')).toHaveAttribute('contenteditable', 'false');
+      await page.setViewportSize({ width: 480, height: 700 });
+      await page.evaluate(() => document.fonts.ready);
+      const first = (await quote.locator('.text-content').first().boundingBox())!;
+      const marker = (await item.locator('.text-block-icon').boundingBox())!;
+      const bounds = (await quote.boundingBox())!;
+      const fragments = await item.locator('.text-content').evaluate((el) => {
+        const range = document.createRange();
+
+        range.selectNodeContents(el);
+        return Array.from(range.getClientRects())
+          .filter((rect) => rect.width > 0)
+          .map((rect) => [rect.left, rect.top, rect.right]);
+      });
+
+      expect(marker.x).toBeCloseTo(first.x, 0);
+      expect(new Set(fragments.map(([, top]) => top)).size).toBeGreaterThan(1);
+      for (const [left, , right] of fragments) {
+        expect(left).toBeGreaterThanOrEqual(marker.x + marker.width - 0.5);
+        expect(right).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5);
+      }
+    });
+
     test('Enter keeps the quote caret, placeholder and typed text inside the rail', async ({ page }) => {
       const quote = await startQuote(page);
       const lines = quote.locator('.text-content');

@@ -83,6 +83,10 @@ for (const width of [1200, 600]) {
 
       expect(continuation.x).toBeCloseTo(first.x, 0);
     }
+    const tableMarker = (await block('all-cell-quote-list').locator('.text-block-icon').boundingBox())!;
+    const tableTitle = (await block('all-cell-quote').locator('.text-content').first().boundingBox())!;
+
+    expect(tableMarker.x).toBeCloseTo(tableTitle.x, 0);
     for (const surface of await page.locator('[data-media-placeholder="true"], [data-file-row]').all()) {
       await expect(surface).toHaveCSS('padding', '8px 12px');
     }
