@@ -76,6 +76,13 @@ for (const width of [1200, 600]) {
     await expect(block('all-nested-quote').locator('.quote-rail')).toHaveCSS('width', '3px');
     await expect(block('quote-child')).toHaveCSS('margin-left', '0px');
     await expect(block('quote-grandchild')).toHaveCSS('margin-left', '50px');
+    for (const id of ['all-nested-quote', 'all-cell-quote']) {
+      const lines = block(id).locator('.text-content');
+      const first = (await lines.first().boundingBox())!;
+      const continuation = (await lines.nth(1).boundingBox())!;
+
+      expect(continuation.x).toBeCloseTo(first.x, 0);
+    }
     for (const surface of await page.locator('[data-media-placeholder="true"], [data-file-row]').all()) {
       await expect(surface).toHaveCSS('padding', '8px 12px');
     }
