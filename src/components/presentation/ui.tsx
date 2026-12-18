@@ -73,6 +73,16 @@ export function SourceLinks({
               <span className='font-medium'>{reference.documentTitle}</span>
               {reference.section && <span className='text-xs opacity-75'>{reference.section}</span>}
               <span className='whitespace-pre-wrap'>{reference.excerpt}</span>
+              {reference.saved ? (
+                <span className='text-xs opacity-75'>
+                  {reference.retrievedAt
+                    ? 'Retrieved ' + reference.retrievedAt
+                    : 'Saved evidence' + (reference.revision ? ' · revision ' + reference.revision.slice(0, 12) : '')}
+                  {reference.canOpen ? ' · Open current source' : ' · Current source unavailable'}
+                </span>
+              ) : (
+                <span className='text-xs opacity-75'>Saved excerpt unavailable</span>
+              )}
             </TooltipContent>
           </Tooltip>
         );

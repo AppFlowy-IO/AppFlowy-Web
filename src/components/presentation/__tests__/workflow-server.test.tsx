@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 
-import { WEB_RESULTS_EXPIRED_MESSAGE } from '../deck-evidence';
 import {
   createGenerationRunner,
   deckBelongsToPage,
@@ -64,18 +63,15 @@ jest.mock('../SlidesWorkflow', () => ({
       </button>
       <button onClick={() => props.onOptions({ ...props.options, reviewOutline: true })}>Review first</button>
       <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: true })}>Search the web</button>
-      <button disabled={!props.canEdit} onClick={() => props.onStage('story')}>Edit story</button>
-      <button onClick={() => props.onPlan({ ...props.plan!, title: 'Edited title' })}>Change story</button>
-      <button onClick={() => void props.onApplyOutline()}>Accept story</button>
-      <button onClick={props.onDiscardOutline}>Discard story</button>
+      <button onClick={() => props.onOptions({ ...props.options, includeProperties: false })}>Exclude properties</button>
+      <button onClick={() => props.onStage('setup')}>Regenerate deck</button>
+      <button onClick={() => props.onStage('preview')}>Return to saved deck</button>
       <button onClick={props.onStyles}>Styles</button>
       <button onClick={() => void props.onDownload?.('export-retry-id', new AbortController().signal)}>Download</button>
-      <span data-testid='outline-error'>{props.outlineError?.message}</span>
       <span data-testid='allowance'>{props.remainingSlides}</span>
       <span data-testid='draft'>{props.plan?.title}</span>
-      <span data-testid='can-edit'>{String(props.canEdit)}</span>
       <span data-testid='source-changed'>{String(props.sourceChanged)}</span>
-      <span data-testid='story-block'>{props.storyBlock ?? 'none'}</span>
+      <span data-testid='source-status'>{props.sourceStatus ?? 'none'}</span>
       <span data-testid='evidence'>{props.sourceSnapshot?.serverSource ? 'loaded' : 'pending'}</span>
       <button onClick={() => void props.onPrepareGeneration?.(new AbortController().signal)}>Prepare</button>
       {props.plan?.slides.flatMap((slide) => slide.sourceIds).map((id, index) => (
@@ -196,42 +192,9 @@ const open = (initialDeck?: SavedDeck) =>
     <PresentationStudio workspaceId='workspace' userId='user' snapshot={source} canWrite initialDeck={initialDeck} />
   );
 
-test('402 refreshes allowance without reloading or losing the story draft and previous deck', async () => {
-  run.mockRejectedValue(new PresentationAPIError('Choose fewer slides or upgrade.', 'SLIDE_GENERATION_LIMIT', 402));
-  jest.mocked(getPresentationStatus).mockResolvedValue({ ...status, remainingSlides: 4 } as never);
-  open(deck);
-  await ready();
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(getPresentationStatus).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByTestId('allowance').textContent).toBe('4'));
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  expect(loadPresentation).toHaveBeenCalledTimes(1);
-});
-
-test('zero slides still opens the saved deck and permits story editing without generation', async () => {
-  jest.mocked(loadPresentation).mockResolvedValue({ status: { ...status, remainingSlides: 0 }, session: null, styles: [] } as never);
-  open(deck);
-  await waitFor(() => expect(screen.getByTestId('allowance').textContent).toBe('0'));
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  expect(run).not.toHaveBeenCalled();
-  // Share opened this deck, so its page is looked up once the story editor is open. It is this page's.
-  await act(async () => undefined);
-  expect(deckBelongsToPage).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('story-block').textContent).toBe('none');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-});
-
 const deferredSource = { ...source, revision: '', serverSource: undefined };
 
-function openSavedStory(canWrite = true, saved: Partial<SavedDeck> = {}) {
+function openSavedDeck(canWrite = true, saved: Partial<SavedDeck> = {}) {
   jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], deck: { ...deck, source: undefined, ...saved } } as never);
   return render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite={canWrite} />);
 }
@@ -246,395 +209,73 @@ function pending<T>() {
   return { promise, resolve };
 }
 
-const pendingSource = () => pending<PageSnapshot>();
-
-test('a reopened story reads its evidence when the editor opens and binds fresh evidence on save', async () => {
-  openSavedStory();
-  await preview();
-  expect(screen.getByText<HTMLButtonElement>('Edit story').disabled).toBe(false);
-  // Showing the saved deck reads no evidence. Opening its story editor does, without waiting for Save.
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(screen.getByTestId('evidence').textContent).toBe('loaded'));
-  expect(screen.getByTestId('source-changed').textContent).toBe('false');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Change story'));
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  expect(run).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  // Saving reads the source again: the page can change while the story is edited.
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(2);
-  // The page restored this deck from its own list, so nothing asks which page it belongs to.
-  expect(deckBelongsToPage).not.toHaveBeenCalled();
-  expect(run.mock.calls[0][0]).toMatchObject({
-    source, artifact: { id: deck.id, version: 1 },
-    storyPlan: { title: 'Edited title' }, storyPlanSourceRevision: source.revision,
-  });
-});
-
-test('a story editor still learns of a changed page after the dialog handed its page over again', async () => {
-  jest.mocked(loadSourceSnapshot).mockResolvedValue(changedSource);
-  const view = openSavedStory();
-
-  await preview();
-  // The dialog read the page again and passes a new object for the same page.
-  view.rerender(<PresentationStudio workspaceId='workspace' userId='user' snapshot={{ ...deferredSource }} canWrite />);
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('source-changed').textContent).toBe('true'));
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-});
-
-test('an evidence read that brings no evidence is not asked for again', async () => {
-  jest.mocked(loadSourceSnapshot).mockResolvedValue(deferredSource);
-  openSavedStory();
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  for (let turn = 0; turn < 5; turn++) await act(async () => undefined);
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('evidence').textContent).toBe('pending');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-});
-
-test('a reopened story reports a changed page when its editor opens, before anything is saved', async () => {
-  jest.mocked(loadSourceSnapshot).mockResolvedValue(changedSource);
-  openSavedStory();
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('source-changed').textContent).toBe('true'));
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  expect(screen.getByTestId('outline-error').textContent).toBe('');
-  // Text typed before the answer arrived stays on screen; it cannot be saved against the changed page.
-  fireEvent.click(screen.getByText('Change story'));
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  fireEvent.click(screen.getByText('Accept story'));
-  await screen.findByText('Select the original, unchanged source before regenerating this saved presentation.');
-  expect(run).not.toHaveBeenCalled();
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-});
-
-test('a story saved before its evidence arrives still reports the changed page and keeps the draft', async () => {
-  const early = pendingSource();
-
-  jest.mocked(loadSourceSnapshot).mockReturnValueOnce(early.promise).mockResolvedValue(changedSource);
-  openSavedStory();
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(screen.getByTestId('outline-error').textContent).toContain('The source changed'));
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  expect(run).not.toHaveBeenCalled();
-  // The read that began with the editor answers last, from before the page changed. It must not undo the newer answer.
-  await act(async () => early.resolve(source));
-  expect(screen.getByTestId('source-changed').textContent).toBe('true');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-});
-
-test('source read failures retain the reopened story draft and allow retry', async () => {
-  const denied = new PresentationAPIError('Source unavailable', 'SOURCE_ACCESS_DENIED', 403);
-
-  jest.mocked(loadSourceSnapshot).mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
-  openSavedStory();
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  // The read that begins with the editor fails quietly: saving reads again and reports the failure.
-  await act(async () => undefined);
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('outline-error').textContent).toBe('');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(screen.getByTestId('outline-error').textContent).toBe('Source unavailable'));
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  expect(run).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-});
-
-test('closing the story editor ends its evidence read, and reopening reads again until the evidence is known', async () => {
-  const early = pendingSource();
-
-  jest.mocked(loadSourceSnapshot).mockReturnValueOnce(early.promise);
-  openSavedStory();
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  const signal = jest.mocked(loadSourceSnapshot).mock.calls[0][3]!;
-
-  expect(signal.aborted).toBe(false);
-  fireEvent.click(screen.getByText('Discard story'));
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  // The read belonged to the editor. Answered now, it would change the source under another screen.
-  expect(signal.aborted).toBe(true);
-  await act(async () => early.resolve(changedSource));
-  expect(screen.getByTestId('evidence').textContent).toBe('pending');
-  expect(screen.getByTestId('source-changed').textContent).toBe('false');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(2);
-  await waitFor(() => expect(screen.getByTestId('evidence').textContent).toBe('loaded'));
-  fireEvent.click(screen.getByText('Discard story'));
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  // Evidence that is known is not read again.
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(2);
-});
-
-test('a story editor whose read would search the web reads nothing until the story is saved', async () => {
-  openSavedStory();
-  await preview();
-  fireEvent.click(screen.getByText('Search the web'));
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  await act(async () => undefined);
-  // Opening the editor never starts a web search. The page is checked when the story is saved.
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-  expect(jest.mocked(loadSourceSnapshot).mock.calls[0][2]).toMatchObject({ allowWebSearch: true });
-});
-
 const savedOptions = { audience: '', slideCount: 8, instructions: '', includeProperties: true, allowWebSearch: false };
 // Under a web search the same page reads as other evidence.
 const readsDifferentlyWithWebSearch = async (_workspace: string, _page: string, read?: { allowWebSearch?: boolean }) =>
   read?.allowWebSearch ? changedSource : source;
 
-test('a story is checked and saved under its deck’s evidence settings, whatever the settings panel holds', async () => {
-  jest.mocked(loadSourceSnapshot).mockImplementation(readsDifferentlyWithWebSearch);
-  openSavedStory(true, { options: savedOptions });
-  await preview();
-  fireEvent.click(screen.getByText('Search the web'));
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('evidence').textContent).toBe('loaded'));
-  expect(jest.mocked(loadSourceSnapshot).mock.calls[0][2]).toMatchObject({ allowWebSearch: false, includeProperties: true });
-  expect(screen.getByTestId('source-changed').textContent).toBe('false');
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(screen.getByTestId('outline-error').textContent).toBe('');
-  expect(jest.mocked(loadSourceSnapshot).mock.calls[1][2]).toMatchObject({ allowWebSearch: false, includeProperties: true });
-  // The new version is built on the deck's evidence, so it keeps the settings that evidence was read under.
-  expect(run.mock.calls[0][0]).toMatchObject({
-    options: { allowWebSearch: false, includeProperties: true },
-    storyPlan: { title: 'Edited title' }, storyPlanSourceRevision: source.revision,
-  });
-});
-
-test('a save that finds the page changed says so at once, whatever the settings panel holds', async () => {
-  jest.mocked(loadSourceSnapshot).mockResolvedValueOnce(source).mockResolvedValue(changedSource);
-  openSavedStory(true, { options: savedOptions });
-  await preview();
-  fireEvent.click(screen.getByText('Search the web'));
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('evidence').textContent).toBe('loaded'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(screen.getByTestId('outline-error').textContent).toContain('The source changed'));
-  // The save read the page under the deck's settings, so its answer is about the deck's page.
-  expect(screen.getByTestId('source-changed').textContent).toBe('true');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  for (let turn = 0; turn < 3; turn++) await act(async () => undefined);
-  // Nothing has to read the page a third time to learn that.
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(2);
-  expect(run).not.toHaveBeenCalled();
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
+test('returning after a failed regeneration restores the properties cited by the saved deck', async () => {
+  run.mockRejectedValue(new PresentationAPIError('The AI service is busy.', 'AI_EXECUTION_BUSY', 503));
+  openSavedDeck(true, { options: savedOptions });
+  await screen.findByText('loaded');
+  fireEvent.click(screen.getByText('Regenerate deck'));
+  fireEvent.click(screen.getByText('Exclude properties'));
+  fireEvent.click(screen.getByText('Generate'));
+  await screen.findByText('The AI service is busy.');
+  expect(jest.mocked(loadSourceSnapshot).mock.calls.at(-1)?.[2]).toMatchObject({ includeProperties: false });
+  fireEvent.click(screen.getByText('Return to saved deck'));
+  await waitFor(() => expect(jest.mocked(loadSourceSnapshot).mock.calls.at(-1)?.[2])
+    .toMatchObject({ includeProperties: true, allowWebSearch: false }));
 });
 
 test('a failed generation under other settings does not report the deck’s page as changed', async () => {
   jest.mocked(loadSourceSnapshot).mockImplementation(readsDifferentlyWithWebSearch);
   run.mockRejectedValue(new PresentationAPIError('The AI service is busy.', 'AI_EXECUTION_BUSY', 503));
-  openSavedStory(true, { options: savedOptions });
+  openSavedDeck(true, { options: savedOptions });
   await preview();
   fireEvent.click(screen.getByText('Search the web'));
   fireEvent.click(screen.getByText('Generate'));
   await screen.findByText('The AI service is busy.');
-  expect(jest.mocked(loadSourceSnapshot).mock.calls[0][2]).toMatchObject({ allowWebSearch: true });
+  expect(jest.mocked(loadSourceSnapshot).mock.calls.at(-1)?.[2]).toMatchObject({ allowWebSearch: true });
   // That read searched the web, which the deck never did. It says nothing about the deck's page.
   expect(screen.getByTestId('source-changed').textContent).toBe('false');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Edit story'));
-  // The story editor reads the page again, under the deck's settings.
-  await waitFor(() => expect(loadSourceSnapshot).toHaveBeenCalledTimes(2));
-  expect(jest.mocked(loadSourceSnapshot).mock.calls[1][2]).toMatchObject({ allowWebSearch: false });
-  await waitFor(() => expect(screen.getByTestId('evidence').textContent).toBe('loaded'));
-  expect(screen.getByTestId('source-changed').textContent).toBe('false');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
 });
 
 test('a generation under the deck’s own settings still reports a changed page when it fails', async () => {
   jest.mocked(loadSourceSnapshot).mockResolvedValue(changedSource);
   run.mockRejectedValue(new PresentationAPIError('The AI service is busy.', 'AI_EXECUTION_BUSY', 503));
-  openSavedStory(true, { options: savedOptions });
+  openSavedDeck(true, { options: savedOptions });
   await preview();
   fireEvent.click(screen.getByText('Generate'));
   await screen.findByText('The AI service is busy.');
   expect(screen.getByTestId('source-changed').textContent).toBe('true');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-});
-
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-const webOptions = { ...savedOptions, allowWebSearch: true };
-
-test('a deck whose web results have expired opens its story editor blocked and searches nothing', async () => {
-  openSavedStory(true, { options: webOptions, createdAt: minutesAgo(61) });
-  await preview();
-  // The preview stays as it is: the editor is where the story plan is explained.
-  expect(screen.getByTestId('story-block').textContent).toBe('none');
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  expect(screen.getByTestId('story-block').textContent).toBe('web-results-expired');
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  // Saving would search the web again, for results that cannot be the deck's.
-  expect(screen.getByTestId('outline-error').textContent).toBe(WEB_RESULTS_EXPIRED_MESSAGE);
-  await act(async () => undefined);
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-  expect(run).not.toHaveBeenCalled();
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  fireEvent.click(screen.getByText('Discard story'));
-  expect(screen.getByTestId('story-block').textContent).toBe('none');
-});
-
-test('a deck with current web results saves its story with the one read that saving makes', async () => {
-  openSavedStory(true, { options: webOptions, createdAt: minutesAgo(5) });
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('story-block').textContent).toBe('none');
-  await act(async () => undefined);
-  // Opening the editor never starts a web search.
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
-  expect(jest.mocked(loadSourceSnapshot).mock.calls[0][2]).toMatchObject({ allowWebSearch: true });
-});
-
-test('web results that expire while the story is edited are reported at save, without a search', async () => {
-  openSavedStory(true, { options: webOptions, createdAt: minutesAgo(59) });
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('story-block').textContent).toBe('none');
-  fireEvent.click(screen.getByText('Change story'));
-  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60_000);
-
-  try {
-    fireEvent.click(screen.getByText('Accept story'));
-    expect(screen.getByTestId('outline-error').textContent).toBe(WEB_RESULTS_EXPIRED_MESSAGE);
-  } finally {
-    clock.mockRestore();
-  }
-
-  await act(async () => undefined);
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-  expect(run).not.toHaveBeenCalled();
-});
-
-test('a source that no longer matches a deck made with web search may be its web results', async () => {
-  jest.mocked(loadSourceSnapshot).mockResolvedValue(changedSource);
-  openSavedStory(true, { options: webOptions, createdAt: minutesAgo(5) });
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() =>
-    expect(screen.getByTestId('outline-error').textContent).toBe(
-      'The page changed or this presentation’s web results expired. Start a new presentation from the page.'
-    )
-  );
-  expect(run).not.toHaveBeenCalled();
 });
 
 const otherPageDeck = { ...deck, source: undefined, sourceRevision: 'another-page' };
 const openShared = (shared: SavedDeck) =>
-  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite initialDeck={shared} />);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source} canWrite initialDeck={shared} />);
 
 test('a deck that Share opened from another page says so instead of reporting a changed page', async () => {
   const lookup = pending<boolean>();
 
   jest.mocked(deckBelongsToPage).mockReturnValue(lookup.promise);
   openShared(otherPageDeck);
-  await waitFor(() => expect(screen.getByTestId('can-edit').textContent).toBe('true'));
-  // Showing the deck asks nothing: only its story is tied to the page it was made from.
-  expect(deckBelongsToPage).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Edit story'));
   expect(deckBelongsToPage).toHaveBeenCalledTimes(1);
   expect(jest.mocked(deckBelongsToPage).mock.calls[0].slice(0, 2)).toEqual([
     { workspaceId: 'workspace', pageId: 'page' }, deck.id,
   ]);
   // This page's evidence differs from the deck's. Until the deck's page is known, that is not called a change.
   await waitFor(() => expect(screen.getByTestId('source-changed').textContent).toBe('true'));
-  expect(screen.getByTestId('story-block').textContent).toBe('pending');
+  expect(screen.getByTestId('source-status').textContent).toBe('pending');
   await act(async () => lookup.resolve(false));
-  expect(screen.getByTestId('story-block').textContent).toBe('other-page');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  // The answer is kept: leaving the editor does not ask again.
-  fireEvent.click(screen.getByText('Discard story'));
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  expect(screen.getByTestId('story-block').textContent).toBe('other-page');
+  expect(screen.getByTestId('source-status').textContent).toBe('other-page');
   expect(deckBelongsToPage).toHaveBeenCalledTimes(1);
-});
-
-test('a save refused before the page of a Share deck is known gives way to the actual reason', async () => {
-  const lookup = pending<boolean>();
-
-  jest.mocked(deckBelongsToPage).mockReturnValue(lookup.promise);
-  openShared(otherPageDeck);
-  await waitFor(() => expect(screen.getByTestId('can-edit').textContent).toBe('true'));
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(screen.getByTestId('outline-error').textContent).toContain('The source changed'));
-  expect(run).not.toHaveBeenCalled();
-  await act(async () => lookup.resolve(false));
-  expect(screen.getByTestId('story-block').textContent).toBe('other-page');
-  // Nothing changed on this page: the deck belongs to another one.
-  expect(screen.getByTestId('outline-error').textContent).toBe('');
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
 });
 
 test('a deck that Share opened from this page keeps the changed-page report', async () => {
-  jest.mocked(loadSourceSnapshot).mockResolvedValue(changedSource);
-  openShared({ ...deck, source: undefined });
-  await waitFor(() => expect(screen.getByTestId('can-edit').textContent).toBe('true'));
-  fireEvent.click(screen.getByText('Edit story'));
+  openShared({ ...deck, source: undefined, sourceRevision: 'previous-revision' });
   await waitFor(() => expect(screen.getByTestId('source-changed').textContent).toBe('true'));
-  await waitFor(() => expect(screen.getByTestId('story-block').textContent).toBe('none'));
-  expect(deckBelongsToPage).toHaveBeenCalledTimes(1);
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-});
-
-test('a deck from another page that used web search is named without reading this page', async () => {
-  jest.mocked(deckBelongsToPage).mockResolvedValue(false);
-  openShared({ ...otherPageDeck, options: webOptions, createdAt: minutesAgo(5) });
-  await waitFor(() => expect(screen.getByTestId('can-edit').textContent).toBe('true'));
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('story-block').textContent).toBe('other-page'));
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-});
-
-test('when the page of a Share deck cannot be looked up, its story is checked like any other deck’s', async () => {
-  jest.mocked(deckBelongsToPage).mockRejectedValue(new Error('offline'));
-  jest.mocked(loadSourceSnapshot).mockResolvedValue(changedSource);
-  openShared({ ...deck, source: undefined });
-  await waitFor(() => expect(screen.getByTestId('can-edit').textContent).toBe('true'));
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('source-changed').textContent).toBe('true'));
-  await waitFor(() => expect(screen.getByTestId('story-block').textContent).toBe('none'));
+  await waitFor(() => expect(screen.getByTestId('source-status').textContent).toBe('none'));
   expect(deckBelongsToPage).toHaveBeenCalledTimes(1);
 });
 
@@ -643,23 +284,8 @@ test('a reader is never asked which page a Share deck belongs to', async () => {
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source} initialDeck={otherPageDeck} />);
   await waitFor(() => expect(screen.getByTestId('allowance').textContent).toBe('12'));
   expect(screen.getByTestId('source-changed').textContent).toBe('true');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  // A reader cannot change the story, so the answer would change nothing for them.
-  expect(screen.getByTestId('story-block').textContent).toBe('none');
+  expect(screen.getByTestId('source-status').textContent).toBe('none');
   expect(deckBelongsToPage).not.toHaveBeenCalled();
-});
-
-test('closing the studio stops the evidence read its story editor started', async () => {
-  jest.mocked(loadSourceSnapshot).mockReturnValueOnce(pendingSource().promise);
-  const view = openSavedStory();
-
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  const signal = jest.mocked(loadSourceSnapshot).mock.calls[0][3]!;
-
-  expect(signal.aborted).toBe(false);
-  view.unmount();
-  expect(signal.aborted).toBe(true);
 });
 
 const olderDeck: SavedDeck = {
@@ -691,120 +317,82 @@ test('a deck made before the page was edited opens its sources where the page ha
   expect(onSource).toHaveBeenCalledTimes(2);
 });
 
-test('a deck shown without a page read cannot open a source and does not blame the page', async () => {
+test('reopened citations load the current page without repeating research or generating slides', async () => {
   const onSource = jest.fn();
+  const page = sourceToSnapshot(editedPageSource);
 
-  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite initialDeck={olderDeck} onSource={onSource} />);
-  await preview();
-  fireEvent.click(screen.getByText('Open source 1'));
-  expect(screen.getByRole('dialog').textContent).toContain('This source cannot be opened from here.');
-  expect(screen.getByRole('dialog').textContent).not.toContain('not found');
-  expect(screen.getByRole('dialog').textContent).not.toContain(cellId);
-  expect(onSource).not.toHaveBeenCalled();
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-});
-
-const reopenedDeck = { ...deck, source: undefined };
-
-test('a deck shown before the studio has loaded cannot edit its story until the status arrives', async () => {
-  let finishLoad!: (value: unknown) => void;
-
-  jest.mocked(loadPresentation).mockReturnValueOnce(new Promise((resolve) => { finishLoad = resolve; }) as never);
-  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite initialDeck={reopenedDeck} />);
-  // Share already read the deck, so it is shown at once. Saving a story needs the status still loading.
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  await act(async () => finishLoad({ status, session: null, styles: [] }));
-  expect(screen.getByTestId('can-edit').textContent).toBe('true');
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-  expect(run.mock.calls[0][0]).toMatchObject({ storyPlan: { title: 'Edited title' } });
-});
-
-test('a deck whose studio failed to load stays read-only instead of offering a save that does nothing', async () => {
-  jest.mocked(loadPresentation).mockRejectedValueOnce(new Error('offline'));
-  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite initialDeck={reopenedDeck} />);
-  await screen.findByText('Some presentation controls are unavailable. Close and reopen to try again.');
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
-});
-
-test('a read-only reopened deck cannot enter story editing', async () => {
-  openSavedStory(false);
-  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
-  expect(screen.getByText<HTMLButtonElement>('Edit story').disabled).toBe(true);
-  fireEvent.click(screen.getByText('Edit story'));
-  expect(screen.getByTestId('stage').textContent).toBe('preview');
-  expect(loadSourceSnapshot).not.toHaveBeenCalled();
+  jest.mocked(loadSourceSnapshot).mockResolvedValue(page);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource}
+    initialDeck={{ ...olderDeck, options: { ...savedOptions, allowWebSearch: true } }} onSource={onSource} />);
+  await screen.findByText('loaded');
+  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
+  expect(loadSourceSnapshot).toHaveBeenCalledWith('workspace', 'page', {
+    includeProperties: true, allowWebSearch: false,
+  }, expect.any(AbortSignal));
+  expect(screen.getByTestId('source-changed').textContent).toBe('false');
+  fireEvent.click(screen.getByText('Open source 2'));
+  expect(onSource).toHaveBeenCalledWith(blockCitation('body'), page);
+  fireEvent.click(screen.getByText('Open source 3'));
+  expect(screen.getByRole('dialog').textContent).toContain(sourceNotFound);
   expect(run).not.toHaveBeenCalled();
 });
 
-test('losing edit access while a reopened story resolves evidence does not start regeneration', async () => {
-  const saving = pendingSource();
+test('saved excerpts keep current page checks and cannot reopen a deleted block', async () => {
+  const onSource = jest.fn();
+  const page = sourceToSnapshot(editedPageSource);
+  const citations = {
+    [blockCitation('removed', 'earlier')]: { pageId: 'page', blockId: 'removed', excerpt: 'Original wording' },
+  };
+  const scene = { id: olderDeck.id, version: olderDeck.version, workspaceId: 'workspace', value: { citations } } as unknown as SavedDeck['scene'];
 
-  // The editor's own read answers at once; the read that Save starts is the one still pending.
-  jest.mocked(loadSourceSnapshot).mockResolvedValueOnce(source).mockReturnValueOnce(saving.promise);
-  const view = openSavedStory();
-
-  await preview();
-  fireEvent.click(screen.getByText('Edit story'));
-  await waitFor(() => expect(screen.getByTestId('evidence').textContent).toBe('loaded'));
-  fireEvent.click(screen.getByText('Change story'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(loadSourceSnapshot).toHaveBeenCalledTimes(2));
-  view.rerender(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite={false} />);
-  await act(async () => saving.resolve(source));
-
+  jest.mocked(loadSourceSnapshot).mockResolvedValue(page);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite
+    initialDeck={{ ...olderDeck, options: savedOptions, scene }} onSource={onSource} />);
+  await screen.findByText('loaded');
+  expect(loadSourceSnapshot).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('source-changed').textContent).toBe('true');
+  fireEvent.click(screen.getByText('Open source 2'));
+  expect(onSource).toHaveBeenCalledWith(blockCitation('body'), page);
+  fireEvent.click(screen.getByText('Open source 3'));
+  expect(screen.getByRole('dialog').textContent).toContain(sourceNotFound);
+  expect(onSource).toHaveBeenCalledTimes(1);
   expect(run).not.toHaveBeenCalled();
-  expect(screen.getByTestId('stage').textContent).toBe('story');
-  expect(screen.getByTestId('draft').textContent).toBe('Edited title');
-  expect(screen.getByTestId('can-edit').textContent).toBe('false');
-  expect(screen.getByTestId('outline-error').textContent).toContain('Editor access');
 });
 
-test('generated outline acceptance reuses the durable artifact without another generation or import', async () => {
+test('a shared deck from another page never reads the current page for citations', async () => {
+  jest.mocked(deckBelongsToPage).mockResolvedValue(false);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} initialDeck={olderDeck} />);
+  await screen.findByText('other-page');
+  expect(loadSourceSnapshot).not.toHaveBeenCalled();
+});
+
+test('leaving preview cancels the pending citation read', async () => {
+  jest.mocked(loadSourceSnapshot).mockReturnValue(pending<PageSnapshot>().promise);
+  const view = openSavedDeck();
+
+  await waitFor(() => expect(loadSourceSnapshot).toHaveBeenCalledTimes(1));
+  const signal = jest.mocked(loadSourceSnapshot).mock.calls[0][3]!;
+
+  view.unmount();
+  expect(signal.aborted).toBe(true);
+});
+
+test('a legacy review preference opens the generated deck directly without a second generation', async () => {
   open();
   await waitFor(() => expect(loadPresentation).toHaveBeenCalled());
   fireEvent.click(screen.getByText('Review first'));
   await ready();
   fireEvent.click(screen.getByText('Generate'));
-  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('outline'));
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-  fireEvent.click(screen.getByText('Accept story'));
   await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
   expect(run).toHaveBeenCalledTimes(1);
   expect(run.mock.calls[0][0]).toMatchObject({
     task: 'slides',
     scope: { workspaceId: 'workspace', pageId: 'page' },
     source,
-    style,
+    style: { id: '', name: '' },
   });
   expect(run.mock.calls[0][0]).not.toHaveProperty('system');
   expect(run.mock.calls[0][0]).not.toHaveProperty('aiUsage');
-});
-
-test('edited story binds artifact version and retains previous durable deck after failure', async () => {
-  open(deck);
-  await ready();
-  fireEvent.click(screen.getByText('Edit story'));
-  fireEvent.click(screen.getByText('Change story'));
-  run.mockRejectedValueOnce(new Error('Provider unavailable'));
-  fireEvent.click(screen.getByText('Accept story'));
-  await waitFor(() => expect(screen.getByTestId('outline-error').textContent).toBe('Provider unavailable'));
-  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
-  expect(run.mock.calls[0][0]).toMatchObject({
-    artifact: { id: deck.id, version: 1 },
-    storyPlan: { title: 'Edited title' },
-    storyPlanSourceRevision: source.revision,
-  });
 });
 
 test('cancel aborts the active job observer and leaves the saved deck intact', async () => {
@@ -991,7 +579,7 @@ test('a saved map that cannot be read is reported and is not replaced by a gener
 
 test('with no saved map, the mind map of a studio opened for slides is generated after that is known', async () => {
   const generated = { ...savedMapArtifact, id: 'new-map', version: 1 };
-  const saved = pendingSource() as unknown as { promise: Promise<undefined>; resolve: (value: undefined) => void };
+  const saved = pending<undefined>();
 
   jest.mocked(loadSavedMap).mockReturnValue(saved.promise);
   run.mockResolvedValue({ map: generated.content, artifact: generated, status });

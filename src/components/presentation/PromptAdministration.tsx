@@ -29,10 +29,6 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
   const [pageId, setPageId] = useState('');
   const [task, setTask] = useState<PromptTest['task']>('assess');
   const [execute, setExecute] = useState(false);
-  const [story, setStory] = useState('');
-  const [artifactId, setArtifactId] = useState('');
-  const [artifactVersion, setArtifactVersion] = useState(1);
-  const [sourceRevision, setSourceRevision] = useState('');
   const [result, setResult] = useState('');
   const [notice, setNotice] = useState('');
   const [denied, setDenied] = useState(false);
@@ -239,7 +235,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
       <label className='ps-field'>
         Task
         <select value={task} onChange={(event) => setTask(event.target.value as PromptTest['task'])}>
-          {(['assess', 'mindmap', 'slides', 'regenerate_story_plan'] as const).map((value) => (
+          {(['assess', 'mindmap', 'slides'] as const).map((value) => (
             <option key={value}>{value}</option>
           ))}
         </select>
@@ -248,33 +244,8 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
         <input type='checkbox' checked={execute} onChange={(event) => setExecute(event.target.checked)} /> Execute model
         (slides and regeneration require execution)
       </label>
-      {task === 'regenerate_story_plan' && (
-        <>
-          <label className='ps-field'>
-            Artifact ID
-            <input value={artifactId} onChange={(event) => setArtifactId(event.target.value)} />
-          </label>
-          <label className='ps-field'>
-            Expected artifact version
-            <input
-              type='number'
-              min={1}
-              value={artifactVersion}
-              onChange={(event) => setArtifactVersion(Number(event.target.value))}
-            />
-          </label>
-          <label className='ps-field'>
-            Captured source revision
-            <input value={sourceRevision} onChange={(event) => setSourceRevision(event.target.value)} />
-          </label>
-          <label className='ps-field'>
-            Edited story plan JSON
-            <textarea value={story} onChange={(event) => setStory(event.target.value)} />
-          </label>
-        </>
-      )}
       <Action
-        disabled={busy || !pageId || !bundleId || (!execute && (task === 'slides' || task === 'regenerate_story_plan'))}
+        disabled={busy || !pageId || !bundleId || (!execute && task === 'slides')}
         onClick={() =>
           void perform(async () => {
             const value = await testPromptBundle({
@@ -293,11 +264,6 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
                   allowWebSearch: false,
                 }),
               },
-              ...(task === 'regenerate_story_plan' && {
-                artifact: { id: artifactId, version: artifactVersion },
-                storyPlan: JSON.parse(story),
-                sourceRevision,
-              }),
             });
 
             setResult(JSON.stringify(value, null, 2));

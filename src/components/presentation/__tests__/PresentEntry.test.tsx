@@ -12,12 +12,11 @@ import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
 import { serverOptions, sourceToSnapshot } from '../server-adapter';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
 
 import { cellId } from './fixtures/database-source';
 import { blockCitation, editedPageSource, mediaCitation } from './fixtures/edited-page-source';
 
-import type { Artifact, SourceEnvelope, StoredSession, Theme } from '../server-contract';
+import type { Artifact, SourceEnvelope, StoredSession } from '../server-contract';
 import type { MindMap } from '../types';
 
 mockResizeObserver();
@@ -31,7 +30,6 @@ let mockSavedMap: Artifact<MindMap> | undefined;
 let mockSession: StoredSession | null = null;
 // The page as the server reads it now, for a test that needs more than the default document.
 let mockPage: SourceEnvelope | undefined;
-const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
 
 function mockSource(pageId = 'document'): SourceEnvelope {
   return {
@@ -61,7 +59,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
 
   if (config.url.endsWith('/sources')) data = mockPage ?? mockSource(config.data?.sources?.[0].pageId ?? 'document');
   else if (config.url.endsWith('/status')) data = { schemaVersion: 1, promptBundleVersion: 'bundle', plan: 'free',
-    usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [mockTheme], slideSchemas: [1, 2], maxSlides: 100,
+    usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [], slideSchemas: [1, 2], maxSlides: 100,
     aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 } };
   else if (config.url.endsWith('/session')) data = config.method === 'PUT'
     ? { workspaceId: 'workspace', actorId: mockUserId, revision: (mockSession?.revision ?? 0) + 1, payload: config.data?.session, updatedAt: '2026-10-28T00:00:00Z' } : mockSession;
@@ -70,7 +68,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
   else if (config.url.endsWith('/artifacts/saved-map')) data = mockSavedMap;
   else if (config.url.endsWith('/reusable')) data = null;
   else if (config.url.endsWith('/slides/assess')) data = { sourceRevision: 'server-envelope-document', promptBundleVersion: 'bundle', coverage: [],
-    assessment: { condition: 'concise', rationale: 'Source evidence', recommendations: [{ layout: 'summary', reason: 'Summary' }], question: null, recommendedThemeId: mockTheme.id, recommendedSlideCount: 4, similarTemplate: false, templateReason: '' } };
+    assessment: { condition: 'concise', rationale: 'Source evidence', recommendations: [{ layout: 'summary', reason: 'Summary' }], question: null, recommendedSlideCount: 4, similarTemplate: false, templateReason: '' } };
   else throw new Error(`Unexpected presentation request ${config.method ?? 'GET'} ${config.url}`);
   return Promise.resolve({ status: 200, data: { code: 0, data, message: 'OK' }, headers: {} });
 }

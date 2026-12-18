@@ -84,19 +84,15 @@ function props(download: jest.Mock, id = 'deck-one'): SlidesWorkflowProps {
     style,
     onStyle: jest.fn(),
     plan,
-    onPlan: jest.fn(),
     stage: 'preview',
     onStage: jest.fn(),
     onGenerate: jest.fn(),
     onSource: jest.fn(),
-    onApplyOutline: jest.fn(),
-    hasOutlineChanges: false,
-    onDiscardOutline: jest.fn(),
     decks: [],
     onOpenDeck: jest.fn(),
     onStyles: jest.fn(),
     canGenerate: true,
-    canEdit: true,
+    canRegenerate: true,
     onUpgrade: jest.fn(),
     sourceChanged: false,
     origin: 'Saved',
@@ -185,7 +181,7 @@ test('export exhaustion offers Upgrade while leaving preview and editing availab
   expect(input.onUpgrade).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText('Back to preview'));
   expect(screen.getByText('Export PPTX')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Edit story plan' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit story plan' })).toBeNull();
 });
 
 test('zero generated slides remaining does not block the first export', async () => {

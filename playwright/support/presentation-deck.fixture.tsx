@@ -104,17 +104,13 @@ function Fixture() {
         options={{ audience: '', slideCount: 3, instructions: '', includeProperties: false, allowWebSearch: false }}
         onOptions={() => undefined}
         onStyle={() => undefined}
-        onPlan={() => undefined}
         onStage={() => undefined}
         onGenerate={() => undefined}
         onSource={() => undefined}
-        onApplyOutline={async () => undefined}
-        onDiscardOutline={() => undefined}
         onStyles={() => undefined}
         onUpgrade={() => undefined}
-        hasOutlineChanges={false}
         canGenerate={false}
-        canEdit={false}
+        canRegenerate={false}
         sourceChanged={false}
         origin='Saved presentation'
       />

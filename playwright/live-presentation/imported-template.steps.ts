@@ -146,11 +146,15 @@ When('the test user selects that template on another new page', async ({ page })
   await newPage(page, 'reuse');
   states.get(page)!.secondUrl = page.url();
   await openSetup(page);
-  // Explicitly choose a different style first, even if the actor's last preference was restored.
-  const builtinSession = page.waitForResponse((response) => endpoint(response, '/session', 'PUT'));
+  const automatic = page.getByRole('button', { name: 'Let AI choose', exact: true });
 
-  await page.getByRole('button', { name: 'AppFlowy themes', exact: true }).click();
-  expect((await data<StoredSession>(await builtinSession)).payload.style).toBeNull();
+  await expect(automatic).toBeVisible();
+  if (await automatic.getAttribute('aria-pressed') !== 'true') {
+    const automaticSession = page.waitForResponse((response) => endpoint(response, '/session', 'PUT'));
+
+    await automatic.click();
+    expect((await data<StoredSession>(await automaticSession)).payload.style).toBeNull();
+  }
   await page.getByRole('button', { name: 'Import template', exact: true }).click();
   await page.getByRole('button', { name: 'Saved templates', exact: true }).click();
   const session = page.waitForResponse((response) => endpoint(response, '/session', 'PUT'));

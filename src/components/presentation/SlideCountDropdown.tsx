@@ -1,4 +1,3 @@
-import Tooltip from '@mui/material/Tooltip';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,6 +10,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import PresentationPaywall from './PresentationPaywall';
 
@@ -54,23 +54,28 @@ export default function SlideCountDropdown({
       }}
       modal={false}
     >
-      <Tooltip title={disabled ? t('presentation.loadLimits') : ''} placement='top' describeChild>
-        <span className='ps-ppt-custom-count' tabIndex={disabled ? 0 : undefined}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={triggerRef}
-              type='button'
-              variant='outline'
-              disabled={disabled}
-              aria-label={t('presentation.custom')}
-              aria-pressed={value !== undefined}
-              className='focus-visible:border-border-theme-thick focus-visible:outline-none aria-pressed:border-border-theme-thick aria-pressed:bg-fill-theme-select aria-pressed:text-text-action data-[state=open]:border-border-theme-thick'
-            >
-              {value === undefined ? t('presentation.custom') : `${t('presentation.custom')} · ${value}`}
-              <ChevronIcon aria-hidden='true' />
-            </Button>
-          </DropdownMenuTrigger>
-        </span>
+      <Tooltip delayDuration={500}>
+        <TooltipTrigger asChild>
+          <span className='ps-ppt-custom-count' tabIndex={disabled ? 0 : undefined}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                ref={triggerRef}
+                type='button'
+                variant='outline'
+                disabled={disabled}
+                aria-label={t('presentation.custom')}
+                aria-pressed={value !== undefined}
+                className='w-full gap-1 data-[state=open]:border-border-theme-thick'
+              >
+                {value === undefined ? t('presentation.custom') : `${t('presentation.custom')} · ${value}`}
+                <ChevronIcon className='h-5 w-5' aria-hidden='true' />
+              </Button>
+            </DropdownMenuTrigger>
+          </span>
+        </TooltipTrigger>
+        {disabled && (
+          <TooltipContent side='top' className='z-[1500]'>{t('presentation.loadLimits')}</TooltipContent>
+        )}
       </Tooltip>
       <DropdownMenuContent
         align='start'

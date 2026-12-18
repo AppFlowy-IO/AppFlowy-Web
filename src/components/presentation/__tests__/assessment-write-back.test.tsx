@@ -13,18 +13,6 @@ jest.mock('../presentation-client', () => ({
   importPresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideThemePicker', () => ({
-  __esModule: true,
-  default: ({ themes, onSelect }: { themes: PresentationStyle[]; onSelect: (theme: PresentationStyle) => void }) => (
-    <>
-      {themes.map((theme) => (
-        <button key={theme.id} onClick={() => onSelect(theme)}>
-          Use {theme.name}
-        </button>
-      ))}
-    </>
-  ),
-}));
 jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
@@ -107,11 +95,11 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-test('auto design applies the recommended theme without assessing the source again', async () => {
+test('auto design ignores a legacy theme recommendation without reassessing', async () => {
   render(<Setup designMode='auto' />);
   fireEvent.click(generateButton());
   await advance(400);
-  expect(onStyle).toHaveBeenCalledWith(recommended);
+  expect(onStyle).not.toHaveBeenCalled();
   await advance(2000);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
   expect(generateButton().disabled).toBe(false);
@@ -121,36 +109,34 @@ test('switching design mode after a recommendation requests no assessment', asyn
   render(<Setup designMode='auto' />);
   fireEvent.click(generateButton());
   await advance(400);
-  expect(onStyle).toHaveBeenCalledWith(recommended);
-  fireEvent.click(screen.getByRole('button', { name: 'AppFlowy themes' }));
-  await advance(400);
+  expect(onStyle).not.toHaveBeenCalled();
   // Without a reviewed template the server rejects a template-mode assessment.
   fireEvent.click(screen.getByRole('button', { name: 'Import template' }));
   await advance(400);
   fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));
   await advance(400);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
-  expect(onStyle).toHaveBeenCalledTimes(1);
+  expect(onStyle).not.toHaveBeenCalled();
   expect(generateButton().disabled).toBe(false);
 });
 
-test('a manually chosen theme reuses the source analysis', async () => {
-  render(<Setup designMode='theme' />);
-  fireEvent.click(generateButton());
-  await advance(400);
-  expect(onStyle).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Use recommended' }));
-  await advance(400);
-  expect(assessPresentation).toHaveBeenCalledTimes(1);
-  expect(onStyle).toHaveBeenCalledWith(recommended);
-  expect(generateButton().disabled).toBe(false);
+test('design setup offers only automatic design and imported templates', () => {
+  render(<Setup designMode='auto' />);
+  const choices = screen.getByRole('group', { name: 'Customize your design' });
+
+  expect(Array.from(choices.querySelectorAll('button'), (button) => button.textContent)).toEqual([
+    'Import template',
+    'Let AI choose',
+  ]);
+  expect(screen.getByRole('button', { name: 'Let AI choose' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('group', { name: 'AppFlowy color themes' })).toBeNull();
 });
 
 test('an assessment writes no derived condition or Auto count back into the options', async () => {
   jest.mocked(assessPresentation).mockResolvedValue({
     assessment: { condition: 'ambiguous', question: 'What is it for?', recommendedSlideCount: 5 },
   } as never);
-  render(<Setup designMode='theme' />);
+  render(<Setup designMode='auto' />);
   fireEvent.click(generateButton());
   await advance(400);
   expect(onOptions).not.toHaveBeenCalled();

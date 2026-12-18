@@ -13,7 +13,6 @@ jest.mock('../presentation-client', () => ({
   importPresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
@@ -45,7 +44,7 @@ const style: PresentationStyle = {
 /** Owns options like the studio does, so typed values flow back into the setup. */
 function Setup({ revision = 'revision' }: { revision?: string }) {
   const [options, setOptions] = React.useState<GenerationOptions>({
-    designMode: 'theme',
+    designMode: 'auto',
     audience: '',
     slideCount: 8,
     slideCountMode: 'auto',

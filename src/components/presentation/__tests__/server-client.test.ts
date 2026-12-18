@@ -7,7 +7,7 @@ import {
   createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate,
 } from '../presentation-client';
-import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, toServerPlan, uiOptions } from '../server-adapter';
+import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
 import * as client from '../server-client';
 import { templateUploadLimit } from '../presentation-policy';
 import type { Artifact, JobStatus, PresentationStatus, ReviewedStyle, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
@@ -223,17 +223,11 @@ test('unknown AI accounting never becomes zero or unlimited', () => {
   expect(entitlementForStatus({ ...status, aiResponses: { metered: true, accountingReady: true, committed: 55, reserved: 1, limit: null, remaining: null } }).canGenerateMap).toBe(true);
 });
 
-test('canonical references and schema-v2 media survive source and plan projections', () => {
+test('canonical references survive source projection', () => {
   const snapshot = sourceToSnapshot(source);
 
   expect(snapshot.serverSource).toBe(source);
   expect(snapshot.blocks[0].id).toBe('page:block:canonical');
-  expect(toServerPlan(plan)).toEqual(plan);
-  const changed = toServerPlan({ ...plan, slides: plan.slides.map((slide) => ({ ...slide, title: 'Edited' })) });
-
-  expect(changed.slides[0].assets).toEqual(plan.slides[0].assets);
-  expect(changed.slides[0].sourceIds).toEqual(['page:block:canonical']);
-  expect(changed.schemaVersion).toBe(2);
 });
 
 test('database evidence keeps zero, false, missing and canonical cell IDs distinct', () => {
@@ -424,12 +418,11 @@ test('source resolution sends only selected page IDs and ignores editor snapshot
   expect(resolved.serverSource?.sources[0].revision).toBe('native-page-revision');
 });
 
-test('theme design mode resolves sources with the selected theme identity', async () => {
+test('a legacy theme resolves sources using automatic layout', async () => {
   mockRequest.mockResolvedValue(response(source));
   await loadSourceSnapshot(scope.workspaceId, scope.pageId, { ...options, designMode: 'theme' }, undefined, themeToStyle(theme));
 
-  // Cloud rejects theme mode without a trusted theme ID before resolving any source.
-  expect(mockRequest.mock.calls[0][0].data.options).toMatchObject({ design: 'theme', themeId: theme.id });
+  expect(mockRequest.mock.calls[0][0].data.options).toMatchObject({ design: 'auto', themeId: null });
 });
 
 test('select evidence shows option names, not the ids kept for filters', () => {

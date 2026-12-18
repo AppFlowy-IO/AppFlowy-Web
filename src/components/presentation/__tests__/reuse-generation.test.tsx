@@ -53,6 +53,11 @@ test.each(['slides', 'mindmap'] as const)(
 
     await settle();
     expect(result.current.job).toBe(job);
+    // Retired review preferences must neither invalidate a saved result nor trigger a new lookup.
+    rerender({ value: { ...original, options: { ...original.options, reviewOutline: true } } });
+    await settle();
+    expect(result.current.job).toBe(job);
+    expect(findReusableResult).toHaveBeenCalledTimes(1);
     const changes: Array<Partial<GenerateInput['options']>> = [
       { allowWebSearch: true },
       { includeProperties: false },
@@ -61,11 +66,10 @@ test.each(['slides', 'mindmap'] as const)(
       { audience: 'Leadership', preconfigure: true },
       { tone: 'professional', preconfigure: true },
       { contentDensity: 'detailed', preconfigure: true },
-      { designMode: 'theme' },
+      { designMode: 'template' },
       { templateReuse: 'style-only' },
       { layoutPreference: 'comparison' },
       { purpose: 'Explain the roadmap' },
-      { reviewOutline: true },
       { preconfigure: true },
       { instructionsEnabled: true },
     ];

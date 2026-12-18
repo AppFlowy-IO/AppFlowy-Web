@@ -5,7 +5,8 @@ import { createBdd } from 'playwright-bdd';
 
 import { createDocumentPageAndNavigate } from '../support/page-utils';
 
-import { livePresentationEnvironment, livePresentationPassword } from './environment';
+import { livePresentationEnvironment } from './environment';
+import { signIn } from './login';
 import { PresentationNetwork, SOURCE_MARKER, type PresentationObservation } from './network';
 import { pptxEntries } from './pptx-entries';
 
@@ -31,7 +32,6 @@ interface State {
   actionStart: number;
   downloadPath?: string;
   exportJob?: JobStatus;
-  editedTitle: string;
 }
 const states = new WeakMap<Page, State>();
 
@@ -46,7 +46,6 @@ Before(async ({ page }) => {
   states.set(page, {
     network: new PresentationNetwork(page),
     actionStart: 0,
-    editedTitle: 'A measured launch with clear ownership',
   });
 });
 
@@ -81,67 +80,7 @@ After(async ({ page, $testInfo }) => {
 });
 
 Given('the test user signs in through the UI to the confirmed paid presentation workspace', async ({ page, request }) => {
-  const environment = livePresentationEnvironment();
-  const health = await request.get(`${environment.gatewayOrigin}/health`, { timeout: 10_000 });
-
-  expect(health.status(), 'The explicitly configured local Gateway must be healthy').toBe(200);
-
-  await page.goto('/login', { waitUntil: 'domcontentloaded' });
-  await page.getByTestId('login-email-input').fill(environment.email);
-  await page.getByTestId('login-password-button').click();
-  const passwordInput = page.getByTestId('password-input');
-
-  await expect(passwordInput).toBeVisible();
-  // Replace any driver error carrying typed text; recordings are disabled in the dedicated config.
-  try {
-    await passwordInput.fill(livePresentationPassword());
-  } catch {
-    throw new Error('Unable to enter the privately supplied login password.');
-  }
-
-  try {
-    await page.getByTestId('password-submit-button').click();
-  } catch {
-    throw new Error('The login UI could not submit the password.');
-  }
-
-  // /app appears before workspace bootstrap finishes. Wait for its actual workspace route,
-  // selected name and outline before interacting with the replaceable header subtree.
-  await expect(page).toHaveURL(/\/app\/[0-9a-f-]{36}(?:\/|$)/i);
-  await expect(page.getByTestId('current-workspace-name')).toHaveText(/\S/);
-  await expect(page.getByTestId('space-item').first()).toBeVisible();
-  const trigger = page.getByTestId('workspace-dropdown-trigger');
-  const workspaceMenu = page.getByTestId('workspace-dropdown-content');
-  const currentWorkspace = page.getByTestId('current-workspace-name');
-  const targetPath = new RegExp(`/app/${environment.workspaceId}(?:/|$)`);
-
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      // Initial navigation may unmount the open menu. Re-resolve it and reopen only when closed.
-      if (!(await workspaceMenu.isVisible())) await trigger.click({ timeout: 5_000 });
-      await expect(workspaceMenu.getByText(environment.email, { exact: true })).toBeVisible({ timeout: 5_000 });
-      if ((await currentWorkspace.textContent())?.trim() !== environment.workspaceName || !targetPath.test(page.url())) {
-        await workspaceMenu
-          .getByTestId('workspace-item')
-          .filter({
-            has: page.getByTestId('workspace-item-name').getByText(environment.workspaceName, { exact: true }),
-          })
-          .click({ timeout: 5_000 });
-      } else {
-        await page.keyboard.press('Escape');
-      }
-
-      await expect(currentWorkspace).toHaveText(environment.workspaceName, { timeout: 10_000 });
-      await expect(page).toHaveURL(targetPath, { timeout: 10_000 });
-      await expect(workspaceMenu).toBeHidden({ timeout: 5_000 });
-      await expect(page.getByTestId('space-item').first()).toBeVisible({ timeout: 10_000 });
-      return;
-    } catch {
-      if (attempt === 2)
-        throw new Error('Unable to confirm the test user and select the target workspace after workspace bootstrap.');
-      await page.keyboard.press('Escape');
-    }
-  }
+  await signIn(page, request);
 });
 
 Given('the test user creates a task-owned presentation source document in the editor', async ({ page }) => {
@@ -210,9 +149,7 @@ When('the test user generates a custom {int} slide presentation through the UI',
   value.initialUsage = { ...status.usage };
   await page.getByRole('button', { name: 'Custom', exact: true }).click();
   await page.getByRole('menuitemradio', { name: String(count), exact: true }).click();
-  const review = page.getByRole('switch', { name: 'Review generated story plan', exact: true });
-
-  if (await review.isChecked()) await review.uncheck();
+  await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
   const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
 
   const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
@@ -279,9 +216,8 @@ When('the test user generates a presentation with that reviewed template', async
   const value = state(page);
   const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
   const purpose = page.getByRole('textbox', { name: 'Presentation purpose', exact: true });
-  const reviewOutline = page.getByRole('switch', { name: 'Review generated story plan', exact: true });
 
-  if (await reviewOutline.isChecked()) await reviewOutline.uncheck();
+  await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
   value.sourceUrl = page.url();
   value.actionStart = value.network.records.length;
   await generate.click();
@@ -342,7 +278,7 @@ When('the test user reloads the page and reopens its saved presentation from the
   await page.getByTestId('present-button').click();
   await page.getByRole('menuitem', { name: 'Generate AI ppt', exact: true }).click();
 
-  await expect(page.getByRole('button', { name: 'Edit story plan', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeVisible();
 });
 
 Then('the same saved artifact and version are displayed without another generation', async ({ page }) => {
@@ -358,17 +294,17 @@ Then('the same saved artifact and version are displayed without another generati
   await expect(page.getByRole('navigation', { name: 'Slides', exact: true }).getByRole('button')).toHaveCount(original.content.slides.length);
 });
 
-When('the test user edits the first story title and saves and regenerates the presentation', async ({ page }) => {
+When('the test user regenerates the presentation with six slides', async ({ page }) => {
   const value = state(page);
 
-  await page.getByRole('button', { name: 'Edit story plan', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Slide 1 title', exact: true }).fill(value.editedTitle);
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await page.getByRole('button', { name: '6', exact: true }).click();
   value.actionStart = value.network.records.length;
-  await page.getByRole('button', { name: 'Save and regenerate', exact: true }).click();
+  await page.getByRole('button', { name: 'Regenerate presentation', exact: true }).click();
   value.generation = await value.network.job('slides', value.actionStart);
 });
 
-Then('the same artifact has a newer version containing the edited story title', async ({ page }) => {
+Then('the same artifact has a newer version with six slides', async ({ page }) => {
   const value = state(page);
   const original = value.initialArtifact!;
 
@@ -376,33 +312,17 @@ Then('the same artifact has a newer version containing the edited story title', 
   expect(value.generation!.resultVersion).toBe(original.version + 1);
   const artifact = await value.network.artifact(original.id, original.version + 1, value.actionStart);
 
-  expect(artifact.content.slides.length).toBe(13);
-  expect(artifact.content.slides[0].title === value.editedTitle, 'The saved story must retain the edited title').toBe(
-    true
-  );
+  expect(artifact.content.slides.length).toBe(6);
   expect(artifact.resultHash === original.resultHash).toBe(false);
   const submit = value.network.records.slice(value.actionStart).find((record) => record.request);
 
   expect(submit?.request?.artifact).toEqual({ id: original.id, version: original.version });
   const scene = await value.network.scene(original.id, original.version + 1, value.actionStart);
 
-  expect(scene.slideCount).toBe(13);
+  expect(scene.slideCount).toBe(6);
   expect(scene.hash === value.initialSceneHash).toBe(false);
-  expect(
-    scene.firstSlideTexts.includes(value.editedTitle),
-    'The regenerated native scene must contain the edited title'
-  ).toBe(true);
-  await expect(page.getByRole('button', { name: `Preview slide 1: ${value.editedTitle}`, exact: true })).toBeVisible();
-  await expect
-    .poll(
-      async () => {
-        const text = await page.locator('.ps-preview-main .ps-scene:not(.ps-miniature)').first().textContent();
-
-        return text?.includes(value.editedTitle);
-      },
-      { message: 'The rendered server scene must display the regenerated title' }
-    )
-    .toBe(true);
+  await expect(page.getByRole('navigation', { name: 'Slides', exact: true }).getByRole('button')).toHaveCount(6);
+  expect(submit?.request).not.toHaveProperty('storyPlan');
   value.currentArtifact = artifact;
 });
 
@@ -439,10 +359,6 @@ Then('the downloaded file contains {int} editable PowerPoint slides', async ({ p
   expect(
     slides.every(([, xml]) => xml.includes('<p:sp>') && /<a:t(?:\s[^>]*)?>/.test(xml)),
     'Every exported slide must contain native editable text shapes'
-  ).toBe(true);
-  expect(
-    files.get('ppt/slides/slide1.xml')?.includes(value.editedTitle),
-    'The exported first slide must contain the regenerated title'
   ).toBe(true);
   expect(value.exportJob!.artifactId).toBe(value.currentArtifact!.id);
   // Export jobs publish a file, not a new artifact version; their resultVersion is null.

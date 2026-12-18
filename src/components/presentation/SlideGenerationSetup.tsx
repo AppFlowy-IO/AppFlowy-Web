@@ -1,25 +1,31 @@
-import { Upload, X, ArrowLeft } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
+import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_down.svg';
+import { ReactComponent as ArrowLeft } from '@/assets/icons/arrow_left.svg';
+import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as InfoIcon } from '@/assets/icons/info.svg';
 import { ReactComponent as PageIcon } from '@/assets/icons/page.svg';
-import { ReactComponent as PaletteIcon } from '@/assets/icons/palette.svg';
 import { ReactComponent as UpgradeIcon } from '@/assets/icons/upgrade.svg';
+import { ReactComponent as Upload } from '@/assets/icons/upload.svg';
 import { Button } from '@/components/ui/button';
+import { CheckboxIndicator } from '@/components/ui/checkbox-indicator';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideCountLimitMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
+import { serverOptions } from './server-adapter';
 import { effectiveSlideOptions } from './slide-guidance';
 import { SLIDE_COUNT_PRESETS } from './slide-limits';
+import { AUTOMATIC_STYLE } from './automatic-style';
 import SlideCountDropdown from './SlideCountDropdown';
-import SlideThemePicker from './SlideThemePicker';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
-import { Action, Notice } from './ui';
+import { Notice } from './ui';
 
 import type { SlidesWorkflowProps } from './SlidesWorkflow';
 import type { SlideAssessment, PresentationStyle } from './types';
@@ -39,16 +45,18 @@ export default function SlideGenerationSetup({
 }) {
   const { t } = useTranslation();
   const { snapshot, options, onOptions, style, onStyle, onGenerate, canGenerate, plan, onStage } = props;
-  const designMode = options.designMode ?? (style.templateName ? 'template' : 'theme');
-  // Palette and slide count affect generation, not source analysis. Reviewed template content
-  // still participates, as do evidence, purpose and the active prompt contract.
+  const designMode = (options.designMode ?? (style.templateName ? 'template' : 'auto')) === 'template' ? 'template' : 'auto';
+  // Assessment uses the effective brief, including visual instructions. A count change
+  // alone can reuse the same source analysis and visual direction.
   const assessmentIdentity = (
     revision = snapshot.revision,
     selectedOptions = options,
     selectedStyle = style,
     bundle = props.promptBundleVersion
-  ) =>
-    JSON.stringify([
+  ) => {
+    const brief = serverOptions(selectedOptions);
+
+    return JSON.stringify([
       scope?.workspaceId,
       scope?.pageId,
       revision,
@@ -56,10 +64,16 @@ export default function SlideGenerationSetup({
       selectedOptions.allowWebSearch,
       selectedStyle.serverStyle?.reference ?? null,
       bundle,
-      selectedOptions.purpose,
+      brief.purpose,
+      brief.audience,
+      brief.tone,
+      brief.contentDensity,
+      brief.instructions,
+      brief.templateReuse,
     ]);
+  };
+
   const assessmentKey = assessmentIdentity();
-  const cacheKey = assessmentKey;
   const savedDeck = props.activeDeck;
   const savedAssessment =
     savedDeck?.assessment &&
@@ -73,7 +87,7 @@ export default function SlideGenerationSetup({
       )
       ? savedDeck.assessment.value
       : undefined;
-  const cachedAssessment = props.assessmentCache?.get(cacheKey) ?? savedAssessment;
+  const cachedAssessment = props.assessmentCache?.get(assessmentKey) ?? savedAssessment;
   const [draft, setDraft] = useState<PresentationStyle>();
   const templateApproved = !!style.serverStyle && !style.requiresReview && style.reviewed !== false;
   const [assessed, setAssessed] = useState<{
@@ -91,8 +105,11 @@ export default function SlideGenerationSetup({
   const [importing, setImporting] = useState(false);
   const [analyzingTemplate, setAnalyzingTemplate] = useState(false);
   const templateRequest = useRef<AbortController>();
+  const canImport = props.canImportTemplates ?? canGenerate;
   const controlsId = useId();
   const autoCount = options.slideCountMode === 'auto';
+  const selectedCount = options.slideCount;
+  const selection = options.slideCountSelection;
   const { remainingSlides, maxSlides } = props;
   const maxTemplateBytes = props.maxTemplateBytes === undefined ? 5 * 1024 * 1024 : props.maxTemplateBytes;
   const recommendedCount = Math.min(
@@ -100,27 +117,31 @@ export default function SlideGenerationSetup({
     maxSlides ?? Infinity,
     remainingSlides ?? Infinity
   );
-  const limitMessage = slideCountLimitMessage(autoCount ? recommendedCount : options.slideCount, props);
+  const limitMessage = slideCountLimitMessage(autoCount ? recommendedCount : selectedCount, props);
   const showCustomCount =
     !autoCount &&
-    (options.slideCountSelection === 'custom' ||
-      (!options.slideCountSelection && !slideCounts.includes(options.slideCount)));
+    (selection === 'custom' || (!selection && !slideCounts.includes(selectedCount)));
   const customDenied = showCustomCount && props.customSlideCount === false;
   const canAssess = (props.canAssess ?? canGenerate) && !customDenied && (designMode !== 'template' || (templateApproved && !draft));
   const countPaywall = props.reuse?.available ? undefined : customDenied ? t('presentation.customLimit') : props.isPro === false ? limitMessage : undefined;
   const presetOptions = effectiveSlideOptions(options);
-  const selectionKey = JSON.stringify([assessmentKey, options, style]);
-  // A denial belongs to the submitted settings and access, not every later selection.
-  const noticeKey = JSON.stringify([
+  // The assessment key already includes the versioned template reference. Never
+  // serialize every imported slide and text slot on each instructions keystroke.
+  const selectionKey = JSON.stringify([assessmentKey, options, style.id, style.serverStyle?.theme.id]);
+  // Template analysis can be retried after changing the count or instructions.
+  const noticeKey = (retry?: AnalysisRetry) => JSON.stringify(retry === 'template' ? [
+    scope?.workspaceId, scope?.pageId, snapshot.revision, designMode, canImport,
+    props.isPro, props.companyStyles, maxTemplateBytes,
+  ] : [
     selectionKey, props.isPro, props.customSlideCount, props.companyStyles,
     remainingSlides, maxSlides, maxTemplateBytes,
   ]);
   const [feedback, setFeedback] = useState<{ key: string; message: string; upgrade: boolean; retry?: AnalysisRetry }>();
-  const activeFeedback = feedback?.key === noticeKey ? feedback : undefined;
+  const activeFeedback = feedback && feedback.key === noticeKey(feedback.retry) ? feedback : undefined;
   const notice = activeFeedback?.message ?? '';
   const noticeUpgrade = activeFeedback?.upgrade ?? false;
   const setNotice = (message: string, upgrade = false, retry?: AnalysisRetry) =>
-    setFeedback(message ? { key: noticeKey, message, upgrade, retry } : undefined);
+    setFeedback(message ? { key: noticeKey(retry), message, upgrade, retry } : undefined);
 
   useEffect(() => {
     setDraft(undefined);
@@ -130,7 +151,7 @@ export default function SlideGenerationSetup({
       templateRequest.current?.abort();
       templateRequest.current = undefined;
     };
-  }, [scope?.workspaceId, scope?.pageId, snapshot.revision, designMode]);
+  }, [scope?.workspaceId, scope?.pageId, snapshot.revision, designMode, canImport]);
 
   function cancelTemplateRequest() {
     templateRequest.current?.abort();
@@ -140,7 +161,7 @@ export default function SlideGenerationSetup({
   }
 
   async function runTemplateRequest(work: (signal: AbortSignal) => Promise<void>) {
-    if (templateRequest.current) return;
+    if (!canImport || templateRequest.current) return;
     const controller = new AbortController();
 
     templateRequest.current = controller;
@@ -178,8 +199,7 @@ export default function SlideGenerationSetup({
   const question =
     !!purposeQuestion &&
     assessment?.condition === 'ambiguous' &&
-    !options.purpose?.trim() &&
-    !options.reviewOutline;
+    !options.purpose?.trim();
   const requiresUpgrade = !props.reuse?.available && (!!countPaywall || noticeUpgrade);
   const [requestedSelection, setRequestedSelection] = useState<string>();
   const waitingForResult = requestedSelection === selectionKey;
@@ -187,8 +207,7 @@ export default function SlideGenerationSetup({
   const canPrepare = !!props.onPrepareGeneration;
   const canGenerateSelection = canGenerate && canAssess && !limitMessage && !customDenied;
   const ready =
-    hasSource &&
-    (props.reuse?.available || canPrepare || canGenerateSelection) &&
+    (hasSource && (props.reuse?.available || canPrepare || canGenerateSelection)) &&
     !props.reuse?.error &&
     !busy &&
     (!assessing || props.reuse?.available) &&
@@ -223,6 +242,12 @@ export default function SlideGenerationSetup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedSelection, waitingForResult, ready, props.reuse]);
   const change = (patch: Partial<typeof options>) => onOptions({ ...options, ...patch });
+  const selectCount = (next: 'auto' | { count: number; selection: 'preset' | 'custom' }) => {
+    change(next === 'auto'
+      ? { slideCountMode: 'auto', slideCountSelection: undefined }
+      : { slideCount: next.count, slideCountMode: 'fixed', slideCountSelection: next.selection });
+  };
+
   const changePreset = (patch: Partial<Pick<typeof options, 'audience' | 'tone' | 'contentDensity'>>) =>
     change({
       audience: presetOptions.audience,
@@ -232,19 +257,20 @@ export default function SlideGenerationSetup({
       ...patch,
     });
 
-  const defaultStyle = props.styles.find((item) => !item.serverStyle);
   const clearTemplate = () => {
     cancelTemplateRequest();
     setDraft(undefined);
     setNotice('');
-    if (defaultStyle) onStyle(defaultStyle);
+    onStyle(AUTOMATIC_STYLE);
   };
 
-  const chooseDesign = (mode: 'auto' | 'theme' | 'template') => {
+  const chooseDesign = (mode: 'auto' | 'template') => {
+    if (mode === designMode) return;
     cancelTemplateRequest();
     setDraft(undefined);
+    setNotice('');
     change({ designMode: mode, ...(mode === 'auto' && { layoutPreference: 'auto' }) });
-    if (mode !== 'template' && style.serverStyle && defaultStyle) onStyle(defaultStyle);
+    if (mode === 'auto' && style.serverStyle) onStyle(AUTOMATIC_STYLE);
   };
 
   async function analyzeAndGenerate() {
@@ -282,16 +308,12 @@ export default function SlideGenerationSetup({
       setAssessed({ key: assessmentKey, sourceRevision: source.revision, assessment: result });
       if (result.condition === 'ambiguous') {
         setAsked({ key: sourceKey, question: result.question });
-        if (!options.purpose?.trim() && !options.reviewOutline) return;
+        if (!options.purpose?.trim()) return;
       }
 
-      const selectedStyle = designMode === 'auto'
-        ? props.styles.find((theme) => theme.id === result.recommendedThemeId) ?? style
-        : style;
-
-      if (selectedStyle.id !== style.id) onStyle(selectedStyle);
-      // Pass the exact resolved selection; React preference updates need not finish first.
-      onGenerate(undefined, { source, options, style: selectedStyle });
+      // A saved deck may carry a retired palette. Only an explicit template
+      // selection carries styling into a new full generation.
+      onGenerate({ source, options, style: designMode === 'template' ? style : AUTOMATIC_STYLE });
     } catch (error) {
       if (!controller.signal.aborted) {
         setAssessed(undefined);
@@ -316,7 +338,7 @@ export default function SlideGenerationSetup({
   const review = draft ?? (style.templateName ? style : undefined);
   const needsReview = !!draft || !!review?.requiresReview || review?.reviewed === false;
   const requiresAnalysis = (!!review?.requiresReview || review?.reviewed === false) && !review?.serverStyle?.analysis;
-  const analyzeTemplate = review && requiresAnalysis && !importing
+  const analyzeTemplate = canImport && review && requiresAnalysis && !importing
     ? () => void runTemplateRequest((signal) => analyzeCandidate(review, signal))
     : undefined;
   const retryAnalysis = activeFeedback?.retry === 'template' ? analyzeTemplate
@@ -353,11 +375,11 @@ export default function SlideGenerationSetup({
           </span>
           <h1>{t('presentation.create')}</h1>
         </div>
-        {plan && (
-          <Action onClick={() => onStage('preview')}>
-            <ArrowLeft size={14} />
+        {plan && !busy && (
+          <Button variant='ghost' size='sm' className='shrink-0' onClick={() => onStage('preview')}>
+            <ArrowLeft className='h-5 w-5 text-icon-primary' aria-hidden='true' />
             {t('presentation.back')}
-          </Action>
+          </Button>
         )}
       </header>
       <div className='ps-ppt-setup-body'>
@@ -375,13 +397,13 @@ export default function SlideGenerationSetup({
           </AppTooltip>
         </div>
         <div className='ps-ppt-source-card' aria-label={t('presentation.selectedSource')}>
-          <PageIcon className='h-5 w-5' />
+          <PageIcon className='h-5 w-5 shrink-0 text-icon-primary' aria-hidden='true' />
           <strong>{snapshot.title}</strong>
           <span>{t('presentation.currentPage')}</span>
         </div>
         <div className='ps-ppt-web-search-setting'>
           <div>
-            <label htmlFor={`${controlsId}-web-search`}>{t('presentation.webSearch')}</label>
+            <Label className='cursor-pointer text-sm text-text-primary' htmlFor={`${controlsId}-web-search`}>{t('presentation.webSearch')}</Label>
             <p id={`${controlsId}-web-search-description`} className='mt-1 text-xs text-text-secondary'>
               {t('presentation.webSearchHint')}
             </p>
@@ -402,58 +424,26 @@ export default function SlideGenerationSetup({
             [
               { id: 'template', label: t('presentation.importTemplate'), Icon: Upload },
               { id: 'auto', label: t('presentation.aiChoice'), Icon: AIIcon },
-              { id: 'theme', label: t('presentation.themes'), Icon: PaletteIcon },
             ] as const
           ).map(({ id, label, Icon }) => (
             <Button
               key={id}
               variant='outline'
-              className='min-w-0 whitespace-normal py-3 aria-pressed:border-border-theme-thick aria-pressed:bg-fill-theme-select aria-pressed:text-text-action'
+              className='min-w-0 whitespace-normal py-3'
               aria-pressed={designMode === id}
               onClick={() => chooseDesign(id)}
             >
-              {designMode === id && <Icon className='ps-ppt-design-icon' />}
+              {designMode === id && <Icon className='h-5 w-5' aria-hidden='true' />}
               {label}
             </Button>
           ))}
         </div>
-        {designMode === 'theme' && (
-          <div className='ps-ppt-design-panel'>
-            <SlideThemePicker
-              style={style}
-              themes={props.styles.filter((item) => !item.serverStyle)}
-              onSelect={(next) => {
-                onStyle(next);
-                setDraft(undefined);
-              }}
-            />
-            {props.styles.some((s) => s.company) && (
-              <PresentationSettingsDropdown
-                label={t('presentation.workspaceTheme')}
-                labelClassName='text-sm font-medium leading-5 text-text-primary'
-                value={style.company ? style.id : ''}
-                options={[
-                  { value: '', label: t('presentation.preset') },
-                  ...props.styles
-                    .filter((s) => s.company)
-                    .map((s) => ({
-                      value: s.id,
-                      label: `${s.name}${s.isDefault ? ' · Company default' : ''}`,
-                    })),
-                ]}
-                onValueChange={(value) => {
-                  const chosen = props.styles.find((s) => s.id === value);
-
-                  if (chosen ?? props.styles[0]) onStyle(chosen ?? props.styles[0]);
-                }}
-              />
-            )}
-          </div>
-        )}
         {designMode === 'template' && (
           <div className='ps-ppt-import'>
             {!!savedTemplates.length && (
               <PresentationSettingsDropdown
+                className='mb-3 flex min-w-0 flex-col gap-2'
+                labelClassName='text-sm text-text-primary'
                 label={t('presentation.savedTemplates')}
                 value={savedTemplates.some((item) => item.id === review?.id) ? review!.id : ''}
                 options={[
@@ -484,7 +474,7 @@ export default function SlideGenerationSetup({
             )}
             {!review && (
               <label className={`ps-ppt-upload ${importing ? 'ps-disabled' : ''}`}>
-                <Upload size={23} />
+                <Upload className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
                 <strong>
                   {importing ? t('presentation.reading') : t('presentation.upload')}
                 </strong>
@@ -493,7 +483,7 @@ export default function SlideGenerationSetup({
                   aria-label={t('presentation.importLabel')}
                   type='file'
                   accept='.pptx,.potx'
-                  disabled={importing || !scope || !(props.canImportTemplates ?? canGenerate)}
+                  disabled={importing || !scope || !canImport}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
 
@@ -523,42 +513,45 @@ export default function SlideGenerationSetup({
               <div className='ps-ppt-template-review'>
                 <div className='ps-inline ps-between'>
                   <strong>{review.templateName}</strong>
-                  <Action
-                    aria-label={t('presentation.removeTemplate')}
-                    onClick={clearTemplate}
-                  >
-                    <X size={15} />
-                  </Action>
+                  <AppTooltip delayDuration={500}>
+                    <TooltipTrigger asChild>
+                      <Button variant='ghost' size='icon' aria-label={t('presentation.removeTemplate')} onClick={clearTemplate}>
+                        <CloseIcon className='h-5 w-5' aria-hidden='true' />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent className='z-[1500]'>{t('presentation.removeTemplate')}</TooltipContent>
+                  </AppTooltip>
                 </div>
                 <p className='ps-muted'>
                   {review.serverStyle?.templateSlides.length ?? 0} supported layouts · Review the colors and fonts.
                 </p>
                 {analyzingTemplate && <p role='status' className='ps-muted'>Analyzing template theme with AI…</p>}
                 {review.serverStyle?.analysis && (
-                  <div className='ps-field' aria-label='AI theme analysis'>
+                  <div className='flex flex-col gap-1 text-sm text-text-secondary' aria-label='AI theme analysis'>
                     <strong>AI theme analysis</strong>
                     <p>{review.serverStyle.analysis.description}</p>
                     <details>
                       <summary>Design guidance</summary>
                       <p>{review.serverStyle.analysis.guidelines}</p>
-                    </details>
+                      </details>
                   </div>
                 )}
                 {analyzeTemplate && (
-                  <Action onClick={analyzeTemplate}>
+                  <Button variant='outline' className='self-start' onClick={analyzeTemplate}>
                     Analyze theme with AI
-                  </Action>
+                  </Button>
                 )}
-                <label className='ps-field'>
+                <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
                   Template name
-                  <input
+                  <Input
+                    className='w-full font-normal'
                     aria-label='Template name'
                     value={review.name}
                     maxLength={80}
                     disabled={importing}
                     onChange={(event) => updateReview({ name: event.target.value, templateName: event.target.value })}
                   />
-                </label>
+                </Label>
                 <div className='ps-ppt-detected-colors'>
                   {review.palette?.map((color, i) => (
                     <span key={`${color}-${i}`} style={{ background: color }} title={color} />
@@ -578,10 +571,11 @@ export default function SlideGenerationSetup({
                     </label>
                   ))}
                 </div>
-                <div className='ps-two-columns'>
-                  <label className='ps-field'>
+                <div className='grid grid-cols-2 gap-3'>
+                  <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
                     Heading font
-                    <input
+                    <Input
+                      className='w-full font-normal'
                       aria-label='Template heading font'
                       disabled={importing}
                       value={review.font}
@@ -597,10 +591,11 @@ export default function SlideGenerationSetup({
                         })
                       }
                     />
-                  </label>
-                  <label className='ps-field'>
+                  </Label>
+                  <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
                     Body font
-                    <input
+                    <Input
+                      className='w-full font-normal'
                       aria-label='Template body font'
                       disabled={importing}
                       value={review.bodyFont ?? review.font}
@@ -616,16 +611,21 @@ export default function SlideGenerationSetup({
                         })
                       }
                     />
-                  </label>
+                  </Label>
                 </div>
-                <label className='ps-check'>
+                <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
                   <input
+                    className='peer sr-only'
                     type='checkbox'
                     checked={options.templateReuse !== 'style-only'}
                     onChange={(e) => change({ templateReuse: e.target.checked ? 'auto' : 'style-only' })}
                   />
+                  <CheckboxIndicator
+                    checked={options.templateReuse !== 'style-only'}
+                    className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
+                  />
                   Reuse its sequence and sections when the topics are similar
-                </label>
+                </Label>
                 {review.templateSlides?.length ? (
                   <details>
                     <summary>Detected slide sequence</summary>
@@ -634,7 +634,7 @@ export default function SlideGenerationSetup({
                         <li key={s.id}>{s.title}</li>
                       ))}
                     </ol>
-                  </details>
+                    </details>
                 ) : null}
                 {!!review.compatibilityWarnings?.length && (
                   <details>
@@ -642,12 +642,12 @@ export default function SlideGenerationSetup({
                     {review.compatibilityWarnings.map((w) => (
                       <p key={w}>{w}</p>
                     ))}
-                  </details>
+                    </details>
                 )}
                 {needsReview && (
-                  <Action
-                    primary
-                    disabled={importing || !review.name.trim() || requiresAnalysis}
+                  <Button
+                    className='self-start'
+                    disabled={!canImport || importing || !review.name.trim() || requiresAnalysis}
                     onClick={() => {
                       if (!scope) return;
                       if (review.company && props.companyStyles === false) {
@@ -666,48 +666,51 @@ export default function SlideGenerationSetup({
                     }}
                   >
                     Use this template
-                  </Action>
+                  </Button>
                 )}
               </div>
             )}
           </div>
         )}
-        <div className='ps-field ps-ppt-slide-count'>
+        <div className='ps-ppt-slide-count'>
           <div className='ps-ppt-section-heading'>
             <h2 id={`${controlsId}-slide-count`}>{t('presentation.slideCount')}</h2>
           </div>
           <div className='ps-ppt-count-options' role='group' aria-labelledby={`${controlsId}-slide-count`}>
             <Button
               variant='outline'
-              className='aria-pressed:border-border-theme-thick aria-pressed:bg-fill-theme-select aria-pressed:text-text-action'
+              className='min-w-0'
+              disabled={busy}
               aria-pressed={autoCount}
               onClick={() => {
                 // The Auto count is derived from the assessment; the server receives no count for it.
-                change({ slideCountMode: 'auto', slideCountSelection: undefined });
+                selectCount('auto');
               }}
             >
               {t('presentation.auto')}
             </Button>
             {slideCounts.map((count) => (
-              <button
+              <Button
+                variant='outline'
                 key={count}
                 type='button'
-                aria-pressed={!autoCount && !showCustomCount && options.slideCount === count}
+                disabled={busy}
+                aria-pressed={!autoCount && !showCustomCount && selectedCount === count}
                 onClick={() => {
-                  change({ slideCount: count, slideCountMode: 'fixed', slideCountSelection: 'preset' });
+                  selectCount({ count, selection: 'preset' });
                 }}
               >
                 {count}
-              </button>
+              </Button>
             ))}
             <SlideCountDropdown
-              value={showCustomCount ? options.slideCount : undefined}
+              value={showCustomCount ? selectedCount : undefined}
               maxCount={maxSlides}
-              disabled={maxSlides === undefined}
+              disabled={busy || maxSlides === undefined}
               allowed={props.customSlideCount}
               onUpgrade={props.onUpgrade}
               onValueChange={(slideCount) => {
-                change({ slideCount, slideCountMode: 'fixed', slideCountSelection: 'custom' });
+                selectCount({ count: slideCount, selection: 'custom' });
               }}
             />
           </div>
@@ -730,15 +733,16 @@ export default function SlideGenerationSetup({
           )}
         </div>
         {purposeQuestion && (
-          <label className='ps-field ps-ppt-question'>
+          <Label className='mt-4 flex-col items-stretch gap-2 text-sm text-text-primary'>
             {purposeQuestion.question}
-            <input
+            <Input
+              className='w-full font-normal'
               aria-label={t('presentation.purpose')}
               placeholder={t('presentation.purposeExample')}
               value={options.purpose ?? ''}
               onChange={(e) => change({ purpose: e.target.value })}
             />
-          </label>
+          </Label>
         )}
         <section className='ps-ppt-instructions-section' aria-labelledby={`${controlsId}-instructions-heading`}>
           <div className='ps-ppt-section-heading'>
@@ -756,7 +760,7 @@ export default function SlideGenerationSetup({
                 </Button>
               </TooltipTrigger>
               <TooltipContent side='top' sideOffset={6} className='z-[1500] max-w-[320px] break-normal'>
-                {t('presentation.instructionsHint')}
+                {designMode === 'template' ? t('presentation.templateInstructionsHint') : t('presentation.instructionsHint')}
               </TooltipContent>
             </AppTooltip>
           </div>
@@ -765,17 +769,22 @@ export default function SlideGenerationSetup({
             aria-label={t('presentation.instructions')}
             rows={3}
             maxLength={6000}
-            placeholder={t('presentation.instructionsExample')}
+            placeholder={
+              designMode === 'template' ? t('presentation.templateInstructionsExample') : t('presentation.instructionsExample')
+            }
             value={options.instructionsEnabled === false ? '' : options.instructions}
             onChange={(e) => change({ instructions: e.target.value, instructionsEnabled: true })}
           />
           <details className='ps-ppt-advanced'>
-            <summary>{t('presentation.moreSettings')}</summary>
+            <summary>
+              <ChevronIcon className='h-5 w-5 text-icon-secondary' aria-hidden='true' />
+              {t('presentation.moreSettings')}
+            </summary>
             <div className='ps-ppt-presets' role='group' aria-label={t('presentation.presets')}>
               <PresentationSettingsDropdown
                 label={t('presentation.audience')}
                 labelClassName='text-sm font-medium leading-5 text-text-primary'
-                value={presetOptions.audience}
+                value={presetOptions.audience || 'Auto'}
                 options={(['Auto', 'Executives', 'Team', 'Clients', 'General'] as const).map((value) => ({
                   value,
                   label: value === 'Auto' ? t('presentation.aiChoice') : t(`presentation.${value}`),
@@ -802,41 +811,29 @@ export default function SlideGenerationSetup({
                 }))}
                 onValueChange={(contentDensity) =>
                   changePreset({ contentDensity: contentDensity as typeof options.contentDensity })
-        }
+                }
               />
             </div>
           </details>
         </section>
-        <section className='ps-ppt-outline-setting' aria-labelledby={`${controlsId}-outline-title`}>
-          <div>
-            <h2 id={`${controlsId}-outline-title`}>
-              <label htmlFor={`${controlsId}-outline`}>{t('presentation.outline')}</label>
-            </h2>
-            <p id={`${controlsId}-outline-description`}>
-              {t('presentation.outlineHint')}
-            </p>
-          </div>
-          <Switch
-            id={`${controlsId}-outline`}
-            aria-labelledby={`${controlsId}-outline-title`}
-            aria-describedby={`${controlsId}-outline-description`}
-            checked={!!options.reviewOutline}
-            onCheckedChange={(checked) => change({ reviewOutline: checked })}
-          />
-        </section>
         {snapshot.kind === 'row' && (
-          <label className='ps-check'>
+          <Label className='flex cursor-pointer items-start gap-2 text-sm font-normal text-text-primary'>
             <input
+              className='peer sr-only'
               type='checkbox'
               checked={options.includeProperties}
               onChange={(e) => change({ includeProperties: e.target.checked })}
             />
+            <CheckboxIndicator
+              checked={options.includeProperties}
+              className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
+            />
             {t('presentation.properties')}
-          </label>
+          </Label>
         )}
         {props.reuse?.error && (
           <Notice>
-            {props.reuse.error} <Action onClick={props.reuse.onRetry}>{t('presentation.retry')}</Action>
+            {props.reuse.error} <Button variant='link' size='sm' className='p-0' onClick={props.reuse.onRetry}>{t('presentation.retry')}</Button>
           </Notice>
         )}
 
@@ -844,7 +841,7 @@ export default function SlideGenerationSetup({
           <Notice>
             {notice}{' '}
             {retryAnalysis && (
-              <Action onClick={retryAnalysis}>{t('presentation.retryAnalysis')}</Action>
+              <Button variant='link' size='sm' className='p-0' onClick={retryAnalysis}>{t('presentation.retryAnalysis')}</Button>
             )}
           </Notice>
         )}

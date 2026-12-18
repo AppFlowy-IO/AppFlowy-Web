@@ -3,14 +3,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
 import { assessPresentation } from '../presentation-client';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
+import { AUTOMATIC_STYLE } from '../automatic-style';
 import SlideGenerationSetup from '../SlideGenerationSetup';
 
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { GenerationOptions } from '../types';
 
 jest.mock('../presentation-client', () => ({ assessPresentation: jest.fn() }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 
 const upgrade = jest.fn();
@@ -23,7 +22,7 @@ function Setup({ remaining = 4, custom = false, cached = false, prepareSource = 
     audience: '', instructions: 'Keep this instruction', allowWebSearch: false, includeProperties: false });
   const props = {
     snapshot: { pageId: 'page', revision: 'revision', title: 'Source', blocks: [], properties: [], serverSource: {} },
-    options, onOptions: setOptions, style: APPFLOWY_SLIDE_THEMES[0], styles: APPFLOWY_SLIDE_THEMES, onStyle: jest.fn(),
+    options, onOptions: setOptions, style: AUTOMATIC_STYLE, styles: [], onStyle: jest.fn(),
     canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining, maxSlides: remaining, isPro, customSlideCount: false,
     onUpgrade: upgrade, onGenerate: generate,
     onPrepareGeneration: prepareSource ? prepare : undefined,

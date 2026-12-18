@@ -28,6 +28,7 @@ jest.mock('../SlidesWorkflow', () => ({
   __esModule: true,
   default: (props: SlidesWorkflowProps) => (
     <div>
+      <span data-testid='design'>{props.options.designMode}</span>
       <span data-testid='style'>{props.style.id}</span>
       <span data-testid='saved-styles'>{props.styles.filter((style) => style.serverStyle).map((style) => style.id).join(',')}</span>
       <button onClick={() => props.onStyle(mockReviewedTemplate)}>Save reviewed template</button>
@@ -122,7 +123,7 @@ function stored(themeId: string): StoredSession {
     narrative: null,
     // A built-in theme has no style reference; its identity is in the options.
     style: null,
-    options: serverOptions(options, themeToStyle(theme(themeId))),
+    options: { ...serverOptions(options), design: 'theme', themeId },
     mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
   };
 
@@ -149,13 +150,14 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-test('reopening restores the saved built-in theme and writes nothing back', async () => {
+test('legacy preset sessions use automatic design in setup without rewriting the saved style', async () => {
   jest
     .mocked(loadPresentation)
     .mockResolvedValue({ status, session: stored('chosen'), styles: [], warnings: [] } as never);
   open();
   await advance(2000);
-  expect(screen.getByTestId('style').textContent).toBe('chosen');
+  expect(screen.getByTestId('design').textContent).toBe('auto');
+  expect(screen.getByTestId('style').textContent).toBe('');
   expect(saveSession).not.toHaveBeenCalled();
 });
 
@@ -211,10 +213,10 @@ test('a changed preference is written once', async () => {
   await advance(2000);
   expect(saveSession).toHaveBeenCalledTimes(1);
   expect(jest.mocked(saveSession).mock.calls[0][1]).toBe(3);
-  expect(jest.mocked(saveSession).mock.calls[0][2].options).toMatchObject({ allowWebSearch: true, themeId: 'chosen' });
+  expect(jest.mocked(saveSession).mock.calls[0][2].options).toMatchObject({ allowWebSearch: true, themeId: null });
 });
 
-test('opening a generated deck saves its own style and options in a single write', async () => {
+test('opening a saved deck displays its old style but saves only reusable options', async () => {
   const deckOptions: GenerationOptions = { ...options, slideCount: 4, slideCountSelection: 'custom' };
   const deck: SavedDeck = {
     id: 'deck',
@@ -233,7 +235,7 @@ test('opening a generated deck saves its own style and options in a single write
     .mockResolvedValue({ status, session: stored('first'), styles: [], warnings: [] } as never);
   open();
   await advance(2000);
-  expect(screen.getByTestId('style').textContent).toBe('first');
+  expect(screen.getByTestId('style').textContent).toBe('');
   fireEvent.click(screen.getByText('Generate'));
   await advance(2000);
   expect(run).toHaveBeenCalledTimes(1);
@@ -241,11 +243,11 @@ test('opening a generated deck saves its own style and options in a single write
   expect(saveSession).toHaveBeenCalledTimes(1);
   expect(jest.mocked(saveSession).mock.calls[0][2]).toMatchObject({
     artifact: { id: deck.id, version: deck.version },
-    options: { themeId: 'chosen', slideCount: 4, slideCountMode: 'custom' },
+    options: { themeId: null, slideCount: 4, slideCountMode: 'custom' },
   });
 });
 
-test('a single design selection saves both its mode and theme before the next render', async () => {
+test('automatic design clears a legacy palette before the next render', async () => {
   jest
     .mocked(loadPresentation)
     .mockResolvedValue({ status, session: stored('chosen'), styles: [], warnings: [] } as never);
@@ -254,7 +256,7 @@ test('a single design selection saves both its mode and theme before the next re
   fireEvent.click(screen.getByText('Switch design mode and theme'));
   await advance(2000);
   expect(saveSession).toHaveBeenCalledTimes(1);
-  expect(jest.mocked(saveSession).mock.calls[0][2].options).toMatchObject({ design: 'auto', themeId: 'first' });
+  expect(jest.mocked(saveSession).mock.calls[0][2].options).toMatchObject({ design: 'auto', themeId: null });
 });
 
 test('opening and editing preferences preserves a saved deck, stale narrative and custom map style', async () => {
@@ -278,6 +280,19 @@ test('opening and editing preferences preserves a saved deck, stale narrative an
   expect(saveSession).toHaveBeenCalledTimes(1);
   expect(jest.mocked(saveSession).mock.calls[0][2]).toEqual({
     ...saved.payload,
-    options: { ...saved.payload.options, allowWebSearch: true },
+    options: { ...saved.payload.options, design: 'auto', themeId: null, slideCountMode: 'auto', slideCount: null, allowWebSearch: true },
   });
+});
+
+test('automatic design ignores a stale template reference without rewriting the session', async () => {
+  const session = stored('chosen');
+
+  session.payload.style = mockReviewedTemplate.serverStyle.reference;
+  session.payload.options.design = 'auto';
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session, styles: [mockReviewedTemplate], warnings: [] } as never);
+  open();
+  await advance(1000);
+  expect(screen.getByTestId('style').textContent).toBe('');
+  expect(screen.getByTestId('saved-styles').textContent).toBe('saved-template');
+  expect(saveSession).not.toHaveBeenCalled();
 });
