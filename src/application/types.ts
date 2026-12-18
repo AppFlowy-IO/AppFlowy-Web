@@ -131,6 +131,8 @@ export enum LinkPreviewType {
 }
 
 export interface LinkPreviewBlockData extends BlockData {
+  width_factor?: number;
+  height_factor?: number;
   url?: string;
   preview_type?: LinkPreviewType;
   caption?: string;
@@ -144,6 +146,7 @@ export enum FieldURLType {
 }
 
 export interface FileBlockData extends BlockData {
+  upload_error?: boolean;
   name?: string;
   uploaded_at?: number;
   url?: string;

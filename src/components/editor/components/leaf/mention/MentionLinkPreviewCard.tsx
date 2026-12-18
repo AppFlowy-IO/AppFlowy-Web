@@ -33,7 +33,7 @@ export const MentionLinkPreviewCard = memo(function MentionLinkPreviewCard({
   const favicon = (isDark ? data.logoDark?.url : undefined) || data.logo?.url;
 
   return (
-    <div onClick={onOpen} contentEditable={false} className={'flex cursor-pointer flex-col'}>
+    <div onClick={onOpen} contentEditable={false} className={'flex cursor-pointer flex-col overflow-hidden rounded-xl'}>
       {image ? <img src={image} alt={''} className={'h-[120px] w-full flex-none object-cover object-center'} /> : null}
       <div className={'flex flex-col gap-1 p-4'}>
         <div className={'truncate text-sm font-semibold text-text-primary'}>{data.title || url}</div>
@@ -45,7 +45,7 @@ export const MentionLinkPreviewCard = memo(function MentionLinkPreviewCard({
             {data.description}
           </div>
         ) : null}
-        <div className={'mt-2 flex items-center gap-1.5'}>
+        <div className={'mt-2 flex items-center gap-1.5 pr-7'}>
           {favicon ? (
             <img src={favicon} alt={''} className={'h-4 w-4 flex-none rounded-sm object-contain'} />
           ) : (

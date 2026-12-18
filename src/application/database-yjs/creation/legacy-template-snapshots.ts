@@ -11,6 +11,7 @@ import {
   DATABASE_BLOCKS,
   FOLDER_LAYOUTS,
   documentBlocks,
+  linkedViewSettings,
   parseArchive,
   record,
   uuid,
@@ -101,11 +102,7 @@ export class LegacyTemplateSnapshots {
           const view = source.views.find((view) => view.id === mount.viewId && !view.is_inline);
 
           if (!view) throw new Error('Nested template database view is missing');
-          // A link captures view settings, not the source's templates or row bodies.
-          const snapshot = linked
-            ? { ...source, rows: [], row_metas: undefined, row_templates_meta: undefined }
-            : source;
-          const rawData = JSON.stringify(snapshot);
+          const rawData = JSON.stringify(linked ? linkedViewSettings(source) : source);
 
           parseArchive(rawData, mount.databaseId);
           snapshots.set(mount.viewId, {

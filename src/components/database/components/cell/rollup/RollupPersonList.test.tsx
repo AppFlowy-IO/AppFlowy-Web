@@ -14,7 +14,7 @@ const anonymousId = '00000000-0000-0000-0000-000000000000';
 jest.mock('@/components/database/components/cell/person/useMentionableUsers', () => ({
   useMentionableUsersWithAutoFetch: (enabled: boolean) => {
     mockFetchUsers(enabled);
-    return { users: mockUsers };
+    return { users: mockUsers, usersByUid: new Map(mockUsers.map((user) => [String(user.uid), user])) };
   },
 }));
 jest.mock('@/application/database-yjs/context', () => ({ useDatabaseContextOptional: () => null }));
@@ -62,6 +62,21 @@ test.each([FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy])(
     expect(screen.getAllByText('Updated Alice')).toHaveLength(2);
   }
 );
+
+test('person rollups index a shared member list once across cells', () => {
+  const readId = jest.fn(() => 'alice');
+
+  mockUsers = [{ get person_id() { return readId(); }, name: 'Alice' }] as MentionablePerson[];
+  render(
+    <>
+      {Array.from({ length: 20 }, (_, index) => (
+        <RollupPersonList key={index} value='["alice"]' type={FieldType.Person} />
+      ))}
+    </>
+  );
+  expect(screen.getAllByText('Alice')).toHaveLength(20);
+  expect(readId).toHaveBeenCalledTimes(1);
+});
 
 test('people rollup cells flatten multi-person source cells and retain bounded tags', () => {
   mockUsers = [

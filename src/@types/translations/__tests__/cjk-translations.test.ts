@@ -33,6 +33,21 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'grid.rowTemplate.newTemplate',
       'document.aiMeeting.import.upload',
       'rowComment.commentPlaceholder',
+      'inlineComment.comments',
+      'inlineComment.open',
+      'inlineComment.resolved',
+      'inlineComment.all',
+      'importPanel.title',
+      'importPanel.cancelImport',
+      'importPanel.importingProgress',
+      'userError.IMPORT_PDF_NEEDS_OCR',
+      'presentation.create',
+      'presentation.slides',
+      'presentation.instructionsHint',
+      'presentation.instructionsExample',
+      'presentation.templateInstructionsHint',
+      'presentation.templateInstructionsExample',
+      'presentation.generate',
       'userError.CONTENT_UNAVAILABLE',
       'button.retry',
       'form.builderName',
@@ -66,5 +81,9 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
     expect(app.t('chat.inputMessageHint')).toContain('AppFlowy');
     expect(app.t('shareAction.groupMembersCount', { count: 3 })).toContain('3');
     expect(app.t('importPanel.successCount', { count: 3 })).toContain('3');
+    const progress = app.t('importPanel.importingProgress', { current: 2, total: 7 });
+
+    expect(progress).toContain('2');
+    expect(progress).toContain('7');
   });
 });

@@ -8,16 +8,20 @@ import { BlockType, LinkPreviewType } from '@/application/types';
 import bookmarkIcon from '@/assets/icons/bookmark/bookmark.svg';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
+import { usePageReferenceMetadata } from '@/components/editor/components/leaf/mention/usePageReferenceMetadata';
 import { EditorElementProps, LinkPreviewNode } from '@/components/editor/editor.type';
-import { useBlockSelected } from '@/components/editor/EditorContext';
+import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { buildFallbackLinkPreviewData, fetchLinkPreviewData, LinkPreviewData } from '@/utils/link-preview';
+import { parseAppFlowyPageRoute } from '@/utils/url';
 
 import { DriveCaption } from '../google-drive/DriveCaption';
 import { ImageIcon } from '../image/ImageIcons';
 
 import { BOOKMARK_ACTION_EVENT, BookmarkAction, bookmarkUrl, writableBookmark } from './bookmark-actions';
 import { BookmarkMenu } from './BookmarkMenu';
+import { PageLinkCover } from './PageLinkCover';
+import { WebEmbed } from './WebEmbed';
 import './bookmark.scss';
 
 const MediaAssistant = lazy(() => import('../media/MediaAssistant'));
@@ -36,13 +40,32 @@ export const LinkPreview = memo(
     const [assistant, setAssistant] = useState(false);
     const [focusCaption, setFocusCaption] = useState(false);
     const metadataRequest = useRef<AbortController>();
+    const { workspaceId, loadViewMeta, eventEmitter } = useEditorContext();
     const [preview, setPreview] = useState<{ url: string; data: LinkPreviewData }>();
     const [failedImage, setFailedImage] = useState('');
     const url = node.data.url || '';
     const source = bookmarkUrl(url);
     const fallback = useMemo(() => buildFallbackLinkPreviewData(url), [url]);
-    const data = preview?.url === url ? preview.data : fallback;
-    const title = node.data.link_name || data.title || url;
+    const page = useMemo(
+      () => source && typeof window !== 'undefined' ? parseAppFlowyPageRoute(source, window.location.hostname) : undefined,
+      [source]
+    );
+    const pageId =
+      page && !page.searchParams.has('r') && page.workspaceId.toLowerCase() === workspaceId?.toLowerCase()
+        ? page.viewId
+        : undefined;
+    const isPage = !!page || !!node.data.is_page_link;
+    const { view, accessRevision, retry } = usePageReferenceMetadata({
+      pageId: pageId ?? '',
+      metadataOnly: true,
+      loadViewMeta,
+      eventEmitter,
+    });
+    const data = !isPage && preview?.url === url ? preview.data : fallback;
+    const pageCover = isPage ? (
+      <PageLinkCover key={`${url}:${accessRevision}`} cover={view?.extra?.cover} />
+    ) : null;
+    const title = node.data.link_name || view?.name || data.title || url;
     const isEmbed = node.data.preview_type === LinkPreviewType.Embed;
     const image = data.image?.url || data.logo?.url;
     const safeImage = image && bookmarkUrl(image);
@@ -52,6 +75,11 @@ export const LinkPreview = memo(
     const loadPreview = useCallback((refresh = false) => {
       metadataRequest.current?.abort();
       if (!source) return;
+      if (isPage) {
+        if (refresh) retry();
+        return;
+      }
+
       const controller = new AbortController();
 
       metadataRequest.current = controller;
@@ -60,9 +88,9 @@ export const LinkPreview = memo(
           if (!controller.signal.aborted) setPreview({ url, data });
         })
         .catch(() => {
-          /* The URL fallback remains usable when metadata is unavailable. */
+          if (!controller.signal.aborted) setPreview((last) => last?.url === url ? last : { url, data: fallback });
         });
-    }, [source, url]);
+    }, [fallback, source, url, isPage, retry]);
 
     useEffect(() => {
       loadPreview();
@@ -128,19 +156,33 @@ export const LinkPreview = memo(
                 <span className='truncate'>{t('web.bookmark.placeholder')}</span>
               </button>
             </div>
+          ) : isEmbed ? (
+            <WebEmbed
+              key={url}
+              node={node}
+              title={title}
+              pageCover={pageCover}
+              image={data.image?.url && bookmarkUrl(data.image.url)}
+              logo={data.logo?.url && bookmarkUrl(data.logo.url)}
+              loading={!!source && preview?.url !== url}
+              readOnly={readOnly}
+              onMenu={setMenu}
+              onRetry={() => loadPreview(true)}
+            />
           ) : (
             <a
               href={source}
               target='_blank'
               rel='noopener noreferrer'
-              className={`bookmark-card ${isEmbed ? 'bookmark-card-embed' : ''}`}
+              className='bookmark-card'
               aria-label={title}
               onClick={(event) => {
                 event.stopPropagation();
                 if (!source) event.preventDefault();
               }}
             >
-              {safeImage && failedImage !== safeImage && (
+              {pageCover && <div className='bookmark-thumbnail'>{pageCover}</div>}
+              {!pageCover && safeImage && failedImage !== safeImage && (
                 <img className='bookmark-thumbnail' src={safeImage} alt='' onError={() => setFailedImage(safeImage)} />
               )}
               <div className='bookmark-details'>
@@ -152,7 +194,7 @@ export const LinkPreview = memo(
               </div>
             </a>
           )}
-          {!readOnly && (
+          {!readOnly && (!isEmbed || !url) && (
             <Button
               type='button'
               variant='ghost'

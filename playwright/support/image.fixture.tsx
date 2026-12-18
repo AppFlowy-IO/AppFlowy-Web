@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import * as Y from 'yjs';
 
 import en from '@/@types/translations/en.json';
-import { ERROR_CODE } from '@/application/constants';
+import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -84,6 +84,13 @@ const linkPage = (view_id: string, name: string, overrides: Partial<View> = {}):
   is_private: false,
   ...overrides,
 });
+const loadPreviewPage = async (id: string) => {
+  const response = await fetch('/fixtures/page-meta/' + id);
+
+  if (!response.ok) throw new Error('Page unavailable');
+  return linkPage(id, 'Project plan', { extra: await response.json() });
+};
+
 const rowBreadcrumb = query.has('row-breadcrumb') ? {
   breadcrumbs: [
     linkPage('demo', 'Dashboard Demo', { extra: { is_space: true, space_icon: 'unknown/demo' } }),
@@ -116,6 +123,9 @@ const loadBreadcrumbPage = async (id: string) => {
 
   return index < 0 ? null : { ...breadcrumbPages[index], parent_view_id: breadcrumbPages[index - 1]?.view_id };
 };
+const loadViewMeta = targetBlockType === BlockType.BreadcrumbBlock
+  ? loadBreadcrumbPage
+  : query.has('page-preview') ? loadPreviewPage : undefined;
 const recentLinkPages = [
   linkPage('science', 'CSC - IT Center for Science Ltd'),
   linkPage('weekly', 'Weekly sync', { icon: { ty: ViewIconType.Emoji, value: '⚡' } }),
@@ -169,8 +179,18 @@ function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
         CustomEditor.setBlockData(editor, node.blockId, (event as CustomEvent).detail);
     };
 
+    const access = (event: Event) => {
+      const { viewId, allowed } = (event as CustomEvent).detail;
+
+      events.emit(allowed ? APP_EVENTS.VIEW_ACCESS_RESTORED : APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId });
+    };
+
     document.addEventListener('test-image-update', update);
-    return () => document.removeEventListener('test-image-update', update);
+    document.addEventListener('test-page-access', access);
+    return () => {
+      document.removeEventListener('test-image-update', update);
+      document.removeEventListener('test-page-access', access);
+    };
   }, []);
 
   useEffect(() => {
@@ -262,7 +282,7 @@ function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
                 readOnly={readOnly}
                 loadViews={loadLinkViews}
                 mentionContext={rowBreadcrumb ? { row_id: 'row', database_id: 'db', database_view_id: 'grid' } : undefined}
-                loadViewMeta={targetBlockType === BlockType.BreadcrumbBlock ? loadBreadcrumbPage : undefined}
+                loadViewMeta={loadViewMeta}
                 openPageModal={query.has('navigation-only') ? undefined : setOpenedPage}
                 navigateToView={async (id) => (onNavigate ?? setOpenedPage)(id)}
                 eventEmitter={events}

@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
@@ -151,7 +152,6 @@ jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
 }));
 jest.mock('../usePresentationAccess', () => ({ usePresentationAccess: (enabled?: boolean) => mockAccess(enabled) }));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 function presentDocument() {
   fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });

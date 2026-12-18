@@ -1242,7 +1242,10 @@
     },
     "emptyValue": "Pusty",
     "groups": {
-      "count": "Grupy: {{count}}",
+      "count_one": "Grupy: {{count}}",
+      "count_few": "Grupy: {{count}}",
+      "count_many": "Grupy: {{count}}",
+      "count_other": "Grupy: {{count}}",
       "hideAll": "Ukryj wszystkie",
       "hideGroup": "Ukryj grupę",
       "noGroups": "Brak grup",

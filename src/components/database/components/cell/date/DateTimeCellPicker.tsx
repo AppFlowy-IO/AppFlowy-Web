@@ -19,7 +19,7 @@ import { ReactComponent as ChevronRight } from '@/assets/icons/alt_arrow_right.s
 import { ReactComponent as DateSvg } from '@/assets/icons/date.svg';
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import DateTimeFormatMenu from '@/components/database/components/cell/date/DateTimeFormatMenu';
-import DateTimeInput from '@/components/database/components/cell/date/DateTimeInput';
+import DateTimeInput, { type DateTimeInputChange } from '@/components/database/components/cell/date/DateTimeInput';
 import {
   TemplatePropertyOptions,
   useTemplateProperty,
@@ -188,9 +188,13 @@ function DateTimeCellPicker({
     return dateRange.from;
   });
 
-  const onMonthChange = useCallback((date: Date) => {
-    setMonth(date);
-  }, []);
+  const onDateInput =
+    (endpoint: 'from' | 'to'): DateTimeInputChange =>
+    (date, source) => {
+      if (source === 'date') setMonth(date);
+
+      onSelect({ from: dateRange?.from, to: dateRange?.to, [endpoint]: date });
+    };
 
   const layout = useDatabaseViewLayout();
 
@@ -234,12 +238,7 @@ function DateTimeCellPicker({
             dateFormat={typeOptionValue.dateFormat}
             date={dateRange?.from}
             includeTime={includeTime}
-            onDateChange={(date) => {
-              onSelect({
-                from: date,
-                to: dateRange?.to,
-              });
-            }}
+            onDateChange={onDateInput('from')}
           />
           {isRange && (
             <DateTimeInput
@@ -247,12 +246,7 @@ function DateTimeCellPicker({
               dateFormat={typeOptionValue.dateFormat}
               date={dateRange?.to}
               includeTime={includeTime}
-              onDateChange={(date) => {
-                onSelect({
-                  from: dateRange?.from,
-                  to: date,
-                });
-              }}
+              onDateChange={onDateInput('to')}
             />
           )}
         </div>
@@ -261,7 +255,7 @@ function DateTimeCellPicker({
             defaultMonth={dateRange?.from || currentTime}
             showOutsideDays
             month={month}
-            onMonthChange={onMonthChange}
+            onMonthChange={setMonth}
             weekStartsOn={weekStartsOn}
             {...(isRange
               ? {

@@ -1,3 +1,1 @@
-import { lazy } from 'react';
-
-export const GalleryBlock = lazy(() => import('./GalleryBlock'));
+export { default as GalleryBlock } from './GalleryBlock';

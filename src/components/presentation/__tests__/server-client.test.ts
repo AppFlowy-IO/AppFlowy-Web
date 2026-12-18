@@ -1,4 +1,7 @@
 import type { AxiosRequestConfig } from 'axios';
+import i18next from 'i18next';
+
+import ko from '@/@types/translations/ko-KR.json';
 
 import {
   createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
@@ -528,4 +531,25 @@ test('template analysis forwards only the stored identity/version and retains th
 
   expect(mockRequest.mock.calls[1][0]).toMatchObject({ method: 'POST', url: `/api/presentation/${scope.workspaceId}/styles/${id}/analyze`, data: { expectedVersion: 1 } });
   expect(analyzed).toMatchObject({ requiresReview: true, serverVersion: 2, serverStyle: { analysis } });
+});
+
+it.each(['reason', 'message'])('explains a temporary AI allowance failure from the %s field', async (field) => {
+  const instance = i18next.createInstance();
+
+  await instance.init({ lng: 'ko-KR', resources: { 'ko-KR': { translation: ko } } });
+  const translate = jest.spyOn(i18next, 't').mockImplementation(instance.t.bind(instance));
+
+  try {
+    mockRequest.mockResolvedValueOnce({
+      status: 200,
+      data: { code: 503, [field]: 'AI_ACCOUNTING_UNAVAILABLE', retryable: true },
+    });
+    await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({
+      message: ko.presentationErrors.accountingUnavailable,
+      code: 'AI_ACCOUNTING_UNAVAILABLE',
+      retryable: true,
+    });
+  } finally {
+    translate.mockRestore();
+  }
 });
