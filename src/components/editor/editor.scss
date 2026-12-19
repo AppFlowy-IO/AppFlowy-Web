@@ -995,7 +995,18 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   > .quote-content {
     width: 100%;
 
-    > .text-element {
+    // Inset the entire line, including any list marker. Table cells
+    // already apply the rail inset to the child block itself.
+    > .text-element,
+    &:not([data-block-type='simple_table_cell'] *, [data-block-type='table/cell'] *)
+      > .block-element:is(
+        [data-block-type='paragraph'],
+        [data-block-type='bulleted_list'],
+        [data-block-type='numbered_list'],
+        [data-block-type='todo_list']
+      )
+      > div
+      > .text-element {
       padding: 2px;
       padding-inline-start: 26px;
     }
