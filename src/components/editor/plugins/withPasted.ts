@@ -11,7 +11,9 @@ import {
   getParentSimpleTableCellBlockId,
   isInsideSimpleTableCell,
 } from '@/application/slate-yjs/utils/editor';
-import { assertDocExists, getBlock, getChildrenArray, getText } from '@/application/slate-yjs/utils/yjs';
+import { pasteTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, MentionType, YjsEditorKey } from '@/application/types';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
@@ -68,20 +70,24 @@ export const withPasted = (editor: ReactEditor) => {
       if (blockId && isInsideSimpleTableCell(editor as YjsEditor, blockId)) {
         const plainText = text?.trim();
 
-        // Check for tab-separated content (copied table cells / spreadsheet data)
-        if (plainText && plainText.includes('\t')) {
-          return handlePasteIntoTableCells(editor as YjsEditor, blockId, plainText);
+        const rows = /<(table|tr)\b/i.test(html) ? extractCellTextsFromHTML(html) : [];
+
+        if (!rows.length && text.includes('\t')) {
+          // Ignore only a spreadsheet's final record separator. Blank rows, edge
+          // cells and whitespace inside a value all have positional meaning.
+          for (const line of text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')) rows.push(line.split('\t'));
         }
 
-        // Check for HTML table content — extract cell texts and fill adjacent cells
-        if (html && (html.includes('<table') || html.includes('<tr'))) {
-          const cellTexts = extractCellTextsFromHTML(html);
+        if (rows.length) {
+          const range = tableRange(editor);
+          const anchor = range?.[0][0];
+          const cellId = anchor?.node.blockId ?? getParentSimpleTableCellBlockId(editor as YjsEditor, blockId);
 
-          if (cellTexts.length > 0) {
-            const tsvText = cellTexts.map((row) => row.join('\t')).join('\n');
+          if (!cellId) return false;
+          const handled = pasteTableCells(editor as YjsEditor, cellId, rows, !!anchor);
 
-            return handlePasteIntoTableCells(editor as YjsEditor, blockId, tsvText);
-          }
+          if (handled && anchor) Transforms.select(editor, Editor.end(editor, anchor.path));
+          return handled;
         }
 
         if (plainText && isSingleURLText(plainText)) {
@@ -127,7 +133,7 @@ function extractCellTextsFromHTML(html: string): string[][] {
       const rowTexts: string[] = [];
 
       cells.forEach((cell) => {
-        rowTexts.push(cell.textContent?.trim() ?? '');
+        rowTexts.push(cell.textContent ?? '');
       });
 
       if (rowTexts.length > 0) {
@@ -138,135 +144,6 @@ function extractCellTextsFromHTML(html: string): string[][] {
     return result;
   } catch {
     return [];
-  }
-}
-
-/**
- * Handles pasting tab-separated content into table cells.
- * Distributes each tab-separated value into adjacent cells of the same row.
- */
-function handlePasteIntoTableCells(editor: YjsEditor, blockId: string, text: string): boolean {
-  try {
-    const sharedRoot = getSharedRoot(editor);
-
-    // Find which cell we're in
-    const cellBlockId = getParentSimpleTableCellBlockId(editor, blockId);
-
-    if (!cellBlockId) return false;
-
-    const cellBlock = getBlock(cellBlockId, sharedRoot);
-
-    if (!cellBlock) return false;
-
-    // Find the row
-    const rowId = cellBlock.get(YjsEditorKey.block_parent);
-    const rowBlock = getBlock(rowId, sharedRoot);
-
-    if (!rowBlock) return false;
-
-    const rowChildren = getChildrenArray(rowBlock.get(YjsEditorKey.block_children), sharedRoot);
-
-    if (!rowChildren) return false;
-
-    // Find current cell's index in the row
-    const cellIds = rowChildren.toArray();
-    const cellIndex = cellIds.indexOf(cellBlockId);
-
-    if (cellIndex === -1) return false;
-
-    // Parse TSV: split by tabs for columns, newlines for rows
-    const rows = text.split('\n').filter((line) => line.length > 0);
-
-    if (rows.length === 0) return false;
-
-    // For each row of pasted data
-    const doc = assertDocExists(sharedRoot);
-
-    doc.transact(() => {
-      for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
-        const values = rows[rowOffset].split('\t');
-
-        // Find the target row (current row + offset)
-        const tableId = rowBlock.get(YjsEditorKey.block_parent);
-        const tableBlock = getBlock(tableId, sharedRoot);
-
-        if (!tableBlock) continue;
-
-        const tableChildren = getChildrenArray(tableBlock.get(YjsEditorKey.block_children), sharedRoot);
-
-        if (!tableChildren) continue;
-
-        const rowIds = tableChildren.toArray();
-        const currentRowIndex = rowIds.indexOf(rowId);
-        const targetRowIndex = currentRowIndex + rowOffset;
-
-        if (targetRowIndex >= rowIds.length) continue;
-
-        const targetRowBlock = getBlock(rowIds[targetRowIndex], sharedRoot);
-
-        if (!targetRowBlock) continue;
-
-        const targetRowCells = getChildrenArray(targetRowBlock.get(YjsEditorKey.block_children), sharedRoot);
-
-        if (!targetRowCells) continue;
-
-        // Fill each value into the corresponding cell
-        for (let colOffset = 0; colOffset < values.length; colOffset++) {
-          const targetCellIndex = cellIndex + colOffset;
-
-          if (targetCellIndex >= targetRowCells.length) continue;
-
-          const targetCellId = targetRowCells.get(targetCellIndex);
-          const targetCell = getBlock(targetCellId, sharedRoot);
-
-          if (!targetCell) continue;
-
-          // Get the first paragraph in the cell
-          const cellChildren = getChildrenArray(targetCell.get(YjsEditorKey.block_children), sharedRoot);
-
-          if (!cellChildren || cellChildren.length === 0) continue;
-
-          const paragraphId = cellChildren.get(0);
-          const paragraph = getBlock(paragraphId, sharedRoot);
-
-          if (!paragraph) continue;
-
-          const textId = paragraph.get(YjsEditorKey.block_external_id);
-
-          if (!textId) continue;
-
-          const yText = getText(textId, sharedRoot);
-
-          if (!yText) continue;
-
-          // Only fill if it's the first cell (where cursor is) and first row — insert text there
-          // For other cells, clear and set the value
-          if (rowOffset === 0 && colOffset === 0) {
-            // First cell: insert at cursor position (handled by Slate default)
-            continue;
-          }
-
-          // Clear existing text and insert new value
-          if (yText.length > 0) {
-            yText.delete(0, yText.length);
-          }
-
-          yText.insert(0, values[colOffset].trim());
-        }
-      }
-    });
-
-    // For the first cell (cursor position), insert text normally via Slate
-    const firstRowValues = rows[0].split('\t');
-
-    if (firstRowValues.length > 0) {
-      editor.insertText(firstRowValues[0].trim());
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Error pasting into table cells:', error);
-    return false;
   }
 }
 

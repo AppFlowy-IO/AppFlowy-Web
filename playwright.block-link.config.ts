@@ -14,7 +14,7 @@ if (!process.env.CI && !existsSync(executable))
   throw new Error('An isolated Chrome for Testing installation is required.');
 export default defineConfig({
   testDir: './playwright/e2e/integrations',
-  testMatch: 'block-link.spec.ts',
+  testMatch: ['block-link.spec.ts', 'simple-table-integrity.spec.ts'],
   // These tests use the real clipboard. Keep themes serial to avoid competing writes.
   workers: 1,
   forbidOnly: !!process.env.CI,

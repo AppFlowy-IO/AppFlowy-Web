@@ -111,18 +111,30 @@ function ToolbarActions() {
     return startBlock?.[0].blockId !== endBlock?.[0].blockId;
   }, [endBlock, startBlock]);
 
-  const isCodeBlock = useMemo(() => {
-    if (!start || !end) return false;
+  const { isCodeBlock, isTableCell } = useMemo(() => {
+    const result = { isCodeBlock: false, isTableCell: false };
+
+    if (!start || !end) return result;
     const range = { anchor: start, focus: end };
 
-    if (!isValidSelection(editor, range)) return false;
+    if (!isValidSelection(editor, range)) return result;
 
-    const [codeBlock] = editor.nodes({
+    for (const [node] of editor.nodes<Element>({
       at: range,
-      match: (n) => !Editor.isEditor(n) && Element.isElement(n) && n.type === BlockType.CodeBlock,
-    });
+      match: (n) =>
+        !Editor.isEditor(n) &&
+        Element.isElement(n) &&
+        (n.type === BlockType.CodeBlock || n.type === BlockType.SimpleTableCellBlock),
+    })) {
+      if (node.type === BlockType.CodeBlock) {
+        result.isCodeBlock = true;
+        break;
+      }
 
-    return !!codeBlock;
+      result.isTableCell = true;
+    }
+
+    return result;
   }, [editor, end, start]);
 
   return (
@@ -161,7 +173,7 @@ function ToolbarActions() {
           <Href />
         </>
       )}
-      {!isCodeBlock && <Align enabled={toolbarVisible} />}
+      {!isCodeBlock && <Align enabled={toolbarVisible && !isTableCell} />}
       <TextColor focusEditor={focusEditor} toggleDisableEditorFocus={toggleDisableEditorFocus} />
       <BgColor focusEditor={focusEditor} toggleDisableEditorFocus={toggleDisableEditorFocus} />
     </div>

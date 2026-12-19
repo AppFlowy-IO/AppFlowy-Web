@@ -133,8 +133,8 @@ describe('Simple table block controls', () => {
     fireEvent.click(screen.getByText('document.plugins.simpleTable.moreActions.align'));
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'document.plugins.googleDrive.alignCenter' }));
     expect(CustomEditor.updateTableData).toHaveBeenCalledWith(mockEditor, 'table', {
-      row_aligns: { 0: TableAlignType.Center, 1: TableAlignType.Center },
-      column_aligns: { 0: TableAlignType.Center, 1: TableAlignType.Center, 2: TableAlignType.Center },
+      row_aligns: { 0: 'center', 1: 'center' },
+      column_aligns: { 0: 'center', 1: 'center', 2: 'center' },
     });
   });
 });

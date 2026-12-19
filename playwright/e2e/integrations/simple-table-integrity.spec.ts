@@ -1,0 +1,930 @@
+import { expect, Page } from '@playwright/test';
+import type * as Y from 'yjs';
+
+import { fixtureHTML, test as base } from '../../support/integrations-server';
+
+const initial = [
+  ['Alpha', 'Beta', 'Gamma'],
+  ['Delta', 'Echo', 'Fox'],
+  ['Golf', 'Hat', 'Ink'],
+];
+
+type Grid = { rows: string[][]; secondTable?: boolean; rowAligns?: Record<number, string>; widths?: Record<number, number> };
+const test = base.extend<{ grid: Grid; isolatedDraft: boolean }>({ grid: { rows: initial }, isolatedDraft: false });
+const seed = ({ rows, rowAligns, widths }: Grid) => ({
+  type: 'simple_table',
+  data: { row_aligns: rowAligns, column_widths: widths },
+  children: rows.map((row) => ({
+    type: 'simple_table_row',
+    data: {},
+    children: row.map((text) => ({
+      type: 'simple_table_cell',
+      data: {},
+      children: [{ type: 'paragraph', data: {}, children: [{ type: 'text', children: [{ text }] }] }],
+    })),
+  })),
+});
+const table = (page: Page) => page.locator('.simple-table').first();
+const cell = (page: Page, r: number, c: number) => table(page).locator('tr').nth(r).locator('td').nth(c);
+const undo = (page: Page) => page.keyboard.press('ControlOrMeta+z');
+const redo = (page: Page) => page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y');
+
+async function check(page: Page, expected: string[][]) {
+  await expect
+    .poll(() =>
+      table(page)
+        .locator('tr')
+        .evaluateAll((rows) =>
+          rows.map((row) => Array.from(row.querySelectorAll('td'), (td) => td.textContent?.replaceAll('\uFEFF', '')))
+        )
+    )
+    .toEqual(expected);
+}
+
+async function drag(page: Page, from: number[], to: number[]) {
+  const origin = cell(page, from[0], from[1]);
+
+  await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
+  await origin.hover();
+  const start = await origin.boundingBox();
+  const end = await cell(page, to[0], to[1]).boundingBox();
+
+  if (!start || !end) throw new Error('Missing table endpoints');
+  await page.mouse.move(start.x + 14, start.y + 17);
+  await page.mouse.down();
+  // Wait for the browser to anchor the selection before dragging across cells.
+  await expect.poll(() => origin.evaluate((td) => td.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
+  await page.mouse.move(end.x + 45, end.y + 17, { steps: 20 });
+  await page.mouse.up();
+  await expect(table(page).locator('.range-cell')).toHaveCount(
+    (Math.abs(from[0] - to[0]) + 1) * (Math.abs(from[1] - to[1]) + 1)
+  );
+}
+
+test.beforeEach(async ({ page, integrationsURL, grid, isolatedDraft }, info) => {
+  await page.route('**/table-test*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('block-link') })
+  );
+  const content = grid.secondTable ? [seed(grid), seed(grid)] : seed(grid);
+
+  const url = new URL('/table-test', integrationsURL);
+
+  url.searchParams.set('seed', JSON.stringify(content));
+  if (isolatedDraft) url.searchParams.set('isolatedDraft', '1');
+  await page.goto(url.href);
+  await expect(page.getByTestId('snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 90000 });
+  await expect(page.locator('html')).toHaveAttribute('data-dark-mode', String(info.project.name.endsWith('dark')));
+  await check(page, grid.rows);
+});
+
+for (const { name, from, to, key, expected } of [
+  {
+    name: 'Backspace',
+    from: [0, 0],
+    to: [1, 1],
+    key: 'Backspace',
+    expected: [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'Delete',
+    from: [0, 0],
+    to: [1, 1],
+    key: 'Delete',
+    expected: [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'reverse Delete',
+    from: [1, 0],
+    to: [0, 1],
+    key: 'Delete',
+    expected: [['', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'replace',
+    from: [0, 0],
+    to: [1, 1],
+    key: null,
+    expected: [['New', '', 'Gamma'], ['', '', 'Fox'], initial[2]],
+  },
+  {
+    name: 'same row',
+    from: [0, 0],
+    to: [0, 1],
+    key: 'Backspace',
+    expected: [['', '', 'Gamma'], initial[1], initial[2]],
+  },
+  {
+    name: 'single column',
+    from: [0, 0],
+    to: [1, 0],
+    key: 'Backspace',
+    expected: [['', 'Beta', 'Gamma'], ['', 'Echo', 'Fox'], initial[2]],
+  },
+]) {
+  test('rectangle preserves unselected cells, history and reload for ' + name, async ({ page }) => {
+    await drag(page, from, to);
+    if (key) await page.keyboard.press(key);
+    else await page.keyboard.type('New');
+
+    await check(page, expected);
+    await undo(page);
+    await check(page, initial);
+    await redo(page);
+    await check(page, expected);
+    await page.reload();
+    await check(page, expected);
+  });
+}
+
+test('selection highlights only the rectangle and clears when the caret moves', async ({ page }) => {
+  await drag(page, [0, 0], [1, 1]);
+  await expect(table(page).locator('.range-cell')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+  await expect
+    .poll(() =>
+      cell(page, 0, 2)
+        .locator('[data-slate-string]')
+        .evaluate((el) => getComputedStyle(el, '::selection').backgroundColor)
+    )
+    .toBe('rgba(0, 0, 0, 0)');
+  await cell(page, 2, 2).locator('.text-content').click();
+  await expect(table(page).locator('.range-cell')).toHaveCount(0);
+  await expect(table(page).locator('.simple-table-cell-selected')).toHaveText(['Ink']);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(table(page).locator('.simple-table-cell-selected')).toHaveText(['Hat']);
+});
+
+test('copy excludes cells outside the rectangle in plain text and HTML', async ({ page }) => {
+  await drag(page, [0, 0], [1, 1]);
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Alpha\tBeta\nDelta\tEcho');
+  const copied = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const html = await (await item.getType('text/html')).text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+
+    return Array.from(doc.querySelectorAll('tr'), (row) => Array.from(row.cells, (td) => td.textContent));
+  });
+
+  expect(copied).toEqual([
+    ['Alpha', 'Beta'],
+    ['Delta', 'Echo'],
+  ]);
+});
+
+test('bold toggles only the selected rectangle and survives undo and reload', async ({ page }) => {
+  await drag(page, [0, 0], [1, 1]);
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect(table(page).locator('strong')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect(table(page).locator('strong')).toHaveCount(0);
+  await undo(page);
+  await expect(table(page).locator('strong')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+  await page.reload();
+  await expect(table(page).locator('strong')).toHaveText(['Alpha', 'Beta', 'Delta', 'Echo']);
+});
+
+test.describe('paste into an empty table', () => {
+  const empty = initial.map((row) => row.map(() => ''));
+
+  test.use({ grid: { rows: empty } });
+
+  for (const { name, start, text, expected } of [
+    {
+      name: 'bottom-right paste grows the table in both directions',
+      start: 2,
+      text: 'A\tB\nC\tD',
+      expected: [
+        ['', '', '', ''],
+        ['', '', '', ''],
+        ['', '', 'A', 'B'],
+        ['', '', 'C', 'D'],
+      ],
+    },
+    {
+      name: 'blank rows retain their position between pasted values',
+      start: 0,
+      text: 'A\tB\n\nC\tD',
+      expected: [
+        ['A', 'B', ''],
+        ['', '', ''],
+        ['C', 'D', ''],
+      ],
+    },
+  ]) {
+    test(name, async ({ page }) => {
+      await cell(page, start, start).locator('.text-content').click();
+      await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+      await page.keyboard.press('ControlOrMeta+v');
+      await check(page, expected);
+      await undo(page);
+      await check(page, empty);
+      await redo(page);
+      await check(page, expected);
+      await page.reload();
+      await check(page, expected);
+    });
+  }
+});
+
+test('paste grows both axes, preserves empty records and can be undone as one edit', async ({ page }) => {
+  await cell(page, 2, 2).locator('.text-content').click();
+  await page.keyboard.press('End');
+  await page.evaluate(() => navigator.clipboard.writeText('A\tB\r\n\r\nC\tD\t\r\n'));
+  await page.keyboard.press('ControlOrMeta+v');
+  const expected = [
+    ['Alpha', 'Beta', 'Gamma', '', ''],
+    ['Delta', 'Echo', 'Fox', '', ''],
+    ['Golf', 'Hat', 'InkA', 'B', ''],
+    ['', '', '', '', ''],
+    ['', '', 'C', 'D', ''],
+  ];
+
+  await check(page, expected);
+  await undo(page);
+  await check(page, initial);
+  await redo(page);
+  await check(page, expected);
+  await page.reload();
+  await check(page, expected);
+});
+
+for (const action of ['Delete', 'Clear contents', 'Align']) {
+  test('immediate keyboard history after ' + action, async ({ page }) => {
+    await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
+    await cell(page, 1, 1).hover();
+    if (action === 'Align') {
+      await expect(page.getByTestId('hover-controls')).toHaveCSS('pointer-events', 'auto');
+      await page.getByTestId('drag-block').click();
+      await page.getByRole('button', { name: 'Align', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Center' }).click();
+    } else {
+      await page
+        .locator(
+          action === 'Delete'
+            ? '.simple-table-col-trigger-container .simple-table-action-btn'
+            : '.simple-table-row-trigger-container .simple-table-action-btn'
+        )
+        .click();
+      await page.getByRole('button', { name: action, exact: true }).click();
+    }
+
+    const verify = async () => {
+      if (action === 'Align')
+        await expect(table(page).locator('td[data-table-cell-horizontal-align=center]')).toHaveCount(9);
+      else
+        await check(
+          page,
+          action === 'Delete' ? initial.map((row) => [row[0], row[2]]) : [initial[0], ['', '', ''], initial[2]]
+        );
+    };
+
+    await verify();
+    await undo(page);
+    await check(page, initial);
+    await expect(table(page).locator('td[data-table-cell-horizontal-align=center]')).toHaveCount(0);
+    await redo(page);
+    await verify();
+    await page.reload();
+    await verify();
+  });
+}
+
+test('cut and paste a single column using the clipboard without touching adjacent values', async ({ page }) => {
+  await drag(page, [1, 0], [0, 0]);
+  await page.keyboard.press('ControlOrMeta+x');
+  await check(page, [['', 'Beta', 'Gamma'], ['', 'Echo', 'Fox'], initial[2]]);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Alpha\nDelta');
+  await cell(page, 0, 0).locator('.text-content').click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await check(page, initial);
+  await page.reload();
+  await check(page, initial);
+});
+
+test('ordinary text editing in one cell still respects the selected characters', async ({ page }) => {
+  await cell(page, 0, 0).locator('.text-content').dblclick();
+  await page.keyboard.type('Changed');
+  await check(page, [['Changed', 'Beta', 'Gamma'], initial[1], initial[2]]);
+});
+
+test('copy and paste preserve spaces at cell boundaries', async ({ page }) => {
+  await drag(page, [0, 0], [0, 1]);
+  await page.evaluate(() => navigator.clipboard.writeText('  A\tB  '));
+  await page.keyboard.press('ControlOrMeta+v');
+  const values = ['  A', 'B  '];
+
+  await check(page, [[...values, 'Gamma'], initial[1], initial[2]]);
+  await drag(page, [0, 0], [0, 1]);
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('  A\tB  ');
+  await drag(page, [1, 0], [1, 1]);
+  await page.keyboard.press('ControlOrMeta+v');
+  await check(page, [[...values, 'Gamma'], [...values, 'Fox'], initial[2]]);
+});
+
+test.describe('multiple tables', () => {
+  test.use({ grid: { rows: initial, secondTable: true } });
+
+  test('moving to another table releases the previous selection and handles Tab once', async ({ page }) => {
+    await drag(page, [0, 0], [1, 1]);
+    const second = page.locator('.simple-table').nth(1);
+
+    await second.locator('td .text-content').first().click();
+    await expect(table(page).locator('.simple-table-cell-selected')).toHaveCount(0);
+    await expect(second.locator('.simple-table-cell-selected')).toHaveText(['Alpha']);
+    await page.keyboard.press('Tab');
+    await expect(second.locator('.simple-table-cell-selected')).toHaveText(['Beta']);
+    await check(page, initial);
+  });
+});
+
+test.describe('table interactions', () => {
+  const button = (page: Page, name: string) =>
+    page.locator('.simple-table-context-menu').getByRole('button', { name, exact: true });
+
+  async function open(page: Page, kind: string, r = 1, c = 1) {
+    await cell(page, r, c).hover();
+    await table(page)
+      .getByRole('button', { name: kind + ' actions', exact: true })
+      .click();
+    await expect(page.locator('.simple-table-context-menu')).toBeVisible();
+  }
+
+  async function pull(page: Page, selector: string, dx: number, dy: number, cancel = false) {
+    const handle = table(page).locator(selector);
+
+    await handle.hover();
+    const rect = await handle.boundingBox();
+
+    if (!rect) throw Error('Missing handle');
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 20 });
+    await expect(table(page).locator('.simple-table-drag-preview')).toBeVisible();
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(table(page).locator('.simple-table-drag-preview')).toHaveCount(0);
+    await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+  }
+
+  for (const kind of ['Row', 'Column']) {
+    test('an incoming move cancels Delete in an open ' + kind + ' menu', async ({ page }) => {
+      await open(page, kind, 0, 0);
+      // Replay the child-array event from an older build after the menu captured its target.
+      await page.evaluate((axis) => {
+        const doc = (window as unknown as { __TEST_DOC__: Y.Doc }).__TEST_DOC__;
+        const document = doc.getMap('data').get('document') as Y.Map<unknown>;
+        const blocks = document.get('blocks') as Y.Map<Y.Map<string>>;
+        const meta = document.get('meta') as Y.Map<Y.Map<Y.Array<string>>>;
+        const children = meta.get('children_map')!;
+        const type = axis === 'Row' ? 'simple_table' : 'simple_table_row';
+
+        doc.transact(() => {
+          for (const block of blocks.values()) {
+            if (block.get('ty') !== type) continue;
+            const order = children.get(block.get('children')!)!;
+            const last = order.get(2);
+
+            order.delete(2);
+            order.insert(0, [last]);
+          }
+        }, 'remote');
+      }, kind);
+      const moved = kind === 'Row' ? [initial[2], initial[0], initial[1]] : initial.map(([a, b, c]) => [c, a, b]);
+
+      await check(page, moved);
+      await button(page, 'Delete').click();
+      await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+      await page.reload();
+      await check(page, moved);
+      await open(page, kind, 0, 0);
+      await button(page, 'Delete').click();
+      await check(page, kind === 'Row' ? moved.slice(1) : moved.map((row) => row.slice(1)));
+    });
+
+    test('shared ' + kind + ' grip opens the menu without permitting a move', async ({ page }) => {
+      await cell(page, 0, 0).hover();
+      const grip = table(page).getByRole('button', { name: kind + ' actions', exact: true });
+
+      await expect(grip).toHaveCSS('cursor', 'pointer');
+      await grip.hover();
+      await page.mouse.down();
+      await cell(page, 2, 2).hover();
+      await expect(table(page).locator('.simple-table-drag-preview')).toHaveCount(0);
+      await page.mouse.up();
+      await check(page, initial);
+      await open(page, kind, 0, 0);
+      await expect(button(page, 'Delete')).toBeEnabled();
+    });
+  }
+
+  test.describe('isolated draft', () => {
+    test.use({ isolatedDraft: true });
+    for (const row of [true, false]) {
+      test('reorder ' + (row ? 'row' : 'column') + ' keeps IDs and supports immediate history', async ({ page }) => {
+        const source = cell(page, 0, 0);
+        const id = await source.getAttribute('data-block-cell');
+
+        await source.hover();
+        await pull(
+          page,
+          row ? '.simple-table-row-trigger-container button' : '.simple-table-col-trigger-container button',
+          row ? 0 : 340,
+          row ? 84 : 0
+        );
+        const expected = row ? [initial[1], initial[2], initial[0]] : initial.map(([a, b, c]) => [b, c, a]);
+
+        await check(page, expected);
+        await expect(cell(page, row ? 2 : 0, row ? 0 : 2)).toHaveAttribute('data-block-cell', id!);
+        await undo(page);
+        await check(page, initial);
+        await redo(page);
+        await check(page, expected);
+        await page.reload();
+        await check(page, expected);
+      });
+    }
+  });
+
+  test('corner button explains both gestures and adds one row and column on click', async ({ page }) => {
+    await cell(page, 2, 2).hover();
+    const corner = table(page).getByRole('button', { name: 'Click to add a new row and column' });
+
+    await corner.hover();
+    await expect(corner).toHaveCSS('cursor', 'nwse-resize');
+    await expect(corner.locator('svg')).toBeVisible();
+    await expect(page.getByRole('tooltip')).toHaveText(
+      'Drag to add or remove rows and columns together. Click to add one of each.'
+    );
+    await corner.click();
+    await expect(page.getByRole('tooltip')).toBeHidden();
+    await check(page, [...initial.map((row) => [...row, '']), ['', '', '', '']]);
+    await undo(page);
+    await check(page, initial);
+  });
+
+  test('Escape before moving cancels the corner click and allows the next click', async ({ page }) => {
+    await cell(page, 2, 2).hover();
+    const corner = table(page).locator('.simple-table-add-corner-btn');
+
+    await corner.hover();
+    await page.mouse.down();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await check(page, initial);
+    await corner.click();
+    await check(page, [...initial.map((row) => [...row, '']), ['', '', '', '']]);
+  });
+
+  test('corner expands and shrinks only empty edges in one history step', async ({ page }) => {
+    const handle = '.simple-table-add-corner-btn';
+    const expanded = [...initial.map((row) => [...row, '', '']), Array(5).fill(''), Array(5).fill('')];
+
+    await cell(page, 2, 2).hover();
+    await pull(page, handle, 320, 73);
+    await check(page, expanded);
+    await undo(page);
+    await check(page, initial);
+    await redo(page);
+    await check(page, expanded);
+    await pull(page, handle, -480, -110);
+    await check(page, initial);
+    await undo(page);
+    await check(page, expanded);
+    await redo(page);
+    await page.reload();
+    await check(page, initial);
+  });
+
+  test('add bars resize independently and Escape cancels a drag', async ({ page }) => {
+    await cell(page, 1, 1).hover();
+    await pull(page, '.simple-table-add-row-btn', 0, 75, true);
+    await check(page, initial);
+    await pull(page, '.simple-table-add-row-btn', 0, 75);
+    const taller = [...initial, ['', '', ''], ['', '', '']];
+
+    await check(page, taller);
+    await pull(page, '.simple-table-add-col-btn', 160, 0);
+    await check(
+      page,
+      taller.map((row) => [...row, ''])
+    );
+    await pull(page, '.simple-table-add-row-btn', 0, -74);
+    await check(
+      page,
+      initial.map((row) => [...row, ''])
+    );
+    await pull(page, '.simple-table-add-col-btn', -160, 0);
+    await check(page, initial);
+  });
+
+  for (const kind of ['Row', 'Column']) {
+    test('Cell switches directly to ' + kind + ' without stacking menus', async ({ page }) => {
+      await open(page, 'Cell');
+      await expect(button(page, 'Cell background color')).toBeVisible();
+      if (kind === 'Row') {
+        await button(page, 'Align').hover();
+        await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeVisible();
+      }
+
+      await table(page).getByRole('button', { name: kind + ' actions' }).click();
+      await expect(button(page, kind === 'Row' ? 'Insert above' : 'Insert left')).toBeVisible();
+      await expect(page.locator('.simple-table-context-menu')).toHaveCount(1);
+      await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+      await expect(button(page, 'Cell background color')).toHaveCount(0);
+      await expect(table(page).locator('.simple-table-menu-selection.cell')).toHaveCount(0);
+      await expect(table(page).locator('.simple-table-menu-selection.' + kind.toLowerCase())).toBeVisible();
+      await button(page, 'Clear contents').click();
+      await check(page, initial.map((row, r) => row.map((text, c) => ((kind === 'Row' ? r : c) === 1 ? '' : text))));
+    });
+  }
+
+  for (const kind of ['Cell', 'Row', 'Column']) {
+    test(kind + ' actions release a previous cell selection', async ({ page }) => {
+      const selected = table(page).locator('.simple-table-cell-selected');
+      const outline = table(page).locator('.simple-table-menu-selection:visible');
+
+      await cell(page, 2, 0).locator('[data-slate-string]').click();
+      await expect(selected).toHaveText(['Golf']);
+      await open(page, kind, 0, 1);
+      await expect(selected).toHaveCount(0, { timeout: 3000 });
+      await expect(outline).toHaveCount(1);
+      await expect(outline).toHaveClass(new RegExp(kind.toLowerCase()));
+      await page.keyboard.press('Escape');
+      await expect(outline).toHaveCount(0);
+      await expect(selected).toHaveCount(0);
+      await cell(page, 1, 2).locator('[data-slate-string]').click();
+      await expect(selected).toHaveText(['Fox']);
+    });
+  }
+
+  test('column actions release a dragged range without changing the cells', async ({ page }) => {
+    await drag(page, [1, 0], [2, 1]);
+    await open(page, 'Column', 0, 2);
+    await expect(table(page).locator('.range-cell')).toHaveCount(0, { timeout: 3000 });
+    await expect(table(page).locator('.simple-table-menu-selection.column')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(table(page).locator('.simple-table-cell-selected')).toHaveCount(0);
+    await check(page, initial);
+  });
+
+  test('floating Align stays visible and disabled in cells and works in a paragraph', async ({ page }) => {
+    const toolbar = page.getByTestId('selection-toolbar');
+    const align = toolbar.getByRole('button', { name: 'Align', exact: true });
+
+    await cell(page, 1, 1).locator('[data-slate-string]').dblclick();
+    await expect(toolbar).toHaveCSS('opacity', '1');
+    await expect(align).toBeVisible();
+    await expect(align).toBeDisabled();
+    await expect(toolbar.getByRole('button', { name: 'Bold', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Second page' }).click();
+    await page.locator('[data-slate-string]').filter({ hasText: 'Notes' }).first().dblclick();
+    await expect(toolbar).toHaveCSS('opacity', '1');
+    await expect(align).toBeEnabled();
+    await align.click();
+    await page.getByRole('button', { name: 'Center', exact: true }).click();
+    await expect(page.locator('[data-slate-string]').first()).toHaveCSS('text-align', 'center');
+  });
+
+  test('cell actions outline only the target until dismissal', async ({ page }) => {
+    const target = cell(page, 1, 1);
+    const outline = table(page).locator('.simple-table-menu-selection.cell');
+
+    await open(page, 'Cell');
+    await expect(outline).toBeVisible();
+    await expect(outline).toHaveCSS('border-width', '2px');
+    await expect(outline).toHaveCSS('pointer-events', 'none');
+    await expect.poll(() => outline.boundingBox()).toEqual(await target.boundingBox());
+    await button(page, 'Align').hover();
+    await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+    await expect(button(page, 'Align')).toBeFocused();
+    await expect(outline).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(outline).toHaveCount(0);
+    await open(page, 'Cell', 0, 2);
+    await expect.poll(() => outline.boundingBox()).toEqual(await cell(page, 0, 2).boundingBox());
+    await page.getByRole('heading', { name: 'Design Backlog' }).click();
+    await expect(outline).toHaveCount(0);
+  });
+
+  test('Align checks and focuses the rendered direction and leaves mixed axes unchecked', async ({ page }) => {
+    const inspect = async (kind: string, direction?: string) => {
+      await open(page, kind);
+      await button(page, 'Align').focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('menuitemradio', { name: direction ?? 'Left' })).toBeFocused();
+      const checked = page.getByRole('menuitemradio', { checked: true });
+
+      if (direction) {
+        await expect(checked).toHaveText(direction);
+        await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCSS('text-align', direction.toLowerCase());
+      } else await expect(checked).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+      await expect(button(page, 'Align')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+    };
+
+    await open(page, 'Column');
+    await button(page, 'Align').click();
+    await page.getByRole('menuitemradio', { name: 'Center' }).click();
+    await inspect('Column', 'Center');
+    await inspect('Cell', 'Center');
+    await inspect('Row');
+    await open(page, 'Row');
+    await button(page, 'Align').click();
+    await page.getByRole('menuitemradio', { name: 'Right' }).click();
+    await inspect('Row', 'Right');
+    await inspect('Cell', 'Right');
+    await inspect('Column');
+  });
+
+  test.describe('empty cell caret', () => {
+    test.use({
+      grid: {
+        rows: initial.map(([first]) => [first, '', '']),
+        rowAligns: { 0: 'left', 1: 'center', 2: 'right' },
+        widths: { 2: 36 },
+      },
+    });
+
+    test('the narrow cell button leaves adjacent rows clickable', async ({ page }) => {
+      for (const row of [2, 1, 0, 1]) {
+        const target = cell(page, row, 2);
+
+        await target.click({ timeout: 3000 });
+        await expect(target).toHaveClass(/simple-table-cell-selected/);
+        await expect(table(page).getByRole('button', { name: 'Cell actions' })).toBeVisible();
+      }
+    });
+
+    for (const column of [1, 2]) {
+      test('editing stays visible beside Cell actions in column ' + column, async ({ page }) => {
+        for (const row of [2, 1, 0]) {
+          const target = cell(page, row, column);
+          const action = table(page).getByRole('button', { name: 'Cell actions' });
+
+          await target.hover();
+          await expect(action).toBeVisible();
+          await target.click({ timeout: 3000 });
+          const caretIsClear = () =>
+            target.evaluate((td) => {
+              const selection = window.getSelection();
+
+              if (!selection?.isCollapsed || !td.contains(selection.anchorNode)) return false;
+              const caret = selection.getRangeAt(0).getBoundingClientRect();
+              const hit = document.elementFromPoint(caret.x, caret.y + caret.height / 2);
+
+              return caret.height > 0 && td.contains(hit);
+            });
+
+          await expect.poll(caretIsClear, { timeout: 2000 }).toBe(true);
+          await page.keyboard.type('x');
+          await expect(target).toHaveText('x');
+          await expect.poll(caretIsClear, { timeout: 2000 }).toBe(true);
+          await page.keyboard.press('Backspace');
+          await expect.poll(caretIsClear, { timeout: 2000 }).toBe(true);
+          await action.click();
+          await expect(button(page, 'Align')).toBeVisible();
+          await page.keyboard.press('Escape');
+        }
+      });
+    }
+  });
+
+  test.describe('Flutter row alignment', () => {
+    test.use({ grid: { rows: initial, rowAligns: { 0: 'left', 1: 'center', 2: 'right' } } });
+
+    test('row menu shows the saved direction for each row, including after a cell override', async ({ page }) => {
+      const inspect = async (r: number, direction: string) => {
+        await open(page, 'Row', r, 0);
+        await button(page, 'Align').hover();
+        const selected = page.getByRole('menuitemradio', { checked: true });
+
+        await expect(selected).toHaveText(direction);
+        await expect(selected.locator('[data-slot="dropdown-menu-tick"]')).toBeVisible();
+        await expect(cell(page, r, 0).locator('[data-slate-string]')).toHaveCSS('text-align', direction.toLowerCase());
+        await page.keyboard.press('Escape');
+        await expect(selected).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+      };
+
+      await inspect(0, 'Left');
+      await inspect(1, 'Center');
+      await inspect(2, 'Right');
+      await open(page, 'Cell');
+      await button(page, 'Align').click();
+      await page.getByRole('menuitemradio', { name: 'Right' }).click();
+      await page.reload();
+      await inspect(1, 'Center');
+      await open(page, 'Cell');
+      await button(page, 'Align').hover();
+      await expect(page.getByRole('menuitemradio', { name: 'Right' })).toBeChecked();
+      await expect(cell(page, 1, 1).locator('[data-slate-string]')).toHaveCSS('text-align', 'right');
+    });
+  });
+
+  test('latest axis alignment wins, individual alignment stays local', async ({ page }) => {
+    const align = async (kind: string, name: string) => {
+      await open(page, kind);
+      await button(page, 'Align').hover();
+      await page.getByRole('menuitemradio', { name, exact: true }).click();
+    };
+
+    const aligned = (r: number, c: number, value: string) =>
+      expect(cell(page, r, c)).toHaveAttribute('data-table-cell-horizontal-align', value);
+
+    await align('Column', 'Center');
+    await aligned(1, 1, 'center');
+    await align('Row', 'Right');
+    await aligned(1, 1, 'right');
+    await aligned(0, 1, 'center');
+    await align('Column', 'Left');
+    await aligned(1, 1, 'left');
+    await aligned(1, 0, 'right');
+    await align('Cell', 'Right');
+    await aligned(1, 1, 'right');
+    await align('Row', 'Center');
+    await page.reload();
+    await aligned(1, 1, 'right');
+    await aligned(1, 0, 'center');
+    const reset = page.getByRole('menuitem', { name: 'Reset alignment' });
+
+    await open(page, 'Cell');
+    await button(page, 'Align').hover();
+    await expect(reset).toBeEnabled();
+    await reset.click();
+    await aligned(1, 1, 'center');
+    await open(page, 'Cell');
+    await button(page, 'Align').hover();
+    await expect(page.getByRole('menuitemradio', { name: 'Center' })).toBeChecked();
+    await expect(reset).toBeVisible();
+    await expect(reset).toBeDisabled();
+  });
+
+  test('cell colors and Clear contents leave neighbors intact', async ({ page }) => {
+    const target = cell(page, 1, 1);
+    const style = () => target.evaluate((el) => [el.style.color, el.style.backgroundColor]);
+
+    for (const name of ['Text color', 'Cell background color']) {
+      await open(page, 'Cell');
+      await button(page, name).click();
+      await page.getByRole('menuitemradio', { name: 'Purple' }).click();
+    }
+
+    const colors = await style();
+
+    expect(colors.every(Boolean)).toBe(true);
+    const ink = (r: number, c: number) =>
+      cell(page, r, c)
+        .locator('[data-slate-string]')
+        .evaluate((el) => getComputedStyle(el).color);
+
+    expect(await ink(1, 1)).not.toBe(await ink(1, 0));
+    await open(page, 'Cell');
+    await button(page, 'Clear contents').click();
+    await check(page, [initial[0], ['Delta', '', 'Fox'], initial[2]]);
+    await undo(page);
+    await check(page, initial);
+    await page.reload();
+    await check(page, initial);
+    expect(await style()).toEqual(colors);
+    await page.getByRole('checkbox', { name: 'Read only' }).check();
+    await target.hover();
+    await expect(
+      table(page).locator('.simple-table-action-btn,.simple-table-cell-actions,.simple-table-add-row-btn')
+    ).toHaveCount(0);
+  });
+
+  for (const kind of ['Row', 'Column']) {
+    test(kind + ' keeps its circular grip and compact menu icons', async ({ page }) => {
+      await cell(page, 0, 0).hover();
+      const grip = table(page).getByRole('button', { name: kind + ' actions' });
+
+      await expect(grip).toHaveCSS('width', '20px');
+      await expect(grip).toHaveCSS('height', '20px');
+      await expect(grip).toHaveCSS('border-radius', '50%');
+      await expect(grip.locator('svg')).toHaveCSS('width', '14px');
+      await expect(grip.locator('path')).toHaveAttribute('d', kind === 'Row' ? 'M4 5.5h6M4 8.5h6' : 'M5.5 4v6M8.5 4v6');
+      await grip.click();
+      await expect(grip).toHaveCSS('border-radius', '50%');
+      await expect(button(page, 'Delete')).toHaveCSS('border-radius', '6px');
+      await expect(button(page, 'Delete')).toHaveCSS('height', '30px');
+      if (kind === 'Column') {
+        const distribute = button(page, 'Distribute columns evenly');
+
+        await distribute.hover();
+        await expect(distribute.locator('.simple-table-image-icon')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(distribute.locator('img')).toHaveJSProperty('naturalWidth', 16);
+      }
+
+      await expect(button(page, 'Delete').locator('.simple-table-menu-icon')).toHaveCSS('width', '16px');
+      await expect(button(page, 'Color').locator('.simple-table-menu-color-icon')).toHaveCSS('border-radius', '50%');
+      await expect(button(page, 'Align').locator('.submenu-arrow')).toHaveCSS('width', '12px');
+      await button(page, 'Align').hover();
+      await expect(page.getByRole('menuitemradio', { name: 'Center' }).locator('svg').first()).toHaveCSS(
+        'width',
+        '16px'
+      );
+    });
+  }
+
+  for (const kind of ['Row', 'Column', 'Cell']) {
+    test(kind + ' background has a blank default swatch and resets after reload', async ({ page }) => {
+      const palette = async () => {
+        await open(page, kind);
+        await button(page, kind === 'Cell' ? 'Cell background color' : 'Color').click();
+      };
+
+      const blank = page.locator('.simple-table-color-swatch').first();
+      const purple = page.getByRole('menuitemradio', { name: 'Purple' });
+      const target = kind === 'Row' ? table(page).locator('tr').nth(1) : cell(page, 1, 1);
+      const background = () => target.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const initialColor = await background();
+
+      await palette();
+      await expect(blank).toHaveAccessibleName('Default');
+      await expect(blank).toHaveText('');
+      await expect(blank).toBeChecked();
+      await expect(blank).toHaveCSS('border-width', '2px');
+      await expect(blank).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await purple.click();
+      await expect.poll(background).not.toBe(initialColor);
+      await palette();
+      await expect(purple).toBeChecked();
+      await expect(blank).not.toBeChecked();
+      await blank.click();
+      await expect.poll(background).toBe(initialColor);
+      await page.reload();
+      await expect.poll(background).toBe(initialColor);
+      await palette();
+      await expect(blank).toBeChecked();
+    });
+  }
+
+  test('alignment hover keeps the checkmark and only keyboard navigation shows an outline', async ({ page }) => {
+    await open(page, 'Column');
+    await button(page, 'Align').focus();
+    await page.keyboard.press('ArrowRight');
+    const left = page.getByRole('menuitemradio', { name: 'Left' });
+    const center = page.getByRole('menuitemradio', { name: 'Center' });
+
+    await expect(left).toBeFocused();
+    await expect(left).toHaveCSS('outline-width', '2px');
+    await center.hover();
+    await expect(center).toBeFocused();
+    await expect(center).toHaveCSS('outline-width', '0px');
+    await expect(center).toHaveCSS('border-radius', '6px');
+    await expect(center).toHaveCSS('height', '30px');
+    await expect(left).toBeChecked();
+    await expect(center).not.toBeChecked();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemradio', { name: 'Right' })).toHaveCSS('outline-width', '2px');
+  });
+
+  test('first row menu uses shared controls and keyboard navigation', async ({ page }) => {
+    await open(page, 'Row', 0, 0);
+    const toggle = page.getByRole('switch', { name: 'Header row' });
+
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(table(page)).toHaveClass(/enable-header-row/);
+    await button(page, 'Align').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('menuitemradio', { name: 'Left' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+    await expect(button(page, 'Align')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
+  });
+
+  test.describe('wide grid', () => {
+    test.use({ grid: { rows: initial.map((row) => [...row, ...row, ...row]) } });
+    test('fit uses all available width, preserves content and supports history', async ({ page, grid }) => {
+      const overflow = () =>
+        table(page)
+          .locator('.simple-table-scroll-container')
+          .evaluate((el) => el.scrollWidth - el.clientWidth);
+
+      expect(await overflow()).toBeGreaterThan(0);
+      await open(page, 'Column');
+      await button(page, 'Set to page width').click();
+      await expect.poll(overflow).toBe(0);
+      await undo(page);
+      await expect.poll(overflow).toBeGreaterThan(0);
+      await redo(page);
+      await page.reload();
+      await check(page, grid.rows);
+      await expect.poll(overflow).toBe(0);
+    });
+  });
+});
