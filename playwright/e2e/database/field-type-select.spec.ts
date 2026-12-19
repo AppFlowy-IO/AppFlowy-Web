@@ -19,6 +19,44 @@ import {
 } from '../../support/field-type-test-helpers';
 
 test.describe('Field Type - Select (SingleSelect/MultiSelect)', () => {
+  test('keeps both CJK labels inside a default multiselect cell and scrolls narrower cells', async ({ page, request }) => {
+    await loginAndCreateGrid(page, request, generateRandomEmail());
+    await addNewProperty(page, FieldType.MultiSelect);
+    const fieldId = await getLastFieldId(page);
+    const cell = getCellsForField(page, fieldId).first();
+    const tags = cell.locator('.select-option-cell');
+    const labels = ['確認 검토', '削除用 임시'];
+
+    await cell.click();
+    const input = page.getByTestId('select-option-menu').locator('input').first();
+
+    for (const label of labels) {
+      await input.fill(label);
+      await input.press('Enter');
+      await expect(tags.getByText(label, { exact: true })).toBeVisible();
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(input).toBeHidden();
+    await page.mouse.move(0, 0);
+    await expect.poll(() => tags.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    for (const label of labels) {
+      const text = tags.getByText(label, { exact: true });
+
+      expect(await text.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+
+    await tags.evaluate((node) => { node.style.width = '100px'; });
+    await expect(tags).toHaveCSS('text-overflow', 'ellipsis');
+    await tags.hover();
+    await expect(tags).toHaveCSS('overflow-x', 'auto');
+    await tags.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+    expect(await tags.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await cell.click();
+    await expect(input).toBeVisible();
+    await expect(page.getByTestId('select-option-menu')).toContainText(labels[1]);
+  });
+
   test('RichText ↔ SingleSelect field type switching works without errors', async ({
     page,
     request,

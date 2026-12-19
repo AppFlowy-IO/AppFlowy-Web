@@ -40,9 +40,17 @@ export function SelectOptionCell({
         const option = typeOption?.options?.find((option) => option?.id === id);
 
         if (!option) return null;
+
+        // Inline boxes let the cell ellipsize between tags. A clipped flex row
+        // can instead cut through a glyph in the last visible tag.
         return (
-          <div key={option.id} className={'min-w-fit max-w-[120px]'}>
+          <div
+            key={option.id}
+            title={option.name}
+            className={cn('max-w-[min(120px,100%)]', !wrap && 'ms-1 inline-block align-middle first:ms-0')}
+          >
             <Tag
+              compact={!wrap && selected.length > 1}
               bgColor={SelectOptionColorMap[option.color]}
               textColor={SelectOptionFgColorMap[option.color]}
               label={option.name}
@@ -50,7 +58,7 @@ export function SelectOptionCell({
           </div>
         );
       }),
-    [typeOption]
+    [typeOption, wrap]
   );
 
   const isEmpty = !typeOption || !selectOptionIds?.length;
@@ -67,13 +75,13 @@ export function SelectOptionCell({
       style={style}
       data-testid={`select-option-cell-${rowId}-${fieldId}`}
       className={cn(
-        'select-option-cell flex w-full items-center gap-1',
+        'select-option-cell w-full',
         isEmpty && placeholder ? 'text-text-tertiary' : '',
         wrap
-          ? 'flex-wrap overflow-x-hidden'
+          ? 'flex flex-wrap items-center gap-1 overflow-x-hidden'
           : // Scrollable only while hovered or focused (or on touch screens): a
             // scroll container at rest costs Chrome two compositor layers per cell.
-            'appflowy-hidden-scroller h-full w-full flex-nowrap overflow-x-hidden overflow-y-hidden hover:overflow-x-auto focus-within:overflow-x-auto [@media(hover:none)]:overflow-x-auto'
+            'appflowy-hidden-scroller h-full content-center truncate hover:overflow-x-auto focus-within:overflow-x-auto [@media(hover:none)]:overflow-x-auto'
       )}
     >
       {isEmpty ? placeholder || null : renderSelectedOptions(selectOptionIds)}

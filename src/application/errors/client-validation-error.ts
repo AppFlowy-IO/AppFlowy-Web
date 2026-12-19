@@ -5,7 +5,7 @@ export const clientValidationMessages = {
   FORM_DEEP_DUPLICATE_UNAVAILABLE:
     'This page contains a Form and cannot be duplicated yet because its Form settings would not be preserved.',
   FORM_DEEP_DUPLICATE_CHECK_FAILED:
-    'Could not verify that this database can be duplicated safely. Refresh the page and try again.',
+    'Could not check whether this item can be duplicated. Refresh the page and try again.',
   ATOMIC_CREATION_OFFLINE: 'Connect to the internet to create this item.',
   DASHBOARD_VIEW_CREATION_OFFLINE: 'Connect to the internet to create dashboard widget views.',
   ATOMIC_CREATION_SERVER_UPGRADE: 'Update the server to use this creation feature.',
@@ -18,6 +18,7 @@ export const clientValidationMessages = {
 } as const;
 
 const translationKeys: Partial<Record<keyof typeof clientValidationMessages, string>> = {
+  FORM_DEEP_DUPLICATE_CHECK_FAILED: 'moreAction.duplicateCheckFailed',
   ATOMIC_CREATION_OFFLINE: 'atomicCreation.offline',
   DASHBOARD_VIEW_CREATION_OFFLINE: 'databaseViewCreation.dashboardOnlineRequired',
   ATOMIC_CREATION_SERVER_UPGRADE: 'atomicCreation.serverUpgrade',
