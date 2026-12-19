@@ -27,10 +27,11 @@ const plan: ServerSlidePlan = {
     templateSlideId: 'brand-layout', points: [], sourceIds: ['paragraph'], notes: '', warnings: [] }],
 };
 
-async function openTemplateSetup(page: Page, failFirstAnalysis: boolean) {
+async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes = [theme]) {
   const requests: string[] = [];
   const errors: string[] = [];
   const generated: GenerationRequest[] = [];
+  const assessments: GenerationRequest[] = [];
   const approved = template(3);
 
   page.on('pageerror', (error) => errors.push(error.message));
@@ -41,7 +42,7 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean) {
     const reply = (data: unknown) => route.fulfill({ json: { code: 0, data } });
 
     if (endpoint === 'status') return reply({
-      schemaVersion: 1, plan: 'paid', isPro: true, promptBundleVersion: 'fixture', themes: [theme], slideSchemas: [1],
+      schemaVersion: 1, plan: 'paid', isPro: true, promptBundleVersion: 'fixture', themes, slideSchemas: [1],
       remainingSlides: 30, maxSlides: 30, aiResponses: { accountingReady: true, remaining: 10 },
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
     });
@@ -81,7 +82,7 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean) {
     });
     if (endpoint === 'reusable') return reply(null);
     if (endpoint === 'slides/assess') {
-      expect(request.postDataJSON().style).toEqual(approved.reference);
+      assessments.push(request.postDataJSON());
       return reply({ assessment: { condition: 'concise', recommendedSlideCount: 1 }, sourceRevision: 'source-v1', promptBundleVersion: 'fixture', coverage: [] });
     }
 
@@ -112,14 +113,49 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean) {
     </script></body></html>`,
   }));
   await page.goto('/template-generation-fixture');
-  return { requests, generated, approved, errors };
+  return { requests, generated, approved, errors, assessments };
 }
+
+test('a fresh source check reports lookup and opening separately without submitting a new job', async ({ page }) => {
+  const { requests, generated, assessments, errors } = await openTemplateSetup(page, false);
+  const progress = page.locator('footer').getByRole('status');
+  let finishLookup!: () => void;
+  let finishScene!: () => void;
+  const lookup = new Promise<void>((resolve) => { finishLookup = resolve; });
+  const scene = new Promise<void>((resolve) => { finishScene = resolve; });
+
+  await page.route('**/reusable', async (route) => {
+    await lookup;
+    await route.fulfill({ json: { code: 0, data: {
+      id: 'saved', kind: 'slides', state: 'succeeded', artifactId: 'deck', resultVersion: 1,
+    } } });
+  });
+  await page.route('**/artifacts/deck/scene?*', async (route) => {
+    await scene;
+    await route.fallback();
+  });
+
+  await page.getByRole('button', { name: 'Generate presentation', exact: true }).click();
+  try {
+    await expect(progress).toHaveText('Checking for a saved presentation…');
+    expect(requests).toEqual(['sources']);
+    finishLookup();
+    await expect(progress).toHaveText('Opening your presentation…');
+    await expect(page.getByRole('textbox', { name: 'Additional instructions' })).toBeDisabled();
+  } finally {
+    finishLookup();
+    finishScene();
+  }
+
+  await expect(page.getByRole('heading', { name: plan.title, exact: true })).toBeVisible();
+  expect({ generated, assessments, errors }).toEqual({ generated: [], assessments: [], errors: [] });
+});
 
 for (const failFirstAnalysis of [false, true]) {
   const scenario = failFirstAnalysis ? 'after retrying failed theme analysis' : 'on the first analysis';
 
   test(`uploads a PowerPoint template and generates the deck with the approved design ${scenario}`, async ({ page }) => {
-    const { requests, generated, approved, errors } = await openTemplateSetup(page, failFirstAnalysis);
+    const { requests, generated, approved, errors, assessments } = await openTemplateSetup(page, failFirstAnalysis);
     const importTemplate = page.getByRole('button', { name: 'Import template', exact: true });
 
     await expect(importTemplate).toBeEnabled({ timeout: 60_000 });
@@ -136,6 +172,8 @@ for (const failFirstAnalysis of [false, true]) {
       await expect(retry).toBeVisible();
       await expect(useTemplate).toBeDisabled();
       await expect(generate).toBeDisabled();
+      await page.getByRole('textbox', { name: 'Additional instructions' }).fill('Use six slides');
+      await expect(retry).toBeVisible();
       await retry.click();
     }
 
@@ -145,6 +183,7 @@ for (const failFirstAnalysis of [false, true]) {
     await generate.click();
     await expect(page.getByRole('heading', { name: plan.title, exact: true })).toBeVisible();
     await expect(page.locator('.ps-preview-main .ps-scene')).toContainText('Launch milestones');
+    expect(assessments.map((body) => body.style)).toEqual([approved.reference]);
     expect(generated).toHaveLength(1);
     expect(generated[0]).toMatchObject({
       style: approved.reference, options: { design: 'template' }, sources: [{ pageId: 'page', expectedRevision: 'native' }],
@@ -155,3 +194,50 @@ for (const failFirstAnalysis of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+async function uploadForReview(page: Page) {
+  const select = page.getByRole('button', { name: 'Import template', exact: true });
+
+  await select.click();
+  await page.getByLabel('Import presentation template', { exact: true }).setInputFiles(
+    path.resolve('playwright/live-presentation/fixtures', fileName)
+  );
+  const approve = page.getByRole('button', { name: 'Use this template', exact: true });
+
+  await expect(approve).toBeEnabled();
+  return { select, approve };
+}
+
+test('reselecting Import template keeps the edited review draft', async ({ page }) => {
+  const { requests, generated } = await openTemplateSetup(page, false);
+  const { select, approve } = await uploadForReview(page);
+  const name = page.getByRole('textbox', { name: 'Template name' });
+
+  await name.click();
+  await name.press('End');
+  await page.keyboard.type(' revised');
+  await select.click();
+  await expect(name).toHaveValue('Brand template revised', { timeout: 2000 });
+  await expect(approve).toBeEnabled();
+  expect(requests.filter((item) => item === analyze)).toHaveLength(1);
+  expect(generated).toHaveLength(0);
+});
+
+test('Let AI choose clears an approved template even without catalog themes', async ({ page }) => {
+  const { generated, assessments, errors } = await openTemplateSetup(page, false, []);
+  const { approve } = await uploadForReview(page);
+
+  await approve.click();
+  await expect(approve).toHaveCount(0);
+  await page.getByRole('button', { name: 'Let AI choose', exact: true }).click();
+  await page.getByRole('button', { name: 'Generate presentation', exact: true }).click();
+  await expect.poll(() => generated.length).toBe(1);
+  expect(assessments).toHaveLength(1);
+  for (const body of [assessments[0], generated[0]]) {
+    expect(body.options.design).toBe('auto');
+    expect(body.style).toBeUndefined();
+    expect(body.options.themeId).not.toBe(theme.id);
+  }
+
+  expect(errors).toEqual([]);
+});

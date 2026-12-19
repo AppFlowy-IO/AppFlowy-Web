@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 import { expect, type Page, type Request } from '@playwright/test';
 
+import { mockEmojiStylesheet } from './emoji-stylesheet';
 import { fixtureHTML, test as base } from './integrations-server';
 
 import type { IntegrationConnection, IntegrationProvider } from '../../src/application/integrations/types';
@@ -68,18 +69,10 @@ export const test = base.extend<{ connectionApp: ConnectionApp }>({
       const url = new URL(request.url());
 
       if (url.origin === appOrigin && !url.pathname.startsWith('/api/')) return route.continue();
-      // global.css imports this stylesheet. Keep the OAuth fixture entirely offline.
-      if (
-        request.method() === 'GET' &&
-        request.resourceType() === 'stylesheet' &&
-        url.href === 'https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap'
-      ) {
-        return route.fulfill({ contentType: 'text/css', body: '' });
-      }
-
       unexpectedRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
       await route.abort('blockedbyclient');
     });
+    await mockEmojiStylesheet(context);
     await context.route(`${appOrigin}/connections-fixture`, (route) =>
       route.fulfill({
         contentType: 'text/html',

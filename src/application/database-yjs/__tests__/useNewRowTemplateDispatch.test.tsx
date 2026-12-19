@@ -7,6 +7,7 @@ import {
   CloudRowCreationIntent,
   CommittedRowActivationError,
 } from '@/application/database-yjs/creation/create-row';
+import { databaseDocument } from '@/application/database-yjs/creation/row-template-graph-data';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
 import { TextFilterCondition } from '@/application/database-yjs/fields';
@@ -15,6 +16,8 @@ import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { getMetaIdMap, getRowKey } from '@/application/database-yjs/row_meta';
 import { DatabaseRowTemplateStore } from '@/application/database-yjs/template';
 import templateInterop from '@/application/database-yjs/template/__tests__/fixtures/row_template_interop.json';
+import { DraftDatabase } from '@/application/database-yjs/template/draft-database';
+import { blankTemplateDatabase } from '@/application/database-yjs/template/draft-layout';
 import { getCachedProviderDoc } from '@/application/db';
 import {
   CoverType,
@@ -186,6 +189,78 @@ function createWrapper(context: DatabaseContextState): ({ children }: { children
 }
 
 describe('useNewRowDispatch database templates', () => {
+  it('uses current source templates and view defaults when creating from a linked draft', async () => {
+    const archive = blankTemplateDatabase(DatabaseViewLayout.Grid, 'Release notes');
+    const id = archive.views[0].id;
+    const source = databaseDocument(
+      archive,
+      archive.views,
+      archive.database_id,
+      new Map(archive.rows.map((row) => [String(row.id), String(row.id)]))
+    ) as YDoc;
+    const database = source.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const store = new DatabaseRowTemplateStore(database);
+    const daily = addTemplate(database, { makeDefault: true });
+    const weekly = store.upsert({
+      ...daily,
+      name: 'Weekly review',
+      templateId: '70000000-0000-4000-8000-000000000007',
+      docViewId: '80000000-0000-4000-8000-000000000008',
+      isDocumentEmpty: false,
+      documentData: documentSnapshot,
+    });
+    const draft = new DraftDatabase({ ...archive, rows: [] }, 'draft', true, jest.fn());
+
+    draft.setPermission(id, id);
+    const legacyBody = new Y.Doc() as YDoc;
+    const disconnect = draft.connectSource(source, id, {
+      loadRowDocument: async () => {
+        source.databaseRestoreId = 'restored-while-loading';
+        return legacyBody;
+      },
+    });
+    const { result, unmount } = renderHook(() => useNewRowDispatch(), {
+      wrapper: createWrapper({
+        readOnly: false,
+        databaseDoc: draft.doc,
+        databasePageId: id,
+        activeViewId: id,
+        rowMap: {},
+        workspaceId: 'workspace-id',
+        createRow: async (key) => new Y.Doc({ guid: key }) as YDoc,
+      }),
+    });
+
+    try {
+      await act(async () => {
+        await result.current({});
+        store.setViewDefault(id, weekly.templateId);
+        await result.current({});
+        store.setViewDefault(id, '');
+        await result.current({});
+        await result.current({ templateId: daily.templateId });
+      });
+      expect(mockCreateCloudRow.mock.calls.map(([intent]) => intent.template?.templateId)).toEqual([
+        daily.templateId,
+        weekly.templateId,
+        undefined,
+        daily.templateId,
+      ]);
+      expect(mockCreateCloudRow.mock.calls[1][0].documentState).toBeInstanceOf(Uint8Array);
+      store.upsert({ ...weekly, documentData: undefined });
+      await expect(result.current({ templateId: weekly.templateId })).rejects.toThrow('Linked template source changed');
+      disconnect();
+      await expect(result.current({})).rejects.toThrow('Linked template source is unavailable');
+      expect(mockCreateCloudRow).toHaveBeenCalledTimes(4);
+    } finally {
+      unmount();
+      disconnect();
+      legacyBody.destroy();
+      draft.dispose();
+      source.destroy();
+    }
+  });
+
   it('retries a published calendar draft with its latest edits and repairs reciprocal links without duplicating it', async () => {
     const { doc, database } = createDatabaseDoc(DatabaseViewLayout.Calendar);
     const template = addTemplate(database, { empty: false });

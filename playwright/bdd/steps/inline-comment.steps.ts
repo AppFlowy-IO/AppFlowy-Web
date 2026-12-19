@@ -125,7 +125,7 @@ After({ tags: '@inline-comment' }, async ({ page }) => {
 });
 
 Given('inline comment loading is paused', async ({ page }) => {
-  let release = () => undefined;
+  let release: () => void = () => undefined;
   const resumed = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -440,6 +440,30 @@ Then('the comments panel is closed', async ({ page }) => {
 
 When('I open the comments panel from the page header', async ({ page }) => {
   await openCommentsPanel(page);
+});
+
+Then('the page menu and document width options fit beside the comments panel', async ({ page }) => {
+  const surface = activePage(page);
+  const expectBesidePanel = async (menu: Locator) => {
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    // The fixed sidebar can hide a menu that is entirely within the viewport.
+    await expect.poll(async () => {
+      const [box, panel] = await Promise.all([menu.boundingBox(), sidebar(page).boundingBox()]);
+
+      return box && panel && box.x + box.width <= panel.x;
+    }).toBe(true);
+  };
+
+  await surface.locator('.appflowy-top-bar').getByTestId('page-more-actions').click();
+  const lock = surface.getByTestId('more-page-lock');
+
+  await expectBesidePanel(surface.getByRole('menu').filter({ has: lock }));
+  await surface.getByTestId('document-width-action').hover();
+  await expectBesidePanel(surface.getByTestId('document-width-menu'));
+  await surface.getByTestId('document-width-apply').click({ trial: true });
+  await surface.keyboard.press('Escape');
+  await surface.keyboard.press('Escape');
+  await expect(lock).toBeHidden();
 });
 
 When('I close the comments panel', async ({ page }) => {

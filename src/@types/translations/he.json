@@ -2170,7 +2170,9 @@
     },
     "emptyValue": "ריק",
     "groups": {
-      "count": "{{count}} קבוצות",
+      "count_one": "{{count}} קבוצה",
+      "count_two": "{{count}} קבוצות",
+      "count_other": "{{count}} קבוצות",
       "hideAll": "הסתרת הכול",
       "hideGroup": "הסתרת הקבוצה",
       "noGroups": "אין קבוצות",

@@ -231,6 +231,27 @@ export function removeRangeWithTxn(editor: YjsEditor, sharedRoot: YSharedRoot, r
   const operations: (() => void)[] = [];
   const isSameBlock = startBlock[0].blockId === endBlock[0].blockId;
 
+  // A range ending at the next paragraph's start excludes its text. Keep its
+  // Y.Text attached so concurrent edits to that paragraph survive the deletion.
+  if (
+    !isSameBlock &&
+    startBlock[0].type === BlockType.Paragraph &&
+    endBlock[0].type === BlockType.Paragraph &&
+    Path.isSibling(startBlock[1], endBlock[1]) &&
+    Editor.isStart(editor, startRange.anchor, startBlock[1]) &&
+    Range.isCollapsed(endRange)
+  ) {
+    Transforms.select(editor, endRange.focus);
+    for (const [block, path] of [startBlock, ...middleBlocks]) {
+      if (Path.isSibling(path, endBlock[1])) {
+        operations.push(() => deleteBlock(sharedRoot, block.blockId as string));
+      }
+    }
+
+    executeOperations(sharedRoot, operations, 'removeRange');
+    return;
+  }
+
   operations.push(() => {
     deleteSlateRangeInBlock(sharedRoot, editor, startBlock[0], startRange);
     if (!isSameBlock) {

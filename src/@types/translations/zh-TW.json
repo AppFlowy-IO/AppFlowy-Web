@@ -72,7 +72,10 @@
     "LogInWithGoogle": "使用 Google 登入",
     "LogInWithGithub": "使用 Github 登入",
     "LogInWithDiscord": "使用 Discord 登入",
-    "loginAsGuestButtonText": "以訪客身分登入"
+    "loginAsGuestButtonText": "以訪客身分登入",
+    "signInWithPassword": "使用密碼登入",
+    "enterPasswordTip": "以 <email /> 登入",
+    "continueToSignInWithPassword": "繼續"
   },
   "workspace": {
     "chooseWorkspace": "選擇你的工作區",
@@ -121,7 +124,11 @@
     "unPublish": "取消發佈",
     "exportAsTab": "導出為",
     "publishTab": "發佈",
-    "shareTab": "分享"
+    "shareTab": "分享",
+    "findAndReplace": "尋找與取代",
+    "groupMembersCount_zero": "{{count}} 位成員",
+    "groupMembersCount_one": "{{count}} 位成員",
+    "groupMembersCount_other": "{{count}} 位成員"
   },
   "moreAction": {
     "small": "小",
@@ -137,11 +144,34 @@
     "duplicateView": "複製"
   },
   "importPanel": {
+    "title": "匯入",
+    "html": "HTML",
+    "pdf": "PDF",
+    "word": "Word（.doc、.docx）",
+    "notionZip": "Notion 匯出的 ZIP 檔案",
+    "confluenceZip": "Confluence HTML 或 CSV（.zip）",
+    "success": "匯入成功",
+    "partialSuccess_other": "已匯入 {{success}} 個檔案，共 {{count}} 個",
+    "notionImportStarted": "已開始匯入 Notion，完成後頁面會顯示在此檢視中。",
+    "confluenceImportStarted": "已開始匯入 Confluence，完成後頁面會顯示在此檢視中。",
+    "failed": "匯入失敗",
+    "failedFile": "無法匯入 {{name}}。{{reason}}",
+    "failedFiles": "無法匯入以下檔案 {{names}}",
+    "failedFilesOverflow_other": "{{names}} 等檔案無法匯入，另有 {{count}} 個失敗",
+    "cancelImport": "取消匯入",
+    "importingCount": "{{current}}/{{total}}",
+    "importingProgress": "正在匯入第 {{current}} 個檔案，共 {{total}} 個",
+    "importedWithWarnings": "已匯入 {{name}}，但部分內容無法轉換。{{summary}}",
+    "fileTooLarge": "{{name}} 超過 {{limit}} MB 的大小限制",
+    "storageLimitExceeded": "工作區儲存空間不足。請升級方案或聯絡管理員。",
+    "storageLimitAdministrator": "工作區儲存空間不足。請聯絡管理員。",
     "textAndMarkdown": "文字 & Markdown",
     "documentFromV010": "來自 v0.1.0 的文件",
     "databaseFromV010": "來自 v0.1.0 的資料庫",
     "csv": "CSV",
-    "database": "資料庫"
+    "database": "資料庫",
+    "successCount_one": "已匯入 {{count}} 個檔案",
+    "successCount_other": "已匯入 {{count}} 個檔案"
   },
   "disclosureAction": {
     "rename": "重新命名",
@@ -154,7 +184,10 @@
     "addToFavorites": "加入最愛",
     "copyLink": "複製連結",
     "changeIcon": "更改圖示",
-    "collapseAllPages": "折疊所有子頁面"
+    "collapseAllPages": "折疊所有子頁面",
+    "lockPage": "鎖定頁面",
+    "movePageTo": "將頁面移動到",
+    "move": "移動"
   },
   "blankPageTitle": "空白頁面",
   "newPageText": "新增頁面",
@@ -213,7 +246,7 @@
       "thisChat": "此聊天"
     },
     "newChat": "AI 聊天",
-    "inputMessageHint": "詢問 @:appName AI",
+    "inputMessageHint": "詢問 AppFlowy AI",
     "inputLocalAIMessageHint": "詢問 @:appName 本機 AI",
     "unsupportedCloudPrompt": "此功能僅在使用 @:appName Cloud 時可用",
     "relatedQuestion": "相關問題",
@@ -416,7 +449,8 @@
     "previous": "上一個",
     "download": "下載",
     "backToHome": "回首頁",
-    "tryAGain": "再試一次"
+    "tryAGain": "再試一次",
+    "retry": "重試"
   },
   "label": {
     "welcome": "歡迎！",
@@ -461,9 +495,40 @@
       "login": {
         "title": "帳號登入",
         "loginLabel": "登入",
-        "logoutLabel": "登出"
+        "logoutLabel": "登出",
+        "description": "登出目前的帳號。"
       },
-      "description": "自訂您的個人資料、管理帳戶安全性和 AI API 金鑰，或登入您的帳號"
+      "description": "自訂您的個人資料、管理帳戶安全性和 AI API 金鑰，或登入您的帳號",
+      "menuLabelAccountApp": "帳號與應用程式",
+      "menuLabelProfile": "個人資料",
+      "profile": {
+        "title": "個人資料",
+        "displayName": "顯示名稱"
+      },
+      "accountAndApp": "帳號與應用程式",
+      "dateTime": {
+        "title": "日期與時間格式"
+      },
+      "language": {
+        "title": "語言"
+      },
+      "password": {
+        "title": "密碼",
+        "description": "用來登入帳號的密碼。",
+        "setupButton": "設定密碼",
+        "changeButton": "變更密碼",
+        "currentPassword": "目前的密碼",
+        "currentPasswordPlaceholder": "輸入目前的密碼",
+        "currentPasswordRequired": "請輸入目前的密碼以變更密碼。",
+        "success": "密碼已更新"
+      },
+      "deleteAccount": {
+        "title": "刪除帳號",
+        "description": "永久刪除帳號，並移除所有工作區的存取權限。",
+        "confirmDescription": "這會永久刪除你的帳號和資料，並移除所有工作區的存取權限。此操作無法復原。",
+        "success": "帳號已刪除",
+        "failed": "無法刪除帳號"
+      }
     },
     "menu": {
       "appearance": "外觀",
@@ -609,7 +674,11 @@
         "removeMember": "刪除成員",
         "areYouSureToRemoveMember": "確定要刪除該成員?",
         "inviteMemberSuccess": "邀請已成功發送",
-        "failedToInviteMember": "邀請成員失敗"
+        "failedToInviteMember": "邀請成員失敗",
+        "membersCount_zero": "{{count}} 位成員",
+        "membersCount_one": "{{count}} 位成員",
+        "membersCount_many": "{{count}} 位成員",
+        "membersCount_other": "{{count}} 位成員"
       }
     },
     "files": {
@@ -862,7 +931,10 @@
       "insertRecordBelow": "在下方插入記錄",
       "noContent": "無內容",
       "loadingRowsProgress": "正在載入列… {{loaded}}/{{total}}",
-      "rowsNotLoadedYet": "部分列尚未載入"
+      "rowsNotLoadedYet": "部分列尚未載入",
+      "deleteRowPrompt_one": "確定要刪除 {{count}} 列嗎？此操作無法復原。",
+      "deleteRowPrompt_many": "確定要刪除 {{count}} 列嗎？此操作無法復原。",
+      "deleteRowPrompt_other": "確定要刪除 {{count}} 列嗎？此操作無法復原。"
     },
     "selectOption": {
       "create": "建立",
@@ -899,6 +971,11 @@
       "copiedNotification": "已複製到剪貼簿"
     },
     "menuName": "網格",
+    "defaultFields": {
+      "name": "名稱",
+      "type": "類型",
+      "done": "完成"
+    },
     "referencedGridPrefix": "檢視",
     "calculate": "計算",
     "calculationTypeLabel": {
@@ -916,6 +993,84 @@
       "sidePeek": "側邊預覽",
       "centerPeek": "置中預覽",
       "fullPage": "整頁"
+    },
+    "rowTemplate": {
+      "templatesFor": "{{databaseName}} 的範本",
+      "choose": "選擇範本",
+      "emptyRow": "空白列",
+      "contentUnavailable": "無法取得所選範本的內容。選取「空白列」即可不使用範本建立資料列。",
+      "noTemplatesYet": "尚無範本",
+      "newTemplate": "新增範本",
+      "deleteTemplate": "刪除範本？",
+      "deleteTemplateConfirmation": "確定要刪除「{{templateName}}」嗎？",
+      "setAsDefault": "設為預設",
+      "clearDefault": "清除預設",
+      "editingTemplateIn": "你正在 {{databaseName}} 中編輯範本",
+      "failedToLoadDatabase": "無法載入資料庫",
+      "notSupported": "不支援",
+      "failedToLoadDocument": "無法載入文件",
+      "emptyPagePlaceholder": "按 Enter 以繼續使用空白頁面。",
+      "copySuffix": "（副本）",
+      "thisPage": "此列",
+      "saving": "正在儲存範本…",
+      "syncError": "無法儲存此快照。請等範本同步後再試。",
+      "inheritDefault": "使用資料庫的預設範本",
+      "emptyDefault": "在此檢視中從空白列開始",
+      "viewDefault": "檢視預設",
+      "invalidInterval": "請輸入 1 到 365 之間的整數。",
+      "invalidZone": "請選擇時區，例如 Europe/Paris。",
+      "nothingToApply": "此範本沒有可套用的內容、屬性、圖示或封面。",
+      "databaseDefault": "設為資料庫的預設範本",
+      "clearDatabaseDefault": "取消資料庫預設值",
+      "databaseDefaultBadge": "資料庫預設",
+      "invalidStart": "請輸入 1970 年至 2200 年之間的日期與時間。",
+      "applyMode": "頁面內容",
+      "discard": "捨棄我的變更",
+      "editorTitle": "編輯資料庫範本",
+      "editorDescription": "使用此範本建立資料列時，會套用對此頁面及其屬性所做的變更。",
+      "openTemplates": "開啟資料庫範本",
+      "actionsFor": "{{name}} 的操作",
+      "reorder": "調整 {{name}} 的順序",
+      "forThisView": "設為此檢視的預設範本",
+      "repeating": "重複",
+      "nesting": "範本最多可巢狀嵌套三層。每日重複的範本不能包含其他範本。",
+      "linkedSchedule": "開啟連結的資料庫以變更排程。",
+      "changed": "範本已變更。請重新開啟後再儲存。",
+      "scheduleUnavailable": "此伺服器尚不支援重複範本。你仍可手動建立資料列。",
+      "scheduleFailed": "請檢查網路連線，等待範本同步後再試。",
+      "frequency": "頻率",
+      "noRepeat": "不重複",
+      "interval": "間隔",
+      "repeatOn": "重複日期",
+      "scheduleEdit": "編輯重複排程",
+      "start": "首次執行時間",
+      "zone": "時區",
+      "repeatCloud": "即使關閉應用程式，伺服器也會依排程重複執行。",
+      "whenDuplicated": "複製時",
+      "today": "今天",
+      "now": "現在",
+      "nextWeek": "一週後",
+      "me": "我",
+      "expand": "複製時解析文字中的提及",
+      "fixedValue": "使用固定值",
+      "applyTemplate": "套用範本",
+      "partial": "已儲存部分變更。請檢查頁面後再試。",
+      "stale": "頁面或範本已變更。請關閉此對話框後再試。",
+      "applyFailed": "無法複製完整範本。頁面未變更。",
+      "confirmReplace": "要取代此頁面的內容嗎？",
+      "replaceWarning": "範本會取代此列中的所有區塊。其他變更僅限於你選取的選項。",
+      "template": "範本",
+      "append": "附加內容",
+      "replace": "取代內容",
+      "applyProperties": "套用已儲存的屬性",
+      "applyAppearance": "套用圖示和封面",
+      "insert": "插入內容",
+      "daily": "每天",
+      "weekly": "每週",
+      "monthly": "每月",
+      "yearly": "每年",
+      "creator": "列建立者",
+      "overwriteWarning": "已儲存的屬性包含標題。此列中對應的值會被覆寫。"
     }
   },
   "document": {
@@ -1165,6 +1320,33 @@
       "title": "選擇頁面",
       "failedToLoad": "載入頁面清單失敗",
       "noPagesFound": "沒有找到該頁面"
+    },
+    "aiMeeting": {
+      "import": {
+        "title": "AI 轉錄",
+        "welcome": "將每場會議整理成方便分享的筆記",
+        "upload": "轉錄音訊檔案",
+        "pasteUrl": "貼上 YouTube 網址",
+        "supportedTypes": "支援的檔案類型：mp3、mp4、mpeg、mpga、m4a、wav、webm、flac、aac、ogg、opus、mov",
+        "language": "轉錄語言",
+        "languageSupportMessage": "選取「自動」偵測語音語言，或選取英語、西班牙語、法語、德語、義大利語、葡萄牙語或日語。",
+        "dismissLanguageBanner": "關閉語言支援提示",
+        "languages": {
+          "auto": "自動",
+          "en": "英語",
+          "es": "西班牙語",
+          "fr": "法語",
+          "de": "德語",
+          "it": "義大利語",
+          "pt": "葡萄牙語",
+          "ja": "日語"
+        }
+      },
+      "tab": {
+        "summary": "摘要",
+        "notes": "筆記",
+        "transcript": "逐字稿"
+      }
     }
   },
   "board": {
@@ -1264,8 +1446,8 @@
   },
   "unSupportBlock": "目前版本不支援此區塊。",
   "views": {
-    "deleteContentTitle": "您確定要刪除 {pageType} 嗎？",
-    "deleteContentCaption": "如果您刪除此 {pageType}，您可以從垃圾桶中將其復原。"
+    "deleteContentTitle": "您確定要刪除 {{pageType}} 嗎？",
+    "deleteContentCaption": "如果您刪除此 {{pageType}}，您可以從垃圾桶中將其復原。"
   },
   "colors": {
     "custom": "自訂",
@@ -1683,7 +1865,7 @@
     },
     "emptyValue": "空白",
     "groups": {
-      "count": "{{count}} 個群組",
+      "count_other": "{{count}} 個群組",
       "hideAll": "全部隱藏",
       "hideGroup": "隱藏群組",
       "noGroups": "沒有群組",
@@ -2028,5 +2210,236 @@
     "clearSearch": "清除搜尋",
     "noResults": "無結果",
     "placeholder": "輸入以搜尋..."
+  },
+  "fileDropzone": {
+    "uploading": "正在上傳…"
+  },
+  "web": {
+    "fileBlock": {
+      "empty": "上傳或嵌入檔案",
+      "uploadFailed": "上傳失敗，請再試一次",
+      "retry": "重試"
+    },
+    "continue": "繼續",
+    "or": "或",
+    "continueWithGoogle": "使用 Google 登入",
+    "continueWithGithub": "使用 GitHub 登入",
+    "continueWithDiscord": "使用 Discord 登入",
+    "continueWithApple": "使用 Apple 登入",
+    "continueWithSaml": "使用 SSO 登入",
+    "continueWithLdap": "使用 LDAP 登入",
+    "continueWithProvider": "使用 {{provider}} 登入",
+    "continueWithSso": "繼續",
+    "moreOptions": "更多選項",
+    "collapse": "收合",
+    "signInAgreement": "繼續即表示你同意 AppFlowy 的",
+    "and": "和",
+    "termOfUse": "條款",
+    "privacyPolicy": "隱私權政策",
+    "visitOurWebsite": "前往官方網站",
+    "accountSettings": "帳號設定",
+    "settings": "設定",
+    "startWeekOn": "每週開始於"
+  },
+  "rowComment": {
+    "commentPlaceholder": "輸入留言或用 @ 提及他人…",
+    "comments": "留言",
+    "addComment": "新增留言…",
+    "noComments": "尚無留言",
+    "editComment": "編輯",
+    "deleteComment": "刪除",
+    "confirmDelete": "確定要刪除這則留言嗎？",
+    "resolve": "標示為已解決",
+    "reopen": "重新開啟",
+    "reply": "回覆",
+    "open": "開啟",
+    "resolved": "已解決",
+    "edited": "（已編輯）",
+    "addReply": "新增回覆…",
+    "attachFile": "附加檔案",
+    "mention": "提及他人",
+    "addEmoji": "新增表情回應",
+    "moreActions": "更多操作"
+  },
+  "gallery": {
+    "menuName": "圖庫"
+  },
+  "feed": {
+    "menuName": "動態",
+    "untitled": "未命名",
+    "noItemsInFeed": "動態中沒有項目",
+    "referencedFeedPrefix": "檢視屬於",
+    "openRow": "開啟資料列",
+    "addReaction": "新增表情回應",
+    "removeReaction": "移除 {{emoji}} 表情回應",
+    "toggleReaction": "切換 {{emoji}} 表情回應",
+    "unknownCreator": "未知",
+    "loadMore": "載入更多"
+  },
+  "form": {
+    "menuName": "表單",
+    "builderName": "表單編輯器"
+  },
+  "list": {
+    "menuName": "清單"
+  },
+  "versionHistory": {
+    "noVersions": "尚未儲存任何版本。",
+    "noMatches": "沒有符合篩選條件的版本。",
+    "versionHistory": "版本記錄",
+    "all": "全部",
+    "last7Days": "過去 7 天",
+    "last30Days": "過去 30 天",
+    "last60Days": "過去 60 天",
+    "onlyYours": "只有你的",
+    "restore": "還原",
+    "currentVersion": "目前版本",
+    "more": "更多...",
+    "upgrade": "升級",
+    "forLongerVersionHistory": "以取得更長的版本記錄",
+    "revertedDialogTitle": "頁面已還原",
+    "revertedDialogDescription": "此頁面已從版本記錄還原至先前的版本。",
+    "repairedDialogTitle": "頁面已修復",
+    "repairedDialogDescription": "此頁面已損毀，我們已將其還原至可復原的最新版本。如果有更早的版本，你可以在版本記錄中查看並還原。",
+    "updatedDialogTitle": "頁面已更新",
+    "updatedDialogDescription": "此頁面已更新。你正在查看最新版本。",
+    "databaseRestoredTitle": "資料庫已還原",
+    "databaseRestoredDescription": "此資料庫已還原至先前的版本。你可以繼續編輯還原後的版本。",
+    "revertedDismiss": "知道了"
+  },
+  "timeline": {
+    "menuName": "時間軸"
+  },
+  "presentationErrors": {
+    "accountingUnavailable": "暫時無法查詢 AI 剩餘額度。請幾分鐘後再試一次。",
+    "fileInvalid": "無法顯示此簡報，請嘗試重新開啟。",
+    "templateInvalid": "無法匯入此範本，請選擇有效的 .pptx 或 .potx 檔案。",
+    "exportFailed": "無法建立 PowerPoint 檔案，請重新匯出。",
+    "validationFailed": "產生的內容未通過驗證，請再試一次。"
+  },
+  "userError": {
+    "CONTENT_UNAVAILABLE": "無法找到該內容。",
+    "SIGN_UP_RESTRICTED": "不允許此郵箱地址進行註冊。請聯絡管理員請求訪問權限。",
+    "IMPORT_PDF_NEEDS_OCR": "此 PDF 沒有可選取的文字。請先使用 OCR 辨識文字再匯入。"
+  },
+  "presentation": {
+    "present": "簡報",
+    "menu": "簡報選單",
+    "document": "展示文件",
+    "documentHint": "以投影片放映此頁面。",
+    "mindMap": "展示 AI 心智圖",
+    "mindMapHint": "透過 AI 心智圖整理想法。",
+    "slides": "用 AI 產生投影片",
+    "slidesHint": "使用 AI 製作投影片，可直接放映或匯出。",
+    "openPreview": "開啟預覽",
+    "settings": "建立簡報的設定",
+    "create": "建立簡報",
+    "back": "返回簡報",
+    "sources": "選擇來源",
+    "aboutSources": "關於來源選擇",
+    "sourcesHint": "AI 會依據所選來源產生投影片。",
+    "selectedSource": "所選來源",
+    "currentPage": "目前頁面",
+    "webSearch": "允許網路搜尋",
+    "webSearchHint": "使用頁面標題和小標題搜尋網路。外部來源會附上連結。",
+    "design": "自訂設計",
+    "importTemplate": "匯入範本",
+    "aiChoice": "讓 AI 選擇",
+    "themes": "AppFlowy 佈景主題",
+    "workspaceTheme": "工作區佈景主題",
+    "preset": "AppFlowy 預設",
+    "savedTemplates": "已儲存的範本",
+    "newTemplate": "上傳新範本",
+    "reading": "正在讀取簡報…",
+    "upload": "上傳從 PowerPoint 或 Google 簡報匯出的檔案",
+    "importLabel": "匯入簡報範本",
+    "importHint": "在 Google 簡報中選擇「檔案 → 下載 → Microsoft PowerPoint (.pptx)」，然後在此上傳。",
+    "removeTemplate": "移除範本",
+    "auto": "自動",
+    "purpose": "簡報目的",
+    "purposeExample": "例如，協助團隊決定專案優先順序",
+    "instructions": "補充說明",
+    "optional": "（選填）",
+    "aboutInstructions": "關於補充說明",
+    "characters": "個字元",
+    "instructionsTooLong": "請將補充說明縮短至 {{limit}} 個字元以內，再產生簡報。",
+    "instructionsHint": "告訴 AI 需要幾張投影片、使用哪些顏色。留空時，AI 會根據來源內容自行選擇。",
+    "instructionsExample": "例如：製作 6 張投影片，使用深藍色背景，先介紹主要風險。",
+    "templateInstructionsHint": "可以指定投影片張數、受眾或重點內容。設計沿用你的範本。",
+    "templateInstructionsExample": "例如：製作 6 張投影片，介紹主要風險和後續計畫。",
+    "moreSettings": "更多設定",
+    "presets": "預設選項",
+    "audience": "聽眾",
+    "Executives": "主管",
+    "Team": "團隊",
+    "Clients": "客戶",
+    "General": "一般聽眾",
+    "tone": "語氣",
+    "professional": "專業",
+    "conversational": "對話式",
+    "persuasive": "具說服力",
+    "educational": "教學式",
+    "density": "內容密度",
+    "minimal": "精簡",
+    "balanced": "適中",
+    "detailed": "詳細",
+    "outline": "檢閱產生的大綱",
+    "outlineHint": "放映前先檢閱大綱。編輯大綱會重新產生投影片。",
+    "properties": "包含資料庫屬性",
+    "retry": "再試一次",
+    "retryAnalysis": "重新分析",
+    "missingSource": "請先加入文件內容再產生。",
+    "analyzing": "正在分析來源…",
+    "preparing": "正在準備簡報…",
+    "openingDeck": "正在開啟簡報…",
+    "preparingSources": "正在讀取來源內容…",
+    "checkingSavedDeck": "正在檢查已儲存的簡報…",
+    "queuedDeck": "簡報已排入佇列…",
+    "writingSlides": "正在撰寫投影片…",
+    "savingDeck": "正在儲存簡報…",
+    "upgrade": "升級工作區",
+    "open": "開啟簡報",
+    "regenerate": "重新產生簡報",
+    "generate": "產生簡報",
+    "intensity": "色彩強度",
+    "soft": "柔和",
+    "bold": "鮮明",
+    "colorThemes": "AppFlowy 配色主題",
+    "moreThemes": "再顯示 5 個",
+    "fewerThemes": "收合佈景主題",
+    "upgradeRequired": "升級後繼續",
+    "limit": "已達投影片張數上限",
+    "upgradePro": "升級至專業版"
+  },
+  "inlineComment": {
+    "comments": "留言",
+    "addComment": "新增留言",
+    "permissionDenied": "你沒有在此頁面留言的權限。",
+    "unsupportedSelection": "請在同一個文字區塊內選取文字後再新增留言。",
+    "open": "未解決",
+    "resolved": "已解決",
+    "all": "全部",
+    "resolve": "標示為已解決",
+    "reopen": "重新開啟",
+    "reply": "回覆",
+    "addReply": "回覆或使用 @ 提及他人",
+    "delete": "刪除留言",
+    "deleteReply": "刪除回覆",
+    "deleteReplyTitle": "要刪除此回覆嗎？",
+    "addReaction": "新增表情回應",
+    "addReactionLabel": "新增 {{emoji}} 回應（{{count}} 個）",
+    "removeReaction": "移除 {{emoji}} 回應（{{count}} 個）",
+    "reactedBy": "回應者為 {{names}}",
+    "loadingReactions": "正在載入回應…",
+    "noComments": "目前沒有留言",
+    "noOpenComments": "沒有未解決的留言",
+    "noResolvedComments": "沒有已解決的留言",
+    "showReplies_other": "顯示 {{count}} 則回覆",
+    "hideReplies_other": "隱藏 {{count}} 則回覆",
+    "seeMore": "查看更多",
+    "moreOptions": "更多選項",
+    "writeComment": "撰寫留言…",
+    "loading": "正在載入留言…",
+    "anonymous": "匿名"
   }
 }

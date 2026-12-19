@@ -79,6 +79,7 @@ jest.mock('@/components/app/hooks/useViewOperations', () => ({
 }));
 
 jest.mock('@/components/main/app.hooks', () => ({
+  useAuthenticatedUserIdOptional: () => 'test-user',
   useCurrentUser: () => ({ email: 'test@appflowy.io' }),
 }));
 

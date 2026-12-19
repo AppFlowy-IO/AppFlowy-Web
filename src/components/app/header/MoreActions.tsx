@@ -20,6 +20,7 @@ import {
 } from '@/components/app/app.hooks';
 import { useSyncInternalOptional } from '@/components/app/contexts/SyncInternalContext';
 import DocumentInfo from '@/components/app/header/DocumentInfo';
+import { useHeaderMenuPadding } from '@/components/app/header/HeaderMenuOffset';
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
@@ -131,6 +132,7 @@ function MoreActions({
   menuContentProps?: ComponentProps<typeof DropdownMenuContent>;
 } & ComponentProps<typeof DropdownMenu>) {
   const workspaceId = useCurrentWorkspaceId();
+  const menuPadding = useHeaderMenuPadding();
   const databaseHistoryEnabled = useDatabaseHistoryEnabled();
   const activeOutlineView = useAppView(activeViewId);
   const user = useCurrentUserOptional();
@@ -256,7 +258,7 @@ function MoreActions({
             <MoreIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent {...menuContentProps}>
+        <DropdownMenuContent collisionPadding={menuPadding} {...menuContentProps}>
           {open && (
             <PermissionedMoreActionsContent
               chatOptions={ChatOptions}

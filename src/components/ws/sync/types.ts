@@ -19,7 +19,7 @@ export type CollabDocResetPayload = {
   viewId?: string;
   doc: YDoc;
   awareness?: awarenessProtocol.Awareness;
-  /** True when the reset was pushed by the server (another device reverted). */
+  /** True for a server version change, including repairs and restores from history. */
   isExternalRevert?: boolean;
 };
 

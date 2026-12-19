@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { Range } from 'slate';
+import { Range, type Text } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { useHoverCard } from '@/components/_shared/hooks/useHoverCard';
@@ -13,6 +13,10 @@ export function openLinkPreviewAtCaret(editor: ReactEditor): boolean {
   const [text] = editor.leaf(editor.selection.anchor);
 
   if (!text.href && !text.mention?.url) return false;
+  return openLinkPreviewForText(editor, text);
+}
+
+export function openLinkPreviewForText(editor: ReactEditor, text: Text): boolean {
   const trigger = ReactEditor.toDOMNode(editor, text).querySelector<HTMLElement>('[aria-haspopup="dialog"]');
   const open = trigger && openLinkMenus.get(trigger);
 

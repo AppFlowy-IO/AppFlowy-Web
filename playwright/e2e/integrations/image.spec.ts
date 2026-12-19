@@ -255,9 +255,14 @@ test('clicking anywhere on a linked image opens its destination while controls s
     route.fulfill({ contentType: 'text/html', body: '<p>Image link destination</p>' })
   );
   await embed(page);
-  await (await more(page)).getByRole('button', { name: 'Embed link', exact: true }).click();
-  await page.getByTestId('image-link-popover').getByRole('combobox').fill(destination);
-  await page.getByTestId('image-link-popover').getByRole('combobox').press('Enter');
+  const menu = await more(page);
+  const input = page.getByTestId('image-link-popover').getByRole('combobox');
+
+  await menu.getByRole('button', { name: 'Embed link', exact: true }).click();
+  await expect(menu).toBeHidden();
+  await expect(input).toBeFocused();
+  await input.fill(destination);
+  await input.press('Enter');
   const surface = block(page).getByRole('button', { name: 'Open image link' });
   const image = block(page).locator('.image-content > img');
   const size = await image.boundingBox();
@@ -905,4 +910,62 @@ test('Unsplash embeds the chosen image and unsafe source URLs remain disabled', 
   await (await more(page)).getByRole('button', { name: 'Copy link to original', exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(source);
   await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveText('Copied to clipboard');
+});
+
+test('Photo Gallery keeps its height while the carousel loads', async ({ page, integrationsURL }) => {
+  const url = new URL(fixturePath, integrationsURL);
+
+  url.searchParams.set('seed', JSON.stringify({
+    type: 'multi_image',
+    data: { images: [{ url: new URL('/fixtures/ocean.png', integrationsURL).href }] },
+    children: [{ text: '' }],
+  }));
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.route('**/gallery/Carousel.tsx*', async (route) => {
+    await ready;
+    await route.continue();
+  });
+  const gallery = page.getByTestId('editor-content').locator('.gallery-block .embed-block');
+
+  await page.addInitScript(() => localStorage.removeItem('image-fixture'));
+  await page.goto(url.href);
+  try {
+    await expect(gallery.locator('[aria-busy="true"]')).toBeAttached();
+    await expect(gallery).toHaveCSS('height', '600px');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(gallery).toHaveCSS('height', '360px');
+  } finally {
+    release();
+  }
+  await expect(gallery.locator('.images-carousel .carousel-container')).toBeVisible();
+  await expect(gallery).toHaveCSS('height', '360px');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(gallery).toHaveCSS('height', '600px');
+});
+
+test('Photo Gallery opens on first insertion and preserves both paragraphs on reload', async ({ page }) => {
+  const editor = page.getByTestId('editor-content');
+  const gallery = editor.locator('[data-block-type="multi_image"]');
+
+  await editor.click();
+  await page.keyboard.type('Image options');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Gallery below');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/Photo Gallery');
+  await page.getByRole('button', { name: 'Photo Gallery', exact: true }).click();
+  await expect(gallery).toBeVisible();
+  await expect(page.getByTestId('file-dropzone')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('file-dropzone')).toHaveCount(0);
+  await expect(snapshot(page)).toContainText('"multi_image"');
+
+  await page.reload();
+  await expect(gallery).toBeVisible();
+  await expect(editor).toContainText('Image options');
+  await expect(editor).toContainText('Gallery below');
+  await gallery.click();
+  await expect(page.getByTestId('file-dropzone')).toBeVisible();
 });

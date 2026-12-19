@@ -5,6 +5,10 @@ import type { ServerSourceBlock } from './server-contract';
 import type { PageSnapshot, Slide, SourceBlock, StoryPlan } from './types';
 
 export interface SourceDetails {
+  saved?: boolean;
+  canOpen?: boolean;
+  revision?: string | null;
+  retrievedAt?: string | null;
   documentTitle: string;
   section?: string;
   excerpt: string;
@@ -201,11 +205,25 @@ export function numberSlideSources(
 ): ReadonlyMap<string, SlideSourceReference> {
   const numbers = numberSourceIds(plan?.slides.flatMap(slideSourceIds) ?? [], identities);
 
-  return new Map([...numbers].map(([id, number]) => [id, {
-    number,
-    ...(details.get(id) ?? {
-      documentTitle: 'Source unavailable',
-      excerpt: 'This location is not available in the saved document snapshot.',
-    }),
-  }]));
+  // One badge represents all aliases of a location. Prefer the captured excerpt even
+  // when the first reference on a slide had no historical text.
+  const saved = new Map<number, SourceDetails>();
+
+  for (const [id, number] of numbers) {
+    const detail = details.get(id);
+
+    if (detail?.saved && (!saved.has(number) || detail.excerpt)) saved.set(number, detail);
+  }
+
+  return new Map([...numbers].map(([id, number]) => {
+    const source = saved.get(number) ?? details.get(id);
+
+    return [id, {
+      number,
+      ...(source ? { ...source, excerpt: source.excerpt || 'The original excerpt is unavailable.' } : {
+        documentTitle: 'Source unavailable',
+        excerpt: 'This location is not available in the saved document snapshot.',
+      }),
+    }];
+  }));
 }

@@ -16,6 +16,11 @@
     }
   }
 
+  // Reserve the same space before and after the lazy carousel module arrives.
+  .gallery-block .carousel-container {
+    @apply h-[600px] max-sm:h-[360px];
+  }
+
 }
 
 .block-element--dragging {
@@ -50,6 +55,10 @@
 
 
 .block-element.selected {
+  &[data-block-type="document_breadcrumb"] {
+    @apply bg-fill-theme-select;
+  }
+
   &:not([data-block-type="table"]):not([data-block-type="simple_table"]):not([data-block-type="grid"]):not([data-block-type="board"]):not([data-block-type="calendar"]):not([data-block-type="list"]) {
     &[data-block-type="paragraph"],
     &[data-block-type="todo_list"],
@@ -164,6 +173,26 @@
   > .block-element[data-block-type="paragraph"] > div > .text-element {
     margin-top: 0;
     margin-bottom: 0;
+  }
+}
+
+#body .hover-controls.breadcrumb-controls {
+  @apply h-7 pr-2;
+
+  > .hover-controls-placeholder {
+    display: none;
+  }
+
+  > div {
+    @apply gap-0;
+  }
+
+  button {
+    @apply h-5 w-5 p-0 text-text-secondary;
+
+    svg {
+      @apply h-5 w-5;
+    }
   }
 }
 
@@ -966,7 +995,18 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   > .quote-content {
     width: 100%;
 
-    > .text-element {
+    // Inset the entire line, including any list marker. Table cells
+    // already apply the rail inset to the child block itself.
+    > .text-element,
+    &:not([data-block-type='simple_table_cell'] *, [data-block-type='table/cell'] *)
+      > .block-element:is(
+        [data-block-type='paragraph'],
+        [data-block-type='bulleted_list'],
+        [data-block-type='numbered_list'],
+        [data-block-type='todo_list']
+      )
+      > div
+      > .text-element {
       padding: 2px;
       padding-inline-start: 26px;
     }
@@ -1087,5 +1127,41 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   &:hover > [data-file-actions],
   &:focus-within > [data-file-actions] {
     opacity: 1;
+  }
+}
+
+#body .hover-controls.divider-controls {
+  height: 28px;
+  padding-inline: 0 8px;
+
+  > .hover-controls-placeholder {
+    display: none;
+  }
+
+  > div {
+    gap: 0;
+  }
+
+  button {
+    width: 28px;
+    height: 28px;
+    padding: 4px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+
+    &:hover, &[aria-expanded='true'] {
+      background: var(--fill-content-hover);
+    }
+  }
+
+  .divider-add-icon, .divider-drag-icon {
+    width: 20px;
+    height: 20px;
+    background: currentColor;
+    mask: url('../../assets/icons/divider/plus.svg') center no-repeat;
+  }
+
+  .divider-drag-icon {
+    mask-image: url('../../assets/icons/divider/drag.svg');
   }
 }

@@ -2461,6 +2461,11 @@
       "percentUncheckedTooltip": "Shows the percentage of pages with an unchecked checkbox."
     },
     "menuName": "Grid",
+    "defaultFields": {
+      "name": "Name",
+      "type": "Type",
+      "done": "Done"
+    },
     "referencedGridPrefix": "View of",
     "calculate": "Calculate",
     "calculationTypeLabel": {
@@ -2797,6 +2802,7 @@
         "table": "Table",
         "callout": "Callout",
         "outline": "Table of contents",
+        "breadcrumb": "Breadcrumb",
         "mathEquation": "Block equation",
         "code": "Code",
         "toggleList": "Toggle list",
@@ -3412,6 +3418,7 @@
       "createNewPageIn": "Create new page in..."
     },
     "toolbar": {
+      "insert": "Insert",
       "resetToDefaultFont": "Reset to default"
     },
     "errorBlock": {
@@ -4403,6 +4410,10 @@
     },
     "bookmark": {
       "title": "Web Bookmark",
+      "embedTitle": "Web Embed",
+      "previewFailed": "Preview unavailable",
+      "address": "Page or URL",
+      "linkName": "Link Name",
       "placeholder": "Add a web bookmark",
       "pasteLink": "Paste a link...",
       "create": "Create bookmark",
@@ -4702,7 +4713,8 @@
     "refresh": "here"
   },
   "breadcrumbs": {
-    "label": "Breadcrumbs"
+    "label": "Breadcrumbs",
+    "currentPageHint": "You are already on this page"
   },
   "time": {
     "justNow": "Just now",
@@ -5303,7 +5315,8 @@
       "notEqual": "Not equal"
     },
     "groups": {
-      "count": "{{count}} groups",
+      "count_one": "{{count}} group",
+      "count_other": "{{count}} groups",
       "visibleOfTotal": "{{visible}} of {{total}}",
       "hideAll": "Hide all",
       "showAll": "Show all",
@@ -5324,6 +5337,8 @@
     "comingSoonToWeb": "Coming soon to the web 👋. You can use this feature right now on our desktop or mobile app."
   },
   "versionHistory": {
+    "noVersions": "No versions have been saved yet.",
+    "noMatches": "No versions match these filters.",
     "versionHistory": "Version history",
     "all": "All",
     "last7Days": "Last 7 days",
@@ -5337,7 +5352,11 @@
     "upgrade": "Upgrade",
     "forLongerVersionHistory": "for longer version history",
     "revertedDialogTitle": "Page Restored",
-    "revertedDialogDescription": "This page was restored to a previous version from another device.",
+    "revertedDialogDescription": "This page was restored to an earlier version from Version history.",
+    "repairedDialogTitle": "Page Repaired",
+    "repairedDialogDescription": "This page was corrupted, so we restored the latest version we could recover. If earlier versions are available, you can review and restore them in Version history.",
+    "updatedDialogTitle": "Page Updated",
+    "updatedDialogDescription": "This page was updated. You’re now viewing the current version.",
     "databaseRestoredTitle": "Database restored",
     "databaseRestoredDescription": "This database was restored to a previous version. You can continue editing the restored version.",
     "revertedDismiss": "Got it"
@@ -5591,6 +5610,13 @@
     "rowCreatedReload": "The row was created. Reload this database to open it.",
     "retry": "Retry creation",
     "finishRowPageFirst": "Add content to this row page before inserting pages or databases."
+  },
+  "presentationErrors": {
+    "accountingUnavailable": "We couldn’t check your AI allowance. Please try again in a few minutes.",
+    "fileInvalid": "We couldn’t display this presentation. Try reopening it.",
+    "templateInvalid": "We couldn’t import this template. Choose a valid .pptx or .potx file.",
+    "exportFailed": "We couldn’t create the PowerPoint file. Please try exporting again.",
+    "validationFailed": "The generated content couldn’t be verified. Please try again."
   },
   "userError": {
     "ACTION_PROBLEM": "Something went wrong. Contact support if this keeps happening.",
@@ -5896,5 +5922,94 @@
         "generic": "Something went wrong. Try again."
       }
     }
+  },
+  "presentation": {
+    "present": "Present",
+    "menu": "Present menu",
+    "document": "Present document",
+    "documentHint": "Present your page as a slideshow.",
+    "mindMap": "Present AI mind map",
+    "mindMapHint": "Explore your ideas in an AI mind map.",
+    "slides": "Generate AI ppt",
+    "slidesHint": "Create AI slides to present or export.",
+    "openPreview": "Open preview",
+    "settings": "Create presentation settings",
+    "create": "Create presentation",
+    "back": "Back to presentation",
+    "sources": "Select sources",
+    "aboutSources": "About select sources",
+    "sourcesHint": "AI will generate slides based on your selected sources",
+    "selectedSource": "Selected source",
+    "currentPage": "Current page",
+    "webSearch": "Allow web search",
+    "webSearchHint": "Search the web using page titles and headings. External sources include links.",
+    "design": "Customize your design",
+    "importTemplate": "Import template",
+    "aiChoice": "Let AI choose",
+    "themes": "AppFlowy themes",
+    "workspaceTheme": "Workspace theme",
+    "preset": "AppFlowy preset",
+    "savedTemplates": "Saved templates",
+    "newTemplate": "Upload a new template",
+    "reading": "Reading your presentation…",
+    "upload": "Upload a PowerPoint or Google Slides export",
+    "importLabel": "Import presentation template",
+    "importHint": "In Google Slides, choose File → Download → Microsoft PowerPoint (.pptx), then upload it here.",
+    "removeTemplate": "Remove template",
+    "auto": "Auto",
+    "purpose": "Presentation purpose",
+    "purposeExample": "e.g. Help the team decide which project to prioritize",
+    "instructions": "Additional instructions",
+    "optional": "(optional)",
+    "aboutInstructions": "About additional instructions",
+    "characters": "characters",
+    "instructionsTooLong": "Shorten your instructions to {{limit}} characters or fewer to generate the presentation.",
+    "instructionsHint": "Tell AI how many slides you want and which colors to use. Leave this blank to let AI choose based on your sources.",
+    "instructionsExample": "e.g. Create 6 slides with a navy background. Lead with the main risks.",
+    "templateInstructionsHint": "Specify the number of slides, audience or key points. Your template controls the design.",
+    "templateInstructionsExample": "e.g. Create 6 slides covering the main risks and next steps.",
+    "moreSettings": "More settings",
+    "presets": "Predefined settings",
+    "audience": "Audience",
+    "Executives": "Executives",
+    "Team": "Team",
+    "Clients": "Clients",
+    "General": "General",
+    "tone": "Tone",
+    "professional": "Professional",
+    "conversational": "Conversational",
+    "persuasive": "Persuasive",
+    "educational": "Educational",
+    "density": "Content density",
+    "minimal": "Minimal",
+    "balanced": "Balanced",
+    "detailed": "Detailed",
+    "outline": "Review generated story plan",
+    "outlineHint": "Review the outline before presenting. Editing it regenerates the slides.",
+    "properties": "Include database properties",
+    "retry": "Try again",
+    "retryAnalysis": "Retry analysis",
+    "missingSource": "Add some document content before generating.",
+    "analyzing": "Analyzing your sources…",
+    "preparing": "Preparing your presentation…",
+    "openingDeck": "Opening your presentation…",
+    "preparingSources": "Reading your sources…",
+    "checkingSavedDeck": "Checking for a saved presentation…",
+    "queuedDeck": "Your presentation is queued…",
+    "writingSlides": "Writing your slides…",
+    "savingDeck": "Saving your presentation…",
+    "upgrade": "Upgrade workspace",
+    "open": "Open presentation",
+    "regenerate": "Regenerate presentation",
+    "generate": "Generate presentation",
+    "intensity": "Color intensity",
+    "soft": "Soft",
+    "bold": "Bold",
+    "colorThemes": "AppFlowy color themes",
+    "moreThemes": "+5 more",
+    "fewerThemes": "Show fewer themes",
+    "upgradeRequired": "Upgrade to continue",
+    "limit": "Slide limit reached",
+    "upgradePro": "Upgrade to Pro"
   }
 }

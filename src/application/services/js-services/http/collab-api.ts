@@ -526,35 +526,27 @@ export async function getCollab(
   };
 }
 
+interface PageCollabResponse {
+  view: View;
+  data: {
+    encoded_collab: number[];
+    collab_version?: string | null;
+    row_data: Record<RowId, number[]>;
+    owner?: User;
+    last_editor?: User;
+  };
+}
+
 export async function getPageCollab(workspaceId: string, viewId: string, signal?: AbortSignal) {
   const url = `/api/workspace/${workspaceId}/page-view/${viewId}`;
-
-  const response = await executeAPIRequest<{
-    view: View;
-    data: {
-      encoded_collab: number[];
-      row_data: Record<RowId, number[]>;
-      owner?: User;
-      last_editor?: User;
-    };
-  }>(() =>
-    getAxios()?.get<
-      APIResponse<{
-        view: View;
-        data: {
-          encoded_collab: number[];
-          row_data: Record<RowId, number[]>;
-          owner?: User;
-          last_editor?: User;
-        };
-      }>
-    >(url, { signal })
+  const response = await executeAPIRequest<PageCollabResponse>(() =>
+    getAxios()?.get<APIResponse<PageCollabResponse>>(url, { signal })
   );
-
-  const { encoded_collab, row_data, owner, last_editor } = response.data;
+  const { encoded_collab, collab_version, row_data, owner, last_editor } = response.data;
 
   return {
     data: new Uint8Array(encoded_collab),
+    ...(collab_version ? { collabVersion: collab_version } : {}),
     rows: row_data,
     owner,
     lastEditor: last_editor,
@@ -633,6 +625,30 @@ export async function databaseBlobDiff(
   const bytes = new Uint8Array(response.data);
 
   return database_blob.DatabaseBlobDiffResponse.decode(bytes);
+}
+
+export type PageRestoreReason = 'repair' | 'history' | 'unknown';
+
+/** A later history restore can target a previously repaired version. Always ask about the current reset. */
+export async function getPageRestoreReason(
+  workspaceId: string,
+  objectId: string,
+  version: string,
+  signal: AbortSignal
+): Promise<PageRestoreReason> {
+  const url = `/api/workspace/${workspaceId}/collab/${objectId}/restore-reason/${version}`;
+  const data = await executeAPIRequest<{ reason: unknown }>(() =>
+    getAxios()?.get(url, {
+      signal,
+      timeout: 2000,
+      skipTransportRetry: true,
+      skipAuthRefresh: true,
+      skipResponseCache: true,
+      headers: { 'Cache-Control': 'no-cache' },
+    })
+  );
+
+  return data?.reason === 'repair' || data?.reason === 'history' ? data.reason : 'unknown';
 }
 
 export async function getCollabVersions(workspaceId: string, objectId: string, since?: Date) {

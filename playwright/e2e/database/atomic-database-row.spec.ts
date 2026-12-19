@@ -255,6 +255,7 @@ test('a template with an owned inline database commits its complete row graph be
   await expect(nestedEditor).toContainText('Nested template body is preserved');
   await nestedTemplate.getByTestId('database-template-editor-close').click();
   await expect(template).toHaveCount(1);
+  await expect(template.getByTestId('row-title-input')).toHaveValue(templateName);
   await expect(editor).toHaveAttribute('id', `editor-${documentId}`);
   await template.getByTestId('database-template-editor-close').click();
   await expect(template).toBeHidden();

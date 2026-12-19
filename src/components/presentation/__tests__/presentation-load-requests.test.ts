@@ -266,7 +266,7 @@ test('a failed artifact read reports its own error and leaves no unhandled scene
 describe('a finished generation', () => {
   const input = (task: 'slides' | 'mindmap') => ({
     scope, task, requestId: 'request', source: sourceToSnapshot(source),
-    options: { audience: '', slideCount: 6, instructions: '', includeProperties: false, allowWebSearch: false },
+    options: { audience: '', instructions: '', includeProperties: false, allowWebSearch: false },
   });
   const job = (kind: JobStatus['kind'], id: string): JobStatus => ({ id: 'job', state: 'succeeded', kind, sourceRevision: 'revision', artifactId: id, resultVersion: 3, committedUnits: 1, errorReason: null });
 

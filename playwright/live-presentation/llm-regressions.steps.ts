@@ -94,9 +94,10 @@ When('the slide count is changed and restored in regeneration settings', async (
 
   expect(original).not.toBeNull();
   state(page).analysisCount = state(page).requests.filter((request) => /\/slides\/assess$/.test(request)).length;
-  // The saved fixture has six slides. Changing only the count must reuse the source assessment.
+  const instructions = page.getByRole('textbox', { name: 'Additional instructions' });
+
   for (const count of ['4', '8', '12', '6']) {
-    await page.getByRole('button', { name: count, exact: true }).click();
+    await instructions.fill(`Create ${count} slides.`);
     await expect(page.getByRole('button', { name: 'Regenerate presentation', exact: true })).toBeEnabled();
     const box = await dialog.boundingBox();
 

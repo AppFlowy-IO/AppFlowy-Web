@@ -7,7 +7,6 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Tooltip from '@mui/material/Tooltip';
-import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -26,6 +25,19 @@ import TableSkeleton from '@/components/_shared/skeleton/TableSkeleton';
 import { useAppOperations, useAppTrash, useCurrentWorkspaceId, useScheduleDeferredCleanup } from '@/components/app/app.hooks';
 import { Log } from '@/utils/log';
 
+function TrashTimestamp({ value }: { value: string | number }) {
+  const { i18n } = useTranslation();
+  const date = new Date(value);
+
+  if (value === null || value === undefined || Number.isNaN(date.getTime())) return null;
+
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(i18n?.resolvedLanguage || i18n?.language, { dateStyle: 'medium', timeStyle: 'short' })}
+    </time>
+  );
+}
+
 function TrashPage() {
   const { t } = useTranslation();
 
@@ -37,6 +49,7 @@ function TrashPage() {
   }, [deleteViewId, trashList]);
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   const applyRowTrashAction = useCallback(
     async (
@@ -86,18 +99,21 @@ function TrashPage() {
 
   const handleRestore = useCallback(
     async (viewId?: string) => {
-      if (!currentWorkspaceId) return;
+      if (!currentWorkspaceId || restoring !== null) return;
+      setRestoring(viewId ?? 'all');
       try {
         await applyRowTrashAction(viewId, restoreSoftDeletedRowsInDatabase, restorePage);
-        void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
+        await loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after restoring a page', error);
         });
         // eslint-disable-next-line
       } catch (e: any) {
         notify.error(`Failed to restore page: ${e.message}`);
+      } finally {
+        setRestoring(null);
       }
     },
-    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction]
+    [restorePage, loadTrash, currentWorkspaceId, applyRowTrashAction, restoring]
   );
 
   const handleDelete = useCallback(
@@ -148,32 +164,45 @@ function TrashPage() {
         content = (
           <div className={'flex gap-2'}>
             <Tooltip title={t('trash.restore')}>
-              <IconButton
-                data-testid='trash-restore-button'
-                size={'small'}
-                onClick={() => {
-                  void handleRestore(row.view_id);
-                }}
-              >
-                <RestoreIcon />
-              </IconButton>
+              <span>
+                <IconButton
+                  data-testid='trash-restore-button'
+                  aria-label={t('trash.restore')}
+                  loading={restoring === row.view_id}
+                  disabled={restoring !== null}
+                  size={'small'}
+                  onClick={() => {
+                    void handleRestore(row.view_id);
+                  }}
+                >
+                  <RestoreIcon />
+                </IconButton>
+              </span>
             </Tooltip>
             <Tooltip title={t('button.delete')}>
-              <IconButton
-                data-testid='trash-delete-button'
-                size={'small'}
-                onClick={() => {
-                  setDeleteViewId(row.view_id);
-                }}
-                className={'hover:text-function-error'}
-              >
-                <TrashIcon />
-              </IconButton>
+              <span>
+                <IconButton
+                  data-testid='trash-delete-button'
+                  aria-label={t('button.delete')}
+                  disabled={restoring !== null}
+                  size={'small'}
+                  onClick={() => {
+                    setDeleteViewId(row.view_id);
+                  }}
+                  className={'hover:text-function-error'}
+                >
+                  <TrashIcon />
+                </IconButton>
+              </span>
             </Tooltip>
           </div>
         );
       } else if (column.id === 'created_at' || column.id === 'last_edited_time') {
-        content = <div className={'min-w-[170px] truncate'}>{dayjs(value).format('MMM D, YYYY h:mm A')}</div>;
+        content = (
+          <div className={'min-w-[170px] truncate'}>
+            <TrashTimestamp value={value} />
+          </div>
+        );
       } else {
         content = (
           <div className={'max-w-[250px] flex-1 truncate'}>
@@ -190,7 +219,7 @@ function TrashPage() {
         </TableCell>
       );
     },
-    [handleRestore, t]
+    [handleRestore, restoring, t]
   );
 
   return (
@@ -205,12 +234,20 @@ function TrashPage() {
           <span className={'text-xl font-medium text-text-primary'}>{t('trash.text')}</span>
           {trashList?.length ? (
             <div className={'flex gap-2'}>
-              <Button size={'small'} onClick={() => handleRestore()} startIcon={<RestoreIcon />} color={'inherit'}>
+              <Button
+                size={'small'}
+                loading={restoring === 'all'}
+                disabled={restoring !== null}
+                onClick={() => handleRestore()}
+                startIcon={<RestoreIcon />}
+                color={'inherit'}
+              >
                 {t('trash.restoreAll')}
               </Button>
               <Button
                 size={'small'}
                 className={'hover:text-function-error'}
+                disabled={restoring !== null}
                 onClick={() => setDeleteViewId('all')}
                 startIcon={<TrashIcon />}
                 color={'inherit'}

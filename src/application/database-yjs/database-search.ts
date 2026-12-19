@@ -1,12 +1,14 @@
+import { attributionName } from '@/application/database-yjs/attribution';
 import {
   getConditionCellData,
   getConditionCellText,
   getRowConditionSnapshot,
   type RowConditionSnapshot,
 } from '@/application/database-yjs/condition-value-cache';
-import { FieldType, FieldVisibility } from '@/application/database-yjs/database.type';
+import { FieldType, FieldVisibility, isAttributionFieldType } from '@/application/database-yjs/database.type';
 import { parsePersonTypeOptions } from '@/application/database-yjs/fields/person/parse';
 import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import type { RollupCellValue } from '@/application/database-yjs/rollup/cache';
 import {
   FieldId,
   RowId,
@@ -94,7 +96,7 @@ export function getSearchableFields(fields: YDatabaseFields | undefined, view: Y
 /** Resolves the displayed text of cells whose value is a reference (related rows, people). */
 export interface SearchTextOptions {
   getRelationCellText?: (rowId: RowId, fieldId: FieldId) => string | undefined;
-  getRollupCellText?: (rowId: RowId, fieldId: FieldId) => string | undefined;
+  getRollupCellValue?: (rowId: RowId, fieldId: FieldId) => RollupCellValue | undefined;
   /** A person's name by user id. */
   getUserName?: (uid: string) => string | undefined;
 }
@@ -178,8 +180,20 @@ export function getSearchCellText(
       );
     case FieldType.Relation:
       return options?.getRelationCellText?.(rowId, id) ?? '';
-    case FieldType.Rollup:
-      return options?.getRollupCellText?.(rowId, id) ?? '';
+    case FieldType.Rollup: {
+      const rollup = options?.getRollupCellValue?.(rowId, id);
+
+      // Attribution lists retain raw UIDs for filtering and deduplication.
+      // Only the searchable text should use the labels rendered in the cell.
+      if (rollup?.list && isAttributionFieldType(rollup.targetFieldType)) {
+        return rollup.list
+          .map((uid) => attributionName(uid, options?.getUserName) || uid)
+          .join(SEARCH_RULES.multiSelectSeparator);
+      }
+
+      return rollup?.value ?? '';
+    }
+
     case FieldType.Person:
       return personNames(searchable, getConditionCellData(snapshot, id, field), options);
     case FieldType.CreatedBy:
@@ -188,7 +202,7 @@ export function getSearchCellText(
         snapshot.row.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
       );
 
-      return uid === null ? '' : options?.getUserName?.(String(uid)) ?? '';
+      return uid === null ? '' : attributionName(uid, options?.getUserName) ?? '';
     }
 
     default:

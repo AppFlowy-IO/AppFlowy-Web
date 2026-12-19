@@ -367,7 +367,7 @@ test('six-dot menus share the desktop appearance and copy the selected block acr
     { type: 'toggle_list', data: { collapsed: false } },
     { type: 'quote' },
     { type: 'callout', title: 'Callout' },
-    { type: 'divider' },
+    { type: 'divider', title: 'Divider' },
     { type: 'outline' },
     { type: 'sub_page', data: { view_id: second } },
     { type: 'linked_page', data: { view_id: second } },
@@ -443,7 +443,9 @@ test('six-dot menus share the desktop appearance and copy the selected block acr
         });
 
         await expect(deleteButton).toHaveCSS('color', errorColor);
-        await expect(deleteButton.locator('svg')).toHaveCSS('color', errorColor);
+        const deleteIcon = deleteButton.locator(item.type === 'divider' ? '.image-block-icon-delete' : 'svg');
+
+        await expect(deleteIcon).toHaveCSS('color', errorColor);
       }
 
       if (index === 0) await page.screenshot({ path: info.outputPath('bookmark-six-dot-menu.png') });

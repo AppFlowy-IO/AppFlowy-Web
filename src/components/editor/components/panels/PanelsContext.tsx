@@ -120,7 +120,6 @@ export const PanelProvider = ({
     startSelection.current = null;
     endSelection.current = null;
     pasteAsPayloadRef.current = undefined;
-    setSearchText('');
   }, []);
 
   const removeContent = useCallback(() => {
@@ -147,6 +146,8 @@ export const PanelProvider = ({
     (panel: PanelType, position: { top: number; left: number }, trigger?: PanelTrigger) => {
       openRef.current = true;
       activePanelRef.current = panel;
+      // Keep the previous results stable during the popover exit animation.
+      setSearchText('');
       setActivePanel(panel);
       setActiveTrigger(trigger);
       setPanelOpenedAt(performance.now());

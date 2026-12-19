@@ -3,7 +3,7 @@ import { Editor, Range, Transforms } from 'slate';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
-import { findSlateEntryByBlockId, getBlockEntry, getSharedRoot } from '@/application/slate-yjs/utils/editor';
+import { getBlockEntry, getSharedRoot } from '@/application/slate-yjs/utils/editor';
 import { getBlock, getText } from '@/application/slate-yjs/utils/yjs';
 import {
   BlockData,
@@ -315,11 +315,7 @@ const rules: Rule[] = [
       if (!newBlockId) {
         Transforms.move(editor, { distance: 1, reverse: true });
       } else {
-        const entry = findSlateEntryByBlockId(editor, newBlockId);
-
-        if (entry) {
-          Transforms.select(editor, entry[1]);
-        }
+        CustomEditor.addBelowBlock(editor, newBlockId, BlockType.Paragraph, {});
       }
     },
   },
