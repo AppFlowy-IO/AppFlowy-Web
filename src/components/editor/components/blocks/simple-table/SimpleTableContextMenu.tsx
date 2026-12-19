@@ -5,10 +5,11 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { alignTableAxis, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
+import { alignTableAxis, canReorderTable, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import { AlignType } from '@/application/types';
 import { ReactComponent as More } from '@/assets/icons/more.svg';
 import { ReactComponent as Palette } from '@/assets/icons/palette.svg';
+import type { SimpleTableNode } from '@/components/editor/editor.type';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -107,6 +108,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const { t } = useTranslation();
   const open = context?.interaction === axis;
   const trigger = useRef<HTMLButtonElement>(null);
+  const opened = useRef<{ table: SimpleTableNode; index: number; column?: number }>();
   const drag = useTableDrag();
   const setMenu = context?.setInteraction;
 
@@ -136,6 +138,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   const update = (data: Record<string, unknown>) => CustomEditor.updateTableData(editor, cell?.blockId ?? id, data);
   const toggle = (next: boolean) => {
     if (!next && !open) return;
+    opened.current = next ? { table, index, column } : undefined;
     // The menu owns the target highlight until it closes. Release any prior cell range.
     if (next && editor.selection && Editor.above(editor, { at: editor.selection.anchor, match: isSimpleTableCellNode })) {
       Transforms.deselect(editor);
@@ -146,7 +149,12 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
   };
 
   const run = (command: () => void) => {
-    tableCommand(editor, command);
+    const snapshot = opened.current;
+
+    if (snapshot && snapshot.table.blockId === id && snapshot.index === index && snapshot.column === column) {
+      tableCommand(editor, command, snapshot.table);
+    }
+
     toggle(false);
     if (!editor.readOnly) ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
   };
@@ -173,6 +181,7 @@ function Actions({ axis, index, column }: { axis: 'row' | 'column' | 'cell'; ind
             variant='ghost'
             ref={trigger}
             data-table-menu-trigger={axis}
+            data-reorder={axis !== 'cell' && canReorderTable(editor) ? '' : undefined}
             size='icon-sm'
             aria-label={row ? 'Row actions' : cell ? 'Cell actions' : 'Column actions'}
             className={

@@ -6,7 +6,11 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
-import { resizeTableGrid } from '@/application/slate-yjs/utils/simple-table-operations';
+import {
+  canReorderTable,
+  isTableLayoutCurrent,
+  resizeTableGrid,
+} from '@/application/slate-yjs/utils/simple-table-operations';
 import { BlockType } from '@/application/types';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 
@@ -40,12 +44,11 @@ function minimumSize(table: SimpleTableNode) {
   return { height, width };
 }
 
-export function tableCommand(editor: YjsEditor, command: () => void) {
+export function tableCommand(editor: YjsEditor, command: () => void, snapshot?: SimpleTableNode) {
   if (editor.readOnly) return;
-  if (YHistoryEditor.isYHistoryEditor(editor)) {
-    editor.flushLocalChanges();
-    editor.undoManager.stopCapturing();
-  }
+  if (YjsEditor.isYjsEditor(editor)) editor.flushLocalChanges();
+  if (snapshot && !isTableLayoutCurrent(editor, snapshot)) return;
+  if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
 
   command();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
@@ -64,6 +67,7 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
 
   function start(event: PointerEvent<HTMLElement>, drag: Drag) {
     if (cancel.current || !node || !context || readOnly || editor.readOnly || !event.isPrimary || event.button !== 0) return;
+    if (drag.index !== undefined && !canReorderTable(editor)) return;
     const handle = event.currentTarget;
     const root = handle.closest<HTMLElement>('.simple-table-root-wrapper');
     const table = root?.querySelector('table');
@@ -213,10 +217,12 @@ export function useTableDrag(onResize?: (rows: number, columns: number) => void)
         const from = drag.index;
         const to = target;
 
-        tableCommand(editor, () => reorder(editor, id, from, to));
+        tableCommand(editor, () => reorder(editor, id, from, to), node);
       } else if (limits && (rows !== rowCount || columns !== columnCount)) {
-        onResize?.(rows - rowCount, columns - columnCount);
-        tableCommand(editor, () => resizeTableGrid(editor, id, rows, columns));
+        tableCommand(editor, () => {
+          onResize?.(rows - rowCount, columns - columnCount);
+          resizeTableGrid(editor, id, rows, columns);
+        }, node);
       }
 
       ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });

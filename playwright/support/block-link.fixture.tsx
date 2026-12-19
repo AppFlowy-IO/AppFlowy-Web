@@ -63,6 +63,7 @@ const paragraph = (text: string) => ({
 
 for (const id of [firstId, secondId]) {
   const doc = new Y.Doc({ guid: id }) as YDoc;
+  if (new URLSearchParams(location.search).has('isolatedDraft')) doc.isIsolatedDraft = true;
   const saved = localStorage.getItem(id);
 
   if (saved) Y.applyUpdate(doc, new Uint8Array(JSON.parse(saved)));

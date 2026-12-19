@@ -5,9 +5,10 @@ import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.util
 
 export type Target = { row?: number; column?: number };
 
-// Flutter persists lowercase keys while Web uses the title-case radio values.
+// Read both legacy Web labels and Flutter's lowercase storage keys.
 function alignment(value?: string) {
-  switch (value?.toLowerCase()) {
+  if (typeof value !== 'string') return;
+  switch (value.toLowerCase()) {
     case 'left':
       return TableAlignType.Left;
     case 'center':
@@ -21,18 +22,27 @@ export function effectiveAlign(
   data: SimpleTableData,
   row: number,
   column: number,
-  cell?: BlockData & { row_align_override?: string }
+  cell?: BlockData & { row_align_override?: string; column_align_override?: string }
 ) {
   const override = alignment(cell?.align);
 
   if (override) return override;
-  const horizontal = data.row_aligns?.[row];
-  const vertical = data.column_aligns?.[column];
+  const horizontal = alignment(data.row_aligns?.[row]);
+  const storedColumn = data.column_aligns?.[column];
+  const vertical = alignment(storedColumn);
+
+  if (!horizontal || !vertical || horizontal === vertical) return vertical ?? horizontal;
 
   // Native clients move the cell with its content. Ignore a stale tie-breaker
   // if either axis was subsequently changed by a client without this field.
-  if (horizontal && vertical && cell?.row_align_override === horizontal + '/' + vertical) return alignment(horizontal);
-  return alignment(vertical) ?? alignment(horizontal);
+  const pair = (horizontal + '/' + vertical).toLowerCase();
+  const matches = (marker?: string) => typeof marker === 'string' && marker.toLowerCase() === pair;
+
+  if (matches(cell?.row_align_override)) return horizontal;
+  if (matches(cell?.column_align_override)) return vertical;
+
+  // Old Flutter treated 'left' as a default. Old Web wrote an explicit 'Left'.
+  return storedColumn === 'left' ? horizontal : vertical;
 }
 
 export function selectedAlignment(table: SimpleTableNode, target: Target = {}) {

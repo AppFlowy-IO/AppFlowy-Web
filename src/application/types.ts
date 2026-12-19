@@ -323,14 +323,17 @@ export enum TableAlignType {
   Right = 'Right',
 }
 
+// Older Web versions wrote the menu labels. Flutter stores lowercase keys.
+type StoredTableAlign = TableAlignType | Lowercase<TableAlignType>;
+
 export interface SimpleTableData extends BlockData {
   column_widths?: Record<string, number>;
   enable_header_row?: boolean;
   row_colors?: Record<string, string>;
   enable_header_column?: boolean;
-  column_aligns?: Record<string, TableAlignType>;
+  column_aligns?: Record<string, StoredTableAlign>;
   column_colors?: Record<string, string>;
-  row_aligns?: Record<string, TableAlignType>;
+  row_aligns?: Record<string, StoredTableAlign>;
 }
 
 export interface TableCellBlockData extends BlockData {
@@ -907,6 +910,8 @@ export enum YjsDatabaseKey {
  * - `view_id` is the UI routing identity.
  */
 export interface YDoc extends Y.Doc {
+  /** Private draft with a single writer. Never set on a document that can sync, even when offline. */
+  isIsolatedDraft?: true;
   /** Committed database branch captured before generating local updates. */
   databaseRestoreId?: string;
   /**

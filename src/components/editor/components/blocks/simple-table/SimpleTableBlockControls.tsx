@@ -144,9 +144,10 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
 
           if (!table) return;
           const rows = table.children.filter(isSimpleTableRowNode);
-          const rowAligns = Object.fromEntries(rows.map((_, index) => [index, align]));
+          const value = align.toLowerCase();
+          const rowAligns = Object.fromEntries(rows.map((_, index) => [index, value]));
           const columnAligns = Object.fromEntries(
-            (rows[0]?.children.filter(isSimpleTableCellNode) ?? []).map((_, index) => [index, align])
+            (rows[0]?.children.filter(isSimpleTableCellNode) ?? []).map((_, index) => [index, value])
           );
 
           CustomEditor.updateTableData(editor, blockId, { row_aligns: rowAligns, column_aligns: columnAligns });

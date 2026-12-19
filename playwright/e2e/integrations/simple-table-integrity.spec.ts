@@ -1,4 +1,5 @@
 import { expect, Page } from '@playwright/test';
+import type * as Y from 'yjs';
 
 import { fixtureHTML, test as base } from '../../support/integrations-server';
 
@@ -9,7 +10,7 @@ const initial = [
 ];
 
 type Grid = { rows: string[][]; secondTable?: boolean; rowAligns?: Record<number, string>; widths?: Record<number, number> };
-const test = base.extend<{ grid: Grid }>({ grid: { rows: initial } });
+const test = base.extend<{ grid: Grid; isolatedDraft: boolean }>({ grid: { rows: initial }, isolatedDraft: false });
 const seed = ({ rows, rowAligns, widths }: Grid) => ({
   type: 'simple_table',
   data: { row_aligns: rowAligns, column_widths: widths },
@@ -60,13 +61,17 @@ async function drag(page: Page, from: number[], to: number[]) {
   );
 }
 
-test.beforeEach(async ({ page, integrationsURL, grid }, info) => {
+test.beforeEach(async ({ page, integrationsURL, grid, isolatedDraft }, info) => {
   await page.route('**/table-test*', (route) =>
     route.fulfill({ contentType: 'text/html', body: fixtureHTML('block-link') })
   );
   const content = grid.secondTable ? [seed(grid), seed(grid)] : seed(grid);
 
-  await page.goto(new URL('/table-test?seed=' + encodeURIComponent(JSON.stringify(content)), integrationsURL).href);
+  const url = new URL('/table-test', integrationsURL);
+
+  url.searchParams.set('seed', JSON.stringify(content));
+  if (isolatedDraft) url.searchParams.set('isolatedDraft', '1');
+  await page.goto(url.href);
   await expect(page.getByTestId('snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 90000 });
   await expect(page.locator('html')).toHaveAttribute('data-dark-mode', String(info.project.name.endsWith('dark')));
   await check(page, grid.rows);
@@ -366,30 +371,84 @@ test.describe('table interactions', () => {
     await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
   }
 
-  for (const row of [true, false]) {
-    test('reorder ' + (row ? 'row' : 'column') + ' keeps IDs and supports immediate history', async ({ page }) => {
-      const source = cell(page, 0, 0);
-      const id = await source.getAttribute('data-block-cell');
+  for (const kind of ['Row', 'Column']) {
+    test('an incoming move cancels Delete in an open ' + kind + ' menu', async ({ page }) => {
+      await open(page, kind, 0, 0);
+      // Replay the child-array event from an older build after the menu captured its target.
+      await page.evaluate((axis) => {
+        const doc = (window as unknown as { __TEST_DOC__: Y.Doc }).__TEST_DOC__;
+        const document = doc.getMap('data').get('document') as Y.Map<unknown>;
+        const blocks = document.get('blocks') as Y.Map<Y.Map<string>>;
+        const meta = document.get('meta') as Y.Map<Y.Map<Y.Array<string>>>;
+        const children = meta.get('children_map')!;
+        const type = axis === 'Row' ? 'simple_table' : 'simple_table_row';
 
-      await source.hover();
-      await pull(
-        page,
-        row ? '.simple-table-row-trigger-container button' : '.simple-table-col-trigger-container button',
-        row ? 0 : 340,
-        row ? 84 : 0
-      );
-      const expected = row ? [initial[1], initial[2], initial[0]] : initial.map(([a, b, c]) => [b, c, a]);
+        doc.transact(() => {
+          for (const block of blocks.values()) {
+            if (block.get('ty') !== type) continue;
+            const order = children.get(block.get('children')!)!;
+            const last = order.get(2);
 
-      await check(page, expected);
-      await expect(cell(page, row ? 2 : 0, row ? 0 : 2)).toHaveAttribute('data-block-cell', id!);
-      await undo(page);
-      await check(page, initial);
-      await redo(page);
-      await check(page, expected);
+            order.delete(2);
+            order.insert(0, [last]);
+          }
+        }, 'remote');
+      }, kind);
+      const moved = kind === 'Row' ? [initial[2], initial[0], initial[1]] : initial.map(([a, b, c]) => [c, a, b]);
+
+      await check(page, moved);
+      await button(page, 'Delete').click();
+      await expect(page.locator('.simple-table-context-menu')).toHaveCount(0);
       await page.reload();
-      await check(page, expected);
+      await check(page, moved);
+      await open(page, kind, 0, 0);
+      await button(page, 'Delete').click();
+      await check(page, kind === 'Row' ? moved.slice(1) : moved.map((row) => row.slice(1)));
+    });
+
+    test('shared ' + kind + ' grip opens the menu without permitting a move', async ({ page }) => {
+      await cell(page, 0, 0).hover();
+      const grip = table(page).getByRole('button', { name: kind + ' actions', exact: true });
+
+      await expect(grip).toHaveCSS('cursor', 'pointer');
+      await grip.hover();
+      await page.mouse.down();
+      await cell(page, 2, 2).hover();
+      await expect(table(page).locator('.simple-table-drag-preview')).toHaveCount(0);
+      await page.mouse.up();
+      await check(page, initial);
+      await open(page, kind, 0, 0);
+      await expect(button(page, 'Delete')).toBeEnabled();
     });
   }
+
+  test.describe('isolated draft', () => {
+    test.use({ isolatedDraft: true });
+    for (const row of [true, false]) {
+      test('reorder ' + (row ? 'row' : 'column') + ' keeps IDs and supports immediate history', async ({ page }) => {
+        const source = cell(page, 0, 0);
+        const id = await source.getAttribute('data-block-cell');
+
+        await source.hover();
+        await pull(
+          page,
+          row ? '.simple-table-row-trigger-container button' : '.simple-table-col-trigger-container button',
+          row ? 0 : 340,
+          row ? 84 : 0
+        );
+        const expected = row ? [initial[1], initial[2], initial[0]] : initial.map(([a, b, c]) => [b, c, a]);
+
+        await check(page, expected);
+        await expect(cell(page, row ? 2 : 0, row ? 0 : 2)).toHaveAttribute('data-block-cell', id!);
+        await undo(page);
+        await check(page, initial);
+        await redo(page);
+        await check(page, expected);
+        await page.reload();
+        await check(page, expected);
+      });
+    }
+  });
 
   test('corner button explains both gestures and adds one row and column on click', async ({ page }) => {
     await cell(page, 2, 2).hover();

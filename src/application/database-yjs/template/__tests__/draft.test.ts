@@ -73,6 +73,21 @@ function primary(preview: DraftDatabase) {
 }
 
 describe('Desktop-compatible template drafts', () => {
+  it('keeps single-writer ownership local to the draft when its snapshot is applied', () => {
+    const { doc, open } = setup();
+    const draft = open();
+    const applied = decodeBody(encodeTemplateDocumentSnapshot(draft.doc));
+
+    try {
+      expect(draft.doc.isIsolatedDraft).toBe(true);
+      expect(applied.isIsolatedDraft).toBeUndefined();
+    } finally {
+      applied.destroy();
+      draft.dispose();
+      doc.destroy();
+    }
+  });
+
   it('edits a legacy template without timestamps and still detects a real conflict', () => {
     const { doc, metas, open, read, store } = setup();
     const legacy = { template_id: uuid(), doc_view_id: uuid(), name: 'Old template' };

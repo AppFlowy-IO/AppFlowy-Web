@@ -6,8 +6,23 @@
 
 import * as Y from 'yjs';
 
-import { BlockType, SimpleTableData, TableAlignType, YBlock, YjsEditorKey, YBlocks, YChildrenMap, YMeta } from '@/application/types';
+import {
+  BlockType,
+  SimpleTableData,
+  TableAlignType,
+  YBlock,
+  YBlocks,
+  YChildrenMap,
+  YDoc,
+  YjsEditorKey,
+  YMeta,
+} from '@/application/types';
 import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
+import {
+  isSimpleTableCellNode,
+  isSimpleTableRowNode,
+} from '@/components/editor/components/blocks/simple-table/simple-table.utils';
+import type { SimpleTableNode } from '@/components/editor/editor.type';
 
 import { YHistoryEditor } from '../plugins/withHistory';
 import { YjsEditor } from '../plugins/withYjs';
@@ -74,6 +89,42 @@ function getChildEntriesOfType(
   }
 
   return entries;
+}
+
+// A menu or drag can outlive the layout it was opened on. Compare the immutable
+// Slate snapshot with the live document after flushing edits, ignoring text edits.
+export function isTableLayoutCurrent(editor: YjsEditor, snapshot: SimpleTableNode) {
+  const root = editor.sharedRoot;
+  const table = getBlock(snapshot.blockId, root);
+
+  if (table?.get(YjsEditorKey.block_type) !== BlockType.SimpleTableBlock) return false;
+  const rows = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock);
+  const expected = snapshot.children.filter(isSimpleTableRowNode);
+
+  if (!rows.length || rows.length !== expected.length) return false;
+  const seen = new Set<string>();
+
+  return rows.every(({ block, id }, r) => {
+    if (seen.has(id) || id !== expected[r].blockId) return false;
+    seen.add(id);
+    const cells = getChildEntriesOfType(root, block, BlockType.SimpleTableCellBlock);
+    const children = expected[r].children.filter(isSimpleTableCellNode);
+
+    if (!cells.length || cells.length !== children.length) return false;
+    return cells.every((cell, c) => {
+      if (seen.has(cell.id) || cell.id !== children[c].blockId) return false;
+      seen.add(cell.id);
+      return true;
+    });
+  });
+}
+
+// Older peers ignore child-array moves, and competing delete/insert pairs can
+// duplicate IDs. Shared documents need a serialized writer before enabling drag.
+export function canReorderTable(editor: YjsEditor) {
+  const doc = editor.sharedRoot?.doc as YDoc | null;
+
+  return !editor.readOnly && doc?.isIsolatedDraft === true;
 }
 
 function getRawInsertionIndex(entries: IndexedTableChild[], semanticIndex: number, rawLength: number) {
@@ -616,7 +667,7 @@ export function clearColumnContent(editor: YjsEditor, tableBlockId: string, colI
  * Reorder a row from one index to another.
  */
 export function reorderRow(editor: YjsEditor, tableBlockId: string, fromIndex: number, toIndex: number) {
-  if (editor.readOnly || fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+  if (!canReorderTable(editor) || fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
 
   const sharedRoot = getSharedRoot(editor);
   const operations: (() => void)[] = [];
@@ -646,7 +697,7 @@ export function reorderRow(editor: YjsEditor, tableBlockId: string, fromIndex: n
  * Reorder a column from one index to another.
  */
 export function reorderColumn(editor: YjsEditor, tableBlockId: string, fromIndex: number, toIndex: number) {
-  if (editor.readOnly || fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+  if (!canReorderTable(editor) || fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
 
   const sharedRoot = getSharedRoot(editor);
   const operations: (() => void)[] = [];
@@ -933,13 +984,14 @@ export function alignTableAxis(
   const rows = getChildEntriesOfType(root, table, BlockType.SimpleTableRowBlock);
   const data = getTableData(table) as SimpleTableData;
   const key = axis === 'row' ? 'row_aligns' : 'column_aligns';
+  const value = align.toLowerCase();
 
   if (index < 0 || index >= (axis === 'row' ? rows.length : getColumnCount(root, table))) return;
   executeOperations(
     root,
     [
       () => {
-        setTableData(table, { ...data, [key]: { ...data[key], [index]: align } });
+        setTableData(table, { ...data, [key]: { ...data[key], [index]: value } });
         rows.forEach((row, r) => {
           if (axis === 'row' && r !== index) return;
           const cells = getChildEntriesOfType(root, row.block, BlockType.SimpleTableCellBlock);
@@ -947,10 +999,16 @@ export function alignTableAxis(
           cells.forEach(({ block }, c) => {
             if (axis === 'column' && c !== index) return;
             const cell = getTableData(block);
-            const column = data.column_aligns?.[c];
-            const override = axis === 'row' && column && column !== align ? align + '/' + column : undefined;
+            const stored = axis === 'row' ? data.column_aligns?.[c] : data.row_aligns?.[r];
+            const other = typeof stored === 'string' ? stored.toLowerCase() : undefined;
+            const conflict = other && other !== value;
+            const rowOverride = axis === 'row' && conflict ? value + '/' + other : undefined;
+            // Flutter used 'left' as the default, so an explicit choice needs a tie-breaker.
+            const columnOverride = axis === 'column' && value === 'left' && conflict ? other + '/' + value : undefined;
 
-            if (cell.row_align_override !== override) setTableData(block, { ...cell, row_align_override: override });
+            if (cell.row_align_override !== rowOverride || cell.column_align_override !== columnOverride) {
+              setTableData(block, { ...cell, row_align_override: rowOverride, column_align_override: columnOverride });
+            }
           });
         });
       },

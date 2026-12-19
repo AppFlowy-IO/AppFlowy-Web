@@ -109,6 +109,7 @@ export class TemplateDraft {
     const snapshot = decodeTemplateDocumentSnapshot(source.documentData);
 
     this.doc = new Y.Doc({ guid: source.docViewId || rowDocumentIdFromRowId(source.templateId) }) as YDoc;
+    this.doc.isIsolatedDraft = true;
     this.rowDoc = new Y.Doc({ guid: source.templateId }) as YDoc;
     try {
       if (snapshot) {

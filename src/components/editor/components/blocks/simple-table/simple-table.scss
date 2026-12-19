@@ -439,13 +439,14 @@
   }
 }
 
-.simple-table .simple-table-action-btn,
+.simple-table .simple-table-action-btn[data-reorder],
 .simple-table-action-buttons-container > div {
   touch-action: none;
 }
 
-.simple-table .simple-table-action-btn { cursor: grab; padding: 0; }
-.simple-table .simple-table-action-btn:active { cursor: grabbing; }
+.simple-table .simple-table-action-btn { padding: 0; }
+.simple-table .simple-table-action-btn[data-reorder] { cursor: grab; }
+.simple-table .simple-table-action-btn[data-reorder]:active { cursor: grabbing; }
 .simple-table-cell-actions { @apply border border-border-primary shadow-sm; }
 
 .simple-table-drag-preview {
