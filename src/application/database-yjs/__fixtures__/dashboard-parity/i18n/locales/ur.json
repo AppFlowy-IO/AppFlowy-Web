@@ -65,7 +65,10 @@
   "chart.emptyState.title": "دکھانے کے لیے کوئی ڈیٹا نہیں",
   "chart.emptyValue": "خالی",
   "chart.groupBy": "گروپ بندی بلحاظ",
-  "chart.groups.count": "{count} گروپس",
+  "chart.groups.count": {
+    "one": "{count} گروپ",
+    "other": "{count} گروپس"
+  },
   "chart.groups.hideAll": "سب چھپائیں",
   "chart.groups.hideGroup": "گروپ چھپائیں",
   "chart.groups.noGroups": "کوئی گروپ نہیں",

@@ -17,7 +17,7 @@ import {
   useFieldCellsByRowsSelector,
   useRowOrdersSelector,
 } from '@/application/database-yjs';
-import { CalculationType } from '@/application/database-yjs/database.type';
+import { CalculationType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import {
   useAddAdvancedFilterAndRebuild,
   useCalculateFieldDispatch,
@@ -1264,6 +1264,36 @@ describe('useRowOrdersSelector row search (WP09 §1.2)', () => {
       search.setQuery('');
       await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
       expect(users).toHaveBeenLastCalledWith(false);
+    }
+  );
+
+  it.each([RollupDisplayMode.OriginalList, RollupDisplayMode.UniqueList])(
+    'loads names for an attribution rollup without a direct author field (mode %s)',
+    async (mode) => {
+      const fixture = createDatabaseFixture();
+      const rollup = createRollupField('authors');
+
+      fixture.fields.set('authors', rollup);
+      rollup.get(YjsDatabaseKey.type_option)?.get(String(FieldType.Rollup))?.set(YjsDatabaseKey.show_as, mode);
+      const member = { uid: '101', name: 'Alice' } as MentionablePerson;
+      const users = jest.spyOn(mentionableUsers, 'useMentionableUsersWithAutoFetch').mockReturnValue({
+        users: [],
+        usersByUid: new Map(),
+        loading: false,
+      });
+
+      jest.spyOn(rollupCache, 'readRollupCellSync').mockImplementation(({ rowId }) =>
+        rowId === 'row-a'
+          ? { value: '101, 9007199254740991', list: ['101', '9007199254740991'], targetFieldType: FieldType.CreatedBy }
+          : { value: '' }
+      );
+      const search = renderSearch(fixture, { query: 'Alice, AppFlowy Automation' });
+
+      expect(users).toHaveBeenLastCalledWith(true);
+      await waitFor(() => expect(search.ids()).toEqual([]));
+      users.mockReturnValue({ users: [member], usersByUid: new Map([['101', member]]), loading: false });
+      search.rerender();
+      await waitFor(() => expect(search.ids()).toEqual(['row-a']));
     }
   );
 

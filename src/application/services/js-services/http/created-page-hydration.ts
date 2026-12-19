@@ -1,18 +1,19 @@
 import * as Y from 'yjs';
 
 import { atomicRead, AtomicCreationOwner } from '@/application/atomic-creation';
+import { ORIGINAL_DATABASE_RESTORE_ID as ORIGINAL_RESTORE } from '@/application/database-yjs/creation/source-readiness';
 import { captureDatabaseStorageFence, getCachedProviderDoc, openCollabDBWithProvider, openRowCollabDBWithProvider, publishWithDatabaseStorageFence } from '@/application/db';
 import { DatabaseStorageFence, isDatabaseStorageFenceCurrent, withDatabaseStorageFence } from '@/application/db/database-storage-fence';
 import { getCachedRowDoc } from '@/application/services/js-services/cache';
-import { CreatePageResponse, Types, View, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
+import { CreatePageResponse, DatabaseViewLayout, Types, View, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
 import { rememberCreatedDocument } from '@/application/view-loader/created-document';
 import { applyYDoc } from '@/application/ydoc/apply';
 
 import { readCollabStates, CollabFullSyncBatchResult } from './collab-api';
+import { localizeCreatedGridFields } from './created-grid-fields';
 
 import type { prepareDefaultPage } from './page-default-creation';
 
-const ORIGINAL_RESTORE = '00000000-0000-0000-0000-000000000000';
 const FOLDER_LAYOUTS = [ViewLayout.Grid, ViewLayout.Board, ViewLayout.Calendar, ViewLayout.Chart,
   ViewLayout.List, ViewLayout.Gallery, ViewLayout.Feed, ViewLayout.Form, ViewLayout.Timeline];
 
@@ -222,6 +223,15 @@ export async function verifyCreatedPage(owner: AtomicCreationOwner, prepared: Pr
     const remoteRows = await read(activeRows, Types.DatabaseRow);
 
     remoteRows.forEach((row) => validateRow(row, row.guid, objectId));
+    if (prepared.kind === 'database' && prepared.gridFieldNames && prepared.request.database.layout === DatabaseViewLayout.Grid &&
+        (restore?.database_restore_id ?? ORIGINAL_RESTORE) === ORIGINAL_RESTORE &&
+        activeRows.length === prepared.request.database.initial_row_ids.length &&
+        activeRows.every((id, i) => id === prepared.request.database.initial_row_ids[i])) {
+      assertCurrent();
+      await localizeCreatedGridFields(remote, prepared.gridFieldNames, { owner, signal: controller.signal, deadline, assertCurrent });
+      assertCurrent();
+    }
+
     const [canonical, rows] = await Promise.all([
       openCollabDBWithProvider(objectId, { awaitSync: true,
         ...(restore?.database_restore_id ? { databaseRestoreId: restore.database_restore_id } : {}),

@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["./*.ts", "./*.tsx", "../../../playwright.presentation-quality.config.ts", "../../../src/**/*.d.ts"],
+  "references": []
+}

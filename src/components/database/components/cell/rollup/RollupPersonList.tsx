@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { parseRollupPersonIds } from '@/application/database-yjs/fields/rollup/person';
-import { canonicalizeUserUid } from '@/application/user-uid';
+import { getPersonIndex } from '@/components/database/components/cell/person/personIndex';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
@@ -13,19 +14,18 @@ const ANONYMOUS_RESPONDENT_ID = '00000000-0000-0000-0000-000000000000';
 export function RollupPersonList({ value, type }: { value: string; type: FieldType }) {
   const { t } = useTranslation();
   const ids = useMemo(() => parseRollupPersonIds(value), [value]);
-  const shouldFetch = ids.some((id) => type !== FieldType.Person || id !== ANONYMOUS_RESPONDENT_ID);
-  const { users } = useMentionableUsersWithAutoFetch(shouldFetch);
-  const byId = useMemo(
-    () =>
-      new Map(users.map((user) => [type === FieldType.Person ? user.person_id : canonicalizeUserUid(user.uid), user])),
-    [type, users]
+  const isAttribution = type === FieldType.CreatedBy || type === FieldType.LastEditedBy;
+  const shouldFetch = ids.some((id) =>
+    isAttribution ? id !== AUTOMATION_ATTRIBUTION.uid : id !== ANONYMOUS_RESPONDENT_ID
   );
+  const { users, usersByUid } = useMentionableUsersWithAutoFetch(shouldFetch);
+  const byId = isAttribution ? usersByUid : getPersonIndex(users);
 
   return (
     <>
       {ids.map((id, index) => {
         const isAnonymous = type === FieldType.Person && id === ANONYMOUS_RESPONDENT_ID;
-        const user = byId.get(id);
+        const user = isAttribution && id === AUTOMATION_ATTRIBUTION.uid ? AUTOMATION_ATTRIBUTION : byId.get(id);
         const label = isAnonymous ? t('signIn.anonymous') : user?.name || user?.email || id;
 
         return (

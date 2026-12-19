@@ -824,9 +824,7 @@ export async function expectNoNoDataBeforeComplete(page: Page, widgets: LoadingW
 
     expect(complete, `the "${widget.label}" widget never completed`).toBeDefined();
     expect(
-      samples
-        .filter((sample) => sample.id === widget.id && sample.t < complete && sample.empty)
-        .map((s) => s.t),
+      samples.filter((sample) => sample.id === widget.id && sample.t < complete && sample.empty).map((s) => s.t),
       `the "${widget.label}" widget said "No data" before its rows finished loading`
     ).toEqual([]);
     expect(stats.emptyStateSamples[widget.id] ?? 0, `empty states of the "${widget.label}" widget (the app)`).toBe(0);
@@ -943,9 +941,9 @@ export async function expectLoadingNeverEmpty(page: Page) {
         .filter((sample) => !sample.loading || sample.empty)
         .map(
           (sample) =>
-            `${sample.t - (scenario.openedAt ?? 0)} ms (header ${sample.header}, placeholder ${sample.placeholder}, loading ${
-              sample.loading
-            }, empty ${sample.empty}, data ${sample.hasData})`
+            `${sample.t - (scenario.openedAt ?? 0)} ms (header ${sample.header}, placeholder ${
+              sample.placeholder
+            }, loading ${sample.loading}, empty ${sample.empty}, data ${sample.hasData})`
         ),
       `the "${widget.label}" widget looked empty (no loading state) before its rows arrived`
     ).toEqual([]);
@@ -1282,6 +1280,13 @@ export async function expectStackedOnePerLine(page: Page) {
     expect(boxes.length, 'widgets').toBe(loadingWidgets(page).length);
     expect(new Set(boxes.map((box) => box.top)).size, 'widgets sharing a line').toBe(boxes.length);
     expect(new Set(boxes.map((box) => box.left)).size, 'widget columns').toBe(1);
-    expect(await widgetsInViewport(viewer), 'widgets in view at the open').not.toHaveLength(boxes.length);
+
+    // openDashboardCold can see two columns before the phone layout settles.
+    // Only the widgets still in view should be expected to load without scrolling.
+    const visible = await widgetsInViewport(viewer);
+
+    expect(visible.length, 'widgets in view at the open').toBeGreaterThan(0);
+    expect(visible, 'widgets in view at the open').not.toHaveLength(boxes.length);
+    loadingScenario(page).visibleAtOpen = new Set(visible);
   }).toPass(WIDGET_TIMEOUT);
 }

@@ -1138,7 +1138,7 @@
     },
     "emptyValue": "Kosong",
     "groups": {
-      "count": "{{count}} grup",
+      "count_other": "{{count}} grup",
       "hideAll": "Sembunyikan semua",
       "hideGroup": "Sembunyikan grup",
       "noGroups": "Tidak ada grup",

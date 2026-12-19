@@ -8,6 +8,7 @@ import { ReactComponent as DocumentWidthIcon } from '@/assets/icons/document_wid
 import { useSubmenuPointerGuard } from '@/components/_shared/hooks/useSubmenuPointerGuard';
 import { findView } from '@/components/_shared/outline/utils';
 import { useAppOperations } from '@/components/app/app.hooks';
+import { useHeaderMenuPadding } from '@/components/app/header/HeaderMenuOffset';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenuItem,
@@ -26,6 +27,7 @@ export function DocumentWidthMenu({ view, workspaceId, disabled, onSaved }: {
 }) {
   const { t } = useTranslation();
   const { updatePage } = useAppOperations();
+  const menuPadding = useHeaderMenuPadding();
   const width = parseDocumentWidth(view.extra?.document_width);
   const [open, setOpen] = useState(false);
   const [customWidth, setCustomWidth] = useState('960');
@@ -92,7 +94,12 @@ export function DocumentWidthMenu({ view, workspaceId, disabled, onSaved }: {
         <DocumentWidthIcon />
         <span className='flex-1'>{t('document.width.title')}</span>
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent ref={contentRef} data-testid='document-width-menu' className='w-[260px]'>
+      <DropdownMenuSubContent
+        ref={contentRef}
+        data-testid='document-width-menu'
+        className='w-[260px]'
+        collisionPadding={menuPadding}
+      >
         <DropdownMenuItem data-testid='document-width-default' disabled={saving} onSelect={(event) => {
           event.preventDefault();
           void save(undefined);

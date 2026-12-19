@@ -93,6 +93,8 @@ export function getBlockCssProperty(node: Element, blockElement: HTMLElement) {
       return 'leading-[1.85em]';
     case BlockType.CalloutBlock:
       return 'callout-controls';
+    case BlockType.BreadcrumbBlock:
+      return 'breadcrumb-controls';
     case BlockType.OutlineBlock:
       return 'py-[7px]';
     case BlockType.TableBlock:

@@ -12,6 +12,7 @@ import { ClientCompatibilityBanner } from '@/components/app/compatibility/Client
 import { AppNavigationContext, PAGE_PREVIEW_WIDTH } from '@/components/app/contexts/AppNavigationContext';
 import { ConnectBanner } from '@/components/app/ConnectBanner';
 import { AppHeader } from '@/components/app/header';
+import { HeaderMenuOffset } from '@/components/app/header/HeaderMenuOffset';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
 import Main from '@/components/app/Main';
 import SideBar from '@/components/app/SideBar';
@@ -49,30 +50,15 @@ function MainLayoutContent() {
     return notFound ? <RecordNotFound isViewNotFound viewId={viewId} /> : <Main />;
   }, [deleted, noAccess, notFound, t, viewId]);
 
-  const contentOffset = useMemo(() => {
-    let diff = 0;
-
-    if (drawerOpened) {
-      diff = drawerWidth;
-    }
-
-    if (chatViewDrawerOpen) {
-      diff += openViewDrawerWidth;
-    }
-
-    if (isPanelOpen) {
-      diff += INLINE_COMMENT_DRAWER_WIDTH;
-    }
-
-    return diff;
-  }, [chatViewDrawerOpen, drawerOpened, drawerWidth, isPanelOpen, openViewDrawerWidth]);
+  const rightOffset = (chatViewDrawerOpen ? openViewDrawerWidth : 0) + (isPanelOpen ? INLINE_COMMENT_DRAWER_WIDTH : 0);
+  const contentOffset = (drawerOpened ? drawerWidth : 0) + rightOffset;
 
   return (
     <div className={'h-screen w-screen'}>
       {WEB_LIVE_MEETINGS_ENABLED && <GoogleCalendarIntegration />}
       <RowPeekLayout
         leftOffset={drawerOpened ? drawerWidth : 0}
-        rightOffset={(chatViewDrawerOpen ? openViewDrawerWidth : 0) + (isPanelOpen ? INLINE_COMMENT_DRAWER_WIDTH : 0)}
+        rightOffset={rightOffset}
         disabled={!!openPageModalViewId}
       >
         <AFScroller
@@ -85,16 +71,18 @@ function MainLayoutContent() {
           }}
           className={'appflowy-layout appflowy-scroll-container flex h-full transform flex-col bg-background-primary'}
         >
-          <AppHeader
-            onOpenDrawer={() => {
-              toggleOpenDrawer(true);
-            }}
-            drawerWidth={drawerWidth}
-            onCloseDrawer={() => {
-              toggleOpenDrawer(false);
-            }}
-            openDrawer={drawerOpened}
-          />
+          <HeaderMenuOffset.Provider value={rightOffset}>
+            <AppHeader
+              onOpenDrawer={() => {
+                toggleOpenDrawer(true);
+              }}
+              drawerWidth={drawerWidth}
+              onCloseDrawer={() => {
+                toggleOpenDrawer(false);
+              }}
+              openDrawer={drawerOpened}
+            />
+          </HeaderMenuOffset.Provider>
           <ConnectBanner />
           <ClientCompatibilityBanner />
 

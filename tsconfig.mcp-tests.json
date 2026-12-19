@@ -7,6 +7,7 @@
     "src/slate-editor.d.ts",
     "src/vite-env.d.ts",
     "src/@types/i18next.d.ts",
+    "src/@types/react-player-patterns.d.ts",
     "src/__mocks__/__tests__/runtime-config.test.ts",
     "src/application/mcp/__tests__",
     "src/application/services/js-services/http/__tests__/mcp-api.test.ts",

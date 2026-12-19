@@ -1,9 +1,12 @@
+import { attributionName } from '@/application/database-yjs/attribution';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import type { DatabaseContextState } from '@/application/database-yjs/context';
-import { FieldType } from '@/application/database-yjs/database.type';
+import { FieldType, isAttributionFieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import { decodeCellToText } from '@/application/database-yjs/decode';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
+import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
+import type { RollupTypeOption } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { readHistoricalRelationText } from '@/application/database-yjs/relation/history';
 import { getRowKey } from '@/application/database-yjs/row_meta';
@@ -11,7 +14,7 @@ import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-ob
 import {
   MentionablePerson,
   YDatabase,
-  YDatabaseField,
+  YDatabaseFields,
   YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
@@ -39,6 +42,53 @@ export interface FeedSearchData extends Loaders {
   fallbackRows?: Record<string, YDoc>;
   fieldIds: string[];
   users: readonly MentionablePerson[];
+}
+
+// A visible rollup can share a relation with other fields, even when the
+// relation itself is hidden. Keep this cache local to one rebuild because
+// Yjs can edit field options without replacing the field object.
+function prepareSearchFields(fields: YDatabaseFields | undefined, fieldIds: string[]) {
+  const targets = new Map<string, string>();
+  const searchable = [];
+
+  for (const id of fieldIds) {
+    const field = fields?.get(id);
+
+    if (!field) continue;
+    try {
+      const type = Number(field.get(YjsDatabaseKey.type)) as FieldType;
+      const rollup = type === FieldType.Rollup ? parseRollupTypeOption(field) : undefined;
+
+      if (
+        type === FieldType.Rollup &&
+        rollup?.show_as !== RollupDisplayMode.OriginalList &&
+        rollup?.show_as !== RollupDisplayMode.UniqueList
+      ) {
+        searchable.push(null);
+        continue;
+      }
+
+      const cellId = rollup?.relation_field_id ?? id;
+
+      if ((rollup || type === FieldType.Relation) && !targets.has(cellId)) {
+        const relation = fields?.get(cellId);
+
+        targets.set(
+          cellId,
+          relation && Number(relation.get(YjsDatabaseKey.type)) === FieldType.Relation
+            ? parseRelationTypeOption(relation).database_id
+            : ''
+        );
+      }
+
+      searchable.push({ field, type, cellId, databaseId: targets.get(cellId), rollup });
+    } catch {
+      // A malformed field contributes an empty string, just like a malformed cell.
+      searchable.push(null);
+    }
+  }
+
+  return searchable;
 }
 
 /**
@@ -190,22 +240,21 @@ export function createFeedSearchIndex() {
 
   function rebuild() {
     if (!data) return;
-    const fields = data.database.get(YjsDatabaseKey.fields);
-    const searchableFields = data.fieldIds.flatMap((id) => {
-      const field = fields?.get(id);
-
-      return field ? [[id, field] as const] : [];
-    });
+    const searchableFields = prepareSearchFields(data.database.get(YjsDatabaseKey.fields), data.fieldIds);
     const byPerson = new Map(data.users.map((user) => [user.person_id, user]));
     const byUid = new Map(data.users.map((user) => [canonicalizeUserUid(user.uid), user]));
     const personText = (user: MentionablePerson | undefined) => (user ? `${user.name} ${user.email}` : '');
+    const memberName = (uid: string) => byUid.get(uid)?.name?.trim() || byUid.get(uid)?.email?.trim();
     const required = new Map<string, Set<string>>();
-    const projections = new Map<string, { entry: RelatedDatabase; field?: YDatabaseField; live: Set<string> | null }>();
+    const projections = new Map<
+      string,
+      { entry: RelatedDatabase; fields?: YDatabaseFields; primaryId?: string; live: Set<string> | null }
+    >();
     const next = new Map<string, string>();
 
-    const relationText = (databaseId: string, rowIds: string[]) => {
+    const relationText = (databaseId: string, rowIds: string[], rollup?: RollupTypeOption) => {
       if (!databaseId || rowIds.length === 0) return '';
-      if (data?.immutable) return readHistoricalRelationText(data.database, databaseId, rowIds, data.rows);
+      if (data?.immutable) return rollup ? '' : readHistoricalRelationText(data.database, databaseId, rowIds, data.rows);
       let projection = projections.get(databaseId);
 
       if (!projection) {
@@ -221,28 +270,44 @@ export function createFeedSearchIndex() {
 
         projection = {
           entry,
-          field: primaryId ? targetFields?.get(primaryId) : undefined,
+          fields: targetFields,
+          primaryId,
           live: live === null ? null : new Set(live),
         };
         projections.set(databaseId, projection);
         required.set(databaseId, new Set());
       }
 
-      const { entry, field, live } = projection;
+      const { entry, live } = projection;
+      const fieldId = rollup ? rollup.target_field_id : projection.primaryId;
+      const field = fieldId ? projection.fields?.get(fieldId) : undefined;
+      const type = Number(field?.get(YjsDatabaseKey.type));
 
-      if (!field) return '';
-      return rowIds
-        .flatMap((id) => {
-          if (live && !live.has(id)) return [];
-          required.get(databaseId)!.add(id);
-          const row = ensureRelatedRow(databaseId, entry, id)
-            .doc?.getMap(YjsEditorKey.data_section)
-            .get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
-          const cell = row?.get(YjsDatabaseKey.cells)?.get(field.get(YjsDatabaseKey.id));
+      if (!field || (rollup && !isAttributionFieldType(type))) return '';
+      const values = rowIds.flatMap((id) => {
+        if (live && !live.has(id)) return [];
+        required.get(databaseId)!.add(id);
+        const row = ensureRelatedRow(databaseId, entry, id)
+          .doc?.getMap(YjsEditorKey.data_section)
+          .get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 
-          return cell ? [decodeCellToText(cell, field)] : [];
-        })
-        .join(' ');
+        if (rollup) {
+          const uid = canonicalizeUserUid(
+            row?.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
+          );
+
+          return uid ? [uid] : [];
+        }
+
+        const cell = row?.get(YjsDatabaseKey.cells)?.get(field.get(YjsDatabaseKey.id));
+
+        return cell ? [decodeCellToText(cell, field)] : [];
+      });
+
+      if (!rollup) return values.join(' ');
+      const authors = rollup.show_as === RollupDisplayMode.UniqueList ? [...new Set(values)] : values;
+
+      return authors.map((uid) => attributionName(uid, memberName) || uid).join(', ');
     };
 
     for (const rowId of data.rowIds ?? Object.keys(data.rows)) {
@@ -252,21 +317,26 @@ export function createFeedSearchIndex() {
       const row = doc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
       const cells = row?.get(YjsDatabaseKey.cells);
       const text = searchableFields
-        .map(([fieldId, field]) => {
-          try {
-            const type = Number(field.get(YjsDatabaseKey.type)) as FieldType;
+        .map((searchable) => {
+          if (!searchable) return '';
+          const { field, type, cellId, databaseId, rollup } = searchable;
 
+          try {
             if (type === FieldType.CreatedBy || type === FieldType.LastEditedBy) {
               const uid = canonicalizeUserUid(
                 row?.get(type === FieldType.CreatedBy ? YjsDatabaseKey.created_by : YjsDatabaseKey.last_edited_by)
               );
 
-              return uid ? personText(byUid.get(uid)) || `User ${uid}` : '';
+              return uid ? attributionName(uid, (id) => personText(byUid.get(id))) || `User ${uid}` : '';
             }
 
-            const cell = cells?.get(fieldId);
+            const cell = cells?.get(cellId);
 
             if (!cell) return '';
+            if (rollup || type === FieldType.Relation) {
+              return databaseId ? relationText(databaseId, getRelationRowIdsFromCell(cell), rollup) : '';
+            }
+
             if (type === FieldType.Person) {
               const value = parseYDatabaseCellToCell(cell, field).data;
               const ids: unknown = typeof value === 'string' ? JSON.parse(value) : [];
@@ -278,10 +348,6 @@ export function createFeedSearchIndex() {
                     )
                     .join(' ')
                 : '';
-            }
-
-            if (type === FieldType.Relation) {
-              return relationText(parseRelationTypeOption(field).database_id, getRelationRowIdsFromCell(cell));
             }
 
             return decodeCellToText(cell, field);

@@ -46,6 +46,7 @@ export enum BlockType {
   /// Cross-client document block for an embedded/linked Feed database view.
   /// Matches `DatabaseBlockKeys.feedType` on Desktop.
   FeedBlock = 'feed',
+  BreadcrumbBlock = 'document_breadcrumb',
   OutlineBlock = 'outline',
   TableBlock = 'table',
   TableCell = 'table/cell',
@@ -130,6 +131,8 @@ export enum LinkPreviewType {
 }
 
 export interface LinkPreviewBlockData extends BlockData {
+  width_factor?: number;
+  height_factor?: number;
   url?: string;
   preview_type?: LinkPreviewType;
   caption?: string;
@@ -143,6 +146,7 @@ export enum FieldURLType {
 }
 
 export interface FileBlockData extends BlockData {
+  upload_error?: boolean;
   name?: string;
   uploaded_at?: number;
   url?: string;

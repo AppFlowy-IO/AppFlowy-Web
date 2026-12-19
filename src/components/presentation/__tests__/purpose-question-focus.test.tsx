@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
@@ -12,8 +13,6 @@ jest.mock('../presentation-client', () => ({
   importPresentationTemplate: jest.fn(),
   reviewPresentationTemplate: jest.fn(),
 }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -44,10 +43,8 @@ const style: PresentationStyle = {
 /** Owns options like the studio does, so typed values flow back into the setup. */
 function Setup({ revision = 'revision' }: { revision?: string }) {
   const [options, setOptions] = React.useState<GenerationOptions>({
-    designMode: 'theme',
+    designMode: 'auto',
     audience: '',
-    slideCount: 8,
-    slideCountMode: 'auto',
     instructions: '',
     includeProperties: false,
     allowWebSearch: false,
@@ -62,7 +59,6 @@ function Setup({ revision = 'revision' }: { revision?: string }) {
     onGenerate: jest.fn(),
     canGenerate: true,
     remainingSlides: 20,
-    maxSlides: 20,
     onStage: jest.fn(),
   } as unknown as SlidesWorkflowProps;
 

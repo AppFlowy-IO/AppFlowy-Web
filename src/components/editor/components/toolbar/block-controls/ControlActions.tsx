@@ -9,6 +9,8 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { CONTAINER_BLOCK_TYPES } from '@/application/slate-yjs/command/const';
 import { filterValidNodes, findSlateEntryByBlockId, getSelectedPaths } from '@/application/slate-yjs/utils/editor';
 import { BlockType } from '@/application/types';
+import { ReactComponent as BreadcrumbAddSvg } from '@/assets/icons/breadcrumb-add.svg';
+import { ReactComponent as BreadcrumbDragSvg } from '@/assets/icons/database-template/drag-element.svg';
 import { ReactComponent as DragSvg } from '@/assets/icons/drag.svg';
 import { ReactComponent as AddSvg } from '@/assets/icons/plus.svg';
 import { ReactComponent as TableDragSvg } from '@/assets/icons/simple-table/drag.svg';
@@ -28,6 +30,12 @@ type ControlActionsProps = {
 };
 
 const simpleTableDragIcon = <TableDragSvg className="simple-table-block-drag-icon" aria-hidden="true" />;
+const defaultIcons = { add: <AddSvg />, drag: <DragSvg /> };
+const breadcrumbIcons = { add: <BreadcrumbAddSvg />, drag: <BreadcrumbDragSvg /> };
+const dividerIcons = {
+  add: <span aria-hidden='true' className='divider-add-icon' />,
+  drag: <span aria-hidden='true' className='divider-drag-icon' />,
+};
 
 function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: ControlActionsProps) {
   const { setSelectedBlockIds } = useEditorLocalState();
@@ -44,6 +52,7 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
   const blockType = blockId && findSlateEntryByBlockId(editor, blockId)?.[0].type;
   const isSimpleTable = blockType === BlockType.SimpleTableBlock;
   const isDivider = blockType === BlockType.DividerBlock;
+  const icons = isDivider ? dividerIcons : blockType === BlockType.BreadcrumbBlock ? breadcrumbIcons : defaultIcons;
   const { t } = useTranslation();
 
   const {
@@ -162,7 +171,7 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
           size={'small'}
           data-testid={'add-block'}
         >
-          {isDivider ? <span aria-hidden='true' className='divider-add-icon' /> : <AddSvg/>}
+          {icons.add}
         </IconButton>
       </Tooltip>
       <Tooltip
@@ -183,7 +192,7 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
             event.stopPropagation();
           }}
         >
-          {isSimpleTable ? simpleTableDragIcon : isDivider ? <span aria-hidden='true' className='divider-drag-icon' /> : <DragSvg />}
+          {isSimpleTable ? simpleTableDragIcon : icons.drag}
         </IconButton>
       </Tooltip>
       {blockId && menuAnchor && <ControlsMenu

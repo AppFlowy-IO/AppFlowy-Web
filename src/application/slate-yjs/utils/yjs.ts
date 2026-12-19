@@ -26,7 +26,7 @@ import {
 } from '@/application/types';
 import { Log } from '@/utils/log';
 
-import { serializeBlockData } from './serialize-block-data';
+import { serializeBlockData, sharedVideoBlock } from './serialize-block-data';
 
 const RUST_NANOID_SAFE_ALPHABET = '_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const DEFAULT_ID_LEN = 10;
@@ -149,9 +149,11 @@ export function ensureBlockInYjs(
   // Create the block in Y.js
   block = new Y.Map() as YBlock;
   block.set(YjsEditorKey.block_id, blockId);
-  block.set(YjsEditorKey.block_type, blockType);
+  const shared = blockType === BlockType.VideoBlock ? sharedVideoBlock(blockData) : { type: blockType, data: blockData };
+
+  block.set(YjsEditorKey.block_type, shared.type);
   block.set(YjsEditorKey.block_children, blockId);
-  block.set(YjsEditorKey.block_data, serializeBlockData(blockType, blockData));
+  block.set(YjsEditorKey.block_data, serializeBlockData(blockType, shared.data));
 
   if (parentId) {
     block.set(YjsEditorKey.block_parent, parentId);
@@ -219,9 +221,11 @@ export function createBlock(
   const id = generateBlockId();
 
   block.set(YjsEditorKey.block_id, id);
-  block.set(YjsEditorKey.block_type, ty);
+  const shared = ty === BlockType.VideoBlock ? sharedVideoBlock(data) : { type: ty, data };
+
+  block.set(YjsEditorKey.block_type, shared.type);
   block.set(YjsEditorKey.block_children, id);
-  block.set(YjsEditorKey.block_data, serializeBlockData(ty, data));
+  block.set(YjsEditorKey.block_data, serializeBlockData(ty, shared.data));
 
   const document = getDocument(sharedRoot);
   const blocks = document.get(YjsEditorKey.blocks) as YBlocks;

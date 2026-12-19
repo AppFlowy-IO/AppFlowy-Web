@@ -116,7 +116,43 @@ Playwright launches a dedicated Chrome for Testing with a fresh temporary profil
 ## React review of PR #761
 
 - In the document editor, Shift+F10 opens the actions for the URL or external mention at the caret. ArrowDown opens them from a focused link. Escape returns focus to the link. Database Text properties keep their own link controls.
-- Flutter’s `convertUrlToLinkPreview` keeps the text before and after an inline link on either side of the new block. Web now checks reading order, rich-text marks, nested blocks, Undo/Redo and reload in `bookmark-inline.spec.ts` and `bookmark-inline-order.spec.ts`. Supported video links use the same video block as Web’s Paste as Embed. Converting an existing bookmark to Embed keeps the bookmark data and caption, matching Flutter’s separate block command.
+- Flutter’s `convertUrlToLinkPreview` keeps the text before and after an inline link on either side of the new block. Web now checks reading order, rich-text marks, nested blocks, Undo/Redo and reload in `bookmark-inline.spec.ts` and `bookmark-inline-order.spec.ts`. Supported video links use the same video block as Web’s Paste as Embed. For a supported video, Web also upgrades an existing bookmark or a replacement Web Embed URL to Video. The block keeps its ID, alignment and caption. Ordinary bookmarks retain Flutter’s preview-style conversion.
 - Flutter’s inline Remove link command preserves the label and removes link attributes. `bookmark-remove-formatting.spec.ts` checks the saved label, bold formatting and comment anchor. `bookmark-keyboard.spec.ts` exercises both link types without a mouse.
 - `bookmark-table.spec.ts` checks the thumbnail and wrapped title in a 200px simple-table column. `bookmark-menu-lifecycle.spec.ts` covers both menus when a collaborator replaces the URL or the editor loses write access.
 - `legacy-inline-link.test.ts` checks paragraphs that keep their text in `data.delta`. It converts both hyperlinks and mentions, alone and between formatted runs, then compares the open Slate editor with the saved document after conversion, Undo and Redo.
+
+### AppFlowy page covers
+
+Web resolves the destination page’s cover at display time for both Bookmark and Web Embed. The first built-in cover fills in for missing, inaccessible or broken images. Flutter’s `link_preview` data stays unchanged. Its cached link metadata and `link_info_cache_recovery_test.dart` cover external previews separately. Web’s `bookmark-page-cover.spec.ts` exercises conversion, cover position, fallback, reload, workspace isolation and replacement with an external link using fixture metadata.
+
+### Video links across clients
+
+- `bookmark-conversion.test.ts` checks the Web editor, saved Yjs data, both API request shapes, replacement and Undo. Direct Flutter file formats and recognized YouTube links use native video data. Web-only players use Flutter’s `link_preview` with `preview_type: embed`. Web recognizes supported URLs in this format on both initial load and subsequent updates. A Flutter conversion back to Bookmark stays a bookmark.
+- `bookmark-video-embed.spec.ts` checks bookmark conversion and replacement, waits for MP4 dimensions before Undo, and exercises playback after Redo and reload. The Vimeo case checks the player without contacting the provider. `bookmark-inline-order.spec.ts` covers URL and mention conversion. `video.spec.ts` covers Paste as Embed.
+- Run `playwright/fixtures/bookmark/flutter_compatibility_test.dart` with `BOOKMARK_FIXTURES` pointing to `video-embed.json` to mount the Vimeo fallback in Flutter and save a caption and a conversion to Bookmark. The fixture uses cached preview metadata. The tests do not establish live provider access, Cloud sync or native decoding.
+
+## Paste link options
+
+The [URL](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51127), [Mention](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51038), [Bookmark](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51179) and [Web Embed](https://www.figma.com/design/3K0ai4FhDOJ3Lts8G3KOVP/Page?node-id=14610-51261) frames show the four choices in that order. URL is the initial selection. Escape keeps the link. A block inserted mid-paragraph separates the text on either side of the link.
+
+| Flutter source | Web tests |
+| --- | --- |
+| `integration_test/desktop/document/document_copy_and_paste_test.dart` | `bookmark-paste-options.spec.ts` pastes AppFlowy and YouTube URLs with the native clipboard, converts both bookmarks back to URLs, and exercises Undo/Redo. |
+| `integration_test/desktop/document/document_link_preview_test.dart` | `bookmark-flutter.spec.ts`, `bookmark-inline.spec.ts` and `bookmark.spec.ts` cover all four choices, conversions, heading typography, link identity, copy, removal and replacement. `bookmark-keyboard.spec.ts` covers desktop keyboard navigation. |
+| `test/unit_test/document/copy_paste/` and row share links | `withPasted.test.ts`, `databaseRowMention.test.ts` and `PasteAsPanel.test.tsx` cover plain text, AppFlowy targets and delayed row resolution, including loss of edit permission. |
+| `test/unit_test/link_preview/` and the desktop embed dispatch in `link_preview/shared.dart` | `bookmark-url.test.ts` and `paste-link-options.test.ts` check URL handling and explicit bookmark vs. dedicated audio, video, image, PDF and Drive blocks. |
+| `link_embed/link_embed_block_component.dart` | `flutter_compatibility_test.dart` and `bookmark-regressions.spec.ts` share a resized, aligned embed fixture and the Flutter writer's edited JSON. The browser also tests dragging, keyboard resizing and persistence in `bookmark-paste-options.spec.ts`. |
+
+Ordinary Web Embeds use the link metadata image and footer like Flutter. The Web size factors are preserved by the Flutter writer. Flutter uses its own fixed preview height. Browser fixtures mock metadata and use local Yjs storage. They do not exercise live Cloud synchronization, authenticated provider sessions, native media playback or real provider availability. A public Drive link uses the existing Drive block without starting an account picker.
+
+### Selection toolbar hyperlinks
+
+Flutter’s `desktop_toolbar/link/link_create_menu.dart` and `link_search_text_field.dart` drive the two-panel Insert menu. In Web documents, selecting plain text and using Link or Cmd/Ctrl+K opens this menu. Selecting an existing link opens its hover actions. Editing via the pencil still uses Link Name.
+
+`bookmark-insert-link.spec.ts` ports the selection, Insert, shortcut, page target and dismissal scenarios from `integration_test/desktop/document/document_toolbar_test.dart` and `test/widget_test/link_create_menu_test.dart`. It also checks URL preselection, the absence of a stale slash panel, keyboard navigation, invalid input, Undo/Redo and reopening the saved document. The editor fixture supplies recent and searchable views. Live workspace search and native asynchronous page-link creation are outside this fixture.
+
+### React review regressions
+
+- `bookmark-page-cover.spec.ts` follows a workspace hyperlink through Mention and Bookmark, records any public preview requests and retries a failed cover at the same URL with Reload.
+- `bookmark-paste-options.spec.ts` revokes editing while the link dialog has an unsaved label and checks that restoring access leaves the dialog closed and the original link intact.
+- `bookmark-inline.spec.ts` edits a database Text property through its own URL field and verifies the saved field after reload. The document conversion controls stay hidden in the cell.

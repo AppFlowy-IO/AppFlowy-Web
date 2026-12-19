@@ -1191,7 +1191,10 @@
     },
     "emptyValue": "Prázdné",
     "groups": {
-      "count": "Skupiny: {{count}}",
+      "count_one": "Skupiny: {{count}}",
+      "count_few": "Skupiny: {{count}}",
+      "count_many": "Skupiny: {{count}}",
+      "count_other": "Skupiny: {{count}}",
       "hideAll": "Skrýt vše",
       "hideGroup": "Skrýt skupinu",
       "noGroups": "Žádné skupiny",

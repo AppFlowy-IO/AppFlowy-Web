@@ -601,7 +601,7 @@ export async function applyRelationReciprocalInserts(args: {
   bindViewSync?: (doc: YDoc) => unknown;
   actorUid?: AttributionUid;
   /** The activated source, whose links can change while related rows hydrate. */
-  sourceRowDoc?: YDoc;
+  sourceRowDoc: YDoc;
   /** Capture duplication's reciprocal changes with its committed membership. */
   historyGroup?: object;
   /** Retire asynchronous follow-up when the creation's caller or restore branch changes. */
@@ -644,7 +644,6 @@ export async function applyRelationReciprocalInserts(args: {
   const relatedDatabase = getDatabaseFromDoc(relatedDoc);
   const reciprocalFieldId = typeOption.reciprocal_field_id;
   const sourceStillReferences = (targetRowId: RowId) => {
-    if (!args.sourceRowDoc) return true;
     const currentField = args.database.get(YjsDatabaseKey.fields)?.get(args.sourceFieldId);
 
     if (!currentField || Number(currentField.get(YjsDatabaseKey.type)) !== FieldType.Relation) return false;
@@ -711,9 +710,16 @@ export async function applyRelationReciprocalInserts(args: {
         args.assertCurrent?.();
         if (!sourceStillReferences(targetRowId)) return;
         const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(reciprocalFieldId);
-        const reciprocalLimit = reciprocalField
-          ? parseRelationTypeOption(reciprocalField).source_limit
-          : RelationLimit.NoLimit;
+
+        // The target column can change while the target or a displaced row loads.
+        if (!reciprocalField || Number(reciprocalField.get(YjsDatabaseKey.type)) !== FieldType.Relation) return;
+        const reciprocal = parseRelationTypeOption(reciprocalField);
+
+        const sourceDatabaseId = args.database.get(YjsDatabaseKey.id) ?? args.databaseDoc.guid;
+
+        if (reciprocal.database_id && reciprocal.database_id !== sourceDatabaseId) return;
+        if (reciprocal.reciprocal_field_id && reciprocal.reciprocal_field_id !== args.sourceFieldId) return;
+        const reciprocalLimit = reciprocal.source_limit;
         const existing = getRelationRowIdsFromCell(getRowFromDoc(targetRowDoc)?.get(YjsDatabaseKey.cells)?.get(reciprocalFieldId));
         const removed = reciprocalLimit === RelationLimit.OneOnly ? existing.filter((id) => id !== args.sourceRowId) : [];
         const missing = removed.filter((id) => !displaced.has(id));

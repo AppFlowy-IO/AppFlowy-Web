@@ -72,6 +72,16 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # Playwright runs apt-get update. A 403 from the runner's Microsoft feed
+      # can block every browser install even though all dependencies come from Ubuntu.
+      - &prepare-browser-apt
+        name: Exclude the unused Microsoft package feed
+        run: |
+          for source in /etc/apt/sources.list.d/microsoft-prod.{list,sources}; do
+            if [[ -f "$source" ]] && grep -Fq 'packages.microsoft.com/ubuntu/' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test callout editing and appearance
@@ -100,6 +110,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test code-block editing and appearance
@@ -128,6 +139,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test pdf editing and appearance
@@ -156,6 +168,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test image editing and appearance
@@ -184,6 +197,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test video playback and editing
@@ -212,6 +226,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test audio playback, editing and appearance
@@ -228,8 +243,8 @@ jobs:
     if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Bookmark blocks (light and dark)'
     runs-on: ubuntu-24.04
-    # Includes Chromium/system dependencies, two theme suites, and artifacts.
-    timeout-minutes: 25
+    # Both themes can take over 25 minutes on hosted runners, before artifact upload.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -240,6 +255,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test bookmark editing and appearance
@@ -268,6 +284,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test Google Drive editing and appearance
@@ -295,6 +312,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install test browsers
         run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Typecheck integration tests
@@ -422,6 +440,7 @@ jobs:
         with:
           version: ${{ env.PNPM_VERSION }}
       - run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - run: pnpm exec playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y redis-tools postgresql-client unzip
       - name: Log in to Docker Hub
@@ -709,6 +728,7 @@ jobs:
             docker image inspect --format 'id={{.Id}} version={{ index .Config.Labels "org.opencontainers.image.version" }} revision={{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image"
           done
 
+      - *prepare-browser-apt
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
@@ -1103,6 +1123,7 @@ jobs:
             fi
           done
 
+      - *prepare-browser-apt
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4

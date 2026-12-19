@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const reference = { id: 'saved-map', version: 3 };
 const options = {
-  allowWebSearch: false, design: 'auto', slideCountMode: 'auto', instructions: '',
+  allowWebSearch: false, design: 'auto', slideCountMode: 'preset', slideCount: 8, instructions: '',
   tone: 'auto', contentDensity: 'auto', reviewOutline: false, includeProperties: false,
   templateReuse: 'auto',
 };
@@ -26,11 +26,13 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
   const calls: { generate: Payload[]; reuse: Payload[]; assess: number; errors: string[] } = {
     generate: [], reuse: [], assess: 0, errors: [],
   };
+
   page.on('pageerror', (error) => calls.errors.push(error.message));
   await page.route('**/api/presentation/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const reply = (data: unknown) => route.fulfill({ json: { code: 0, data } });
+
     if (path.endsWith('/status')) return reply(status);
     if (path.endsWith('/styles')) return reply({ items: [], nextCursor: null });
     if (path.endsWith('/decks')) return reply({ items: [], nextCursor: null });
@@ -44,6 +46,7 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
       calls.reuse.push(request.postDataJSON());
       return reply(null);
     }
+
     if (path.endsWith('/slides/assess')) {
       calls.assess++;
       return reply({
@@ -51,11 +54,13 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
         sourceRevision: 'revision', promptBundleVersion: 'test', coverage: [],
       });
     }
+
     if (path.endsWith('/generate')) {
       calls.generate.push(request.postDataJSON());
       // Stop at the provider boundary; the test asserts the actual serialized request.
       return reply({ id: 'job', state: 'failed', kind: 'slides', errorReason: 'AI_EXECUTION_UNAVAILABLE' });
     }
+
     calls.errors.push(`Unexpected API request: ${request.method()} ${path}`);
     return route.abort();
   });
@@ -74,7 +79,10 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
   // A cold Vite module graph can take longer than the UI assertion timeout to mount React.
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30_000 });
   const generate = page.getByRole('button', { name: 'Generate presentation', exact: true });
+
   await expect(generate).toBeVisible();
+  await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit story plan' })).toHaveCount(0);
   await expect(page.getByRole('switch', { name: 'Use mind map as outline' })).toHaveCount(0);
   await expect(page.getByText(hint, { exact: true })).toHaveCount(0);
   await expect(page.getByText(/slides available for this request|Generating and regenerating use this allowance/)).toHaveCount(0);
@@ -82,11 +90,33 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
   return { calls, generate };
 }
 
+test('PPT opens when the editor has the previous text normalization module', async ({ page }) => {
+  // Reproduce the exports cached by Vite before the instruction limit added truncateCodePoints.
+  await page.route('**/src/utils/normalize-text.ts', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export {
+      boundMentionText, codePointOrderKey, compareCodePoints, compareCodeUnits, compareDashboardText,
+      countCodePoints, isMentionBlankText, MENTION_MATCH_MAX_CODE_POINTS, normalizeDashboardText, normalizeMentionText,
+    } from '/src/utils/normalize-text.ts?current';`,
+  }));
+
+  const { calls } = await openSetup(page);
+  const instructions = page.getByRole('textbox', { name: 'Additional instructions', exact: true });
+
+  await instructions.fill('🙂'.repeat(1001));
+  await expect(instructions).toHaveValue('🙂'.repeat(1000));
+  expect(calls.errors).toEqual([]);
+});
+
 for (const configuration of [{ savedMap: false }, { savedMap: true }, { savedMap: true, revision: 'new-revision' }]) {
   test(`PPT uses only the document with no mind-map setting (${JSON.stringify(configuration)})`, async ({ page }) => {
     const { calls, generate } = await openSetup(page, configuration);
+
+    await expect(page.getByRole('heading', { name: 'Number of slides' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(4|6|8|12|Custom|Auto)$/ })).toHaveCount(0);
     await generate.click();
     await expect.poll(() => calls.generate.length).toBe(1);
+    expect(calls.generate[0]).toMatchObject({ options: { slideCountMode: 'auto', slideCount: null } });
     expect(calls.generate[0]).not.toHaveProperty('narrative');
     expect(calls.reuse.length).toBeGreaterThan(0);
     for (const request of calls.reuse) expect(request).not.toHaveProperty('narrative');
@@ -99,3 +129,143 @@ for (const configuration of [{ savedMap: false }, { savedMap: true }, { savedMap
     await expect(page.getByText(hint, { exact: true })).toHaveCount(0);
   });
 }
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test('PPT settings retain choices and keyboard controls in ' + colorScheme, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    const { calls, generate } = await openSetup(page);
+    const dialog = page.getByRole('dialog');
+    const instructions = dialog.getByRole('textbox', { name: 'Additional instructions' });
+
+    await expect(page.locator('html')).toHaveAttribute('data-dark-mode', String(colorScheme === 'dark'));
+    const automatic = dialog.getByRole('button', { name: 'Let AI choose', exact: true });
+    const imported = dialog.getByRole('button', { name: 'Import template', exact: true });
+
+    await expect(automatic).toHaveAttribute('aria-pressed', 'true');
+    const selectedFill = await automatic.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const plainFill = await imported.evaluate((el) => getComputedStyle(el).backgroundColor);
+
+    expect(selectedFill).not.toBe(plainFill);
+    await imported.focus();
+    await page.keyboard.press('Tab');
+    await expect(automatic).toBeFocused();
+    await expect(automatic).toHaveCSS('outline-style', 'solid');
+    await expect(instructions).toHaveAttribute('placeholder', /6 slides.*navy background/);
+    await instructions.click();
+    await page.keyboard.type('Focus on launch readiness');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('group', { name: 'Predefined settings' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Audience', exact: true })).toHaveText('Let AI choose');
+    await dialog.getByRole('button', { name: 'Tone', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Import template' }).click();
+    await expect(dialog.getByLabel('Import presentation template')).toBeAttached();
+    await page.setViewportSize({ width: 390, height: 740 });
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.getByRole('button', { name: 'Let AI choose', exact: true }).first().click();
+    await expect(automatic.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(instructions).toHaveValue('Focus on launch readiness');
+    await instructions.press('End');
+    await page.keyboard.insertText(' Long instruction'.repeat(80));
+    expect(await instructions.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    const settings = dialog.getByRole('region', { name: 'Create presentation settings' });
+
+    expect(await settings.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(generate).toBeEnabled();
+    expect(calls.generate).toHaveLength(0);
+  });
+}
+
+test('the setup footer follows one job through queueing, writing, saving and cancellation', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const { calls, generate } = await openSetup(page);
+  const footer = page.getByRole('dialog').locator('footer');
+  const progress = footer.getByRole('status');
+  const instructions = page.getByRole('textbox', { name: 'Additional instructions' });
+  const result = (state: string) => ({ json: { code: 0, data: { id: 'job', kind: 'slides', state } } });
+  let state = 'queued';
+  let submissions = 0;
+  let cancellations = 0;
+
+  let acceptJob!: () => void;
+  const accepted = new Promise<void>((resolve) => { acceptJob = resolve; });
+
+  await page.route('**/generate', async (route) => {
+    submissions++;
+    await accepted;
+    return route.fulfill(result(state));
+  });
+  await page.route('**/jobs/job', (route) => {
+    if (route.request().method() === 'DELETE') {
+      cancellations++;
+      return route.fulfill(result('canceled'));
+    }
+
+    return route.fulfill(result(state));
+  });
+
+  await page.setViewportSize({ width: 1333, height: 955 });
+  await instructions.fill('Create four slides with a red background.');
+  await generate.click();
+  await expect.poll(() => submissions).toBe(1);
+  await expect(progress).toHaveText('Preparing your presentation…');
+  await expect(generate).toBeDisabled();
+  await expect(instructions).toBeDisabled();
+  await expect(footer.getByText('Generating…')).toHaveCount(0);
+  await expect(progress).toBeInViewport();
+  acceptJob();
+  await expect(progress).toHaveText('Your presentation is queued…');
+  state = 'running';
+  await expect(progress).toHaveText('Writing your slides…');
+  await expect(instructions).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Allow web search' })).toBeDisabled();
+  await expect(footer.getByRole('timer')).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(progress).toBeInViewport();
+  expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  state = 'validating';
+  await expect(progress).toHaveText('Saving your presentation…');
+  expect(calls.reuse).toHaveLength(1);
+  await footer.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(generate).toBeEnabled();
+  await expect(instructions).toBeEditable();
+  await expect(instructions).toHaveValue('Create four slides with a red background.');
+  await expect(progress).toHaveCount(0);
+  expect({ submissions, cancellations }).toEqual({ submissions: 1, cancellations: 1 });
+  expect(calls.errors).toEqual([]);
+});
+
+test('changing instructions during analysis submits only the latest brief', async ({ page }) => {
+  const { calls, generate } = await openSetup(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.route('**/slides/assess', async (route) => {
+    await held;
+    await route.fulfill({ json: { code: 0, data: {
+      assessment: { condition: 'concise', recommendedSlideCount: 8 },
+      sourceRevision: 'revision', promptBundleVersion: 'test', coverage: [],
+    } } });
+  }, { times: 1 });
+  const assessing = page.waitForRequest('**/slides/assess');
+
+  await generate.click();
+  const first = await assessing;
+
+  try {
+    await page.getByRole('textbox', { name: 'Additional instructions' }).fill('Create 6 slides with a red background');
+    await expect(generate).toBeEnabled();
+    expect(calls.generate).toHaveLength(0);
+  } finally {
+    release();
+  }
+
+  await expect.poll(() => first.failure()?.errorText).toContain('ERR_ABORTED');
+  await generate.click();
+  await expect.poll(() => calls.generate.length).toBe(1);
+  expect(calls.generate[0]).toMatchObject({ options: { slideCountMode: 'auto', slideCount: null, instructions: 'Create 6 slides with a red background' } });
+  expect(calls.assess).toBe(1);
+  expect(calls.errors).toEqual([]);
+});

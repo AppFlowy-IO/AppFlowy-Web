@@ -695,7 +695,8 @@
     },
     "emptyValue": "Üres",
     "groups": {
-      "count": "{{count}} csoport",
+      "count_one": "{{count}} csoport",
+      "count_other": "{{count}} csoport",
       "hideAll": "Összes elrejtése",
       "hideGroup": "Csoport elrejtése",
       "noGroups": "Nincsenek csoportok",

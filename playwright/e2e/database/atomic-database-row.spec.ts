@@ -240,8 +240,8 @@ test('a template with an owned inline database commits its complete row graph be
   // Keep a nonempty nested template in the owned backing and exercise that upgrade during copy.
   await block.getByTestId('database-template-menu-trigger').click();
   await page.getByTestId('database-template-create').click();
-  await expect(page.getByTestId('database-template-editor')).toHaveCount(2);
-  const nestedTemplate = page.getByTestId('database-template-editor').last();
+  await expect(template).toHaveCount(2);
+  const nestedTemplate = template.last();
 
   await expect(nestedTemplate).toBeVisible();
   await nestedTemplate.getByTestId('row-title-input').fill('Nested legacy template');
@@ -256,6 +256,7 @@ test('a template with an owned inline database commits its complete row graph be
   await nestedTemplate.getByTestId('database-template-editor-close').click();
   await expect(template).toHaveCount(1);
   await expect(template.getByTestId('row-title-input')).toHaveValue(templateName);
+  await expect(editor).toHaveAttribute('id', `editor-${documentId}`);
   await template.getByTestId('database-template-editor-close').click();
   await expect(template).toBeHidden();
   const finalized = page.waitForResponse(

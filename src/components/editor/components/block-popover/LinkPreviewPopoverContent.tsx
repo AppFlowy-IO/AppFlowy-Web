@@ -4,14 +4,22 @@ import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { LinkPreviewType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
-import { bookmarkUrl, writableBookmark } from '@/components/editor/components/blocks/link-preview/bookmark-actions';
+import {
+  bookmarkUrl,
+  embedBookmarkVideo,
+  writableBookmark,
+} from '@/components/editor/components/blocks/link-preview/bookmark-actions';
 import { Button } from '@/components/ui/button';
 
 export default function LinkPreviewPopoverContent({ blockId, onClose }: { blockId: string; onClose: () => void }) {
   const editor = useSlateStatic() as YjsEditor;
   const { t } = useTranslation();
-  const [originalUrl] = useState(() => writableBookmark(editor, blockId)?.data.url);
+  const [original] = useState(() => writableBookmark(editor, blockId)?.data);
+  const originalUrl = original?.url;
+  const isEmbed = original?.preview_type === LinkPreviewType.Embed;
   const [draft, setDraft] = useState(originalUrl || '');
   const [error, setError] = useState(false);
   const errorId = useId();
@@ -44,8 +52,20 @@ export default function LinkPreviewPopoverContent({ blockId, onClose }: { blockI
 
         const live = writableBookmark(editor, blockId);
 
-        if (live && live.data.url === originalUrl && url !== bookmarkUrl(originalUrl || '')) {
-          CustomEditor.setBlockData(editor, blockId, { url, link_name: undefined, is_page_link: undefined });
+        if (
+          live &&
+          live.data.preview_type === original?.preview_type &&
+          live.data.url === originalUrl &&
+          url !== bookmarkUrl(originalUrl || '')
+        ) {
+          editor.flushLocalChanges();
+          if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+          if (!isEmbed || !embedBookmarkVideo(editor, live, url)) {
+            CustomEditor.setBlockData(editor, blockId, { url, link_name: undefined, is_page_link: undefined });
+          }
+
+          editor.flushLocalChanges();
+          if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
         }
 
         onClose();
@@ -70,9 +90,9 @@ export default function LinkPreviewPopoverContent({ blockId, onClose }: { blockI
         </p>
       )}
       <Button type='submit' className='h-8 w-full' disabled={!draft.trim()}>
-        {t('web.bookmark.create')}
+        {isEmbed ? t('web.bookmark.embed') : t('web.bookmark.create')}
       </Button>
-      <p className='text-text-secondary'>{t('web.bookmark.hint')}</p>
+      {!isEmbed && <p className='text-text-secondary'>{t('web.bookmark.hint')}</p>}
     </form>
   );
 }
