@@ -31,7 +31,8 @@ test('additional instructions count Unicode characters and stop at 1,000 without
   await expect(field).toHaveAccessibleDescription('0 / 1,000 characters');
   await field.pressSequentially('End');
   await expect(field).toHaveAccessibleDescription('3 / 1,000 characters');
-  await field.press('Home');
+  // Home can scroll the page instead of moving the caret on macOS.
+  await field.evaluate((textarea: HTMLTextAreaElement) => textarea.setSelectionRange(0, 0));
   await page.keyboard.insertText('🙂'.repeat(998));
   await expect(field).toHaveValue('🙂'.repeat(997) + 'End');
   await expect(field).toHaveAccessibleDescription('1,000 / 1,000 characters');
