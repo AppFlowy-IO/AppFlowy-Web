@@ -1,6 +1,6 @@
 import type { CalloutBlockData, Mention, ViewCover } from '@/application/types';
 
-import type { ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
+import type { JobStatus, ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
 
 /** Frontend contract for the presentation experiment. Backend enforcement is deliberately separate. */
 export interface SourceBlock {
@@ -164,13 +164,16 @@ export const SLIDE_PREFERENCES = ['auto', 'columns', 'timeline', 'gallery', 'com
 export type SlidePreference = (typeof SLIDE_PREFERENCES)[number];
 export type DocumentCondition = 'concise' | 'long' | 'notes' | 'ambiguous';
 export interface SlideAssessment {
+  essentialFigureIds?: string[];
+  chartSourceIds?: string[];
+  requiresTable?: boolean;
   condition: DocumentCondition;
   rationale: string;
   recommendations: Array<{ layout: Exclude<SlidePreference, 'auto'>; reason: string }>;
   question?: string;
   similarTemplate: boolean;
-  recommendedThemeId?: string;
   recommendedSlideCount?: number;
+  exactSlideCount?: boolean;
   templateReason?: string;
 }
 export const SLIDE_TONES = ['auto', 'professional', 'conversational', 'persuasive', 'educational'] as const;
@@ -182,10 +185,6 @@ export interface GenerationOptions {
   contentDensity?: (typeof SLIDE_DENSITIES)[number];
   instructionsEnabled?: boolean;
   audience: string;
-  slideCount: number;
-  slideCountMode?: 'auto' | 'fixed';
-  /** Preserves the selected control even when a custom value equals a preset. */
-  slideCountSelection?: 'preset' | 'custom';
   instructions: string;
   includeProperties: boolean;
   allowWebSearch: boolean;
@@ -195,7 +194,9 @@ export interface GenerationOptions {
   templateReuse?: 'auto' | 'style-only';
 }
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
-export type SlidesStage = 'setup' | 'preview' | 'story' | 'outline';
+export type SlidesStage = 'setup' | 'preview';
+export type ReuseStage = 'checking' | 'opening';
+export type GenerationStage = 'submitting' | 'opening' | JobStatus['state'];
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */

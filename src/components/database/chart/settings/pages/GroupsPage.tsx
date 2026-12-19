@@ -183,7 +183,12 @@ export function GroupsPage({ title, groups, hiddenGroups, onHiddenChange, onReor
     <ChartSettingsSubPage title={title} onBack={onBack}>
       <div className='flex h-7 items-center gap-2 px-2'>
         <span className='flex-1 text-xs font-medium leading-4 text-text-secondary' data-testid='chart-groups-count'>
-          {t('chart.groups.count', { defaultValue: '{{count}} groups', count: list.length })}
+          {t('chart.groups.count', {
+            count: list.length,
+            defaultValue: '{{count}} groups',
+            defaultValue_one: '{{count}} group',
+            defaultValue_other: '{{count}} groups',
+          })}
         </span>
         {list.length > 0 && anyHidden ? (
           <button

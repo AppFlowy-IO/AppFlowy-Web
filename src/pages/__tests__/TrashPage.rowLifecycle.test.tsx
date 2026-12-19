@@ -12,7 +12,7 @@ const firstRow = { view_id: 'row-page-id', name: 'Row page', created_at: 1, last
 let mockTrashRows = [firstRow];
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { resolvedLanguage: 'ja-JP' } }),
 }));
 
 jest.mock('@/components/app/app.hooks', () => ({
@@ -120,6 +120,15 @@ describe('TrashPage row lifecycle ordering', () => {
     mockLoadView.mockRejectedValue(new Error('database unavailable'));
   });
 
+  it('formats creation and modification times in the app language and skips invalid dates', () => {
+    mockTrashRows = [firstRow, { ...firstRow, view_id: 'invalid-dates', created_at: NaN, last_edited_time: NaN }];
+    render(<TrashPage />);
+    const expected = new Date(firstRow.created_at).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+
+    expect(screen.getAllByText(expected)).toHaveLength(2);
+    expect(screen.queryByText('Invalid Date')).toBeNull();
+  });
+
   it.each(['restore', 'delete'] as const)('retains a single database binding through bulk %s', async (action) => {
     const { doc } = createDatabaseFixture();
     const folderAction = action === 'restore' ? mockRestorePage : mockDeleteTrash;
@@ -144,6 +153,31 @@ describe('TrashPage row lifecycle ordering', () => {
     expect(mockScheduleDeferredCleanup).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['row', 'all'])('keeps %s restore busy through the list refresh and prevents a second mutation', async (scope) => {
+    const { doc } = createDatabaseFixture();
+    let release!: () => void;
+
+    mockLoadView.mockResolvedValue(doc);
+    mockLoadTrash.mockResolvedValueOnce(undefined).mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = resolve; })
+    );
+    render(<TrashPage />);
+    const row = screen.getByTestId<HTMLButtonElement>('trash-restore-button');
+    const all = screen.getByRole<HTMLButtonElement>('button', { name: 'trash.restoreAll' });
+    const action = scope === 'all' ? all : row;
+
+    fireEvent.click(action);
+    fireEvent.click(action);
+    await waitFor(() => expect(mockLoadTrash).toHaveBeenCalledTimes(2));
+    expect(mockRestorePage).toHaveBeenCalledTimes(1);
+    expect(action.querySelector('[role="progressbar"]')).toBeTruthy();
+    expect(row.disabled).toBe(true);
+    expect(all.disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>('trash-delete-button').disabled).toBe(true);
+    release();
+    await waitFor(() => expect(action.disabled).toBe(false));
+  });
+
   it('keeps the Trash entry when loading the database for restore fails', async () => {
     render(<TrashPage />);
 
@@ -153,6 +187,7 @@ describe('TrashPage row lifecycle ordering', () => {
       expect(mockNotifyError).toHaveBeenCalledWith('Failed to restore page: database unavailable');
     });
     expect(mockRestorePage).not.toHaveBeenCalled();
+    expect(screen.getByTestId<HTMLButtonElement>('trash-restore-button').disabled).toBe(false);
     expect(mockScheduleDeferredCleanup).not.toHaveBeenCalled();
   });
 

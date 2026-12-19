@@ -318,7 +318,7 @@ test.describe.skip('Document Version History', () => {
 
       testLog.step(7, 'Assert dialog description explains the external revert');
       await expect(RevertedDialogSelectors.dialog(page)).toContainText(
-        'This page was restored to a previous version from another device.'
+        'This page was restored to an earlier version from Version history.'
       );
 
       testLog.step(8, 'Assert "Got it" dismiss button is visible and labeled correctly');

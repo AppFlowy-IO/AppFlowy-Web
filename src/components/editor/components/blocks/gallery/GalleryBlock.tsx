@@ -1,4 +1,4 @@
-import React, { forwardRef, memo, Suspense, useCallback, useMemo, useState } from 'react';
+import { forwardRef, lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -9,7 +9,6 @@ import { ReactComponent as GalleryIcon } from '@/assets/icons/gallery.svg';
 import { GalleryPreview } from '@/components/_shared/gallery-preview';
 import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
-import Carousel from '@/components/editor/components/blocks/gallery/Carousel';
 import GalleryToolbar from '@/components/editor/components/blocks/gallery/GalleryToolbar';
 import ImageGallery from '@/components/editor/components/blocks/gallery/ImageGallery';
 import { EditorElementProps, GalleryBlockNode } from '@/components/editor/editor.type';
@@ -17,17 +16,21 @@ import { useEditorContext } from '@/components/editor/EditorContext';
 import { copyTextToClipboard } from '@/utils/copy';
 import { resolveFileUrl } from '@/utils/file-storage-url';
 
+// Slate needs the selected block and its text leaf on the first render.
+// Only the populated carousel can suspend while its viewer loads.
+const Carousel = lazy(() => import('./Carousel'));
+
 const GalleryBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<GalleryBlockNode>>(({ node, children, ...attributes }, ref) => {
     const { t } = useTranslation();
     const { workspaceId, viewId } = useEditorContext();
     const { images = [], layout = GalleryLayout.Carousel } = useMemo(() => node.data || {}, [node.data]);
-    const [openPreview, setOpenPreview] = React.useState(false);
-    const previewIndexRef = React.useRef(0);
+    const [openPreview, setOpenPreview] = useState(false);
+    const previewIndexRef = useRef(0);
     const [hovered, setHovered] = useState(false);
     const editor = useSlateStatic() as YjsEditor;
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
-    const emptyRef = React.useRef<HTMLDivElement>(null);
+    const emptyRef = useRef<HTMLDivElement>(null);
     const { openPopover } = usePopoverContext();
 
     const className = useMemo(() => {
@@ -120,7 +123,9 @@ const GalleryBlock = memo(
         >
           {photos.length > 0 ? (
             layout === GalleryLayout.Carousel ? (
-              <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
+              <Suspense fallback={<div className='carousel-container w-full' aria-busy='true' />}>
+                <Carousel onPreview={handlePreviewIndex} images={photos} autoplay={!openPreview} />
+              </Suspense>
             ) : (
               <ImageGallery
                 onPreview={(index) => {

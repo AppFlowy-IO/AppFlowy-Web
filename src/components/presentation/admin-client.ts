@@ -1,7 +1,7 @@
 /** Maintainer-only endpoints. Authorization is always evaluated by Cloud, including reads. */
 import { presentationRequest } from './server-client';
 
-import type { AssessmentInput, Json, ServerSlidePlan, VersionedId } from './server-contract';
+import type { AssessmentInput, Json } from './server-contract';
 
 export interface PromptComponent {
   version: string;
@@ -32,12 +32,9 @@ export interface PromptReference {
 export interface PromptTest {
   workspaceId: string;
   bundleId: string;
-  task: 'assess' | 'mindmap' | 'slides' | 'regenerate_story_plan';
+  task: 'assess' | 'mindmap' | 'slides';
   source: AssessmentInput;
   execute: boolean;
-  artifact?: VersionedId;
-  storyPlan?: ServerSlidePlan;
-  sourceRevision?: string;
 }
 const base = '/api/admin/presentation';
 const keyPath = (key: string) => `${base}/prompts/${encodeURIComponent(key)}`;

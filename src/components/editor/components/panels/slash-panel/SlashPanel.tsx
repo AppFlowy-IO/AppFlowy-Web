@@ -60,6 +60,7 @@ import { ReactComponent as ChartIcon } from '@/assets/icons/chart.svg';
 import { ReactComponent as ContinueWritingIcon } from '@/assets/icons/continue_writing.svg';
 import { ReactComponent as DashboardIcon } from '@/assets/icons/dashboard.svg';
 import { ReactComponent as DateIcon } from '@/assets/icons/date.svg';
+import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as DividerIcon } from '@/assets/icons/divider.svg';
 import { ReactComponent as OutlineIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as FeedIcon } from '@/assets/icons/feed.svg';
@@ -1760,6 +1761,14 @@ export function SlashPanel({
         onClick: () => {
           turnInto(BlockType.OutlineBlock, {});
         },
+      },
+      {
+        label: t('document.slashMenu.name.breadcrumb'),
+        key: 'breadcrumb',
+        icon: <BreadcrumbIcon />,
+        group: SlashMenuGroupKey.AdvancedBlocks,
+        keywords: ['breadcrumb', 'navigation', 'path', 'hierarchy'],
+        onClick: () => turnInto(BlockType.BreadcrumbBlock, {}),
       },
       {
         label: t('document.plugins.mathEquation.inline'),

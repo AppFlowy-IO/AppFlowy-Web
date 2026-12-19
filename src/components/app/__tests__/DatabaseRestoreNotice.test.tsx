@@ -189,13 +189,13 @@ describe('database restore notice', () => {
     await waitFor(() => expect(document.activeElement).toBe(confirm));
   });
 
-  it('preserves the existing document restore message', () => {
+  it('distinguishes a page restored from history from a database restore', () => {
     const dismiss = jest.fn();
 
-    render(<RevertedDialog open onDismiss={dismiss} />);
+    render(<RevertedDialog kind='history' open onDismiss={dismiss} />);
     expect(screen.getByRole('dialog').textContent).toContain('Page Restored');
     expect(screen.getByRole('dialog').textContent).toContain(
-      'This page was restored to a previous version from another device.'
+      'This page was restored to an earlier version from Version history.'
     );
     fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     expect(dismiss).toHaveBeenCalledTimes(1);

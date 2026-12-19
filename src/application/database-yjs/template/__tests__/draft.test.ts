@@ -401,6 +401,59 @@ describe('Desktop-compatible template drafts', () => {
     doc.destroy();
   });
 
+  it.each([false, true])('drops legacy source templates on parent edits and duplicates (self-link=%s)', (self) => {
+    const { doc, database, read, open, metas } = setup();
+    const archive = parseArchive(grid.raw_data);
+
+    if (self) database.set(YjsDatabaseKey.id, archive.database_id);
+    const old = { ...fixture, template_id: uuid(), name: 'Retired review', embedded_databases: [] };
+
+    archive.row_templates_meta = {
+      row_templates: JSON.stringify([old]),
+      default_row_template: old.template_id,
+      ['row_template_repeat:' + old.template_id]: '{"settings":{"frequency":"weekly"}}',
+    };
+    const rawData = JSON.stringify(archive);
+    const link = { ...grid, is_linked: self ? undefined : true, raw_data: rawData };
+
+    metas.set('row_templates', JSON.stringify([{ ...fixture, embedded_databases: [link] }]));
+    const draft = open();
+
+    try {
+      const original = read();
+
+      expect(original.embeddedDatabases[0].rawData).toBe(rawData);
+      const copy = duplicateTemplateArchive(original, uuid(), database.get(YjsDatabaseKey.id)).embeddedDatabases[0];
+
+      // An edit outside the grid saves the cached archive without an update to the preview.
+      const text = getTextMap(draft.doc.getMap(YjsEditorKey.data_section)).get(
+        paragraph(draft.doc).get('external_id') as string
+      )!;
+
+      text.insert(0, 'Handover: ');
+      draft.save();
+      const saved = read().embeddedDatabases[0];
+
+      expect(saved.sourceViewId).toBe(viewId);
+      expect(copy.sourceViewId).not.toBe(viewId);
+      for (const item of [saved, copy]) {
+        const next = parseArchive(item.rawData, archive.database_id);
+
+        expect(item.isLinked).toBe(true);
+        expect(item.permissionSourceViewId).toBe(viewId);
+        expect(next.row_templates_meta).toBeUndefined();
+        expect(next.row_metas).toBeUndefined();
+        expect(next.rows).toEqual([]);
+        expect(next.views[0].row_orders).toEqual(archive.views[0].row_orders);
+        expect(next.fields).toEqual(archive.fields);
+      }
+      expect(original.embeddedDatabases[0].rawData).toBe(rawData);
+    } finally {
+      draft.dispose();
+      doc.destroy();
+    }
+  });
+
   it('gives a duplicated linked tab new settings while retaining the original permission source', () => {
     const { doc, read } = setup();
     const source = read();
@@ -551,6 +604,29 @@ describe('Desktop-compatible template drafts', () => {
       source.destroy();
       doc.destroy();
     }
+  });
+
+  it('cancels pending row creation when a linked source is destroyed', () => {
+    const archive = blankTemplateDatabase(Layout.Grid, 'Release notes');
+    const id = archive.views[0].id;
+    const source = databaseDocument(
+      archive,
+      archive.views,
+      archive.database_id,
+      new Map(archive.rows.map((row) => [String(row.id), String(row.id)]))
+    ) as YDoc;
+    const draft = new DraftDatabase(archive, uuid(), true, jest.fn());
+
+    draft.setPermission(id, id);
+    const disconnect = draft.connectSource(source, id);
+    const pending = draft.linkedRowSource(id);
+
+    pending.assertCurrent();
+    source.destroy();
+    expect(pending.assertCurrent).toThrow('Linked template source changed');
+    expect(() => draft.linkedRowSource(id)).toThrow('Linked template source is unavailable');
+    disconnect();
+    draft.dispose();
   });
 
   it('follows linked row membership without writing the source, copying row contents or activating rules', () => {

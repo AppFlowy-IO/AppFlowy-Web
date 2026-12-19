@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 
 import PersonCellMenu from './PersonCellMenu';
+import { getPersonIndex } from './personIndex';
 import { useMentionableUsersWithAutoFetch } from './useMentionableUsers';
 
 /**
@@ -54,10 +55,7 @@ export function PersonCell({
   // anyway. Real ids fall through to the cached mentionable users.
   const shouldFetch = realUserIds.length > 0;
   const { users: mentionableUsers } = useMentionableUsersWithAutoFetch(shouldFetch);
-  const userById = useMemo(
-    () => new Map(mentionableUsers.map((user) => [user.person_id, user] as const)),
-    [mentionableUsers]
-  );
+  const userById = getPersonIndex(mentionableUsers);
 
   const entries = useMemo<PersonCellEntry[]>(() => {
     const out: PersonCellEntry[] = [];

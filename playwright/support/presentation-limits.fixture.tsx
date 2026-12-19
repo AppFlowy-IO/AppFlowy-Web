@@ -12,7 +12,7 @@ import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
 import PresentationShell from '@/components/presentation/PresentationShell';
 import SlideGenerationSetup from '@/components/presentation/SlideGenerationSetup';
-import { APPFLOWY_SLIDE_THEMES } from '@/components/presentation/slide-themes';
+import { AUTOMATIC_STYLE } from '@/components/presentation/automatic-style';
 import { usePresentationAccess } from '@/components/presentation/usePresentationAccess';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
@@ -40,15 +40,15 @@ function Fixture() {
   const { onUpgrade } = usePresentationAccess(false);
   const [openedSaved, setOpenedSaved] = useState(false);
   const [options, setOptions] = useState<GenerationOptions>({
-    designMode: 'auto', slideCountMode: 'fixed', slideCountSelection: 'preset', slideCount: 12,
+    designMode: 'auto',
     audience: '', instructions: '', includeProperties: false, allowWebSearch: false,
   });
-  const [style, setStyle] = useState(APPFLOWY_SLIDE_THEMES[0]);
+  const [style, setStyle] = useState(AUTOMATIC_STYLE);
   const remaining = Number(query.get('remaining') ?? 4);
   const props = {
-    snapshot: source, options, onOptions: setOptions, style, onStyle: setStyle, styles: APPFLOWY_SLIDE_THEMES,
-    canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining, maxSlides: remaining,
-    isPro: false, customSlideCount: false, onUpgrade, onCancel: () => undefined, onStage: () => undefined,
+    snapshot: source, options, onOptions: setOptions, style, onStyle: setStyle, styles: [],
+    canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining,
+    isPro: false, onUpgrade, onCancel: () => undefined, onStage: () => undefined,
     // `analysisError` stands in for a failed source analysis, which shows the Retry analysis notice.
     onPrepareGeneration: async () => { throw new Error(query.get('analysisError') ?? 'Quota-blocked setup must not prepare sources.'); },
     onGenerate: () => { throw new Error('This fixture never generates model output.'); },

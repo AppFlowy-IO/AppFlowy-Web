@@ -16,7 +16,7 @@ import type {
   Artifact, ArtifactSummary, AssessmentResponse, JobStatus, PresentationScope, PresentationStatus, ReviewedStyle,
   ServerSlidePlan, StoredSession, VersionedId,
 } from './server-contract';
-import type { GenerationOptions, MindMap, PageSnapshot, PresentationStyle, SavedDeck, SavedDeckSummary } from './types';
+import type { GenerationOptions, MindMap, PageSnapshot, PresentationStyle, ReuseStage, SavedDeck, SavedDeckSummary } from './types';
 
 export * from './server-client';
 export * from './server-adapter';
@@ -267,8 +267,9 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
 
           // A failed job reports why through its reason, such as an AI provider without credit.
           const upgradeRequired = presentationQuotaReason(reason);
+          const message = presentationErrorMessage(reason, job.kind === 'export' ? 'export' : 'preview');
 
-          throw new PresentationAPIError(presentationErrorMessage(reason) ?? 'The presentation job did not complete.', reason, upgradeRequired ? 402 : 409, false, { jobId: job.id, state: job.state, ...(upgradeRequired && { upgradeRequired }) });
+          throw new PresentationAPIError(message ?? 'The presentation job did not complete.', reason, upgradeRequired ? 402 : 409, false, { jobId: job.id, state: job.state, ...(upgradeRequired && { upgradeRequired }) });
         }
 
         return job;
@@ -316,10 +317,18 @@ export async function openReusableGeneration(input: GenerateInput, signal?: Abor
 }
 
 /** Revalidate and open a matching saved result before spending a new model call. */
-export async function tryOpenReusableGeneration(input: GenerateInput, signal?: AbortSignal): Promise<GenerationResult | null> {
+export async function tryOpenReusableGeneration(
+  input: GenerateInput,
+  signal?: AbortSignal,
+  onProgress?: (stage: ReuseStage) => void
+): Promise<GenerationResult | null> {
+  onProgress?.('checking');
   const job = await findReusableResult(input.scope, generationRequest(input, crypto.randomUUID()), signal);
 
-  return job ? loadGenerationResult(input, job, signal) : null;
+  if (signal?.aborted) throw abortError();
+  if (!job) return null;
+  onProgress?.('opening');
+  return loadGenerationResult(input, job, signal);
 }
 
 async function loadGenerationResult(input: GenerateInput, job: JobStatus, signal?: AbortSignal): Promise<GenerationResult> {

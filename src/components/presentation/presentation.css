@@ -41,9 +41,9 @@
   font-size: 12px;
   font-weight: 600;
 }
-.ps-root button:not(:where(.ps-document-database *)),
-.ps-root input:not(:where(.ps-document-database *)),
-.ps-root textarea:not(:where(.ps-document-database *)),
+.ps-root button:not(:where(.ps-document-database *, .ps-ppt-setup *)),
+.ps-root input:not(:where(.ps-document-database *, .ps-ppt-setup *)),
+.ps-root textarea:not(:where(.ps-document-database *, .ps-ppt-setup *)),
 .ps-root select:not(:where(.ps-document-database *)) {
   font: inherit;
 }
@@ -57,8 +57,8 @@
   cursor: not-allowed;
 }
 .ps-root button:focus-visible,
-.ps-root input:focus-visible,
-.ps-root textarea:focus-visible,
+.ps-root input:focus-visible:not(:where(.ps-ppt-setup [data-slot="input"])),
+.ps-root textarea:focus-visible:not(:where(.ps-ppt-setup textarea)),
 .ps-root select:focus-visible,
 .ps-root summary:focus-visible {
   outline: 2px solid var(--ps-blue);
@@ -381,55 +381,6 @@
   line-height: 18px;
   margin-top: 2px;
 }
-.ps-create-footer.ps-outline-footer {
-  position: sticky;
-  bottom: 16px;
-  z-index: 2;
-  width: max-content;
-  max-width: 100%;
-  margin-inline: auto;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  background: var(--fill-toolbar);
-  box-shadow: var(--custom-shadow-md);
-}
-.ps-outline-toolbar-divider {
-  width: 1px;
-  height: 24px;
-  background: var(--line-on-toolbar);
-}
-.ps-outline-error {
-  position: absolute;
-  bottom: calc(100% + 12px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 360px;
-  max-width: calc(100vw - 96px);
-  max-height: min(300px, 50dvh);
-  overflow: auto;
-  padding: 12px;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  background: var(--surface-primary);
-  box-shadow: var(--custom-shadow-md);
-  text-align: left;
-}
-.ps-outline-error p.ps-outline-error-message {
-  margin-top: 8px;
-  color: var(--text-primary);
-  font-size: 14px;
-  line-height: 20px;
-}
-@media (max-width: 620px) {
-  .ps-create-footer.ps-outline-footer {
-    bottom: 8px;
-  }
-}
 .ps-notice {
   display: flex;
   /* The icon sits on the message's first line by baseline. An action button
@@ -517,63 +468,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-}
-.ps-story-page {
-  max-width: 1040px;
-  color: var(--text-primary);
-  color-scheme: normal;
-}
-.ps-root .ps-story-page h1 {
-  @apply text-xl font-semibold leading-7 tracking-normal text-text-primary;
-}
-.ps-story-page :is(input, textarea),
-.ps-ppt-setup :is(input, textarea) {
-  @apply text-sm font-normal leading-5;
-}
-.ps-story-page :is(input, textarea)::placeholder,
-.ps-ppt-setup :is(input, textarea)::placeholder {
-  @apply text-text-tertiary opacity-100;
-}
-.ps-story-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.ps-story-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  padding: 22px;
-  background: var(--surface-primary);
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-}
-.ps-story-number {
-  @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-200 bg-fill-content-hover text-sm leading-5 text-text-secondary tabular-nums;
-}
-.ps-story-content {
-  flex: 1;
-  min-width: 0;
-}
-.ps-story-field-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 160px;
-  gap: 16px;
-}
-.ps-story-field {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.ps-story-title-field {
-  margin-bottom: 20px;
-}
-.ps-story-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
 }
 .ps-slide {
   /* Slides keep the line height they were paginated and designed with. */
@@ -1478,7 +1372,7 @@
   position: relative;
   cursor: pointer;
 }
-.ps-map-style-option > span {
+.ps-map-style-preview {
   display: grid;
   place-items: center;
   height: 50px;
@@ -1486,21 +1380,21 @@
   color: var(--text-secondary);
   border-radius: 8px;
 }
-.ps-map-line-options .ps-map-style-option > span {
+.ps-map-line-options .ps-map-style-preview {
   height: 62px;
 }
 .ps-map-style-option svg {
   width: 100%;
   height: 100%;
 }
-.ps-map-style-option:hover > span {
+.ps-map-style-option:hover > .ps-map-style-preview {
   background: var(--fill-content-hover);
 }
-.ps-map-style-option input:checked + span {
+.ps-map-style-option input:checked + .ps-map-style-preview {
   color: var(--text-action);
   background: var(--fill-theme-select);
 }
-.ps-map-style-option input:focus-visible + span {
+.ps-map-style-option input:focus-visible + .ps-map-style-preview {
   outline: 2px solid var(--border-theme-thick);
   outline-offset: 2px;
 }
@@ -1851,17 +1745,6 @@
     flex-direction: column;
     margin-bottom: 23px;
   }
-  .ps-story-card {
-    padding: 12px;
-    gap: 10px;
-  }
-  .ps-story-number {
-    display: none;
-  }
-  .ps-story-field-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
   .ps-preview-heading {
     flex-wrap: wrap;
   }
@@ -1928,8 +1811,7 @@
   top: 24px;
   z-index: 3;
 }
-.ps-ppt-preview-popover .ps-preview-heading,
-.ps-ppt-preview-popover .ps-story-page {
+.ps-ppt-preview-popover .ps-preview-heading {
   padding-right: 64px;
 }
 .ps-ppt-preview-popover > .ps-compact-setup {
@@ -2055,304 +1937,185 @@
   color: var(--text-primary);
   color-scheme: normal;
 }
+
 .ps-ppt-setup {
-  width: 100%;
+  @apply m-auto flex w-full flex-col text-sm;
   max-width: 820px;
-  margin: auto;
   max-height: calc(100dvh - 150px);
-  display: flex;
-  flex-direction: column;
-  font-size: 14px;
 }
 .ps-compact-setup .ps-ppt-setup {
   max-height: calc(100dvh - 32px);
 }
-/* Studio notices above the setup dialog's heading: inset like its content and clear of its close button. */
 .ps-compact-setup .ps-content > .ps-notice {
-  margin: 20px 72px 0 32px;
+  @apply ml-8 mr-20 mt-5;
 }
 .ps-ppt-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-  gap: 16px;
-  padding: 20px 64px 20px 32px;
-  border-bottom: 1px solid var(--border-primary);
+  @apply flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-primary py-5 pl-8 pr-16;
 }
 .ps-ppt-heading > div {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+  @apply flex items-center gap-3;
 }
 .ps-root .ps-ppt-heading h1 {
   @apply text-xl font-semibold leading-7 tracking-normal text-text-primary;
 }
 .ps-ppt-heading-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--fill-theme-select);
-  color: var(--text-action);
-  flex-shrink: 0;
+  @apply grid h-10 w-10 shrink-0 place-items-center rounded-500 bg-fill-theme-select text-text-action;
 }
 .ps-ppt-heading-icon svg {
-  width: 24px;
-  height: 24px;
+  @apply h-6 w-6;
 }
 .ps-ppt-setup-body {
-  flex: 1;
-  padding: 24px 32px;
-  min-height: 0;
-  overflow-y: auto;
+  @apply min-h-0 flex-1 overflow-y-auto px-8 py-6;
   scrollbar-gutter: stable;
 }
 .ps-ppt-source-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  background: var(--fill-content);
-}
-.ps-ppt-source-card svg {
-  color: var(--text-action);
-  flex-shrink: 0;
+  @apply flex items-center gap-2 rounded-400 border border-border-primary bg-fill-content px-3 py-3;
 }
 .ps-ppt-source-card strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  font-weight: 500;
+  @apply min-w-0 flex-1 truncate font-medium;
 }
-.ps-ppt-source-card > span {
-  color: var(--text-secondary);
-  font-size: 12px;
-  flex-shrink: 0;
+.ps-ppt-source-card > span,
+.ps-ppt-section-heading > span {
+  @apply shrink-0 text-xs font-normal text-text-secondary;
 }
 .ps-ppt-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 24px 0 12px;
+  @apply mb-3 mt-6 flex flex-wrap items-center gap-2;
 }
-.ps-ppt-section-heading h2 {
+.ps-root .ps-ppt-section-heading h2 {
   @apply text-base font-semibold leading-6 tracking-normal text-text-primary;
 }
-.ps-ppt-section-heading > span {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 .ps-ppt-source-heading {
-  margin-top: 0;
+  @apply mt-0;
 }
-.ps-ppt-theme-picker {
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  padding: 16px;
+.ps-ppt-web-search-setting {
+  @apply mt-4 flex items-center justify-between gap-4;
 }
-.ps-ppt-theme-picker [data-slot='tabs'] {
-  border-bottom: 1px solid var(--border-primary);
-  margin-bottom: 14px;
-}
-.ps-ppt-theme-tabs {
-  gap: 12px;
-}
-.ps-ppt-theme-cards {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-}
-.ps-ppt-theme-card {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-  padding: 0;
-  background: transparent;
-  text-align: left;
-  color: var(--text-secondary);
-  font-size: 12px !important;
-}
-.ps-ppt-theme-preview {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  position: relative;
-  aspect-ratio: 16 / 10;
-  width: 100%;
-  gap: 4px;
-  padding: 10px;
-  border: 1px solid var(--border-primary);
-  border-radius: 7px;
-}
-.ps-ppt-theme-card:hover .ps-ppt-theme-preview {
-  box-shadow: 0 0 0 2px var(--border-primary-hover);
-}
-.ps-ppt-theme-card[aria-pressed='true'] .ps-ppt-theme-preview {
-  border-color: var(--border-theme-thick);
-  box-shadow: 0 0 0 2px var(--border-theme-thick);
-}
-.ps-ppt-theme-title-line,
-.ps-ppt-theme-body-line {
-  height: 4px;
-  width: 56%;
-  border-radius: 2px;
-  background: currentColor;
-}
-.ps-ppt-theme-body-line {
-  height: 3px;
-  width: 80%;
-  opacity: 0.5;
-}
-.ps-ppt-theme-short-line {
-  width: 64%;
-}
-.ps-ppt-theme-dot {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.8;
-}
-.ps-ppt-theme-check {
-  position: absolute;
-  top: -7px;
-  right: -6px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  background: var(--fill-theme-thick);
-  color: var(--text-on-fill);
-  border-radius: 50%;
-}
-.ps-ppt-theme-check svg {
-  width: 14px;
-  height: 14px;
-}
-.ps-ppt-theme-picker .ps-ppt-more-themes {
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  align-self: start;
-  border-style: dashed;
-  color: var(--text-action);
-  white-space: normal;
-}
-.ps-ppt-setup .ps-field {
-  margin: 14px 0 0;
-  color: var(--text-primary);
-  font-size: 12px;
-}
-.ps-ppt-setup .ps-two-columns {
-  gap: 12px;
+.ps-root .ps-ppt-web-search-setting p {
+  @apply mt-1;
 }
 .ps-ppt-setup-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 16px;
-  border-top: 1px solid var(--border-primary);
-  padding: 16px 30px;
-  flex-shrink: 0;
+  @apply flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border-primary px-8 py-4;
 }
-/* Analysis or generation in progress, on its own line above the buttons it keeps disabled. */
-.ps-ppt-setup-progress {
-  display: flex;
-  min-height: 20px;
-  flex-basis: 100%;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0;
-  color: var(--ps-muted);
-  font-size: 13px;
+.ps-root .ps-ppt-setup-progress {
+  @apply m-0 mr-auto flex min-h-5 items-center gap-2 text-sm text-text-secondary;
+}
+/* Match the #body scope of Tailwind utilities on shared controls. */
+#body .ps-ppt-setup :is(button, summary):focus-visible,
+.ps-ppt-upload:has(input:focus-visible) {
+  @apply outline outline-2 outline-offset-2 outline-border-theme-thick;
+}
+.ps-ppt-design-choices {
+  @apply grid grid-cols-2 gap-3;
+}
+#body .ps-ppt-setup .ps-ppt-design-choices button[aria-pressed='true']:enabled {
+  @apply border-border-theme-thick bg-fill-theme-select text-text-action;
+}
+#body .ps-ppt-setup .ps-ppt-design-choices button[aria-pressed='true']:enabled:hover {
+  @apply border-border-theme-thick-hover text-text-action-hover;
+}
+.ps-ppt-import {
+  @apply mt-4;
 }
 .ps-ppt-upload {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  padding: 24px 16px;
-  border: 1px dashed var(--border-primary);
-  border-radius: 10px;
-  color: var(--text-secondary);
-  cursor: pointer;
+  @apply relative flex cursor-pointer flex-col items-center gap-2 rounded-400 border border-dashed border-border-primary px-4 py-6 text-center text-sm text-text-secondary;
+}
+.ps-ppt-upload strong {
+  @apply font-medium text-text-primary;
 }
 .ps-ppt-upload input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-  width: 100%;
+  @apply absolute inset-0 h-full w-full cursor-pointer opacity-0;
 }
-.ps-ppt-upload:hover {
-  background: var(--fill-content-hover);
+.ps-ppt-upload:has(input:enabled):hover {
+  @apply border-border-primary-hover bg-fill-content-hover;
 }
-.ps-ppt-import > p {
-  font-size: 11px;
-  margin-top: 8px;
+.ps-root .ps-ppt-import > p {
+  @apply mt-2 text-xs text-text-secondary;
 }
 .ps-ppt-template-review {
-  padding: 12px;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  @apply flex min-w-0 flex-col gap-4 rounded-400 border border-border-primary p-4;
 }
-.ps-ppt-import > .ps-field + .ps-ppt-template-review {
-  margin-top: 16px;
+.ps-ppt-template-review .ps-inline strong {
+  @apply min-w-0 break-words text-sm font-medium;
 }
 .ps-ppt-detected-colors {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
+  @apply flex flex-wrap gap-1;
 }
 .ps-ppt-detected-colors span {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  border: 1px solid var(--border-primary);
+  @apply h-5 w-5 rounded-200 border border-border-primary;
 }
 .ps-ppt-theme-fields {
-  display: flex;
-  gap: 18px;
+  @apply flex flex-wrap gap-4;
 }
 .ps-ppt-theme-fields label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  @apply text-sm font-medium leading-5 text-text-primary;
-}
-.ps-ppt-template-review label.ps-field,
-.ps-ppt-question {
-  @apply text-sm font-medium leading-5 text-text-primary;
+  @apply flex items-center gap-2 text-sm font-medium text-text-primary;
 }
 .ps-ppt-theme-fields input {
-  width: 30px;
-  height: 24px;
+  @apply h-6 w-8 cursor-pointer rounded-200 border border-border-primary;
 }
 .ps-ppt-template-review details {
-  font-size: 11px;
-  color: var(--text-secondary);
+  @apply text-sm text-text-secondary;
 }
 .ps-ppt-template-review details ol {
-  max-height: 140px;
-  overflow: auto;
-  padding-left: 20px;
+  @apply max-h-36 overflow-auto pl-5;
 }
+.ps-ppt-instructions {
+  @apply block w-full resize-y rounded-400 border border-border-primary bg-fill-content px-3 py-2 text-sm font-normal leading-5 text-text-primary outline-none;
+}
+.ps-ppt-instructions::placeholder {
+  @apply text-text-tertiary opacity-100;
+}
+.ps-ppt-instructions:hover {
+  @apply border-border-primary-hover;
+}
+.ps-ppt-instructions:focus-visible {
+  @apply border-border-theme-thick ring-1 ring-border-theme-thick;
+}
+.ps-ppt-advanced {
+  @apply mt-3;
+}
+.ps-ppt-advanced summary {
+  @apply flex w-fit cursor-pointer list-none items-center gap-1 rounded-300 py-1 text-sm font-medium text-text-primary;
+}
+.ps-ppt-advanced summary::-webkit-details-marker {
+  display: none;
+}
+.ps-ppt-advanced:not([open]) summary svg {
+  @apply -rotate-90;
+}
+.ps-ppt-presets {
+  @apply mt-3 grid grid-cols-3 gap-3;
+}
+.ps-ppt-presets > div {
+  @apply m-0 flex min-w-0 flex-col gap-2;
+}
+:root[data-dark-mode='true'] .ps-ppt-setup {
+  color-scheme: dark;
+}
+@media (max-width: 620px) {
+  .ps-ppt-heading {
+    @apply py-4 pl-4 pr-14;
+  }
+  .ps-ppt-heading-icon {
+    @apply h-8 w-8;
+  }
+  .ps-ppt-setup-body,
+  .ps-ppt-setup-footer {
+    @apply p-4;
+  }
+  .ps-root .ps-ppt-setup-progress {
+    @apply basis-full;
+  }
+  .ps-ppt-design-choices {
+    @apply gap-2;
+  }
+  #body .ps-ppt-design-choices button {
+    @apply flex-col px-1 py-2 text-xs;
+  }
+  .ps-ppt-presets {
+    @apply grid-cols-1;
+  }
+}
+
 .ps-presenter:fullscreen > header,
 .ps-presenter:fullscreen > footer {
   display: none;
@@ -2368,206 +2131,4 @@
   width: min(100vw, calc(100vh * 16 / 9));
   max-height: 100vh;
   border: 0;
-}
-@media (max-width: 620px) {
-  .ps-ppt-setup-body {
-    padding: 18px;
-  }
-  .ps-ppt-section-heading {
-    flex-wrap: wrap;
-  }
-}
-.ps-ppt-setup .ps-button:disabled {
-  pointer-events: none;
-}
-
-/* AppFlowy controls: source → design → slide count → instructions → optional outline. */
-.ps-ppt-design-choices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.ps-ppt-design-choices button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  padding: 14px 10px;
-  border: 1px solid var(--border-primary);
-  border-radius: 8px;
-  background: var(--fill-content);
-  color: var(--text-primary);
-}
-.ps-ppt-design-choices button:hover {
-  background: var(--fill-content-hover);
-}
-.ps-ppt-design-choices button[aria-pressed='true'] {
-  border-color: var(--border-theme-thick);
-  background: var(--fill-theme-select);
-  color: var(--text-action);
-}
-.ps-ppt-design-panel,
-.ps-ppt-import {
-  margin-top: 14px;
-}
-.ps-ppt-presets {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.ps-ppt-presets .ps-field {
-  min-width: 0;
-}
-.ps-ppt-setup .ps-ppt-slide-count {
-  margin: 0;
-}
-.ps-ppt-slide-count .ps-ppt-section-heading {
-  margin-bottom: 4px;
-}
-.ps-ppt-count-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.ps-ppt-count-options > button {
-  flex: 1 0 40px;
-}
-.ps-ppt-count-options button {
-  min-height: 40px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--border-primary);
-  border-radius: 7px;
-  background: var(--surface-primary);
-  color: var(--text-primary);
-}
-.ps-ppt-count-options button:hover:not(:disabled) {
-  background: var(--fill-content-hover);
-}
-.ps-ppt-count-options button[aria-pressed='true'] {
-  border-color: var(--border-theme-thick);
-  background: var(--fill-theme-select);
-  color: var(--text-action);
-}
-.ps-ppt-custom-count {
-  display: inline-flex;
-  flex: 1.5 0 80px;
-  border-radius: 7px;
-}
-.ps-ppt-custom-count:has(button:disabled) {
-  cursor: not-allowed;
-}
-.ps-ppt-custom-count button:disabled {
-  pointer-events: none;
-}
-.ps-ppt-instructions {
-  display: block;
-  width: 100%;
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-primary);
-  border-radius: 7px;
-  background: var(--surface-primary);
-  color: var(--text-primary);
-  resize: vertical;
-}
-:root[data-dark-mode='true'] .ps-ppt-setup {
-  color-scheme: dark;
-}
-@media (max-width: 620px) {
-  .ps-ppt-design-choices {
-    gap: 6px;
-  }
-  .ps-ppt-design-choices button {
-    flex-direction: column;
-    padding: 10px 5px;
-    font-size: 11px;
-  }
-  .ps-ppt-presets {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-}
-
-.ps-ppt-design-icon {
-  width: 18px;
-  height: 18px;
-}
-.ps-ppt-count-options .ps-ppt-custom-count button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.ps-ppt-custom-count svg {
-  width: 14px;
-  height: 14px;
-}
-.ps-ppt-source-heading,
-.ps-ppt-instructions-section .ps-ppt-section-heading {
-  justify-content: flex-start;
-  gap: 8px;
-}
-.ps-ppt-instructions-section textarea {
-  background: var(--background-primary);
-  font-weight: 400;
-}
-.ps-ppt-advanced {
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.ps-ppt-advanced summary {
-  @apply text-sm font-medium leading-5 text-text-primary;
-  cursor: pointer;
-  width: fit-content;
-}
-.ps-ppt-web-search-setting,
-.ps-ppt-outline-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.ps-ppt-web-search-setting {
-  margin-top: 14px;
-}
-.ps-ppt-web-search-setting label {
-  @apply text-sm font-medium leading-5 text-text-primary;
-  cursor: pointer;
-}
-.ps-ppt-outline-setting {
-  margin-top: 24px;
-}
-.ps-ppt-outline-setting > div {
-  min-width: 0;
-}
-.ps-ppt-outline-setting label {
-  cursor: pointer;
-}
-.ps-ppt-outline-setting h2 {
-  @apply text-sm font-medium leading-5 tracking-normal text-text-primary;
-}
-.ps-ppt-outline-setting p {
-  @apply text-xs font-normal leading-4 text-text-secondary;
-  margin-top: 4px;
-}
-@media (max-width: 620px) {
-  .ps-ppt-theme-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .ps-ppt-heading {
-    padding: 18px 56px 18px 18px;
-  }
-  .ps-ppt-heading-icon {
-    width: 32px;
-    height: 32px;
-  }
-  .ps-ppt-source-card {
-    flex-wrap: wrap;
-  }
-  .ps-ppt-setup-footer {
-    padding: 14px 18px;
-    flex-wrap: wrap;
-  }
 }

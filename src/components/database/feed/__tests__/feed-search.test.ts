@@ -5,12 +5,26 @@ import * as Y from 'yjs';
 
 import { APP_EVENTS } from '@/application/constants';
 import { createField, createFieldWithTypeOption, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
-import { DatabaseHistoryRowStore } from '@/application/database-yjs/history-row-store';
-import { FieldType } from '@/application/database-yjs/database.type';
+import { FieldType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import * as decode from '@/application/database-yjs/decode';
-import { MentionablePerson, YDatabase, YDatabaseFields, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { DatabaseHistoryRowStore } from '@/application/database-yjs/history-row-store';
+import {
+  MentionablePerson,
+  YDatabase,
+  YDatabaseField,
+  YDatabaseFields,
+  YDoc,
+  YjsDatabaseKey,
+  YjsEditorKey,
+} from '@/application/types';
 
 import { createFeedSearchIndex, FeedSearchData } from '../feed-search';
+
+// The shared helpers create fields in their own Y.Doc. Only a detached
+// clone can be inserted into the fixture's database.
+function addField(fields: YDatabaseFields, field: YDatabaseField) {
+  fields.set(field.get(YjsDatabaseKey.id), field.clone() as YDatabaseField);
+}
 
 function databaseFixture() {
   const doc = new Y.Doc() as YDoc;
@@ -19,7 +33,7 @@ function databaseFixture() {
 
   doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
   database.set(YjsDatabaseKey.fields, fields);
-  fields.set('title', createField('title', FieldType.RichText).clone());
+  addField(fields, createField('title', FieldType.RichText));
   fields.get('title').set(YjsDatabaseKey.is_primary, true);
   return { doc, database, fields };
 }
@@ -29,13 +43,10 @@ const users = [{ uid: '42', person_id: 'alice', name: 'Alice', email: 'alice@exa
 it('indexes visible resolved values and metadata, observes edits, and releases removed source documents', async () => {
   const { database, fields } = databaseFixture();
 
-  fields.set('person', createField('person', FieldType.Person).clone());
-  fields.set('author', createField('author', FieldType.CreatedBy).clone());
-  fields.set('editor', createField('editor', FieldType.LastEditedBy).clone());
-  fields.set(
-    'status',
-    createField('status', FieldType.SingleSelect, { options: [{ id: 'todo', name: 'Ready' }] }).clone()
-  );
+  addField(fields, createField('person', FieldType.Person));
+  addField(fields, createField('author', FieldType.CreatedBy));
+  addField(fields, createField('editor', FieldType.LastEditedBy));
+  addField(fields, createField('status', FieldType.SingleSelect, { options: [{ id: 'todo', name: 'Ready' }] }));
   const doc = createRowDoc('row', 'database', {
     title: { fieldType: FieldType.RichText, data: 'Post' },
     person: { fieldType: FieldType.Person, data: '["alice"]' },
@@ -57,6 +68,8 @@ it('indexes visible resolved values and metadata, observes edits, and releases r
   expect(index.getSnapshot().get('row')).toBe(
     'post alice alice@example.com alice alice@example.com alice alice@example.com ready'
   );
+  row.set(YjsDatabaseKey.created_by, '9007199254740991');
+  await waitFor(() => expect(index.getSnapshot().get('row')).toContain('appflowy automation'));
   index.configure({ ...input, fieldIds: ['title', 'status'] });
   expect(index.getSnapshot().get('row')).toBe('post ready');
   row.get(YjsDatabaseKey.cells).get('title')!.set(YjsDatabaseKey.data, 'Changed');
@@ -126,13 +139,111 @@ it('indexes hydrated candidates once while unchanged sync registrations complete
   }
 });
 
+function authorRollupFixture(mode = RollupDisplayMode.OriginalList) {
+  const source = databaseFixture();
+  const link = createFieldWithTypeOption('link', FieldType.Relation, { database_id: 'target' });
+  const authors = createFieldWithTypeOption('authors', FieldType.Rollup, {
+    relation_field_id: 'link',
+    target_field_id: 'actor',
+    show_as: mode,
+  });
+
+  addField(source.fields, link);
+  addField(source.fields, authors);
+  return source;
+}
+
+it('reads shared relation and rollup options once per rebuild and picks up in-place schema edits', () => {
+  const { doc, database, fields } = authorRollupFixture();
+  const link = fields.get('link').get(YjsDatabaseKey.type_option).get(String(FieldType.Relation));
+  const authors = fields.get('authors').get(YjsDatabaseKey.type_option).get(String(FieldType.Rollup));
+  const readLink = jest.spyOn(link, 'toJSON');
+  const readAuthors = jest.spyOn(authors, 'toJSON');
+  const rows = Object.fromEntries(
+    Array.from({ length: 500 }, (_, i) => [
+      String(i),
+      createRowDoc(String(i), 'source', { link: { fieldType: FieldType.Relation, data: ['related'] } }),
+    ])
+  );
+  const getViewIdFromDatabaseId = jest.fn();
+  const index = createFeedSearchIndex();
+  const input = { database, rows, fieldIds: ['authors', 'link'], users, getViewIdFromDatabaseId };
+
+  try {
+    index.configure(input);
+    expect(index.getSnapshot().size).toBe(500);
+    expect(readAuthors).toHaveBeenCalledTimes(1);
+    expect(readLink).toHaveBeenCalledTimes(1);
+    expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('target');
+
+    link.set('database_id', 'updated-target');
+    index.configure({ ...input, fieldIds: ['authors'] });
+    expect(readAuthors).toHaveBeenCalledTimes(2);
+    expect(readLink).toHaveBeenCalledTimes(2);
+    expect(getViewIdFromDatabaseId).toHaveBeenCalledWith('updated-target');
+  } finally {
+    index.dispose();
+    readLink.mockRestore();
+    readAuthors.mockRestore();
+    Object.values(rows).forEach((row) => row.destroy());
+    doc.destroy();
+  }
+});
+
+it('keeps other fields searchable when a rollup has malformed options', () => {
+  const { doc, database, fields } = authorRollupFixture();
+
+  fields.get('authors').get(YjsDatabaseKey.type_option).set(String(FieldType.Rollup), 'invalid');
+  const row = createRowDoc('card', 'source', { title: { fieldType: FieldType.RichText, data: 'Visible' } });
+  const index = createFeedSearchIndex();
+
+  index.configure({ database, rows: { card: row }, fieldIds: ['authors', 'title'], users });
+  expect(index.getSnapshot().get('card')).toContain('visible');
+  index.dispose();
+  row.destroy();
+  doc.destroy();
+});
+
+it.each([
+  [FieldType.CreatedBy, RollupDisplayMode.OriginalList, YjsDatabaseKey.created_by],
+  [FieldType.LastEditedBy, RollupDisplayMode.UniqueList, YjsDatabaseKey.last_edited_by],
+] as const)('indexes a visible author rollup of type %s without exposing the related title', async (type, mode, key) => {
+  const source = authorRollupFixture(mode);
+  const target = databaseFixture();
+
+  addField(target.fields, createField('actor', type));
+  const relation = new Y.Array();
+
+  relation.push(['related']);
+  const doc = createRowDoc('card', 'source', { link: { fieldType: FieldType.Relation, data: relation } });
+  const related = createRowDoc('related', 'target', { title: { fieldType: FieldType.RichText, data: 'Hidden title' } });
+  const row = related.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row)!;
+
+  row.set(key, '9007199254740991');
+  const index = createFeedSearchIndex();
+  const input: FeedSearchData = {
+    database: source.database,
+    rows: { card: doc },
+    fieldIds: ['authors'],
+    users: [],
+    createRow: jest.fn().mockResolvedValue(related),
+    loadView: jest.fn().mockResolvedValue(target.doc),
+    getViewIdFromDatabaseId: jest.fn().mockResolvedValue('target-view'),
+  };
+
+  index.configure(input);
+  await waitFor(() => expect(index.getSnapshot().get('card')).toBe('appflowy automation'));
+  row.set(key, '42');
+  await waitFor(() => expect(index.getSnapshot().get('card')).not.toContain('appflowy automation'));
+  index.configure({ ...input, users });
+  expect(index.getSnapshot().get('card')).toBe('alice');
+  index.dispose();
+});
+
 it('deduplicates relation targets and observes hydration, deletion, access loss and document reset', async () => {
   const source = databaseFixture();
 
-  source.fields.set(
-    'relation',
-    createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'target' }).clone()
-  );
+  addField(source.fields, createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'target' }));
   const target = databaseFixture();
   const views = new Y.Map();
   const view = new Y.Map();
@@ -204,10 +315,7 @@ it('deduplicates relation targets and observes hydration, deletion, access loss 
 it('bounds related row requests and ignores pending completions after disposal', async () => {
   const source = databaseFixture();
 
-  source.fields.set(
-    'relation',
-    createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'target' }).clone()
-  );
+  addField(source.fields, createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'target' }));
   const target = databaseFixture();
   const relation = new Y.Array();
 
@@ -273,10 +381,7 @@ it('resolves relation labels before draining the candidate sync queue', async ()
   const source = databaseFixture();
   const target = databaseFixture();
 
-  source.fields.set(
-    'relation',
-    createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'target' }).clone()
-  );
+  addField(source.fields, createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'target' }));
   const rows = Object.fromEntries(
     Array.from({ length: 30 }, (_, i) => {
       const relation = new Y.Array();
@@ -318,7 +423,7 @@ it('searches complete immutable snapshots without retaining row subscriptions or
   const { doc, database, fields } = databaseFixture();
 
   database.set(YjsDatabaseKey.id, 'database');
-  fields.set('relation', createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'external' }).clone());
+  addField(fields, createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'external' }));
   const store = new DatabaseHistoryRowStore('history:search');
 
   for (let i = 0; i < 400; i++) {
@@ -340,7 +445,7 @@ it('searches complete immutable snapshots without retaining row subscriptions or
   expect(index.getSnapshot().size).toBe(400);
   expect(index.getSnapshot().get('399')).toContain('saved 399');
   expect(index.getSnapshot().get('399')).toContain('external-row');
-  fields.set('relation', createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'database' }).clone());
+  addField(fields, createFieldWithTypeOption('relation', FieldType.Relation, { database_id: 'database' }));
   const sourceRow = createRowDoc('source', 'database', { relation: { fieldType: FieldType.Relation, data: ['399'] } });
 
   store.add('source', Y.encodeStateAsUpdate(sourceRow), 1);

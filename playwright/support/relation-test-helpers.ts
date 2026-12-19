@@ -788,7 +788,10 @@ export async function createRelationViaCreationDialog(
   const candidate = page.getByTestId(`relation-candidate-${args.relatedDatabaseId}`);
 
   await expect(candidate).toBeVisible({ timeout: 15000 });
-  await candidate.click({ force: true });
+  const list = dialog.getByRole('listbox');
+
+  await expect(list).toBeInViewport({ ratio: 1 });
+  await candidate.click();
 
   // Selecting a database applies the desktop-derived default relation name,
   // so set an explicit test name only after choosing the target.

@@ -1,7 +1,11 @@
+import { useTranslation } from 'react-i18next';
+
 import { Button } from '@/components/ui/button';
 
 /** Every presentation paywall uses the workspace's existing plan comparison flow. */
 export default function PresentationPaywall({ message, onUpgrade }: { message: string; onUpgrade: () => void }) {
+  const { t } = useTranslation();
+
   return (
     <div
       role='status'
@@ -9,7 +13,7 @@ export default function PresentationPaywall({ message, onUpgrade }: { message: s
     >
       <span className='min-w-0 flex-1'>{message}</span>
       <Button variant='outline' onClick={onUpgrade}>
-        Upgrade to Pro
+        {t('presentation.upgradePro')}
       </Button>
     </div>
   );

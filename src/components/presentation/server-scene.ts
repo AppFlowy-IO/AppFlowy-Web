@@ -1,4 +1,13 @@
 import type { Theme } from './server-contract';
+import type { SavedDeck } from './types';
+
+/** Geometry, citations and warnings must all belong to this workspace and deck version. */
+export function savedDeckScene(deck?: SavedDeck, workspaceId?: string): DeckScene | undefined {
+  const scene = deck?.scene;
+
+  return workspaceId && deck?.version && scene?.workspaceId === workspaceId
+    && scene.id === deck.id && scene.version === deck.version ? scene.value : undefined;
+}
 
 /** The server scene is the geometry used by the native PowerPoint renderer (1280 × 720). */
 export interface SceneBounds {
@@ -13,13 +22,23 @@ interface ElementBase {
   bounds: SceneBounds;
 }
 
+/** In scene pixels. Row zero is the column header. */
+export interface TableLayout {
+  widths: number[];
+  heights: number[];
+  padding: [number, number];
+  cells: { size: number; bold: boolean; right: boolean; color: string; fill: string }[][];
+}
+
 export type SceneElement = ElementBase &
   (
     | { kind: 'text'; text: string; font: string; size: number; bold: boolean; color: string }
     | { kind: 'shape'; geometry: 'rectangle' | 'rounded_rectangle' | 'ellipse'; fill: string; line: string }
-    | { kind: 'table'; columns: string[]; rows: string[][]; font: string; color: string; accent: string }
+    | { kind: 'table'; layout?: TableLayout; columns: string[]; rows: string[][]; font: string; color: string; accent: string }
     | {
         kind: 'chart';
+        labels?: boolean;
+        horizontal?: boolean;
         unit: string;
         items: { label: string; value: number; sourceId: string }[];
         font: string;
@@ -39,7 +58,21 @@ export interface SceneSlide {
   warnings: string[];
 }
 
+/** Evidence from the immutable generation snapshot. Navigation opens the current resource. */
+export interface SavedCitation {
+  documentTitle: string;
+  section: string;
+  excerpt: string;
+  revision: string | null;
+  pageId: string | null;
+  blockId: string | null;
+  rowId: string | null;
+  url: string | null;
+  retrievedAt: string | null;
+}
+
 export interface DeckScene {
+  citations?: Record<string, SavedCitation>;
   schemaVersion: number;
   width: number;
   height: number;

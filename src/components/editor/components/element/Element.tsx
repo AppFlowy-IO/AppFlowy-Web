@@ -15,6 +15,7 @@ import {
   AIMeetingSpeakerBlock,
 } from '@/components/editor/components/blocks/ai-meeting';
 import { AudioBlock } from '@/components/editor/components/blocks/audio';
+import { BreadcrumbBlock } from '@/components/editor/components/blocks/breadcrumb/BreadcrumbBlock';
 import { BulletedList } from '@/components/editor/components/blocks/bulleted-list';
 import { Callout } from '@/components/editor/components/blocks/callout';
 import { CodeBlock } from '@/components/editor/components/blocks/code';
@@ -78,6 +79,8 @@ export const Element = ({
       [
         ...CONTAINER_BLOCK_TYPES,
         ...SOFT_BREAK_TYPES,
+        // Closing the menu restores a Slate caret. Only block selection paints the breadcrumb.
+        BlockType.BreadcrumbBlock,
         BlockType.HeadingBlock,
         BlockType.TableBlock,
         BlockType.TableCell,
@@ -201,6 +204,8 @@ export const Element = ({
         return MathEquation;
       case BlockType.ImageBlock:
         return ImageBlock;
+      case BlockType.BreadcrumbBlock:
+        return BreadcrumbBlock;
       case BlockType.OutlineBlock:
         return Outline;
       case BlockType.TableBlock:

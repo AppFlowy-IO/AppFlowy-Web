@@ -65,7 +65,14 @@
   "chart.emptyState.title": "لا توجد بيانات لعرضها",
   "chart.emptyValue": "فارغ",
   "chart.groupBy": "تجميع حسب",
-  "chart.groups.count": "المجموعات: {count}",
+  "chart.groups.count": {
+    "zero": "المجموعات: {count}",
+    "one": "المجموعات: {count}",
+    "two": "المجموعات: {count}",
+    "few": "المجموعات: {count}",
+    "many": "المجموعات: {count}",
+    "other": "المجموعات: {count}"
+  },
   "chart.groups.hideAll": "إخفاء الكل",
   "chart.groups.hideGroup": "إخفاء المجموعة",
   "chart.groups.noGroups": "لا توجد مجموعات",

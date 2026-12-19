@@ -22,7 +22,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { appLanguage } from '@/i18n/app-language';
 import { i18nInstance } from '@/i18n/config';
+import { useAppLocale } from '@/i18n/useAppLocale';
 import { cn } from '@/lib/utils';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -107,7 +109,7 @@ export function AccountAppPanel() {
     () => Number(currentUser?.metadata?.[MetadataKey.StartWeekOn]) || 0
   );
   const [language, setLanguage] = useState<string>(
-    () => (currentUser?.metadata?.[MetadataKey.Language] as string) || i18nInstance.language || 'en'
+    () => appLanguage((currentUser?.metadata?.[MetadataKey.Language] as string) || i18nInstance.language || 'en')
   );
   const [openSetupPassword, setOpenSetupPassword] = useState(false);
   const [requiresCurrentPassword, setRequiresCurrentPassword] = useState(false);
@@ -193,12 +195,12 @@ export function AccountAppPanel() {
       setTimeFormat(Number(user.metadata?.[MetadataKey.TimeFormat] as TimeFormat) || TimeFormat.TwelveHour);
       setStartWeekOn(Number(user.metadata?.[MetadataKey.StartWeekOn]) || 0);
       const savedLang = user.metadata?.[MetadataKey.Language] as string | undefined;
-      const lang = savedLang || i18nInstance.language || 'en';
+      const lang = appLanguage(savedLang?.trim() || i18nInstance.language || 'en');
 
       setLanguage(lang);
       // Apply a fresh profile preference if it differs from the cached startup value.
-      if (savedLang && savedLang !== i18nInstance.language) {
-        void i18nInstance.changeLanguage(savedLang);
+      if (savedLang && lang !== i18nInstance.language) {
+        void i18nInstance.changeLanguage(lang);
       }
 
       metadataUpdateRef.current = { ...user.metadata };
@@ -602,13 +604,13 @@ function StartWeekOnDropdown({
 }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
-  const items = useMemo(
-    () => [
-      { value: 0, label: dayjs().day(0).format('dddd') },
-      { value: 1, label: dayjs().day(1).format('dddd') },
-    ],
-    []
-  );
+  const locale = useAppLocale();
+  const items = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' });
+
+    // January 1, 2023 was a Sunday. Keep both dates independent of the device time zone.
+    return [0, 1].map((value) => ({ value, label: formatter.format(Date.UTC(2023, 0, 1 + value)) }));
+  }, [locale]);
   const current = items.find((i) => i.value === startWeekOn);
 
   return (

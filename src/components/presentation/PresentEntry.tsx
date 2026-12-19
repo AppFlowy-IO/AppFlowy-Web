@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { useAIEnabled, useAppView, useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
@@ -18,6 +19,7 @@ export default function PresentEntry({
   slidesOnly = false,
   ...source
 }: PresentationSourceProps & { slidesOnly?: boolean }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>();
   const [menuOpen, setMenuOpen] = useState(false);
   const aiEnabled = useAIEnabled();
@@ -49,7 +51,7 @@ export default function PresentEntry({
       {slidesOnly ? (
         <Button ref={trigger} size='sm' variant={deck ? 'outline' : 'default'} onClick={() => open('slides')}>
           <AIIcon className='h-4 w-4' aria-hidden='true' />
-          {deck ? 'Open preview' : 'Generate AI ppt'}
+          {deck ? t('presentation.openPreview') : t('presentation.slides')}
         </Button>
       ) : (
         <PresentationMenu

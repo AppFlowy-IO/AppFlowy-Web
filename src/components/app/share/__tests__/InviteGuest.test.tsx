@@ -70,6 +70,7 @@ jest.mock('@/components/ui/tooltip', () => ({
 jest.mock('../InviteInput', () => ({
   InviteInput: ({
     afterExtra,
+    autoFocus,
     disabled,
     emailTags = [],
     inputValue = '',
@@ -79,6 +80,7 @@ jest.mock('../InviteInput', () => ({
     readOnly,
   }: {
     afterExtra?: ReactNode;
+    autoFocus?: boolean;
     disabled?: boolean;
     emailTags?: EmailTag[];
     inputValue?: string;
@@ -97,6 +99,7 @@ jest.mock('../InviteInput', () => ({
       </div>
       <input
         aria-label='invite-input'
+        autoFocus={autoFocus}
         disabled={disabled}
         readOnly={readOnly}
         value={inputValue}
@@ -213,6 +216,7 @@ describe('InviteGuest group sharing', () => {
     await waitFor(() => expect(mockGetWorkspaceGroups).not.toHaveBeenCalled());
     expect(screen.queryByTestId(`suggestion-group:${successfulGroup.group_id}`)).toBeNull();
     expect(screen.getByLabelText('invite-input').readOnly).toBe(true);
+    expect(document.activeElement).not.toBe(screen.getByLabelText('invite-input'));
   });
 
   it('keeps person sharing available to a Full Access guest without loading or mutating groups', async () => {

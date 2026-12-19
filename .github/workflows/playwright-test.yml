@@ -271,8 +271,8 @@ jobs:
     if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Bookmark blocks (light and dark)'
     runs-on: ubuntu-24.04
-    # Includes Chromium/system dependencies, two theme suites, and artifacts.
-    timeout-minutes: 25
+    # Both themes can take over 25 minutes on hosted runners, before artifact upload.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
