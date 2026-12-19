@@ -3741,7 +3741,11 @@
     "upgrade": "업그레이드",
     "forLongerVersionHistory": "하여 더 긴 버전 기록 사용",
     "revertedDialogTitle": "페이지 복원 완료",
-    "revertedDialogDescription": "다른 기기에서 이 페이지를 이전 버전으로 복원했습니다.",
+    "revertedDialogDescription": "버전 기록에서 이 페이지를 이전 버전으로 복원했습니다.",
+    "repairedDialogTitle": "페이지 복구 완료",
+    "repairedDialogDescription": "페이지가 손상되어 복구할 수 있는 가장 최근 버전으로 복원했습니다. 이전 버전이 있으면 버전 기록에서 확인하고 복원할 수 있습니다.",
+    "updatedDialogTitle": "페이지 업데이트 완료",
+    "updatedDialogDescription": "페이지가 업데이트되었습니다. 지금 보고 있는 페이지가 최신 버전입니다.",
     "databaseRestoredTitle": "데이터베이스 복원 완료",
     "databaseRestoredDescription": "데이터베이스를 이전 버전으로 복원했습니다. 복원된 버전을 계속 편집할 수 있습니다.",
     "revertedDismiss": "확인"

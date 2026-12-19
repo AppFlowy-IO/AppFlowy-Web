@@ -2,17 +2,26 @@ import Dialog from '@mui/material/Dialog';
 import { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { PageRestoreReason } from '@/application/services/js-services/http/collab-api';
 import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
 import { Button } from '@/components/ui/button';
+
+const messages = {
+  database: ['versionHistory.databaseRestoredTitle', 'versionHistory.databaseRestoredDescription'],
+  history: ['versionHistory.revertedDialogTitle', 'versionHistory.revertedDialogDescription'],
+  repair: ['versionHistory.repairedDialogTitle', 'versionHistory.repairedDialogDescription'],
+  unknown: ['versionHistory.updatedDialogTitle', 'versionHistory.updatedDialogDescription'],
+} as const;
 
 interface RevertedDialogProps {
   open: boolean;
   onDismiss: () => void;
-  kind?: 'document' | 'database';
+  kind?: PageRestoreReason | 'database';
 }
 
-export function RevertedDialog({ open, onDismiss, kind = 'document' }: RevertedDialogProps) {
+export function RevertedDialog({ open, onDismiss, kind = 'unknown' }: RevertedDialogProps) {
   const { t } = useTranslation();
+  const [title, description] = messages[kind];
   const titleId = useId();
   const descriptionId = useId();
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -43,13 +52,11 @@ export function RevertedDialog({ open, onDismiss, kind = 'document' }: RevertedD
       <div className='mb-3 flex items-center gap-2'>
         <RestoreIcon className='h-5 w-5 shrink-0 text-text-tertiary' />
         <h2 id={titleId} className='text-base font-bold'>
-          {t(kind === 'database' ? 'versionHistory.databaseRestoredTitle' : 'versionHistory.revertedDialogTitle')}
+          {t(title)}
         </h2>
       </div>
       <p id={descriptionId} className='text-sm font-normal text-text-primary'>
-        {t(
-          kind === 'database' ? 'versionHistory.databaseRestoredDescription' : 'versionHistory.revertedDialogDescription'
-        )}
+        {t(description)}
       </p>
       <div className='mt-5 flex justify-end'>
         <Button ref={confirmRef} autoFocus data-testid='reverted-dialog-confirm' onClick={onDismiss}>

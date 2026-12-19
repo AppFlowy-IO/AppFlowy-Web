@@ -44,6 +44,7 @@ import { applyYDoc } from '@/application/ydoc/apply';
 import { Log } from '@/utils/log';
 
 import { consumeCreatedDocument } from './created-document';
+import { rememberLoadedDocumentVersion } from './loaded-document-version';
 
 // ============================================================================
 // Types
@@ -358,11 +359,12 @@ async function fetchAndApply(
     if (!database.viewMissing) return;
   }
 
-  const { data } = await fetchPageCollab(workspaceId, viewId, options.signal);
+  const { data, collabVersion } = await fetchPageCollab(workspaceId, viewId, options.signal);
 
   throwIfAborted(options.signal);
   logFetched('page', data);
   applyYDoc(doc, data);
+  if (!database) rememberLoadedDocumentVersion(doc, workspaceId, viewId, collabVersion);
 }
 
 async function fetchRowDocumentAndApply(

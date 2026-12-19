@@ -7,7 +7,6 @@ import { getAxiosInstance } from '@/application/services/js-services/http';
 import {
   MentionSearchOptions,
   MentionSearchRequest,
-  Types,
   UIVariant,
   View,
   ViewLayout,
@@ -47,7 +46,7 @@ import {
   getViewCanWriteStatus,
   getViewReadOnlyStatus,
 } from '@/components/app/hooks/useViewOperations';
-import { RevertedDialog } from '@/components/app/RevertedDialog';
+import { PageRestoreNotice } from '@/components/app/PageRestoreNotice';
 import { Document } from '@/components/document';
 import { recordMentionViewOpened } from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 import RecordNotFound from '@/components/error/RecordNotFound';
@@ -178,10 +177,6 @@ function AppPage() {
 
   // Track whether sync has been bound for the current doc
   const [syncBound, setSyncBound] = useState(false);
-  // Track viewIds that were externally reverted (by another device); show dialog when user opens them
-  const [pendingExternalReverts, setPendingExternalReverts] = useState<ReadonlySet<string>>(() => new Set());
-  // Derived: show dialog when current view was reverted externally (Vercel rule: derive during render, not in effect)
-  const showRevertedDialog = !!viewId && pendingExternalReverts.has(viewId);
 
   // Track in-progress loads to prevent duplicate requests and enable recovery.
   const loadAttemptRef = useRef<{ viewId: string; timestamp: number; controller: AbortController } | null>(null);
@@ -431,22 +426,6 @@ function AppPage() {
         isExternalRevert,
         currentViewId: currentViewIdRef.current,
       });
-      // Track external reverts so we can show the dialog when user opens the affected view.
-      // Database roots are shared across view IDs and rows belong to that aggregate.
-      // Their completed restore is announced once by DatabaseRestoreNoticeProvider.
-      const collabType = (nextDoc as YDocWithMeta)._collabType;
-
-      if (isExternalRevert && collabType !== Types.Database && collabType !== Types.DatabaseRow) {
-        const targetViewId = resetViewId ?? objectId;
-
-        Log.debug('[Version] AppPage adding to pendingExternalReverts:', { targetViewId });
-        setPendingExternalReverts((prev) => {
-          const next = new Set(prev);
-
-          next.add(targetViewId);
-          return next;
-        });
-      }
 
       setDoc((currentDoc) => {
         if (!currentDoc || currentDoc.guid !== objectId) {
@@ -784,20 +763,6 @@ function AppPage() {
     await loadPageDoc(retryViewId);
   }, [viewId, outlineView, workspaceId, loadPageDoc]);
 
-  // Use currentViewIdRef (advanced-use-latest pattern) so this callback is stable
-  // across navigations — no viewId dependency needed.
-  const handleDismissRevertedDialog = useCallback(() => {
-    const currentViewId = currentViewIdRef.current;
-
-    if (!currentViewId) return;
-    setPendingExternalReverts((prev) => {
-      const next = new Set(prev);
-
-      next.delete(currentViewId);
-      return next;
-    });
-  }, []);
-
   if (!viewId) return null;
   return (
     <div ref={ref} className={'relative h-full w-full'}>
@@ -816,7 +781,13 @@ function AppPage() {
         </div>
       )}
       {view && <Help />}
-      <RevertedDialog open={showRevertedDialog} onDismiss={handleDismissRevertedDialog} />
+      <PageRestoreNotice
+        workspaceId={workspaceId}
+        userId={currentUser?.uuid}
+        viewId={viewId}
+        doc={!error && layout === ViewLayout.Document && docViewId === viewId ? doc : undefined}
+        eventEmitter={eventEmitter}
+      />
     </div>
   );
 }

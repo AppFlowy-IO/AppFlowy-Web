@@ -15,6 +15,7 @@ import { fetchDatabaseCollab, fetchPageCollab, fetchRowDocumentCollab } from '@/
 import { enqueueOutboxUpdate } from '@/application/sync-outbox';
 import { BlockType, Types, ViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { getDatabaseIdFromDoc, openRowSubDocument, openView } from '@/application/view-loader';
+import { getLoadedDocumentVersion } from '@/application/view-loader/loaded-document-version';
 
 jest.mock('@/application/db', () => ({
   collabIndexedDBExists: jest.fn(),
@@ -838,6 +839,60 @@ describe('view-loader row document retry policy', () => {
     expect(mockFetchRowDocumentCollab).toHaveBeenCalledTimes(1);
     expect(mockDeleteCollabDB).toHaveBeenCalledWith(documentId, { destroyDoc: true });
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('loaded document version', () => {
+  const page = { data: new Uint8Array([0, 0]), rows: {}, owner: undefined, lastEditor: undefined };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('keeps the page version local to the loaded doc and clears it on a legacy response', async () => {
+    const doc = createEmptyDoc('page');
+    const replacement = createEmptyDoc('page');
+
+    doc.version = 'sync-version';
+    mockOpenCollabDB.mockResolvedValue(doc);
+    mockFetchPageCollab.mockResolvedValueOnce({ ...page, collabVersion: 'http-version' }).mockResolvedValueOnce(page);
+
+    const loaded = await openView('workspace', 'page', ViewLayout.Document);
+
+    expect(getLoadedDocumentVersion(loaded.doc, 'workspace', 'page')).toBe('http-version');
+    expect(getLoadedDocumentVersion(doc, 'other-workspace', 'page')).toBeUndefined();
+    expect(getLoadedDocumentVersion(doc, 'workspace', 'other-page')).toBeUndefined();
+    expect(getLoadedDocumentVersion(replacement, 'workspace', 'page')).toBeUndefined();
+    expect(doc.version).toBe('sync-version');
+
+    await openView('workspace', 'page', ViewLayout.Document, { forceFetch: true });
+    expect(getLoadedDocumentVersion(doc, 'workspace', 'page')).toBeUndefined();
+    expect(doc.version).toBe('sync-version');
+    doc.destroy();
+    replacement.destroy();
+  });
+
+  it('keeps the last applied version when new page bytes cannot be applied', async () => {
+    const doc = createEmptyDoc('page');
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    jest.useFakeTimers();
+    try {
+      mockOpenCollabDB.mockResolvedValue(doc);
+      mockFetchPageCollab
+        .mockResolvedValueOnce({ ...page, collabVersion: 'good' })
+        .mockResolvedValue({ ...page, collabVersion: 'broken', data: new Uint8Array([1]) });
+
+      await openView('workspace', 'page', ViewLayout.Document);
+      const load = openView('workspace', 'page', ViewLayout.Document, { forceFetch: true });
+      const rejection = expect(load).rejects.toThrow();
+
+      await jest.runAllTimersAsync();
+      await rejection;
+      expect(getLoadedDocumentVersion(doc, 'workspace', 'page')).toBe('good');
+    } finally {
+      error.mockRestore();
+      jest.useRealTimers();
+      doc.destroy();
+    }
   });
 });
 
