@@ -23,6 +23,26 @@ test.beforeEach(async ({ page }) => {
   }));
 });
 
+test('additional instructions count Unicode characters and stop at 1,000 without losing text after the caret', async ({ page }) => {
+  await openFixture(page, 'remaining=12');
+  const field = page.getByRole('textbox', { name: 'Additional instructions', exact: true });
+
+  await expect(page.getByText('0 / 1,000 characters', { exact: true })).toBeVisible();
+  await expect(field).toHaveAccessibleDescription('0 / 1,000 characters');
+  await field.pressSequentially('End');
+  await expect(field).toHaveAccessibleDescription('3 / 1,000 characters');
+  await field.press('Home');
+  await page.keyboard.insertText('🙂'.repeat(998));
+  await expect(field).toHaveValue('🙂'.repeat(997) + 'End');
+  await expect(field).toHaveAccessibleDescription('1,000 / 1,000 characters');
+  await field.press('a');
+  await expect(field).toHaveValue('🙂'.repeat(997) + 'End');
+  await field.press('Backspace');
+  await expect(field).toHaveValue('🙂'.repeat(996) + 'End');
+  await expect(field).toHaveAccessibleDescription('999 / 1,000 characters');
+  await expect(page.getByRole('button', { name: 'Generate presentation' })).toBeEnabled();
+});
+
 for (const theme of ['light', 'dark']) {
   for (const width of [390, 1280]) {
     test(`${theme} ${width}px: zero allowance offers Upgrade and positive allowance enables generation`, async ({ page }, testInfo) => {

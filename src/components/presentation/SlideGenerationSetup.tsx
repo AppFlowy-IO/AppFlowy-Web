@@ -15,12 +15,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { countCodePoints, truncateCodePoints } from '@/utils/normalize-text';
 
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
-import { effectiveSlideOptions } from './slide-guidance';
+import { effectiveSlideOptions, instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
@@ -37,7 +38,7 @@ export default function SlideGenerationSetup({
   props: SlidesWorkflowProps;
   scope?: { workspaceId: string; pageId: string };
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { snapshot, options, onOptions, style, onStyle, onGenerate, canGenerate, plan, onStage } = props;
   const busy = props.generationStage !== undefined;
   const openSaved = busy ? props.generationStage === 'opening' : props.reuse?.available;
@@ -109,6 +110,9 @@ export default function SlideGenerationSetup({
   const canAssess = (props.canAssess ?? canGenerate) && (designMode !== 'template' || (templateApproved && !draft));
   const allowancePaywall = props.isPro === false ? limitMessage : undefined;
   const presetOptions = effectiveSlideOptions(options);
+  const instructionCount = instructionLength(options);
+  const instructionsTooLong = instructionCount > MAX_INSTRUCTION_CHARACTERS;
+  const instructionLimitLabel = MAX_INSTRUCTION_CHARACTERS.toLocaleString(i18n.resolvedLanguage);
   // The assessment key already includes the versioned template reference. Never
   // serialize every imported slide and text slot on each instructions keystroke.
   const selectionKey = JSON.stringify([assessmentKey, options, style.id, style.serverStyle?.theme.id]);
@@ -192,6 +196,7 @@ export default function SlideGenerationSetup({
   const canPrepare = !!props.onPrepareGeneration;
   const canGenerateSelection = canGenerate && canAssess && !limitMessage;
   const ready =
+    !instructionsTooLong &&
     (hasSource && (props.reuse?.available || canPrepare || canGenerateSelection)) &&
     !props.reuse?.error &&
     !busy &&
@@ -239,6 +244,21 @@ export default function SlideGenerationSetup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedSelection, waitingForResult, ready, props.reuse]);
   const change = (patch: Partial<typeof options>) => onOptions({ ...options, ...patch });
+  const changeInstructions = (field: HTMLTextAreaElement) => {
+    // Native maxLength counts UTF-16 units. Clip only the inserted text, keeping the suffix
+    // and letting users shorten an older saved instruction without discarding it on load.
+    const limit = Math.max(instructionCount, MAX_INSTRUCTION_CHARACTERS);
+    const { value, selectionStart } = field;
+
+    if (countCodePoints(value) > limit) {
+      const available = limit - countCodePoints(value.slice(selectionStart));
+
+      if (available < 0) return;
+      field.setRangeText('', truncateCodePoints(value, available).length, selectionStart, 'end');
+    }
+
+    if (field.value !== presetOptions.instructions) change({ instructions: field.value, instructionsEnabled: true });
+  };
 
   const changePreset = (patch: Partial<Pick<typeof options, 'audience' | 'tone' | 'contentDensity'>>) =>
     change({
@@ -699,18 +719,28 @@ export default function SlideGenerationSetup({
                 {designMode === 'template' ? t('presentation.templateInstructionsHint') : t('presentation.instructionsHint')}
               </TooltipContent>
             </AppTooltip>
+            <span id={`${controlsId}-instruction-count`} className='ml-auto whitespace-nowrap tabular-nums'>
+              {instructionCount.toLocaleString(i18n.resolvedLanguage)} / {instructionLimitLabel}
+              <span className='sr-only'> {t('presentation.characters')}</span>
+            </span>
           </div>
           <textarea
             className='ps-ppt-instructions'
             aria-label={t('presentation.instructions')}
+            aria-describedby={`${controlsId}-instruction-count`}
+            aria-invalid={instructionsTooLong}
             rows={3}
-            maxLength={6000}
             placeholder={
               designMode === 'template' ? t('presentation.templateInstructionsExample') : t('presentation.instructionsExample')
             }
-            value={options.instructionsEnabled === false ? '' : options.instructions}
-            onChange={(e) => change({ instructions: e.target.value, instructionsEnabled: true })}
+            value={presetOptions.instructions}
+            onChange={(e) => changeInstructions(e.currentTarget)}
           />
+          {instructionsTooLong && (
+            <p className='mt-1 text-xs text-text-error' role='alert'>
+              {t('presentation.instructionsTooLong', { limit: instructionLimitLabel })}
+            </p>
+          )}
           <details className='ps-ppt-advanced'>
             <summary>
               <ChevronIcon className='h-5 w-5 text-icon-secondary' aria-hidden='true' />

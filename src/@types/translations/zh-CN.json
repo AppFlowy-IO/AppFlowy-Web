@@ -2813,6 +2813,8 @@
     "instructions": "补充说明",
     "optional": "（可选）",
     "aboutInstructions": "关于补充说明",
+    "characters": "个字符",
+    "instructionsTooLong": "请将补充说明缩短至 {{limit}} 个字符以内，再生成演示文稿。",
     "instructionsHint": "告诉 AI 需要多少张幻灯片、使用哪些颜色。留空时，AI 会根据来源内容自行选择。",
     "instructionsExample": "例如：制作 6 张幻灯片，使用深蓝色背景，先介绍主要风险。",
     "templateInstructionsHint": "可以指定幻灯片数量、受众或重点内容。设计沿用你的模板。",

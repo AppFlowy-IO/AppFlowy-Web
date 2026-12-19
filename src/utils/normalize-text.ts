@@ -76,8 +76,12 @@ export function normalizeMentionText(text: string): string {
   return collapseWhiteSpace(folded.replace(CAPITAL_SIGMA, '\u03c3').toLowerCase());
 }
 
-/** The first `max` code points of `text`; a surrogate pair is one code point, as in `Array.from`. */
 export function boundMentionText(text: string, max = MENTION_MATCH_MAX_CODE_POINTS): string {
+  return truncateCodePoints(text, max);
+}
+
+/** Return the first `max` Unicode code points without splitting surrogate pairs. */
+export function truncateCodePoints(text: string, max: number): string {
   // A string never holds more code points than UTF-16 units.
   if (text.length <= max) return text;
 

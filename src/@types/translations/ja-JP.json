@@ -5974,6 +5974,8 @@
     "instructions": "追加の指示",
     "optional": "（任意）",
     "aboutInstructions": "追加の指示について",
+    "characters": "文字",
+    "instructionsTooLong": "プレゼンテーションを生成するには、追加の指示を {{limit}} 文字以内にしてください。",
     "instructionsHint": "スライドの枚数や使いたい色を指定できます。空欄にすると、AI が資料の内容に合わせて選びます。",
     "instructionsExample": "例：背景をネイビーにして、主なリスクから始めるスライドを6枚作成してください。",
     "templateInstructionsHint": "スライドの枚数、対象者、要点を指定できます。デザインにはテンプレートが適用されます。",

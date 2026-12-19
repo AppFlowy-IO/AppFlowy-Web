@@ -36,6 +36,7 @@ jest.mock('../SlidesWorkflow', () => ({
         Generate
       </button>
       <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: true })}>Allow web search</button>
+      <button onClick={() => props.onOptions({ ...props.options, instructions: '🙂'.repeat(1000) })}>Shorten instructions</button>
       <button
         onClick={() => {
           props.onOptions({ ...props.options, designMode: 'auto' });
@@ -196,6 +197,32 @@ test('template mode waits for a reviewed selection before looking for reusable p
     expect(reuse.mock.calls.at(-1)?.[1]).toBe(true);
   } finally {
     view.unmount();
+    reuse.mockRestore();
+  }
+});
+
+test('a long restored instruction waits for correction before saving or checking reuse', async () => {
+  const session = stored('first');
+  const reuse = jest.spyOn(reuseClient, 'useReusableGeneration');
+
+  session.payload.options.instructions = 'a'.repeat(1001);
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session, styles: [], warnings: [] } as never);
+  try {
+    open();
+    await advance(1000);
+    fireEvent.click(screen.getByText('Allow web search'));
+    await advance(1000);
+    expect(reuse.mock.calls.at(-1)?.[1]).toBe(false);
+    expect(saveSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('Shorten instructions'));
+    await advance(1000);
+    expect(reuse.mock.calls.at(-1)?.[1]).toBe(true);
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(saveSession).mock.calls[0][2].options).toMatchObject({
+      instructions: '🙂'.repeat(1000), allowWebSearch: true,
+    });
+  } finally {
     reuse.mockRestore();
   }
 });
