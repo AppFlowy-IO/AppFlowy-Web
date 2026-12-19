@@ -23,9 +23,12 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   const clientVersion = process.env.APPFLOWY_WEB_VERSION || policy.reviewed_through_client_version;
   const firstClientFloor = inc(clientVersion, 'patch')!;
   const secondClientFloor = inc(firstClientFloor, 'patch')!;
+  const requiredServer = '0.23.2';
+  const olderServer = '0.23.1';
+  const serverWarning = `Requires server ${requiredServer} or later. Some features may be unavailable.`;
 
   await page.clock.install();
-  const server = await mockServerInfo(page, { version: '0.18.9', min_web_client_version: '0.0.0' });
+  const server = await mockServerInfo(page, { version: olderServer, min_web_client_version: '0.0.0' });
   let legacyWebProjection = true;
 
   await page.route('**/api/server-info', async (route) => {
@@ -43,7 +46,7 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   const dismiss = page.getByRole('button', { name: 'Dismiss compatibility warning' });
 
   await signInAndWaitForApp(page, request, generateRandomEmail());
-  await expect(banner).toContainText('Requires server 0.18.10 or later. Some features may be unavailable.');
+  await expect(banner).toContainText(serverWarning);
   await expect(reload).toHaveCount(0);
 
   await createDocumentPageAndNavigate(page);
@@ -74,12 +77,12 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   try {
     const mobilePage = await mobileContext.newPage();
 
-    await mockServerInfo(mobilePage, { version: '0.18.9' });
+    await mockServerInfo(mobilePage, { version: olderServer });
     await mobilePage.goto(page.url(), { waitUntil: 'domcontentloaded' });
     await expect(mobilePage.locator('.appflowy-mobile-layout')).toBeVisible();
     const mobileBanner = mobilePage.getByTestId('client-compatibility-banner');
 
-    await expect(mobileBanner).toContainText('Requires server 0.18.10 or later. Some features may be unavailable.');
+    await expect(mobileBanner).toContainText(serverWarning);
     const bounds = await mobileBanner.boundingBox();
 
     expect(bounds).not.toBeNull();
@@ -92,7 +95,7 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
     await mobileContext.close();
   }
 
-  server.setServerInfo({ version: '0.18.10' });
+  server.setServerInfo({ version: requiredServer });
   legacyWebProjection = false;
   await refreshServerInfo(page);
   await expect(banner).toHaveCount(0);
@@ -115,7 +118,7 @@ test('compatibility warnings allow editing and follow server changes and tab-ses
   await refreshServerInfo(page);
   await expect(banner).toHaveCount(0);
 
-  server.setServerInfo({ version: '0.18.10', min_web_client_version: firstClientFloor });
+  server.setServerInfo({ version: requiredServer, min_web_client_version: firstClientFloor });
   await refreshServerInfo(page);
   await expect(reload).toBeVisible();
   // The updated deployment is ready; the action loads it into this tab.
