@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
+import { registerSceneTable } from './scene-tables';
 import { savedDeckScene } from './server-scene';
 
 import type { PresentationScope } from './server-contract';
@@ -256,32 +257,11 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
     };
   };
 
-  // Measure in scene units once, so resizing and thumbnails retain identical wrapping.
   useLayoutEffect(() => {
     const node = table.current;
 
-    if (!node) return;
-    const fit = () => {
-      if (!element.layout) {
-        // The export uses 15 pt (20 scene pixels) for ordinary tables.
-        for (let size = 20; size >= 12; size--) {
-          node.style.fontSize = size + 'px';
-          if (node.scrollHeight <= height && node.scrollWidth <= width) break;
-        }
-      }
-
-      // CSS row heights are minima. If substituted fonts add a line, fit the whole grid
-      // inside the exhibit without changing the server's relative column or type sizes.
-      const scale = Math.min(1, height / node.scrollHeight, width / node.scrollWidth);
-
-      node.style.transform = scale < 1 ? `scale(${scale})` : '';
-    };
-
-    fit();
-    document.fonts?.addEventListener('loadingdone', fit);
-
-    return () => document.fonts?.removeEventListener('loadingdone', fit);
-  }, [element, height, width]);
+    if (node) return registerSceneTable(element, node);
+  }, [element]);
 
   return (
     <svg style={box} viewBox={`0 0 ${width} ${height}`}>
