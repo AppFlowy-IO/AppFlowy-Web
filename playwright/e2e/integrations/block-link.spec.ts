@@ -467,9 +467,10 @@ test('document link blocks support background color, keyboard history, reset and
   await page.evaluate(() => localStorage.clear());
   await page.goto(`${new URL(fixturePath, page.url()).href}?seed=${encodeURIComponent(JSON.stringify(seed))}`);
   await expect(page.getByTestId('snapshot')).toHaveAttribute('data-ready', 'true');
-  await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
 
   for (const type of ['sub_page', 'linked_page']) {
+    // Each reload mounts a fresh EditorOverlay after the document becomes ready.
+    await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
     const block = page.locator(`[data-document-id][data-block-type="${type}"]`);
     const id = await block.getAttribute('data-block-id');
     const surface = block.locator('.subpage');
