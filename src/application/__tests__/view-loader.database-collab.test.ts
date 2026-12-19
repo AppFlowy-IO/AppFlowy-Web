@@ -15,6 +15,7 @@ import { ViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/ty
 import { isDatabaseViewNotFoundError, openView } from '@/application/view-loader';
 
 jest.mock('@/application/db', () => ({
+  getCachedCollabProvider: jest.fn(),
   openCollabDB: jest.fn(),
   openCollabDBWithProvider: jest.fn(),
   deleteCollabDB: jest.fn(),
@@ -247,7 +248,9 @@ describe('opening a database whose id is known', () => {
   it('still loads a view through its page while its database is not known', async () => {
     const docs = serveLocalDocs([viewA]);
 
-    mockFetchPageCollab.mockResolvedValue({ ...createServer(databaseId, [viewA]).snapshot(), rows: {} });
+    mockFetchPageCollab.mockResolvedValue({
+      ...createServer(databaseId, [viewA]).snapshot(), rows: {}, owner: undefined, lastEditor: undefined,
+    });
 
     const result = await openView(workspaceId, viewA, ViewLayout.Grid);
 
@@ -382,7 +385,7 @@ describe('opening a database whose id is known', () => {
         server.addView(viewA);
         mockFetchPageCollab
           .mockRejectedValueOnce(NOT_FOUND)
-          .mockResolvedValue({ ...server.snapshot(), rows: {} });
+          .mockResolvedValue({ ...server.snapshot(), rows: {}, owner: undefined, lastEditor: undefined });
 
         const created = openView(workspaceId, viewA, ViewLayout.Grid, { databaseId, forceFetch: true });
 

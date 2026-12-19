@@ -272,6 +272,56 @@ test.each([
   expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
 });
 
+test('legacy tables share a font fit and a single font listener across preview sizes', async () => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        kind: 'table', id: 'metrics', bounds: { x: 64, y: 280, width: 1152, height: 330 },
+        columns: ['Measure', 'Target'], rows: [['Delivery', '95%']],
+        font: 'Arial', color: 'FFFFFF', accent: '112233',
+      }],
+    }],
+  });
+  const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  const fonts = new EventTarget();
+  const listen = jest.spyOn(fonts, 'addEventListener');
+  const height = jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(440);
+
+  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+  try {
+    const { unmount } = render(<Preview />);
+    const values = await screen.findAllByText('95%');
+    const tables = values.map((value) => value.closest('table')!);
+
+    expect(tables).toHaveLength(2);
+    expect(listen).toHaveBeenCalledTimes(1);
+    expect(height.mock.calls.length).toBeLessThanOrEqual(5);
+    for (const table of tables) {
+      expect(table.style.fontSize).toBe('12px');
+      expect(table.style.transform).toBe('scale(0.75)');
+    }
+
+    height.mockClear().mockImplementation(() => parseInt(tables[0].style.fontSize, 10) <= 17 ? 330 : 360);
+    await act(async () => { fonts.dispatchEvent(new Event('loadingdone')); });
+    expect(height.mock.calls.length).toBeLessThanOrEqual(5);
+    for (const table of tables) {
+      expect(table.style.fontSize).toBe('17px');
+      expect(table.style.transform).toBe('');
+    }
+
+    unmount();
+    height.mockClear();
+    await act(async () => { fonts.dispatchEvent(new Event('loadingdone')); });
+    expect(height).not.toHaveBeenCalled();
+  } finally {
+    height.mockRestore();
+    if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+  }
+});
+
 test.each([290, 340])('fits a server grid measuring %i px at full size and in thumbnails', async (measured) => {
   const cell = { size: 19, bold: false, color: '111827', fill: 'F3F4F6', right: false };
   const focus = { ...cell, size: 22, bold: true, right: true, fill: '164E63', color: 'FFFFFF' };
@@ -295,6 +345,7 @@ test.each([290, 340])('fits a server grid measuring %i px at full size and in th
     const values = await screen.findAllByText('82/100');
 
     expect(values).toHaveLength(2);
+    expect(height).toHaveBeenCalledTimes(1);
     for (const value of values) {
       expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
       expect(value.closest('table')?.style.transform).toBe(measured > 290 ? 'scale(' + 290 / measured + ')' : '');

@@ -7,6 +7,7 @@ import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 
 import { aiMapUnavailableReason } from './ai-map-availability';
+import { AUTOMATIC_STYLE } from './automatic-style';
 import {
   comparableEvidence,
   evidenceSettings,
@@ -40,7 +41,6 @@ import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
 import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
-import { AUTOMATIC_STYLE } from './automatic-style';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
 import { citedBy, readableMap, resolveCitations } from './source-citations';
@@ -251,15 +251,17 @@ export default function PresentationStudio({
   const deckKey = `${identity}:${deckId}:${activeDeck?.version}`;
   const otherPage = sharedDeck && deckPage?.key === deckKey && deckPage.other;
   const [failedSourceKey, setFailedSourceKey] = useState<string>();
-  const hasCitations = useMemo(
-    () => activeDeck?.plan.slides.some((slide) => slideSourceIds(slide).length > 0),
-    [activeDeck]
+  const savedCitations = savedDeckScene(activeDeck, scope.workspaceId)?.citations;
+  // Saved URLs can open directly. Only page locations need current evidence.
+  const hasPageCitations = useMemo(
+    () => activeDeck?.plan.slides.some((slide) => slideSourceIds(slide).some((id) => !savedCitations?.[id]?.url)),
+    [activeDeck?.plan, savedCitations]
   );
   // A failed regeneration may have read the row without the properties the saved deck cites.
   const includeSavedProperties = activeDeck?.options?.includeProperties ?? (incoming.kind === 'row');
   const missingEvidence = !snapshot.serverSource || (includeSavedProperties && snapshotEvidence?.includeProperties === false);
   const needsSources = mode === 'slides' && stage === 'preview' && loadedIdentity === identity &&
-    !!activeDeck?.version && hasCitations && missingEvidence && !otherPage && !busy;
+    !!activeDeck?.version && hasPageCitations && missingEvidence && !otherPage && !busy;
   const sourceFailed = needsSources && failedSourceKey === deckKey;
   const pageCheckDue = sharedDeck && deckPage?.key !== deckKey &&
     ((canWrite && sourceChanged) || (needsSources && !sourceFailed));
@@ -1045,7 +1047,7 @@ export default function PresentationStudio({
                     void generate('slides', prepared);
                   }}
                   onSource={(id) => {
-                    const saved = savedDeckScene(activeDeck, scope.workspaceId)?.citations?.[id];
+                    const saved = savedCitations?.[id];
 
                     if (saved?.url && onSource) {
                       onSource(id, undefined, saved);

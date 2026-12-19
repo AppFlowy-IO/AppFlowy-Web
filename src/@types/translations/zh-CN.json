@@ -2754,7 +2754,11 @@
     "upgrade": "升级",
     "forLongerVersionHistory": "以获得更长的版本历史",
     "revertedDialogTitle": "页面已恢复",
-    "revertedDialogDescription": "此页面已在其他设备上恢复到之前的版本。",
+    "revertedDialogDescription": "此页面已从版本历史恢复到之前的版本。",
+    "repairedDialogTitle": "页面已修复",
+    "repairedDialogDescription": "此页面已损坏，我们已将其恢复到可找回的最新版本。如果有更早的版本，你可以在版本历史中查看并恢复。",
+    "updatedDialogTitle": "页面已更新",
+    "updatedDialogDescription": "此页面已更新。你正在查看最新版本。",
     "databaseRestoredTitle": "数据库已恢复",
     "databaseRestoredDescription": "此数据库已恢复到之前的版本。你可以继续编辑恢复后的版本。",
     "revertedDismiss": "知道了"

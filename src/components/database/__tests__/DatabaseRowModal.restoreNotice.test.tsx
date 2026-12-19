@@ -60,15 +60,15 @@ function DatabasePageModal() {
 }
 
 describe('DatabaseRowModal restore notification', () => {
-  it('preserves the existing document notice copy and acknowledgement by default', () => {
+  it('keeps the document notice neutral when the reason is unknown', () => {
     const onDismiss = jest.fn();
 
     render(<RevertedDialog open onDismiss={onDismiss} />);
 
-    const dialog = screen.getByRole('dialog', { name: 'Page Restored' });
+    const dialog = screen.getByRole('dialog', { name: 'Page Updated' });
     const confirm = screen.getByRole('button', { name: 'Got it' });
 
-    expect(dialog.textContent).toContain('This page was restored to a previous version from another device.');
+    expect(dialog.textContent).toContain('This page was updated. You’re now viewing the current version.');
     expect(screen.queryByRole('heading', { name: 'Database restored' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
     expect(confirm.className).toContain('bg-fill-theme-thick');

@@ -5379,7 +5379,11 @@
     "upgrade": "アップグレード",
     "forLongerVersionHistory": "してバージョン履歴の保存期間を延長",
     "revertedDialogTitle": "ページを復元しました",
-    "revertedDialogDescription": "別のデバイスでこのページが以前のバージョンに復元されました。",
+    "revertedDialogDescription": "このページはバージョン履歴から以前のバージョンに復元されました。",
+    "repairedDialogTitle": "ページを修復しました",
+    "repairedDialogDescription": "このページが破損していたため、復元可能な最新のバージョンに戻しました。以前のバージョンがある場合は、バージョン履歴で確認して復元できます。",
+    "updatedDialogTitle": "ページが更新されました",
+    "updatedDialogDescription": "このページが更新されました。現在、最新のバージョンが表示されています。",
     "databaseRestoredTitle": "データベースを復元しました",
     "databaseRestoredDescription": "データベースを以前のバージョンに復元しました。復元したバージョンで編集を続けられます。",
     "revertedDismiss": "わかった"

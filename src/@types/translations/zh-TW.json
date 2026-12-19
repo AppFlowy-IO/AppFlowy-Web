@@ -2298,7 +2298,11 @@
     "upgrade": "升級",
     "forLongerVersionHistory": "以取得更長的版本記錄",
     "revertedDialogTitle": "頁面已還原",
-    "revertedDialogDescription": "此頁面已在其他裝置上還原至先前的版本。",
+    "revertedDialogDescription": "此頁面已從版本記錄還原至先前的版本。",
+    "repairedDialogTitle": "頁面已修復",
+    "repairedDialogDescription": "此頁面已損毀，我們已將其還原至可復原的最新版本。如果有更早的版本，你可以在版本記錄中查看並還原。",
+    "updatedDialogTitle": "頁面已更新",
+    "updatedDialogDescription": "此頁面已更新。你正在查看最新版本。",
     "databaseRestoredTitle": "資料庫已還原",
     "databaseRestoredDescription": "此資料庫已還原至先前的版本。你可以繼續編輯還原後的版本。",
     "revertedDismiss": "知道了"

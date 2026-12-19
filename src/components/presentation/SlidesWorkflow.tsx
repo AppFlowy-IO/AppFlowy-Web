@@ -16,8 +16,8 @@ import { Button } from '@/components/ui/button';
 import FullscreenControl from './FullscreenControl';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
-import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { savedDeckScene } from './server-scene';
+import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
@@ -363,7 +363,12 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   <Notice>Couldn’t load sources. <Action onClick={props.onRetrySources}>Try again</Action></Notice>
                 ) : null}
                 {(savedCitations || (!props.loadingSources && !props.onRetrySources)) && (
-                  <SourceLinks ids={slideSourceIds(slide)} references={sourceReferences} onSource={onSource} />
+                  <SourceLinks
+                    ids={slideSourceIds(slide)}
+                    references={sourceReferences}
+                    isPending={(id) => !!props.loadingSources && !savedCitations?.[id]?.url}
+                    onSource={onSource}
+                  />
                 )}
                 <p className='ps-notes'>{slide.notes || 'No speaker notes.'}</p>
                 {[...new Set([

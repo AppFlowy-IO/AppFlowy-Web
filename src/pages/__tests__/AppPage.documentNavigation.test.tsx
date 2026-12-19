@@ -1,12 +1,14 @@
 import { expect } from '@jest/globals';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import { LoadView, View, ViewLayout, YDoc } from '@/application/types';
+import { getPageRestoreReason } from '@/application/services/js-services/http/collab-api';
+import { LoadView, Types, View, ViewLayout, YDoc, YDocWithMeta } from '@/application/types';
 import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
 
 import AppPage from '../AppPage';
 
 const mockLoadView = jest.fn<ReturnType<LoadView>, Parameters<LoadView>>();
+let mockProfile: { uuid: string } | undefined;
 const mockOutline: View[] = ['broken', 'healthy'].map((id) => ({
   view_id: id,
   name: id,
@@ -20,7 +22,7 @@ const mockOutline: View[] = ['broken', 'healthy'].map((id) => ({
 
 jest.mock('@/components/app/app.hooks', () => ({
   ...jest.requireActual('@/components/app/app.hooks'),
-  useCurrentWorkspaceId: () => 'workspace-id',
+  useCurrentWorkspaceId: () => '11111111-1111-4111-8111-111111111111',
   useAppOutline: () => mockOutline,
   useAppOperations: () => ({ loadView: mockLoadView }),
   useLoadViews: () => undefined,
@@ -34,10 +36,16 @@ jest.mock('@/components/app/hooks/useViewOperations', () => ({
   getViewCanCommentStatus: () => true,
   getViewCanWriteStatus: () => true,
 }));
-jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => undefined }));
+jest.mock('@/components/main/app.hooks', () => ({
+  useAuthenticatedUserIdOptional: () => 'test-user',
+  useCurrentUser: () => mockProfile,
+}));
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => null }));
+jest.mock('@/application/services/js-services/http/collab-api', () => ({ getPageRestoreReason: jest.fn() }));
 jest.mock('@/components/app/DatabaseView', () => () => null);
-jest.mock('@/components/app/RevertedDialog', () => ({ RevertedDialog: () => null }));
+jest.mock('@/components/app/RevertedDialog', () => ({
+  RevertedDialog: ({ onDismiss }: { onDismiss: () => void }) => <button onClick={onDismiss}>Got it</button>,
+}));
 jest.mock('@/components/ai-chat', () => ({ AIChat: () => null }));
 jest.mock('@/components/_shared/help/Help', () => () => null);
 jest.mock('@/components/document', () => ({
@@ -71,10 +79,42 @@ function pendingLoad() {
 
 beforeEach(() => {
   mockLoadView.mockReset();
+  jest.mocked(getPageRestoreReason).mockReset();
+  localStorage.clear();
+  mockProfile = undefined;
 });
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+it('keeps a repair dismissed when the authenticated user profile finishes loading', async () => {
+  const doc = {
+    guid: '22222222-2222-4222-8222-222222222222',
+    view_id: 'healthy',
+    version: '33333333-3333-4333-8333-333333333333',
+    _collabType: Types.Document,
+  } as YDocWithMeta;
+
+  mockLoadView.mockResolvedValue(doc);
+  jest.mocked(getPageRestoreReason).mockResolvedValue('repair');
+  const { rerender } = render(page('healthy'));
+
+  fireEvent.click(await screen.findByText('Got it'));
+  mockProfile = { uuid: 'test-user' };
+  await act(async () => { rerender(page('healthy')); });
+  expect(screen.queryByText('Got it')).toBeNull();
+  expect(getPageRestoreReason).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the editor mounted when browser storage rejects the last-view write', async () => {
+  mockProfile = { uuid: 'test-user' };
+  mockLoadView.mockResolvedValue(healthyDoc);
+  jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('Storage unavailable');
+  });
+  render(page('healthy'));
+  await screen.findByText('Editing healthy');
 });
 
 it.each(['new', 'cached'])('keeps the %s document visible when the previous load fails late', async (destination) => {
