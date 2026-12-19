@@ -16,6 +16,7 @@ import { useAIEnabled } from '@/components/app/app.hooks';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { LinkPreviewNode } from '@/components/editor/editor.type';
 import { useEditorContext, useEditorLocalState } from '@/components/editor/EditorContext';
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { copyTextToClipboard } from '@/utils/copy';
 import { openUrl } from '@/utils/url';
 
@@ -179,12 +180,7 @@ export function BookmarkMenu({
         )}
         <PDFMenuRow
           icon={pdfIcons.link}
-          onClick={() => {
-            const link = new URL(location.href);
-
-            link.searchParams.set('blockId', node.blockId);
-            copy(link.href);
-          }}
+          onClick={() => transfer(() => copyBlockLink(context.workspaceId, context.viewId, node.blockId))}
         >
           {t('document.plugins.optionAction.copyLinkToBlock')}
         </PDFMenuRow>

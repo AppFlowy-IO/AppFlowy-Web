@@ -221,7 +221,7 @@
 }
 
 // Both MUI and UI buttons are used here; keep their icon slots and row spacing identical.
-#body .text-block-menu,
+#body .block-controls-menu,
 #body .block-turn-into-menu {
   > button {
     min-height: 32px;
@@ -240,6 +240,11 @@
   > button > .MuiButton-startIcon {
     margin-left: 0;
     margin-right: 8px;
+
+    > svg {
+      width: 20px;
+      height: 20px;
+    }
   }
 
   > .MuiDivider-root {
@@ -592,17 +597,20 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   }
 }
 
+// A foreground tint remains visible over opaque media without intercepting viewer controls.
 .highlight-block {
-  animation: blink-bg 1s ease-in-out infinite;
+  position: relative;
+  isolation: isolate;
 
-}
-
-@keyframes blink-bg {
-  from, to {
-    background-color: unset;
-  }
-  50% {
-    background-color: var(--content-blue-100);
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--content-blue-400, #00bcf0);
+    opacity: .18;
+    pointer-events: none;
+    z-index: 20;
   }
 }
 
@@ -692,7 +700,7 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
 
 }
 
-.text-block-menu-paper.MuiPaper-root,
+.block-controls-menu-paper.MuiPaper-root,
 .callout-menu-paper.MuiPaper-root,
 .block-turn-into-paper.MuiPaper-root {
   border: 1px solid var(--border-primary);

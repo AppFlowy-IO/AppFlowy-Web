@@ -1,7 +1,6 @@
 import alignLeft from '@/assets/icons/simple-table/align-left.svg?url';
 import clearContents from '@/assets/icons/simple-table/clear-contents.svg?url';
 import convertText from '@/assets/icons/simple-table/convert-text.svg?url';
-import copyLink from '@/assets/icons/simple-table/copy-link.svg?url';
 import deleteColumn from '@/assets/icons/simple-table/delete-column.svg?url';
 import deleteRow from '@/assets/icons/simple-table/delete-row.svg?url';
 import distribute from '@/assets/icons/simple-table/distribute-columns.svg?url';
@@ -28,7 +27,6 @@ const assets = {
   clearContents: mask(clearContents),
   deleteColumn: mask(deleteColumn),
   deleteRow: mask(deleteRow),
-  copyLink: mask(copyLink),
   turnInto: mask(turnInto),
   convertText: mask(convertText),
   duplicate: mask(duplicate),
@@ -57,7 +55,6 @@ export const SimpleTableMenuIcons = {
     inkLuminance={(0.2126 * 31 + 0.7152 * 35 + 0.0722 * 41) / 255}
     className="simple-table-menu-icon"
   />,
-  copyLink: <Icon name="copyLink" />,
   turnInto: <Icon name="turnInto" />,
   convertText: <Icon name="convertText" />,
   duplicate: <Icon name="duplicate" />,

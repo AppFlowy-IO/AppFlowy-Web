@@ -4,6 +4,7 @@ import React, { FC, useCallback, useEffect, useLayoutEffect, useMemo } from 'rea
 import { ErrorBoundary, FallbackProps } from 'react-error-boundary';
 import { ReactEditor, RenderElementProps, useSelected, useSlateStatic } from 'slate-react';
 
+import { highlightDocumentBlock, clearDocumentBlockHighlight } from '@/components/editor/utils/reveal-document-block';
 import { isDatabaseBlockType } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CONTAINER_BLOCK_TYPES, SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
@@ -93,7 +94,7 @@ export const Element = ({
   }, [blockId, selectedBlockIds, type, isSelected]);
 
   const editor = useSlateStatic();
-  const highlightTimeoutRef = React.useRef<NodeJS.Timeout>();
+  const highlightedElementRef = React.useRef<HTMLElement>();
   const [blockElement, setBlockElement] = React.useState<HTMLElement | null>(null);
   const allowBlockDrop = useMemo(() => {
     if (readOnly || type === YjsEditorKey.text) {
@@ -108,17 +109,15 @@ export const Element = ({
   const scrollAndHighlight = useCallback(
     async (element: HTMLElement) => {
       element.scrollIntoView({ block: 'start' });
-      element.className += ' highlight-block';
-      highlightTimeoutRef.current = setTimeout(() => {
-        element.className = element.className.replace('highlight-block', '');
-      }, 5000);
+      highlightDocumentBlock(element);
+      highlightedElementRef.current = element;
       onJumpedBlockId?.();
     },
     [onJumpedBlockId]
   );
 
   useLayoutEffect(() => {
-    if (!jumpBlockId || node.blockId !== jumpBlockId) {
+    if (previewId || !jumpBlockId || node.blockId !== jumpBlockId) {
       return;
     }
 
@@ -129,12 +128,12 @@ export const Element = ({
     }, 1000);
 
     return () => clearTimeout(delayTimer);
-  }, [editor, jumpBlockId, node, onJumpedBlockId, scrollAndHighlight]);
+  }, [editor, jumpBlockId, node, onJumpedBlockId, previewId, scrollAndHighlight]);
 
   useEffect(() => {
     return () => {
-      if (highlightTimeoutRef.current) {
-        clearTimeout(highlightTimeoutRef.current);
+      if (highlightedElementRef.current) {
+        clearDocumentBlockHighlight(highlightedElementRef.current);
       }
     };
   }, []);
