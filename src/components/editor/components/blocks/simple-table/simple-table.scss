@@ -136,12 +136,13 @@
 
   .simple-table-root-wrapper {
     @apply relative;
+    --simple-table-corner-size: 18px;
     overflow: visible;
 
     // Reserve space for the absolute bottom controls so the following block
     // cannot cover their hit targets. Read-only tables have no controls.
     &:has(> .simple-table-action-buttons-container) {
-      padding-bottom: 18px;
+      padding-bottom: var(--simple-table-corner-size);
     }
   }
 
@@ -491,6 +492,17 @@
     height: 12px;
     margin-left: auto;
     background-color: var(--icon-secondary);
+  }
+}
+
+.simple-table-block-drag-icon {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  color: #8f959e;
+
+  :root[data-dark-mode=true] & {
+    color: var(--icon-secondary);
   }
 }
 

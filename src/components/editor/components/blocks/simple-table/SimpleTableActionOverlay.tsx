@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { scrollSimpleTableFromMenu } from './SimpleTable.scroll';
 import { useSimpleTableContext } from './SimpleTableContext';
 import { CellActionTrigger, ColumnActionTrigger, RowActionTrigger } from './SimpleTableContextMenu';
 
@@ -155,7 +156,17 @@ export function SimpleTableActionOverlay() {
   const hasHorizontalOverflow = pos.table && pos.viewport && pos.table.width > pos.viewport.width;
 
   return (
-    <div ref={overlayRef} className="simple-table-action-overlay" contentEditable={false}>
+    <div
+      ref={overlayRef}
+      className="simple-table-action-overlay"
+      contentEditable={false}
+      onWheel={(event) => {
+        // The grips sit outside the scroller. Leave wheel events from portaled menus alone.
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)) {
+          scrollSimpleTableFromMenu(event, event.currentTarget.parentElement);
+        }
+      }}
+    >
       <div className={`simple-table-selection-viewport ${hasHorizontalOverflow ? 'clipped' : ''}`} aria-hidden="true">
         <div className="simple-table-selection-layer">
           {pos.table && <div className="simple-table-block-selection" style={pos.table} />}

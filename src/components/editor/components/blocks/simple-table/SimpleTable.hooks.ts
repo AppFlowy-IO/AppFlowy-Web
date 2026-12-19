@@ -46,16 +46,16 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
   );
   const active = !readOnly && !!selection && selection !== 'intersection';
   const highlights = useMemo(() => {
-    const cells = new Map<string, string>();
+    const classesByCellId = new Map<string, string>();
 
-    if (!selection || selection === 'intersection') return cells;
+    if (!selection || selection === 'intersection') return classesByCellId;
     const rows = tableRange(editor, selection.range, true) ?? [];
     const multi = rows.length > 1 || rows[0]?.length > 1;
 
     rows.forEach((row, r) =>
       row.forEach(({ node: cell }, c) => {
         if (!cell.blockId) return;
-        cells.set(
+        classesByCellId.set(
           cell.blockId,
           [
             'simple-table-cell-selected',
@@ -71,7 +71,7 @@ export function useSimpleTable(node: SimpleTableNode, readOnly: boolean) {
       })
     );
 
-    return cells;
+    return classesByCellId;
   }, [editor, selection]);
 
   useEffect(() => {

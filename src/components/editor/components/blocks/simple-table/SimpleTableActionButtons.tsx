@@ -208,7 +208,7 @@ export function SimpleTableActionButtons() {
                 variant='ghost'
                 size='icon-sm'
                 aria-label={t('document.plugins.simpleTable.clickToAddNewRowAndColumn', 'Click to add a new row and column')}
-                className='simple-table-add-corner-btn'
+                className='simple-table-add-corner-btn size-[var(--simple-table-corner-size)] p-px'
                 onPointerDown={(event) => {
                   setShowHint(false);
                   drag.start(event, { axis: 'both' });
