@@ -1118,3 +1118,39 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
     opacity: 1;
   }
 }
+
+#body .hover-controls.divider-controls {
+  height: 28px;
+  padding-inline: 0 8px;
+
+  > .hover-controls-placeholder {
+    display: none;
+  }
+
+  > div {
+    gap: 0;
+  }
+
+  button {
+    width: 28px;
+    height: 28px;
+    padding: 4px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+
+    &:hover, &[aria-expanded='true'] {
+      background: var(--fill-content-hover);
+    }
+  }
+
+  .divider-add-icon, .divider-drag-icon {
+    width: 20px;
+    height: 20px;
+    background: currentColor;
+    mask: url('../../assets/icons/divider/plus.svg') center no-repeat;
+  }
+
+  .divider-drag-icon {
+    mask-image: url('../../assets/icons/divider/drag.svg');
+  }
+}

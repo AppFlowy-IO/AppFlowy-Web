@@ -32,7 +32,11 @@ export async function embed(page: Page, url = new URL('/fixtures/ocean.png', pag
 export async function more(page: Page) {
   await block(page).first().hover();
   await block(page).first().getByRole('button', { name: 'Image options', exact: true }).click();
-  return page.getByTestId('image-menu');
+  const menu = page.getByTestId('image-menu');
+
+  // The Grow transition can move a row between pointer down and pointer up.
+  await expect(page.locator('.MuiPopover-paper').filter({ has: menu })).toHaveCSS('opacity', '1');
+  return menu;
 }
 
 // A fixture runs for every spec, including multiple specs in the same worker.

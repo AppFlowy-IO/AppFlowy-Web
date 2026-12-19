@@ -1153,7 +1153,9 @@ export function SlashPanel({
         keywords: ['divider', 'line', 'separator', 'break', 'horizontal line', 'hr'],
         shortcut: '---',
         onClick: () => {
-          turnInto(BlockType.DividerBlock, {});
+          const dividerId = turnInto(BlockType.DividerBlock, {});
+
+          if (dividerId) CustomEditor.addBelowBlock(editor, dividerId, BlockType.Paragraph, {});
         },
       },
       {
