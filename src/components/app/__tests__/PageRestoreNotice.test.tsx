@@ -25,7 +25,7 @@ const lookup = jest.mocked(getPageRestoreReason);
 function setup() {
   const events = new EventEmitter();
   const page = (viewId: string) => (
-    <PageRestoreNotice workspaceId={workspaceId} viewId={viewId} eventEmitter={events} />
+    <PageRestoreNotice workspaceId={workspaceId} viewId={viewId} eventEmitter={events} doc={openedDoc()} />
   );
   const { rerender } = render(page('a'));
   const reset = (viewId: string, options: { type?: Types; version?: string; local?: boolean } = {}) => {
@@ -134,6 +134,82 @@ it('deduplicates the matching sync repair but still shows a later history restor
   lookup.mockResolvedValue('history');
   reset();
   await screen.findByRole('dialog', { name: 'Page Restored' });
+});
+
+it('keeps a confirmed repair visible while matching sync checks for a later history restore', async () => {
+  const events = new EventEmitter();
+  const initial = openedDoc();
+  const replacement = openedDoc(version);
+  let finish!: (reason: PageRestoreReason) => void;
+
+  rememberLoadedDocumentVersion(initial, workspaceId, 'a', version);
+  lookup.mockResolvedValueOnce('repair').mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const { rerender } = render(openPage(initial, events));
+  const dialog = await screen.findByRole('dialog', { name: 'Page Repaired' });
+
+  act(() => {
+    events.emit(APP_EVENTS.COLLAB_DOC_RESET, { objectId, viewId: 'a', isExternalRevert: true, doc: replacement });
+    rerender(openPage(replacement, events));
+  });
+  expect(screen.getByRole('dialog', { name: 'Page Repaired' })).toBe(dialog);
+  expect(lookup).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await act(async () => finish('history'));
+  expect(screen.getByRole('dialog', { name: 'Page Restored' })).toBeTruthy();
+});
+
+it('prefers the opened snapshot when a queued background reset targets a previous version', async () => {
+  const events = new EventEmitter();
+  const newVersion = '44444444-4444-7444-8444-444444444444';
+  const { rerender } = render(
+    <PageRestoreNotice workspaceId={workspaceId} userId='alice' viewId='b' eventEmitter={events} />
+  );
+
+  lookup.mockImplementation(async (_, __, target) => (target === newVersion ? 'repair' : 'unknown'));
+  act(() => {
+    events.emit(APP_EVENTS.COLLAB_DOC_RESET, { objectId, viewId: 'a', isExternalRevert: true, doc: openedDoc(version) });
+  });
+  rerender(<PageRestoreNotice workspaceId={workspaceId} userId='alice' viewId='a' eventEmitter={events} />);
+  expect(lookup).not.toHaveBeenCalled();
+  rerender(openPage(openedDoc(newVersion), events));
+  await screen.findByRole('dialog', { name: 'Page Repaired' });
+  expect(lookup.mock.calls.map((call) => call[2])).toEqual([newVersion]);
+});
+
+it('skips the replacement document from a local history restore', async () => {
+  const events = new EventEmitter();
+  const replacement = openedDoc(version);
+  const { rerender } = render(openPage(openedDoc(), events));
+
+  lookup.mockResolvedValue('history');
+  await act(async () => {
+    events.emit(APP_EVENTS.COLLAB_DOC_RESET, { objectId, viewId: 'a', doc: replacement });
+    rerender(openPage(replacement, events));
+  });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('remembers multiple dismissed documents when browser storage is blocked', async () => {
+  const blocked = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+  const other = { ...openedDoc(version), guid: '44444444-4444-7444-8444-444444444444', view_id: 'b' } as YDocWithMeta;
+
+  try {
+    lookup.mockResolvedValue('repair');
+    const { rerender } = render(openPage(openedDoc(version)));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Got it' }));
+    rerender(
+      <PageRestoreNotice workspaceId={workspaceId} userId='alice' viewId='b' doc={other} eventEmitter={new EventEmitter()} />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Got it' }));
+    await act(async () => { rerender(openPage(openedDoc(version))); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(lookup).toHaveBeenCalledTimes(2);
+  } finally {
+    blocked.mockRestore();
+  }
 });
 
 it('dismisses an external repair even when the browser blocks storage', async () => {

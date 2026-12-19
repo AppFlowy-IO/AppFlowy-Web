@@ -1,4 +1,4 @@
-import React, { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { APP_EVENTS } from '@/application/constants';
@@ -50,7 +50,7 @@ import { PageRestoreNotice } from '@/components/app/PageRestoreNotice';
 import { Document } from '@/components/document';
 import { recordMentionViewOpened } from '@/components/editor/components/panels/mention-panel/mentionLocalIndex';
 import RecordNotFound from '@/components/error/RecordNotFound';
-import { useCurrentUser } from '@/components/main/app.hooks';
+import { useAuthenticatedUserIdOptional, useCurrentUser } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
 const ViewHelmet = lazy(() => import('@/components/_shared/helmet/ViewHelmet'));
@@ -59,7 +59,7 @@ function AppPage() {
   const viewId = useAppViewId();
   const objectPermission = useViewObjectPermission(viewId) ?? INITIAL_VIEW_OBJECT_CAPABILITIES;
   const outline = useAppOutline();
-  const ref = React.useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const workspaceId = useCurrentWorkspaceId();
   const aiEnabled = useAIEnabled();
   const operations = useAppOperations();
@@ -95,6 +95,7 @@ function AppPage() {
   );
 
   const currentUser = useCurrentUser();
+  const accountId = useAuthenticatedUserIdOptional();
 
   // View from outline (may be undefined if outline hasn't updated yet)
   const outlineView = useMemo(() => {
@@ -103,7 +104,7 @@ function AppPage() {
   }, [outline, viewId]);
 
   // Fallback view fetched from server when not in outline
-  const [fallbackView, setFallbackView] = React.useState<View | null>(null);
+  const [fallbackView, setFallbackView] = useState<View | null>(null);
 
   // Fetch view metadata when not found in outline (handles race condition after creating new view)
   useEffect(() => {
@@ -155,13 +156,13 @@ function AppPage() {
       </Suspense>
     ) : null;
   }, [rendered, view]);
-  const [doc, setDoc] = React.useState<YDoc | undefined>(undefined);
+  const [doc, setDoc] = useState<YDoc | undefined>(undefined);
   // Every view of a database shares the canonical database Y.Doc, and loadView
   // relabels it (`view_id`) in place. Opening another view of the database this
   // page already shows (a dashboard widget's own view) hands back the doc held
   // here, so `setDoc` bails out. This tick re-renders the page with the new label.
-  const [, setDocRelabelTick] = React.useState(0);
-  const [error, setError] = React.useState<AppError | null>(null);
+  const [, setDocRelabelTick] = useState(0);
+  const [error, setError] = useState<AppError | null>(null);
 
   // Clear stale error when navigating to a different view so a failed load
   // for the previous page doesn't show "Page not found" for the new one.
@@ -686,7 +687,7 @@ function AppPage() {
 
   // Keep current view content visible during same-view transitions, but do not
   // show stale content after navigating to a different view.
-  const viewDomRef = useRef<{ viewId: string; node: React.ReactNode } | null>(null);
+  const viewDomRef = useRef<{ viewId: string; node: ReactNode } | null>(null);
 
   // Cache the latest non-null viewDom in an effect (not during render)
   // to keep the render function pure per React concurrent mode rules.
@@ -715,7 +716,11 @@ function AppPage() {
     // Use workspace and user specific key to avoid cross-user/workspace conflicts
     const key = `last_view_id_${workspaceId}_${currentUser.uuid}`;
 
-    localStorage.setItem(key, viewId);
+    try {
+      localStorage.setItem(key, viewId);
+    } catch {
+      // A blocked or full store should not unmount the editor and its in-memory notices.
+    }
   }, [viewId, workspaceId, currentUser?.uuid]);
 
   useEffect(() => {
@@ -783,7 +788,7 @@ function AppPage() {
       {view && <Help />}
       <PageRestoreNotice
         workspaceId={workspaceId}
-        userId={currentUser?.uuid}
+        userId={accountId}
         viewId={viewId}
         doc={!error && layout === ViewLayout.Document && docViewId === viewId ? doc : undefined}
         eventEmitter={eventEmitter}

@@ -22,6 +22,7 @@ jest.mock('@/application/db', () => ({
   openCollabDB: jest.fn(),
   openCollabDBWithProvider: jest.fn(),
   deleteCollabDB: jest.fn(),
+  getCachedCollabProvider: jest.fn(),
   captureDatabaseStorageFence: jest.fn(),
   getCachedProviderDoc: jest.fn(),
 }));
@@ -397,7 +398,7 @@ describe('view-loader shared database fetches', () => {
     jest.clearAllMocks();
     mockFetchDatabaseCollab.mockReset();
     mockFetchPageCollab.mockReset();
-    mockDeleteCollabDB.mockResolvedValue(undefined);
+    mockDeleteCollabDB.mockResolvedValue(true);
   });
 
   it('downloads a database once for views of it opened together on a cold cache', async () => {
@@ -540,9 +541,9 @@ describe('view-loader shared database fetches', () => {
 
     // Access is per database on this client, as for a cached database: the
     // download of view A holds view B, so B is never asked for separately.
-    mockFetchDatabaseCollab.mockReturnValueOnce(response.promise).mockImplementation(async () => {
-      throw { code: 1012, message: 'user is not allowed to access this view' };
-    });
+    mockFetchDatabaseCollab
+      .mockReturnValueOnce(response.promise)
+      .mockRejectedValue({ code: 1012, message: 'user is not allowed to access this view' });
 
     const first = openView(workspaceId, viewA, ViewLayout.Grid, { databaseId });
     const second = openView(workspaceId, viewB, ViewLayout.Grid, { databaseId });
@@ -582,7 +583,7 @@ describe('view-loader permission error cache eviction', () => {
     jest.clearAllMocks();
     mockFetchDatabaseCollab.mockReset();
     mockFetchPageCollab.mockReset();
-    mockDeleteCollabDB.mockResolvedValue(undefined);
+    mockDeleteCollabDB.mockResolvedValue(true);
   });
 
   it('evicts the collab and view caches instead of retrying when the fetch is denied', async () => {
@@ -637,7 +638,7 @@ describe('view-loader row document retry policy', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    mockDeleteCollabDB.mockResolvedValue(undefined);
+    mockDeleteCollabDB.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -795,6 +796,7 @@ describe('view-loader row document retry policy', () => {
       blocks.set(type, block);
       block.set(YjsEditorKey.block_type, type);
     }
+
     jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
     mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
 

@@ -18,6 +18,7 @@ import {
   captureDatabaseStorageFence,
   collabIndexedDBExists,
   deleteCollabDB,
+  getCachedCollabProvider,
   getCachedProviderDoc,
   openCollabDB,
   openCollabDBWithProvider,
@@ -44,7 +45,7 @@ import { applyYDoc } from '@/application/ydoc/apply';
 import { Log } from '@/utils/log';
 
 import { consumeCreatedDocument } from './created-document';
-import { rememberLoadedDocumentVersion } from './loaded-document-version';
+import { rememberLoadedDocumentVersion, restoreLoadedDocumentVersion } from './loaded-document-version';
 
 // ============================================================================
 // Types
@@ -364,7 +365,7 @@ async function fetchAndApply(
   throwIfAborted(options.signal);
   logFetched('page', data);
   applyYDoc(doc, data);
-  if (!database) rememberLoadedDocumentVersion(doc, workspaceId, viewId, collabVersion);
+  if (!database) rememberLoadedDocumentVersion(doc, workspaceId, viewId, collabVersion, getCachedCollabProvider(doc));
 }
 
 async function fetchRowDocumentAndApply(
@@ -639,6 +640,11 @@ export async function openView(
   throwIfAborted(options.signal);
   // Step 4: Detect collab type
   const collabType = detectCollabType(doc, layout);
+
+  if (fromCache && collabType === Types.Document) {
+    await restoreLoadedDocumentVersion(doc, workspaceId, viewId, getCachedCollabProvider(doc));
+    throwIfAborted(options.signal);
+  }
 
   Log.debug('[ViewLoader] openView complete', {
     viewId,
