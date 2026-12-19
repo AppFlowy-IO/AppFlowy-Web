@@ -18,6 +18,7 @@ let mockSelectedBlockIds: string[];
 const mockTranslate = (key: string) => key;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
+jest.mock('@/i18n/config', () => ({ i18nInstance: { t: (key: string) => key } }));
 jest.mock('slate-react', () => ({
   ...jest.requireActual('slate-react'),
   useSlateStatic: () => mockEditor,

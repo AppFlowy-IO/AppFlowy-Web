@@ -39,7 +39,6 @@ import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlock
 import { deleteBlocksWithSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.convert';
 import { scrollSimpleTableFromMenu } from '@/components/editor/components/blocks/simple-table/SimpleTable.scroll';
 import { SimpleTableBlockControls } from '@/components/editor/components/blocks/simple-table/SimpleTableBlockControls';
-import { SimpleTableMenuIcons } from '@/components/editor/components/blocks/simple-table/SimpleTableMenuIcons';
 import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import CalloutTextColor from '@/components/editor/components/toolbar/block-controls/CalloutTextColor';
 import {
@@ -64,8 +63,8 @@ import {
   captureBlockCreationTarget,
   captureExistingDatabaseBlock,
 } from '@/components/editor/utils/block-creation-target';
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
 import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
-import { copyTextToClipboard } from '@/utils/copy';
 import { getErrorMessage } from '@/utils/errors';
 
 import { BlockTurnInto } from './BlockTurnInto';
@@ -237,6 +236,15 @@ const simpleTextBlockTypes = new Set<BlockType>([
   BlockType.ToggleListBlock,
 ]);
 
+// Flutter's block-action headers for media that still use the shared menu.
+// Dedicated media menus supply their own titles; text/structural blocks keep
+// their existing actions and header conventions.
+const blockMenuTitles: Partial<Record<BlockType, { key: string; fallback: string }>> = {
+  [BlockType.Paragraph]: { key: 'chat.input.button.paragraph', fallback: 'Paragraph' },
+  [BlockType.CalloutBlock]: { key: 'document.slashMenu.name.callout', fallback: 'Callout' },
+  [BlockType.FileBlock]: { key: 'document.slashMenu.name.file', fallback: 'File' },
+};
+
 const popoverProps: Partial<PopoverProps> = {
   transformOrigin: {
     vertical: 'center',
@@ -343,8 +351,10 @@ function ControlsMenu({
   );
   const isSimpleTable = onlySingleBlockSelected && node?.type === BlockType.SimpleTableBlock;
   const isSimpleTextBlock = !!node && simpleTextBlockTypes.has(node.type);
+  const isPageBlock = node?.type === BlockType.SubpageBlock || node?.type === BlockType.LinkedPageBlock;
   const isCallout = node?.type === BlockType.CalloutBlock;
   const hasTextBlockMenu = isSimpleTextBlock || isCallout;
+  const menuTitle = onlySingleBlockSelected && node ? blockMenuTitles[node.type] : undefined;
 
   const { t } = useTranslation();
   const duplicateCopySuffix = useMemo(() => ` (${t('menuAppHeader.pageNameSuffix')})`, [t]);
@@ -699,7 +709,7 @@ function ControlsMenu({
       {
         key: 'delete',
         content: t('button.delete'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.deleteRow : <DeleteIcon />,
+        icon: <DeleteIcon />,
         onClick: () => {
           const blockIds = selectedBlockIds ?? [];
 
@@ -715,22 +725,17 @@ function ControlsMenu({
       {
         key: 'duplicate',
         content: t('button.duplicate'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.duplicate : <DuplicateIcon />,
+        icon: <DuplicateIcon />,
         onClick: duplicateSelectedBlocks,
       },
       onlySingleBlockSelected && {
         key: 'copyLinkToBlock',
         content: t('document.plugins.optionAction.copyLinkToBlock'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.copyLink : <CopyLinkIcon />,
+        icon: <CopyLinkIcon />,
         onClick: async () => {
           const blockId = selectedBlockIds?.[0];
 
-          const url = new URL(window.location.href);
-
-          url.searchParams.set('blockId', blockId);
-
-          await copyTextToClipboard(url.toString());
-          notify.success(t('shareAction.copyLinkToBlockSuccess'));
+          await copyBlockLink(editorContext.workspaceId, editorContext.viewId, blockId);
         },
       },
     ].filter(Boolean) as {
@@ -739,7 +744,7 @@ function ControlsMenu({
       icon: JSX.Element;
       onClick: () => void | Promise<void>;
     }[];
-  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable]);
+  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, editorContext.workspaceId, editorContext.viewId]);
 
   if (closeStaleMenu) return null;
 
@@ -855,9 +860,7 @@ function ControlsMenu({
               danger={key === 'delete'}
               onClick={() => {
                 onClose();
-                void Promise.resolve(onClick()).catch((error) =>
-                  notify.error(key === 'copyLinkToBlock' ? t('chat.errors.copied') : getErrorMessage(error))
-                );
+                void Promise.resolve(onClick()).catch((error) => notify.error(getErrorMessage(error)));
               }}
             >
               {content}
@@ -893,19 +896,20 @@ function ControlsMenu({
           : undefined
       }
       {...popoverProps}
-      PaperProps={
-        hasTextBlockMenu ? { ...popoverProps?.PaperProps, className: 'text-block-menu-paper' } : popoverProps?.PaperProps
-      }
+      PaperProps={{
+        ...popoverProps.PaperProps,
+        className: `block-controls-menu-paper${hasTextBlockMenu ? ' text-block-menu-paper' : ''}`,
+      }}
     >
       <div
         data-testid='controls-menu'
-        className={`flex flex-col p-2 ${hasTextBlockMenu ? 'text-block-menu w-[238px]' : 'w-[240px]'} ${
+        className={`block-controls-menu flex w-[238px] flex-col p-2 ${hasTextBlockMenu ? 'text-block-menu' : ''} ${
           isSimpleTable ? 'simple-table-block-menu' : ''
         } ${isCallout ? 'callout-block-menu' : ''}`}
       >
-        {isCallout && (
-          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
-            {t('document.slashMenu.name.callout')}
+        {menuTitle && (
+          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] tracking-[0.1px] text-text-tertiary'>
+            {t(menuTitle.key, { defaultValue: menuTitle.fallback })}
           </div>
         )}
         {options.map((option) => {
@@ -917,7 +921,7 @@ function ControlsMenu({
               startIcon={option.icon}
               size={'small'}
               color={'inherit'}
-              className={`justify-start ${isSimpleTable && option.key === 'delete' ? 'simple-table-menu-delete' : ''}`}
+              className='justify-start'
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
@@ -942,7 +946,7 @@ function ControlsMenu({
           <SimpleTableBlockControls key={selectedBlockId} blockId={selectedBlockId} onClose={onClose} />
         ) : null}
 
-        {isSimpleTextBlock && node && (
+        {(isSimpleTextBlock || (isPageBlock && onlySingleBlockSelected)) && node && (
           <>
             <Divider className='my-2' />
             <Color node={node} onSelectColor={onClose} />

@@ -77,10 +77,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       expect(id).toBeTruthy();
       await actions.getByTestId('copyLinkToBlock').click();
-      await expect
-        .poll(() => page.evaluate(async () => new URL(await navigator.clipboard.readText()).searchParams.get('blockId')))
-        .toBe(id);
-      await expect(page.getByText('Copied block link to clipboard', { exact: true })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+        `${new URL(page.url()).origin}${fixturePath}?blockId=${id}`
+      );
+      await expect(page.getByText('Copied to clipboard', { exact: true })).toBeVisible();
       await expect(blocks(page)).not.toHaveClass(/selected/);
       await page.reload();
       await expect(blocks(page).locator('hr')).toBeVisible();
@@ -217,8 +217,8 @@ test('a denied clipboard write shows only an error and leaves the divider intact
     });
   });
   await (await menu(page)).getByTestId('copyLinkToBlock').click();
-  await expect(page.getByText('Error copying to clipboard', { exact: true })).toBeVisible();
-  await expect(page.getByText('Copied block link to clipboard', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Failed to copy block link to clipboard', { exact: true })).toBeVisible();
+  await expect(page.getByText('Copied to clipboard', { exact: true })).toHaveCount(0);
   await expect(blocks(page)).not.toHaveClass(/selected/);
   await expect(blocks(page).locator('hr')).toBeVisible();
 });

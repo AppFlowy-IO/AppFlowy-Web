@@ -549,25 +549,16 @@
 }
 
 .simple-table-block-menu {
-  gap: 4px;
-
-  .simple-table-menu-item {
-    padding: 4px 6px;
-    min-height: 30px;
-    border-radius: 6px;
+  .simple-table-menu-icon,
+  .simple-table-image-icon img {
+    width: 20px;
+    height: 20px;
+    mask-size: contain;
   }
 
-  > .MuiButton-root {
-    padding: 4px 6px;
-    min-height: 30px;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 20px;
-    gap: 10px;
-
-    .MuiButton-startIcon {
-      margin: 0;
-    }
+  > button:focus-visible {
+    outline: 2px solid var(--border-theme-thick);
+    outline-offset: -2px;
   }
 }
 

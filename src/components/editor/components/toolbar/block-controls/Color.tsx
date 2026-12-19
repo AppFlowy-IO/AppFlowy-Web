@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSlateStatic } from 'slate-react';
+import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType } from '@/application/types';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { BlockData, BlockType } from '@/application/types';
 import { ReactComponent as ChevronRightIcon } from '@/assets/icons/block-menu-chevron-right.svg';
 import { ColorTile, ColorTileIcon } from '@/components/_shared/color-picker';
 import { Origins, Popover } from '@/components/_shared/popover';
@@ -74,18 +76,34 @@ function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => 
 
   const handlePickColor = useCallback(
     (bgColor: string) => {
-      if (bgColor === selectedColor) {
-        CustomEditor.setBlockData(editor, blockId, {
-          bgColor: null,
-        });
-        return;
-      }
+      if (editor.readOnly || !YjsEditor.connected(editor)) return;
+      editor.flushLocalChanges();
+      const current = findSlateEntryByBlockId(editor, blockId)?.[0];
 
+      if (!current || editor.isElementReadOnly(current)) return;
+      const currentColor = (current.data as BlockData)?.bgColor || (hasNonTransparentBg ? ColorEnum.Tint10 : '');
+
+      // A palette choice is one history step, separate from adjacent typing.
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
       CustomEditor.setBlockData(editor, blockId, {
-        bgColor: bgColor || null,
+        bgColor: bgColor === currentColor ? null : bgColor || null,
+      });
+      editor.flushLocalChanges();
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+
+      // Both portaled menus close after this event. Restore real DOM focus so
+      // keyboard Undo works even if Slate still considers the editor focused.
+      requestAnimationFrame(() => {
+        if (editor.readOnly || !YjsEditor.connected(editor)) return;
+        const entry = findSlateEntryByBlockId(editor, blockId);
+
+        if (!entry || editor.isElementReadOnly(entry[0])) return;
+        if (!editor.selection) editor.select(editor.start(entry[1]));
+        ReactEditor.blur(editor);
+        ReactEditor.focus(editor);
       });
     },
-    [blockId, editor, selectedColor]
+    [blockId, editor, hasNonTransparentBg]
   );
 
   return (
