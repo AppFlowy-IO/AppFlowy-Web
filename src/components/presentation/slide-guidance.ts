@@ -1,4 +1,4 @@
-import { countCodePoints } from '@/utils/normalize-text';
+import { countCodePoints } from '@/utils/code-points';
 
 import type { GenerationOptions } from './types';
 

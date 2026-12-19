@@ -90,6 +90,24 @@ async function openSetup(page: Page, configuration: { revision?: string; savedMa
   return { calls, generate };
 }
 
+test('PPT opens when the editor has the previous text normalization module', async ({ page }) => {
+  // Reproduce the exports cached by Vite before the instruction limit added truncateCodePoints.
+  await page.route('**/src/utils/normalize-text.ts', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: `export {
+      boundMentionText, codePointOrderKey, compareCodePoints, compareCodeUnits, compareDashboardText,
+      countCodePoints, isMentionBlankText, MENTION_MATCH_MAX_CODE_POINTS, normalizeDashboardText, normalizeMentionText,
+    } from '/src/utils/normalize-text.ts?current';`,
+  }));
+
+  const { calls } = await openSetup(page);
+  const instructions = page.getByRole('textbox', { name: 'Additional instructions', exact: true });
+
+  await instructions.fill('🙂'.repeat(1001));
+  await expect(instructions).toHaveValue('🙂'.repeat(1000));
+  expect(calls.errors).toEqual([]);
+});
+
 for (const configuration of [{ savedMap: false }, { savedMap: true }, { savedMap: true, revision: 'new-revision' }]) {
   test(`PPT uses only the document with no mind-map setting (${JSON.stringify(configuration)})`, async ({ page }) => {
     const { calls, generate } = await openSetup(page, configuration);
