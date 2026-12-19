@@ -38,6 +38,7 @@ import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequi
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
+import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
 import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
@@ -283,6 +284,7 @@ export default function PresentationStudio({
     loadedIdentity === identity &&
       canWrite &&
       ((compactSetup && !busy) || checkMapReuse) &&
+      instructionLength(reuseInput.options) <= MAX_INSTRUCTION_CHARACTERS &&
       !style.requiresReview &&
       style.reviewed !== false &&
       (mode !== 'slides' || options.designMode !== 'template' || !!style.serverStyle),
@@ -451,6 +453,9 @@ export default function PresentationStudio({
           ...session.current?.payload,
           ...patch,
         };
+
+        // A restored draft can exceed the current limit. Keep it editable until it fits.
+        if (instructionLength(payload.options) > MAX_INSTRUCTION_CHARACTERS) return;
         const serialized = sessionIdentity(payload);
 
         if (serialized === savedSession.current) return;

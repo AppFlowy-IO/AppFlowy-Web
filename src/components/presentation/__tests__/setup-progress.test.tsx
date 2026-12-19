@@ -98,6 +98,29 @@ test('opening settings and changing options do not analyze sources before Genera
   }
 });
 
+test('older instructions stay editable and generation resumes once they fit', () => {
+  const base = setupProps();
+  const saved = 'a'.repeat(1002);
+  const Setup = () => {
+    const [options, onOptions] = React.useState({ ...base.options, instructions: saved });
+
+    return <SlideGenerationSetup props={{ ...base, options, onOptions }} />;
+  };
+
+  render(<Setup />);
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Additional instructions' });
+
+  expect(field.value).toBe(saved);
+  expect(screen.getByRole('alert').textContent).toContain('1,000 characters');
+  expect(generateButton().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: saved.slice(1) } });
+  expect(field.value).toBe(saved.slice(1));
+  expect(generateButton().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: saved.slice(2) } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(generateButton().disabled).toBe(false);
+});
+
 test('web search requires an explicit toggle and preserves the other generation settings', () => {
   const props = setupProps();
   const view = render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);

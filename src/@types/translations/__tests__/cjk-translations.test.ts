@@ -43,6 +43,8 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'userError.IMPORT_PDF_NEEDS_OCR',
       'presentation.create',
       'presentation.slides',
+      'presentation.characters',
+      'presentation.instructionsTooLong',
       'presentation.instructionsHint',
       'presentation.instructionsExample',
       'presentation.templateInstructionsHint',
@@ -75,6 +77,7 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
   });
 
   it('substitutes Web names and counts without leaking native format tokens', () => {
+    expect(app.t('presentation.instructionsTooLong', { limit: '1,000' })).toContain('1,000');
     expect(app.t('grid.rowTemplate.templatesFor', { databaseName: 'Atlas' })).toContain('Atlas');
     expect(app.t('views.deleteContentTitle', { pageType: 'Board' })).toContain('Board');
     expect(app.t('views.deleteContentCaption', { pageType: 'Board' })).toContain('Board');

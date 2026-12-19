@@ -3800,6 +3800,8 @@
     "instructions": "추가 지침",
     "optional": "(선택 사항)",
     "aboutInstructions": "추가 지침 안내",
+    "characters": "자",
+    "instructionsTooLong": "프레젠테이션을 생성하려면 추가 지침을 {{limit}}자 이내로 줄여 주세요.",
     "instructionsHint": "원하는 슬라이드 수와 색상을 알려 주세요. 비워 두면 AI가 자료에 맞게 선택합니다.",
     "instructionsExample": "예: 남색 배경으로 슬라이드 6장을 만들고 주요 위험부터 설명해 주세요.",
     "templateInstructionsHint": "슬라이드 수, 대상 또는 핵심 내용을 지정하세요. 디자인은 템플릿을 따릅니다.",

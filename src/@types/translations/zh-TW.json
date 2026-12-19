@@ -2357,6 +2357,8 @@
     "instructions": "補充說明",
     "optional": "（選填）",
     "aboutInstructions": "關於補充說明",
+    "characters": "個字元",
+    "instructionsTooLong": "請將補充說明縮短至 {{limit}} 個字元以內，再產生簡報。",
     "instructionsHint": "告訴 AI 需要幾張投影片、使用哪些顏色。留空時，AI 會根據來源內容自行選擇。",
     "instructionsExample": "例如：製作 6 張投影片，使用深藍色背景，先介紹主要風險。",
     "templateInstructionsHint": "可以指定投影片張數、受眾或重點內容。設計沿用你的範本。",
