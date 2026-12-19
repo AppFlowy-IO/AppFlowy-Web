@@ -359,6 +359,25 @@ test('saved excerpts keep current page checks and cannot reopen a deleted block'
   expect(run).not.toHaveBeenCalled();
 });
 
+test('a shared deck with only saved web links opens them without checking or reading the page', async () => {
+  const onSource = jest.fn();
+  const web = { url: 'https://example.com/report', excerpt: 'Original report' };
+  const scene = {
+    id: deck.id, version: deck.version, workspaceId: 'workspace', value: { citations: { web } },
+  } as unknown as SavedDeck['scene'];
+  const plan = { ...deck.plan, slides: [{ ...deck.plan.slides[0], sourceIds: ['web'] }] };
+
+  render(
+    <PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} canWrite
+      initialDeck={{ ...deck, source: undefined, plan, scene }} onSource={onSource} />
+  );
+  await preview();
+  fireEvent.click(screen.getByText('Open source 1'));
+  expect(onSource).toHaveBeenCalledWith('web', undefined, web);
+  expect(deckBelongsToPage).not.toHaveBeenCalled();
+  expect(loadSourceSnapshot).not.toHaveBeenCalled();
+});
+
 test('a shared deck from another page never reads the current page for citations', async () => {
   jest.mocked(deckBelongsToPage).mockResolvedValue(false);
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={deferredSource} initialDeck={olderDeck} />);
