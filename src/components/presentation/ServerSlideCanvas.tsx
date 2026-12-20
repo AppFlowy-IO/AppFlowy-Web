@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { CompositeChart } from './CompositeChart';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
 import { registerSceneTable } from './scene-tables';
 import { savedDeckScene } from './server-scene';
@@ -408,6 +409,7 @@ function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
 }
 
 function NativeChart({ element }: { element: ChartElement }) {
+  if (element.format) return <CompositeChart chart={element} format={element.format} />;
   const max = Math.max(0, ...element.items.map((item) => item.value));
   const { width, height } = element.bounds;
 
@@ -486,6 +488,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               style={{
                 ...box,
                 background: rgb(element.fill),
+                clipPath: element.geometry === 'down_arrow' ? 'polygon(38% 0,62% 0,62% 80%,100% 80%,50% 100%,0 80%,38% 80%)' : undefined,
                 border: `1px solid ${rgb(element.line)}`,
                 borderRadius:
                   element.geometry === 'ellipse' ? '50%' : element.geometry === 'rounded_rectangle' ? '1cqw' : 0,

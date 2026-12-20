@@ -70,7 +70,7 @@ export interface SlideAsset {
   kind: 'image' | 'video_poster' | 'video_frame';
   placement: { x: number; y: number; width: number; height: number }; timeMs: number | null;
 }
-export interface ServerSlidePlan extends StoryPlan { schemaVersion: 1 | 2; }
+export interface ServerSlidePlan extends StoryPlan { schemaVersion: 1 | 2 | 3; }
 export interface Theme {
   id: string; name: string; description: string; color: string; background: string; textColor: string;
   font: string; bodyFont: string; footer: string; palette: string[]; guidelines: string;

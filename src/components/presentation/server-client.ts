@@ -178,7 +178,7 @@ export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, si
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<AssessmentResponse>({ url: `${base(scope)}/slides/assess`, method: 'POST', data: input, signal });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
@@ -230,7 +230,7 @@ export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, reque
   presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');
 
 export const findReusableResult = (scope: WorkspaceScope, request: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, signal });
+  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, params: request.task === 'slides' && !request.style ? { compositeSlides: true } : undefined, signal });
 export async function downloadExport(scope: WorkspaceScope, jobId: string, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
   const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal }, 'export');
   const fileName = /filename="([^"\r\n]+)"/.exec(response.headers['content-disposition'] || '')?.[1] || 'presentation.pptx';

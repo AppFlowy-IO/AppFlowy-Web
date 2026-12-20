@@ -133,6 +133,12 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
   ]);
   expect(configs.every((config) => config.skipResponseCache === true)).toBe(true);
+  expect(configs[3].params).toEqual({ compositeSlides: true });
+  expect(configs[11].params).toBeUndefined();
+  await client.findReusableResult(scope, { ...assessment, requestId: id, task: 'slides' });
+  expect(mockRequest.mock.calls.at(-1)?.[0].params).toEqual({ compositeSlides: true });
+  await client.submitGeneration(scope, { ...assessment, style: reference, requestId: id, task: 'slides' });
+  expect(mockRequest.mock.calls.at(-1)?.[0].params).toBeUndefined();
   expect(configs[15].params).toEqual({ expectedVersion: 3 });
   expect(configs[18].data).toEqual({ expectedRevision: 2, session });
   expect(configs[19].data).toBeInstanceOf(File);
