@@ -36,8 +36,6 @@ const PDF_ACCEPT = '.pdf,application/pdf';
 
 // Enough failed names to be actionable in a toast without turning it into a wall of text.
 const MAX_REPORTED_FAILURES = 3;
-// Warnings per file are already aggregated by the server; two messages keep the toast readable.
-const MAX_REPORTED_WARNINGS = 2;
 
 // File names and server messages are raw user/server data, and i18next escapes interpolated
 // values by default — without this a file called `Q1&Q2.csv` shows up as `Q1&amp;Q2.csv`.
@@ -168,8 +166,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
   );
 
   /**
-   * Report a finished batch: success/partial toasts, failed file names, converter warnings,
-   * and whether the dialog should close and navigate to the first page.
+   * Report the batch and decide whether to navigate to the first imported page.
    */
   const reportBatch = useCallback(
     (items: ImportFileBatchItem[], aborted: boolean, total: number): string | null => {
@@ -188,23 +185,12 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
       // Only claim "x of y" when every selected file actually got a turn.
       const attemptedAll = !aborted && items.length === total;
 
-      if (importedViewIds.length > 0) {
-        if (attemptedAll && importedViewIds.length < total) {
-          toast.success(t('importPanel.partialSuccess', { success: importedViewIds.length, count: total }));
-        } else {
-          toast.success(
-            importedViewIds.length === 1
-              ? t('importPanel.success')
-              : t('importPanel.successCount', { count: importedViewIds.length })
-          );
-        }
-      }
+      // The app displays one toast at a time. A separate warning can hide both the
+      // partial result and the reason another file failed.
+      const details: string[] = [];
 
-      // Files that were attempted and broke are reported even when the batch was cancelled
-      // afterwards: cancelling hides the files never started, not the ones that already failed.
-      // Keep a storage denial visible even when earlier files had unrelated conversion failures.
       if (storageLimitReached) {
-        toast.error(
+        details.push(
           getWorkspacePlanPolicy().usesHostedBilling
             ? t('importPanel.storageLimitExceeded')
             : t('importPanel.storageLimitAdministrator', {
@@ -214,7 +200,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
       }
 
       if (failed.length === 1) {
-        toast.error(
+        details.push(
           t('importPanel.failedFile', {
             name: failed[0].fileName,
             reason: failed[0].error || t('importPanel.failed'),
@@ -226,23 +212,44 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
         const names = shown.join(', ');
         const extra = failed.length - shown.length;
 
-        toast.error(
+        details.push(
           extra > 0
             ? t('importPanel.failedFilesOverflow', { names, count: extra, ...RAW_INTERPOLATION })
             : t('importPanel.failedFiles', { names, ...RAW_INTERPOLATION })
         );
       }
 
-      // Converter warnings are per file and already aggregated server-side; surface them so the
-      // user knows what to check in the imported page (e.g. images that were dropped).
-      for (const item of items) {
-        if (!item.viewId || !item.warnings || item.warnings.length === 0) continue;
-        const summary = item.warnings
-          .slice(0, MAX_REPORTED_WARNINGS)
-          .map((warning) => warning.message)
-          .join('; ');
+      const hasFailures = details.length > 0;
 
-        toast.warning(t('importPanel.importedWithWarnings', { name: item.fileName, summary, ...RAW_INTERPOLATION }));
+      for (const item of items) {
+        if (!item.viewId || !item.warnings?.length) continue;
+        const summary = item.warnings.map((warning) => warning.message).join('\n');
+
+        details.push(t('importPanel.importedWithWarnings', { name: item.fileName, summary, ...RAW_INTERPOLATION }));
+      }
+
+      const count = importedViewIds.length;
+
+      if (details.length === 0 && count > 0) {
+        toast.success(count === 1 ? t('importPanel.success') : t('importPanel.successCount', { count }));
+      } else if (count === 0 && details.length === 1) {
+        toast.error(details[0]);
+      } else if (details.length > 0) {
+        if (count > 0 && (hasFailures || count > 1)) {
+          details.unshift(
+            attemptedAll && count < total
+              ? t('importPanel.partialSuccess', { success: count, count: total })
+              : t('importPanel.successCount', { count })
+          );
+        }
+
+        const notify = hasFailures ? toast.error : toast.warning;
+
+        notify(details.join('\n\n'), {
+          closeButton: true,
+          duration: 15000,
+          classNames: { title: 'max-h-[45vh] overflow-y-auto whitespace-pre-line [overflow-wrap:anywhere]' },
+        });
       }
 
       // Files left unattempted mean there is still work here — keep the dialog open so the
