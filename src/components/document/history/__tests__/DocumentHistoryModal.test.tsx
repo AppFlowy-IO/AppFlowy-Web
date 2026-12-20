@@ -64,8 +64,10 @@ jest.mock('@/components/app/hooks/useSubscriptionPlan', () => ({
   useSubscriptionPlan: () => ({ isPro: false }),
 }));
 
+let mockCurrentUid = '1';
+
 jest.mock('@/components/main/app.hooks', () => ({
-  useCurrentUser: () => ({ uid: '1' }),
+  useCurrentUser: () => ({ uid: mockCurrentUid }),
 }));
 
 describe('DocumentHistoryModal version preview', () => {
@@ -79,11 +81,38 @@ describe('DocumentHistoryModal version preview', () => {
   };
 
   beforeEach(() => {
+    mockCurrentUid = '1';
     lastEditorProps = null;
     jest.clearAllMocks();
 
     getCollabHistory.mockResolvedValue([version]);
     previewCollabVersion.mockResolvedValue(new Y.Doc());
+  });
+
+  it.each(['1', '123456789012345664'])('shows only versions edited by the current user %s', async (uid) => {
+    mockCurrentUid = uid;
+    getCollabHistory.mockResolvedValue([
+      { ...version, versionId: 'solo', editors: [Number(uid)] },
+      { ...version, versionId: 'joint', editors: [2, Number(uid)] },
+      { ...version, versionId: 'other', editors: [2] },
+      { ...version, versionId: 'unknown', editors: [] },
+    ]);
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    await screen.findByTestId('version-history-item-other');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'versionHistory.filter' }), { key: 'ArrowDown' });
+
+    const onlyYours = await screen.findByRole('menuitem', { name: 'versionHistory.onlyYours' });
+
+    fireEvent.click(onlyYours);
+    expect(screen.getByTestId('version-history-item-solo')).toBeTruthy();
+    expect(screen.getByTestId('version-history-item-joint')).toBeTruthy();
+    expect(screen.queryByTestId('version-history-item-other')).toBeNull();
+    expect(screen.queryByTestId('version-history-item-unknown')).toBeNull();
+
+    fireEvent.click(onlyYours);
+    expect(screen.getByTestId('version-history-item-other')).toBeTruthy();
+    expect(screen.getByTestId('version-history-item-unknown')).toBeTruthy();
   });
 
   it('shows a public preview error and only enables Restore after retrying the selected version', async () => {
