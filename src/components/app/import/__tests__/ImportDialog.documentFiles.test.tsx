@@ -33,7 +33,7 @@ jest.mock('@/components/app/import/import-service', () => ({
   importCsvFilesAsDatabases: jest.fn(),
   importDocumentFiles: jest.fn(),
   importHtmlFiles: jest.fn(),
-  populateDocumentWithMarkdown: jest.fn(),
+  populateDocumentWithTextFile: jest.fn(),
   stripFileExtension: (name: string) => name,
 }));
 

@@ -40,7 +40,7 @@ jest.mock('@/components/app/import/import-service', () => ({
   ImportAbortError: class ImportAbortError extends Error {},
   importCsvFilesAsDatabases: jest.fn(),
   importNotionZipToView: jest.fn(),
-  populateDocumentWithMarkdown: jest.fn(),
+  populateDocumentWithTextFile: jest.fn(),
   stripFileExtension: (name: string) => name,
 }));
 

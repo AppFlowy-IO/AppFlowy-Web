@@ -21,7 +21,7 @@ import {
   importDocumentFiles,
   importHtmlFiles,
   importNotionZipToView,
-  populateDocumentWithMarkdown,
+  populateDocumentWithTextFile,
   stripFileExtension,
 } from '@/components/app/import/import-service';
 import { Button } from '@/components/ui/button';
@@ -153,7 +153,7 @@ export default function ImportDialog({ open, parentViewId, prevViewId, onOpenCha
           prev_view_id: prevViewId,
         });
 
-        await populateDocumentWithMarkdown(workspaceId, created.view_id, file);
+        await populateDocumentWithTextFile(workspaceId, created.view_id, file);
         toast.success(t('importPanel.success'));
         close();
         void openPageModal?.(created.view_id);
