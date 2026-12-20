@@ -53,7 +53,17 @@ function fileNameFromUrl(url: string): string | undefined {
 
 function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, viewId }: GalleryPreviewProps) {
   const { t } = useTranslation();
-  const [index, setIndex] = useState(previewIndex);
+  // Peers can reorder or remove photos while the viewer is open. Keep the source as identity
+  // and the position as a fallback when the selected photo itself disappears.
+  const [selection, setSelection] = useState(() => ({ index: previewIndex, src: images[previewIndex]?.src }));
+  const index = useMemo(() => {
+    if (images[selection.index] && images[selection.index].src === selection.src) return selection.index;
+
+    const moved = images.findIndex((image) => image.src === selection.src);
+
+    return moved >= 0 ? moved : Math.max(0, Math.min(selection.index, images.length - 1));
+  }, [images, selection]);
+  const currentSrc = images[index]?.src;
   const [scale, setScale] = useState(1);
   const [loadedSrc, setLoadedSrc] = useState('');
   const transformComponentRef = useRef<ReactZoomPanPinchContentRef>(null);
@@ -77,15 +87,28 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
     setScale(1);
   }, []);
 
-  const handleToPrev = useCallback(() => {
-    setIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
-    resetView();
-  }, [images.length, resetView]);
+  useEffect(() => {
+    if (!open) return;
+    if (images.length === 0) {
+      onClose();
+      return;
+    }
 
-  const handleToNext = useCallback(() => {
-    setIndex((prev) => (prev === images.length - 1 ? 0 : prev + 1));
-    resetView();
-  }, [images.length, resetView]);
+    if (selection.index !== index || selection.src !== currentSrc) {
+      if (selection.src !== currentSrc) resetView();
+      setSelection({ index, src: currentSrc });
+    }
+  }, [currentSrc, images.length, index, onClose, open, resetView, selection]);
+
+  const move = useCallback(
+    (step: number) => {
+      const next = (index + step + images.length) % images.length;
+
+      setSelection({ index: next, src: images[next].src });
+      resetView();
+    },
+    [images, index, resetView]
+  );
 
   const handleCopy = useCallback(async () => {
     const image = images[index];
@@ -116,11 +139,11 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
       switch (e.key) {
         case 'ArrowLeft':
         case 'ArrowUp':
-          handleToPrev();
+          move(-1);
           break;
         case 'ArrowRight':
         case 'ArrowDown':
-          handleToNext();
+          move(1);
           break;
         case 'Escape':
           onClose();
@@ -143,17 +166,18 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
       e.preventDefault();
       e.stopPropagation();
     },
-    [handleToNext, handleToPrev, onClose, resetView]
+    [move, onClose, resetView]
   );
 
   useEffect(() => {
+    if (!open || images.length === 0) return;
     (document.activeElement as HTMLElement)?.blur();
     window.addEventListener('keydown', handleKeydown);
 
     return () => {
       window.removeEventListener('keydown', handleKeydown);
     };
-  }, [handleKeydown]);
+  }, [handleKeydown, images.length, open]);
 
   // Releasing a drag past the image's edge also fires a click on the backdrop;
   // that must not close the viewer.
@@ -167,7 +191,7 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
     [onClose]
   );
 
-  if (!open) {
+  if (!open || images.length === 0) {
     return null;
   }
 
@@ -212,7 +236,7 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
                 {images.length > 1 && (
                   <div className={'flex w-fit items-center gap-2 rounded-[8px] bg-bg-mask p-2'}>
                     <Tooltip title={t('gallery.prev')}>
-                      <IconButton size={'small'} onClick={handleToPrev} className={buttonClassName}>
+                      <IconButton size={'small'} onClick={() => move(-1)} className={buttonClassName}>
                         <RightIcon className={'rotate-180 transform'} />
                       </IconButton>
                     </Tooltip>
@@ -220,7 +244,7 @@ function GalleryPreview({ images, open, onClose, previewIndex, workspaceId, view
                       {index + 1}/{images.length}
                     </span>
                     <Tooltip title={t('gallery.next')}>
-                      <IconButton size={'small'} onClick={handleToNext} className={buttonClassName}>
+                      <IconButton size={'small'} onClick={() => move(1)} className={buttonClassName}>
                         <RightIcon />
                       </IconButton>
                     </Tooltip>
