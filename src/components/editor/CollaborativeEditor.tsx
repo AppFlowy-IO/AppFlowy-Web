@@ -23,6 +23,7 @@ import { useEditorContext } from '@/components/editor/EditorContext';
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { withPlugins } from '@/components/editor/plugins';
 import { clipboardFormatKey } from '@/components/editor/plugins/withCopy';
+import { withRemoteSelection } from '@/components/editor/plugins/withRemoteSelection';
 import { observeSubpageLifecycle } from '@/components/editor/subpage/subpage-lifecycle';
 import { cancelPendingDatabaseBlocks } from '@/components/editor/utils/loading-database-block';
 import { useInlineCommentEditorRegistration } from '@/components/inline-comment/editor/useInlineCommentEditorRegistration';
@@ -208,7 +209,7 @@ function CollaborativeEditor({
         () => contextRef.current
       ) as YjsEditor;
 
-      retainedEditor.current = next;
+      retainedEditor.current = withRemoteSelection(next);
       return next;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

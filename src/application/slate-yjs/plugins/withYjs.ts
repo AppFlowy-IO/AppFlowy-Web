@@ -1,11 +1,11 @@
-import { BaseRange, Descendant, Editor, Operation, Transforms } from 'slate';
-import Y, { Transaction, YEvent } from 'yjs';
+import { Descendant, Editor, Operation, Range, Transforms } from 'slate';
+import type { Doc, Transaction, YEvent } from 'yjs';
 
 import type { FirstBodyOwner } from '@/application/row-document/first-body-owner';
 import { translateYEvents } from '@/application/slate-yjs/utils/applyToSlate';
 import { applyToYjs } from '@/application/slate-yjs/utils/applyToYjs';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
-import { findNearestValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
+import { ensureValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 type LocalChange = {
@@ -19,7 +19,7 @@ export interface YjsEditor extends Editor {
   isYjsEditor: (value: unknown) => value is YjsEditor;
   connect: () => void;
   disconnect: () => void;
-  activateFirstBody: (doc: Y.Doc) => void;
+  activateFirstBody: (doc: Doc) => void;
   sharedRoot: YSharedRoot;
   applyRemoteEvents: (events: Array<YEvent>, transaction: Transaction) => void;
   flushLocalChanges: (origin?: unknown) => void;
@@ -76,7 +76,7 @@ export const YjsEditor = {
 
 export function withYjs<T extends Editor>(
   editor: T,
-  initialDoc: Y.Doc,
+  initialDoc: Doc,
   opts?: {
     id?: string;
     firstBody?: FirstBodyOwner;
@@ -154,53 +154,27 @@ export function withYjs<T extends Editor>(
     console.time('applyRemoteEvents');
     // Flush local changes to ensure all local changes are applied before processing remote events
     YjsEditor.flushLocalChanges(e);
-    // Replace the apply function to avoid storing remote changes as local changes
+
+    // Snapshot updates can insert text before a still-valid offset. Follow the
+    // same content through Slate operations, keeping a caret before a peer's
+    // insertion at the exact same point.
+    const selection = transaction.origin === null && e.selection
+      ? Editor.rangeRef(e, e.selection, { affinity: Range.isCollapsed(e.selection) ? 'backward' : 'inward' })
+      : null;
+
     e.interceptLocalChange = true;
-
-    const myCurrentSelection = editor.selection;
-
-    let newSelection: BaseRange | null = null;
-
-    if (transaction.origin === null) {
-      translateYEvents(e, events);
-      newSelection = myCurrentSelection;
-    } else {
-      translateYEvents(e, events);
-    }
-
-    // Restore the cached cursor. The cached selection's paths may still be
-    // reachable in the new tree while its offsets overshoot the new text
-    // length (e.g. a peer shortened the text under the cursor). Applying it
-    // unchanged would leave editor.selection at offset > text length, which
-    // crashes slate-react's render-time selection sync (`toDOMPoint`). Clamp
-    // via `findNearestValidSelection`, falling back to deselect if no point
-    // can be recovered.
     try {
-      if (newSelection) {
-        if (isValidSelection(editor, newSelection)) {
-          Transforms.select(editor, newSelection);
-        } else {
-          const clamped = findNearestValidSelection(editor, newSelection);
+      translateYEvents(e, events);
+      if (selection?.current) {
+        Transforms.select(e, selection.current);
+      }
 
-          if (clamped) {
-            Transforms.select(editor, clamped);
-          } else {
-            editor.deselect();
-          }
-        }
-      }
-    } catch (error) {
-      console.error(error);
-      try {
-        editor.deselect();
-      } catch {
-        // Selection may already be null.
-      }
+      ensureValidSelection(e);
+    } finally {
+      selection?.unref();
+      e.interceptLocalChange = false;
+      console.timeEnd('applyRemoteEvents');
     }
-
-    // Restore the apply function to store local changes after applying remote changes
-    e.interceptLocalChange = false;
-    console.timeEnd('applyRemoteEvents');
   };
 
   const handleYEvents = (events: Array<YEvent>, transaction: Transaction) => {
