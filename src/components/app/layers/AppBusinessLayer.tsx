@@ -809,6 +809,18 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
     return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
+
+  // Reconnecting can update the active page without delivering the sidebar
+  // notification. Only refresh lists still showing the unavailable page.
+  const outdatedOutline = viewNoAccess && originalCrumbs.length > 0;
+  const outdatedFavorites = viewNoAccess && favoriteViews?.some((view) => view.view_id === viewId);
+
+  useEffect(() => {
+    if (!currentWorkspaceId) return;
+    if (outdatedOutline) void loadOutline(currentWorkspaceId, false);
+    if (outdatedFavorites) void loadFavoriteViews();
+  }, [currentWorkspaceId, loadFavoriteViews, loadOutline, outdatedFavorites, outdatedOutline]);
+
   const outlineRoot = originalCrumbs[0];
   const outlineRootParentId = outlineRoot && BreadcrumbSource.fromView(outlineRoot, UIVariant.App).parentViewId;
   // Navigation responses can start at a detached view. A nonempty outline
@@ -821,7 +833,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const [fallbackCrumbs, setFallbackCrumbs] = useState<View[]>([]);
 
   useEffect(() => {
-    if (!breadcrumbViewId) {
+    if (viewNoAccess || !breadcrumbViewId) {
       setFallbackCrumbs([]);
       return;
     }
@@ -869,7 +881,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
+  }, [viewNoAccess, breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
 
   const sourceCrumbs = !hasCompleteOutlinePath && fallbackCrumbs[fallbackCrumbs.length - 1]?.view_id === breadcrumbViewId
     ? fallbackCrumbs
@@ -885,12 +897,13 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, []);
 
   const breadcrumbs = useMemo(() => {
+    if (viewNoAccess) return NO_BREADCRUMB_ANCESTORS;
     if (!appendedCrumb) return sourceCrumbs;
     const index = sourceCrumbs.findIndex((v) => v.view_id === appendedCrumb.view_id);
 
     if (index === -1) return [...sourceCrumbs, appendedCrumb];
     return [...sourceCrumbs.slice(0, index), appendedCrumb];
-  }, [sourceCrumbs, appendedCrumb]);
+  }, [sourceCrumbs, appendedCrumb, viewNoAccess]);
 
   // Load view metadata — with server fallback for lazy-loaded outline
   const loadViewMeta = useCallback(
