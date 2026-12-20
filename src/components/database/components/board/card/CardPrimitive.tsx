@@ -184,7 +184,13 @@ const CardBody = forwardRef<HTMLDivElement, CardProps & { fields: CardFieldInfo[
         )}
       >
         {cover && <div className={'h-[100px] w-full bg-cover bg-center'}>{renderCoverImage(cover)}</div>}
-        <div className={'flex flex-col gap-2 truncate px-3 py-2'}>
+        <div
+          className={cn(
+            'flex flex-col gap-2 truncate px-3 py-2',
+            // Without a cover the toolbar sits over the first visible field. Reserve its width before hover.
+            !readOnly && !cover && !editing && '[&>:first-child]:pr-12'
+          )}
+        >
           {showFields.map((field, index) => {
             return (
               <CardField

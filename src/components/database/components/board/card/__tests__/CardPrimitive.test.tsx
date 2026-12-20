@@ -73,6 +73,21 @@ describe('CardPrimitive', () => {
     } as ReturnType<typeof useBoardSelection>);
   });
 
+  it.each([false, true])('keeps the first field clear of hover actions when readOnly=%s', (readOnly) => {
+    mockUseBoardSelection.mockReturnValue({
+      editingCardId: null,
+      selectedCardIds: [],
+    } as ReturnType<typeof useBoardSelection>);
+    mockUseReadOnly.mockReturnValue(readOnly);
+    render(<CardPrimitive columnId='todo' groupFieldId='status-field' rowId='row-1' />);
+
+    const fields = screen.getByText('Card title').parentElement;
+
+    expect(fields?.classList.contains('[&>:first-child]:pr-12')).toBe(!readOnly);
+    fireEvent.mouseEnter(screen.getByText('Card title'));
+    expect(fields?.classList.contains('[&>:first-child]:pr-12')).toBe(!readOnly);
+  });
+
   it('opens an editing card when its non-interactive surface is clicked', () => {
     const { container } = render(<CardPrimitive columnId='todo' groupFieldId='status-field' rowId='row-1' />);
     const card = container.querySelector('[data-card-id="todo/row-1"]');
