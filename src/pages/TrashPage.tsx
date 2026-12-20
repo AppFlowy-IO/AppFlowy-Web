@@ -44,6 +44,7 @@ function TrashPage() {
   const currentWorkspaceId = useCurrentWorkspaceId();
   const { trashList, loadTrash } = useAppTrash();
   const [deleteViewId, setDeleteViewId] = useState<string | undefined>(undefined);
+  const isDeletingAll = deleteViewId === 'all';
   const deleteView = useMemo(() => {
     return trashList?.find((view) => view.view_id === deleteViewId);
   }, [deleteViewId, trashList]);
@@ -309,19 +310,21 @@ function TrashPage() {
         danger={true}
         onClose={() => setDeleteViewId(undefined)}
         title={
-          <div className={'flex w-full items-center text-left font-semibold'}>{`${t('button.delete')}: ${
-            deleteView?.name || t('menuAppHeader.defaultNewPageName')
-          }`}</div>
+          <div className={'flex w-full items-center text-left font-semibold'}>
+            {isDeletingAll
+              ? t('trash.confirmDeleteAll.title')
+              : `${t('button.delete')}: ${deleteView?.name || t('menuAppHeader.defaultNewPageName')}`}
+          </div>
         }
         onOk={() => {
-          void handleDelete(deleteViewId === 'all' ? undefined : deleteViewId);
+          void handleDelete(isDeletingAll ? undefined : deleteViewId);
         }}
         PaperProps={{
           className: 'w-[420px] max-w-[70vw]',
         }}
       >
         <div className={'font-normal text-text-secondary'}>
-          {deleteViewId === 'all' ? t('trash.confirmDeleteAll.caption') : t('trash.confirmDeleteTitle')}
+          {isDeletingAll ? t('trash.confirmDeleteAll.caption') : t('trash.confirmDeleteTitle')}
         </div>
       </NormalModal>
     </div>

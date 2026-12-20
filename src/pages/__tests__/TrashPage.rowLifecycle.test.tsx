@@ -50,11 +50,20 @@ jest.mock('@/components/_shared/notify', () => ({
 }));
 
 jest.mock('@/components/_shared/modal', () => ({
-  NormalModal: ({ open, onOk }: { open: boolean; onOk: () => void }) =>
+  NormalModal: ({ open, onOk, title, children }: {
+    open: boolean;
+    onOk: () => void;
+    title: React.ReactNode;
+    children: React.ReactNode;
+  }) =>
     open ? (
-      <button data-testid='confirm-permanent-delete' onClick={onOk}>
-        confirm
-      </button>
+      <div role='dialog'>
+        {title}
+        {children}
+        <button data-testid='confirm-permanent-delete' onClick={onOk}>
+          confirm
+        </button>
+      </div>
     ) : null,
 }));
 
@@ -118,6 +127,27 @@ describe('TrashPage row lifecycle ordering', () => {
     jest.mocked(removeRowsFromDatabase).mockReset();
     jest.mocked(restoreSoftDeletedRowsInDatabase).mockReset();
     mockLoadView.mockRejectedValue(new Error('database unavailable'));
+  });
+
+  it('identifies all pages in the Delete All confirmation even for a single trash entry', () => {
+    render(<TrashPage />);
+    fireEvent.click(screen.getByText('trash.deleteAll'));
+
+    expect(screen.getByText('trash.confirmDeleteAll.title')).toBeTruthy();
+    expect(screen.getByText('trash.confirmDeleteAll.caption')).toBeTruthy();
+    expect(mockDeleteTrash).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Row page', 'Row page'],
+    ['', 'menuAppHeader.defaultNewPageName'],
+  ])('keeps the page title or fallback for a single deletion of "%s"', (name, expected) => {
+    mockTrashRows = [{ ...firstRow, name }];
+    render(<TrashPage />);
+    fireEvent.click(screen.getByTestId('trash-delete-button'));
+
+    expect(screen.getByText(`button.delete: ${expected}`)).toBeTruthy();
+    expect(screen.getByText('trash.confirmDeleteTitle')).toBeTruthy();
   });
 
   it('formats creation and modification times in the app language and skips invalid dates', () => {
