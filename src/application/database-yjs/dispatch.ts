@@ -1721,6 +1721,14 @@ export function useUpdatePropertyNameDispatch(fieldId: string) {
   );
 }
 
+// A field converted from Text needs the same saved settings as a new Person field.
+function initializePersonOptions(typeOption: YMapFieldTypeOption) {
+  typeOption.set(YjsDatabaseKey.is_single_select, false);
+  typeOption.set(YjsDatabaseKey.fill_with_creator, false);
+  typeOption.set(YjsDatabaseKey.disable_notification, false);
+  typeOption.set(YjsDatabaseKey.persons, JSON.stringify([]));
+}
+
 function createField(type: FieldType, fieldId: string, fieldName?: string, createdAt?: string) {
   const createSimpleField = (fieldType: FieldType, initTypeOption?: (typeOption: YMapFieldTypeOption) => void) => {
     const field = new Y.Map() as YDatabaseField;
@@ -1820,12 +1828,7 @@ function createField(type: FieldType, fieldId: string, fieldName?: string, creat
         );
       });
     case FieldType.Person:
-      return createSimpleField(FieldType.Person, (typeOption) => {
-        typeOption.set(YjsDatabaseKey.is_single_select, false);
-        typeOption.set(YjsDatabaseKey.fill_with_creator, false);
-        typeOption.set(YjsDatabaseKey.disable_notification, false);
-        typeOption.set(YjsDatabaseKey.persons, JSON.stringify([]));
-      });
+      return createSimpleField(FieldType.Person, initializePersonOptions);
     case FieldType.Rollup:
       return createRollupField(fieldId);
     default:
@@ -3544,6 +3547,7 @@ export function useSwitchPropertyType() {
                   FieldType.CreatedBy,
                   FieldType.LastEditedBy,
                   FieldType.Media,
+                  FieldType.Person,
                   FieldType.Translate,
                   FieldType.Rollup,
                   FieldType.Formula,
@@ -3578,6 +3582,8 @@ export function useSwitchPropertyType() {
                     newTypeOption.set(YjsDatabaseKey.content, '');
                   } else if (fieldType === FieldType.Translate) {
                     newTypeOption.set(YjsDatabaseKey.language, AITranslateLanguage.English);
+                  } else if (fieldType === FieldType.Person) {
+                    initializePersonOptions(newTypeOption);
                   } else if (fieldType === FieldType.Media) {
                     const content = JSON.stringify({
                       hide_file_names: true,

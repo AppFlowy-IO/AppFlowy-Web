@@ -120,6 +120,64 @@ function setup() {
   return { databaseDoc, rowDoc, result, switchType: result.current.switchType };
 }
 
+describe('Person field conversion', () => {
+  it.each(['absent', 'empty'])('initializes an %s Person option when converting a text field', (state) => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+
+    act(() => {
+      void switchType(fieldId, FieldType.RichText);
+    });
+
+    const options = field.get(YjsDatabaseKey.type_option);
+    const text = options.get(String(FieldType.RichText));
+
+    if (state === 'empty') {
+      act(() => {
+        options.set(String(FieldType.Person), new Y.Map());
+      });
+    }
+
+    act(() => {
+      void switchType(fieldId, FieldType.Person);
+    });
+
+    expect(field.get(YjsDatabaseKey.type)).toBe(FieldType.Person);
+    expect(options.get(String(FieldType.RichText))).toBe(text);
+    expect(options.get(String(FieldType.Person))?.toJSON()).toEqual({
+      is_single_select: false,
+      fill_with_creator: false,
+      disable_notification: false,
+      persons: '[]',
+    });
+  });
+
+  it('preserves saved settings and people when switching back to Person', () => {
+    const { databaseDoc, switchType } = setup();
+    const field = getField(databaseDoc);
+    const options = field.get(YjsDatabaseKey.type_option);
+    const saved = new Y.Map();
+    const people = JSON.stringify([{ id: 'member-a', name: 'Row reviewer' }]);
+
+    act(() => {
+      saved.set(YjsDatabaseKey.is_single_select, true);
+      saved.set(YjsDatabaseKey.fill_with_creator, true);
+      saved.set(YjsDatabaseKey.disable_notification, true);
+      saved.set(YjsDatabaseKey.persons, people);
+      options.set(String(FieldType.Person), saved);
+      void switchType(fieldId, FieldType.Person);
+    });
+
+    expect(options.get(String(FieldType.Person))).toBe(saved);
+    expect(saved.toJSON()).toEqual({
+      is_single_select: true,
+      fill_with_creator: true,
+      disable_notification: true,
+      persons: people,
+    });
+  });
+});
+
 describe('Bug B (fixed) — field-type conversion preserves select values', () => {
   it('baseline: MultiSelect cell renders its option names', () => {
     const { databaseDoc, rowDoc } = setup();
