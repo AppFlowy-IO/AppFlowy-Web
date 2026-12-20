@@ -1120,9 +1120,26 @@ export function useUpdateRelationTypeOption(fieldId: FieldId) {
         const reciprocalField = relatedDatabase?.get(YjsDatabaseKey.fields)?.get(nextOption.reciprocal_field_id);
 
         if (relatedDoc && reciprocalField) {
+          // Loading the target can outlive a rename, a retarget, or disabling the relation.
+          const current = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+          const active = current && parseRelationTypeOption(current);
+
+          if (
+            !active?.is_two_way ||
+            active.database_id !== nextOption.database_id ||
+            active.reciprocal_field_id !== nextOption.reciprocal_field_id
+          ) {
+            return;
+          }
+
           const reciprocalOption = parseRelationTypeOption(reciprocalField);
+          const name = updates.reciprocal_field_name?.trim();
 
           runDatabaseAction(relatedDoc, { type: 'relation.update-reciprocal-field', policy: 'skip' }, () => {
+            if (name && active.reciprocal_field_name === nextOption.reciprocal_field_name) {
+              reciprocalField.set(YjsDatabaseKey.name, name);
+            }
+
             setRelationTypeOption(reciprocalField, {
               ...reciprocalOption,
               database_id: sourceDatabaseId,

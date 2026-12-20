@@ -241,8 +241,7 @@ describe('RelationCreationDialog', () => {
     const currentCandidate = await screen.findByTestId('relation-candidate-current-database');
     const relatedCandidate = await screen.findByTestId('relation-candidate-related-database');
 
-    // Desktop's `DatabaseMetaItem` shows the plain database name for every row,
-    // including the current one — only the trigger relabels it.
+    // Keep the actual title visible alongside the current database marker.
     expect(currentCandidate.textContent).toContain('To-dos');
     expect(relatedCandidate.textContent).toContain('Product roadmap');
     expect(currentCandidate.textContent).not.toContain('Grid');
@@ -250,6 +249,26 @@ describe('RelationCreationDialog', () => {
 
     expect(getWorkspaceDatabaseCatalog).toHaveBeenCalledWith('workspace-1');
     expect(loadViewMeta).not.toHaveBeenCalled();
+  });
+
+  it('marks the current database before choosing between two identical names and paths', async () => {
+    const viewsById = {
+      ...defaultViewsById,
+      [relatedContainer.view_id]: { ...relatedContainer, name: currentContainer.name },
+    };
+
+    mockViews(viewsById);
+    mockContext({ viewsById });
+    renderDialog();
+    await openDatabaseDropdown();
+
+    const current = await screen.findByTestId('relation-candidate-current-database');
+    const other = screen.getByTestId('relation-candidate-related-database');
+
+    expect(current.textContent).toContain('To-dos');
+    expect(other.textContent).toContain('To-dos');
+    expect(current.textContent).toContain('This database');
+    expect(other.textContent).not.toContain('This database');
   });
 
   it('captions each database with where it lives, eliding a deep path', async () => {
@@ -327,7 +346,6 @@ describe('RelationCreationDialog', () => {
     await openDatabaseDropdown();
     fireEvent.click(await screen.findByTestId('relation-candidate-current-database'));
 
-    // The trigger — and only the trigger — relabels the current database.
     await waitFor(() => expect(screen.queryByTestId('relation-candidate-current-database')).toBeNull());
     expect(screen.getByTestId('relation-database-trigger').textContent).toContain('This database');
     expect(fieldNameValue()).toBe('Related To-dos');
