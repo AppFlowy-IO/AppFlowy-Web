@@ -54,6 +54,26 @@ interface LoadingBlock {
   doc: Y.Doc | null;
 }
 
+const pendingByEditor = new WeakMap<YjsEditor, Set<LoadingBlock>>();
+
+/** A disconnected editor may no longer write. Roll back its outstanding placeholders while it still owns the page. */
+export function cancelPendingDatabaseBlocks(editor: YjsEditor) {
+  const pending = pendingByEditor.get(editor);
+
+  if (!pending) return;
+  pendingByEditor.delete(editor);
+  for (const loading of pending) {
+    const node = findSlateEntryByBlockId(editor, loading.blockId)?.[0];
+
+    // A peer may have replaced the placeholder while the request was in flight.
+    if (node?.type === loading.type && (node.data as DatabaseNodeData)?.is_loading) {
+      removeLoadingBlock(editor, loading);
+    }
+  }
+
+  pending.clear();
+}
+
 /**
  * Puts a database block into the document: a loading block at once, which shows
  * its database when `create` has made it.
@@ -75,19 +95,24 @@ interface LoadingBlock {
  */
 export async function insertDatabaseBlockWithLoading(editor: YjsEditor, options: DatabaseBlockWithLoading) {
   const loading = insertLoadingBlock(editor, options);
+  const pending = pendingByEditor.get(editor) ?? new Set<LoadingBlock>();
+
+  pendingByEditor.set(editor, pending);
+  pending.add(loading);
   let created: CreatedDatabaseBlock;
 
   try {
     created = await options.create();
   } catch (error) {
-    removeLoadingBlock(editor, loading);
+    if (pending.delete(loading)) removeLoadingBlock(editor, loading);
     throw error;
   }
 
   let shown = false;
 
   try {
-    shown = showDatabase(editor, loading, created.data);
+    // An editor can reconnect before an earlier request returns.
+    if (pending.delete(loading)) shown = showDatabase(editor, loading, created.data);
   } finally {
     // No block shows the new database: remove it rather than leave it behind.
     if (!shown) await created.discard();

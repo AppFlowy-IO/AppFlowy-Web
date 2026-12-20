@@ -24,6 +24,7 @@ import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { withPlugins } from '@/components/editor/plugins';
 import { clipboardFormatKey } from '@/components/editor/plugins/withCopy';
 import { observeSubpageLifecycle } from '@/components/editor/subpage/subpage-lifecycle';
+import { cancelPendingDatabaseBlocks } from '@/components/editor/utils/loading-database-block';
 import { useInlineCommentEditorRegistration } from '@/components/inline-comment/editor/useInlineCommentEditorRegistration';
 import { useInlineCommentEditorBridgeOptional } from '@/components/inline-comment/InlineCommentContext';
 import { getErrorMessage } from '@/utils/errors';
@@ -377,6 +378,7 @@ function CollaborativeEditor({
         clearTimeout(timeoutId);
       }
 
+      cancelPendingDatabaseBlocks(editor);
       stopSubpages();
       pendingDatabaseViewDeletion.clear();
       databaseBlocksRef.current.clear();
