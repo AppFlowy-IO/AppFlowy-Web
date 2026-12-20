@@ -98,6 +98,8 @@ jest.mock('@/components/app/hooks/useWorkspaceData', () => ({
   useWorkspaceData: jest.fn(),
 }));
 
+const loadOutline = jest.fn();
+const loadFavoriteViews = jest.fn();
 const workspaceId = '00000000-0000-4000-8000-000000000000';
 const routeViewId = '00000000-0000-4000-8000-000000000001';
 const modalViewId = '00000000-0000-4000-8000-000000000002';
@@ -231,13 +233,16 @@ function renderBusinessLayer(
   outline: View[],
   modalTargetId = modalViewId,
   child: ReactNode = <NavigationProbe modalTargetId={modalTargetId} />,
-  trashList: View[] = []
+  trashList: View[] = [],
+  favoriteViews: View[] = []
 ) {
   const stableOutlineRef = { current: outline } as MutableRefObject<View[]>;
 
   (useWorkspaceData as jest.Mock).mockReturnValue({
     outline,
-    favoriteViews: [],
+    favoriteViews,
+    loadOutline,
+    loadFavoriteViews,
     recentViews: [],
     trashList,
     workspaceDatabases: {},
@@ -970,6 +975,41 @@ describe('AppBusinessLayer permission gates', () => {
     } finally {
       visibilityState.mockRestore();
     }
+  });
+
+  it('refreshes sidebar lists and hides the old breadcrumb when a page becomes unavailable', async () => {
+    const eventEmitter = new EventEmitter();
+
+    (AccessService.getObjectPermission as jest.Mock)
+      .mockResolvedValueOnce(createObjectPermission(routeViewId))
+      .mockResolvedValueOnce(createObjectPermission(routeViewId, Types.Document, { can_read: false }))
+      .mockResolvedValueOnce(createObjectPermission(routeViewId));
+    const page = createView(routeViewId);
+
+    renderBusinessLayer(eventEmitter, [page], modalViewId, undefined, [], [page]);
+
+    const crumbs = () => JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]') as string[];
+
+    await waitFor(() => expect(screen.getByTestId('object-permission').textContent).not.toBe('null'));
+    expect(crumbs()).toEqual([routeViewId]);
+    expect(loadOutline).not.toHaveBeenCalled();
+    expect(loadFavoriteViews).not.toHaveBeenCalled();
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(screen.getByTestId('no-access').textContent).toBe('true'));
+    expect(crumbs()).toEqual([]);
+    expect(loadOutline).toHaveBeenCalledWith(workspaceId, false);
+    expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(screen.getByTestId('no-access').textContent).toBe('false'));
+    expect(crumbs()).toEqual([routeViewId]);
+    expect(loadOutline).toHaveBeenCalledTimes(1);
+    expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
   });
 
   it('drops retained capabilities when a background re-probe is denied', async () => {
