@@ -67,7 +67,8 @@ export function DocumentWidthMenu({ view, workspaceId, disabled, onSaved }: {
 
       if (nextWidth) extra.document_width = nextWidth;
       else delete extra.document_width;
-      await updatePage(view.view_id, { name: latest.name, extra });
+      // Page updates replace the icon even when only the width changed.
+      await updatePage(view.view_id, { name: latest.name, icon: latest.icon ?? undefined, extra });
       if (mounted.current) {
         setOpen(false);
         onSaved?.();
