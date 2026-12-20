@@ -488,6 +488,8 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
           }
 
           Transforms.collapse(editor, { edge: 'end' });
+          // A closing delimiter ends this mark. Keep unrelated active marks.
+          if (!rule.transform) editor.removeMark(rule.format);
         }
 
         return true;
