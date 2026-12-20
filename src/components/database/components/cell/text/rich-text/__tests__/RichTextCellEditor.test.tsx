@@ -576,6 +576,39 @@ describe('RichTextCellEditor', () => {
       expect(savedTexts()).toEqual(['Xa', 'Xab', 'Xac']);
     });
 
+    it('handles Select All in the cell before the browser can select an enclosing document', async () => {
+      const { editor, editable } = await renderEditor({ value: 'Juniper 831' });
+      const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+
+      await act(async () => {
+        Transforms.select(editor, Editor.end(editor, []));
+        const allowBrowserDefault = fireEvent.keyDown(editable, { key: 'a', keyCode: 65, which: 65, ...modifier });
+
+        expect(allowBrowserDefault).toBe(false);
+      });
+
+      expect(editor.selection).toEqual(Editor.range(editor, []));
+      await act(async () => {
+        editor.insertText('北門 972');
+      });
+      expect(editable.textContent).toBe('北門 972');
+    });
+
+    it('leaves Select All to the IME during composition', async () => {
+      const { editor, editable } = await renderEditor({ value: '初稿' });
+      const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+      const caret = Editor.end(editor, []);
+
+      await act(async () => {
+        Transforms.select(editor, caret);
+        const allowed = fireEvent.keyDown(editable, { key: 'a', keyCode: 65, which: 65, isComposing: true, ...modifier });
+
+        expect(allowed).toBe(true);
+      });
+
+      expect(editor.selection).toEqual({ anchor: caret, focus: caret });
+    });
+
     it('redoes local formatting after undo restores the saved text', async () => {
       const { editor, editable } = await renderEditor();
       const modifier = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
