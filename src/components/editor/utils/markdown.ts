@@ -2,6 +2,7 @@ import { Editor, Range, Transforms } from 'slate';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { getBlockEntry, getSharedRoot } from '@/application/slate-yjs/utils/editor';
 import { getBlock, getText } from '@/application/slate-yjs/utils/yjs';
@@ -419,6 +420,13 @@ const rules: Rule[] = [
   },
 ];
 
+function closeHistoryGroup(editor: YjsEditor) {
+  if (!YHistoryEditor.isYHistoryEditor(editor)) return;
+
+  editor.flushLocalChanges();
+  editor.undoManager.stopCapturing();
+}
+
 export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean => {
   if (insertText === '$') return applyMathShortcut(editor);
   const { selection } = editor;
@@ -462,10 +470,16 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
 
       const matches = [...text.matchAll(new RegExp(rule.match, 'g'))];
 
-      if (matches.length > 0 && matches.every((match) => !rule.filter?.(editor, match))) {
+      const last = matches[matches.length - 1];
+
+      if (last && last.index! + last[0].length === text.length && matches.every((match) => !rule.filter?.(editor, match))) {
+        // Undo should restore the literal source, including the closing key.
+        // Flush both boundaries so fast typing cannot merge with conversion.
+        Transforms.insertText(editor, insertText);
+        closeHistoryGroup(editor);
         for (const match of matches.reverse()) {
           const start = match.index!;
-          const end = start + match[0].length - 1;
+          const end = start + match[0].length;
           const matchRange = {
             anchor: { path, offset: start },
             focus: { path, offset: end },
@@ -490,6 +504,7 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
           Transforms.collapse(editor, { edge: 'end' });
         }
 
+        closeHistoryGroup(editor);
         return true;
       }
     } else if (rule.type === 'symbol') {
