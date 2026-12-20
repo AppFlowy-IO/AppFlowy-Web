@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -15,6 +15,7 @@ interface TimelineHeaderProps {
   highlight?: BarRect | null;
   /** Width of the sticky sidebar corner that segment labels must stay clear of. */
   stickyOffset: number;
+  scroller: HTMLElement | null;
 }
 
 /**
@@ -23,7 +24,7 @@ interface TimelineHeaderProps {
  * with the scroll window or the scale.
  */
 const HeaderColumns = memo(
-  ({ mode, segments, columns, stickyOffset }: Omit<TimelineHeaderProps, 'canvasWidth' | 'highlight'>) => (
+  ({ mode, segments, columns, stickyOffset }: Omit<TimelineHeaderProps, 'canvasWidth' | 'highlight' | 'scroller'>) => (
     <>
       {mode === 'segments'
         ? segments.map((segment) => (
@@ -77,9 +78,31 @@ HeaderColumns.displayName = 'HeaderColumns';
  * current month stays readable while scrolling.
  */
 export const TimelineHeader = memo(
-  ({ mode, segments, columns, canvasWidth, highlight, stickyOffset }: TimelineHeaderProps) => {
+  ({ mode, segments, columns, canvasWidth, highlight, stickyOffset, scroller }: TimelineHeaderProps) => {
+    const header = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+      if (!scroller || !header.current || mode !== 'cells') return;
+
+      // A partly visible date can read as a different day (15 as 5). Observe
+      // the label itself, since a clipped column can still fit its whole label.
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            entry.target.classList.toggle('opacity-0', entry.intersectionRatio < 1);
+          }
+        },
+        { root: scroller, rootMargin: `0px 0px 0px -${stickyOffset}px`, threshold: 1 }
+      );
+
+      header.current.querySelectorAll('span').forEach((label) => observer.observe(label));
+
+      return () => observer.disconnect();
+    }, [columns, mode, scroller, stickyOffset]);
+
     return (
       <div
+        ref={header}
         className='relative border-b border-border-primary'
         style={{ width: canvasWidth, height: TIMELINE_HEADER_HEIGHT }}
         data-testid='timeline-header'

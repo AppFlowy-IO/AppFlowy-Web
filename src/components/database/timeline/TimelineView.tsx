@@ -772,6 +772,7 @@ export function TimelineView({ setting }: { setting: TimelineLayoutSetting }) {
                 canvasWidth={canvasWidth}
                 highlight={previewRect}
                 stickyOffset={sidebarWidth}
+                scroller={scrollerEl}
               />
             </div>
 
