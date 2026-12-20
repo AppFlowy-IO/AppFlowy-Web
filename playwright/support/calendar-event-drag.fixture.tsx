@@ -15,6 +15,7 @@ root.innerHTML = `
   </div>
   <div style="height:240px">Another dashboard widget</div>
   <output data-testid="dropped-date">Not moved</output>
+  <output data-testid="opened-date"></output>
 `;
 
 const calendar = new Calendar(document.getElementById('calendar')!, {
@@ -27,7 +28,13 @@ const calendar = new Calendar(document.getElementById('calendar')!, {
   height: 'auto',
   editable: true,
   eventDisplay: 'block',
-  events: [{ id: 'post', title: 'Customer story: Hooli', start: '2026-11-14T12:00:00' }],
+  events: [
+    { id: 'post', title: 'Customer story: Hooli', start: '2026-11-14T12:00:00' },
+    { id: 'review', title: 'Monthly review', start: '2026-11-29' },
+  ],
+  eventClick: ({ event }) => {
+    document.querySelector('[data-testid="opened-date"]')!.textContent = event.startStr;
+  },
   eventDrop: ({ event }) => {
     document.querySelector('[data-testid="dropped-date"]')!.textContent = event.startStr.slice(0, 10);
   },
