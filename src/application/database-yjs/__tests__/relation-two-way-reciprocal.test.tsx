@@ -292,6 +292,32 @@ describe('enabling a two-way relation', () => {
     expect(readTargetOrders(targetDoc)).toContain(option.reciprocal_field_id);
   });
 
+  it('renames the actual reciprocal field without changing the link or creating a second field', async () => {
+    const { relationField, targetDoc } = setup();
+    const { result } = renderHook(() => useUpdateRelationTypeOption(RELATION_FIELD_ID));
+
+    await act(async () => {
+      await result.current({ is_two_way: true, reciprocal_field_name: 'Tasks' });
+    });
+
+    const reciprocalId = parseRelationTypeOption(relationField).reciprocal_field_id!;
+    const fields = (targetDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase).get(
+      YjsDatabaseKey.fields
+    );
+
+    await act(async () => {
+      await result.current({ reciprocal_field_name: 'Subtasks' });
+    });
+
+    expect(parseRelationTypeOption(relationField)).toMatchObject({
+      is_two_way: true,
+      reciprocal_field_id: reciprocalId,
+      reciprocal_field_name: 'Subtasks',
+    });
+    expect(fields.get(reciprocalId)?.get(YjsDatabaseKey.name)).toBe('Subtasks');
+    expect(readTargetOrders(targetDoc)).toEqual(['t-title', reciprocalId]);
+  });
+
   it('shows the reciprocal property on a related view that carries no field_settings', async () => {
     // Bailing out of `addFieldToAllViews` on a missing settings map created the field but never
     // listed it, so the related database showed no new property at all.

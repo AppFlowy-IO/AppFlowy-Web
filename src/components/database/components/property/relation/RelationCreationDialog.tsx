@@ -30,11 +30,8 @@ import { cn } from '@/lib/utils';
 
 import { CustomIconPopover } from 'src/components/_shared/cutsom-icon/CustomIconPopover';
 
-import {
-  formatCandidatePath,
-  loadRelationDatabaseCandidates,
-  RelationDatabaseCandidate,
-} from './relationDatabaseCandidates';
+import { RelationDatabaseLabel, useCurrentRelationCandidate } from './RelationDatabaseLabel';
+import { loadRelationDatabaseCandidates, RelationDatabaseCandidate } from './relationDatabaseCandidates';
 
 export type RelationCreationResult = {
   fieldName: string;
@@ -183,7 +180,7 @@ export function RelationCreationDialog({
   onCreate: (result: RelationCreationResult) => void;
 }) {
   const { t } = useTranslation();
-  const { databaseDoc, databasePageId, loadViews, workspaceId } = useDatabaseContext();
+  const { loadViews, workspaceId } = useDatabaseContext();
   const updateIcon = useUpdatePropertyIconDispatch(fieldId);
   const [fieldName, setFieldName] = useState(initialFieldName);
   const [reciprocalFieldName, setReciprocalFieldName] = useState('');
@@ -255,17 +252,7 @@ export function RelationCreationDialog({
     [candidates, selectedDatabaseId]
   );
 
-  const currentCandidate = useMemo(
-    () =>
-      candidates.find(
-        (entry) =>
-          entry.databaseId === databaseDoc.guid ||
-          entry.viewId === databasePageId ||
-          entry.displayView.view_id === databasePageId
-      ),
-    [candidates, databaseDoc.guid, databasePageId]
-  );
-
+  const currentCandidate = useCurrentRelationCandidate(candidates);
   const isSelfRelation = Boolean(selectedCandidate && selectedCandidate.databaseId === currentCandidate?.databaseId);
   const sourceDatabaseName = currentCandidate?.displayView.name || t('grid.relation.thisDatabase');
 
@@ -413,10 +400,6 @@ export function RelationCreationDialog({
               ) : candidates.length === 0 ? (
                 <div className='px-2 py-1.5 text-sm text-text-tertiary'>{t('grid.relation.emptySearchResult')}</div>
               ) : (
-                // `DatabaseMetaItem` lists every database under its own name —
-                // only the trigger relabels the current one as "This database".
-                // Below the name it shows where the database lives, so two
-                // databases with the same name can be told apart.
                 candidates.map((candidate) => (
                   <AFDropdownItem
                     key={candidate.databaseId}
@@ -432,20 +415,7 @@ export function RelationCreationDialog({
                       iconSize={20}
                       view={candidate.displayView}
                     />
-                    <span className='flex min-w-0 flex-1 flex-col'>
-                      <span className='truncate'>
-                        {candidate.displayView.name || t('menuAppHeader.defaultNewPageName')}
-                      </span>
-                      {/* `caption.standard` in `textColorScheme.tertiary`, one line. */}
-                      {candidate.path.length > 0 ? (
-                        <span
-                          data-testid={`relation-database-path-${candidate.databaseId}`}
-                          className='truncate text-xs text-text-tertiary'
-                        >
-                          {formatCandidatePath(candidate.path)}
-                        </span>
-                      ) : null}
-                    </span>
+                    <RelationDatabaseLabel candidate={candidate} current={currentCandidate} />
                   </AFDropdownItem>
                 ))
               )

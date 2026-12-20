@@ -56,22 +56,34 @@ export function stripFileExtension(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/**
- * Populate a freshly-created Document page with the contents of a Markdown / plain-text file.
- *
- * The server has no single-file MD endpoint, so we fetch the page's empty Y.Doc, mutate it
- * locally with `slateContentInsertToYData`, and PUT the encoded update back via `updateCollab`.
- * The page must already exist (created via PageService.add by the caller).
- */
-export async function populateDocumentWithMarkdown(workspaceId: string, viewId: string, file: File): Promise<void> {
-  // ZIP and CSV imports do not need the Markdown parser. Load it only for Markdown,
-  // alongside the independent file and empty-page reads.
-  const [text, collab, { parseMarkdown }] = await Promise.all([
+async function readTextBlocks(file: File): Promise<ParsedBlock[]> {
+  // Some browsers report Markdown as text/plain. Prefer an explicit file extension.
+  const plainText = /\.txt$/i.test(file.name) || (file.type === 'text/plain' && !/\.(md|markdown)$/i.test(file.name));
+
+  if (plainText) {
+    const text = await file.text();
+
+    if (!text) return [];
+    return text.split(/\r\n?|\n/).map((line) => ({
+      type: BlockType.Paragraph,
+      data: {},
+      text: line,
+      formats: [],
+      children: [],
+    }));
+  }
+
+  const [text, { parseMarkdown }] = await Promise.all([
     file.text(),
-    getCollab(workspaceId, viewId, Types.Document),
     import('@/components/editor/parsers/markdown-parser'),
   ]);
-  const blocks = parseMarkdown(text);
+
+  return parseMarkdown(text);
+}
+
+/** Populate the empty page created by the import dialog with the file's document blocks. */
+export async function populateDocumentWithTextFile(workspaceId: string, viewId: string, file: File): Promise<void> {
+  const [blocks, collab] = await Promise.all([readTextBlocks(file), getCollab(workspaceId, viewId, Types.Document)]);
 
   await populateDocumentWithBlocks(workspaceId, viewId, collab.data, blocks);
 }

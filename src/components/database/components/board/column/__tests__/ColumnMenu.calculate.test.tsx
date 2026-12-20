@@ -145,7 +145,7 @@ describe('ColumnMenu › Calculate (WP09 §1.6)', () => {
     expect(swatches).toHaveLength(10);
     expect(screen.getByTestId('board-column-color-Blue').getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByTestId('board-column-color-Green'));
-    expect(mockUpdateOption).toHaveBeenCalledWith('doing', { id: 'doing', name: 'Doing', color: 'Green' });
+    expect(mockUpdateOption).toHaveBeenCalledWith('doing', { color: 'Green' });
   });
 
   it('has no colour row while Color columns is off', () => {

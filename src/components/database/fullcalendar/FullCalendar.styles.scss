@@ -75,6 +75,12 @@
      ============================================= */
   
   &.month-view {
+    /* WebKit can keep the initial hit area after the six calendar rows grow.
+       Size the grid body from the same day height so late events stay clickable. */
+    .fc-daygrid-body {
+      min-height: calc(6 * var(--calendar-day-min-height, 80px));
+    }
+
     .fc {
       height: 100%;
       /* Remove overflow hidden to allow container expansion */

@@ -105,6 +105,33 @@ describe('GalleryPreview', () => {
     expect(screen.queryByText('2/2')).not.toBeNull();
   });
 
+  it('keeps the selected photo when a peer removes an earlier one and wraps at the new end', () => {
+    const third = { src: 'https://example.com/third.png' };
+    const props = { open: true, onClose: jest.fn(), previewIndex: 2, workspaceId: 'ws', viewId: 'view' };
+    const { rerender } = render(<GalleryPreview {...props} images={[...IMAGES, third]} />);
+
+    rerender(<GalleryPreview {...props} images={[IMAGES[1], third]} />);
+    expect(mockUseOriginal).toHaveBeenLastCalledWith(third.src);
+    expect(screen.queryByText('2/2')).not.toBeNull();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(mockUseOriginal).toHaveBeenLastCalledWith(IMAGES[1].src);
+    expect(screen.queryByText('1/2')).not.toBeNull();
+  });
+
+  it('uses a surviving photo after removal, follows its new position, and closes when empty', () => {
+    const props = { open: true, onClose: jest.fn(), previewIndex: 1, workspaceId: 'ws', viewId: 'view' };
+    const { rerender } = render(<GalleryPreview {...props} images={IMAGES} />);
+
+    rerender(<GalleryPreview {...props} images={[IMAGES[0]]} />);
+    expect(mockUseOriginal).toHaveBeenLastCalledWith(IMAGES[0].src);
+    expect(mockZoom.resetTransform).toHaveBeenCalled();
+    rerender(<GalleryPreview {...props} images={[IMAGES[0], IMAGES[1]]} />);
+    expect(mockUseOriginal).toHaveBeenLastCalledWith(IMAGES[0].src);
+    rerender(<GalleryPreview {...props} images={[]} />);
+    expect(screen.queryByTestId('gallery-preview')).toBeNull();
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the zoom level', () => {
     renderPreview();
 
