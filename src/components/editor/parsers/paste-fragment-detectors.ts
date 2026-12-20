@@ -69,7 +69,7 @@ export function parsePlainTextFragments(text: string): ParsedBlock[] | null {
 
     const chunk = chunks[index];
 
-    blocks.push(...parsePlainTextChunk(chunk.text));
+    for (const block of parsePlainTextChunk(chunk.text)) blocks.push(block);
     index += 1;
   }
 
@@ -229,15 +229,17 @@ function trimOuterBlankLines(text: string): string {
 
 function dedent(text: string): string {
   const lines = text.split(/\r\n|\r|\n/);
-  const indents = lines
-    .filter((line) => line.trim().length > 0)
-    .map((line) => line.match(/^[ \t]*/)?.[0].length ?? 0);
+  let minIndent = Infinity;
 
-  if (indents.length === 0) return text;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const indent = line.match(/^[ \t]*/)?.[0].length ?? 0;
 
-  const minIndent = Math.min(...indents);
+    if (indent === 0) return text;
+    minIndent = Math.min(minIndent, indent);
+  }
 
-  if (minIndent === 0) return text;
+  if (minIndent === Infinity) return text;
 
   return lines.map((line) => line.slice(minIndent)).join('\n');
 }
