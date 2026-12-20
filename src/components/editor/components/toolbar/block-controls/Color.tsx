@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ReactEditor, useSlateStatic } from 'slate-react';
+import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -15,6 +15,8 @@ import { useEditorSubscriptionPlan } from '@/components/editor/useEditorSubscrip
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ColorEnum, renderColor } from '@/utils/color';
+
+import { restoreBlockFocus } from './restoreBlockFocus';
 
 const origins: Origins = {
   anchorOrigin: {
@@ -91,17 +93,7 @@ function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => 
       editor.flushLocalChanges();
       if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
 
-      // Both portaled menus close after this event. Restore real DOM focus so
-      // keyboard Undo works even if Slate still considers the editor focused.
-      requestAnimationFrame(() => {
-        if (editor.readOnly || !YjsEditor.connected(editor)) return;
-        const entry = findSlateEntryByBlockId(editor, blockId);
-
-        if (!entry || editor.isElementReadOnly(entry[0])) return;
-        if (!editor.selection) editor.select(editor.start(entry[1]));
-        ReactEditor.blur(editor);
-        ReactEditor.focus(editor);
-      });
+      restoreBlockFocus(editor, blockId);
     },
     [blockId, editor, hasNonTransparentBg]
   );
