@@ -87,3 +87,70 @@ it('still joins a partial first paragraph to the following line', () => {
     doc.destroy();
   }
 });
+
+it.each([
+  ['backward', '舟艇', '船着場', '海'],
+  ['forward', '오후', '회의', ' 점심 '],
+  ['backward', 'Cafe\u0301 📚', 'Fin', '+'],
+  ['backward', '', 'Finish', 'Start'],
+])('keeps the %s merge point immediately after "%s"', (direction, left, right, marker) => {
+  const { doc, editor, ids } = paragraphs(['North', left, right, 'South']);
+
+  try {
+    if (direction === 'backward') {
+      Transforms.select(editor, Editor.start(editor, [2]));
+      CustomEditor.deleteBlockBackward(editor);
+    } else {
+      Transforms.select(editor, Editor.end(editor, [1]));
+      CustomEditor.deleteBlockForward(editor);
+    }
+
+    expect(editor.children.map(Node.string)).toEqual(['North', left + right, 'South']);
+    const boundary = { ...Editor.start(editor, [1]), offset: left.length };
+
+    expect(editor.selection).toEqual({ anchor: boundary, focus: boundary });
+    editor.insertText(marker);
+    expect(editor.children.map(Node.string)).toEqual(['North', left + marker + right, 'South']);
+    editor.flushLocalChanges();
+    expect(getTestingDocData(doc).textMap.get(ids[1]).toString()).toBe(left + marker + right);
+  } finally {
+    editor.disconnect();
+    editor.undoManager.destroy();
+    doc.destroy();
+  }
+});
+
+it('retains the join between styled text and the following line across a peer read and Undo', () => {
+  const { doc, editor, ids } = paragraphs(['起点', '東京', '行き', '終点']);
+  const peer = new Y.Doc();
+
+  try {
+    const { textMap } = getTestingDocData(doc);
+
+    textMap.get(ids[1]).format(1, 1, { bold: true });
+    textMap.get(ids[2]).format(0, 2, { italic: true });
+    editor.undoManager.clear();
+    Transforms.select(editor, Editor.start(editor, [2]));
+    CustomEditor.deleteBlockBackward(editor);
+
+    const boundary = Editor.end(editor, [1, 0, 1]);
+
+    expect(editor.selection).toEqual({ anchor: boundary, focus: boundary });
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+    expect(getTestingDocData(peer).textMap.get(ids[1]).toDelta()).toEqual([
+      { insert: '東' },
+      { insert: '京', attributes: { bold: true } },
+      { insert: '行き', attributes: { italic: true } },
+    ]);
+
+    editor.undo();
+    expect(editor.children.map(Node.string)).toEqual(['起点', '東京', '行き', '終点']);
+    editor.redo();
+    expect(editor.children.map(Node.string)).toEqual(['起点', '東京行き', '終点']);
+  } finally {
+    editor.disconnect();
+    editor.undoManager.destroy();
+    doc.destroy();
+    peer.destroy();
+  }
+});
