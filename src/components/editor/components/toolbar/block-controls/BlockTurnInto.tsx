@@ -17,6 +17,8 @@ import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { getErrorMessage } from '@/utils/errors';
 
+import { restoreBlockFocus } from './restoreBlockFocus';
+
 const choices = [
   { key: 'text', type: BlockType.Paragraph, labelKey: 'editor.text', data: {} },
   { key: 'heading-1', type: BlockType.HeadingBlock, labelKey: 'document.slashMenu.name.heading1', data: { level: 1 } },
@@ -98,7 +100,9 @@ export function BlockTurnInto({ node, onClose }: { node: BlockNode; onClose: () 
                     convertibleTypes.has(currentNode.type as BlockType) &&
                     !editor.isElementReadOnly(currentNode)
                   ) {
-                    CustomEditor.turnToBlock(editor, node.blockId, choice.type, choice.data as BlockData);
+                    const convertedId = CustomEditor.turnToBlock(editor, node.blockId, choice.type, choice.data as BlockData);
+
+                    if (convertedId) restoreBlockFocus(editor, convertedId);
                   }
 
                   setOpen(false);

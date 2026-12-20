@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createEditor, Transforms } from 'slate';
-import { Slate, withReact } from 'slate-react';
+import { ReactEditor, Slate, withReact } from 'slate-react';
 
+import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { BlockType, YjsEditorKey } from '@/application/types';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
@@ -72,6 +73,33 @@ it.each([
     DEFAULT_CALLOUT_DATA
   );
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['selected', true],
+  ['removed', false],
+] as const)('restores editor focus after conversion only if the target still exists (%s)', async (id, shouldFocus) => {
+  const { editor, close } = setup();
+  const focus = jest.spyOn(ReactEditor, 'focus').mockImplementation(() => undefined);
+
+  jest.spyOn(ReactEditor, 'blur').mockImplementation(() => undefined);
+  jest.spyOn(YjsEditor, 'connected').mockReturnValue(true);
+  jest.mocked(CustomEditor.turnToBlock).mockReturnValueOnce(id);
+
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'document.plugins.optionAction.turnInto' }));
+    fireEvent.click(screen.getByRole('button', { name: 'document.slashMenu.name.heading1' }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(focus).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+    expect(focus).toHaveBeenCalledTimes(shouldFocus ? 1 : 0);
+    if (shouldFocus) expect(focus).toHaveBeenCalledWith(editor);
+  } finally {
+    jest.restoreAllMocks();
+  }
 });
 
 it('keeps heading levels distinct and does not reset the current block type', () => {
