@@ -1,10 +1,11 @@
+import { sourceToSnapshot } from '../server-adapter';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from '../slide-sources';
+
 import { cellId, databaseSource } from './fixtures/database-source';
 import { editedPageSource, mediaCitation, pdfCitation } from './fixtures/edited-page-source';
-import { sourceToSnapshot } from '../server-adapter';
 
-import type { PageSnapshot, Slide, SourceBlock } from '../types';
 import type { SourceEnvelope } from '../server-contract';
+import type { PageSnapshot, Slide, SourceBlock } from '../types';
 
 it('describes retrieved web citations separately from document passages', () => {
   const details = describeSlideSources({
@@ -156,6 +157,34 @@ it('describes every canonical document citation, including page roots and altern
   for (const id of ['primary', 'alternate', 'location-only']) {
     expect(details.get(id)).toMatchObject({ documentTitle: 'Network requirements', excerpt: 'Keep documents and prompts inside the network.' });
   }
+
   expect(details.get('page-root')).toEqual({ documentTitle: 'Network requirements', excerpt: 'Document title' });
   expect(details.has('not-in-the-authorized-source')).toBe(false);
+});
+
+it('keeps calculation inputs in citation order across all chart series', () => {
+  const data: Slide = {
+    ...slide('net', ['page']),
+    essentialSourceIds: ['number'],
+    table: { columns: ['Revenue'], rows: [['20']], sourceIds: ['table', 'number'] },
+    assets: [{
+      assetId: 'image', revision: 'v1', sourceId: 'photo', attribution: 'Team', kind: 'image',
+      placement: { x: 0, y: 0, width: 100, height: 100 }, timeMs: null,
+    }],
+    chart: {
+      unit: 'USD',
+      items: [{
+        label: 'East', sourceId: 'budget', value: -10, calculation: [{ operation: 'subtract', sourceId: 'cell' }],
+      }],
+      format: {
+        kind: 'column_line', name: 'Net', series: [{
+          name: 'Limit', items: [{
+            label: 'East', sourceId: 'budget', value: 25, calculation: [{ operation: 'apply_percent', sourceId: 'rate' }],
+          }],
+        }],
+      },
+    },
+  };
+
+  expect(slideSourceIds(data)).toEqual(['page', 'number', 'table', 'budget', 'cell', 'rate', 'photo']);
 });

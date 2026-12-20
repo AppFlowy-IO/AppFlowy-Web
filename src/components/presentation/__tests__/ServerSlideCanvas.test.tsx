@@ -356,7 +356,7 @@ test.each([290, 340])('fits a server grid measuring %i px at full size and in th
   }
 });
 
-test.each(['line', 'doughnut', 'bar', 'stacked_bar', 'column'] as const)(
+test.each(['line', 'doughnut', 'bar', 'stacked_bar', 'column', 'column_line'] as const)(
   'previews the editable %s chart on both canvases', async (kind) => {
     const items = ['East', 'West'].map((label, i) => ({ label, sourceId: label, value: i + 2 }));
     const series = kind === 'doughnut' ? [] : [{ name: 'Renewals', items: items.map((v) => ({ ...v, value: v.value * 2 })) }];
@@ -390,6 +390,43 @@ test.each(['line', 'doughnut', 'bar', 'stacked_bar', 'column'] as const)(
       if (kind === 'doughnut') expect(chart.querySelectorAll('circle')).toHaveLength(2);
       else expect(chart.textContent).toContain('Renewals');
       if (kind === 'line') expect(chart.querySelectorAll('polyline')).toHaveLength(2);
+      if (kind === 'column_line') {
+        expect(chart.querySelectorAll('polyline')).toHaveLength(1);
+        expect(chart.querySelector('polyline')?.getAttribute('stroke')).toBe('#863961');
+        expect(chart.querySelectorAll('rect')).toHaveLength(3);
+      }
     }
   }
 );
+
+test('draws negative columns below zero and a constant line above the same baseline', async () => {
+  const items = ['East', 'West'].map((label, i) => ({
+    label, sourceId: label, value: i === 0 ? -63 : 32,
+    calculation: [{ operation: 'subtract' as const, sourceId: 'cost-' + i }],
+  }));
+  const line = items.map(() => ({ label: 'Floor', sourceId: 'limit', value: 12 }));
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'cash', kind: 'chart', format: { kind: 'column_line', name: 'Cash', series: [{ name: 'Floor', items: line }] },
+        palette: ['454D85', '863961', 'DCB73C', '176284', 'AA88CA', '424242'],
+        bounds: { x: 50, y: 180, width: 580, height: 370 },
+        unit: 'USD', items, font: 'Arial', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const [chart] = await screen.findAllByRole('img', { name: /Cash.*East -63.*West 32/ });
+  const zero = Number(chart.querySelector('line[stroke="#243B53"]')?.getAttribute('y1'));
+  const [negative, positive] = chart.querySelectorAll('rect[y][fill="#454D85"]');
+  const points = chart.querySelector('polyline')?.getAttribute('points')?.split(' ').map((s) => Number(s.split(',')[1]));
+
+  expect(Number(negative.getAttribute('y'))).toBe(zero);
+  expect(Number(negative.getAttribute('height'))).toBeGreaterThan(0);
+  expect(Number(positive.getAttribute('y'))).toBeLessThan(zero);
+  expect(points?.[0]).toBe(points?.[1]);
+  expect(points?.[0]).toBeLessThan(zero);
+});

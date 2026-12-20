@@ -107,9 +107,14 @@ export interface Slide {
   essentialSourceIds?: string[];
   chart?: { unit: string; items: ChartItem[]; format?: ChartFormat };
 }
-export interface ChartItem { label: string; value: number; sourceId: string }
+export interface ChartItem {
+  label: string;
+  value: number;
+  sourceId: string;
+  calculation?: { operation: 'add' | 'subtract' | 'percent_of' | 'apply_percent'; sourceId: string }[];
+}
 export interface ChartFormat {
-  kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar';
+  kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar' | 'column_line';
   name: string;
   series: { name: string; items: ChartItem[] }[];
 }

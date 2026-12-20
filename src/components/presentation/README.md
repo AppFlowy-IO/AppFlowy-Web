@@ -133,7 +133,16 @@ including server labels/values when new keys have no client translation.
 For new automatic slide requests Web sends `?compositeSlides=true` to both `/generate` and
 `/reusable`. Older Cloud installations can ignore this capability. Plan v3 supports a native
 table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
-draws those series inside the supplied scene bounds. New automatic scenes provide the six
+draws up to four series inside the supplied scene bounds. In a column_line chart the
+last series is the line, including a repeated threshold. Columns and the line share the same
+scale and zero baseline. Render the server-verified value and cite every calculation operand.
+Keep `slideSourceIds` in the same first-use order as Cloud's `Slide::evidence_ids`. Include
+text references, required figures, table references, every series and calculation operand,
+and source assets. Distinct source IDs can have identical values. Use the saved excerpt for
+historical evidence even when the current page contains newer wording.
+The server can review the exported slides visually before publishing. The browser displays
+the approved frames and never triggers that review on preview or export.
+New automatic scenes provide the six
 model-selected series colors in `palette`. Preserve those colors as supplied. Only older
 scenes use the historical chart colors. The server resolves the model's per-slide
 `design` into scene elements for both Web and editable PowerPoint export. Template requests and mind maps omit the query. Keep the scene reader installed
