@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 
 import { CollabVersionRecord } from '@/application/collab-version.type';
 import { Types, ViewIcon } from '@/application/types';
+import { isSameUserUid } from '@/application/user-uid';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import ComponentLoading from '@/components/_shared/progress/ComponentLoading';
 import { VersionHistoryDialog, VersionHistoryEmptyState } from '@/components/_shared/version-history';
@@ -146,7 +147,7 @@ export function DocumentHistoryModal({
     let filtered = [...versions];
 
     if (onlyShowMine && currentUser) {
-      filtered = filtered.filter((version) => version.editors.some((editor) => editor.toString() === currentUser.uid));
+      filtered = filtered.filter((version) => version.editors.some((editor) => isSameUserUid(editor, currentUser.uid)));
     }
 
     const now = new Date();
