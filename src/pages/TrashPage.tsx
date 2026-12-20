@@ -16,13 +16,19 @@ import {
 } from '@/application/database-yjs/dispatch/row-lifecycle';
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
-import { View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { AccessLevel, Role, View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
 import { NormalModal } from '@/components/_shared/modal';
 import { notify } from '@/components/_shared/notify';
 import TableSkeleton from '@/components/_shared/skeleton/TableSkeleton';
-import { useAppOperations, useAppTrash, useCurrentWorkspaceId, useScheduleDeferredCleanup } from '@/components/app/app.hooks';
+import {
+  useAppOperations,
+  useAppTrash,
+  useCurrentWorkspaceId,
+  useScheduleDeferredCleanup,
+  useUserWorkspaceInfo,
+} from '@/components/app/app.hooks';
 import { Log } from '@/utils/log';
 
 function TrashTimestamp({ value }: { value: string | number }) {
@@ -43,10 +49,16 @@ function TrashPage() {
 
   const currentWorkspaceId = useCurrentWorkspaceId();
   const { trashList, loadTrash } = useAppTrash();
+  const workspace = useUserWorkspaceInfo()?.selectedWorkspace;
+  const isOwner = workspace?.id === currentWorkspaceId && workspace?.role === Role.Owner;
+  const canManage = useCallback((view: View) => isOwner || view.access_level === AccessLevel.FullAccess, [isOwner]);
+  // Bulk actions address the whole list and change row documents before the server responds.
+  const canManageAll = Boolean(trashList?.length && trashList.every(canManage));
   const [deleteViewId, setDeleteViewId] = useState<string | undefined>(undefined);
   const deleteView = useMemo(() => {
     return trashList?.find((view) => view.view_id === deleteViewId);
   }, [deleteViewId, trashList]);
+  const canConfirmDelete = deleteViewId === 'all' ? canManageAll : Boolean(deleteView && canManage(deleteView));
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -169,7 +181,7 @@ function TrashPage() {
                   data-testid='trash-restore-button'
                   aria-label={t('trash.restore')}
                   loading={restoring === row.view_id}
-                  disabled={restoring !== null}
+                  disabled={restoring !== null || !canManage(row)}
                   size={'small'}
                   onClick={() => {
                     void handleRestore(row.view_id);
@@ -184,7 +196,7 @@ function TrashPage() {
                 <IconButton
                   data-testid='trash-delete-button'
                   aria-label={t('button.delete')}
-                  disabled={restoring !== null}
+                  disabled={restoring !== null || !canManage(row)}
                   size={'small'}
                   onClick={() => {
                     setDeleteViewId(row.view_id);
@@ -219,7 +231,7 @@ function TrashPage() {
         </TableCell>
       );
     },
-    [handleRestore, restoring, t]
+    [canManage, handleRestore, restoring, t]
   );
 
   return (
@@ -237,7 +249,7 @@ function TrashPage() {
               <Button
                 size={'small'}
                 loading={restoring === 'all'}
-                disabled={restoring !== null}
+                disabled={restoring !== null || !canManageAll}
                 onClick={() => handleRestore()}
                 startIcon={<RestoreIcon />}
                 color={'inherit'}
@@ -247,7 +259,7 @@ function TrashPage() {
               <Button
                 size={'small'}
                 className={'hover:text-function-error'}
-                disabled={restoring !== null}
+                disabled={restoring !== null || !canManageAll}
                 onClick={() => setDeleteViewId('all')}
                 startIcon={<TrashIcon />}
                 color={'inherit'}
@@ -305,7 +317,7 @@ function TrashPage() {
         keepMounted={false}
         okText={t('button.delete')}
         cancelText={t('button.cancel')}
-        open={deleteViewId !== undefined}
+        open={canConfirmDelete}
         danger={true}
         onClose={() => setDeleteViewId(undefined)}
         title={

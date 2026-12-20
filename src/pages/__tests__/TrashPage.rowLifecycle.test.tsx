@@ -9,7 +9,8 @@ const mockDeleteTrash = jest.fn();
 const mockLoadTrash = jest.fn();
 const mockNotifyError = jest.fn();
 const firstRow = { view_id: 'row-page-id', name: 'Row page', created_at: 1, last_edited_time: 1 };
-let mockTrashRows = [firstRow];
+let mockTrashRows: (typeof firstRow & { access_level?: AccessLevel })[] = [firstRow];
+let mockRole: Role;
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { resolvedLanguage: 'ja-JP' } }),
@@ -17,6 +18,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@/components/app/app.hooks', () => ({
   useCurrentWorkspaceId: () => 'workspace-id',
+  useUserWorkspaceInfo: () => ({ selectedWorkspace: { id: 'workspace-id', role: mockRole } }),
   useScheduleDeferredCleanup: () => mockScheduleDeferredCleanup,
   useAppTrash: () => ({
     trashList: mockTrashRows,
@@ -68,7 +70,7 @@ import {
   restoreSoftDeletedRowsInDatabase,
 } from '@/application/database-yjs/dispatch/row-lifecycle';
 import { getOrCreateDatabaseHistoryManager, runDatabaseAction } from '@/application/database-yjs/history';
-import { YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { AccessLevel, Role, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
 import TrashPage from '@/pages/TrashPage';
 
 const capturedMarkerKey = 'captured-history-marker';
@@ -113,11 +115,69 @@ function createTrackedLifecycleMutation(marker: string) {
 
 describe('TrashPage row lifecycle ordering', () => {
   beforeEach(() => {
+    mockRole = Role.Owner;
     mockTrashRows = [firstRow];
     jest.clearAllMocks();
     jest.mocked(removeRowsFromDatabase).mockReset();
     jest.mocked(restoreSoftDeletedRowsInDatabase).mockReset();
     mockLoadView.mockRejectedValue(new Error('database unavailable'));
+  });
+
+  it.each([AccessLevel.ReadOnly, AccessLevel.ReadAndComment, AccessLevel.ReadAndWrite, undefined])(
+    'keeps a shared entry visible without offering destructive actions at access level %s',
+    (level) => {
+      mockRole = Role.Member;
+      mockTrashRows = [{ ...firstRow, access_level: level }];
+      render(<TrashPage />);
+
+      expect(screen.getByText(firstRow.name)).toBeTruthy();
+      for (const id of ['trash-restore-button', 'trash-delete-button']) {
+        const button = screen.getByTestId<HTMLButtonElement>(id);
+
+        expect(button.disabled).toBe(true);
+        fireEvent.click(button);
+      }
+
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'trash.restoreAll' }).disabled).toBe(true);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'trash.deleteAll' }).disabled).toBe(true);
+      expect(mockLoadView).not.toHaveBeenCalled();
+      expect(mockRestorePage).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('confirm-permanent-delete')).toBeNull();
+    }
+  );
+
+  it('keeps individual Full access actions available in a mixed list and limits bulk actions', async () => {
+    const { doc } = createDatabaseFixture();
+
+    mockLoadView.mockResolvedValue(doc);
+    mockRole = Role.Member;
+    mockTrashRows = [
+      { ...firstRow, access_level: AccessLevel.FullAccess },
+      { ...firstRow, view_id: 'shared-page', access_level: AccessLevel.ReadAndWrite },
+    ];
+    render(<TrashPage />);
+    const [full, shared] = screen.getAllByTestId<HTMLButtonElement>('trash-restore-button');
+
+    expect(shared.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'trash.restoreAll' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'trash.deleteAll' }).disabled).toBe(true);
+    fireEvent.click(full);
+    await waitFor(() => expect(mockRestorePage).toHaveBeenCalledWith(firstRow.view_id));
+    expect(jest.mocked(restoreSoftDeletedRowsInDatabase).mock.calls[0]?.[2]).toEqual([firstRow.view_id]);
+  });
+
+  it('rechecks a pending deletion when Full access changes before confirmation', () => {
+    mockRole = Role.Member;
+    mockTrashRows = [{ ...firstRow, access_level: AccessLevel.FullAccess }];
+    const { rerender } = render(<TrashPage />);
+
+    fireEvent.click(screen.getByTestId('trash-delete-button'));
+    expect(screen.getByTestId('confirm-permanent-delete')).toBeTruthy();
+    mockTrashRows = [{ ...firstRow, access_level: AccessLevel.ReadAndWrite }];
+    rerender(<TrashPage />);
+    expect(screen.queryByTestId('confirm-permanent-delete')).toBeNull();
+    expect(mockLoadView).not.toHaveBeenCalled();
+    expect(mockDeleteTrash).not.toHaveBeenCalled();
   });
 
   it('formats creation and modification times in the app language and skips invalid dates', () => {
