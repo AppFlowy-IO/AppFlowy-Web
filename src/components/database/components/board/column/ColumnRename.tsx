@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, parseSelectOptionTypeOptions, useFieldSelector } from '@/application/database-yjs';
-import { useUpdateSelectOption } from '@/application/database-yjs/dispatch';
 import { YjsDatabaseKey } from '@/application/types';
+import { useSelectOptionName } from '@/components/database/components/property/select/useSelectOptionName';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -24,7 +24,6 @@ function ColumnRename({
   const { field, clock } = useFieldSelector(fieldId);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
-  const onUpdateOption = useUpdateSelectOption(fieldId);
   const { t } = useTranslation();
 
   const option = useMemo(() => {
@@ -34,7 +33,7 @@ function ColumnRename({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [field, clock, id]);
 
-  const [value, setValue] = useState(option?.name || '');
+  const { value, setValue, commit, reset } = useSelectOptionName(fieldId, option);
 
   const ref = useRef<HTMLButtonElement | null>(null);
 
@@ -51,26 +50,10 @@ function ColumnRename({
     setContainer(el);
   }, []);
 
-  const handleSubmit = useCallback(
-    (inputValue: string) => {
-      if (!option) {
-        onOpenChange?.(false);
-        return;
-      }
-
-      if (inputValue === option.name) {
-        onOpenChange?.(false);
-        return;
-      }
-
-      onUpdateOption(option.id, {
-        ...option,
-        name: inputValue,
-      });
-      onOpenChange?.(false);
-    },
-    [onOpenChange, onUpdateOption, option]
-  );
+  const handleSubmit = () => {
+    commit();
+    onOpenChange?.(false);
+  };
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -82,10 +65,13 @@ function ColumnRename({
         alignOffset={0}
         sideOffset={-2}
         avoidCollisions={false}
+        onInteractOutside={commit}
+        onEscapeKeyDown={reset}
         onCloseAutoFocus={(e) => e.preventDefault()}
         onKeyDown={(e) => {
-          if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
-            handleSubmit(value);
+          if (!e.nativeEvent.isComposing && createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
+            e.preventDefault();
+            handleSubmit();
           }
         }}
         className={'w-[190px] min-w-[190px]'}
@@ -121,9 +107,7 @@ function ColumnRename({
             }}
           />
           <Button
-            onClick={() => {
-              handleSubmit(value);
-            }}
+            onClick={handleSubmit}
             size={'sm'}
             className={'h-[22px] rounded-200 px-2 text-xs'}
           >

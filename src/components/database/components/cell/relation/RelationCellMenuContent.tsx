@@ -99,7 +99,6 @@ function RelationCellMenuContentForTarget({
     readOnly,
     canWrite,
   } = useDatabaseContext();
-  const [element, setElement] = useState<HTMLElement | null>(null);
   const selectedViewId = selectedView?.view_id;
   const openRelatedRow = useCallback(
     (rowId: string) => {
@@ -140,11 +139,6 @@ function RelationCellMenuContentForTarget({
   const creationOwnerRef = useRef({ workspaceId, databaseDoc, selectedViewId, readOnly, canWrite });
 
   creationOwnerRef.current = { workspaceId, databaseDoc, selectedViewId, readOnly, canWrite };
-
-  const { selectedId, setSelectedId } = useNavigationKey({
-    element,
-    onToggleSelectedRowId,
-  });
 
   useEffect(() => {
     const rowDocs = rowDocsRef.current;
@@ -418,6 +412,14 @@ function RelationCellMenuContentForTarget({
   const isLoadingRows = loading || !rowIdsLoaded;
   const noResult = filteredRowIds.length === 0 && filteredRelatedRowIds.length === 0 && !isLoadingRows;
 
+  const navigableRowIds = useMemo(() => {
+    if (isLoadingRows || noAccess || !primaryFieldId) return [];
+
+    // Deleted links remain removable, but cannot be opened.
+    return [...filteredRelatedRowIds.filter((id) => liveRowIdSet.has(id)), ...unRelatedRowIds];
+  }, [filteredRelatedRowIds, isLoadingRows, liveRowIdSet, noAccess, primaryFieldId, unRelatedRowIds]);
+  const { menuRef, selectedId, setSelectedId, onKeyDown } = useNavigationKey(navigableRowIds, onToggleSelectedRowId);
+
   const renderItem = useCallback(
     (id: string) => {
       const isRelated = relatedRowIdSet.has(id);
@@ -430,14 +432,7 @@ function RelationCellMenuContentForTarget({
       return (
         <div
           onClick={() => {
-            if (isRelated) {
-              if (isDeleted) return;
-              openRelatedRow(id);
-              return;
-            }
-
-            rememberRecentRelationRow(selectedViewId, id);
-            onAddRelationRowId(id);
+            if (!isDeleted) onToggleSelectedRowId(id);
           }}
           className={cn(
             dropdownMenuItemVariants({
@@ -487,7 +482,7 @@ function RelationCellMenuContentForTarget({
       liveRowIdSet,
       rowContents,
       selectedId,
-      openRelatedRow,
+      onToggleSelectedRowId,
       onAddRelationRowId,
       onRemoveRelationRowId,
       setSelectedId,
@@ -641,7 +636,7 @@ function RelationCellMenuContentForTarget({
 
   return (
     <div
-      ref={setElement}
+      ref={menuRef}
       className={'appflowy-scroller flex max-h-[450px] w-[320px] flex-col overflow-y-auto'}
       onMouseDown={(e) => e.preventDefault()}
     >
@@ -666,7 +661,9 @@ function RelationCellMenuContentForTarget({
             <SearchInput
               autoFocus
               value={searchInput}
+              onKeyDown={onKeyDown}
               onChange={(e) => {
+                setSelectedId(null);
                 setSearchInput(e.target.value);
               }}
               onMouseDown={(e) => {

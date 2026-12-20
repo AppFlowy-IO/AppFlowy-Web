@@ -10,7 +10,7 @@ import {
 } from '@/application/database-yjs';
 import { SelectOptionCell as SelectOptionCellType } from '@/application/database-yjs/cell.type';
 import { useAddSelectOption, useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
-import { getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
+import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { createDatabaseHistoryGroup } from '@/application/database-yjs/history';
 import { YjsDatabaseKey } from '@/application/types';
 import { Tag } from '@/components/_shared/tag';
@@ -58,9 +58,9 @@ function SelectOptionCellMenu({
   const hoveredIdRef = useRef<string | undefined>(undefined);
   const searchValueRef = useRef<string | null>(null);
   const createdShow = useMemo(() => {
-    if (!searchValue) return false;
-    return !options.some((option) => option.name === searchValue);
-  }, [options, searchValue]);
+    if (!searchValue.trim()) return false;
+    return !findSelectOptionByName(typeOption?.options ?? [], searchValue);
+  }, [searchValue, typeOption]);
 
   useEffect(() => {
     hoveredIdRef.current = hoveredId;
@@ -130,19 +130,18 @@ function SelectOptionCellMenu({
   const handleCreateOption = useCallback(() => {
     const searchValue = searchValueRef.current;
 
-    if (!searchValue) return;
-    setSearchValue('');
+    if (!searchValue?.trim()) return;
     const newOption: SelectOption = {
-      id: searchValue,
+      id: generateOptionId(),
       name: searchValue,
       color: getColorByOption(typeOption?.options || []),
     };
 
     const historyGroup = createDatabaseHistoryGroup();
 
-    onCreateOption(newOption, historyGroup);
-    setSearchValue('');
-    handleSelectOption(newOption.id, historyGroup);
+    const optionId = onCreateOption(newOption, historyGroup);
+
+    if (optionId) handleSelectOption(optionId, historyGroup);
   }, [handleSelectOption, onCreateOption, typeOption]);
 
   const handleEnter = useCallback(() => {

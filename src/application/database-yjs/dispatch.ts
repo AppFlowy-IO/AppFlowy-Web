@@ -72,14 +72,15 @@ import {
   SelectTypeOption,
 } from '@/application/database-yjs/fields';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
-import { generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
+import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
 import { createDateTimeField } from '@/application/database-yjs/fields/text/utils';
+import { getTypeOptions } from '@/application/database-yjs/fields/type_option';
 import { isFormQuestionFieldType } from '@/application/database-yjs/form-field-types';
 import { attachNewFormQuestion } from '@/application/database-yjs/form-writer';
 import { observeFormulaRelatedDocuments, resolveFormulaRowContext } from '@/application/database-yjs/formula/materialize';
@@ -1294,8 +1295,10 @@ export function useCreateDatabaseSelectGroupDispatch(layout: GroupableDatabaseLa
 
       if (!field || !view || ![FieldType.SingleSelect, FieldType.MultiSelect].includes(fieldType)) return undefined;
 
+      if (!name.trim()) return undefined;
+
       const options = parseSelectOptionTypeOptions(field)?.options ?? [];
-      const existing = options.find((option) => option.name === name);
+      const existing = findSelectOptionByName(options, name);
       const optionId = existing?.id ?? generateOptionId();
       const historyGroup = createDatabaseHistoryGroup();
 
@@ -4076,6 +4079,15 @@ export function useAddSelectOptionDispatch() {
         throw new Error(`Field not found`);
       }
 
+      // Validate before either history operation so a rejected choice cannot add a board column.
+      if (!option.name.trim()) return;
+
+      const current = parseSelectOptionTypeOptions(field).options;
+      const existing = findSelectOptionByName(current, option.name);
+
+      if (existing) return existing.id;
+      if (current.some((item) => item?.id === option.id)) return;
+
       const historyGroup = explicitHistoryGroup ?? createDatabaseHistoryGroup();
 
       executeOperations(
@@ -4115,14 +4127,8 @@ export function useAddSelectOptionDispatch() {
             }
 
             const options = JSON.parse(content) as SelectTypeOption;
-            const newOptions = [...options.options];
+            const newOptions = [...options.options, option];
 
-            // Check if the option already exists
-            if (newOptions.some((opt) => opt.name === option.name)) {
-              return;
-            }
-
-            newOptions.push(option);
             typeOption.set(
               YjsDatabaseKey.content,
               JSON.stringify({
@@ -4160,6 +4166,8 @@ export function useAddSelectOptionDispatch() {
         'insertSelectOptionToGroup',
         historyGroup
       );
+
+      return option.id;
     },
     [database, sharedRoot]
   );
@@ -4170,7 +4178,7 @@ export function useAddSelectOption(fieldId: string) {
 
   return useCallback(
     (option: SelectOption, explicitHistoryGroup?: object) => {
-      addSelectOption(fieldId, option, explicitHistoryGroup);
+      return addSelectOption(fieldId, option, explicitHistoryGroup);
     },
     [addSelectOption, fieldId]
   );
@@ -4388,68 +4396,30 @@ export function useUpdateSelectOption(fieldId: string) {
   const sharedRoot = useSharedRoot();
 
   return useCallback(
-    (optionId: string, option: SelectOption) => {
+    (optionId: string, patch: Pick<SelectOption, 'name'> | Pick<SelectOption, 'color'>) => {
+      const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
+      const typeOption = getTypeOptions(field);
+      const content = typeOption?.get(YjsDatabaseKey.content);
+
+      if (!typeOption || !content) return;
+
+      // Merge with the latest shared data. A peer may have changed the other attribute while the menu was open.
+      const options = JSON.parse(content) as SelectTypeOption;
+      const current = options.options.find((item) => item?.id === optionId);
+
+      if (!current) return;
+      if ('name' in patch) {
+        if (patch.name === current.name || !patch.name.trim()) return;
+        if (findSelectOptionByName(options.options, patch.name, optionId)) return 'duplicate';
+      } else if (patch.color === current.color) {
+        return;
+      }
+
+      const next = options.options.map((item) => (item === current ? { ...item, ...patch } : item));
+
       executeOperations(
         sharedRoot,
-        [
-          () => {
-            const field = database.get(YjsDatabaseKey.fields)?.get(fieldId);
-
-            if (!field) {
-              throw new Error(`Field not found`);
-            }
-
-            const fieldType = Number(field.get(YjsDatabaseKey.type));
-
-            let typeOptionMap = field?.get(YjsDatabaseKey.type_option);
-
-            if (!typeOptionMap) {
-              typeOptionMap = new Y.Map() as YDatabaseFieldTypeOption;
-
-              field.set(YjsDatabaseKey.type_option, typeOptionMap);
-            }
-
-            let typeOption = typeOptionMap.get(String(fieldType));
-
-            if (!typeOption) {
-              typeOption = new Y.Map() as YMapFieldTypeOption;
-
-              typeOption.set(
-                YjsDatabaseKey.content,
-                JSON.stringify({
-                  disable_color: false,
-                  options: [],
-                })
-              );
-
-              typeOptionMap.set(String(fieldType), typeOption);
-            }
-
-            const content = typeOption.get(YjsDatabaseKey.content);
-
-            if (!content) {
-              throw new Error(`Content not found`);
-            }
-
-            const options = JSON.parse(content) as SelectTypeOption;
-
-            const newOptions = options.options.map((opt) => {
-              if (opt.id === optionId) {
-                return option;
-              }
-
-              return opt;
-            });
-
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...options,
-                options: newOptions,
-              })
-            );
-          },
-        ],
+        [() => typeOption.set(YjsDatabaseKey.content, JSON.stringify({ ...options, options: next }))],
         'updateSelectOption'
       );
     },

@@ -257,9 +257,12 @@ describe('database cell component history wiring', () => {
     fireEvent.click(await screen.findByText('button.create'));
 
     await waitFor(() => {
-      expect(getSelectOptions(selectField).map(({ id }) => id)).toEqual(['Keyboard option']);
-      expect(columns.toJSON().map(({ id }) => id)).toEqual(['Keyboard option']);
-      expect(getCellData(rowDoc)).toBe('Keyboard option');
+      const choices = getSelectOptions(selectField);
+
+      expect(choices.map(({ name }) => name)).toEqual(['Keyboard option']);
+      expect(choices[0].id).not.toBe('Keyboard option');
+      expect(columns.toJSON().map(({ id }) => id)).toEqual([choices[0].id]);
+      expect(getCellData(rowDoc)).toBe(choices[0].id);
       expect(searchInput.getAttribute('data-database-history-hotkeys')).toBe('true');
     });
 
@@ -294,11 +297,15 @@ describe('database cell component history wiring', () => {
     fireEvent.click(await screen.findByText('button.create'));
 
     await waitFor(() => {
-      expect(getSelectOptions(selectField).map(({ id }) => id)).toEqual(['Cell option']);
-      expect(columns.toJSON().map(({ id }) => id)).toEqual(['Cell option']);
-      expect(getCellData(rowDoc)).toBe('Cell option');
+      const choices = getSelectOptions(selectField);
+
+      expect(choices.map(({ name }) => name)).toEqual(['Cell option']);
+      expect(choices[0].id).not.toBe('Cell option');
+      expect(columns.toJSON().map(({ id }) => id)).toEqual([choices[0].id]);
+      expect(getCellData(rowDoc)).toBe(choices[0].id);
     });
 
+    const created = getSelectOptions(selectField);
     const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
 
     expect(history.canUndo()).toBe(true);
@@ -314,9 +321,9 @@ describe('database cell component history wiring', () => {
     act(() => {
       history.redo();
     });
-    expect(getSelectOptions(selectField).map(({ id }) => id)).toEqual(['Cell option']);
-    expect(columns.toJSON().map(({ id }) => id)).toEqual(['Cell option']);
-    expect(getCellData(rowDoc)).toBe('Cell option');
+    expect(getSelectOptions(selectField)).toEqual(created);
+    expect(columns.toJSON().map(({ id }) => id)).toEqual([created[0].id]);
+    expect(getCellData(rowDoc)).toBe(created[0].id);
   });
 
   it.each([
