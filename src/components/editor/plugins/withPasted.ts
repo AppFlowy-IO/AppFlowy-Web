@@ -199,15 +199,11 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
       return handleMarkdownPaste(editor, text);
     }
 
-    // If not URL and not Markdown, insert as plain text
-    const point = editor.selection?.anchor as BasePoint;
+    if (!editor.selection) return false;
 
-    if (point) {
-      Transforms.insertNodes(editor, { text }, { at: point, select: true, voids: false });
-      return true;
-    }
-
-    return false;
+    // Passing the whole range lets Slate replace a forward or backward selection.
+    Transforms.insertNodes(editor, { text }, { at: editor.selection, select: true, voids: false });
+    return true;
   }
 
   const fragmentBlocks = parsePlainTextFragments(text);

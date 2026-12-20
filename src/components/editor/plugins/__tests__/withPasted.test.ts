@@ -79,6 +79,23 @@ describe('withPasted', () => {
     window.history.pushState({}, '', `/app/${workspaceId}/${currentDocumentViewId}`);
   });
 
+  it.each([
+    { anchor: 1, focus: 5, old: 'A今日會議B', paste: '週三審核' },
+    { anchor: 6, focus: 1, old: 'A今日の予報B', paste: '明日の予報' },
+    { anchor: 0, focus: 6, old: '오후의 회의', paste: '오전 점검' },
+    { anchor: 3, focus: 3, old: 'red blue', paste: ' paper' },
+  ])('replaces the plain-text selection from $anchor to $focus in $old', ({ anchor, focus, old, paste }) => {
+    const editor = createEditorWithParagraph(old);
+    const start = Math.min(anchor, focus);
+    const end = Math.max(anchor, focus);
+
+    editor.selection = { anchor: { path: [0, 0], offset: anchor }, focus: { path: [0, 0], offset: focus } };
+    expect(editor.insertTextData(createPasteData(paste))).toBe(true);
+    expect(paragraphLeaves(editor).map((leaf) => leaf.text).join('')).toBe(old.slice(0, start) + paste + old.slice(end));
+    expect(editor.selection?.anchor).toEqual({ path: [0, 0], offset: start + paste.length });
+    expect(editor.selection?.focus).toEqual(editor.selection?.anchor);
+  });
+
   it('pastes an internal database page URL as a page mention for the exact view', () => {
     const editor = createEditorWithEmptyParagraph();
 
