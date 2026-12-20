@@ -2,24 +2,28 @@ import { useCallback, useRef } from 'react';
 
 import { FieldType } from '@/application/database-yjs';
 import { getCellDataText } from '@/application/database-yjs/cell.parse';
+import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
+import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import { AIService, ViewService } from '@/application/services/domains';
 import { duplicateRowDocument as duplicateRowDocumentAPI } from '@/application/services/js-services/http/collab-api';
 import {
   DatabasePrompt,
   DatabasePromptField,
-  DatabasePromptRow,
   GenerateAISummaryRowPayload,
   GenerateAITranslateRowPayload,
   LoadRowDocumentOptions,
+  LoadViewMeta,
   RowDocumentSourcePayload,
   Types,
   YDatabase,
+  YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
 import { openRowSubDocument } from '@/application/view-loader';
+import { isDatabaseContainer } from '@/application/view-utils';
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
 import { PromptDatabaseConfiguration } from '@/components/chat';
 import { Log } from '@/utils/log';
@@ -49,11 +53,12 @@ async function waitForSyncOrTimeout(sync: Promise<void>): Promise<void> {
 export function useDatabaseOperations(
   loadView?: (viewId: string, isSubDocument?: boolean, loadAwareness?: boolean) => Promise<YDoc | null>,
   createRow?: (rowKey: string) => Promise<YDoc>,
-  syncAllToServer?: (workspaceId: string) => Promise<void>
+  syncAllToServer?: (workspaceId: string) => Promise<void>,
+  loadViewMeta?: LoadViewMeta
 ) {
   const { currentWorkspaceId, aiEnabled } = useAuthInternal();
 
-  const rowDocsRef = useRef<Map<string, DatabasePromptRow>>(new Map());
+  const rowDocsRef = useRef(new Map<string, YDoc>());
 
   // Generate AI summary for row
   const generateAISummaryForRow = useCallback(
@@ -99,45 +104,46 @@ export function useDatabaseOperations(
     [aiEnabled, currentWorkspaceId]
   );
 
-  // Get rows from database view
   const getRows = useCallback(
     async (viewId: string) => {
-      if (!currentWorkspaceId) return [];
+      if (!currentWorkspaceId || !createRow) return [];
 
       const doc = await loadView?.(viewId);
-      const database = doc?.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase;
+      const database = doc?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase | undefined;
+
+      if (!doc || !database) return [];
+
+      // The picker can save a folder container ID. Only a confirmed container
+      // uses the inline rows. A missing or empty tab must not expand to all rows.
       const view = database.get(YjsDatabaseKey.views).get(viewId);
-      const rowOrders = view?.get(YjsDatabaseKey.row_orders) || [];
+      const inline = getInlineViewRowOrders(database);
+      const selected = view?.get(YjsDatabaseKey.row_orders);
 
-      const rowPromises = rowOrders
-        .map(async (row: { id: string }) => {
-          if (rowDocsRef.current.has(row.id)) {
-            return rowDocsRef.current.get(row.id);
-          }
+      if (!view && !isDatabaseContainer(await loadViewMeta?.(viewId))) return [];
 
-          if (!createRow) return;
+      const orders = materializeVisibleRowOrders((view ? selected : inline)?.toArray(), inline?.toArray()) ?? [];
 
-          const rowKey = getRowKey(doc?.guid || '', row.id);
-          const rowDoc = await createRow(rowKey);
+      return Promise.all(orders.map(async ({ id }) => {
+        const key = getRowKey(doc.guid, id);
+        let row = rowDocsRef.current.get(key);
 
-          const rowSharedRoot = rowDoc?.getMap(YjsEditorKey.data_section);
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const data = rowSharedRoot?.get(YjsEditorKey.database_row) as { [fieldId: string]: any };
+        if (!row) {
+          row = await createRow(key);
+          rowDocsRef.current.set(key, row);
+          row.once('destroy', () => {
+            if (rowDocsRef.current.get(key) === row) rowDocsRef.current.delete(key);
+          });
+        }
 
-          const databaseRow = {
-            id: row.id,
-            data,
-          };
+        // Row documents can open before their first update arrives. A later
+        // refresh can reuse the document even if this wait times out.
+        const loaded = await waitForDatabaseRowHydration(row);
+        const data = loaded?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 
-          rowDocsRef.current.set(row.id, databaseRow);
-
-          return databaseRow;
-        })
-        .filter((p): p is Promise<DatabasePromptRow> => p !== undefined);
-
-      return Promise.all(rowPromises);
+        return data ? { id, data } : undefined;
+      }));
     },
-    [createRow, currentWorkspaceId, loadView]
+    [createRow, currentWorkspaceId, loadView, loadViewMeta]
   );
 
   // Get fields from database view
@@ -207,7 +213,8 @@ export function useDatabaseOperations(
 
       return rows
         .map((row) => {
-          const cells = row?.data.get(YjsDatabaseKey.cells);
+          if (!row) return null;
+          const cells = row.data.get(YjsDatabaseKey.cells);
 
           const nameCell = cells?.get(titleField.id);
           const name = nameCell && titleField ? getCellDataText(nameCell, titleField.data) : '';

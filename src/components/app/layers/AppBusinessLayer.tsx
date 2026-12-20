@@ -1027,7 +1027,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     loadRowDocument,
     createRowDocument,
     duplicateRowDocument,
-  } = useDatabaseOperations(enhancedLoadView, createRow, syncContext.syncAllToServer);
+  } = useDatabaseOperations(enhancedLoadView, createRow, syncContext.syncAllToServer, loadViewMeta);
 
   // ── Focused context values ──────────────────────────────────────────────────
   // Each useMemo has only its own deps, so unrelated changes don't propagate.
