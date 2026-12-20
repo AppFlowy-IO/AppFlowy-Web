@@ -1930,6 +1930,7 @@ export function SlashPanel({
       searchText,
       isInsideSimpleTableCell,
       isInsideAIMeeting,
+      isTemplateDocument: Boolean(templateDraft),
     });
   }, [
     t,
@@ -1952,6 +1953,7 @@ export function SlashPanel({
     editor,
     getIsInsideAIMeeting,
     getIsInsideSimpleTableCell,
+    templateDraft,
     canCreateDashboard,
   ]);
 
