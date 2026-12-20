@@ -460,7 +460,70 @@ describe('InlineCommentSidebar', () => {
     expect(screen.queryByText(/@\[Ada Lovelace\]/)).toBeNull();
   });
 
-  it('renders the deleted placeholder instead of the original content', () => {
+  it('keeps live replies available after deleting their parent and removing its anchor', () => {
+    const focusComment = jest.fn();
+
+    setContext({
+      anchors: new Map(),
+      comments: [
+        comment({ isDeleted: true }),
+        comment({ commentId: 'reply', replyCommentId: 'open-comment', content: 'Meet on Monday' }),
+        comment({ commentId: 'deleted-reply', replyCommentId: 'open-comment', isDeleted: true }),
+      ],
+      focusComment,
+    });
+    render(<InlineCommentSidebar />);
+
+    const parent = screen.getByText('globalComment.hasBeenDeleted');
+
+    expect(screen.queryByText('Open thread')).toBeNull();
+    fireEvent.click(parent);
+    expect(focusComment).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('inline-comment-reply-button')).toBeNull();
+    fireEvent.click(screen.getByTestId('inline-comment-replies-toggle'));
+    expect(screen.getByText('Meet on Monday')).not.toBeNull();
+    expect(screen.getAllByTestId('inline-comment-reply-entry')).toHaveLength(1);
+  });
+
+  it('hides a deleted thread once its last reply is deleted, even if its anchor remains', () => {
+    setContext({
+      comments: [
+        comment({ isDeleted: true }),
+        comment({ commentId: 'reply', replyCommentId: 'open-comment', isDeleted: true }),
+      ],
+    });
+    render(<InlineCommentSidebar />);
+
+    expect(screen.queryByTestId('inline-comment-thread')).toBeNull();
+  });
+
+  it('keeps an unanchored live thread hidden even when it has replies', () => {
+    setContext({
+      anchors: new Map(),
+      comments: [comment(), comment({ commentId: 'reply', replyCommentId: 'open-comment' })],
+    });
+    render(<InlineCommentSidebar />);
+
+    expect(screen.queryByTestId('inline-comment-thread')).toBeNull();
+  });
+
+  it('keeps a deleted parent with replies in its original filter without showing a stale quote', () => {
+    const comments = [
+      comment({ isDeleted: true, isResolved: true }),
+      comment({ commentId: 'reply', replyCommentId: 'open-comment' }),
+    ];
+
+    setContext({ comments });
+    const { rerender } = render(<InlineCommentSidebar />);
+
+    expect(screen.queryByTestId('inline-comment-thread')).toBeNull();
+    setContext({ comments, filter: 'resolved' });
+    rerender(<InlineCommentSidebar />);
+    expect(screen.getByTestId('inline-comment-thread')).not.toBeNull();
+    expect(screen.queryByText('selected text')).toBeNull();
+  });
+
+  it('omits deleted replies from a live thread', () => {
     setContext({
       comments: [
         comment(),
