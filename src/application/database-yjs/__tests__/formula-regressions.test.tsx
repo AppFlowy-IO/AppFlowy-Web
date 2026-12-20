@@ -1375,6 +1375,69 @@ describe('formula property insertions', () => {
   );
 });
 
+describe('formula filter result changes', () => {
+  it.each([false, true])('pauses and resumes a saved number rule without rewriting it (advanced: %s)', async (advanced) => {
+    const f = fixture('20');
+    const filter = dataFilter(NumberFilterCondition.GreaterThan, '40');
+
+    filter.set(YjsDatabaseKey.rollup_target_type, FieldType.Number);
+    if (advanced) {
+      const root = new Y.Map() as YDatabaseFilter;
+
+      root.set(YjsDatabaseKey.id, 'root');
+      root.set(YjsDatabaseKey.filter_type, FilterType.Or);
+      root.set(YjsDatabaseKey.children, Y.Array.from([filter]));
+      f.filters.push([root]);
+    } else {
+      f.filters.push([filter]);
+    }
+
+    const saved = f.filters.toJSON();
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current).toEqual([]));
+    act(() => {
+      f.option('formula').set(YjsDatabaseKey.expression, '"high"');
+    });
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual([f.rowId]));
+    const useRule = advanced ? useAdvancedFilterSelector : useFilterSelector;
+    const chip = renderHook(() => useRule('filter'), { wrapper: f.wrapper });
+
+    expect(chip.result.current).toMatchObject({ rollupTargetFieldType: FieldType.Number, content: '40' });
+    if (advanced) {
+      const panel = renderHook(useAdvancedFiltersSelector, { wrapper: f.wrapper });
+
+      expect(panel.result.current[0]).toMatchObject({ rollupTargetFieldType: FieldType.Number, content: '40' });
+    }
+
+    act(() => {
+      f.option('formula').set(YjsDatabaseKey.expression, '20');
+    });
+    await waitFor(() => expect(result.current).toEqual([]));
+    expect(f.filters.toJSON()).toEqual(saved);
+  });
+
+  it('keeps the original text predicate even when the new result is numeric', () => {
+    const f = fixture('20');
+    const filter = dataFilter(TextFilterCondition.TextContains, '40');
+
+    filter.set(YjsDatabaseKey.rollup_target_type, FieldType.RichText);
+    f.filters.push([filter]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    expect(result.current?.map((row) => row.id)).toEqual([f.rowId]);
+  });
+
+  it('still evaluates old filters without a stored result type', () => {
+    const f = fixture('"high"');
+
+    f.filters.push([dataFilter(TextFilterCondition.TextContains, '40')]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    expect(result.current).toEqual([]);
+  });
+});
+
 describe('date formula filter selectors', () => {
   afterEach(() => updateServerInfo('https://test.appflowy.cloud', SERVER_INFO_LOADING));
 

@@ -51,6 +51,7 @@ import {
   formulaPredicateFieldType,
   formulaResultToDateCell,
   formulaResultToNumberText,
+  savedFormulaPredicateType,
 } from '@/application/database-yjs/formula/filter';
 import type { RollupCellValue } from '@/application/database-yjs/rollup/cache';
 import {
@@ -77,7 +78,10 @@ import { compareTimestampDays, isTimestampInDayRange, isTimestampInSameDay } fro
 export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter, fields?: YDatabaseFields) {
   const fieldId = filter.get(YjsDatabaseKey.field_id);
   const field = fields?.get(fieldId);
-  const fieldType = storedFieldType === FieldType.Formula && field ? formulaPredicateFieldType(field, fields) : storedFieldType;
+  const targetType = filter.get(YjsDatabaseKey.rollup_target_type);
+  const savedType = storedFieldType === FieldType.Formula ? savedFormulaPredicateType(targetType) : undefined;
+  const fieldType =
+    savedType ?? (storedFieldType === FieldType.Formula && field ? formulaPredicateFieldType(field, fields) : storedFieldType);
   const filterType = Number(filter.get(YjsDatabaseKey.filter_type));
   const id = filter.get(YjsDatabaseKey.id);
   const content = filter.get(YjsDatabaseKey.content);
@@ -85,7 +89,6 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
 
   const rollupMetadata =
     fieldType === FieldType.Rollup ? parseRollupFilterMetadata(filter.get(YjsDatabaseKey.rollup_meta)) : undefined;
-  const targetType = filter.get(YjsDatabaseKey.rollup_target_type);
   const rollupTargetFieldType =
     fieldType === FieldType.Rollup && targetType !== undefined ? (Number(targetType) as FieldType) : undefined;
   const value = {
@@ -95,6 +98,7 @@ export function parseFilter(storedFieldType: FieldType, filter: YDatabaseFilter,
     id,
     content,
     ...(fieldType === FieldType.Rollup ? { rollupMetadata, rollupTargetFieldType } : {}),
+    ...(savedType !== undefined ? { rollupTargetFieldType: savedType } : {}),
   };
 
   const predicateType = fieldType === FieldType.Rollup ? rollupPredicateType(value) : fieldType;
@@ -372,6 +376,15 @@ function isDataFilterEffective(filter: YDatabaseFilter, field: YDatabaseField, f
       : actualType === FieldType.Formula
       ? formulaPredicateFieldType(field, fields)
       : actualType;
+
+  if (actualType === FieldType.Formula) {
+    const savedType = savedFormulaPredicateType(filter.get(YjsDatabaseKey.rollup_target_type));
+
+    // Omit an incompatible rule from both AND and OR groups. Keeping the
+    // original filter intact lets it resume when the result type changes back.
+    if (savedType !== undefined && savedType !== fieldType) return false;
+  }
+
   const condition = Number(filter.get(YjsDatabaseKey.condition));
   const content = filter.get(YjsDatabaseKey.content);
 
@@ -742,7 +755,9 @@ function collectFiltersRecursive(
   const persistedRollupTargetFieldType = node.get(YjsDatabaseKey.rollup_target_type);
   let rollupTargetFieldType: FieldType | undefined;
 
-  if (fieldTypeNum === FieldType.Rollup) {
+  if (fieldTypeNum === FieldType.Formula) {
+    rollupTargetFieldType = savedFormulaPredicateType(persistedRollupTargetFieldType);
+  } else if (fieldTypeNum === FieldType.Rollup) {
     rollupTargetFieldType =
       persistedRollupTargetFieldType !== undefined
         ? (Number(persistedRollupTargetFieldType) as FieldType)
