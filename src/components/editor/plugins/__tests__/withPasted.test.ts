@@ -2,6 +2,9 @@ import { createEditor, Element, Text } from 'slate';
 import { ReactEditor, withReact } from 'slate-react';
 
 import { BlockType, MentionType } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
+import * as insert from '@/components/editor/utils/insert-blocks-at-caret';
+import * as server from '@/utils/server-info';
 import { withPasted } from '@/components/editor/plugins/withPasted';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 
@@ -149,5 +152,53 @@ describe('withPasted', () => {
 
     expect(leaves.some((leaf) => 'mention' in leaf)).toBe(false);
     expect(leaves).toContainEqual({ text: url, href: url });
+  });
+});
+
+describe('plain-text paragraph paste limits', () => {
+  function setup(maxUpdate: number, maxSlow?: number) {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    jest.spyOn(server, 'getServerInfoSnapshot').mockReturnValue({
+      status: 'available',
+      info: { enable_page_history: true, max_update_bytes: maxUpdate, max_slow_sync_update_bytes: maxSlow },
+    });
+    jest.spyOn(notify, 'error').mockImplementation(() => undefined);
+    jest.spyOn(insert, 'insertBlocksAtCaret').mockReturnValue(true);
+
+    return createEditorWithParagraph('Keep this');
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('reports an oversized transaction without replacing the current selection', () => {
+    const editor = setup(4 * 1024 * 1024, 16 * 1024 * 1024);
+    const text = ('x'.repeat(99) + '\n').repeat(130_000).trimEnd();
+
+    editor.selection = { anchor: { path: [0, 0], offset: 0 }, focus: { path: [0, 0], offset: 4 } };
+    const selection = editor.selection;
+
+    expect(editor.insertTextData(createPasteData(text))).toBe(true);
+    expect(notify.error).toHaveBeenCalledTimes(1);
+    expect(insert.insertBlocksAtCaret).not.toHaveBeenCalled();
+    expect(paragraphLeaves(editor)).toEqual([{ text: 'Keep this' }]);
+    expect(editor.selection).toEqual(selection);
+  });
+
+  it('uses UTF-8 bytes for multibyte text', () => {
+    const editor = setup(1024);
+
+    expect(editor.insertTextData(createPasteData('上野港'.repeat(130) + '\n부산'))).toBe(true);
+    expect(notify.error).toHaveBeenCalledTimes(1);
+    expect(insert.insertBlocksAtCaret).not.toHaveBeenCalled();
+  });
+
+  it.each([[1024, 4096], [0, 512]])('keeps a supported paste with limits %i and %i', (realtime, slow) => {
+    const editor = setup(realtime, slow);
+
+    expect(editor.insertTextData(createPasteData('上野港'.repeat(130) + '\n부산'))).toBe(true);
+    expect(notify.error).not.toHaveBeenCalled();
+    expect(insert.insertBlocksAtCaret).toHaveBeenCalledTimes(1);
   });
 });
