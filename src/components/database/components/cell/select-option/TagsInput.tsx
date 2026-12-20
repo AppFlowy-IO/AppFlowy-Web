@@ -45,8 +45,8 @@ const baseInputStyles = cn(
 
   'bg-fill-content',
 
-  // Layout
-  'flex min-w-[100px]',
+  // Leave room for a 120px tag without scrolling it out of view on focus.
+  'flex min-w-16 flex-1',
 
   // Typography
   'text-sm',
@@ -232,7 +232,6 @@ const TagsInput = forwardRef<HTMLDivElement, TagInputProps>(
               ref={resolvedInputRef}
               type='text'
               className={cn(
-                'min-w-[100px] flex-1',
                 baseInputStyles,
                 // Invalid state styling (applied via aria-invalid attribute)
                 'aria-invalid:ring-border-error-thick aria-invalid:border-border-error-thick',
