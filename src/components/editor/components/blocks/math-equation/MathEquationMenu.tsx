@@ -21,6 +21,7 @@ import { ReactComponent as TurnIcon } from '@/assets/icons/math-equation/turn-in
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
 import { useAIEnabled } from '@/components/app/app.hooks';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import {
   MathEquationAIAction,
   usePopoverContext,
@@ -45,6 +46,7 @@ export function MathEquationMenu({
 }) {
   const editor = useSlateStatic() as YjsEditor;
   const context = useEditorContext();
+  const isTemplateDocument = useIsTemplateDocument(editor.sharedRoot?.doc);
   const readOnly = useReadOnly();
   const aiEnabled = useAIEnabled();
   const { openMathEquationAI } = usePopoverContext();
@@ -274,7 +276,7 @@ export function MathEquationMenu({
                   {t(label)}
                 </Button>
               ))}
-              {context.addPage && (
+              {context.addPage && !isTemplateDocument && (
                 <Button
                   role='menuitem'
                   variant='ghost'

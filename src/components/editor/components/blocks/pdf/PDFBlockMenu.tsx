@@ -11,6 +11,7 @@ import { BlockType } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
 import { useAIEnabled } from '@/components/app/app.hooks';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { PDFNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -43,6 +44,7 @@ export function PDFBlockMenu({
   const editor = useSlateStatic() as YjsEditor;
   const readOnly = useReadOnly() || editor.isElementReadOnly(node);
   const context = useEditorContext();
+  const isTemplateDocument = useIsTemplateDocument(editor.sharedRoot?.doc);
   const aiEnabled = useAIEnabled();
   const ready = usePDFReady(editor, node.blockId);
   const { openPopover } = usePopoverContext();
@@ -239,7 +241,7 @@ export function PDFBlockMenu({
           {submenu?.type === 'ai' && <PDFAIMenuItems canSummarize={ready} onAction={action} />}
           {submenu?.type === 'turn' && (
             <PDFMenuRow
-              disabled={!context.addPage || !!node.data.pending_upload_id}
+              disabled={!context.addPage || isTemplateDocument || !!node.data.pending_upload_id}
               onClick={() =>
                 run((live) => {
                   const entry = findSlateEntryByBlockId(editor, live.blockId);
