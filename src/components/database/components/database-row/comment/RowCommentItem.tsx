@@ -175,7 +175,7 @@ function RowCommentItem({
       <div
         data-testid={'row-comment-item'}
         className={cn(
-          'group relative grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-y-1 rounded-lg p-2 transition-colors hover:bg-fill-content-hover',
+          'group relative grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-lg px-2 py-2 transition-colors hover:bg-fill-content-hover',
           !isParent && 'ml-10'
         )}
       >
@@ -189,23 +189,23 @@ function RowCommentItem({
         </div>
 
         {/* Header: author + time */}
-        <div className={'col-start-2 row-start-1 ml-3 flex min-w-0 flex-wrap items-center gap-x-2'}>
-          <span className={'min-w-0 break-words text-sm font-semibold text-text-primary'}>
-            {getMemberDisplayName(members, comment.authorId)}
-          </span>
+        <div className={'flex flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]'}>
+          <span className={'text-sm font-semibold text-text-primary'}>{getMemberDisplayName(members, comment.authorId)}</span>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span data-testid='row-comment-time' className={'text-xs text-text-tertiary'}>
-                {relativeTime}
-              </span>
+              <span data-testid='row-comment-time' className={'text-xs text-text-tertiary'}>{relativeTime}</span>
             </TooltipTrigger>
             <TooltipContent>{fullTime}</TooltipContent>
           </Tooltip>
-          {wasEdited && <span className={'text-xs text-text-tertiary'}>{t('rowComment.edited')}</span>}
-          {comment.isResolved && <span className='text-xs text-text-tertiary'>{t('rowComment.resolved')}</span>}
+          {wasEdited && (
+            <span className={'text-xs text-text-tertiary'}>{t('rowComment.edited')}</span>
+          )}
+          {comment.isResolved && (
+            <span className='text-xs text-text-tertiary'>{t('rowComment.resolved')}</span>
+          )}
         </div>
 
-        <div className={'col-span-2 col-start-2 row-start-2 ml-3 flex min-w-0 flex-col gap-1'}>
+        <div className={'col-span-2 col-start-2 flex min-w-0 flex-col gap-1'}>
           {/* Comment body or edit mode */}
           {isEditing ? (
             <EditCommentForm
@@ -244,12 +244,12 @@ function RowCommentItem({
           )}
         </div>
 
-        {/* Reserve the toolbar width before hover so long names wrap without moving the timestamp. */}
+        {/* Keep the action column in flow so hovering never moves or covers the timestamp. */}
         {!isEditing && canComment && (
           <div
             data-testid={'row-comment-actions'}
             className={cn(
-              'col-start-3 row-start-1 -mt-5 ml-2 flex items-center gap-0.5 self-start rounded-lg border border-border-primary bg-background-primary p-0.5 shadow-sm',
+              'col-start-3 row-start-1 flex items-center gap-0.5 self-start rounded-lg border border-border-primary bg-background-primary p-0.5 shadow-sm',
               !actionsForceVisible && 'invisible group-hover:visible'
             )}
           >
