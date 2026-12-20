@@ -79,6 +79,7 @@ jest.mock('react-i18next', () => ({
 const mockUseRowsByGroup = useRowsByGroup as jest.MockedFunction<typeof useRowsByGroup>;
 const loadingResult = {
   columns: [],
+  allColumns: [],
   fieldId: 'status-field-id',
   groupResult: new Map(),
   groupRowsReady: false,
@@ -192,7 +193,9 @@ describe('Board group loading state', () => {
 
   it('tells the drag and drop that the board is sorted (WP09 §1.4)', () => {
     mockSorts = [{ id: 'sort-estimate' }];
-    mockUseRowsByGroup.mockReturnValue({ ...loadingResult, groupRowsReady: true });
+    const hidden = { id: 'done', visible: false, visibleExplicit: true };
+
+    mockUseRowsByGroup.mockReturnValue({ ...loadingResult, allColumns: [hidden], groupRowsReady: true });
 
     render(<Group groupId='status-group-id' />);
 
@@ -201,7 +204,8 @@ describe('Board group loading state', () => {
       [],
       expect.any(Function),
       'status-field-id',
-      true
+      true,
+      [hidden]
     );
   });
 });

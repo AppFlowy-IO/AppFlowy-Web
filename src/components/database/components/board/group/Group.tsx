@@ -40,7 +40,7 @@ export interface GroupProps {
 }
 
 export const Group = ({ groupId }: GroupProps) => {
-  const { columns, groupResult, fieldId, groupRowsReady, notFound, groupingRows } = useRowsByGroup(groupId);
+  const { columns, allColumns, groupResult, fieldId, groupRowsReady, notFound, groupingRows } = useRowsByGroup(groupId);
   const searchQuery = useDatabaseSearchQuery();
 
   if (notFound) return <BoardNoGroup fieldId={fieldId} />;
@@ -60,6 +60,7 @@ export const Group = ({ groupId }: GroupProps) => {
     <HydratedGroup
       groupId={groupId}
       columns={columns}
+      allColumns={allColumns}
       groupResult={groupResult}
       groupingRows={groupingRows}
       fieldId={fieldId}
@@ -79,13 +80,22 @@ function countGroupRows(groupResult: Map<string, Row[]>) {
 
 interface HydratedGroupProps extends GroupProps {
   columns: GroupColumn[];
+  allColumns: GroupColumn[];
   groupResult: Map<string, Row[]>;
   groupingRows: Record<RowId, YDoc>;
   fieldId: string;
   groupRowsReady: boolean;
 }
 
-const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, groupRowsReady }: HydratedGroupProps) => {
+const HydratedGroup = ({
+  groupId,
+  columns,
+  allColumns,
+  groupResult,
+  groupingRows,
+  fieldId,
+  groupRowsReady,
+}: HydratedGroupProps) => {
   const context = useDatabaseContext();
   // Sorts order the cards inside each column (WP09 §1.4), so drag places by the sort.
   const sorted = useSortsSelector().length > 0;
@@ -136,7 +146,7 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
     [createCard]
   );
 
-  const { contextValue, scrollableRef: ref } = useColumnsDrag(groupId, columns, getCards, fieldId, sorted);
+  const { contextValue, scrollableRef: ref } = useColumnsDrag(groupId, columns, getCards, fieldId, sorted, allColumns);
 
   const bottomScrollbarRef = useRef<HTMLDivElement>(null);
   const [isHover, setIsHover] = useState(false);
