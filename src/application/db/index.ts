@@ -27,6 +27,7 @@ import {
 } from '@/application/db/tables/workspace_member_profiles';
 import { YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
+import { WEB_POLICY_DATABASE } from '@/utils/web-session';
 
 import {
   DATABASE_CACHE_EPOCH_PREFIX,
@@ -1669,7 +1670,7 @@ function clearDatabaseCheckpointsForDeletedDatabases(results: Array<{ name: stri
 }
 
 export async function clearData() {
-  const databases = await indexedDB.databases();
+  const databases = (await indexedDB.databases()).filter(({ name }) => name !== WEB_POLICY_DATABASE);
 
   const deleteDatabase = async (dbInfo: IDBDatabaseInfo): Promise<{ name: string; deleted: boolean }> => {
     const dbName = dbInfo.name;

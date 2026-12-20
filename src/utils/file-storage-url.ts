@@ -1,6 +1,7 @@
 import isURL from 'validator/lib/isURL';
 
 import { getConfigValue } from '@/utils/runtime-config';
+import { usesWebSession } from '@/utils/web-session';
 
 const UUID_PATH_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const PUBLIC_FORM_UPLOAD_PATH = new RegExp(
@@ -18,6 +19,21 @@ const PUBLIC_FORM_UPLOAD_PATH = new RegExp(
  */
 function getFileStorageBaseUrl(): string {
   return getConfigValue('APPFLOWY_BASE_URL', '') + '/api/file_storage';
+}
+
+// Shared document data must keep the canonical Cloud URL so it also works
+// for native clients. Only the actual Web fetch uses the session route.
+function sessionCloudBase(): URL | undefined {
+  const configured = usesWebSession() && window.__APP_CONFIG__?.APPFLOWY_BASE_URL;
+
+  if (!configured) return;
+  try {
+    const url = new URL(configured, window.location.origin);
+
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash) return url;
+  } catch {
+    return;
+  }
 }
 
 export function isFileURL(url: string): boolean {
@@ -47,11 +63,25 @@ export function resolveAuthenticatedFileRoute(value: string): AuthenticatedFileR
 
   try {
     const base = new URL(configured || window.location.origin);
-    const url = new URL(value, base.origin);
-
-    if (!['https:', 'http:'].includes(url.protocol) || url.origin !== base.origin || url.username || url.password) return;
-
     const prefix = base.pathname.replace(/\/$/, '');
+    let url = new URL(value, base.origin);
+
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return;
+    if (usesWebSession()) {
+      const cloud = sessionCloudBase();
+      const source = cloud?.pathname.replace(/\/+$/, '') ?? '';
+      const sameWeb = url.origin === base.origin;
+      const path = (sameWeb || url.origin === cloud?.origin) && url.pathname.startsWith(source + '/')
+        ? url.pathname.slice(source.length)
+        : sameWeb ? url.pathname : '';
+
+      if (path.startsWith('/api/file_storage/') || PUBLIC_FORM_UPLOAD_PATH.test(path)) {
+        url = new URL(prefix + path + url.search + url.hash, base.origin);
+      }
+    }
+
+    if (url.origin !== base.origin) return;
+
     const storage = `${prefix}/api/file_storage`;
 
     if (url.pathname === storage || url.pathname.startsWith(`${storage}/`)) return { url: url.href, kind: 'storage' };
@@ -88,8 +118,10 @@ export function getAppFlowyBlobUrl(workspaceId: string, parentDir: string, fileI
  * @returns Complete file URL
  */
 export function getAppFlowyFileUrl(workspaceId: string, viewId: string, fileId: string): string {
-  console.warn('URL should be valid - seeing this indicates a bug');
-  return `${getFileStorageBaseUrl()}/${workspaceId}/v1/blob/${viewId}/${fileId}`;
+  const cloud = sessionCloudBase();
+  const base = cloud ? cloud.href.replace(/\/+$/, '') + '/api/file_storage' : getFileStorageBaseUrl();
+
+  return `${base}/${workspaceId}/v1/blob/${viewId}/${fileId}`;
 }
 
 /**

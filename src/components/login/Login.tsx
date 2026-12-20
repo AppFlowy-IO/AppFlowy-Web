@@ -13,6 +13,7 @@ import { readCachedLoginProviders, writeCachedLoginProviders } from '@/component
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { getPlatform } from '@/utils/platform';
+import { usesWebSession } from '@/utils/web-session';
 
 /** Providers the email form already covers, so they do not imply an SSO block. */
 const EMAIL_FIRST_PROVIDERS: LoginProviderId[] = [AuthProvider.EMAIL, AuthProvider.PASSWORD, AuthProvider.MAGIC_LINK];
@@ -121,22 +122,24 @@ export function Login({ redirectTo }: { redirectTo: string }) {
           customProviders={loginProviders.customProviders}
           ldapProviders={loginProviders.ldapProviders}
         />
-        <div className={'flex items-center gap-1 text-sm text-text-secondary'}>
-          <span>{t('signIn.dontHaveAnAccount')}</span>
-          <Button
-            variant={'link'}
-            onClick={() => {
-              window.location.href = buildLoginUrl({
-                action: LOGIN_ACTION.SIGN_UP_PASSWORD,
-                redirectTo,
-              });
-            }}
-            className={'px-0 text-text-secondary underline'}
-            data-testid='login-create-account-button'
-          >
-            {t('signIn.createAccount')}
-          </Button>
-        </div>
+        {!usesWebSession() && (
+          <div className={'flex items-center gap-1 text-sm text-text-secondary'}>
+            <span>{t('signIn.dontHaveAnAccount')}</span>
+            <Button
+              variant={'link'}
+              onClick={() => {
+                window.location.href = buildLoginUrl({
+                  action: LOGIN_ACTION.SIGN_UP_PASSWORD,
+                  redirectTo,
+                });
+              }}
+              className={'px-0 text-text-secondary underline'}
+              data-testid='login-create-account-button'
+            >
+              {t('signIn.createAccount')}
+            </Button>
+          </div>
+        )}
       </div>
 
       <div

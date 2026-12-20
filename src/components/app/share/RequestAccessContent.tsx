@@ -13,6 +13,7 @@ import { useCurrentUser } from '@/components/main/app.hooks';
 import { useErrorCatalogRevision } from '@/components/main/hooks/useServerErrorCatalog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { nativePageLink } from '@/utils/native-app-link';
 
 const REPEAT_REQUEST_CODE = 1043;
 
@@ -44,6 +45,7 @@ export function RequestAccessContent({
   // Use props if provided, otherwise fall back to hooks
   const viewId = propViewId || appViewId;
   const workspaceId = propWorkspaceId || currentWorkspaceId;
+  const guestLink = isGuest && nativePageLink({ workspaceId, viewId, email: currentUser?.email, searchParams });
 
   const handleSendRequest = async () => {
     try {
@@ -84,13 +86,8 @@ export function RequestAccessContent({
   };
 
   useEffect(() => {
-    if (isGuest && currentUser) {
-      window.open(
-        `appflowy-flutter://open-page?workspace_id=${workspaceId}&view_id=${viewId}&email=${currentUser.email}`,
-        '_self'
-      );
-    }
-  }, [isGuest, workspaceId, viewId, currentUser]);
+    if (guestLink) window.open(guestLink, '_self');
+  }, [guestLink]);
 
   const description = isGuest
     ? `${t(
@@ -166,6 +163,11 @@ export function RequestAccessContent({
             {description}
           </div>
           <div className='flex w-[320px] flex-col gap-[10px]'>
+            {guestLink && (
+              <Button asChild size='lg' className='w-full min-w-full' variant='outline'>
+                <a href={guestLink} referrerPolicy='no-referrer'>{t('openInApp')}</a>
+              </Button>
+            )}
             <Button
               onClick={handleSendRequest}
               disabled={loading}

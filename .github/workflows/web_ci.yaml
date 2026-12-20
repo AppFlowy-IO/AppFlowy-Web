@@ -60,6 +60,13 @@ jobs:
         run: |
           pnpm run type-check:mcp-tests
 
+      - name: Check Web session startup and authentication
+        run: |
+          pnpm exec jest --no-coverage --runInBand --runTestsByPath \
+            src/utils/__tests__/{web-bootstrap,web-policy,runtime-config-value}.test.ts \
+            src/application/session/__tests__/{sign-out,token}.test.ts \
+            src/application/services/js-services/http/__tests__/{gotrue,auth-recovery}.test.ts
+
       - name: Build Storybook
         run: |
           pnpm run build-storybook
@@ -84,6 +91,8 @@ jobs:
   docker-runtime-test:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
+    env:
+      TEST_POLICY_KEYS: '{"https://ci-backend.example.com":{"ci":"bKt_yPTNUxVaHk5xFAAgcN_f0XX8yNMZGyPlNpuikp8"}}'
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +127,8 @@ jobs:
             -e APPFLOWY_GOTRUE_BASE_URL=https://ci-backend.example.com/gotrue \
             -e APPFLOWY_WS_BASE_URL=wss://ci-backend.example.com/ws/v2 \
             -e APPFLOWY_MCP_BASE_URL=https://mcp.ci-backend.example.com \
+            -e APPFLOWY_WEB_BFF_ENABLED=true \
+            -e APPFLOWY_WEB_POLICY_KEYS="$TEST_POLICY_KEYS" \
             appflowy-web-test:ci
 
       - name: Wait for server to be ready
@@ -150,6 +161,9 @@ jobs:
 
           echo "$HTML" | grep -q "APPFLOWY_MCP_BASE_URL:'https://mcp.ci-backend.example.com'" || (echo "ERROR: APPFLOWY_MCP_BASE_URL not correctly injected" && exit 1)
           echo "✓ APPFLOWY_MCP_BASE_URL correctly injected"
+          echo "$HTML" | grep -Fq "APPFLOWY_WEB_BFF_ENABLED='true'"
+          PINS=$(printf '%s' "$TEST_POLICY_KEYS" | base64 -w0)
+          echo "$HTML" | grep -Fq "APPFLOWY_WEB_POLICY_KEYS=atob('$PINS')"
           
           echo "All runtime configuration values verified successfully!"
 

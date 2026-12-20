@@ -16,6 +16,11 @@ suppresses the legacy build value. Docker deployments continue to inject their e
 settings at startup, which take priority over the build. An empty runtime MCP override lets
 Cloud advertise the MCP origin.
 
+For deployments using signed sign-in policies, provision public Ed25519 keys with
+`APPFLOWY_WEB_POLICY_KEYS` at runtime or `APPFLOWY_PUBLIC_WEB_POLICY_KEYS` at build time.
+See [automatic Web session selection](WEB_SESSIONS.md#automatic-web-session-selection)
+for the expected key format, startup checks and rollout order.
+
 Treat every value in this list as public. Use only browser credentials intended for the
 configured sites and APIs. Keep server credentials, internal service addresses, operational
 runbooks and incident evidence out of this repository. Document client behavior, public

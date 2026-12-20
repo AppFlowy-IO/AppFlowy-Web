@@ -5,6 +5,7 @@ import { Box, Button, Checkbox, List, ListItemButton, ListItemIcon, ListItemText
 import { useEffect, useState } from 'react';
 
 import { notify } from '@/components/_shared/notify';
+import { WEB_POLICY_DATABASE } from '@/utils/web-session';
 
 const MAX_DELETE = 50;
 const IndexedDBCleaner = () => {
@@ -16,7 +17,7 @@ const IndexedDBCleaner = () => {
     const fetchDatabases = async () => {
       const dbs = await window.indexedDB.databases();
 
-      setDatabases(dbs.map((db) => db.name || '').filter(Boolean));
+      setDatabases(dbs.map((db) => db.name || '').filter((name) => name && name !== WEB_POLICY_DATABASE));
     };
 
     void fetchDatabases();

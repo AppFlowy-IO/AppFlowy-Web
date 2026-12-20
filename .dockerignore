@@ -5,6 +5,8 @@
 
 # Node
 node_modules
+**/node_modules
+**/.npm-cache
 npm-debug.log
 yarn-error.log
 
@@ -36,4 +38,4 @@ doc
 # Docker
 Dockerfile
 .dockerignore
-docker-compose*.yml 
+docker-compose*.yml

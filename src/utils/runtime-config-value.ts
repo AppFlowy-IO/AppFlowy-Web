@@ -1,7 +1,7 @@
 import type publicBuildSettings from '../config/public-build-settings.json';
 
 /** Same keys for the browser build and Docker's window.__APP_CONFIG__. */
-export type RuntimeConfig = Partial<Record<keyof typeof publicBuildSettings, string>>;
+export type RuntimeConfig = Partial<Record<keyof typeof publicBuildSettings | 'APPFLOWY_WEB_BFF_ENABLED', string>>;
 
 /**
  * Keys a deployment may leave empty on purpose. The Docker entrypoints inject
@@ -24,6 +24,15 @@ export function resolveConfigValue(
   runtimeConfig: RuntimeConfig | undefined,
   buildEnv: RuntimeConfig
 ): string {
+  if (runtimeConfig?.APPFLOWY_WEB_BFF_ENABLED === 'true' && typeof window !== 'undefined') {
+    const base = window.location.origin + '/_af';
+
+    if (key === 'APPFLOWY_BASE_URL') return base;
+    if (key === 'APPFLOWY_GOTRUE_BASE_URL') return base + '/auth';
+    if (key === 'APPFLOWY_WS_BASE_URL') return base.replace(/^http/, 'ws') + '/ws/v2';
+    if (key === 'APPFLOWY_MCP_BASE_URL') return '';
+  }
+
   const runtimeValue = runtimeConfig?.[key];
 
   // An entrypoint that did not substitute its template leaves `${KEY}` behind.

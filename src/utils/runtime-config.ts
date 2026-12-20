@@ -21,6 +21,16 @@ export function getConfigValue(key: keyof RuntimeConfig, defaultValue: string): 
   );
 }
 
+/** The pinned API origin is the deployment address, before same-origin /_af routing. */
+export function configuredCloudURL(): string {
+  return resolveConfigValue(
+    'APPFLOWY_BASE_URL',
+    window.location.origin,
+    { ...window.__APP_CONFIG__, APPFLOWY_WEB_BFF_ENABLED: 'false' },
+    typeof __APPFLOWY_PUBLIC_CONFIG__ === 'undefined' ? {} : __APPFLOWY_PUBLIC_CONFIG__
+  );
+}
+
 /**
  * Keep Vite's `import.meta.env` access behind this module so CommonJS Jest
  * suites can replace it through the existing runtime-config module mapping.

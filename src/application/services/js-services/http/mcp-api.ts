@@ -25,6 +25,7 @@ import {
 import { Log } from '@/utils/log';
 import { getConfigValue } from '@/utils/runtime-config';
 import { getServerInfoSnapshot, type ServerInfoState } from '@/utils/server-info';
+import { usesWebSession } from '@/utils/web-session';
 
 import { isAuthRefreshFailure } from './auth-refresh-error';
 import { refreshToken } from './gotrue';
@@ -610,6 +611,8 @@ let mcpConfigurationSnapshot: { serverInfo: ServerInfoState; override: string; v
  * `useSyncExternalStore` snapshot (`useMcpConfiguration`).
  */
 export function getMcpConfiguration(): McpConfiguration {
+  // Session markers must never be sent to a separately discovered MCP origin.
+  if (usesWebSession()) return MCP_NOT_CONFIGURED;
   const serverInfo = getServerInfoSnapshot();
   const override = getMcpBaseUrlOverride();
   const previous = mcpConfigurationSnapshot;

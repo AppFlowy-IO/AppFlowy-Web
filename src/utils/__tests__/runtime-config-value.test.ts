@@ -3,6 +3,21 @@ import { resolveConfigValue } from '../runtime-config-value';
 const BUILD = { APPFLOWY_BASE_URL: 'https://build.example.com', APPFLOWY_MCP_BASE_URL: 'http://localhost:8002' };
 
 describe('resolveConfigValue', () => {
+  it('routes hosted sessions to the same origin even with explicit external build and runtime settings', () => {
+    const runtime = {
+      ...BUILD,
+      APPFLOWY_WEB_BFF_ENABLED: 'true',
+      APPFLOWY_WS_BASE_URL: 'wss://cloud.example/ws/v2',
+      APPFLOWY_GOTRUE_BASE_URL: 'https://cloud.example/gotrue',
+    };
+    const base = window.location.origin + '/_af';
+
+    expect(resolveConfigValue('APPFLOWY_BASE_URL', '', runtime, BUILD)).toBe(base);
+    expect(resolveConfigValue('APPFLOWY_GOTRUE_BASE_URL', '', runtime, BUILD)).toBe(base + '/auth');
+    expect(resolveConfigValue('APPFLOWY_WS_BASE_URL', '', runtime, BUILD)).toBe(base.replace(/^http/, 'ws') + '/ws/v2');
+    expect(resolveConfigValue('APPFLOWY_MCP_BASE_URL', '', runtime, BUILD)).toBe('');
+  });
+
   it('prefers the injected runtime value, then the build, then the default', () => {
     expect(
       resolveConfigValue('APPFLOWY_BASE_URL', 'fallback', { APPFLOWY_BASE_URL: 'https://runtime.example.com' }, BUILD)
