@@ -175,12 +175,12 @@ function RowCommentItem({
       <div
         data-testid={'row-comment-item'}
         className={cn(
-          'group relative flex gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-fill-content-hover',
+          'group relative grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-y-1 rounded-lg p-2 transition-colors hover:bg-fill-content-hover',
           !isParent && 'ml-10'
         )}
       >
         {/* Avatar with connecting lines — negative margin extends lines through parent padding */}
-        <div className={'-my-2 flex w-8 flex-shrink-0 flex-col items-center'}>
+        <div className={'row-span-2 -my-2 flex flex-col items-center'}>
           <div className={cn('w-px flex-1', isFirst || !isParent ? 'bg-transparent' : 'bg-border-primary')} />
           <div className={'flex-shrink-0 py-1'}>
             <MemberAvatar uid={comment.authorId} size={'md'} />
@@ -188,25 +188,24 @@ function RowCommentItem({
           <div className={cn('w-px flex-1', isLast || !isParent ? 'bg-transparent' : 'bg-border-primary')} />
         </div>
 
-        {/* Content */}
-        <div className={'flex min-w-0 flex-1 flex-col gap-1'}>
-          {/* Header: author + time */}
-          <div className={'flex items-center gap-2'}>
-            <span className={'text-sm font-semibold text-text-primary'}>{getMemberDisplayName(members, comment.authorId)}</span>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className={'text-xs text-text-tertiary'}>{relativeTime}</span>
-              </TooltipTrigger>
-              <TooltipContent>{fullTime}</TooltipContent>
-            </Tooltip>
-            {wasEdited && (
-              <span className={'text-xs text-text-tertiary'}>{t('rowComment.edited')}</span>
-            )}
-            {comment.isResolved && (
-              <span className='text-xs text-text-tertiary'>{t('rowComment.resolved')}</span>
-            )}
-          </div>
+        {/* Header: author + time */}
+        <div className={'col-start-2 row-start-1 ml-3 flex min-w-0 flex-wrap items-center gap-x-2'}>
+          <span className={'min-w-0 break-words text-sm font-semibold text-text-primary'}>
+            {getMemberDisplayName(members, comment.authorId)}
+          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span data-testid='row-comment-time' className={'text-xs text-text-tertiary'}>
+                {relativeTime}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{fullTime}</TooltipContent>
+          </Tooltip>
+          {wasEdited && <span className={'text-xs text-text-tertiary'}>{t('rowComment.edited')}</span>}
+          {comment.isResolved && <span className='text-xs text-text-tertiary'>{t('rowComment.resolved')}</span>}
+        </div>
 
+        <div className={'col-span-2 col-start-2 row-start-2 ml-3 flex min-w-0 flex-col gap-1'}>
           {/* Comment body or edit mode */}
           {isEditing ? (
             <EditCommentForm
@@ -245,9 +244,15 @@ function RowCommentItem({
           )}
         </div>
 
-        {/* Hover actions — CSS-driven visibility, matching Flutter desktop */}
+        {/* Reserve the toolbar width before hover so long names wrap without moving the timestamp. */}
         {!isEditing && canComment && (
-          <div data-testid={'row-comment-actions'} className={cn('absolute -top-3 right-2 items-center gap-0.5 rounded-lg border border-border-primary bg-background-primary p-0.5 shadow-sm', actionsForceVisible ? 'flex' : 'hidden group-hover:flex')}>
+          <div
+            data-testid={'row-comment-actions'}
+            className={cn(
+              'col-start-3 row-start-1 -mt-5 ml-2 flex items-center gap-0.5 self-start rounded-lg border border-border-primary bg-background-primary p-0.5 shadow-sm',
+              !actionsForceVisible && 'invisible group-hover:visible'
+            )}
+          >
             {/* Emoji reaction picker */}
             <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
               <Tooltip>
