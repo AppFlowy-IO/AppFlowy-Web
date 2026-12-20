@@ -212,6 +212,7 @@ function DateTimeCellPicker({
       <PopoverContent
         data-testid='datetime-picker-popover'
         avoidCollisions={true}
+        collisionPadding={8}
         {...(layout === DatabaseViewLayout.Calendar
           ? {
               side: 'right',
@@ -223,7 +224,7 @@ function DateTimeCellPicker({
             })}
         onClick={(e) => e.stopPropagation()}
         onCloseAutoFocus={(e) => e.preventDefault()}
-        className={'w-[260px] overflow-y-auto'}
+        className={'max-h-[var(--radix-popover-content-available-height)] w-[260px] overflow-y-auto'}
       >
         {property && (
           <>
