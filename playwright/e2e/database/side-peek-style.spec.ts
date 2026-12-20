@@ -70,6 +70,11 @@ test('matches Figma peek typography, icon placement and toolbar reveal across mo
   await expect.soft(opener).toHaveCSS('width', '26px', { timeout: 1000 });
   await expect.soft(opener).toHaveCSS('height', '26px', { timeout: 1000 });
   await expect(opener).toHaveCSS('border-radius', '6px');
+  const name = page.getByTestId(`grid-cell-${rowId}-${fieldId}`).locator('.text-cell');
+  const textRight = await name.evaluate((element) => element.getBoundingClientRect().right);
+  const openerLeft = await opener.evaluate((element) => element.getBoundingClientRect().left);
+
+  expect(textRight).toBeLessThan(openerLeft);
   await opener.hover();
   await expect.soft(page.getByRole('tooltip')).toHaveText('Open as side peek', { timeout: 1000 });
   await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCSS('border-radius', '8px');
