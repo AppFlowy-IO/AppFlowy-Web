@@ -33,10 +33,21 @@ const filings = new WeakMap<MeetingCloud, Filing>();
 const concurrentEdits = new WeakMap<MeetingCloud, MeetingSettings>();
 
 async function openPreferences(page: Page) {
-  await page.getByTestId('workspace-dropdown-trigger').click();
-  await page.getByTestId('settings-button').click();
-  await page.getByTestId('settings-menu-meeting_notes').click();
-  await expect(speakers(page)).toBeVisible();
+  const dialog = page.getByTestId('settings-dialog');
+  const settings = page.getByTestId('settings-button');
+  const attempt = { timeout: 3000 };
+
+  // Opening the first workspace page can remount the menu after sign-in.
+  // Retry only navigation, leaving every settings write outside this block.
+  await expect(async () => {
+    if (!(await dialog.isVisible())) {
+      if (!(await settings.isVisible())) await page.getByTestId('workspace-dropdown-trigger').click(attempt);
+      await settings.click(attempt);
+    }
+
+    await dialog.getByTestId('settings-menu-meeting_notes').click(attempt);
+    await expect(speakers(page)).toBeVisible(attempt);
+  }).toPass({ timeout: 15_000 });
 }
 
 async function submit(page: Page, cloud: MeetingCloud) {
