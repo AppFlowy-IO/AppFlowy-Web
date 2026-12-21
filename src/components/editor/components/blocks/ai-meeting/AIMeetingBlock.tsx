@@ -191,6 +191,7 @@ export const AIMeetingBlock = memo(
         meetingEnabled,
       });
 
+      const isEmptyMeeting = !data.transcript_id && !hasSummary && !hasSource;
       const importer = useAIMeetingImport({
         blockId: node.blockId,
         data,
@@ -198,18 +199,14 @@ export const AIMeetingBlock = memo(
         // Flutter's Transcript position once the imported transcript exists.
         transcriptTabIndex: getFlutterTabKeys({ summary: summaryHasBlocks, transcript: true }).indexOf('transcript'),
         hasTranscript,
+        isEmptyMeeting,
         readOnly,
         enabled: regenerate.isAIEnabled && meetingEnabled,
         onFinished: () => {
           void regenerate.handleTranscriptReady();
         },
       });
-      const showWelcome =
-        !importer.busy &&
-        !regenerate.isRegeneratingSummary &&
-        !data.transcript_id &&
-        !hasSummary &&
-        !hasSource;
+      const showWelcome = isEmptyMeeting && !importer.busy && !regenerate.isRegeneratingSummary;
 
       // --- Tabs ---
       const availableTabs = useMemo(() => {

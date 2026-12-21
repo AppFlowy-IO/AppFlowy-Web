@@ -21,13 +21,6 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
   test.beforeEach(async ({ page }) => {
     setupPageErrorFilter(page);
     await mockServerInfoPreservingCapabilities(page, { ai_enabled: true, enable_meeting: true });
-    // A block on a server with meetings reads the workspace's transcription time. The test
-    // server has no such route, and its 404 puts a second error banner in every block.
-    await page.route('**/api/workspace/*/usage-and-limit', (route) =>
-      route.fulfill({
-        json: { code: 0, data: { ai_transcription_seconds: 0, ai_transcription_seconds_limit: 3600 } },
-      })
-    );
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
@@ -192,6 +185,10 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
   test('retries a failed regeneration and reopens the saved summary with its source', async ({ page, request }) => {
     await setupEditorWithCleanPage(page, request, testEmail);
     await expect.poll(() => areTestUtilitiesAvailable(page)).toBe(true);
+    // A saved meeting must remain usable when the billing gateway is unavailable.
+    await page.route('**/api/workspace/*/usage-and-limit', (route) =>
+      route.fulfill({ status: 404, json: { message: 'Usage endpoint unavailable' } })
+    );
     await page.route('**/api/meeting/summary_templates{,?**}', (route) => route.fulfill({ json: { code: 0, data: null } }));
 
     const attempts: string[] = [];
@@ -216,8 +213,10 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
     });
 
     const block = AIMeetingSelectors.block(page);
-    await AIMeetingSelectors.regenerateButton(page).click();
     const alert = block.getByRole('alert');
+    await expect(block.getByText('Old summary to replace.', { exact: true })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await AIMeetingSelectors.regenerateButton(page).click();
     await expect(alert).toBeVisible();
     await expect(block.getByText('Old summary to replace.', { exact: true })).toBeVisible();
     await alert.getByRole('button', { name: 'Retry' }).click();
@@ -229,6 +228,7 @@ test.describe('AI Meeting Block - Summary Regeneration', () => {
 
     await page.reload();
     await expect(block.getByText('Decisions', { exact: true })).toBeVisible();
+    await expect(alert).toHaveCount(0);
     await expect(block.getByText('Old summary to replace.', { exact: true })).toHaveCount(0);
     await AIMeetingSelectors.refBadge(page, 1).click();
     await page.getByRole('button', { name: /Important discussion\./ }).click();
