@@ -31,6 +31,10 @@ import {
 } from '@/components/app/app.hooks';
 import { Log } from '@/utils/log';
 
+type DeleteTarget =
+  | { workspaceId: string; scope: 'page'; viewId: string }
+  | { workspaceId: string; scope: 'all'; viewIds: ReadonlySet<string> };
+
 function TrashTimestamp({ value }: { value: string | number }) {
   const { i18n } = useTranslation();
   const date = new Date(value);
@@ -54,12 +58,21 @@ function TrashPage() {
   const canManage = useCallback((view: View) => isOwner || view.access_level === AccessLevel.FullAccess, [isOwner]);
   // Bulk actions address the whole list and change row documents before the server responds.
   const canManageAll = Boolean(trashList?.length && trashList.every(canManage));
-  const [deleteViewId, setDeleteViewId] = useState<string | undefined>(undefined);
-  const isDeletingAll = deleteViewId === 'all';
-  const deleteView = useMemo(() => {
-    return trashList?.find((view) => view.view_id === deleteViewId);
-  }, [deleteViewId, trashList]);
-  const canConfirmDelete = isDeletingAll ? canManageAll : Boolean(deleteView && canManage(deleteView));
+  const [pendingDelete, setPendingDelete] = useState<DeleteTarget>();
+  const isDeletingAll = pendingDelete?.scope === 'all';
+  const deleteView = pendingDelete?.scope === 'page'
+    ? trashList?.find((view) => view.view_id === pendingDelete.viewId)
+    : undefined;
+  const canConfirmDelete = pendingDelete?.workspaceId === currentWorkspaceId && (
+    isDeletingAll
+      ? canManageAll && trashList?.length === pendingDelete.viewIds.size &&
+        trashList.every((view) => pendingDelete.viewIds.has(view.view_id))
+      : Boolean(deleteView && canManage(deleteView))
+  );
+
+  // Discard invalid intent so a later refresh cannot reopen a destructive dialog.
+  if (pendingDelete && !canConfirmDelete) setPendingDelete(undefined);
+
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -130,11 +143,13 @@ function TrashPage() {
   );
 
   const handleDelete = useCallback(
-    async (viewId?: string) => {
-      if (!currentWorkspaceId) return;
+    async (target: DeleteTarget) => {
+      if (!currentWorkspaceId || currentWorkspaceId !== target.workspaceId) return;
       try {
+        const viewId = target.scope === 'page' ? target.viewId : undefined;
+
         await applyRowTrashAction(viewId, removeRowsFromDatabase, deleteTrash);
-        setDeleteViewId(undefined);
+        setPendingDelete((current) => current === target ? undefined : current);
         void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after permanently deleting a page', error);
         });
@@ -200,7 +215,9 @@ function TrashPage() {
                   disabled={restoring !== null || !canManage(row)}
                   size={'small'}
                   onClick={() => {
-                    setDeleteViewId(row.view_id);
+                    if (currentWorkspaceId) {
+                      setPendingDelete({ workspaceId: currentWorkspaceId, scope: 'page', viewId: row.view_id });
+                    }
                   }}
                   className={'hover:text-function-error'}
                 >
@@ -232,7 +249,7 @@ function TrashPage() {
         </TableCell>
       );
     },
-    [canManage, handleRestore, restoring, t]
+    [canManage, currentWorkspaceId, handleRestore, restoring, t]
   );
 
   return (
@@ -261,7 +278,15 @@ function TrashPage() {
                 size={'small'}
                 className={'hover:text-function-error'}
                 disabled={restoring !== null || !canManageAll}
-                onClick={() => setDeleteViewId('all')}
+                onClick={() => {
+                  if (currentWorkspaceId) {
+                    setPendingDelete({
+                      workspaceId: currentWorkspaceId,
+                      scope: 'all',
+                      viewIds: new Set(trashList.map((view) => view.view_id)),
+                    });
+                  }
+                }}
                 startIcon={<TrashIcon />}
                 color={'inherit'}
               >
@@ -320,7 +345,7 @@ function TrashPage() {
         cancelText={t('button.cancel')}
         open={canConfirmDelete}
         danger={true}
-        onClose={() => setDeleteViewId(undefined)}
+        onClose={() => setPendingDelete(undefined)}
         title={
           <div className={'flex w-full items-center text-left font-semibold'}>
             {isDeletingAll
@@ -330,8 +355,7 @@ function TrashPage() {
         }
         onOk={() => {
           // A closing dialog can still receive a click during its exit transition.
-          if (!canConfirmDelete || !deleteViewId) return;
-          void handleDelete(isDeletingAll ? undefined : deleteViewId);
+          if (canConfirmDelete && pendingDelete) void handleDelete(pendingDelete);
         }}
         PaperProps={{
           className: 'w-[420px] max-w-[70vw]',

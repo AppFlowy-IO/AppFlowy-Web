@@ -12,14 +12,15 @@ const mockNotifyError = jest.fn();
 const firstRow = { view_id: 'row-page-id', name: 'Row page', created_at: 1, last_edited_time: 1 };
 let mockTrashRows: (typeof firstRow & { access_level?: AccessLevel })[] = [firstRow];
 let mockRole: Role;
+let mockWorkspaceId: string;
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { resolvedLanguage: 'ja-JP' } }),
 }));
 
 jest.mock('@/components/app/app.hooks', () => ({
-  useCurrentWorkspaceId: () => 'workspace-id',
-  useUserWorkspaceInfo: () => ({ selectedWorkspace: { id: 'workspace-id', role: mockRole } }),
+  useCurrentWorkspaceId: () => mockWorkspaceId,
+  useUserWorkspaceInfo: () => ({ selectedWorkspace: { id: mockWorkspaceId, role: mockRole } }),
   useScheduleDeferredCleanup: () => mockScheduleDeferredCleanup,
   useAppTrash: () => ({
     trashList: mockTrashRows,
@@ -127,6 +128,7 @@ function createTrackedLifecycleMutation(marker: string) {
 
 describe('TrashPage row lifecycle ordering', () => {
   beforeEach(() => {
+    mockWorkspaceId = 'workspace-id';
     mockRole = Role.Owner;
     mockTrashRows = [firstRow];
     jest.clearAllMocks();
@@ -178,19 +180,91 @@ describe('TrashPage row lifecycle ordering', () => {
     expect(jest.mocked(restoreSoftDeletedRowsInDatabase).mock.calls[0]?.[2]).toEqual([firstRow.view_id]);
   });
 
-  it('rechecks a pending deletion when Full access changes before confirmation', () => {
+  it.each(['row', 'all'])('cancels a pending %s deletion even if Full access returns', (scope) => {
     mockRole = Role.Member;
     mockTrashRows = [{ ...firstRow, access_level: AccessLevel.FullAccess }];
     const { rerender } = render(<TrashPage />);
 
-    fireEvent.click(screen.getByTestId('trash-delete-button'));
+    fireEvent.click(scope === 'row' ? screen.getByTestId('trash-delete-button') : screen.getByText('trash.deleteAll'));
     expect(screen.getByTestId('confirm-permanent-delete')).toBeTruthy();
     mockTrashRows = [{ ...firstRow, access_level: AccessLevel.ReadAndWrite }];
     rerender(<TrashPage />);
     expect(screen.queryByTestId('confirm-permanent-delete')).toBeNull();
     mockDialogConfirm();
+    mockTrashRows = [{ ...firstRow, access_level: AccessLevel.FullAccess }];
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockDialogConfirm();
     expect(mockLoadView).not.toHaveBeenCalled();
     expect(mockDeleteTrash).not.toHaveBeenCalled();
+  });
+
+  it.each(['row', 'all'])('does not carry a pending %s deletion across workspace changes', (scope) => {
+    const { rerender } = render(<TrashPage />);
+
+    fireEvent.click(scope === 'row' ? screen.getByTestId('trash-delete-button') : screen.getByText('trash.deleteAll'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    mockWorkspaceId = 'another-workspace';
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockWorkspaceId = 'workspace-id';
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockDialogConfirm();
+    expect(mockLoadView).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['empty', []],
+    ['added', [firstRow, { ...firstRow, view_id: 'added' }]],
+    ['replaced', [{ ...firstRow, view_id: 'replacement' }]],
+  ] as const)('cancels Delete All when the set of pages changes (%s)', (_, rows) => {
+    const { rerender } = render(<TrashPage />);
+
+    fireEvent.click(screen.getByText('trash.deleteAll'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    mockTrashRows = [...rows];
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockDialogConfirm();
+    mockTrashRows = [{ ...firstRow, view_id: 'new' }];
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockTrashRows = [firstRow];
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mockLoadView).not.toHaveBeenCalled();
+    expect(mockDeleteTrash).not.toHaveBeenCalled();
+  });
+
+  it('keeps Delete All open when a refresh only reorders or renames the same pages', () => {
+    const second = { ...firstRow, view_id: 'second' };
+
+    mockTrashRows = [firstRow, second];
+    const { rerender } = render(<TrashPage />);
+
+    fireEvent.click(screen.getByText('trash.deleteAll'));
+    mockTrashRows = [second, { ...firstRow, name: 'Renamed' }];
+    rerender(<TrashPage />);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('keeps a single deletion on unrelated changes and cancels it when the selected page leaves Trash', () => {
+    const second = { ...firstRow, view_id: 'second' };
+    const { rerender } = render(<TrashPage />);
+
+    fireEvent.click(screen.getByTestId('trash-delete-button'));
+    mockTrashRows = [second, firstRow];
+    rerender(<TrashPage />);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    mockTrashRows = [second];
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockTrashRows = [firstRow, second];
+    rerender(<TrashPage />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockDialogConfirm();
+    expect(mockLoadView).not.toHaveBeenCalled();
   });
 
   it('identifies all pages in the Delete All confirmation even for a single trash entry', () => {
