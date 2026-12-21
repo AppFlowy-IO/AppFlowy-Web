@@ -71,4 +71,27 @@ describe('Markdown conversion history', () => {
     expectSaved(editor);
     editor.disconnect();
   });
+
+  it('leaves an undone shortcut literal when a later shortcut closes in the same leaf', () => {
+    const editor = markdown('Keep ');
+
+    for (const text of ['**', 'one', '**']) editor.insertText(text);
+    expect(Node.string(editor)).toBe('Keep one');
+    editor.undo();
+    expect(Node.string(editor)).toBe('Keep **one**');
+    editor.select(editor.end([0, 0]));
+    for (const text of [' ', '**', 'two', '**', '!']) editor.insertText(text);
+
+    expect(Array.from(Node.texts(editor), ([node]) => node)).toEqual([
+      { text: 'Keep **one** ' },
+      { text: 'two', bold: true },
+      { text: '!' },
+    ]);
+    expectSaved(editor);
+    editor.undo();
+    editor.undo();
+    expect(Node.string(editor)).toBe('Keep **one** **two**');
+    expectSaved(editor);
+    editor.disconnect();
+  });
 });

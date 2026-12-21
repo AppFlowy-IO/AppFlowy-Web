@@ -68,6 +68,17 @@ describe('paired Markdown delimiters', () => {
     editor.disconnect();
   });
 
+  it.each(['**', '__', '~~'])('keeps two consecutive %s pairs literal when there is no text between them', (delimiter) => {
+    const editor = markdown('Literal ');
+
+    editor.insertText(delimiter);
+    editor.insertText(delimiter);
+    editor.insertText(' ');
+    expect(Node.string(editor)).toBe('Literal ' + delimiter.repeat(2) + ' ');
+    expectSaved(editor);
+    editor.disconnect();
+  });
+
   it('keeps code literal', () => {
     const editor = markdown('**code', BlockType.CodeBlock);
 

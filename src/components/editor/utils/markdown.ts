@@ -331,14 +331,6 @@ const rules: Rule[] = [
     type: 'mark',
     match: /\*(.*?)\*|_(.*?)_/,
     format: EditorMarkFormat.Italic,
-    filter: (_editor, match) => {
-      const key = match[0];
-
-      if (key === '**') return true;
-      const text = match[1] || match[2];
-
-      return !text || text.length === 0;
-    },
   },
   {
     type: 'mark',
@@ -349,11 +341,6 @@ const rules: Rule[] = [
     type: 'mark',
     match: /`(.*?)`/,
     format: EditorMarkFormat.Code,
-    filter: (_editor, match) => {
-      const text = match[1];
-
-      return text.length === 0;
-    },
   },
   {
     type: 'mark',
@@ -468,47 +455,44 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
           focus: selection.focus,
         }) + insertText;
 
-      const matches = [...text.matchAll(new RegExp(rule.match, 'g'))];
+      // Only the shortcut closed by this key is eligible. Earlier matches
+      // may have been deliberately restored as literal text with Undo.
+      const match = [...text.matchAll(new RegExp(rule.match, 'g'))].pop();
 
-      const last = matches[matches.length - 1];
+      if (!match || match.index! + match[0].length !== text.length || rule.filter?.(editor, match)) continue;
+      const formatText = match[1] || match[2];
 
-      if (last && last.index! + last[0].length === text.length && matches.every((match) => !rule.filter?.(editor, match))) {
-        // Undo should restore the literal source, including the closing key.
-        // Flush both boundaries so fast typing cannot merge with conversion.
-        Transforms.insertText(editor, insertText);
-        closeHistoryGroup(editor);
-        for (const match of matches.reverse()) {
-          const start = match.index!;
-          const end = start + match[0].length;
-          const matchRange = {
-            anchor: { path, offset: start },
-            focus: { path, offset: end },
-          };
+      // Adjacent delimiters have no content to format. Leave them intact.
+      if (!rule.transform && !formatText) continue;
 
-          Transforms.select(editor, matchRange);
-          editor.delete();
+      // Undo should restore the literal source, including the closing key.
+      // Flush both boundaries so fast typing cannot merge with conversion.
+      Transforms.insertText(editor, insertText);
+      closeHistoryGroup(editor);
+      const start = match.index!;
 
-          if (rule.transform) {
-            rule.transform(editor, match);
-          } else {
-            const formatText = match[1] || match[2];
+      Transforms.select(editor, {
+        anchor: { path, offset: start },
+        focus: { path, offset: text.length },
+      });
+      editor.delete();
 
-            editor.insertText(formatText);
-            Transforms.select(editor, {
-              anchor: { path, offset: start },
-              focus: { path, offset: start + formatText.length },
-            });
-            CustomEditor.toggleMark(editor, { key: rule.format as EditorMarkFormat, value: true });
-          }
-
-          Transforms.collapse(editor, { edge: 'end' });
-          // A closing delimiter ends this mark. Keep unrelated active marks.
-          if (!rule.transform) editor.removeMark(rule.format);
-        }
-
-        closeHistoryGroup(editor);
-        return true;
+      if (rule.transform) {
+        rule.transform(editor, match);
+      } else {
+        editor.insertText(formatText);
+        Transforms.select(editor, {
+          anchor: { path, offset: start },
+          focus: { path, offset: start + formatText.length },
+        });
+        CustomEditor.toggleMark(editor, { key: rule.format as EditorMarkFormat, value: true });
       }
+
+      Transforms.collapse(editor, { edge: 'end' });
+      // A closing delimiter ends this mark. Keep unrelated active marks.
+      if (!rule.transform) editor.removeMark(rule.format);
+      closeHistoryGroup(editor);
+      return true;
     } else if (rule.type === 'symbol') {
       const entry = getBlockEntry(editor);
 
