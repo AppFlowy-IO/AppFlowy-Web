@@ -143,6 +143,24 @@ describe('speaker completion streaming and recovery', () => {
 
   afterEach(() => jest.useRealTimers());
 
+  it('requests only a title when every speaker already has a name', async () => {
+    const { controller, fetchAIAssistant, loadWorkspaceMembers } = setup();
+
+    fetchAIAssistant.mockImplementationOnce(async (_payload, callback) => {
+      callback('{"title":"Search planning"}', '');
+      return { streamPromise: Promise.resolve() };
+    });
+    const result = await inferMeetingSpeakers({
+      request: { fetchAIAssistant }, transcript: 'Annie: Plan the next search release.', defaultSpeakers: {},
+      languageCode: 'en', signal: controller.signal, loadWorkspaceMembers,
+    });
+
+    expect(result).toEqual({ speakers: {}, title: 'Search planning' });
+    expect(fetchAIAssistant).toHaveBeenCalledTimes(1);
+    expect(fetchAIAssistant.mock.calls[0][0].meetingPrompt).toEqual({ operation: 'title', language_code: 'en' });
+    expect(fetchAIAssistant.mock.calls[0][0].customPrompt).toContain('generate a meeting title');
+  });
+
   it('reads cumulative answer chunks and ignores assistant comments', async () => {
     const { fetchAIAssistant, run } = setup();
 

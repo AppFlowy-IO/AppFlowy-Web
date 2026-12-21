@@ -404,6 +404,15 @@ export const getSummaryLanguageCode = (raw: unknown) => {
   return SUMMARY_LANGUAGE_OPTIONS.find((option) => option.code === base)?.code ?? DEFAULT_SUMMARY_LANGUAGE;
 };
 
+export const meetingParticipants = (speakerInfoMap?: Record<string, Record<string, unknown>> | null) =>
+  Object.values(speakerInfoMap ?? {}).flatMap((participant) => {
+    const name = typeof participant?.name === 'string' ? participant.name.trim() : '';
+    const email = typeof participant?.email === 'string' ? participant.email.trim() : '';
+
+    return name && email ? [{ name, email }] : [];
+  });
+
+// Compatibility prompt for servers without meeting_prompt_v1.
 export const buildSummaryRegeneratePrompt = ({
   templateId,
   detailId,
@@ -439,15 +448,7 @@ export const buildSummaryRegeneratePrompt = ({
   const hasFixedPrompt = Boolean(activeTemplateConfig.fixedPrompt.trim());
 
   if (hasFixedPrompt) {
-    const participants = Object.values(speakerInfoMap ?? {})
-      .map((participant) => {
-        const name = typeof participant?.name === 'string' ? participant.name.trim() : '';
-        const email = typeof participant?.email === 'string' ? participant.email.trim() : '';
-
-        if (!name || !email) return '';
-        return `- ${name} (email: ${email})`;
-      })
-      .filter((line) => line.length > 0);
+    const participants = meetingParticipants(speakerInfoMap).map(({ name, email }) => `- ${name} (email: ${email})`);
     const participantsSection =
       participants.length > 0
         ? ['Meeting Participants:', ...participants].join('\n')

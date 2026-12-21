@@ -97,6 +97,13 @@ describe('Flutter speaker preprocessing before summary generation', () => {
     expect(preprocess.customPrompt).toContain('Annie is presenting.');
     expect(preprocess.customPrompt).toContain('- Annie Wang');
     expect(preprocess.customPrompt).not.toContain('private@example.com');
+    expect(preprocess.meetingPrompt).toEqual({
+      operation: 'speakers_and_title', language_code: 'fr',
+      speakers: { A: 'Speaker A' }, workspace_members: ['Annie Wang'], notes: expect.stringContaining('Annie is presenting.'),
+    });
+    expect(summary.meetingPrompt).toMatchObject({
+      operation: 'summary', language_code: 'fr', participants: [], speaker_labels: ['Annie Wang'],
+    });
     expect(summary.inputText).toContain(`[BLOCK:${sourceId}] Annie Wang: The search shortcut is broken.`);
     expect(dataStringTOJson(meeting.get(YjsEditorKey.block_data))).toMatchObject({ title: 'Search planning', speaker_info_map: '{"A":{"name":"Annie Wang"}}' });
     expect([...Node.texts(traverseBlock(summaryId, sharedRoot)!)].find(([leaf]) => leaf.reference)?.[0].reference).toEqual({ blockIds: [sourceId], number: 1 });
@@ -418,6 +425,9 @@ describe('transcription to cited summary lifecycle', () => {
     });
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0][0].customPrompt).toContain('Native summary template in EN.');
+    expect(mockFetch.mock.calls[0][0].meetingPrompt).toMatchObject({
+      operation: 'summary', language_code: 'en', template_id: 'interview', detail_id: 'brief',
+    });
     expect(mockFetch.mock.calls[0][0].customPrompt).toContain('Meeting Type Template Prompt: Native interview structure');
     expect(mockFetch.mock.calls[0][0].customPrompt).toContain('Detail Instruction: Native brief instruction');
     expect(mockFetch.mock.calls[0][0].customPrompt).toContain('AFTER its final period');
