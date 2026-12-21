@@ -1,4 +1,4 @@
-import { BasePoint, Editor, Range, Transforms } from 'slate';
+import { BasePoint, Editor, Path, Range, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { ERROR_CODE } from '@/application/constants';
@@ -201,7 +201,24 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
 
     if (!editor.selection) return false;
 
-    // Passing the whole range lets Slate replace a forward or backward selection.
+    const { anchor, focus } = editor.selection;
+
+    if (!Path.equals(Path.parent(anchor.path), Path.parent(focus.path))) {
+      // Slate tracks the end of a replacement range, but merging blocks deletes
+      // that endpoint. Stay before the appended suffix, or use the surviving
+      // paragraph selected by the whole-paragraph deletion handler.
+      const start = Editor.pointRef(editor, Range.start(editor.selection), { affinity: 'backward' });
+
+      try {
+        Transforms.delete(editor);
+        if (start.current) Transforms.select(editor, start.current);
+      } finally {
+        start.unref();
+      }
+
+      if (!editor.selection) return false;
+    }
+
     Transforms.insertNodes(editor, { text }, { at: editor.selection, select: true, voids: false });
     return true;
   }
