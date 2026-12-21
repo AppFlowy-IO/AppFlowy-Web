@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -18,13 +18,44 @@ interface TimelineHeaderProps {
   scroller: HTMLElement | null;
 }
 
+type ObserveLabel = (label: HTMLSpanElement) => () => void;
+
+const ColumnLabel = memo(function ColumnLabel({
+  label,
+  isToday,
+  observe,
+}: Pick<HeaderColumn, 'label' | 'isToday'> & { observe: ObserveLabel }) {
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    if (ref.current) return observe(ref.current);
+  }, [observe]);
+
+  return (
+    <span
+      ref={ref}
+      className={cn(
+        'relative z-[2] whitespace-nowrap',
+        isToday &&
+          'flex h-6 min-w-6 items-center justify-center rounded-300 bg-other-colors-filled-today px-1 font-medium text-text-inverse'
+      )}
+    >
+      {label}
+    </span>
+  );
+});
+
+type HeaderColumnsProps = Pick<TimelineHeaderProps, 'mode' | 'segments' | 'columns' | 'stickyOffset'> & {
+  observeLabel: ObserveLabel;
+};
+
 /**
  * The column (or segment) labels alone. Memoized apart from the drag
  * highlight, which changes on every drag step while the labels only change
  * with the scroll window or the scale.
  */
 const HeaderColumns = memo(
-  ({ mode, segments, columns, stickyOffset }: Omit<TimelineHeaderProps, 'canvasWidth' | 'highlight' | 'scroller'>) => (
+  ({ mode, segments, columns, stickyOffset, observeLabel }: HeaderColumnsProps) => (
     <>
       {mode === 'segments'
         ? segments.map((segment) => (
@@ -53,15 +84,7 @@ const HeaderColumns = memo(
               data-testid={column.isToday ? 'timeline-header-today' : undefined}
             >
               {column.label ? (
-                <span
-                  className={cn(
-                    'relative z-[2] whitespace-nowrap',
-                    column.isToday &&
-                      'flex h-6 min-w-6 items-center justify-center rounded-300 bg-other-colors-filled-today px-1 font-medium text-text-inverse'
-                  )}
-                >
-                  {column.label}
-                </span>
+                <ColumnLabel label={column.label} isToday={column.isToday} observe={observeLabel} />
               ) : null}
             </div>
           ))}
@@ -79,15 +102,25 @@ HeaderColumns.displayName = 'HeaderColumns';
  */
 export const TimelineHeader = memo(
   ({ mode, segments, columns, canvasWidth, highlight, stickyOffset, scroller }: TimelineHeaderProps) => {
-    const header = useRef<HTMLDivElement>(null);
+    const observerRef = useRef<IntersectionObserver | null>(null);
+    const labels = useRef(new Set<HTMLSpanElement>());
+    const observeLabel = useCallback((label: HTMLSpanElement) => {
+      labels.current.add(label);
+      observerRef.current?.observe(label);
+      return () => {
+        labels.current.delete(label);
+        observerRef.current?.unobserve(label);
+      };
+    }, []);
 
-    useEffect(() => {
-      if (!scroller || !header.current || mode !== 'cells') return;
+    useLayoutEffect(() => {
+      if (!scroller || mode !== 'cells' || typeof IntersectionObserver === 'undefined') return;
 
       // A partly visible date can read as a different day (15 as 5). Observe
       // the label itself, since a clipped column can still fit its whole label.
       const observer = new IntersectionObserver(
         (entries) => {
+          if (observerRef.current !== observer) return;
           for (const entry of entries) {
             entry.target.classList.toggle('opacity-0', entry.intersectionRatio < 1);
           }
@@ -95,19 +128,29 @@ export const TimelineHeader = memo(
         { root: scroller, rootMargin: `0px 0px 0px -${stickyOffset}px`, threshold: 1 }
       );
 
-      header.current.querySelectorAll('span').forEach((label) => observer.observe(label));
+      // Labels mount before this effect. Panning only registers new labels.
+      observerRef.current = observer;
+      labels.current.forEach((label) => observer.observe(label));
 
-      return () => observer.disconnect();
-    }, [columns, mode, scroller, stickyOffset]);
+      return () => {
+        observerRef.current = null;
+        observer.disconnect();
+      };
+    }, [mode, scroller, stickyOffset]);
 
     return (
       <div
-        ref={header}
         className='relative border-b border-border-primary'
         style={{ width: canvasWidth, height: TIMELINE_HEADER_HEIGHT }}
         data-testid='timeline-header'
       >
-        <HeaderColumns mode={mode} segments={segments} columns={columns} stickyOffset={stickyOffset} />
+        <HeaderColumns
+          mode={mode}
+          segments={segments}
+          columns={columns}
+          stickyOffset={stickyOffset}
+          observeLabel={observeLabel}
+        />
         {highlight ? (
           <div
             aria-hidden
