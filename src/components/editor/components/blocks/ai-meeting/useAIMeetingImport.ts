@@ -219,10 +219,22 @@ export function useAIMeetingImport({
   }, [busy]);
 
   const createSession = useCallback(
-    () => {
-      let job = readMeetingData(editor, blockId)?.transcript_id;
+    (target: string, initial: AIMeetingBlockData) => {
+      let job = initial.transcript_id;
       const currentSession = new AudioFileTranscription(workspaceId, {
         speakerLabels,
+        ownsTarget: () => {
+          if (!mounted.current || latest.current.readOnly || latest.current.transcriptBlockId !== target) return false;
+          const current = readImportTarget(editor, blockId, target);
+
+          // Desktop saves the audio path before its provider job ID arrives.
+          return (
+            !!current &&
+            current.transcript_id === job &&
+            current.transcription_type === initial.transcription_type &&
+            (current.audio_file_path || '') === (initial.audio_file_path || '')
+          );
+        },
         onStage: (next, fraction) => {
           if (!mounted.current || session.current !== currentSession) return;
           // Keep the indicator through applying the result and starting the
@@ -237,10 +249,11 @@ export function useAIMeetingImport({
           setQuotaExceeded(transcriptionUsage(next).exhausted);
         },
         onJob: (id) => {
-          if (!mounted.current || session.current !== currentSession || latest.current.readOnly) return;
-          const current = readImportTarget(editor, blockId, latest.current.transcriptBlockId);
+          if (session.current !== currentSession || !currentSession.ownsTarget()) {
+            currentSession.suspend();
+            return;
+          }
 
-          if (!current || current.transcript_id !== job) return;
           job = id;
           resumedId.current = id;
           updateMeetingData(editor, blockId, {
@@ -265,6 +278,7 @@ export function useAIMeetingImport({
       if (!target || !current) return;
       if (source && current.audio_file_path) return;
       if (resumeId ? current.transcript_id !== resumeId : source && current.transcript_id) return;
+      if (!source && !resumeId && !session.current?.ownsTarget()) return;
       running.current = true;
       const id = ++attempt.current;
 
@@ -273,7 +287,9 @@ export function useAIMeetingImport({
       setErrorDismissed(false);
       setPromotionDismissed(false);
       setStage('checking');
-      if (!session.current || source || resumeId) session.current = createSession();
+      const type = source ? (source instanceof File ? 'audioFile' : 'urlSource') : current.transcription_type;
+
+      if (!session.current || source || resumeId) session.current = createSession(target, { ...current, transcription_type: type });
       const currentSession = session.current;
 
       if (source) {
@@ -282,7 +298,7 @@ export function useAIMeetingImport({
 
         updateMeetingData(editor, blockId, {
           speaker_labels: speakerLabels,
-          transcription_type: source instanceof File ? 'audioFile' : 'urlSource',
+          transcription_type: type,
           transcript_language: language,
           audio_file_path: '',
           youtube_caption_source: undefined,
@@ -301,7 +317,7 @@ export function useAIMeetingImport({
           : await currentSession.retry();
 
         if (!mounted.current || attempt.current !== id || latest.current.readOnly) return;
-        if (latest.current.transcriptBlockId !== target || readImportTarget(editor, blockId, target)?.transcript_id !== result.id) return;
+        if (!currentSession.ownsTarget() || resumedId.current !== result.id) return;
         if (!applyAudioTranscript(editor, blockId, target, result)) return;
         latest.current.onFinished();
       } catch (failure) {
@@ -343,9 +359,7 @@ export function useAIMeetingImport({
     running.current = false;
     setStage('idle');
     setError(undefined);
-    const current = readImportTarget(editor, blockId, latest.current.transcriptBlockId);
-
-    if (latest.current.readOnly || !current || (current.transcript_id || '') !== (resumedId.current || '')) {
+    if (!session.current?.ownsTarget()) {
       // cancel() deletes the provider job. Stop only this client's polling.
       session.current?.suspend();
       session.current = undefined;
@@ -355,7 +369,7 @@ export function useAIMeetingImport({
     updateMeetingData(editor, blockId, { transcript_id: '', recording_state: 'idle', transcription_type: 'none' });
 
     try {
-      await session.current?.cancel();
+      await session.current.cancel();
     } catch (failure) {
       if (mounted.current && attempt.current === cancelledAttempt) setError(failure);
     }

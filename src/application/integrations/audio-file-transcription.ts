@@ -70,6 +70,7 @@ export class AudioFileTranscription {
     private readonly workspaceId: string,
     private readonly callbacks: {
       speakerLabels?: boolean;
+      ownsTarget?: () => boolean;
       onStage: (stage: AudioTranscriptionStage, progress?: number) => void;
       onUsage: (usage: WorkspaceUsageAndLimit) => void;
       onJob: (id: string) => void;
@@ -78,6 +79,10 @@ export class AudioFileTranscription {
 
   get canRetry() {
     return Boolean(this.source || this.jobId);
+  }
+
+  ownsTarget() {
+    return this.callbacks.ownsTarget?.() ?? true;
   }
 
   async start(source: AudioTranscriptionSource, language?: string) {
@@ -251,6 +256,9 @@ export class AudioFileTranscription {
         }
 
         if (!this.audioUrl) throw new AudioTranscriptionError('noAudio');
+        // Uploading can outlive the original meeting source. Recheck before
+        // submitting a billable job for a document another client took over.
+        if (!this.ownsTarget()) throw new DOMException('Meeting changed', 'AbortError');
         this.callbacks.onStage('analyzing');
         id = await this.submit(this.audioUrl, this.duration, this.requestedLanguage, signal);
       }

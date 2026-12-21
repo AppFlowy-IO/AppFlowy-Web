@@ -241,6 +241,28 @@ describe('Flutter import state and editor integration', () => {
     expect(onFinished).not.toHaveBeenCalled();
   });
 
+  it.each(['upload', 'submission'])('leaves Desktop audio intact when it arrives during %s', async (stage) => {
+    const { result, blockId, onFinished, readData } = fixture({ transcript_id: '' });
+    const desktop = { audio_file_path: '/desktop.wav', recording_state: 'recorded', transcription_type: 'audioFile' };
+
+    if (stage === 'upload') {
+      mocked.uploadMeetingAudio.mockImplementationOnce(async () => {
+        updateMeetingData(mockEditor, blockId, desktop);
+        return 'https://cdn.example.com/file';
+      });
+    } else {
+      mocked.submitMeetingTranscript.mockImplementationOnce(async () => {
+        updateMeetingData(mockEditor, blockId, desktop);
+        return { id: 'stale', status: 'queued' };
+      });
+    }
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(readData()).toMatchObject({ ...desktop, transcript_id: '' });
+    if (stage === 'upload') expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
+  });
+
   it('keeps speaker opt-out through an upload retry and saves plain paragraphs', async () => {
     const { result, readData, transcriptBlockId } = fixture({ speaker_labels: false });
 
@@ -367,7 +389,7 @@ describe('Flutter import state and editor integration', () => {
     expect(result.current.error).toBeUndefined();
   });
 
-  it.each(['pending', 'completed', 'replaced'])('cancels only a still-owned import when a resumed job is %s', async (status) => {
+  it.each(['pending', 'completed', 'replaced', 'other audio'])('cancels only a still-owned import when a resumed job is %s', async (status) => {
     let complete!: (response: api.MeetingTranscript) => void;
 
     mocked.getMeetingTranscript.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
@@ -380,6 +402,8 @@ describe('Flutter import state and editor integration', () => {
       applyAudioTranscript(mockEditor, blockId, transcriptBlockId, { id: 'job', text: 'Peer result', segments: [] });
     } else if (status === 'replaced') {
       updateMeetingData(mockEditor, blockId, { transcript_id: 'replacement' });
+    } else if (status === 'other audio') {
+      updateMeetingData(mockEditor, blockId, { audio_file_path: '/desktop.wav' });
     }
 
     const before = traverseBlock(blockId, mockEditor.sharedRoot);
