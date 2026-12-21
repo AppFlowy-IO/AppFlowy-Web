@@ -209,3 +209,42 @@ it('keeps each population and its shared price in a two-series annual market cha
 
   expect(slideSourceIds(data)).toEqual(['brief', 'fee', 'all', 'serviceable']);
 });
+
+it('shows both inputs to rounded rates and cites the shared cost once across paired series', () => {
+  const rates: Slide = {
+    ...slide('conversions', []),
+    chart: {
+      unit: '%',
+      items: [{
+        label: 'East', sourceId: 'sales', value: 33.33, calculation: [{ operation: 'percent_of_rounded', sourceId: 'leads' }],
+      }],
+    },
+  };
+  const costs: Slide = {
+    ...slide('unit-cost', []),
+    chart: {
+      unit: 'USD',
+      items: [{
+        label: 'East', sourceId: 'spend', value: 10, calculation: [{ operation: 'cost_per_count', sourceId: 'leads' }],
+      }],
+      format: {
+        kind: 'column', name: 'Per lead', series: [{
+          name: 'Per sale', items: [{
+            label: 'East', sourceId: 'spend', value: 30, calculation: [{ operation: 'cost_per_count', sourceId: 'sales' }],
+          }],
+        }],
+      },
+    },
+  };
+  const details = describeSlideSources({
+    ...snapshot,
+    blocks: [block('sales', '10 sales'), block('leads', '30 leads'), block('spend', '$300 spent')],
+  });
+  const references = numberSlideSources({ title: 'Results', slides: [rates, costs] }, details);
+
+  expect(slideSourceIds(rates)).toEqual(['sales', 'leads']);
+  expect(slideSourceIds(costs)).toEqual(['spend', 'leads', 'sales']);
+  expect([...references.values()].map(({ number, excerpt }) => [number, excerpt])).toEqual([
+    [1, '10 sales'], [2, '30 leads'], [3, '$300 spent'],
+  ]);
+});

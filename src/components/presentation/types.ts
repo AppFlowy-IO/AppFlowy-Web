@@ -111,7 +111,19 @@ export interface ChartItem {
   label: string;
   value: number;
   sourceId: string;
-  calculation?: { operation: 'add' | 'subtract' | 'percent_of' | 'apply_percent' | 'share_with' | 'multiply_by_count'; sourceId: string; lotCount?: number }[];
+  calculation?: {
+    operation:
+      | 'add'
+      | 'subtract'
+      | 'percent_of'
+      | 'percent_of_rounded'
+      | 'apply_percent'
+      | 'share_with'
+      | 'multiply_by_count'
+      | 'cost_per_count';
+    sourceId: string;
+    lotCount?: number;
+  }[];
 }
 export interface ChartFormat {
   kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar' | 'column_line';
