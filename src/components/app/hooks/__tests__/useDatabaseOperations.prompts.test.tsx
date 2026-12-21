@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { FieldType } from '@/application/database-yjs';
-import { LoadViewMeta, View, YDoc, YjsDatabaseKey as K, YjsEditorKey } from '@/application/types';
+import { LoadViewMeta, View, ViewLayout, YDoc, YjsDatabaseKey as K, YjsEditorKey } from '@/application/types';
 import { useDatabaseOperations } from '@/components/app/hooks/useDatabaseOperations';
 
 jest.mock('@/application/services/domains', () => ({ AIService: {}, ViewService: {} }));
@@ -100,6 +100,22 @@ describe('custom prompts from a database', () => {
 
     await expect(load('missing')).resolves.toEqual([]);
     expect(createRow).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('distinguishes a linked tab from an embedded container with has_children=%s', async (hasChildren) => {
+    const { load, hydrate, loadMeta, createRow } = fixture();
+
+    hydrate();
+    loadMeta.mockResolvedValueOnce({
+      view_id: 'embedded',
+      layout: ViewLayout.Grid,
+      extra: { is_database_container: true, embedded: true },
+      has_children: hasChildren,
+      children: [],
+    } as View);
+
+    await expect(load('embedded')).resolves.toHaveLength(hasChildren ? 1 : 0);
+    expect(createRow).toHaveBeenCalledTimes(hasChildren ? 1 : 0);
   });
 
   it('waits for a row whose document arrives before its cells', async () => {

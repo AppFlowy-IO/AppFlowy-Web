@@ -2,8 +2,8 @@ import { useCallback, useRef } from 'react';
 
 import { FieldType } from '@/application/database-yjs';
 import { getCellDataText } from '@/application/database-yjs/cell.parse';
-import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import { AIService, ViewService } from '@/application/services/domains';
 import { duplicateRowDocument as duplicateRowDocumentAPI } from '@/application/services/js-services/http/collab-api';
@@ -22,9 +22,9 @@ import {
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
-import { openRowSubDocument } from '@/application/view-loader';
-import { isDatabaseContainer } from '@/application/view-utils';
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
+import { openRowSubDocument } from '@/application/view-loader';
+import { isDatabaseContainer, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
 import { PromptDatabaseConfiguration } from '@/components/chat';
 import { Log } from '@/utils/log';
 
@@ -119,7 +119,12 @@ export function useDatabaseOperations(
       const inline = getInlineViewRowOrders(database);
       const selected = view?.get(YjsDatabaseKey.row_orders);
 
-      if (!view && !isDatabaseContainer(await loadViewMeta?.(viewId))) return [];
+      if (!view) {
+        const meta = await loadViewMeta?.(viewId);
+
+        // Web also flags linked tabs without children as containers.
+        if (!isDatabaseContainer(meta) || isEmbeddedDatabaseViewWithoutChildren(meta)) return [];
+      }
 
       const orders = materializeVisibleRowOrders((view ? selected : inline)?.toArray(), inline?.toArray()) ?? [];
 
