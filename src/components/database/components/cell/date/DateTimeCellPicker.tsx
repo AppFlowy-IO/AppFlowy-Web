@@ -1,6 +1,6 @@
 import { setHours, setMilliseconds, setMinutes, setSeconds } from 'date-fns';
 import dayjs from 'dayjs';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -33,6 +33,13 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { getDateFormat, getTimeFormat } from '@/utils/time';
 
+function parseTimestamp(value?: string) {
+  if (!value) return;
+  const date = new Date(Number(value) * 1000);
+
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
 function DateTimeCellPicker({
   open,
   onOpenChange,
@@ -57,15 +64,8 @@ function DateTimeCellPicker({
   // Isolated row editors stage cell values, not database-wide date formats.
   const canEditFieldFormat = templateEditingRowId !== rowId;
 
-  const [isRange, setIsRange] = useState<boolean>(() => {
-    if (!cell) return false;
-    return cell.isRange || false;
-  });
-
-  const [includeTime, setIncludeTime] = useState<boolean>(() => {
-    if (!cell) return false;
-    return cell.includeTime || false;
-  });
+  const [isRange, setIsRange] = useState(!!cell?.isRange);
+  const [includeTime, setIncludeTime] = useState(!!cell?.includeTime);
 
   const { field, clock } = useFieldSelector(fieldId);
 
@@ -121,63 +121,43 @@ function DateTimeCellPicker({
     [currentTime]
   );
 
-  const [dateRange, setDateRange] = useState<
-    | {
-        from: Date | undefined;
-        to?: Date | undefined;
-      }
-    | undefined
-  >(() => {
-    if (!cell) return;
-    if (typeof cell.data !== 'string' && typeof cell.data !== 'number') {
-      return;
-    }
+  // DateTimeInput resets its draft when its Date changes. Keep the endpoints
+  // independent so a peer's start edit leaves an in-progress end time intact.
+  const from = useMemo(() => parseTimestamp(cell?.data), [cell?.data]);
+  const to = useMemo(() => parseTimestamp(cell?.endTimestamp), [cell?.endTimestamp]);
+  const [dateRange, setDateRange] = useState<{ from: Date | undefined; to?: Date } | undefined>(
+    from || to ? { from, to } : undefined
+  );
 
-    try {
-      const from = cell.data ? new Date(Number(cell.data) * 1000) : undefined;
-      const to = cell.endTimestamp ? new Date(Number(cell.endTimestamp) * 1000) : undefined;
+  useEffect(() => {
+    setDateRange(from || to ? { from, to } : undefined);
+  }, [from, to]);
 
-      return {
-        from,
-        to,
-      };
-    } catch (e) {
-      return;
-    }
-  });
-
-  const dateOptsRef = useRef<{
-    includeTime?: boolean;
-    isRange?: boolean;
-  }>({
-    includeTime,
-    isRange,
-  });
+  useEffect(() => {
+    setIsRange(!!cell?.isRange);
+    setIncludeTime(!!cell?.includeTime);
+  }, [cell?.isRange, cell?.includeTime]);
 
   const onSelect = useCallback(
-    (dateRange: { from: Date | undefined; to?: Date | undefined } | undefined) => {
-      const newDateRange = dateRange;
-
+    (newDateRange: typeof dateRange, options = { isRange, includeTime }) => {
       property?.select();
       setDateRange(newDateRange);
       const data = newDateRange?.from ? dayjs(newDateRange.from).unix().toString() : '';
       const endTimestamp = newDateRange?.to ? dayjs(newDateRange.to).unix().toString() : undefined;
 
-      void updateCell(data, {
-        includeTime: dateOptsRef.current?.includeTime,
-        isRange: dateOptsRef.current?.isRange,
-        endTimestamp,
-      });
+      void updateCell(data, { ...options, endTimestamp });
 
       onCellUpdated?.({
         ...cell,
+        ...options,
         data,
+        endTimestamp,
         fieldType: FieldType.DateTime,
         createdAt: cell?.createdAt || 0,
         lastModified: cell?.lastModified || 0,
       });
     },
-    [updateCell, onCellUpdated, cell, property]
+    [updateCell, onCellUpdated, cell, property, isRange, includeTime]
   );
 
   const [month, setMonth] = useState<Date | undefined>(() => {
@@ -305,21 +285,12 @@ function DateTimeCellPicker({
               checked={isRange}
               onCheckedChange={(checked) => {
                 setIsRange(checked);
-                dateOptsRef.current = {
-                  ...dateOptsRef.current,
-                  isRange: checked,
-                };
-                if (checked) {
-                  onSelect({
-                    from: dateRange?.from || currentTime,
-                    to: dateRange?.to || dateRange?.from || currentTime,
-                  });
-                } else {
-                  onSelect({
-                    from: dateRange?.from || currentTime,
-                    to: undefined,
-                  });
-                }
+                const start = dateRange?.from || currentTime;
+
+                onSelect(
+                  { from: start, to: checked ? dateRange?.to || start : undefined },
+                  { isRange: checked, includeTime }
+                );
               }}
             />
           </div>
@@ -338,18 +309,10 @@ function DateTimeCellPicker({
               checked={includeTime}
               onCheckedChange={(checked) => {
                 setIncludeTime(checked);
-                dateOptsRef.current = {
-                  ...dateOptsRef.current,
+                onSelect(dateRange || { from: currentTime, to: isRange ? currentTime : undefined }, {
+                  isRange,
                   includeTime: checked,
-                };
-                onSelect(
-                  dateRange
-                    ? dateRange
-                    : {
-                        from: currentTime,
-                        to: isRange ? currentTime : undefined,
-                      }
-                );
+                });
               }}
             />
           </div>
@@ -380,13 +343,7 @@ function DateTimeCellPicker({
               e.stopPropagation();
               setIsRange(false);
               setIncludeTime(false);
-              dateOptsRef.current = {
-                isRange: false,
-                includeTime: false,
-              };
-
-              onSelect(undefined);
-
+              onSelect(undefined, { isRange: false, includeTime: false });
               onOpenChange(false);
             }}
             className={cn(
