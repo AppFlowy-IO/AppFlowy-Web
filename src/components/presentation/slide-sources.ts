@@ -192,8 +192,11 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
 export function slideSourceIds(slide: Slide): string[] {
   return [...new Set([
     ...slide.sourceIds,
+    ...(slide.essentialSourceIds ?? []),
     ...(slide.table?.sourceIds ?? []),
-    ...(slide.chart?.items.map((item) => item.sourceId) ?? []),
+    ...[...(slide.chart?.items ?? []), ...(slide.chart?.format?.series.flatMap((series) => series.items) ?? [])]
+      .flatMap((item) => [item.sourceId, ...(item.calculation ?? []).map((term) => term.sourceId)]),
+    ...(slide.assets ?? []).map((asset) => asset.sourceId),
   ])];
 }
 

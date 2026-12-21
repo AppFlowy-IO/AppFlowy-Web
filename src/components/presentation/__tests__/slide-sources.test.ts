@@ -1,10 +1,11 @@
+import { sourceToSnapshot } from '../server-adapter';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from '../slide-sources';
+
 import { cellId, databaseSource } from './fixtures/database-source';
 import { editedPageSource, mediaCitation, pdfCitation } from './fixtures/edited-page-source';
-import { sourceToSnapshot } from '../server-adapter';
 
-import type { PageSnapshot, Slide, SourceBlock } from '../types';
 import type { SourceEnvelope } from '../server-contract';
+import type { PageSnapshot, Slide, SourceBlock } from '../types';
 
 it('describes retrieved web citations separately from document passages', () => {
   const details = describeSlideSources({
@@ -156,6 +157,94 @@ it('describes every canonical document citation, including page roots and altern
   for (const id of ['primary', 'alternate', 'location-only']) {
     expect(details.get(id)).toMatchObject({ documentTitle: 'Network requirements', excerpt: 'Keep documents and prompts inside the network.' });
   }
+
   expect(details.get('page-root')).toEqual({ documentTitle: 'Network requirements', excerpt: 'Document title' });
   expect(details.has('not-in-the-authorized-source')).toBe(false);
+});
+
+it('keeps calculation inputs in citation order across all chart series', () => {
+  const data: Slide = {
+    ...slide('net', ['page']),
+    essentialSourceIds: ['number'],
+    table: { columns: ['Revenue'], rows: [['20']], sourceIds: ['table', 'number'] },
+    assets: [{
+      assetId: 'image', revision: 'v1', sourceId: 'photo', attribution: 'Team', kind: 'image',
+      placement: { x: 0, y: 0, width: 100, height: 100 }, timeMs: null,
+    }],
+    chart: {
+      unit: 'USD',
+      items: [{
+        label: 'East', sourceId: 'budget', value: -10, calculation: [{ operation: 'subtract', sourceId: 'cell' }],
+      }],
+      format: {
+        kind: 'column_line', name: 'Net', series: [{
+          name: 'Limit', items: [{
+            label: 'East', sourceId: 'budget', value: 25, calculation: [{ operation: 'apply_percent', sourceId: 'rate' }],
+          }],
+        }],
+      },
+    },
+  };
+
+  expect(slideSourceIds(data)).toEqual(['page', 'number', 'table', 'budget', 'cell', 'rate', 'photo']);
+});
+
+it('keeps each population and its shared price in a two-series annual market chart', () => {
+  const data: Slide = {
+    ...slide('market', ['brief']),
+    chart: {
+      unit: '$',
+      items: [{
+        label: 'East', sourceId: 'fee', value: 100, calculation: [{ operation: 'multiply_by_count', sourceId: 'all' }],
+      }],
+      format: {
+        kind: 'column', name: 'Total', series: [{
+          name: 'Serviceable', items: [{
+            label: 'East', sourceId: 'fee', value: 80, calculation: [{ operation: 'multiply_by_count', sourceId: 'serviceable' }],
+          }],
+        }],
+      },
+    },
+  };
+
+  expect(slideSourceIds(data)).toEqual(['brief', 'fee', 'all', 'serviceable']);
+});
+
+it('shows both inputs to rounded rates and cites the shared cost once across paired series', () => {
+  const rates: Slide = {
+    ...slide('conversions', []),
+    chart: {
+      unit: '%',
+      items: [{
+        label: 'East', sourceId: 'sales', value: 33.33, calculation: [{ operation: 'percent_of_rounded', sourceId: 'leads' }],
+      }],
+    },
+  };
+  const costs: Slide = {
+    ...slide('unit-cost', []),
+    chart: {
+      unit: 'USD',
+      items: [{
+        label: 'East', sourceId: 'spend', value: 10, calculation: [{ operation: 'cost_per_count', sourceId: 'leads' }],
+      }],
+      format: {
+        kind: 'column', name: 'Per lead', series: [{
+          name: 'Per sale', items: [{
+            label: 'East', sourceId: 'spend', value: 30, calculation: [{ operation: 'cost_per_count', sourceId: 'sales' }],
+          }],
+        }],
+      },
+    },
+  };
+  const details = describeSlideSources({
+    ...snapshot,
+    blocks: [block('sales', '10 sales'), block('leads', '30 leads'), block('spend', '$300 spent')],
+  });
+  const references = numberSlideSources({ title: 'Results', slides: [rates, costs] }, details);
+
+  expect(slideSourceIds(rates)).toEqual(['sales', 'leads']);
+  expect(slideSourceIds(costs)).toEqual(['spend', 'leads', 'sales']);
+  expect([...references.values()].map(({ number, excerpt }) => [number, excerpt])).toEqual([
+    [1, '10 sales'], [2, '30 leads'], [3, '$300 spent'],
+  ]);
 });

@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import {
   createGenerationRunner,
+  resumeSlideGeneration,
   deckBelongsToPage,
   exportDeck,
   loadPresentation,
@@ -12,9 +13,11 @@ import {
   getPresentationStatus,
   PresentationAPIError,
   saveSession,
+  slideSetupHash,
   tryOpenReusableGeneration,
   uiOptions,
 } from '../presentation-client';
+import { DETACH_SLIDE_OBSERVER, pendingSlides } from '../pending-slides';
 import PresentationStudio from '../PresentationStudio';
 import { sourceToSnapshot } from '../server-adapter';
 import { regenerationReference } from '../workflow-state';
@@ -25,6 +28,7 @@ import { blockCitation, editedPageSource } from './fixtures/edited-page-source';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { PageSnapshot, SavedDeck } from '../types';
 
+jest.mock('../pending-slides', () => ({ DETACH_SLIDE_OBSERVER: Symbol('detach'), pendingSlides: jest.fn() }));
 jest.mock('../server-client', () => ({
   PresentationAPIError: class extends Error {
     constructor(message: string, public code: string, public status: number) {
@@ -35,6 +39,7 @@ jest.mock('../server-client', () => ({
 jest.mock('../presentation-client', () => ({
   PresentationAPIError: jest.requireMock('../server-client').PresentationAPIError,
   createGenerationRunner: jest.fn(),
+  resumeSlideGeneration: jest.fn(),
   deckBelongsToPage: jest.fn(),
   loadPresentation: jest.fn(),
   loadSavedDeck: jest.fn(),
@@ -46,6 +51,7 @@ jest.mock('../presentation-client', () => ({
   saveSession: jest.fn(),
   tryOpenReusableGeneration: jest.fn(),
   serverOptions: jest.fn(() => ({})),
+  slideSetupHash: jest.requireActual('../presentation-client').slideSetupHash,
   styleReference: jest.fn(() => undefined),
   uiOptions: jest.fn(),
   themeToStyle: (theme: unknown) => theme,
@@ -55,6 +61,8 @@ jest.mock('../SlidesWorkflow', () => ({
   default: (props: SlidesWorkflowProps) => (
     <div>
       <span data-testid='stage'>{props.stage}</span>
+      <span data-testid='job-progress'>{props.generationStage}</span>
+      <span data-testid='instructions'>{props.options.instructions}</span>
       <span data-testid='deck'>
         {props.activeDeck?.id}:{props.activeDeck?.version}
       </span>
@@ -617,5 +625,65 @@ test('a studio opened on the mind map takes the saved map from its load and read
   await screen.findByText('Create presentation');
   expect(jest.mocked(loadPresentation).mock.calls[0].slice(2)).toEqual([false, true]);
   expect(loadSavedMap).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});
+
+test('closing the panel detaches, then reopening follows progress ahead of an old deck and opens the result', async () => {
+  const first = openSavedDeck();
+
+  await preview();
+  run.mockImplementationOnce((_input, signal: AbortSignal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Detached', 'AbortError')));
+  }));
+  fireEvent.click(screen.getByText('Regenerate deck'));
+  fireEvent.click(screen.getByText('Generate'));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  first.unmount();
+  expect(run.mock.calls[0][1].reason).toBe(DETACH_SLIDE_OBSERVER);
+
+  const completion = pending<{ deck: SavedDeck; status: typeof status }>();
+
+  (pendingSlides as jest.Mock).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'running' }) });
+  (resumeSlideGeneration as jest.Mock).mockImplementationOnce((_scope, _receipt, _signal, update) => {
+    update({ state: 'running', progressStage: 'correcting' });
+    return completion.promise;
+  });
+  openSavedDeck();
+  await screen.findByText('correcting');
+  expect(screen.getByTestId('stage').textContent).toBe('setup');
+  expect(screen.getByText<HTMLButtonElement>('Generate').disabled).toBe(true);
+  await act(async () => completion.resolve({ deck: { ...deck, version: 2 }, status }));
+  await preview();
+  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:2');
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { submitted: '', session: '', expected: '' },
+  { submitted: 'Compare costs', session: 'Compare costs', expected: 'Compare costs' },
+  { submitted: 'Compare costs', session: 'Other page', expected: '' },
+  { submitted: 'Prior deck', session: 'Other page', expected: 'Prior deck' },
+])('reopening a failed job keeps the previous deck and only matching instructions ($submitted, $session)', async ({ submitted, session, expected }) => {
+  const setupHash = slideSetupHash({ ...savedOptions, instructions: submitted });
+  const failure = pending<void>();
+
+  (pendingSlides as jest.Mock).mockReturnValueOnce({ stage: 'checking', setupHash, receipt: Promise.resolve({ jobId: 'failed' }) });
+  (resumeSlideGeneration as jest.Mock).mockImplementationOnce(async () => {
+    await failure.promise;
+    throw new Error('An essential figure was missing.');
+  });
+  (loadPresentation as jest.Mock).mockResolvedValueOnce({
+    status, styles: [], deck: { ...deck, options: { ...savedOptions, instructions: 'Prior deck' } },
+    session: { payload: { options: { design: 'auto', instructions: session } } },
+  });
+  jest.mocked(uiOptions).mockReturnValue({ ...savedOptions, instructions: session });
+  open();
+  await screen.findByText('checking');
+  expect(screen.getByTestId('instructions').textContent).toBe(expected);
+  await act(async () => failure.resolve());
+  await screen.findByText('An essential figure was missing.');
+  await ready();
+  expect(screen.getByTestId('instructions').textContent).toBe(expected);
+  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
   expect(run).not.toHaveBeenCalled();
 });

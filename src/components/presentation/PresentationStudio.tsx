@@ -3,10 +3,12 @@ import { ArrowLeft, FileText, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ReactComponent as MindMapIcon } from '@/assets/icons/mind_map.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 
 import { aiMapUnavailableReason } from './ai-map-availability';
+import SlideProgressMessage from './SlideProgressMessage';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import {
   comparableEvidence,
@@ -20,6 +22,7 @@ import DocumentPresenter, { BlockContent } from './DocumentPresenter';
 import { mindMapNeedsRefresh } from './mindmap-freshness';
 import { resolveMapReferences } from './mindmap-references';
 import MindMapViewer from './MindMapViewer';
+import { DETACH_SLIDE_OBSERVER, pendingSlides } from './pending-slides';
 import {
   createGenerationRunner,
   deckBelongsToPage,
@@ -28,11 +31,13 @@ import {
   editMap,
   exportDeck,
   loadPresentation,
+  resumeSlideGeneration,
   loadSavedMap,
   loadSourceSnapshot,
   uiOptions,
   saveSession,
   serverOptions,
+  slideSetupHash,
   styleReference,
 } from './presentation-client';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
@@ -162,6 +167,9 @@ export default function PresentationStudio({
     [workspaceId, snapshot.pageId]
   );
   const [runGeneration] = useState(createGenerationRunner);
+  // Restoring a job must follow the latest selection callbacks without restarting
+  // the status read every time a stage or preference changes.
+  const resumed = useLatest({ openDeck, report });
   const assessmentCache = useRef(new Map<string, SlideAssessment>());
   const [status, setStatus] = useState<PresentationStatus>();
   const refreshStatus = usePresentationStatusRefresh(workspaceId, userId, setStatus);
@@ -335,27 +343,33 @@ export default function PresentationStudio({
         if (controller.signal.aborted || scopeEpoch.current !== epoch) return;
         session.current = loaded.session;
         savedSession.current = loaded.session ? sessionIdentity(loaded.session.payload) : undefined;
+        // Saved preferences span the workspace. During recovery only show settings that
+        // match this page's submission, even if the old deck has its own instructions.
+        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope, loaded.status.slideJobId);
+        const matches = (options?: GenerationOptions, style?: PresentationStyle) =>
+          !pending || (pending.setupHash && options && slideSetupHash(options, style) === pending.setupHash);
+
         if (selected && !initialDeck) {
           setActiveDeck(selected);
-          setStyle(selected.style);
-          if (selected.options) setOptions(selected.options);
+          if (matches(selected.options, selected.style)) {
+            setStyle(selected.style);
+            if (selected.options) setOptions(selected.options);
+          }
+
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
         }
 
-        if (!selected && loaded.session) {
-          const restored = uiOptions(loaded.session.payload.options);
-
-          setOptions(restored);
-        }
-
-        if (!selected) {
+        if (!selected || pending) {
           const saved = loaded.session?.payload;
+          const restored = saved && uiOptions(saved.options);
           const template = saved?.options.design === 'template'
             ? loaded.styles.find((item) => item.id === saved.style?.id)
             : undefined;
 
-          // Session palettes are retired. An opened deck still uses its pinned scene.
-          setStyle(template ?? AUTOMATIC_STYLE);
+          if (matches(restored, template)) {
+            if (restored) setOptions(restored);
+            setStyle(template ?? AUTOMATIC_STYLE);
+          }
         }
 
         setStatus(loaded.status);
@@ -365,6 +379,25 @@ export default function PresentationStudio({
 
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
+
+        if (pending) {
+          const observer = new AbortController();
+
+          generation.current = observer;
+          setStage('setup');
+          setGenerationStage(pending.stage);
+          void resumeSlideGeneration(scope, pending, observer.signal, (job) => {
+            if (!observer.signal.aborted) setGenerationStage(job.progressStage ?? job.state);
+          }).then(({ deck, status }) => {
+            if (observer.signal.aborted) return;
+            setStatus(status);
+            resumed.current.openDeck(deck);
+          }).catch((error: unknown) => {
+            if (!observer.signal.aborted) resumed.current.report(error);
+          }).finally(() => {
+            if (generation.current === observer) setGenerationStage(undefined);
+          });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -375,9 +408,9 @@ export default function PresentationStudio({
     return () => {
       controller.abort();
       window.clearTimeout(preferenceTimer.current);
-      generation.current?.abort();
+      generation.current?.abort(DETACH_SLIDE_OBSERVER);
     };
-  }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt]);
+  }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt, resumed]);
 
   const savedMapDue =
     (mapPresentationOpen || mode === 'mindmap') && loadedIdentity === identity && !savedMapKnown && !loadFailed;
@@ -588,6 +621,8 @@ export default function PresentationStudio({
   // Settings only collect intent. Source extraction, saved-result reuse and assessment begin
   // together after Generate, using one fresh source for the entire submitted selection.
   async function prepareSlides(signal: AbortSignal, onProgress: (stage: ReuseStage) => void): Promise<PageSnapshot | null> {
+    // A failure from the previous job must not look like a failed retry during assessment.
+    setNotice('');
     const source = {
       ...(await loadSourceSnapshot(workspaceId, snapshot.pageId, options, signal, style)),
       kind: snapshot.kind,
@@ -663,7 +698,7 @@ export default function PresentationStudio({
         controller.signal,
         (next) => {
           // Cancellation can return a final status after another selection has started.
-          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.state);
+          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.progressStage ?? next.state);
         }
       );
 
@@ -986,7 +1021,8 @@ export default function PresentationStudio({
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
-              {generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
+              {mode === 'slides' ? <SlideProgressMessage stage={generationStage} /> :
+                generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
                 onClick={() => {
                   generation.current?.abort();

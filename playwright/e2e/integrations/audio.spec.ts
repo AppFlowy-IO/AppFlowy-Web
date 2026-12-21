@@ -397,12 +397,14 @@ for (const trigger of ['three-dot', 'six-dot'] as const) {
       await turn.hover();
       await expect(sub).toBeVisible();
       const row = (await turn.boundingBox())!;
-      const panel = (await sub.boundingBox())!;
+      const item = (await sub.getByRole('button', { name: 'Page', exact: true }).boundingBox())!;
       const parent = (await menu.boundingBox())!;
-      const right = panel.x > parent.x;
-      // Cross the actual portaled-menu gap, including left-flipped placement.
+      const right = item.x > parent.x;
+      // Resolve the target before crossing the gap. Locator actionability checks
+      // can otherwise leave the pointer in the gap past the 180 ms close delay.
       await page.mouse.move(right ? parent.x + parent.width + 2 : parent.x - 2, row.y + row.height / 2);
-      await sub.getByRole('button', { name: 'Page', exact: true }).hover();
+      await page.mouse.move(item.x + item.width / 2, item.y + item.height / 2);
+      await expect(sub.locator('button:hover')).toHaveText('Page');
       await page.waitForTimeout(250);
       await expect(sub).toBeVisible();
       await turn.hover();

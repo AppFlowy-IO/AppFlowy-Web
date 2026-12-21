@@ -213,6 +213,12 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     return () => window.removeEventListener('keydown', navigate);
   }, [stage, presenting, downloadOpen, slideCount]);
 
+  const exportLimit = props.maxExportSlides;
+  const freeExportBlocked = props.isPro === false &&
+    (props.exportAvailable === false || (exportLimit !== undefined && (plan?.slides.length ?? 0) > exportLimit));
+  const exportSize = exportLimit === undefined ? '' : ` for a deck of at most ${exportLimit} ${exportLimit === 1 ? 'slide' : 'slides'}`;
+  const exportMessage = `Free workspaces have one lifetime PowerPoint export${exportSize}. Upgrade to Pro for additional exports or larger decks.`;
+
   function closeDownload() {
     downloadController.current?.abort();
     setDownloadOpen(false);
@@ -221,8 +227,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   async function download() {
     if (!onDownload || downloading) return;
     // An uncertain delivery may already own the last export. Replaying its receipt stays free.
-    if (!retryId.current && props.isPro === false && (props.exportAvailable === false || (props.maxExportSlides !== undefined && (plan?.slides.length ?? 0) > props.maxExportSlides))) {
-      setDownloadError('Free workspaces have one lifetime PowerPoint export, for a deck of at most 12 slides. Upgrade to Pro for additional exports or larger decks.');
+    if (!retryId.current && freeExportBlocked) {
+      setDownloadError(exportMessage);
       setDownloadUpgrade(true);
       void props.onStatusRefresh?.();
       return;
@@ -403,8 +409,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           {style.compatibilityWarnings?.map((w) => (
             <Notice key={w}>{w}</Notice>
           ))}
-          {!downloadError && props.isPro === false && (props.exportAvailable === false || (props.maxExportSlides !== undefined && (plan?.slides.length ?? 0) > props.maxExportSlides)) && (
-            <PresentationPaywall message='Free workspaces have one lifetime PowerPoint export, for a deck of at most 12 slides. Upgrade to Pro for additional exports or larger decks. Preview and presenting remain available.' onUpgrade={props.onUpgrade} />
+          {!downloadError && freeExportBlocked && (
+            <PresentationPaywall message={`${exportMessage} Preview and presenting remain available.`} onUpgrade={props.onUpgrade} />
           )}
           {downloadError &&
             (downloadUpgrade ? (

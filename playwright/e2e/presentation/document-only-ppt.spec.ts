@@ -192,7 +192,7 @@ test('the setup footer follows one job through queueing, writing, saving and can
   let acceptJob!: () => void;
   const accepted = new Promise<void>((resolve) => { acceptJob = resolve; });
 
-  await page.route('**/generate', async (route) => {
+  await page.route('**/generate*', async (route) => {
     submissions++;
     await accepted;
     return route.fulfill(result(state));
@@ -267,5 +267,187 @@ test('changing instructions during analysis submits only the latest brief', asyn
   await expect.poll(() => calls.generate.length).toBe(1);
   expect(calls.generate[0]).toMatchObject({ options: { slideCountMode: 'auto', slideCount: null, instructions: 'Create 6 slides with a red background' } });
   expect(calls.assess).toBe(1);
+  expect(calls.errors).toEqual([]);
+});
+
+test('a retry retains the request and a disconnected progress stream resumes the same job', async ({ page }) => {
+  const { calls, generate } = await openSetup(page);
+  const footer = page.getByRole('dialog').locator('footer');
+  const progress = footer.getByRole('status');
+  const attempts: string[] = [];
+  const reads: string[] = [];
+  let release!: () => void;
+  const resume = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.route('**/generate*', (route) => {
+    attempts.push(route.request().postData()!);
+    if (attempts.length === 1) {
+      return route.fulfill({ status: 429, json: { code: 1032, reason: 'AI_ACCOUNTING_BUSY', retryable: true } });
+    }
+
+    return route.fulfill({ json: { code: 0, data: { id: 'one', kind: 'slides', state: 'queued', progressStream: true } } });
+  });
+  await page.route('**/jobs/one/events', (route) => {
+    reads.push('events');
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: ': keep-alive\n\ndata: {"id":"one","stage":"correcting"}\n\n',
+    });
+  });
+  await page.route('**/jobs/one', async (route) => {
+    const method = route.request().method();
+
+    reads.push(method);
+    if (method === 'GET') await resume;
+    return route.fulfill({ json: { code: 0, data: { id: 'one', kind: 'slides', state: method === 'DELETE' ? 'canceled' : 'validating' } } });
+  });
+  await generate.click();
+  await expect(progress).toHaveText('Correcting your slides…');
+  await expect(generate).toBeDisabled();
+  expect(attempts).toHaveLength(2);
+  expect(JSON.parse(attempts[0]).requestId).toBeTruthy();
+  expect(attempts[1]).toBe(attempts[0]);
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(progress).toBeInViewport();
+  expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  release();
+  await expect(progress).toHaveText('Saving your presentation…');
+  await footer.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(generate).toBeEnabled();
+  await expect.poll(() => reads).toEqual(['events', 'GET', 'DELETE']);
+  expect(calls.errors).toEqual([]);
+});
+
+async function useSlideSession(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', JSON.stringify({
+      access_token: 'test-only', refresh_token: 'test-only', user: { id: 'actor' },
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    }));
+  });
+}
+
+test('reload before the generation response recovers the accepted request without submitting twice', async ({ page }) => {
+  await useSlideSession(page);
+  const { calls, generate } = await openSetup(page);
+  const submitted: string[] = [];
+  const lookups: string[] = [];
+  const reads: string[] = [];
+  let release!: () => void;
+  const lostReply = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.route('**/generate*', async (route) => {
+    submitted.push(route.request().postDataJSON().requestId);
+    await lostReply;
+    await route.abort();
+  });
+  await page.route('**/status?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+
+    if (query.get('sourcePageId') === 'page') lookups.push(query.get('slideRequestId') ?? '');
+    // Simulate an initial lookup that races the transaction committing the job.
+    const found = lookups.length > 1 && lookups.at(-1) === submitted[0];
+
+    await route.fulfill({ json: { code: 0, data: { ...status, slideJobId: found ? 'accepted' : null } } });
+  });
+  await page.route('**/jobs/accepted', async (route) => {
+    reads.push(route.request().method());
+    await route.fulfill({ json: { code: 0, data: { id: 'accepted', kind: 'slides', state: 'running' } } });
+  });
+  await generate.click();
+  try {
+    await expect.poll(() => submitted.length).toBe(1);
+    await page.reload();
+    await expect(page.locator('footer').getByRole('status')).toHaveText('Writing your slides…');
+    await expect(generate).toBeDisabled();
+  } finally {
+    release();
+  }
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]).toBeTruthy();
+  expect(lookups).toEqual([submitted[0], submitted[0]]);
+  expect([...new Set(reads)]).toEqual(['GET']);
+  expect(calls.errors).toEqual([]);
+});
+
+test('close detaches the panel and reopen or reload follows the same durable slide job', async ({ page }) => {
+  await page.clock.install();
+  await useSlideSession(page);
+  const { calls, generate } = await openSetup(page);
+  let submissions = 0;
+  let cancellations = 0;
+  let showResult!: () => void;
+  const readingStatus = new Promise<void>((resolve) => { showResult = resolve; });
+  let admit!: () => void;
+  const preparing = new Promise<void>((resolve) => { admit = resolve; });
+  let state = 'running';
+  const result = () => ({ json: { code: 0, data: {
+    id: 'one', kind: 'slides', state, errorReason: state === 'failed' ? 'SLIDE_EVIDENCE_MISSING' : null,
+  } } });
+
+  await page.route('**/generate*', async (route) => {
+    submissions++;
+    await preparing;
+    return route.fulfill(result());
+  });
+  await page.route('**/jobs/one', async (route) => {
+    if (route.request().method() === 'DELETE') cancellations++;
+    if (state === 'failed') await readingStatus;
+    return route.fulfill(result());
+  });
+  await generate.click();
+  const progress = page.locator('footer').getByRole('status');
+
+  try {
+    await expect.poll(() => submissions).toBe(1);
+    await page.getByRole('button', { name: 'Close generation settings' }).click();
+    await page.getByRole('button', { name: 'Reopen presentation' }).click();
+    await expect(progress).toHaveText('Preparing your presentation…');
+    await expect(generate).toBeDisabled();
+  } finally {
+    admit();
+  }
+
+  await expect(progress).toHaveText('Writing your slides…');
+  await page.clock.fastForward(30_000);
+  const backgroundHint = progress.getByText(/You can close this dialog and come back later/);
+
+  await expect(backgroundHint).toBeVisible();
+  await page.getByRole('button', { name: 'Close generation settings' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  state = 'validating';
+  await page.getByRole('button', { name: 'Reopen presentation' }).click();
+  await expect(progress).toContainText('Saving your presentation…');
+  await expect(backgroundHint).toBeVisible();
+  await expect(generate).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  state = 'failed';
+  try {
+    await page.reload();
+    await expect(progress).toHaveText('Checking for a saved presentation…');
+  } finally {
+    showResult();
+  }
+
+  await expect(page.getByText(/An essential figure was missing/)).toBeVisible();
+  await expect(generate).toBeEnabled();
+  expect({ submissions, cancellations }).toEqual({ submissions: 1, cancellations: 0 });
+  // An explicit retry starts by reading the source. Clear the old failure
+  // immediately, even if that read takes a long time.
+  let releaseSource!: () => void;
+  const preparingRetry = new Promise<void>((resolve) => { releaseSource = resolve; });
+
+  await page.route('**/sources*', async (route) => {
+    await preparingRetry;
+    await route.abort();
+  });
+  try {
+    await generate.click();
+    await expect(progress).toBeVisible();
+    await expect(page.getByText(/An essential figure was missing/)).toHaveCount(0);
+  } finally {
+    releaseSource();
+  }
   expect(calls.errors).toEqual([]);
 });

@@ -17,11 +17,14 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip as AppTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
+import { slideSubmissionTime } from './pending-slides';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
+import { slideStages } from './server-contract';
 import { effectiveSlideOptions, instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
+import SlideProgressMessage from './SlideProgressMessage';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
@@ -30,6 +33,8 @@ import type { SlidesWorkflowProps } from './SlidesWorkflow';
 import type { SlideAssessment, PresentationStyle, ReuseStage } from './types';
 
 type AnalysisRetry = 'template' | 'sources';
+
+const BACKGROUND_HINT_DELAY_MS = 30_000;
 
 export default function SlideGenerationSetup({
   props,
@@ -193,6 +198,21 @@ export default function SlideGenerationSetup({
   const waitingForResult = requestedSelection === selectionKey;
   const progress = props.generationStage ?? (waitingForResult ? 'checking' : analysisStage);
   const submitting = progress !== undefined;
+  const activeJob = progress === 'running' || slideStages.some((stage) => stage === progress);
+  const [showBackgroundHint, setShowBackgroundHint] = useState(false);
+  const { workspaceId, pageId } = scope ?? {};
+
+  useEffect(() => {
+    setShowBackgroundHint(false);
+    if (!activeJob) return;
+
+    const submittedAt = workspaceId && pageId ? slideSubmissionTime({ workspaceId, pageId }) : undefined;
+    const elapsed = submittedAt === undefined ? 0 : Date.now() - submittedAt;
+    const timer = window.setTimeout(() => setShowBackgroundHint(true), Math.max(0, BACKGROUND_HINT_DELAY_MS - elapsed));
+
+    return () => window.clearTimeout(timer);
+  }, [activeJob, workspaceId, pageId]);
+
   const canPrepare = !!props.onPrepareGeneration;
   const canGenerateSelection = canGenerate && canAssess && !limitMessage;
   const ready =
@@ -205,19 +225,6 @@ export default function SlideGenerationSetup({
     !draft &&
     (designMode !== 'template' || templateApproved) &&
     (!question || props.reuse?.available);
-
-  function progressMessage() {
-    if (progress === 'checking') return t('presentation.checkingSavedDeck');
-    if (progress === 'preparing') return t('presentation.preparingSources');
-    if (progress === 'analyzing') return t('presentation.analyzing');
-    if (progress === 'opening' || progress === 'succeeded') return t('presentation.openingDeck');
-    if (progress === 'queued') return t('presentation.queuedDeck');
-    if (progress === 'running') return t('presentation.writingSlides');
-    if (progress === 'validating') return t('presentation.savingDeck');
-
-    // The server can still be assessing the brief before it returns a job ID.
-    return t('presentation.preparing');
-  }
 
   useEffect(() => {
     setAnalysisStage(undefined);
@@ -827,17 +834,24 @@ export default function SlideGenerationSetup({
             )}
           </Notice>
         )}
-        {!hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
+        {!busy && !hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
       </fieldset>
       <footer className='ps-ppt-setup-footer'>
         {submitting && (
-          <p className='ps-ppt-setup-progress' role='status'>
+          <div className='ps-ppt-setup-progress'>
             <span
               aria-hidden='true'
-              className='h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none'
+              className='mt-0.5 h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none'
             />
-            {progressMessage()}
-          </p>
+            <p className='min-w-0' role='status'>
+              <SlideProgressMessage stage={progress} />
+              {activeJob && showBackgroundHint && (
+                <span className='mt-1 block text-balance text-xs text-text-secondary'>
+                  {t('presentation.backgroundGenerationHint')}
+                </span>
+              )}
+            </p>
+          </div>
         )}
         {props.onCancel && (
           <Button variant='outline' size='lg' onClick={props.onCancel}>

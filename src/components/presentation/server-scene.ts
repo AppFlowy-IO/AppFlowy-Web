@@ -1,5 +1,5 @@
 import type { Theme } from './server-contract';
-import type { SavedDeck } from './types';
+import type { ChartFormat, ChartItem, SavedDeck } from './types';
 
 /** Geometry, citations and warnings must all belong to this workspace and deck version. */
 export function savedDeckScene(deck?: SavedDeck, workspaceId?: string): DeckScene | undefined {
@@ -33,14 +33,16 @@ export interface TableLayout {
 export type SceneElement = ElementBase &
   (
     | { kind: 'text'; text: string; font: string; size: number; bold: boolean; color: string }
-    | { kind: 'shape'; geometry: 'rectangle' | 'rounded_rectangle' | 'ellipse'; fill: string; line: string }
+    | { kind: 'shape'; geometry: 'rectangle' | 'rounded_rectangle' | 'ellipse' | 'down_arrow' | 'up_arrow' | 'right_arrow' | 'left_arrow' | 'chevron' | 'diamond' | 'triangle' | 'hexagon' | 'right_connector' | 'down_connector'; fill: string; line: string }
     | { kind: 'table'; layout?: TableLayout; columns: string[]; rows: string[][]; font: string; color: string; accent: string }
     | {
         kind: 'chart';
         labels?: boolean;
         horizontal?: boolean;
+        format?: ChartFormat;
+        palette?: string[];
         unit: string;
-        items: { label: string; value: number; sourceId: string }[];
+        items: ChartItem[];
         font: string;
         color: string;
         accent: string;

@@ -164,3 +164,43 @@ test('retry a source read without regenerating the saved presentation', async ({
   expect(calls.generate).toHaveLength(0);
   expect(calls.errors).toEqual([]);
 });
+
+test('reopening after regeneration finishes opens the new version over the older saved deck', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', JSON.stringify({
+      access_token: 'test-only', refresh_token: 'test-only', user: { id: 'actor' },
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    }));
+  });
+  const calls = await openSavedDeck(page);
+  const title = 'Revised location comparison';
+  const methods: string[] = [];
+  let finished = false;
+
+  await page.route('**/generate*', (route) => {
+    calls.generate.push(route.request().postDataJSON());
+    return route.fulfill({ json: { code: 0, data: { id: 'active', state: 'running', kind: 'slides' } } });
+  });
+  await page.route('**/jobs/active', (route) => {
+    methods.push(route.request().method());
+    const data = { id: 'active', kind: 'slides', state: finished ? 'succeeded' : 'running', artifactId: 'saved-deck', resultVersion: 2 };
+
+    return route.fulfill({ json: { code: 0, data } });
+  });
+  await page.route('**/artifacts/saved-deck?version=2', (route) => route.fulfill({ json: { code: 0, data: {
+    id: 'saved-deck', version: 2, workspaceId: 'workspace', sourceRevision: 'revision', origin: 'ai',
+    createdAt: '2026-12-04T00:01:00Z', content: { ...originalPlan, title }, options,
+  } } }));
+  await openRegeneration(page);
+  await page.getByRole('button', { name: 'Regenerate presentation' }).click();
+  await expect(page.locator('footer').getByRole('status')).toHaveText('Writing your slides…');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  finished = true;
+  await page.getByRole('button', { name: 'Reopen presentation' }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  expect(methods).toContain('GET');
+  expect(methods).not.toContain('DELETE');
+  expect(calls.generate).toHaveLength(1);
+  expect(calls.errors).toEqual([]);
+});

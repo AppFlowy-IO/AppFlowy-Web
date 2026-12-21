@@ -52,7 +52,24 @@ Loading, preview and settings share one dialog with fixed viewport-bounded dimen
 stays at the bottom while the settings body scrolls. Its single status follows the active request
 through source preparation, saved-deck lookup, and either opening a match or assessing the brief
 and submitting a job. After submission, `waitForJob` reports the current stage to
-`PresentationStudio`. Polls can skip short stages. The disabled button keeps its action label.
+`PresentationStudio`. The disabled button keeps its action label.
+Web retries a transient slide submission at most twice with the same request body and ID in the
+same signed-in session. A pending slide job advertising `progressStream` also supplies SSE at
+`GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
+correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
+seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
+Older servers use polling throughout. Closing the slides panel, pressing Escape or navigating
+away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
+same page in the same tab follows the original submission, including when the first POST is
+still pending. The panel shows preparation until the server grants a job ID. It checks status
+again on reopen and displays progress, the completed version, or the terminal error.
+Only a worker recovery event shows “Resuming your presentation”.
+A 24-hour session storage record contains the job ID, request ID, request and settings hashes
+and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+While reconnecting, Web restores the saved deck or workspace settings only when they match
+the submission's settings hash. If neither matches, the instructions stay blank. A reload can
+restore the job once the server has returned its ID. Opening a specific shared deck takes
+precedence over restoring the page job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
 and then assesses the source before submitting generation. A matching result opens without an
@@ -108,8 +125,9 @@ The server owns slide/export quotas, AI accounting, source permissions and deplo
 `exportAvailable`, `maxExportSlides`, and `capabilities.{customSlideCount,mindmapStyles,companyStyles}`.
 They are optional in the Web DTO for rollout compatibility. Explicit values win; older responses
 fall back to `plan` and existing export usage. `maxSlides` is the current request budget (including
-zero), separate from the immutable deck's export-size limit. The Free allowance counts **12
-generated slides per workspace**, not 12 decks; its single export is independent of generation.
+zero), separate from the immutable deck's export-size limit. Gateway supplies the remaining
+lifetime Free slides per workspace and the maximum size of its single export. The two limits
+default to 12 independently. Display the returned values even when the generation balance is zero.
 
 With a positive slide allowance, Cloud handles the requested length in the brief. At zero,
 Free workspaces can upgrade while retaining their settings. Known shared-AI exhaustion offers
@@ -129,6 +147,24 @@ and export success also accept the refreshed status returned by their coordinato
 fullscreen first, preserves the page/query/draft, and opens `action=change_plan` for billing owners;
 members receive the workspace-owner instruction. Comparison benefits use the Billing catalog,
 including server labels/values when new keys have no client translation.
+
+For new automatic slide requests Web sends `?compositeSlides=true` to both `/generate` and
+`/reusable`. Older Cloud installations can ignore this capability. Plan v3 supports a native
+table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
+draws up to four series inside the supplied scene bounds. In a column_line chart the
+last series is the line, including a repeated threshold. Columns and the line share the same
+scale and zero baseline. Render the server-verified value and cite every calculation operand.
+Keep `slideSourceIds` in the same first-use order as Cloud's `Slide::evidence_ids`. Include
+text references, required figures, table references, every series and calculation operand,
+and source assets. Distinct source IDs can have identical values. Use the saved excerpt for
+historical evidence even when the current page contains newer wording.
+The server can review the exported slides visually before publishing. The browser displays
+the approved frames and never triggers that review on preview or export.
+New automatic scenes provide the six
+model-selected series colors in `palette`. Preserve those colors as supplied. Only older
+scenes use the historical chart colors. The server resolves the model's per-slide
+`design` into scene elements for both Web and editable PowerPoint export. Template requests and mind maps omit the query. Keep the scene reader installed
+when disabling new generation so saved presentations remain viewable.
 
 [`ServerSlideCanvas.tsx`](./ServerSlideCanvas.tsx) renders the saved server scene used by native PowerPoint export. All thumbnails share one scene load and deduplicated, bounded private image reads; a deck read with its scene reuses that scene and fetches only its images. Slides render before their images, and an image that cannot be shown is marked unavailable without hiding the deck. Images use authenticated Blob requests with workspace, artifact version and asset revision. Object URLs are revoked on replacement/unmount. Source changes or permission failures do not fall back to fixture generation.
 

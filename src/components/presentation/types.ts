@@ -1,6 +1,7 @@
 import type { CalloutBlockData, Mention, ViewCover } from '@/application/types';
 
 import type { JobStatus, ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
+import type { SceneBounds, SceneElement } from './server-scene';
 
 /** Frontend contract for the presentation experiment. Backend enforcement is deliberately separate. */
 export interface SourceBlock {
@@ -68,7 +69,29 @@ export interface PageSnapshot {
 }
 export const LAYOUTS = ['title', 'summary', 'columns', 'timeline', 'gallery', 'kpi', 'comparison', 'closing'] as const;
 export type Layout = (typeof LAYOUTS)[number];
+type DesignColor = 'paper' | 'ink' | 'accent' | 'highlight' | 'tint' | `#${string}`;
+interface DesignLabel {
+  bounds: SceneBounds;
+  font: 'heading' | 'body';
+  size: number;
+  bold: boolean;
+  color: DesignColor;
+}
+
+/** Model-authored positions in plan v3. The saved scene supplies the final fitted geometry. */
+export interface SlideDesign {
+  background: DesignColor;
+  title: DesignLabel;
+  message: DesignLabel | null;
+  points: DesignLabel[];
+  number: DesignLabel | null;
+  table: SceneBounds | null;
+  chart: SceneBounds | null;
+  shapes: { bounds: SceneBounds; shape: Extract<SceneElement, { kind: 'shape' }>['geometry']; fill: DesignColor }[];
+}
+
 export interface Slide {
+  design?: SlideDesign | null;
   assets?: SlideAsset[];
   id: string;
   title: string;
@@ -81,10 +104,34 @@ export interface Slide {
   templateSlideId?: string;
   templateContent?: Record<string, string>;
   table?: { columns: string[]; rows: string[][]; sourceIds: string[] };
-  chart?: { unit: string; items: { label: string; value: number; sourceId: string }[] };
+  essentialSourceIds?: string[];
+  chart?: { unit: string; items: ChartItem[]; format?: ChartFormat };
+}
+export interface ChartItem {
+  label: string;
+  value: number;
+  sourceId: string;
+  calculation?: {
+    operation:
+      | 'add'
+      | 'subtract'
+      | 'percent_of'
+      | 'percent_of_rounded'
+      | 'apply_percent'
+      | 'share_with'
+      | 'multiply_by_count'
+      | 'cost_per_count';
+    sourceId: string;
+    lotCount?: number;
+  }[];
+}
+export interface ChartFormat {
+  kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar' | 'column_line';
+  name: string;
+  series: { name: string; items: ChartItem[] }[];
 }
 export interface StoryPlan {
-  schemaVersion?: 1 | 2;
+  schemaVersion?: 1 | 2 | 3;
   title: string;
   slides: Slide[];
 }
@@ -196,7 +243,7 @@ export interface GenerationOptions {
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
 export type SlidesStage = 'setup' | 'preview';
 export type ReuseStage = 'checking' | 'opening';
-export type GenerationStage = 'submitting' | 'opening' | JobStatus['state'];
+export type GenerationStage = 'submitting' | ReuseStage | JobStatus['state'] | NonNullable<JobStatus['progressStage']>;
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */

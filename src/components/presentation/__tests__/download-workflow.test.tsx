@@ -202,6 +202,20 @@ test('export exhaustion offers Upgrade while leaving preview and editing availab
   expect(screen.queryByRole('button', { name: 'Edit story plan' })).toBeNull();
 });
 
+test('the export warning follows the workspace cap before and after clicking download', () => {
+  const download = jest.fn();
+  const input = { ...props(download), isPro: false, exportAvailable: true, maxExportSlides: 1 };
+  const first = input.plan!.slides[0];
+
+  input.plan = { ...input.plan!, slides: [first, { ...first, id: 'second' }] };
+  render(<SlidesWorkflow {...input} />);
+  fireEvent.click(screen.getByText('Export PPTX'));
+  expect(screen.getByText(/at most 1 slide\./)).toBeTruthy();
+  fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
+  expect(screen.getByText(/at most 1 slide\./)).toBeTruthy();
+  expect(download).not.toHaveBeenCalled();
+});
+
 test('zero generated slides remaining does not block the first export', async () => {
   const download = jest.fn().mockRejectedValue(new Error('Delivery interrupted'));
   const input = { ...props(download), isPro: false, remainingSlides: 0, canGenerate: false, exportAvailable: true, maxExportSlides: 12 };

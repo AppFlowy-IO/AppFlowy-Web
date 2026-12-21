@@ -129,7 +129,7 @@ function errorFromBody(body: unknown, status: number, retryAfter?: unknown, oper
 
   return new PresentationAPIError(
     sizeMessage ?? presentationErrorMessage(reason, operation) ?? (typeof value.message === 'string' ? value.message : reason),
-    reason, status, value.retryable === true, value.details,
+    reason, status, value.retryable === true || (value.retryable === undefined && !value.reason && [502, 503, 504].includes(status)), value.details,
     typeof value.code === 'number' ? value.code : undefined,
     delay !== undefined && Number.isFinite(delay) && delay >= 0 ? delay : undefined,
   );
@@ -171,14 +171,15 @@ export async function presentationRequest<T>(config: AxiosRequestConfig, operati
   }
 }
 
-export const getPresentationStatus = (scope: WorkspaceScope, signal?: AbortSignal) =>
-  presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal });
+export const getPresentationStatus = (
+  scope: WorkspaceScope, signal?: AbortSignal, params?: { sourcePageId: string; slideRequestId?: string }
+) => presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal, params });
 export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<SourceEnvelope>({ url: `${base(scope)}/sources`, method: 'POST', data: input, signal });
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<AssessmentResponse>({ url: `${base(scope)}/slides/assess`, method: 'POST', data: input, signal });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
@@ -230,7 +231,7 @@ export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, reque
   presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');
 
 export const findReusableResult = (scope: WorkspaceScope, request: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, signal });
+  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, params: request.task === 'slides' && !request.style ? { compositeSlides: true } : undefined, signal });
 export async function downloadExport(scope: WorkspaceScope, jobId: string, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
   const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal }, 'export');
   const fileName = /filename="([^"\r\n]+)"/.exec(response.headers['content-disposition'] || '')?.[1] || 'presentation.pptx';

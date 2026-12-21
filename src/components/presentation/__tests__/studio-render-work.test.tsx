@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 
@@ -185,15 +186,17 @@ test('job polls that repeat the shown state do not render the studio again', asy
   fireEvent.click(generateButton());
   await waitFor(() => expect(run).toHaveBeenCalled());
   act(() => report(job));
-  expect(screen.getByText(/Presentation running/)).toBeTruthy();
+  expect(screen.getByText(/Writing your slides/)).toBeTruthy();
   const renders = mockWorkflowRenders;
 
   act(() => report({ ...job, committedUnits: 2 }));
   act(() => report({ ...job }));
   expect(mockWorkflowRenders).toBe(renders);
+  act(() => report({ ...job, progressStage: 'reviewing' }));
+  expect(screen.getByText(/Checking slide layouts/)).toBeTruthy();
   act(() => report({ ...job, state: 'validating' }));
-  expect(screen.getByText(/Presentation validating/)).toBeTruthy();
-  expect(mockWorkflowRenders).toBe(renders + 1);
+  expect(screen.getByText(/Saving your presentation/)).toBeTruthy();
+  expect(mockWorkflowRenders).toBe(renders + 2);
 });
 
 test('setup uses its footer progress and can cancel without a duplicate banner', async () => {
