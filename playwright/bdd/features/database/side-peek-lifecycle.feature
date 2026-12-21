@@ -106,3 +106,10 @@ Feature: Database side peek lifecycle
     And the visible rows are "Amber draft, Birch, Cedar"
     When I reload the database page
     Then the visible rows are "Amber draft, Birch, Cedar"
+
+  Scenario: Adding a block next to the side peek resize handle
+    Given I am signed in for side peek testing
+    And I have created a grid named "Peek Buttons" with rows "Amber, Birch, Cedar"
+    When I open the row "Amber" in the peek from the grid
+    And I click the center of the add block button in the peek document
+    Then the peek document offers a bulleted list
