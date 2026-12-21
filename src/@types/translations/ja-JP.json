@@ -6014,6 +6014,7 @@
     "checkingSavedDeck": "保存済みのプレゼンテーションを確認しています…",
     "queuedDeck": "プレゼンテーションの生成待ちです…",
     "writingSlides": "スライドを作成しています…",
+    "backgroundGenerationHint": "このダイアログを閉じて、後で戻ってきても大丈夫です。スライドの作成はバックグラウンドで続きます。",
     "retryingSlides": "一時的に中断しました。まもなく再試行します…",
     "resumingSlides": "プレゼンテーションの作成を再開しています…",
     "correctingSlides": "スライドを修正しています…",

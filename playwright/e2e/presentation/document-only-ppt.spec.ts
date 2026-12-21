@@ -371,6 +371,7 @@ test('reload before the generation response recovers the accepted request withou
 });
 
 test('close detaches the panel and reopen or reload follows the same durable slide job', async ({ page }) => {
+  await page.clock.install();
   await useSlideSession(page);
   const { calls, generate } = await openSetup(page);
   let submissions = 0;
@@ -408,11 +409,16 @@ test('close detaches the panel and reopen or reload follows the same durable sli
   }
 
   await expect(progress).toHaveText('Writing your slides…');
+  await page.clock.fastForward(30_000);
+  const backgroundHint = progress.getByText(/You can close this dialog and come back later/);
+
+  await expect(backgroundHint).toBeVisible();
   await page.getByRole('button', { name: 'Close generation settings' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   state = 'validating';
   await page.getByRole('button', { name: 'Reopen presentation' }).click();
-  await expect(progress).toHaveText('Saving your presentation…');
+  await expect(progress).toContainText('Saving your presentation…');
+  await expect(backgroundHint).toBeVisible();
   await expect(generate).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

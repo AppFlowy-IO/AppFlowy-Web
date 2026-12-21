@@ -299,6 +299,38 @@ test('the active job controls the footer even if a background lookup has a match
   expect(screen.getByText('Add some document content before generating.')).toBeTruthy();
 });
 
+test('the footer offers to close after 30 seconds across job stages and resets for the next generation', () => {
+  jest.useFakeTimers();
+  try {
+    const props = setupProps();
+    const setup = (generationStage?: SlidesWorkflowProps['generationStage']) => (
+      <SlideGenerationSetup props={{ ...props, generationStage }} scope={{ workspaceId: 'workspace', pageId: 'page' }} />
+    );
+    const hint = 'You can close this dialog and come back later. We’ll keep working on your slides in the background.';
+    const view = render(setup('opening'));
+
+    act(() => { jest.advanceTimersByTime(30_000); });
+    expect(screen.queryByText(hint)).toBeNull();
+    view.rerender(setup('queued'));
+    act(() => { jest.advanceTimersByTime(10_000); });
+    view.rerender(setup('writing'));
+    act(() => { jest.advanceTimersByTime(19_999); });
+    expect(screen.queryByText(hint)).toBeNull();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.getByRole('status').contains(screen.getByText(hint))).toBe(true);
+    expect(screen.getByText('Writing your slides…')).toBeTruthy();
+    view.rerender(setup('reviewing'));
+    expect(screen.getByText(hint)).toBeTruthy();
+    view.rerender(setup('succeeded'));
+    expect(screen.queryByText(hint)).toBeNull();
+    view.rerender(setup());
+    view.rerender(setup('running'));
+    expect(screen.queryByText(hint)).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('opening a known result retains Open at zero allowance while the background lookup is paused', () => {
   const props = { ...setupProps(), isPro: false, remainingSlides: 0, canGenerate: false, generationStage: 'opening' as const };
 

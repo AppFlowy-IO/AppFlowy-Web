@@ -5999,6 +5999,7 @@
     "checkingSavedDeck": "Checking for a saved presentation…",
     "queuedDeck": "Your presentation is queued…",
     "writingSlides": "Writing your slides…",
+    "backgroundGenerationHint": "You can close this dialog and come back later. We’ll keep working on your slides in the background.",
     "retryingSlides": "Temporary interruption. Retrying shortly…",
     "resumingSlides": "Resuming your presentation…",
     "correctingSlides": "Correcting your slides…",

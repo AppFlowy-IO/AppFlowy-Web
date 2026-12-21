@@ -2397,6 +2397,7 @@
     "checkingSavedDeck": "正在檢查已儲存的簡報…",
     "queuedDeck": "簡報已排入佇列…",
     "writingSlides": "正在撰寫投影片…",
+    "backgroundGenerationHint": "你可以關閉此對話框，稍後再回來查看。投影片會在背景繼續產生。",
     "retryingSlides": "暫時中斷，即將重試…",
     "resumingSlides": "正在繼續產生簡報…",
     "correctingSlides": "正在修正投影片…",

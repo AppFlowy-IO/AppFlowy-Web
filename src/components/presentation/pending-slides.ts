@@ -76,6 +76,13 @@ export function trackSlideSubmission(scope: PresentationScope, post: Promise<Job
   return accepting;
 }
 
+/** Keep elapsed generation time when the same job is reopened in this tab. */
+export function slideSubmissionTime(scope: PresentationScope) {
+  const key = storageKey(scope);
+
+  return key ? read(key)?.savedAt : undefined;
+}
+
 /** Recover a missed admission response using a read, never a second submission. */
 export function slideLookup(scope: PresentationScope) {
   const key = storageKey(scope);
