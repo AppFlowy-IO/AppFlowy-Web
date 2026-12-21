@@ -33,6 +33,11 @@ Feature: Coordinate AI meetings across clients signed in to the same workspace
     When Desktop cancels its reservation
     Then Web can reserve the page and a late Desktop cancellation has no effect
 
+  Scenario: A meeting page is announced before its document arrives
+    Given Desktop reserves a meeting page
+    When Desktop publishes the page reference before syncing its document
+    Then Web cannot open the missing document or reserve a duplicate page
+
   @meeting-rollout
   Scenario: An active recording survives a rolling coordination rollback
     Given Web owns the Cloud recording lease

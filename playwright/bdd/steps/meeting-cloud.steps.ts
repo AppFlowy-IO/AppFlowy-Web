@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { createBdd } from 'playwright-bdd';
 
+import { serverErrorCodes } from '../../../src/application/errors/shared-error-codes';
 import {
   checkCapabilities,
   createMeetingNote,
@@ -142,6 +143,40 @@ Given('Desktop reserves a meeting page', async ({ meetingCloud, peers }) => {
   expect(
     await coordinate(meetingCloud, peers.desktop, { action: 'reserve', occurrence_id: peers.occurrence_id })
   ).toEqual({ ...grant, ttl_seconds: 120 });
+});
+
+When('Desktop publishes the page reference before syncing its document', async ({ meetingCloud, peers }) => {
+  const view_id = randomUUID();
+
+  peers.viewId = view_id;
+  expect(
+    await coordinate(meetingCloud, peers.desktop, {
+      action: 'publish',
+      occurrence_id: peers.occurrence_id,
+      view_id,
+      document_id: view_id,
+    })
+  ).toMatchObject(grant);
+});
+
+Then('Web cannot open the missing document or reserve a duplicate page', async ({ meetingCloud, peers }) => {
+  const { web, occurrence_id } = peers;
+
+  // The missing document must keep returning a lookup error, never a new reservation.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await meetingRequest(meetingCloud, meetingCloud.url, 'coordinate', {
+      ...web,
+      action: 'reserve',
+      occurrence_id,
+    });
+
+    expect(response.status()).toBe(200);
+    const body = await response.json();
+
+    expect(body.code).toBe(serverErrorCodes.RecordNotFound);
+    expect(body.data ?? null).toBeNull();
+    expect(JSON.stringify(body)).not.toContain(peers.viewId!);
+  }
 });
 
 Then('Web cannot cancel the reservation or publish a different page over it', async ({ meetingCloud, peers }) => {
