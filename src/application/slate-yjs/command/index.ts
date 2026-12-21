@@ -1017,18 +1017,17 @@ export const CustomEditor = {
 
     const marks = CustomEditor.getAllMarks(editor);
 
-    marks.forEach((mark) => {
-      if (mark[EditorMarkFormat.BgColor] || mark[EditorMarkFormat.BgToken]) {
-        // Palette highlights render the token in preference to the fallback color.
-        CustomEditor.removeMark(editor, EditorMarkFormat.BgColor);
-        CustomEditor.removeMark(editor, EditorMarkFormat.BgToken);
-      } else {
-        CustomEditor.addMark(editor, {
-          key: EditorMarkFormat.BgColor,
-          value: '#ffeb3b',
-        });
-      }
-    });
+    if (!marks.length) return;
+    // Decide once for the entire selection so the last leaf cannot override earlier ones.
+    if (marks.some((mark) => mark[EditorMarkFormat.BgColor] || mark[EditorMarkFormat.BgToken])) {
+      CustomEditor.removeMark(editor, EditorMarkFormat.BgColor);
+      CustomEditor.removeMark(editor, EditorMarkFormat.BgToken);
+    } else {
+      CustomEditor.addMark(editor, {
+        key: EditorMarkFormat.BgColor,
+        value: '#ffeb3b',
+      });
+    }
   },
 
   // ========================================================================

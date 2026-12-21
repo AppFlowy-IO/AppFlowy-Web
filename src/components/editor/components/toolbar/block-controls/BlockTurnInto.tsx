@@ -10,6 +10,7 @@ import { ReactComponent as ChevronRightIcon } from '@/assets/icons/block-menu-ch
 import { ReactComponent as TurnIntoIcon } from '@/assets/icons/turn_into.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { turnCalloutIntoPage } from '@/components/editor/components/blocks/callout/turn-callout-into-page';
 import { BlockNode, HeadingNode } from '@/components/editor/editor.type';
@@ -58,6 +59,7 @@ export function BlockTurnInto({ node, onClose }: { node: BlockNode; onClose: () 
   const readOnly = useReadOnly();
   const { t } = useTranslation();
   const context = useEditorContext();
+  const isTemplateDocument = useIsTemplateDocument(editor.sharedRoot?.doc);
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -113,7 +115,7 @@ export function BlockTurnInto({ node, onClose }: { node: BlockNode; onClose: () 
               </Button>
             );
           })}
-          {node.type === BlockType.CalloutBlock && context.addPage && (
+          {node.type === BlockType.CalloutBlock && context.addPage && !isTemplateDocument && (
             <Button
               variant='ghost'
               className='justify-start'

@@ -41,6 +41,17 @@ describe('highlight shortcut', () => {
     }
   );
 
+  it.each([true, false])('clears mixed selections regardless of leaf order (highlight first=%s)', (first) => {
+    const editor = selectWord({});
+    const line = editor.children[0] as Element;
+
+    line.children = [{ text: 'Foo', ...(first ? palette : {}) }, { text: 'Bar', ...(first ? {} : palette) }];
+    editor.selection = { anchor: { path: [0, 0], offset: 0 }, focus: { path: [0, 1], offset: 3 } };
+
+    CustomEditor.highlight(editor);
+    expect(leaves(editor)).toEqual([{ text: 'FooBar' }]);
+  });
+
   it('limits a backwards selection to the selected text', () => {
     const editor = selectWord(palette, 4, 1);
 
