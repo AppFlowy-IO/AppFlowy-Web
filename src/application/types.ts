@@ -1400,7 +1400,7 @@ export interface YDatabaseFilter extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.type | YjsDatabaseKey.condition | YjsDatabaseKey.content | YjsDatabaseKey.filter_type): string;
 
-  get(key: YjsDatabaseKey.rollup_target_type): number | string | undefined;
+  get(key: YjsDatabaseKey.rollup_target_type): number | bigint | string | undefined;
 
   get(key: YjsDatabaseKey.rollup_meta): unknown;
 

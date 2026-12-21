@@ -11,7 +11,7 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
-import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
+import { useSwitchPropertyType, useUpdateAdvancedFilterAndRebuild } from '@/application/database-yjs/dispatch';
 import { applyFilterUpdate } from '@/application/database-yjs/dispatch/filter-update';
 import {
   CheckboxFilterCondition,
@@ -21,6 +21,7 @@ import {
 } from '@/application/database-yjs/fields';
 import { parseFormulaTypeOption } from '@/application/database-yjs/fields/formula';
 import { createFields, createRow } from '@/application/database-yjs/fields/formula/__tests__/fixture';
+import { getFilterChildren } from '@/application/database-yjs/filter';
 import * as formulaMaterialization from '@/application/database-yjs/formula/materialize';
 import type { BackgroundRowDocChange } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import * as relationCache from '@/application/database-yjs/relation/cache';
@@ -34,6 +35,7 @@ import {
   useFilterSelector,
   useRowOrdersSelector,
 } from '@/application/database-yjs/selector';
+import { setYMapBigInt } from '@/application/database-yjs/yjs-bigint';
 import {
   DateFormat,
   MentionablePerson,
@@ -1376,22 +1378,37 @@ describe('formula property insertions', () => {
 });
 
 describe('formula filter result changes', () => {
-  it.each([false, true])('pauses and resumes a saved number rule without rewriting it (advanced: %s)', async (advanced) => {
-    const f = fixture('20');
+  function addNumberRule(filters: YDatabaseFilters, advanced: boolean, source: string) {
     const filter = dataFilter(NumberFilterCondition.GreaterThan, '40');
 
-    filter.set(YjsDatabaseKey.rollup_target_type, FieldType.Number);
     if (advanced) {
       const root = new Y.Map() as YDatabaseFilter;
 
       root.set(YjsDatabaseKey.id, 'root');
       root.set(YjsDatabaseKey.filter_type, FilterType.Or);
       root.set(YjsDatabaseKey.children, Y.Array.from([filter]));
-      f.filters.push([root]);
+      filters.push([root]);
     } else {
-      f.filters.push([filter]);
+      filters.push([filter]);
     }
 
+    // Desktop stores rollup_target_ty as Yrs Any::BigInt on the integrated map.
+    if (source === 'Desktop') {
+      setYMapBigInt(filter, YjsDatabaseKey.rollup_target_type, BigInt(FieldType.Number));
+    } else {
+      filter.set(YjsDatabaseKey.rollup_target_type, FieldType.Number);
+    }
+  }
+
+  it.each([
+    { source: 'Web', advanced: false },
+    { source: 'Web', advanced: true },
+    { source: 'Desktop', advanced: false },
+    { source: 'Desktop', advanced: true },
+  ])('pauses and resumes a $source number rule unchanged (advanced: $advanced)', async ({ source, advanced }) => {
+    const f = fixture('20');
+
+    addNumberRule(f.filters, advanced, source);
     const saved = f.filters.toJSON();
     const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
 
@@ -1415,6 +1432,26 @@ describe('formula filter result changes', () => {
     });
     await waitFor(() => expect(result.current).toEqual([]));
     expect(f.filters.toJSON()).toEqual(saved);
+  });
+
+  it('keeps a paused Desktop number predicate through an advanced filter rebuild and sync', () => {
+    const f = fixture('"high"');
+
+    addNumberRule(f.filters, true, 'Desktop');
+    const { result } = renderHook(useUpdateAdvancedFilterAndRebuild, { wrapper: f.wrapper });
+
+    act(() => result.current({ filterId: 'filter', content: '50' }));
+    const peer = new Y.Doc();
+
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(f.context.databaseDoc));
+    const database = peer.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const view = database.get(YjsDatabaseKey.views).get(f.context.activeViewId);
+    const [saved] = getFilterChildren(view.get(YjsDatabaseKey.filters).get(0));
+
+    expect(Number(saved.get(YjsDatabaseKey.rollup_target_type))).toBe(FieldType.Number);
+    expect(Number(saved.get(YjsDatabaseKey.condition))).toBe(NumberFilterCondition.GreaterThan);
+    expect(saved.get(YjsDatabaseKey.content)).toBe('50');
+    peer.destroy();
   });
 
   it('keeps the original text predicate even when the new result is numeric', () => {
