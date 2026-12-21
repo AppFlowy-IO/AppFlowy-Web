@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
+import { notifyConnectionsChanged } from '@/application/integrations/connection-events';
 import { type CalendarEvent, CalendarReminders, fetchCalendarEvent } from '@/application/integrations/google-calendar';
 import { fileCalendarMeeting } from '@/application/integrations/meeting-page';
 import { requestMeetingStart } from '@/application/integrations/meeting-start';
@@ -12,13 +13,13 @@ let mockAvailable: boolean | undefined = true;
 const mockToView = jest.fn();
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
-jest.mock('@/application/integrations/connection-events', () => ({ onConnectionsChanged: () => () => undefined }));
 jest.mock('@/application/integrations/google-calendar', () => ({
   CALENDAR_REMINDER_LEAD_MS: 90_000,
   calendarReminderKey: (event: CalendarEvent) => event.id + event.start,
   CalendarReminders: jest.fn(() => ({
     start: jest.fn(),
     setAvailable: jest.fn(),
+    connectionsChanged: jest.fn(),
     refresh: jest.fn(),
     dispose: jest.fn(),
     dismiss: jest.fn(),
@@ -115,6 +116,21 @@ it('aborts the previous launch when the workspace changes and ignores its late r
   expect(screen.getByText('document.aiMeeting.startTranscribing').hasAttribute('disabled')).toBe(false);
 });
 
+it('ignores a disconnected calendar’s late response and allows a new launch', async () => {
+  const { signal, finish } = await beginLaunch();
+
+  act(() => notifyConnectionsChanged('other'));
+  expect(signal?.aborted).toBe(false);
+  act(() => notifyConnectionsChanged('work'));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => finish(event));
+  expect(fileCalendarMeeting).not.toHaveBeenCalled();
+  expect(mockToView).not.toHaveBeenCalled();
+  jest.mocked(fetchCalendarEvent).mockResolvedValueOnce(event);
+  await act(async () => { fireEvent.click(screen.getByText('document.aiMeeting.startTranscribing')); });
+  expect(mockToView).toHaveBeenCalledWith('note', undefined);
+});
+
 it('cancels the scoped recording chooser when navigation fails', async () => {
   const cancel = jest.fn();
   const { finish } = await beginLaunch();
@@ -173,10 +189,10 @@ it('updates the label at start and expires a visible reminder independently of p
   const show = jest.mocked(CalendarReminders).mock.calls[0][2];
   const upcoming = { ...event, start: Date.now() + 15_000, end: Date.now() + 25_000 };
 
-  act(() => show(upcoming));
+  await act(async () => show(upcoming));
   expect(screen.getByText('document.aiMeeting.calendarReminder')).toBeTruthy();
-  act(() => jest.advanceTimersByTime(15_000));
+  await act(async () => { jest.advanceTimersByTime(15_000); });
   expect(screen.getByText('document.aiMeeting.calendarStarted')).toBeTruthy();
-  act(() => jest.advanceTimersByTime(10_000));
+  await act(async () => { jest.advanceTimersByTime(10_000); });
   expect(service.dismiss).toHaveBeenCalledWith(upcoming);
 });

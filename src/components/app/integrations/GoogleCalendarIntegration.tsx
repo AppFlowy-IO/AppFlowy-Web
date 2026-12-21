@@ -46,9 +46,8 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [now, setNow] = useState(Date.now);
   const [launching, setLaunching] = useState(false);
-  const launchInFlight = useRef(false);
+  const launchInFlight = useRef<AbortController>();
   const reminders = useRef<CalendarReminders>();
-  const lifetime = useRef<AbortController>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,10 +91,15 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
       }
     );
 
-    lifetime.current = controller;
     reminders.current = service;
     service.setAvailable(available.current);
-    const unsubscribe = onConnectionsChanged(workspaceId, () => service.connectionsChanged());
+    const unsubscribe = onConnectionsChanged(workspaceId, () => {
+      // A disconnected account must not file attendees from a late event response.
+      launchInFlight.current?.abort();
+      launchInFlight.current = undefined;
+      setLaunching(false);
+      service.connectionsChanged();
+    });
     const focus = () => service.focus();
     const start = () =>
       new Promise<void>((resolve) => {
@@ -126,6 +130,7 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
 
     window.addEventListener('focus', focus);
     return () => {
+      launchInFlight.current?.abort();
       controller.abort();
       service.dispose();
       unsubscribe();
@@ -157,21 +162,18 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
 
   const launch = async (event: CalendarEvent) => {
     if (launchInFlight.current || !available.current) return;
-    launchInFlight.current = true;
+    const request = new AbortController();
+    const { signal } = request;
+
+    launchInFlight.current = request;
     setLaunching(true);
     // Reserve the window during the click so browser popup blockers do not eat the Meet link.
     const meetWindow = window.open('about:blank', '_blank');
 
     if (meetWindow) meetWindow.opener = null;
-    const signal = lifetime.current?.signal;
     let cancelStart: (() => void) | undefined;
 
     try {
-      if (!signal || signal.aborted) {
-        meetWindow?.close();
-        return;
-      }
-
       const latest = await fetchCalendarEvent(event, signal);
 
       if (signal.aborted || !available.current) {
@@ -232,10 +234,12 @@ function WorkspaceCalendar({ workspaceId, userId, enabled }: { workspaceId: stri
     } catch (error) {
       cancelStart?.();
       meetWindow?.close();
-      if (!signal?.aborted) toast.error(getErrorMessage(error, translate.current('document.aiMeeting.launchFailed')));
+      if (!signal.aborted) toast.error(getErrorMessage(error, translate.current('document.aiMeeting.launchFailed')));
     } finally {
-      launchInFlight.current = false;
-      if (!signal?.aborted) setLaunching(false);
+      if (launchInFlight.current === request) {
+        launchInFlight.current = undefined;
+        if (!signal.aborted) setLaunching(false);
+      }
     }
   };
 
