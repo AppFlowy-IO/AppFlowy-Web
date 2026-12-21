@@ -105,7 +105,14 @@ export interface GenerationRequest extends AssessmentInput {
   requestId: string; task: 'slides' | 'mindmap'; artifact?: VersionedId | null;
   targetSlideIds?: string[] | null;
 }
+export const slideStages = ['queued', 'writing', 'retrying', 'resuming', 'correcting', 'reviewing', 'comparing', 'validating'] as const;
+export type SlideStage = (typeof slideStages)[number];
+
 export interface JobStatus {
+  /** Cloud advertises streaming only for pending slide generation. */
+  progressStream?: boolean;
+  /** Local UI projection of an authenticated stage event. */
+  progressStage?: SlideStage;
   id: string; state: 'queued' | 'running' | 'validating' | 'succeeded' | 'failed' | 'canceled';
   kind: 'slides' | 'mindmap' | 'export'; sourceRevision: string; artifactId: string | null;
   resultVersion: number | null; committedUnits: number; errorReason: string | null;

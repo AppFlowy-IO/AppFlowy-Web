@@ -231,7 +231,7 @@ export interface GenerationOptions {
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
 export type SlidesStage = 'setup' | 'preview';
 export type ReuseStage = 'checking' | 'opening';
-export type GenerationStage = 'submitting' | 'opening' | JobStatus['state'];
+export type GenerationStage = 'submitting' | 'opening' | JobStatus['state'] | NonNullable<JobStatus['progressStage']>;
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */

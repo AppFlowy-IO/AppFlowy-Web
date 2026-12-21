@@ -7,6 +7,7 @@ import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 
 import { aiMapUnavailableReason } from './ai-map-availability';
+import SlideProgressMessage from './SlideProgressMessage';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import {
   comparableEvidence,
@@ -663,7 +664,7 @@ export default function PresentationStudio({
         controller.signal,
         (next) => {
           // Cancellation can return a final status after another selection has started.
-          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.state);
+          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.progressStage ?? next.state);
         }
       );
 
@@ -986,7 +987,8 @@ export default function PresentationStudio({
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
-              {generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
+              {mode === 'slides' ? <SlideProgressMessage stage={generationStage} /> :
+                generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
                 onClick={() => {
                   generation.current?.abort();

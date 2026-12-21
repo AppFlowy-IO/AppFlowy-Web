@@ -129,7 +129,7 @@ function errorFromBody(body: unknown, status: number, retryAfter?: unknown, oper
 
   return new PresentationAPIError(
     sizeMessage ?? presentationErrorMessage(reason, operation) ?? (typeof value.message === 'string' ? value.message : reason),
-    reason, status, value.retryable === true, value.details,
+    reason, status, value.retryable === true || (value.retryable === undefined && !value.reason && [502, 503, 504].includes(status)), value.details,
     typeof value.code === 'number' ? value.code : undefined,
     delay !== undefined && Number.isFinite(delay) && delay >= 0 ? delay : undefined,
   );
@@ -178,7 +178,7 @@ export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, si
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<AssessmentResponse>({ url: `${base(scope)}/slides/assess`, method: 'POST', data: input, signal });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>

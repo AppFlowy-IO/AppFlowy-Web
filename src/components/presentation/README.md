@@ -52,7 +52,13 @@ Loading, preview and settings share one dialog with fixed viewport-bounded dimen
 stays at the bottom while the settings body scrolls. Its single status follows the active request
 through source preparation, saved-deck lookup, and either opening a match or assessing the brief
 and submitting a job. After submission, `waitForJob` reports the current stage to
-`PresentationStudio`. Polls can skip short stages. The disabled button keeps its action label.
+`PresentationStudio`. The disabled button keeps its action label.
+Web retries a transient slide submission at most twice with the same request body and ID in the
+same signed-in session. A pending slide job advertising `progressStream` also supplies SSE at
+`GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
+correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
+seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
+Older servers use polling throughout. Only an explicit cancel requests deletion of the job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
 and then assesses the source before submitting generation. A matching result opens without an

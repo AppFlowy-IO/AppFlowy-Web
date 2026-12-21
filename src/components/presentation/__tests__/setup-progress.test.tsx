@@ -272,6 +272,19 @@ test('the active job controls the footer even if a background lookup has a match
   expect(screen.getByRole('status').textContent).toBe('Writing your slides…');
   expect(generateButton().disabled).toBe(true);
   expect(screen.queryByRole('timer')).toBeNull();
+  for (const [stage, message] of [
+    ['writing', 'Writing your slides…'],
+    ['retrying', 'Temporary interruption. Retrying shortly…'],
+    ['resuming', 'Resuming your presentation…'],
+    ['correcting', 'Correcting your slides…'],
+    ['reviewing', 'Checking slide layouts…'],
+    ['comparing', 'Comparing slide designs…'],
+  ] as const) {
+    view.rerender(setup(stage));
+    expect(screen.getByRole('status').textContent).toBe(message);
+    expect(generateButton().disabled).toBe(true);
+  }
+
   view.rerender(setup('validating'));
   expect(screen.getByRole('status').textContent).toBe('Saving your presentation…');
   view.rerender(setup('succeeded'));

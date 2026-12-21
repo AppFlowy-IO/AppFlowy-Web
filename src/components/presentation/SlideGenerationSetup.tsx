@@ -22,6 +22,7 @@ import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideAllowanceMessa
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
 import { effectiveSlideOptions, instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
+import SlideProgressMessage from './SlideProgressMessage';
 import { AUTOMATIC_STYLE } from './automatic-style';
 import { SLIDE_TONES, SLIDE_DENSITIES } from './types';
 import { Notice } from './ui';
@@ -205,19 +206,6 @@ export default function SlideGenerationSetup({
     !draft &&
     (designMode !== 'template' || templateApproved) &&
     (!question || props.reuse?.available);
-
-  function progressMessage() {
-    if (progress === 'checking') return t('presentation.checkingSavedDeck');
-    if (progress === 'preparing') return t('presentation.preparingSources');
-    if (progress === 'analyzing') return t('presentation.analyzing');
-    if (progress === 'opening' || progress === 'succeeded') return t('presentation.openingDeck');
-    if (progress === 'queued') return t('presentation.queuedDeck');
-    if (progress === 'running') return t('presentation.writingSlides');
-    if (progress === 'validating') return t('presentation.savingDeck');
-
-    // The server can still be assessing the brief before it returns a job ID.
-    return t('presentation.preparing');
-  }
 
   useEffect(() => {
     setAnalysisStage(undefined);
@@ -836,7 +824,7 @@ export default function SlideGenerationSetup({
               aria-hidden='true'
               className='h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-border-primary border-t-fill-theme-thick motion-reduce:animate-none'
             />
-            {progressMessage()}
+            <SlideProgressMessage stage={progress} />
           </p>
         )}
         {props.onCancel && (

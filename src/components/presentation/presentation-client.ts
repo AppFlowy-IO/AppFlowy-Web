@@ -1,6 +1,7 @@
 /** Cloud presentation workflows: request identity, job polling and UI projections. */
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
+import { watchSlideProgress } from './job-progress';
 import { presentationQuotaReason } from './presentation-policy';
 import {
   artifactToDeck, generationRequest, isMapArtifact, reviewedStyleToStyle, serverOptions, sourceSelections,
@@ -256,6 +257,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
   const deadline = Date.now() + 10 * 60 * 1000;
   let job = initial;
   let delay = JOB_POLL_INITIAL_MS;
+  let subscribe = initial.kind === 'slides' && initial.progressStream === true;
 
   try {
     for (;;) {
@@ -276,7 +278,20 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
       }
 
       if (Date.now() >= deadline) throw new PresentationAPIError('The job is still processing. Retry to resume this operation.', 'JOB_POLL_TIMEOUT', 0, true, { jobId: job.id });
-      await pause(delay, signal);
+      if (subscribe) {
+        subscribe = false;
+        await watchSlideProgress(scope, job, signal, deadline, (stage) => {
+          const state = stage === 'queued' || stage === 'validating' ? stage : 'running';
+
+          job = { ...job, state, progressStage: stage };
+          onJob?.(job);
+        });
+      } else {
+        await pause(Math.min(delay, deadline - Date.now()), signal);
+      }
+
+      if (signal?.aborted || !isTokenSessionCurrent(session)) throw abortError();
+      if (Date.now() >= deadline) continue;
       try {
         job = await getJob(scope, job.id, signal);
         delay = Math.min(Math.round(delay * 1.5), JOB_POLL_MAX_MS);
@@ -284,7 +299,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
         // A failed status read does not end the durable job. Keep polling it until the deadline,
         // honoring any server-requested delay; permanent errors and aborts still end the wait.
         if (!(error instanceof PresentationAPIError) || !error.retryable) throw error;
-        delay = Math.min(Math.max(delay * 2, (error.retryAfterSecs ?? 0) * 1000), JOB_POLL_MAX_MS);
+        delay = Math.max(Math.min(delay * 2, JOB_POLL_MAX_MS), (error.retryAfterSecs ?? 0) * 1000);
       }
     }
   } catch (error) {
@@ -302,7 +317,24 @@ export interface GenerationResult {
 }
 export async function runGeneration(input: GenerateInput, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<GenerationResult> {
   const body = generationRequest(input, input.requestId ?? crypto.randomUUID());
-  const initial = await submitGeneration(input.scope, body, signal);
+  const session = captureTokenSession();
+  let initial: JobStatus;
+
+  // Retry the exact submission, including its request ID. A lost response may
+  // mean the first POST already reserved quota and started the worker.
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted || !isTokenSessionCurrent(session)) throw abortError();
+    try {
+      initial = await submitGeneration(input.scope, body, signal);
+      break;
+    } catch (error) {
+      if (body.task !== 'slides' || attempt >= 2 || !(error instanceof PresentationAPIError) || !error.retryable) throw error;
+      if ((error.retryAfterSecs ?? 0) > 15 || [401, 402, 403].includes(error.status)) throw error;
+      await pause(Math.max(500 * 3 ** attempt, (error.retryAfterSecs ?? 0) * 1000), signal);
+    }
+  }
+
+  if (!isTokenSessionCurrent(session)) throw abortError();
   const job = await waitForJob(input.scope, initial, signal, onJob);
 
   return loadGenerationResult(input, job, signal);

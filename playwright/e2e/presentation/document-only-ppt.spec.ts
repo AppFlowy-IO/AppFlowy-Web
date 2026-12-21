@@ -192,7 +192,7 @@ test('the setup footer follows one job through queueing, writing, saving and can
   let acceptJob!: () => void;
   const accepted = new Promise<void>((resolve) => { acceptJob = resolve; });
 
-  await page.route('**/generate', async (route) => {
+  await page.route('**/generate*', async (route) => {
     submissions++;
     await accepted;
     return route.fulfill(result(state));
@@ -267,5 +267,53 @@ test('changing instructions during analysis submits only the latest brief', asyn
   await expect.poll(() => calls.generate.length).toBe(1);
   expect(calls.generate[0]).toMatchObject({ options: { slideCountMode: 'auto', slideCount: null, instructions: 'Create 6 slides with a red background' } });
   expect(calls.assess).toBe(1);
+  expect(calls.errors).toEqual([]);
+});
+
+test('a retry retains the request and a disconnected progress stream resumes the same job', async ({ page }) => {
+  const { calls, generate } = await openSetup(page);
+  const footer = page.getByRole('dialog').locator('footer');
+  const progress = footer.getByRole('status');
+  const attempts: string[] = [];
+  const reads: string[] = [];
+  let release!: () => void;
+  const resume = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.route('**/generate*', (route) => {
+    attempts.push(route.request().postData()!);
+    if (attempts.length === 1) {
+      return route.fulfill({ status: 429, json: { code: 1032, reason: 'AI_ACCOUNTING_BUSY', retryable: true } });
+    }
+
+    return route.fulfill({ json: { code: 0, data: { id: 'one', kind: 'slides', state: 'queued', progressStream: true } } });
+  });
+  await page.route('**/jobs/one/events', (route) => {
+    reads.push('events');
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: ': keep-alive\n\ndata: {"id":"one","stage":"correcting"}\n\n',
+    });
+  });
+  await page.route('**/jobs/one', async (route) => {
+    const method = route.request().method();
+
+    reads.push(method);
+    if (method === 'GET') await resume;
+    return route.fulfill({ json: { code: 0, data: { id: 'one', kind: 'slides', state: method === 'DELETE' ? 'canceled' : 'validating' } } });
+  });
+  await generate.click();
+  await expect(progress).toHaveText('Correcting your slides…');
+  await expect(generate).toBeDisabled();
+  expect(attempts).toHaveLength(2);
+  expect(JSON.parse(attempts[0]).requestId).toBeTruthy();
+  expect(attempts[1]).toBe(attempts[0]);
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(progress).toBeInViewport();
+  expect(await footer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  release();
+  await expect(progress).toHaveText('Saving your presentation…');
+  await footer.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(generate).toBeEnabled();
+  await expect.poll(() => reads).toEqual(['events', 'GET', 'DELETE']);
   expect(calls.errors).toEqual([]);
 });
