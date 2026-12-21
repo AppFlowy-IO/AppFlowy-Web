@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Node } from 'slate';
 import { useSlateStatic } from 'slate-react';
 
 import {
@@ -22,9 +21,8 @@ import {
 import { YoutubeCaptionTranscript } from '@/application/integrations/youtube-url';
 import { getMeetingUsage } from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
-import { traverseBlock } from '@/application/slate-yjs/utils/convert';
-import { assertDocExists, getBlock } from '@/application/slate-yjs/utils/yjs';
-import { AIMeetingBlockData, BlockType, SubscriptionPlan, WorkspaceUsageAndLimit, YjsEditorKey } from '@/application/types';
+import { assertDocExists } from '@/application/slate-yjs/utils/yjs';
+import { AIMeetingBlockData, SubscriptionPlan, WorkspaceUsageAndLimit } from '@/application/types';
 import { createSharedRequest, type SharedRequest } from '@/application/utils/shared-request';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useMeetingSettings } from '@/components/app/hooks/useMeetingSettings';
@@ -34,7 +32,7 @@ import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
-import { applyAudioTranscript, isLiveMeeting, readMeetingData, updateMeetingData } from './ai-meeting.import';
+import { applyAudioTranscript, hasEmptyTranscript, isLiveMeeting, readMeetingData, updateMeetingData } from './ai-meeting.import';
 import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
 
 function clearUsageError(error: unknown) {
@@ -44,21 +42,10 @@ function clearUsageError(error: unknown) {
 // Only coalesce concurrent reads. A later import or retry needs the latest quota.
 const pendingUsage = new Map<string, SharedRequest<WorkspaceUsageAndLimit>>();
 
-// A peer can finish the same job in Yjs before Slate updates hasTranscript.
-// A matching provider ID alone doesn't mean this client still owns an empty target.
 function readImportTarget(editor: YjsEditor, blockId: string, transcriptId?: string) {
   const data = readMeetingData(editor, blockId);
 
-  if (!transcriptId || !data || isLiveMeeting(data)) return;
-  const target = getBlock(transcriptId, editor.sharedRoot);
-
-  if (
-    target?.get(YjsEditorKey.block_parent) !== blockId ||
-    target.get(YjsEditorKey.block_type) !== BlockType.AIMeetingTranscriptionBlock
-  ) return;
-  const transcript = traverseBlock(transcriptId, editor.sharedRoot);
-
-  if (transcript && !Node.string(transcript).trim()) return data;
+  if (transcriptId && data && !isLiveMeeting(data) && hasEmptyTranscript(editor, blockId, transcriptId)) return data;
 }
 
 function readMeetingUsage(userId: string | undefined, workspaceId: string, signal: AbortSignal) {

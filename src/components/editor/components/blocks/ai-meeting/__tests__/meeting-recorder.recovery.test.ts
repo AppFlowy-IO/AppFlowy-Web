@@ -9,6 +9,7 @@ import {
   MeetingCheckpoint,
 } from '@/application/integrations/meeting-recovery';
 import type { YjsEditor } from '@/application/slate-yjs';
+import { deleteBlock } from '@/application/slate-yjs/utils/yjs';
 import { YjsEditorKey } from '@/application/types';
 
 import { updateMeetingData } from '../ai-meeting.import';
@@ -58,6 +59,7 @@ async function interruptedMeeting() {
 
   return {
     detach,
+    note,
     first: (recover: boolean) => first.resolveBackup(a, recover),
     second: (recover: boolean) => second.resolveBackup(b, recover),
     merge() {
@@ -107,4 +109,17 @@ it('lets another tab recover if the original editor leaves during recovery', asy
   await expect(attempt).rejects.toThrow('The meeting has changed');
   await tabs.second(true);
   expect(tabs.merge()).toEqual({ text: 'Proposal.', summaries: 1 });
+});
+
+it('keeps the pending words and audio if the transcript section disappears during recovery', async () => {
+  const tabs = await interruptedMeeting();
+  const attempt = tabs.first(true);
+
+  deleteBlock(tabs.note.editor.sharedRoot, tabs.note.transcriptId);
+  await expect(attempt).rejects.toThrow('The meeting has changed');
+  const [backup] = await listMeetingBackups('alice', 'work');
+
+  expect(backup.recovered).toBeFalsy();
+  expect(backup.pending?.text).toBe('Proposal.');
+  expect((await meetingBackupWav(backup)).size).toBe(48);
 });

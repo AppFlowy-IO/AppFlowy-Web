@@ -96,6 +96,27 @@ it('preserves a caption import completed while the browser is waiting for permis
   expect(text()).toBe('Captions');
 });
 
+it('leaves a completed live transcript untouched when it syncs during microphone permission', async () => {
+  const { recorder, note, target, doc, read, text } = fixture();
+
+  await recorder.start({ ...note, target, source: 'microphone', pendingDuration: 0, speakerLabels: true });
+  const session = recorder.getSnapshot().active!.session;
+  const callbacks = jest.mocked(MeetingTranscription).mock.calls[0][1];
+
+  // A tab reconnecting after the other device stopped can receive the
+  // finished transcript without ever seeing the recording state.
+  doc.transact(() => {
+    updateMeetingData(note.editor, target.blockId, { transcription_type: 'realtime', recording_state: 'recorded' });
+    createLiveTranscriptWriter(note.editor, target.blockId, note.transcriptId, false)('Already complete');
+  });
+  expect(session.stop).toHaveBeenCalledTimes(1);
+  callbacks.onState('recording');
+  callbacks.onTranscript('Late text', 0);
+  callbacks.onState('idle');
+  expect(text()).toBe('Already complete');
+  expect(read()?.recording_state).toBe('recorded');
+});
+
 it.each(['recording', 'paused'] as const)('preserves text without auto-summary after a fatal error while %s', async (state) => {
   const f = fixture();
   const cb = await f.start();

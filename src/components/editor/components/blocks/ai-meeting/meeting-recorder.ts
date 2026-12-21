@@ -18,7 +18,7 @@ import type { YjsEditor } from '@/application/slate-yjs';
 import { getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { type AIMeetingBlockData, type YDoc, YjsEditorKey } from '@/application/types';
 
-import { isLiveMeeting, readMeetingData, updateMeetingData } from './ai-meeting.import';
+import { hasEmptyTranscript, isLiveMeeting, isMeetingTranscript, readMeetingData, updateMeetingData } from './ai-meeting.import';
 import { createLiveTranscriptWriter } from './ai-meeting.live-transcript';
 import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
 
@@ -56,7 +56,7 @@ export function matches(target: MeetingTarget | undefined, viewId: string, block
   return target?.viewId === viewId && target.blockId === blockId;
 }
 
-function canStart(data?: AIMeetingBlockData): data is AIMeetingBlockData {
+function canRecord(data?: AIMeetingBlockData): data is AIMeetingBlockData {
   // Captions have no provider job or audio file. An import can complete on
   // another client while the browser is waiting for microphone permission.
   return Boolean(
@@ -79,6 +79,12 @@ function lastChild({ editor, transcriptId }: MeetingDocument) {
   return children.length ? children.get(children.length - 1) : undefined;
 }
 
+function hasRecoveryTarget({ editor, transcriptId }: MeetingDocument, backup: MeetingBackup, data: AIMeetingBlockData) {
+  return data.transcription_type === 'realtime' &&
+    (!backup.pending || backup.pending.transcriptId === transcriptId) &&
+    isMeetingTranscript(editor, backup.blockId, transcriptId);
+}
+
 // Match the exact interrupted session, even if a page was copied, edited or
 // recorded again since the local checkpoint was saved.
 function finishInterruptedMeeting(note: MeetingDocument, backup: MeetingBackup, recover: boolean) {
@@ -88,21 +94,24 @@ function finishInterruptedMeeting(note: MeetingDocument, backup: MeetingBackup, 
 
   if (!data || data.web_recording_id !== backup.id || !isLiveMeeting(data) || data.transcript_id || data.audio_file_path)
     return;
+  if (recover && !hasRecoveryTarget(note, backup, data)) return;
   const doc = editor.sharedRoot.doc;
 
   if (!doc) return;
-  let recorded = false;
+  let recorded: boolean | undefined;
 
   doc.transact(() => {
     const previous = lastChild(note);
 
-    if (recover && pending && pending.transcriptId === transcriptId && pending.after === previous) {
-      createLiveTranscriptWriter(
+    if (recover && pending && pending.after === previous) {
+      const written = createLiveTranscriptWriter(
         editor,
         blockId,
         transcriptId,
         data.speaker_labels !== false
       )(pending.text, undefined, pending.turn);
+
+      if (!written) return;
     }
 
     recorded = Boolean(lastChild(note));
@@ -196,7 +205,8 @@ export class MeetingRecorder {
       ...document,
       backupId: backup.id,
       canRecover:
-        data?.web_recording_id === backup.id && isLiveMeeting(data) && !data.transcript_id && !data.audio_file_path,
+        data?.web_recording_id === backup.id && isLiveMeeting(data) && !data.transcript_id && !data.audio_file_path &&
+        hasRecoveryTarget(document, backup, data),
     };
 
     const doc = document.editor.sharedRoot.doc;
@@ -267,9 +277,12 @@ export class MeetingRecorder {
     const editor = { sharedRoot: options.editor.sharedRoot } as YjsEditor;
     const doc = editor.sharedRoot.doc;
     const read = () => readMeetingData(editor, blockId);
+    const canStart = (data?: AIMeetingBlockData): data is AIMeetingBlockData =>
+      canRecord(data) && (!doc || hasEmptyTranscript(editor, blockId, transcriptId));
     const initial = read();
 
     if (!canStart(initial)) return;
+    const initialTail = doc && lastChild({ editor, transcriptId });
     const identify = speakerLabels && initial.speaker_labels !== false;
     const attempt = ++this.attempt;
     const id = uuid();
@@ -313,7 +326,10 @@ export class MeetingRecorder {
       // Desktop can start the same note while the browser is waiting for
       // permissions or its streaming token. Release any tracks immediately.
       if (!started) {
-        if (!canStart(data)) abandon();
+        // Reading the entire Slate tree starts nested Yjs transactions.
+        // Watch the tail here and check the text again before capture.
+        if (!canRecord(data) || !isMeetingTranscript(editor, blockId, transcriptId) ||
+            lastChild({ editor, transcriptId }) !== initialTail) abandon();
         return;
       }
 
@@ -322,7 +338,7 @@ export class MeetingRecorder {
         !isLiveMeeting(data) ||
         data.transcript_id ||
         data.audio_file_path ||
-        getBlock(transcriptId, editor.sharedRoot)?.get(YjsEditorKey.block_parent) !== blockId
+        !isMeetingTranscript(editor, blockId, transcriptId)
       )
         abandon();
     };
@@ -374,11 +390,7 @@ export class MeetingRecorder {
         if (state === 'recording' && !started) {
           const data = read();
 
-          if (
-            !canStart(data) ||
-            (doc && getBlock(transcriptId, editor.sharedRoot)?.get(YjsEditorKey.block_parent) !== blockId)
-          )
-            return abandon();
+          if (!canStart(data)) return abandon();
           started = true;
           updateMeetingData(editor, blockId, {
             web_recording_id: id,

@@ -1,8 +1,8 @@
-import { Element } from 'slate';
+import { Element, Node } from 'slate';
 
 import { AudioTranscriptResult, detectedTranscriptLanguage } from '@/application/integrations/transcription-result';
 import { YjsEditor } from '@/application/slate-yjs';
-import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
+import { slateContentInsertToYData, traverseBlock } from '@/application/slate-yjs/utils/convert';
 import {
   assertDocExists,
   createBlock,
@@ -24,6 +24,22 @@ export function readMeetingData(editor: YjsEditor, blockId: string): AIMeetingBl
   const block = getBlock(blockId, editor.sharedRoot);
 
   return block ? dataStringTOJson(block.get(YjsEditorKey.block_data)) as AIMeetingBlockData : undefined;
+}
+
+export function isMeetingTranscript(editor: YjsEditor, blockId: string, transcriptId: string) {
+  const target = getBlock(transcriptId, editor.sharedRoot);
+
+  return target?.get(YjsEditorKey.block_parent) === blockId &&
+    target.get(YjsEditorKey.block_type) === BlockType.AIMeetingTranscriptionBlock;
+}
+
+// A peer can finish in Yjs before Slate updates hasTranscript. A completed
+// live recording can have neither a provider ID nor a saved audio path.
+export function hasEmptyTranscript(editor: YjsEditor, blockId: string, transcriptId: string) {
+  if (!isMeetingTranscript(editor, blockId, transcriptId)) return false;
+  const transcript = traverseBlock(transcriptId, editor.sharedRoot);
+
+  return !!transcript && !Node.string(transcript).trim();
 }
 
 export function updateMeetingData(editor: YjsEditor, blockId: string, data: Partial<AIMeetingBlockData>) {
