@@ -1,4 +1,4 @@
-import { Descendant, Editor, Operation, Range, Transforms } from 'slate';
+import { Descendant, Editor, Element, Operation, Range, Text, Transforms } from 'slate';
 import type { Doc, Transaction, YEvent } from 'yjs';
 
 import type { FirstBodyOwner } from '@/application/row-document/first-body-owner';
@@ -6,7 +6,7 @@ import { translateYEvents } from '@/application/slate-yjs/utils/applyToSlate';
 import { applyToYjs } from '@/application/slate-yjs/utils/applyToYjs';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { ensureValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
-import { CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { BlockData, CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 type LocalChange = {
   op: Operation;
@@ -73,6 +73,29 @@ export const YjsEditor = {
     editor.flushLocalChanges();
   },
 };
+
+// Legacy blocks render data.delta with the block ID as their temporary textId.
+// Queue the data change before the first leaf edit so applyToYjs creates Y.Text
+// in the same transaction. Opening or selecting a block must stay read-only.
+function prepareLegacyTextEdit(editor: Editor, op: Operation) {
+  if (op.type === 'insert_node' || op.type === 'remove_node') {
+    if (!Text.isText(op.node) || !op.node.text) return;
+  } else if (op.type !== 'insert_text' && op.type !== 'remove_text' && op.type !== 'set_node') {
+    return;
+  }
+
+  if (op.path.length < 3) return;
+  const blockPath = op.path.slice(0, -2);
+  const [block] = Editor.node(editor, blockPath);
+
+  if (!Element.isElement(block) || !block.blockId || !Array.isArray((block.data as BlockData)?.delta)) return;
+  const row = block.children[op.path[op.path.length - 2]];
+
+  if (!Element.isElement(row) || row.textId !== block.blockId) return;
+  const { delta: _delta, ...data } = block.data as BlockData;
+
+  Transforms.setNodes(editor, { data }, { at: blockPath });
+}
 
 export function withYjs<T extends Editor>(
   editor: T,
@@ -144,6 +167,7 @@ export function withYjs<T extends Editor>(
   const applyIntercept = (op: Operation) => {
     if (op.type !== 'set_selection' && !e.interceptLocalChange && e.firstBody && !e.firstBody.allowSlateMutation()) return;
     if (YjsEditor.connected(e) && !e.interceptLocalChange) {
+      prepareLegacyTextEdit(e, op);
       YjsEditor.storeLocalChange(e, op);
     }
 
