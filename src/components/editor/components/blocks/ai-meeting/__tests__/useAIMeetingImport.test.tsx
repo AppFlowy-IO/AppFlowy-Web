@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import translations from '@/@types/translations/en.json';
 import { AudioTranscriptionError, readMediaDuration } from '@/application/integrations/transcription-media';
+import { acquireTranscription, releaseTranscription } from '@/application/integrations/transcription-session';
 import { YoutubeCaptionTranscript } from '@/application/integrations/youtube-url';
 import * as api from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
@@ -344,6 +345,28 @@ describe('Flutter import state and editor integration', () => {
     await act(async () => { await result.current.retry(); });
     expect(mocked.uploadMeetingAudio).toHaveBeenCalledTimes(1);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['editable', 'read-only', 'unmounted'])('waits for background recording before resuming a saved job (%s)', async (state) => {
+    const recorder = {};
+
+    expect(acquireTranscription(recorder)).toBe(true);
+    const { result, onFinished, rerender, unmount } = fixture({ transcript_id: 'job', transcription_type: 'audioFile' });
+
+    try {
+      await act(async () => undefined);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.busy).toBe(false);
+      expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+      if (state === 'unmounted') unmount();
+      if (state === 'read-only') rerender({ readOnly: true, enabled: true, hasTranscript: false });
+    } finally {
+      await act(async () => releaseTranscription(recorder));
+    }
+
+    expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(state === 'editable' ? 1 : 0);
+    expect(onFinished).toHaveBeenCalledTimes(state === 'editable' ? 1 : 0);
+    expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
   });
 
   it('restores an existing job on page reopening without importing source audio', async () => {

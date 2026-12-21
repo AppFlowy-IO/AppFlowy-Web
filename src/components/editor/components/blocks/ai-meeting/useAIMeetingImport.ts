@@ -13,6 +13,7 @@ import {
   defaultTranscriptLanguage,
   saveDefaultTranscriptLanguage,
 } from '@/application/integrations/transcription-result';
+import { whenTranscriptionAvailable } from '@/application/integrations/transcription-session';
 import {
   canUpgradeTranscriptionToPro,
   isTranscriptionLimitError,
@@ -340,8 +341,10 @@ export function useAIMeetingImport({
 
     if (!available || hasTranscript || !id || resumedId.current === id || busy) return;
     if (data.transcription_type !== 'audioFile' && data.transcription_type !== 'urlSource') return;
-    resumedId.current = id;
-    void run(undefined, id);
+    return whenTranscriptionAvailable(() => {
+      resumedId.current = id;
+      void run(undefined, id);
+    });
   }, [available, busy, data.transcript_id, data.transcription_type, hasTranscript, run]);
 
   useEffect(() => {
