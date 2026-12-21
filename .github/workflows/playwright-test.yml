@@ -325,7 +325,8 @@ jobs:
     if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Connections (Chromium, Firefox, WebKit)'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # One worker runs all three browsers after installation and type checking.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
