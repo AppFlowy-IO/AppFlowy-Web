@@ -144,6 +144,27 @@ it('keeps the WAV visible while another tab finishes a recovery', async () => {
   expect(await mine()).toMatchObject([{ recovered: true, bytes: 4 }]);
 });
 
+it('allows recovery to be retried if writing the final turn throws', async () => {
+  const capture = new MeetingCheckpoint('alice', target, 'write-failure', onFailure);
+
+  await capture.begin();
+  capture.partial(pending);
+  await capture.close(true);
+  const [backup] = await mine();
+
+  await expect(
+    resolveMeetingBackup('alice', backup, true, () => {
+      throw new Error('Document unavailable');
+    })
+  ).rejects.toThrow('Document unavailable');
+  expect(await mine()).toEqual([backup]);
+  const retry = jest.fn(() => true);
+
+  await resolveMeetingBackup('alice', backup, true, retry);
+  expect(retry).toHaveBeenCalledWith(expect.objectContaining({ pending }));
+  expect(await mine()).toEqual([]);
+});
+
 it('checks the live lock, account, workspace, block and saved turn before modifying a document', async () => {
   const capture = new MeetingCheckpoint('alice', target, 'interrupted', onFailure);
 

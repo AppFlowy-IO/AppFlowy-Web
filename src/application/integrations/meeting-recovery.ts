@@ -124,17 +124,21 @@ export async function resolveMeetingBackup(
     });
 
     if (!saved) return;
-    const applied = apply(saved);
+    let applied = false;
 
-    if (recover && !applied) {
-      // An editor can detach while the transaction waits. Restore the choice
-      // only if the backup still exists and no later discard has won.
-      await db.transaction('rw', db.sessions, async () => {
-        const current = await db.sessions.get(saved.id);
+    try {
+      applied = apply(saved);
+      if (recover && !applied) throw new Error('The meeting has changed');
+    } finally {
+      // A detached or invalid document can reject the write or throw. Restore
+      // the pending turn unless sign-out or a later discard has won.
+      if (recover && !applied) {
+        await db.transaction('rw', db.sessions, async () => {
+          const current = await db.sessions.get(saved.id);
 
-        if (current?.recovered && !current.discarded) await db.sessions.put(saved);
-      });
-      throw new Error('The meeting has changed');
+          if (current?.recovered && !current.discarded) await db.sessions.put(saved);
+        });
+      }
     }
 
     if (recover ? !saved.bytes : applied || saved.recovered) await deleteMeetingBackup(saved);

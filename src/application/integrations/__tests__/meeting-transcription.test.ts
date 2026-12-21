@@ -522,6 +522,35 @@ describe('browser meeting transcription resource lifecycle', () => {
     ]);
   });
 
+  it('treats an unsolicited provider termination as an interruption and preserves partial speech', async () => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'Almost done' });
+    socket.message({ type: 'Termination' });
+    await session.stop();
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('Almost done', 0);
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+    expect(microphone.audio.stop).toHaveBeenCalled();
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
+  it.each(['timeout', 'disconnect', 'closing'])('keeps recovery available after %s during finalization', async (failure) => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.send.mockImplementation(() => undefined);
+    if (failure === 'closing') socket.readyState = 2;
+    const stopping = session.stop();
+
+    if (failure === 'disconnect') socket.close();
+    else await jest.advanceTimersByTimeAsync(2000);
+
+    await stopping;
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
   it('releases late microphone permission results after cancellation', async () => {
     let resolve!: (value: unknown) => void;
 

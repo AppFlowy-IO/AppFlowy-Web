@@ -63,7 +63,7 @@ export class MeetingTranscription {
   private partialTurn?: number;
   private partialInfo?: MeetingTurn;
   private turns = new Set<number>();
-  private finishSocket?: () => void;
+  private finishSocket?: (confirmed: boolean) => void;
 
   constructor(
     private readonly workspaceId: string,
@@ -339,10 +339,14 @@ export class MeetingTranscription {
       const disconnected = () => {
         if (this.socket !== socket) return;
         clearTimeout(timeout);
-        this.finishSocket?.();
+        this.finishSocket?.(false);
         if (!ready) reject(new MeetingRecordingError('connectionFailed'));
         else if (this.pausedAt !== undefined && !this.closed) this.detachPausedSocket();
-        else if (!this.closed) this.fail(new MeetingRecordingError('connectionFailed'));
+        else if (!this.closed) {
+          this.socket = undefined;
+          socket.close();
+          this.fail(new MeetingRecordingError('connectionFailed'));
+        }
       };
 
       socket.onmessage = ({ data }: MessageEvent<string>) => {
@@ -391,9 +395,8 @@ export class MeetingTranscription {
               this.flushPartial();
             }
           } else if (message.type === 'Termination') {
-            this.finishSocket?.();
-            if (this.pausedAt !== undefined && !this.closed) this.detachPausedSocket();
-            else if (!this.closed) void this.stop();
+            if (this.closed) this.finishSocket?.(true);
+            else disconnected();
           } else if (message.type === 'Error' || message.error) {
             disconnected();
           }
@@ -459,21 +462,26 @@ export class MeetingTranscription {
     this.flushPartial();
     this.callbacks.onState('stopping');
     this.stopping = (async () => {
+      let confirmed = !this.socket;
+
       if (this.socket?.readyState === WebSocket.OPEN) {
         const socket = this.socket;
 
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 2000);
+        confirmed = await new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => resolve(false), 2000);
 
-          this.finishSocket = () => {
+          this.finishSocket = (complete) => {
             clearTimeout(timer);
-            resolve();
+            resolve(complete);
           };
 
           socket.send(JSON.stringify({ type: 'Terminate' }));
         });
       }
 
+      // Without the provider's acknowledgement we may still be missing the
+      // last turn. Keep the audio checkpoint and skip the automatic summary.
+      if (!confirmed && this.startedAt) this.callbacks.onError(new MeetingRecordingError('connectionFailed'));
       this.socket?.close();
       this.socket = undefined;
       this.flushPartial();
