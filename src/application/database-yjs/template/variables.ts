@@ -1,10 +1,12 @@
 import dayjs from 'dayjs';
 import { fromBase64 } from 'lib0/buffer';
+import { v5 as uuidv5 } from 'uuid';
 import * as Y from 'yjs';
 
 import { FieldType } from '@/application/database-yjs/database.type';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
-import { Mention, MentionType, User, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { rowIdBytes } from '@/application/database-yjs/row-id';
+import { BlockType, Mention, MentionType, User, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 
 import { decodeTemplateDocumentSnapshot, readTemplateDocumentEmptiness } from './document';
 
@@ -56,6 +58,55 @@ export function variableMention(token: TemplateToken, now = new Date()): Mention
         date: dayjs(now).format('YYYY-MM-DDTHH:mm:ss'),
         include_time: token === '@now',
       };
+}
+
+// Match Desktop's meeting_database.rs. A missing date marks a blank preset.
+// Desktop keys recording sessions by block ID, so each row needs its own ID.
+function initializeBlankMeetings(blocks: Y.Map<Y.Map<unknown>>, meta: Y.Map<unknown>, rowId: string, now: Date) {
+  const replacements = new Map<string, string>();
+
+  blocks.forEach((block, id) => {
+    if (block.get(YjsEditorKey.block_type) !== BlockType.AIMeetingBlock) return;
+    const data = JSON.parse(String(block.get(YjsEditorKey.block_data) || '{}')) as Data;
+
+    if ('date' in data) return;
+    const namespace = rowIdBytes(rowId);
+
+    if (!namespace) throw new Error('Invalid template row identity');
+    const next = uuidv5(id, namespace);
+
+    if (blocks.has(next)) throw new Error('Block identity already exists');
+    replacements.set(id, next);
+    block.set(YjsEditorKey.block_data, JSON.stringify({ ...data, date: now.toISOString() }));
+  });
+
+  if (!replacements.size) return;
+  for (const [id, next] of replacements) {
+    const copy = blocks.get(id)!.clone() as Y.Map<unknown>;
+
+    copy.set(YjsEditorKey.block_id, next);
+    blocks.set(next, copy);
+    blocks.delete(id);
+  }
+
+  // The children-map keys are independent of the block IDs stored in each list.
+  blocks.forEach((block) => {
+    const parent = replacements.get(block.get(YjsEditorKey.block_parent) as string);
+
+    if (parent) block.set(YjsEditorKey.block_parent, parent);
+  });
+  const children = meta.get(YjsEditorKey.children_map) as Y.Map<Y.Array<string>>;
+
+  children.forEach((order) => {
+    order.toArray().forEach((id, index) => {
+      const next = replacements.get(id);
+
+      if (next) {
+        order.delete(index, 1);
+        order.insert(index, [next]);
+      }
+    });
+  });
 }
 
 // Work on a detached copy. A live Web source and a frozen Desktop archive
@@ -173,6 +224,9 @@ export function resolveTemplate(
         page.set(YjsEditorKey.block_data, JSON.stringify(data));
       }
 
+      const meta = body.get(YjsEditorKey.meta) as Y.Map<unknown>;
+
+      initializeBlankMeetings(blocks, meta, destination.rowId, now);
       for (const block of blocks.values()) {
         const raw = block.get(YjsEditorKey.block_data);
 
@@ -185,7 +239,6 @@ export function resolveTemplate(
         block.set(YjsEditorKey.block_data, JSON.stringify({ ...content, delta }));
       }
 
-      const meta = body.get(YjsEditorKey.meta) as Y.Map<unknown>;
       const texts = meta.get(YjsEditorKey.text_map) as Y.Map<Y.Text>;
 
       texts.forEach((text) => {

@@ -4,7 +4,7 @@ import { FieldType } from '@/application/database-yjs/database.type';
 import { populateNewRowCells } from '@/application/database-yjs/dispatch/new-row-cells';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
-import { getChildrenArray, getChildrenMap, getTextMap } from '@/application/slate-yjs/utils/yjs';
+import { getBlock, getChildrenArray, getChildrenMap, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
 import { YDatabase, YDatabaseField, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
 
 import { captureTemplateDestination, ChangedPageError } from '../apply';
@@ -12,6 +12,7 @@ import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot, isBlank
 import { DatabaseRowTemplate } from '../types';
 import { resolveTemplate, templatePage, variableMention, variablesKey, fieldsKey } from '../variables';
 
+import meetingPreset from './fixtures/desktop_meeting_template.json';
 import fixture from './fixtures/row_template_interop.json';
 
 jest.unmock('lodash-es/isEqual');
@@ -62,6 +63,88 @@ function page(bytes?: Uint8Array) {
 }
 
 afterEach(() => docs.splice(0).forEach((doc) => doc.destroy()));
+
+const meetingTemplate = {
+  ...template,
+  docViewId: meetingPreset.docViewId,
+  documentData: Array.from(Buffer.from(meetingPreset.documentSnapshot, 'base64')),
+};
+
+function meetingSource() {
+  const snapshot = decodeTemplateDocumentSnapshot(meetingTemplate.documentData)!;
+
+  return page(Buffer.from(snapshot.encodedState, 'base64'));
+}
+
+test.each(['archive', 'live'])('meeting IDs match Desktop for each destination row (%s)', (kind) => {
+  const live = kind === 'live' ? meetingSource() : undefined;
+  const source = live ? { ...meetingTemplate, documentData: undefined } : meetingTemplate;
+  const before = live ? Y.encodeStateAsUpdate(live) : meetingTemplate.documentData.slice();
+  const target = destination('target');
+
+  setFieldType(target.database, 'started', FieldType.DateTime);
+  for (const { rowId, meetingId } of meetingPreset.rows) {
+    const result = resolveTemplate(source, { ...target, rowId }, actor, live, now);
+    const doc = page(result.documentState);
+    const shared = root(doc);
+    const parent = getBlock(getPageId(shared), shared);
+
+    expect(getChildrenArray(parent.get(YjsEditorKey.block_children), shared).toArray()).toEqual([meetingId]);
+    expect(templatePage(doc).blocks.has(meetingPreset.templateMeetingId)).toBe(false);
+    const meeting = getBlock(meetingId, shared);
+
+    expect(meeting.get(YjsEditorKey.block_id)).toBe(meetingId);
+    expect(JSON.parse(meeting.get(YjsEditorKey.block_data))).toEqual({
+      show_notes_directly: true,
+      date: now.toISOString(),
+    });
+    expect(result.template.defaultCells.started).toEqual({
+      type: 'date_time',
+      value: now.getTime() / 1000,
+      includeTime: true,
+    });
+    const children = getChildrenArray(meeting.get(YjsEditorKey.block_children), shared).toArray();
+
+    expect(children.map((id) => getBlock(id, shared).get(YjsEditorKey.block_type))).toEqual([
+      'ai_meeting_summary',
+      'ai_meeting_notes',
+      'ai_meeting_transcription',
+    ]);
+    for (const id of children) expect(getBlock(id, shared).get(YjsEditorKey.block_parent)).toBe(meetingId);
+  }
+
+  expect(live ? Y.encodeStateAsUpdate(live) : source.documentData).toEqual(before);
+});
+
+test('appending a meeting preset twice creates independent meetings with a saved date', () => {
+  const target = page();
+  // REST-created row IDs can have non-standard UUID version and variant bits.
+  const existing = { ...destination('target'), rowId: '996956d0-4903-4fc9-d9fd-efcb8deed00d' };
+  const result = resolveTemplate(meetingTemplate, existing, actor, undefined, now);
+  const source = page(result.documentState);
+
+  captureTemplateDestination(target).commit(source, false);
+  captureTemplateDestination(target).commit(source, false);
+  const reopened = page(Y.encodeStateAsUpdate(target));
+  const [original, first, second] = order(reopened);
+
+  expect(original).toBe('paragraph');
+  expect(first).not.toBe(second);
+  for (const id of [first, second]) {
+    expect(JSON.parse(getBlock(id, root(reopened)).get(YjsEditorKey.block_data)).date).toBe(now.toISOString());
+  }
+});
+
+test('a dated meeting retains its identity and date when resolving a row template', () => {
+  const live = meetingSource();
+  const id = meetingPreset.templateMeetingId;
+  const data = JSON.stringify({ date: '2024-01-02T03:04:05Z', transcript_id: 'saved' });
+
+  getBlock(id, root(live)).set(YjsEditorKey.block_data, data);
+  const result = resolveTemplate(template, destination('target'), actor, live, now);
+
+  expect(getBlock(id, root(page(result.documentState))).get(YjsEditorKey.block_data)).toBe(data);
+});
 
 test.each(['live', 'archive'])('a %s template resolves its opt-in variables on the copy alone', (kind) => {
   const doc = page();
