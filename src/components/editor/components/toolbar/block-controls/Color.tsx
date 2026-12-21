@@ -93,7 +93,7 @@ function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => 
       editor.flushLocalChanges();
       if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
 
-      restoreBlockFocus(editor, blockId);
+      restoreBlockFocus(editor, blockId, 'preserve');
     },
     [blockId, editor, hasNonTransparentBg]
   );
