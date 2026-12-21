@@ -37,6 +37,7 @@ import {
   uiOptions,
   saveSession,
   serverOptions,
+  slideSetupHash,
   styleReference,
 } from './presentation-client';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
@@ -342,27 +343,33 @@ export default function PresentationStudio({
         if (controller.signal.aborted || scopeEpoch.current !== epoch) return;
         session.current = loaded.session;
         savedSession.current = loaded.session ? sessionIdentity(loaded.session.payload) : undefined;
+        // Saved preferences span the workspace. During recovery only show settings that
+        // match this page's submission, even if the old deck has its own instructions.
+        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope, loaded.status.slideJobId);
+        const matches = (options?: GenerationOptions, style?: PresentationStyle) =>
+          !pending || (pending.setupHash && options && slideSetupHash(options, style) === pending.setupHash);
+
         if (selected && !initialDeck) {
           setActiveDeck(selected);
-          setStyle(selected.style);
-          if (selected.options) setOptions(selected.options);
+          if (matches(selected.options, selected.style)) {
+            setStyle(selected.style);
+            if (selected.options) setOptions(selected.options);
+          }
+
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
         }
 
-        if (!selected && loaded.session) {
-          const restored = uiOptions(loaded.session.payload.options);
-
-          setOptions(restored);
-        }
-
-        if (!selected) {
+        if (!selected || pending) {
           const saved = loaded.session?.payload;
+          const restored = saved && uiOptions(saved.options);
           const template = saved?.options.design === 'template'
             ? loaded.styles.find((item) => item.id === saved.style?.id)
             : undefined;
 
-          // Session palettes are retired. An opened deck still uses its pinned scene.
-          setStyle(template ?? AUTOMATIC_STYLE);
+          if (matches(restored, template)) {
+            if (restored) setOptions(restored);
+            setStyle(template ?? AUTOMATIC_STYLE);
+          }
         }
 
         setStatus(loaded.status);
@@ -372,9 +379,6 @@ export default function PresentationStudio({
 
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
-        // Page entry follows a newer generation before showing an older saved deck.
-        // An explicitly opened deck or a mind map keeps its own selection.
-        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope, loaded.status.slideJobId);
 
         if (pending) {
           const observer = new AbortController();

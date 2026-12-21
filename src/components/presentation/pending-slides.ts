@@ -5,7 +5,7 @@ import type { JobStatus, PresentationScope } from './server-contract';
 /** Closing the panel ends its observer. Only the Cancel action should stop the worker. */
 export const DETACH_SLIDE_OBSERVER = Symbol('detach slide observer');
 
-type Receipt = { jobId?: string; requestId?: string; requestHash?: string; savedAt: number };
+type Receipt = { jobId?: string; requestId?: string; requestHash?: string; setupHash?: string; savedAt: number };
 const inFlight = new Map<string, Promise<JobStatus>>();
 const memory = new Map<string, Receipt>();
 const retention = 24 * 60 * 60 * 1000;
@@ -51,12 +51,12 @@ function read(key: string): Receipt | undefined {
 
 /** A reload can destroy the entire JS context before admission responds. Save the
  * request identity immediately. Never persist instructions, source text or tokens. */
-export function trackSlideSubmission(scope: PresentationScope, post: Promise<JobStatus>, requestId: string, requestHash: string) {
+export function trackSlideSubmission(scope: PresentationScope, post: Promise<JobStatus>, requestId: string, requestHash: string, setupHash: string) {
   const key = storageKey(scope);
 
   if (!key) return post;
   const session = captureTokenSession();
-  const receipt = { requestId, requestHash, savedAt: Date.now() };
+  const receipt = { requestId, requestHash, setupHash, savedAt: Date.now() };
 
   write(key, receipt);
   const accepting = post.then((job) => {
@@ -86,6 +86,7 @@ export function slideLookup(scope: PresentationScope) {
 
 export interface PendingSlides {
   stage: 'submitting' | 'checking';
+  setupHash?: string;
   receipt: Promise<Receipt | undefined>;
 }
 
@@ -93,16 +94,16 @@ export function pendingSlides(scope: PresentationScope, serverId?: string | null
   const key = storageKey(scope);
   const accepting = key && inFlight.get(key);
 
-  if (accepting) return { stage: 'submitting', receipt: accepting.then(() => read(key)) };
   let record = key ? read(key) : undefined;
 
+  if (accepting) return { stage: 'submitting', setupHash: record?.setupHash, receipt: accepting.then(() => read(key)) };
   if (!record?.jobId && serverId && identifier.test(serverId)) {
     // A receipt for this tab takes precedence over another tab's active job.
     record = { ...record, jobId: serverId, savedAt: record?.savedAt ?? Date.now() };
     if (key) write(key, record);
   }
 
-  return record && { stage: 'checking', receipt: Promise.resolve(record) };
+  return record && { stage: 'checking', setupHash: record.setupHash, receipt: Promise.resolve(record) };
 }
 
 /** A late observer must never clear a newer job on the same page. */

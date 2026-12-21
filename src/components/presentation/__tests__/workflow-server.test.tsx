@@ -13,6 +13,7 @@ import {
   getPresentationStatus,
   PresentationAPIError,
   saveSession,
+  slideSetupHash,
   tryOpenReusableGeneration,
   uiOptions,
 } from '../presentation-client';
@@ -50,6 +51,7 @@ jest.mock('../presentation-client', () => ({
   saveSession: jest.fn(),
   tryOpenReusableGeneration: jest.fn(),
   serverOptions: jest.fn(() => ({})),
+  slideSetupHash: jest.requireActual('../presentation-client').slideSetupHash,
   styleReference: jest.fn(() => undefined),
   uiOptions: jest.fn(),
   themeToStyle: (theme: unknown) => theme,
@@ -60,6 +62,7 @@ jest.mock('../SlidesWorkflow', () => ({
     <div>
       <span data-testid='stage'>{props.stage}</span>
       <span data-testid='job-progress'>{props.generationStage}</span>
+      <span data-testid='instructions'>{props.options.instructions}</span>
       <span data-testid='deck'>
         {props.activeDeck?.id}:{props.activeDeck?.version}
       </span>
@@ -655,12 +658,32 @@ test('closing the panel detaches, then reopening follows progress ahead of an ol
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-test('a failed job on reopen shows the cause and keeps the previous deck available', async () => {
-  (pendingSlides as jest.Mock).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'failed' }) });
-  (resumeSlideGeneration as jest.Mock).mockRejectedValueOnce(new Error('An essential figure was missing.'));
-  openSavedDeck();
+test.each([
+  { submitted: '', session: '', expected: '' },
+  { submitted: 'Compare costs', session: 'Compare costs', expected: 'Compare costs' },
+  { submitted: 'Compare costs', session: 'Other page', expected: '' },
+  { submitted: 'Prior deck', session: 'Other page', expected: 'Prior deck' },
+])('reopening a failed job keeps the previous deck and only matching instructions ($submitted, $session)', async ({ submitted, session, expected }) => {
+  const setupHash = slideSetupHash({ ...savedOptions, instructions: submitted });
+  const failure = pending<void>();
+
+  (pendingSlides as jest.Mock).mockReturnValueOnce({ stage: 'checking', setupHash, receipt: Promise.resolve({ jobId: 'failed' }) });
+  (resumeSlideGeneration as jest.Mock).mockImplementationOnce(async () => {
+    await failure.promise;
+    throw new Error('An essential figure was missing.');
+  });
+  (loadPresentation as jest.Mock).mockResolvedValueOnce({
+    status, styles: [], deck: { ...deck, options: { ...savedOptions, instructions: 'Prior deck' } },
+    session: { payload: { options: { design: 'auto', instructions: session } } },
+  });
+  jest.mocked(uiOptions).mockReturnValue({ ...savedOptions, instructions: session });
+  open();
+  await screen.findByText('checking');
+  expect(screen.getByTestId('instructions').textContent).toBe(expected);
+  await act(async () => failure.resolve());
   await screen.findByText('An essential figure was missing.');
   await ready();
+  expect(screen.getByTestId('instructions').textContent).toBe(expected);
   expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
   expect(run).not.toHaveBeenCalled();
 });

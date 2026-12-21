@@ -8,7 +8,7 @@ import ko from '@/@types/translations/ko-KR.json';
 import { DETACH_SLIDE_OBSERVER, markSlidePanelForReload, pendingSlides, restoreSlidePanel } from '../pending-slides';
 import {
   resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
-  reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate,
+  reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash,
 } from '../presentation-client';
 import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
 import * as client from '../server-client';
@@ -728,7 +728,7 @@ test('a non-retryable provider failure or quota denial never submits another job
 
 test.each(['running', 'succeeded', 'failed'] as const)('reopening a detached %s slide job uses its status and never resubmits', async (state) => {
   const controller = new AbortController();
-  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
+  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options: { ...options, instructions: 'Private brief' } };
   const stages: string[] = [];
   let reads = 0;
 
@@ -754,6 +754,8 @@ test.each(['running', 'succeeded', 'failed'] as const)('reopening a detached %s 
   })).rejects.toMatchObject({ name: 'AbortError' });
 
   expect(JSON.stringify({ ...sessionStorage })).not.toContain('native-page-revision');
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain(input.options.instructions);
+  expect(pendingSlides(scope)?.setupHash).toBe(slideSetupHash(uiOptions(serverOptions(input.options))));
   expect(pendingSlides({ ...scope, pageId: 'different' })).toBeUndefined();
   expect(pendingSlides({ ...scope, workspaceId: 'different' })).toBeUndefined();
   mockActor = 'other-user';

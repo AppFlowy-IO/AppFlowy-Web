@@ -64,8 +64,10 @@ same page in the same tab follows the original submission, including when the fi
 still pending. The panel shows preparation until the server grants a job ID. It checks status
 again on reopen and displays progress, the completed version, or the terminal error.
 Only a worker recovery event shows “Resuming your presentation”.
-A 24-hour session storage record contains the job ID, request ID, request hash and timestamp
-scoped to account, workspace and page. No source or prompt text is stored. A reload can
+A 24-hour session storage record contains the job ID, request ID, request and settings hashes
+and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+While reconnecting, Web restores the saved deck or workspace settings only when they match
+the submission's settings hash. If neither matches, the instructions stay blank. A reload can
 restore the job once the server has returned its ID. Opening a specific shared deck takes
 precedence over restoring the page job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**

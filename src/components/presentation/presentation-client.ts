@@ -340,12 +340,23 @@ function generationKey(input: GenerateInput) {
   return stableJson({ userId: captureTokenSession().userId, workspaceId: input.scope.workspaceId, request: generationRequest(input, '') });
 }
 
+/** A reload can compare saved settings before it has the source revisions in the full request. */
+export function slideSetupHash(options: GenerationOptions, style?: PresentationStyle) {
+  return digest(stableJson({
+    ...serverOptions(options, style),
+    style: style?.serverStyle?.reference,
+    // Cloud serializes absent optional flags as null.
+    preconfigure: options.preconfigure ?? null,
+    instructionsEnabled: options.instructionsEnabled ?? null,
+  }));
+}
+
 export async function runGeneration(input: GenerateInput, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<GenerationResult> {
   const session = captureTokenSession();
   const requestId = input.requestId ?? crypto.randomUUID();
   const admission = submitWithRetry(input, requestId, signal);
   const initial = await (input.task === 'slides'
-    ? trackSlideSubmission(input.scope, admission, requestId, digest(generationKey(input)))
+    ? trackSlideSubmission(input.scope, admission, requestId, digest(generationKey(input)), slideSetupHash(input.options, input.style))
     : admission);
 
   if (!isTokenSessionCurrent(session)) throw abortError();
