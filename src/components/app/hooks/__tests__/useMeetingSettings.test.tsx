@@ -98,6 +98,7 @@ it('allows reloading preferences after a transient server failure', async () => 
 
 it('loads the current revision after a conflict even if a focus refresh is still pending', async () => {
   const { result } = renderHook(() => useMeetingSettings('workspace'));
+
   await waitFor(() => expect(result.current.settings).toEqual(initial));
   let finish!: (value: MeetingSettings) => void;
   const stale = new Promise<MeetingSettings>((resolve) => {

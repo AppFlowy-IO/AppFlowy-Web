@@ -105,7 +105,8 @@ describe('Connections settings lifecycle', () => {
     updateServerInfo(getCloudBaseURL(), enabled);
     render(renderSettings());
     fireEvent.click(screen.getByTestId('settings-menu-meeting_notes'));
-    const draft = (await screen.findByLabelText('draft')) as HTMLInputElement;
+    const draft = await screen.findByLabelText<HTMLInputElement>('draft');
+
     fireEvent.change(draft, { target: { value: 'my preferences' } });
     act(() => updateServerInfo(getCloudBaseURL(), { status: 'unavailable' }));
     expect(screen.getByLabelText('draft')).toBe(draft);
