@@ -100,6 +100,7 @@ jest.mock('@/components/app/hooks/useWorkspaceData', () => ({
 
 const loadOutline = jest.fn();
 const loadFavoriteViews = jest.fn();
+const loadViewChildren = jest.fn();
 const workspaceId = '00000000-0000-4000-8000-000000000000';
 const routeViewId = '00000000-0000-4000-8000-000000000001';
 const modalViewId = '00000000-0000-4000-8000-000000000002';
@@ -238,17 +239,20 @@ function renderBusinessLayer(
 ) {
   const stableOutlineRef = { current: outline } as MutableRefObject<View[]>;
 
-  (useWorkspaceData as jest.Mock).mockReturnValue({
+  const workspaceData = {
     outline,
     favoriteViews,
     loadOutline,
     loadFavoriteViews,
+    loadViewChildren,
     recentViews: [],
     trashList,
     workspaceDatabases: {},
     stableOutlineRef,
     loadedViewIds: new Set<string>(),
-  });
+  };
+
+  (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData);
   (useSyncInternal as jest.Mock).mockReturnValue({
     eventEmitter,
     awarenessMap: {},
@@ -258,13 +262,15 @@ function renderBusinessLayer(
     syncAllToServer: jest.fn(),
   });
 
-  return render(
+  render(
     <MemoryRouter initialEntries={[`/${routeViewId}`]}>
       <Routes>
         <Route path={'/:viewId'} element={<AppBusinessLayer>{child}</AppBusinessLayer>} />
       </Routes>
     </MemoryRouter>
   );
+
+  return workspaceData;
 }
 
 describe('AppBusinessLayer permission gates', () => {
@@ -1001,6 +1007,7 @@ describe('AppBusinessLayer permission gates', () => {
     await waitFor(() => expect(screen.getByTestId('no-access').textContent).toBe('true'));
     expect(crumbs()).toEqual([]);
     expect(loadOutline).toHaveBeenCalledWith(workspaceId, false);
+    expect(loadViewChildren).not.toHaveBeenCalled();
     expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
 
     act(() => {
@@ -1009,6 +1016,37 @@ describe('AppBusinessLayer permission gates', () => {
     await waitFor(() => expect(screen.getByTestId('no-access').textContent).toBe('false'));
     expect(crumbs()).toEqual([routeViewId]);
     expect(loadOutline).toHaveBeenCalledTimes(1);
+    expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the expanded parent once when a denied page is below the root outline depth', async () => {
+    const page = createView(routeViewId);
+    const parent = createView(parentViewId, [page, createView(modalViewId)]);
+    const root = [5, 4, 3, 2, 1].reduce((child, depth) => createView(`level-${depth}`, [child]), parent);
+
+    (AccessService.getObjectPermission as jest.Mock)
+      .mockResolvedValueOnce(createObjectPermission(routeViewId))
+      .mockImplementation(resolveObjectPermission({ can_read: false }));
+    const workspace = renderBusinessLayer(new EventEmitter(), [root], modalViewId, undefined, [], [page]);
+
+    workspace.loadedViewIds.add(parentViewId);
+    await waitFor(() => expect(screen.getByTestId('object-permission').textContent).not.toBe('null'));
+    expect(loadViewChildren).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(loadViewChildren).toHaveBeenCalledWith(parentViewId));
+
+    // Favorites refresh first, while the shallow outline preserves the loaded children.
+    workspace.favoriteViews = [];
+    workspace.outline = [{ ...root }];
+    workspace.stableOutlineRef.current = workspace.outline;
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(3));
+    expect(loadOutline).toHaveBeenCalledTimes(1);
+    expect(loadViewChildren).toHaveBeenCalledTimes(1);
     expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
   });
 

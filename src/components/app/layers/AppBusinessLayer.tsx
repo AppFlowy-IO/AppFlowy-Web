@@ -25,7 +25,7 @@ import {
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
 import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
-import { findView } from '@/components/_shared/outline/utils';
+import { findParentView, findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
@@ -814,12 +814,24 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   // notification. Only refresh lists still showing the unavailable page.
   const outdatedOutline = viewNoAccess && originalCrumbs.length > 0;
   const outdatedFavorites = viewNoAccess && favoriteViews?.some((view) => view.view_id === viewId);
+  // A shallow root refresh preserves lazy-loaded children. Refresh their actual
+  // sidebar parent too, since row and tab breadcrumbs can follow a different path.
+  const parentId = useMemo(() => {
+    if (outdatedOutline && outline && viewId) return findParentView(outline, viewId)?.view_id;
+  }, [outdatedOutline, outline, viewId]);
+  const outdatedParentId = parentId && loadedViewIds.has(parentId) ? parentId : undefined;
 
   useEffect(() => {
-    if (!currentWorkspaceId) return;
-    if (outdatedOutline) void loadOutline(currentWorkspaceId, false);
-    if (outdatedFavorites) void loadFavoriteViews();
-  }, [currentWorkspaceId, loadFavoriteViews, loadOutline, outdatedFavorites, outdatedOutline]);
+    if (currentWorkspaceId && outdatedOutline) void loadOutline(currentWorkspaceId, false);
+  }, [currentWorkspaceId, loadOutline, outdatedOutline]);
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedParentId) void loadViewChildren(outdatedParentId);
+  }, [currentWorkspaceId, loadViewChildren, outdatedParentId]);
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedFavorites) void loadFavoriteViews();
+  }, [currentWorkspaceId, loadFavoriteViews, outdatedFavorites]);
 
   const outlineRoot = originalCrumbs[0];
   const outlineRootParentId = outlineRoot && BreadcrumbSource.fromView(outlineRoot, UIVariant.App).parentViewId;
