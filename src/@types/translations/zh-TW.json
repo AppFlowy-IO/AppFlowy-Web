@@ -141,6 +141,7 @@
     "charCount": "字符數：{}",
     "createdAt": "建立於：{}",
     "deleteView": "刪除",
+    "duplicateCheckFailed": "無法確認此項目是否可以複製。請重新整理頁面後再試一次。",
     "duplicateView": "複製"
   },
   "importPanel": {

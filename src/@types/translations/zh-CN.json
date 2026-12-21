@@ -203,6 +203,7 @@
     "charCount": "字符数:{}",
     "createdAt": "创建于 :{}",
     "deleteView": "删除",
+    "duplicateCheckFailed": "无法确认此项是否可以复制。请刷新页面后重试。",
     "duplicateView": "复制"
   },
   "importPanel": {

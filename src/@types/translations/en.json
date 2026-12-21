@@ -304,6 +304,7 @@
     "charCount": "Character count: {}",
     "createdAt": "Created: {}",
     "deleteView": "Delete",
+    "duplicateCheckFailed": "Could not check whether this item can be duplicated. Refresh the page and try again.",
     "duplicateView": "Duplicate",
     "wordCountLabel": "Word count: ",
     "charCountLabel": "Character count: ",

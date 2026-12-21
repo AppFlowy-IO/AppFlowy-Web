@@ -153,6 +153,7 @@
     "charCount": "문자 수: {}",
     "createdAt": "생성일: {}",
     "deleteView": "삭제",
+    "duplicateCheckFailed": "이 항목을 복제할 수 있는지 확인하지 못했습니다. 페이지를 새로 고친 후 다시 시도하세요.",
     "duplicateView": "복제",
     "wordCountLabel": "단어 수: ",
     "charCountLabel": "문자 수: ",

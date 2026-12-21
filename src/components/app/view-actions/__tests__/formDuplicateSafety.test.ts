@@ -116,13 +116,32 @@ describe('generic Form deep-duplicate safety', () => {
     expect(loadFreshView).toHaveBeenCalledWith('workspace-id', staleDocument.view_id, 50);
   });
 
+  it.each([createView('document'), createContainer([])])(
+    'gives a retryable message when the duplicate check for $view_id fails',
+    async (knownView) => {
+      await expect(
+        assertGenericDeepDuplicateIsSafe({
+          workspaceId: 'workspace-id',
+          viewId: knownView.view_id,
+          knownView,
+          loadFreshView: jest.fn().mockRejectedValue(new Error('offline')),
+        })
+      ).rejects.toMatchObject({
+        user_error: {
+          reason: 'FORM_DEEP_DUPLICATE_CHECK_FAILED',
+          message: 'Could not check whether this item can be duplicated. Refresh the page and try again.',
+        },
+      });
+    }
+  );
+
   it('fails closed when database child metadata cannot be verified', async () => {
     await expect(
       assertGenericDeepDuplicateIsSafe({
         workspaceId: 'workspace-id',
         viewId: 'container-id',
         knownView: createContainer([createView('grid-id', { layout: ViewLayout.Grid })]),
-        loadFreshView: jest.fn().mockRejectedValue(new Error('offline')),
+        loadFreshView: jest.fn().mockResolvedValue(createContainer([])),
       })
     ).rejects.toThrow(FORM_DEEP_DUPLICATE_CHECK_FAILED_MESSAGE);
   });
