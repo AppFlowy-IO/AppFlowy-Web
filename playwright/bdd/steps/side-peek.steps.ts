@@ -7,7 +7,7 @@ import { createDatabaseView } from '../../support/database-ui-helpers';
 import { createDocumentPageAndNavigate, insertLinkedDatabaseViaSlash } from '../../support/page-utils';
 import { renameCurrentDatabasePage } from '../../support/relation-test-helpers';
 import { typeInRowDocument } from '../../support/row-detail-helpers';
-import { CheckboxSelectors, DatabaseGridSelectors } from '../../support/selectors';
+import { CheckboxSelectors, DatabaseGallerySelectors, DatabaseGridSelectors } from '../../support/selectors';
 import {
   activeSidePeekPage,
   addFieldDirect,
@@ -70,6 +70,7 @@ import {
 } from '../../support/side-peek-helpers';
 import { generateRandomEmail, setupPageErrorHandling } from '../../support/test-config';
 import { createCalendarEvent } from '../../support/timeline-test-helpers';
+import { setViewOpenPagesIn } from '../../support/yjs-inject-helpers';
 
 const { After, Given, Then, When } = createBdd();
 
@@ -161,6 +162,42 @@ Given('I have created a calendar named {string} with events {string}', async ({ 
 
   // One event per day from today, so every event lands inside the current month grid.
   for (const [index, title] of titles.entries()) await createCalendarEvent(active, index, title);
+});
+
+// ---------------------------------------------------------------------------
+// Creating pages
+// ---------------------------------------------------------------------------
+
+Given('the grid opens existing rows in center peek', async ({ page }) => {
+  await setViewOpenPagesIn(activeSidePeekPage(page), 'center_peek');
+});
+
+When('I click New page below the grid rows', async ({ page }) => {
+  await DatabaseGridSelectors.newRowButton(activeSidePeekPage(page)).click();
+});
+
+When('I press Enter on New page below the grid rows', async ({ page }) => {
+  await DatabaseGridSelectors.newRowButton(activeSidePeekPage(page)).press('Enter');
+});
+
+When('I click New in the database toolbar', async ({ page }) => {
+  await activeSidePeekPage(page).getByTestId('database-new-row-button').click();
+});
+
+When('I click the Gallery New page tile', async ({ page }) => {
+  await DatabaseGallerySelectors.newRowButton(activeSidePeekPage(page)).click();
+});
+
+Then('the new row title is empty and focused', async ({ page }) => {
+  const title = peekTitle(activeSidePeekPage(page));
+
+  await expect(title).toHaveText('');
+  await expect(title).toBeFocused();
+});
+
+When('I type {string} without clicking the title', async ({ page }, text: string) => {
+  // Locator.fill() would focus the editor and mask an autofocus regression.
+  await activeSidePeekPage(page).keyboard.type(text);
 });
 
 // ---------------------------------------------------------------------------
