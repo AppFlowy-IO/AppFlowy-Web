@@ -3,7 +3,7 @@ import { expect, type Locator, Page } from '@playwright/test';
 import { CalculationType } from '../../src/application/database-yjs/database.type';
 import { createDatabaseView, waitForGridReady } from './database-ui-helpers';
 import { renameCurrentPage } from './duplicate-test-helpers';
-import { addFieldWithType, getFieldIdByName, typeTextIntoCell } from './field-type-helpers';
+import { addFieldWithType, addRows, getFieldIdByName, typeTextIntoCell } from './field-type-helpers';
 import { expandSpaceByName } from './page-utils';
 import {
   DatabaseFilterSelectors,
@@ -308,11 +308,11 @@ export async function seedPrimaryRows(page: Page, rowNames: string[]): Promise<v
 export async function ensureGridRows(page: Page, minimumRows: number): Promise<void> {
   await waitForGridReady(page);
 
-  while ((await DatabaseGridSelectors.dataRows(page).count()) < minimumRows) {
-    await DatabaseGridSelectors.newRowButton(page).scrollIntoViewIfNeeded();
-    await DatabaseGridSelectors.newRowButton(page).click({ force: true });
-    await page.waitForTimeout(800);
-  }
+  const rows = DatabaseGridSelectors.dataRows(page);
+  const current = await rows.count();
+
+  if (current < minimumRows) await addRows(page, minimumRows - current);
+  await expect(rows).toHaveCount(Math.max(current, minimumRows));
 }
 
 export async function createOneWayRelationField(

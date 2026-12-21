@@ -388,7 +388,6 @@ export function Gallery() {
               group={group}
               groupConfigId={grouping.groupId}
               onDeleteGroup={canDeleteGroups && !group.isDefault ? () => setDeleteGroupId(group.id) : undefined}
-              openAfterCreate
               variant='gallery'
             />
             {!group.collapsed ? (

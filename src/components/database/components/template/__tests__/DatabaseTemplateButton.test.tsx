@@ -578,7 +578,7 @@ describe('DatabaseTemplateButton', () => {
     expect(createCloudRow).toHaveBeenCalledWith(
       expect.objectContaining({ template: expect.objectContaining({ templateId: template.templateId }) })
     );
-    expect(navigateToRow).toHaveBeenCalledWith(rowId);
+    expect(navigateToRow).toHaveBeenCalledWith(rowId, undefined, { source: 'new_row' });
   });
 
   it('offers an explicit empty row after a missing default template without changing that default', async () => {
@@ -627,7 +627,7 @@ describe('DatabaseTemplateButton', () => {
     expect(loadRowDocument).toHaveBeenCalledTimes(1);
     expect(loadRowDocument).toHaveBeenCalledWith(template.docViewId, { maxAttempts: 1 });
     expect(store.read()).toEqual(before);
-    expect(navigateToRow).toHaveBeenCalledWith(rowId);
+    expect(navigateToRow).toHaveBeenCalledWith(rowId, undefined, { source: 'new_row' });
   });
 
   it('saves the icon in template metadata without an orphan page update', async () => {
@@ -688,7 +688,7 @@ describe('DatabaseTemplateButton', () => {
     expect(createCloudRow).toHaveBeenCalledWith(
       expect.objectContaining({ template: expect.objectContaining({ templateId: template.templateId }) })
     );
-    expect(navigateToRow).toHaveBeenCalledWith(rowId);
+    expect(navigateToRow).toHaveBeenCalledWith(rowId, undefined, { source: 'new_row' });
   });
 
   it('sets defaults, duplicates next to the source, reorders, and deletes templates', async () => {

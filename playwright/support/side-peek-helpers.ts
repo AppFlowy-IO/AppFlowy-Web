@@ -433,7 +433,7 @@ export async function openRowFromChartDrilldown(page: Page, barIndex: number, ti
     .click({ force: true });
   await expect(ChartDrilldownSelectors.dialog(page)).toBeVisible({ timeout: 10_000 });
   // The row takes the click; its cells are a read-only preview.
-  await ChartDrilldownSelectors.rows(page)
+  await ChartDrilldownSelectors.row(page)
     .filter({ has: page.getByText(title, { exact: true }) })
     .click();
   await expectPeekOpen(page, undefined, title);

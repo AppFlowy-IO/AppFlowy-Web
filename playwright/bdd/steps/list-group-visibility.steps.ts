@@ -298,7 +298,7 @@ Then('the List Delete grouping action is available', async ({ page }) => {
   await expect(action.locator('svg')).toHaveCount(1);
 });
 
-When('I add a row from List group {string} footer', async ({ page }, groupName: string) => {
+When(/^I add a row from List group "([^"]+)" (header|footer)$/, async ({ page }, groupName: string, control: string) => {
   await closeListGroupSettings(page);
   const groupHeader = listGroupHeaderByName(page, groupName);
 
@@ -311,7 +311,12 @@ When('I add a row from List group {string} footer', async ({ page }, groupName: 
   }
 
   listGroupRowCounts.set(page, previousCount);
-  await DatabaseListSelectors.groupFooterById(page, groupId).getByRole('button').click();
+  if (control === 'header') {
+    await groupHeader.hover();
+    await groupHeader.getByTestId('list-group-new-row').click();
+  } else {
+    await DatabaseListSelectors.groupFooterById(page, groupId).getByRole('button').click();
+  }
 });
 
 Then('List group {string} has one more row', async ({ page }, groupName: string) => {
