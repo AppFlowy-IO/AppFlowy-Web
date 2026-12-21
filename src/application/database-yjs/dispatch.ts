@@ -69,13 +69,13 @@ import {
   SelectOptionColor,
   readFormulaSchema,
   ReadFieldValueContext,
-  SelectTypeOption,
 } from '@/application/database-yjs/fields';
 import { parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields/rollup/parse';
 import { RollupShowAsType } from '@/application/database-yjs/fields/rollup/rollup.type';
 import { createRollupField } from '@/application/database-yjs/fields/rollup/utils';
+import { readChoices, writeChoices } from '@/application/database-yjs/fields/select-option/choices';
 import { findSelectOptionByName, generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
 import { checkExistingCellWrite, shouldSkipBulkRewrite } from '@/application/database-yjs/fields/text/rich-text-guard';
 import { notifyRichTextNewer } from '@/application/database-yjs/fields/text/rich-text-notice';
@@ -1721,6 +1721,14 @@ export function useUpdatePropertyNameDispatch(fieldId: string) {
   );
 }
 
+// A field converted from Text needs the same saved settings as a new Person field.
+function initializePersonOptions(typeOption: YMapFieldTypeOption) {
+  typeOption.set(YjsDatabaseKey.is_single_select, false);
+  typeOption.set(YjsDatabaseKey.fill_with_creator, false);
+  typeOption.set(YjsDatabaseKey.disable_notification, false);
+  typeOption.set(YjsDatabaseKey.persons, JSON.stringify([]));
+}
+
 function createField(type: FieldType, fieldId: string, fieldName?: string, createdAt?: string) {
   const createSimpleField = (fieldType: FieldType, initTypeOption?: (typeOption: YMapFieldTypeOption) => void) => {
     const field = new Y.Map() as YDatabaseField;
@@ -1820,12 +1828,7 @@ function createField(type: FieldType, fieldId: string, fieldName?: string, creat
         );
       });
     case FieldType.Person:
-      return createSimpleField(FieldType.Person, (typeOption) => {
-        typeOption.set(YjsDatabaseKey.is_single_select, false);
-        typeOption.set(YjsDatabaseKey.fill_with_creator, false);
-        typeOption.set(YjsDatabaseKey.disable_notification, false);
-        typeOption.set(YjsDatabaseKey.persons, JSON.stringify([]));
-      });
+      return createSimpleField(FieldType.Person, initializePersonOptions);
     case FieldType.Rollup:
       return createRollupField(fieldId);
     default:
@@ -3544,6 +3547,7 @@ export function useSwitchPropertyType() {
                   FieldType.CreatedBy,
                   FieldType.LastEditedBy,
                   FieldType.Media,
+                  FieldType.Person,
                   FieldType.Translate,
                   FieldType.Rollup,
                   FieldType.Formula,
@@ -3578,6 +3582,8 @@ export function useSwitchPropertyType() {
                     newTypeOption.set(YjsDatabaseKey.content, '');
                   } else if (fieldType === FieldType.Translate) {
                     newTypeOption.set(YjsDatabaseKey.language, AITranslateLanguage.English);
+                  } else if (fieldType === FieldType.Person) {
+                    initializePersonOptions(newTypeOption);
                   } else if (fieldType === FieldType.Media) {
                     const content = JSON.stringify({
                       hide_file_names: true,
@@ -4126,16 +4132,10 @@ export function useAddSelectOptionDispatch() {
               throw new Error(`Content not found`);
             }
 
-            const options = JSON.parse(content) as SelectTypeOption;
+            const options = readChoices(typeOption, content);
             const newOptions = [...options.options, option];
 
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...options,
-                options: newOptions,
-              })
-            );
+            writeChoices(typeOption, { ...options, options: newOptions });
           },
         ],
         'addSelectOption',
@@ -4234,7 +4234,7 @@ export function useReorderSelectFieldOptions(fieldId: string) {
               });
             }
 
-            const data = JSON.parse(content) as SelectTypeOption;
+            const data = readChoices(typeOption, content);
 
             const options = data.options;
 
@@ -4262,13 +4262,7 @@ export function useReorderSelectFieldOptions(fieldId: string) {
               newOptions.splice(targetIndex + 1, 0, option);
             }
 
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...data,
-                options: newOptions,
-              })
-            );
+            writeChoices(typeOption, { ...data, options: newOptions });
           },
         ],
         'updateSelectOptions'
@@ -4332,16 +4326,10 @@ export function useDeleteSelectOption(fieldId: string) {
               throw new Error(`Content not found`);
             }
 
-            const options = JSON.parse(content) as SelectTypeOption;
+            const options = readChoices(typeOption, content);
             const newOptions = options.options.filter((opt) => opt.id !== optionId);
 
-            typeOption.set(
-              YjsDatabaseKey.content,
-              JSON.stringify({
-                ...options,
-                options: newOptions,
-              })
-            );
+            writeChoices(typeOption, { ...options, options: newOptions });
           },
         ],
         'deleteSelectOption',
@@ -4404,7 +4392,7 @@ export function useUpdateSelectOption(fieldId: string) {
       if (!typeOption || !content) return;
 
       // Merge with the latest shared data. A peer may have changed the other attribute while the menu was open.
-      const options = JSON.parse(content) as SelectTypeOption;
+      const options = readChoices(typeOption, content);
       const current = options.options.find((item) => item?.id === optionId);
 
       if (!current) return;
@@ -4419,7 +4407,7 @@ export function useUpdateSelectOption(fieldId: string) {
 
       executeOperations(
         sharedRoot,
-        [() => typeOption.set(YjsDatabaseKey.content, JSON.stringify({ ...options, options: next }))],
+        [() => writeChoices(typeOption, { ...options, options: next })],
         'updateSelectOption'
       );
     },

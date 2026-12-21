@@ -1,6 +1,7 @@
-import { BasePoint, Editor, Range, Transforms } from 'slate';
+import { BasePoint, Editor, Path, Range, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
+import { ERROR_CODE } from '@/application/constants';
 import { YjsEditor } from '@/application/slate-yjs';
 import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
@@ -15,6 +16,7 @@ import { pasteTableCells } from '@/application/slate-yjs/utils/simple-table-oper
 import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
 import { assertDocExists, getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, MentionType, YjsEditorKey } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import { PASTE_AS_MENU_EVENT } from '@/components/editor/components/panels/paste-as-panel/constants';
 import type { PasteAsMenuPayload } from '@/components/editor/components/panels/paste-as-panel/constants';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
@@ -26,6 +28,8 @@ import { parseTSVTable } from '@/components/editor/parsers/table-parser';
 import { ParsedBlock } from '@/components/editor/parsers/types';
 import { insertBlocksAtCaret } from '@/components/editor/utils/insert-blocks-at-caret';
 import { detectMarkdown, detectTSV } from '@/components/editor/utils/markdown-detector';
+import { getErrorMessage } from '@/utils/errors';
+import { getServerInfoSnapshot } from '@/utils/server-info';
 import { isSingleURLText, parseAppFlowyPageLink, processUrl, workspaceIdFromAppPathname } from '@/utils/url';
 
 /**
@@ -195,15 +199,28 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
       return handleMarkdownPaste(editor, text);
     }
 
-    // If not URL and not Markdown, insert as plain text
-    const point = editor.selection?.anchor as BasePoint;
+    if (!editor.selection) return false;
 
-    if (point) {
-      Transforms.insertNodes(editor, { text }, { at: point, select: true, voids: false });
-      return true;
+    const { anchor, focus } = editor.selection;
+
+    if (!Path.equals(Path.parent(anchor.path), Path.parent(focus.path))) {
+      // Slate tracks the end of a replacement range, but merging blocks deletes
+      // that endpoint. Stay before the appended suffix, or use the surviving
+      // paragraph selected by the whole-paragraph deletion handler.
+      const start = Editor.pointRef(editor, Range.start(editor.selection), { affinity: 'backward' });
+
+      try {
+        Transforms.delete(editor);
+        if (start.current) Transforms.select(editor, start.current);
+      } finally {
+        start.unref();
+      }
+
+      if (!editor.selection) return false;
     }
 
-    return false;
+    Transforms.insertNodes(editor, { text }, { at: editor.selection, select: true, voids: false });
+    return true;
   }
 
   const fragmentBlocks = parsePlainTextFragments(text);
@@ -416,20 +433,49 @@ function insertLinkedURLTextAndShowPasteAsMenu(editor: ReactEditor, url: string)
   return true;
 }
 
-/**
- * Handles multi-line plain text (no Markdown)
- */
+// A paragraph creates a Y.Map. Its field names alone give a lower bound on
+// the bytes in the uncompressed Yjs update, without allocating all the blocks.
+const paragraphKeyBytes = [
+  YjsEditorKey.block_id,
+  YjsEditorKey.block_type,
+  YjsEditorKey.block_data,
+  YjsEditorKey.block_children,
+  YjsEditorKey.block_external_id,
+  YjsEditorKey.block_external_type,
+].join('').length;
+
+function exceedsParagraphPasteLimit(lines: string[]): boolean {
+  const info = getServerInfoSnapshot().info;
+
+  if (!info?.max_update_bytes) return false;
+
+  // The first paragraph can merge into the current block. All remaining
+  // paragraphs share one transaction, which can also use HTTP slow sync.
+  const limit = Math.max(info.max_update_bytes, info.max_slow_sync_update_bytes ?? 0);
+  const remaining = limit - (lines.length - 1) * paragraphKeyBytes;
+  const units = lines.reduce((total, line) => total + line.length, 0);
+
+  if (units > remaining) return true;
+  if (units * 3 <= remaining) return false;
+
+  return new TextEncoder().encode(lines.join('')).byteLength > remaining;
+}
+
 function handleMultiLinePlainText(editor: ReactEditor, lines: string[]): boolean {
-  const blocks = lines
-    .map((line) => line.replace(/\uFEFF/g, ''))
-    .filter((line) => line.trim().length > 0)
-    .map((line) => ({
-      type: BlockType.Paragraph,
-      data: {},
-      text: line,
-      formats: [],
-      children: [],
-    }));
+  const paragraphs = lines.map((line) => line.replace(/\uFEFF/g, '')).filter((line) => line.trim().length > 0);
+
+  if (exceedsParagraphPasteLimit(paragraphs)) {
+    notify.error(getErrorMessage({ code: ERROR_CODE.PAYLOAD_TOO_LARGE }));
+    return true;
+  }
+
+  const blocks = paragraphs.map((line) => ({
+    type: BlockType.Paragraph,
+    data: {},
+    text: line,
+    formats: [],
+    children: [],
+  }));
 
   return insertParsedBlocks(editor, blocks);
 }

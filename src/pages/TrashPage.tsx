@@ -16,14 +16,24 @@ import {
 } from '@/application/database-yjs/dispatch/row-lifecycle';
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { getRowDocumentSourceFromView } from '@/application/row-document/lifecycle';
-import { View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { AccessLevel, Role, View, YDatabase, YjsEditorKey, YSharedRoot } from '@/application/types';
 import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as RestoreIcon } from '@/assets/icons/restore.svg';
 import { NormalModal } from '@/components/_shared/modal';
 import { notify } from '@/components/_shared/notify';
 import TableSkeleton from '@/components/_shared/skeleton/TableSkeleton';
-import { useAppOperations, useAppTrash, useCurrentWorkspaceId, useScheduleDeferredCleanup } from '@/components/app/app.hooks';
+import {
+  useAppOperations,
+  useAppTrash,
+  useCurrentWorkspaceId,
+  useScheduleDeferredCleanup,
+  useUserWorkspaceInfo,
+} from '@/components/app/app.hooks';
 import { Log } from '@/utils/log';
+
+type DeleteTarget =
+  | { workspaceId: string; scope: 'page'; viewId: string }
+  | { workspaceId: string; scope: 'all'; viewIds: ReadonlySet<string> };
 
 function TrashTimestamp({ value }: { value: string | number }) {
   const { i18n } = useTranslation();
@@ -43,10 +53,26 @@ function TrashPage() {
 
   const currentWorkspaceId = useCurrentWorkspaceId();
   const { trashList, loadTrash } = useAppTrash();
-  const [deleteViewId, setDeleteViewId] = useState<string | undefined>(undefined);
-  const deleteView = useMemo(() => {
-    return trashList?.find((view) => view.view_id === deleteViewId);
-  }, [deleteViewId, trashList]);
+  const workspace = useUserWorkspaceInfo()?.selectedWorkspace;
+  const isOwner = workspace?.id === currentWorkspaceId && workspace?.role === Role.Owner;
+  const canManage = useCallback((view: View) => isOwner || view.access_level === AccessLevel.FullAccess, [isOwner]);
+  // Bulk actions address the whole list and change row documents before the server responds.
+  const canManageAll = Boolean(trashList?.length && trashList.every(canManage));
+  const [pendingDelete, setPendingDelete] = useState<DeleteTarget>();
+  const isDeletingAll = pendingDelete?.scope === 'all';
+  const deleteView = pendingDelete?.scope === 'page'
+    ? trashList?.find((view) => view.view_id === pendingDelete.viewId)
+    : undefined;
+  const canConfirmDelete = pendingDelete?.workspaceId === currentWorkspaceId && (
+    isDeletingAll
+      ? canManageAll && trashList?.length === pendingDelete.viewIds.size &&
+        trashList.every((view) => pendingDelete.viewIds.has(view.view_id))
+      : Boolean(deleteView && canManage(deleteView))
+  );
+
+  // Discard invalid intent so a later refresh cannot reopen a destructive dialog.
+  if (pendingDelete && !canConfirmDelete) setPendingDelete(undefined);
+
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -117,11 +143,13 @@ function TrashPage() {
   );
 
   const handleDelete = useCallback(
-    async (viewId?: string) => {
-      if (!currentWorkspaceId) return;
+    async (target: DeleteTarget) => {
+      if (!currentWorkspaceId || currentWorkspaceId !== target.workspaceId) return;
       try {
+        const viewId = target.scope === 'page' ? target.viewId : undefined;
+
         await applyRowTrashAction(viewId, removeRowsFromDatabase, deleteTrash);
-        setDeleteViewId(undefined);
+        setPendingDelete((current) => current === target ? undefined : current);
         void loadTrash?.(currentWorkspaceId, { ensureFreshAfterInFlight: true }).catch((error) => {
           Log.warn('[Trash] Failed to refresh after permanently deleting a page', error);
         });
@@ -169,7 +197,7 @@ function TrashPage() {
                   data-testid='trash-restore-button'
                   aria-label={t('trash.restore')}
                   loading={restoring === row.view_id}
-                  disabled={restoring !== null}
+                  disabled={restoring !== null || !canManage(row)}
                   size={'small'}
                   onClick={() => {
                     void handleRestore(row.view_id);
@@ -184,10 +212,12 @@ function TrashPage() {
                 <IconButton
                   data-testid='trash-delete-button'
                   aria-label={t('button.delete')}
-                  disabled={restoring !== null}
+                  disabled={restoring !== null || !canManage(row)}
                   size={'small'}
                   onClick={() => {
-                    setDeleteViewId(row.view_id);
+                    if (currentWorkspaceId) {
+                      setPendingDelete({ workspaceId: currentWorkspaceId, scope: 'page', viewId: row.view_id });
+                    }
                   }}
                   className={'hover:text-function-error'}
                 >
@@ -219,7 +249,7 @@ function TrashPage() {
         </TableCell>
       );
     },
-    [handleRestore, restoring, t]
+    [canManage, currentWorkspaceId, handleRestore, restoring, t]
   );
 
   return (
@@ -237,7 +267,7 @@ function TrashPage() {
               <Button
                 size={'small'}
                 loading={restoring === 'all'}
-                disabled={restoring !== null}
+                disabled={restoring !== null || !canManageAll}
                 onClick={() => handleRestore()}
                 startIcon={<RestoreIcon />}
                 color={'inherit'}
@@ -247,8 +277,16 @@ function TrashPage() {
               <Button
                 size={'small'}
                 className={'hover:text-function-error'}
-                disabled={restoring !== null}
-                onClick={() => setDeleteViewId('all')}
+                disabled={restoring !== null || !canManageAll}
+                onClick={() => {
+                  if (currentWorkspaceId) {
+                    setPendingDelete({
+                      workspaceId: currentWorkspaceId,
+                      scope: 'all',
+                      viewIds: new Set(trashList.map((view) => view.view_id)),
+                    });
+                  }
+                }}
                 startIcon={<TrashIcon />}
                 color={'inherit'}
               >
@@ -305,23 +343,26 @@ function TrashPage() {
         keepMounted={false}
         okText={t('button.delete')}
         cancelText={t('button.cancel')}
-        open={deleteViewId !== undefined}
+        open={canConfirmDelete}
         danger={true}
-        onClose={() => setDeleteViewId(undefined)}
+        onClose={() => setPendingDelete(undefined)}
         title={
-          <div className={'flex w-full items-center text-left font-semibold'}>{`${t('button.delete')}: ${
-            deleteView?.name || t('menuAppHeader.defaultNewPageName')
-          }`}</div>
+          <div className={'flex w-full items-center text-left font-semibold'}>
+            {isDeletingAll
+              ? t('trash.confirmDeleteAll.title')
+              : `${t('button.delete')}: ${deleteView?.name || t('menuAppHeader.defaultNewPageName')}`}
+          </div>
         }
         onOk={() => {
-          void handleDelete(deleteViewId === 'all' ? undefined : deleteViewId);
+          // A closing dialog can still receive a click during its exit transition.
+          if (canConfirmDelete && pendingDelete) void handleDelete(pendingDelete);
         }}
         PaperProps={{
           className: 'w-[420px] max-w-[70vw]',
         }}
       >
         <div className={'font-normal text-text-secondary'}>
-          {deleteViewId === 'all' ? t('trash.confirmDeleteAll.caption') : t('trash.confirmDeleteTitle')}
+          {isDeletingAll ? t('trash.confirmDeleteAll.caption') : t('trash.confirmDeleteTitle')}
         </div>
       </NormalModal>
     </div>

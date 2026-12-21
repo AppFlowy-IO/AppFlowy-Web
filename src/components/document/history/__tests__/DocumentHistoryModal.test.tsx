@@ -64,8 +64,10 @@ jest.mock('@/components/app/hooks/useSubscriptionPlan', () => ({
   useSubscriptionPlan: () => ({ isPro: false }),
 }));
 
+let mockCurrentUid = '1';
+
 jest.mock('@/components/main/app.hooks', () => ({
-  useCurrentUser: () => ({ uid: '1' }),
+  useCurrentUser: () => ({ uid: mockCurrentUid }),
 }));
 
 describe('DocumentHistoryModal version preview', () => {
@@ -79,11 +81,38 @@ describe('DocumentHistoryModal version preview', () => {
   };
 
   beforeEach(() => {
+    mockCurrentUid = '1';
     lastEditorProps = null;
     jest.clearAllMocks();
 
     getCollabHistory.mockResolvedValue([version]);
     previewCollabVersion.mockResolvedValue(new Y.Doc());
+  });
+
+  it.each(['1', '123456789012345664'])('shows only versions edited by the current user %s', async (uid) => {
+    mockCurrentUid = uid;
+    getCollabHistory.mockResolvedValue([
+      { ...version, versionId: 'solo', editors: [Number(uid)] },
+      { ...version, versionId: 'joint', editors: [2, Number(uid)] },
+      { ...version, versionId: 'other', editors: [2] },
+      { ...version, versionId: 'unknown', editors: [] },
+    ]);
+    render(<DocumentHistoryModal open onOpenChange={jest.fn()} viewId='view-1' />);
+
+    await screen.findByTestId('version-history-item-other');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'versionHistory.filter' }), { key: 'ArrowDown' });
+
+    const onlyYours = await screen.findByRole('menuitem', { name: 'versionHistory.onlyYours' });
+
+    fireEvent.click(onlyYours);
+    expect(screen.getByTestId('version-history-item-solo')).toBeTruthy();
+    expect(screen.getByTestId('version-history-item-joint')).toBeTruthy();
+    expect(screen.queryByTestId('version-history-item-other')).toBeNull();
+    expect(screen.queryByTestId('version-history-item-unknown')).toBeNull();
+
+    fireEvent.click(onlyYours);
+    expect(screen.getByTestId('version-history-item-other')).toBeTruthy();
+    expect(screen.getByTestId('version-history-item-unknown')).toBeTruthy();
   });
 
   it('shows a public preview error and only enables Restore after retrying the selected version', async () => {
@@ -159,6 +188,45 @@ describe('DocumentHistoryModal version preview', () => {
     expect(screen.queryByText('internal history diagnostic')).toBeNull();
   });
 
+  it('leaves the selected version open on cancel and restores only after confirmation', async () => {
+    const onOpenChange = jest.fn();
+
+    render(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-1' />);
+
+    const restore = screen.getByTestId<HTMLButtonElement>('version-history-restore-button');
+
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(restore);
+    expect(revertCollabVersion).not.toHaveBeenCalled();
+    expect(screen.getByText('versionHistory.confirmRestoreTitle')).toBeTruthy();
+    expect(screen.getByText('versionHistory.confirmRestoreDescription')).toBeTruthy();
+    fireEvent.click(screen.getByText('button.cancel'));
+    await waitFor(() => expect(screen.queryByTestId('version-history-confirm-restore')).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(revertCollabVersion).not.toHaveBeenCalled();
+
+    fireEvent.click(restore);
+    fireEvent.click(screen.getByTestId('version-history-confirm-restore'));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(revertCollabVersion).toHaveBeenCalledTimes(1);
+    expect(revertCollabVersion).toHaveBeenCalledWith('view-1', 'version-1');
+  });
+
+  it('dismisses the pending confirmation if the open history changes pages', async () => {
+    const onOpenChange = jest.fn();
+    const { rerender } = render(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-1' />);
+    const restore = screen.getByTestId<HTMLButtonElement>('version-history-restore-button');
+
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(restore);
+    expect(screen.getByTestId('version-history-confirm-restore')).toBeTruthy();
+
+    rerender(<DocumentHistoryModal open onOpenChange={onOpenChange} viewId='view-2' />);
+    await waitFor(() => expect(previewCollabVersion).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId('version-history-confirm-restore')).toBeNull());
+    expect(revertCollabVersion).not.toHaveBeenCalled();
+  });
+
   it('keeps the dialog open and shows public guidance when restoring fails', async () => {
     const onOpenChange = jest.fn();
 
@@ -169,6 +237,7 @@ describe('DocumentHistoryModal version preview', () => {
 
     await waitFor(() => expect(restore.disabled).toBe(false));
     fireEvent.click(restore);
+    fireEvent.click(screen.getByTestId('version-history-confirm-restore'));
 
     await screen.findByText('There was a problem processing data.');
     expect(revertCollabVersion).toHaveBeenCalledWith('view-1', 'version-1');

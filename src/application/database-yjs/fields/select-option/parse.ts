@@ -3,18 +3,19 @@ import { YDatabaseField, YjsDatabaseKey } from '@/application/types';
 
 import { getTypeOptions } from '../type_option';
 
-import { SelectTypeOption } from './select_option.type';
+import { readChoices } from './choices';
 
 export function parseSelectOptionTypeOptions(field: YDatabaseField, fieldType?: FieldType) {
-  const content = getTypeOptions(field, fieldType)?.get(YjsDatabaseKey.content);
+  const entry = getTypeOptions(field, fieldType);
+  const content = entry?.get(YjsDatabaseKey.content);
 
-  if (!content)
+  if (!entry || !content)
     return {
       options: [],
     };
 
   try {
-    return JSON.parse(content) as SelectTypeOption;
+    return readChoices(entry, content);
   } catch (e) {
     return {
       options: [],

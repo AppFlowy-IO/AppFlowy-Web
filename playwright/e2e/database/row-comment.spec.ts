@@ -52,6 +52,13 @@ test.describe('Database Row Comment Tests (Desktop Parity)', () => {
 
     // Then: the comment should be visible
     await assertCommentExists(page, originalComment);
+    const comment = page.getByTestId('row-comment-item').filter({ hasText: originalComment });
+    const time = comment.getByTestId('row-comment-time');
+
+    await comment.hover();
+    await expect(comment.getByTestId('row-comment-actions')).toBeVisible();
+    // A visible timestamp can still be covered by the toolbar.
+    await time.hover();
 
     // When: entering edit mode on the comment
     await enterEditMode(page, originalComment);

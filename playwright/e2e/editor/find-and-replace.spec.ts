@@ -172,6 +172,37 @@ test.describe('Find & Replace', () => {
       await expect(panel(page)).toContainText('2/3');
     });
 
+    test('navigation temporarily reveals a result inside a collapsed toggle', async ({ page, request }) => {
+      await setup(page, request, testEmail);
+      await typeContent(page, 'zqxfold first');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('> Travel notes');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('zqxfold detail');
+
+      const toggle = page.locator('[data-block-type="toggle_list"]').filter({ hasText: 'Travel notes' });
+      const child = toggle.locator('[data-block-type="paragraph"]').first();
+
+      await expect(child).toContainText('zqxfold detail');
+      await toggle.getByTestId('toggle-icon').click();
+      await expect(child).toBeHidden();
+
+      await openFindReplaceFromMenu(page);
+      await search(page, 'zqxfold');
+      await expect(panel(page)).toContainText('1/2');
+      await expect(child).toBeHidden();
+
+      await nextBtn(page).click();
+      await expect(panel(page)).toContainText('2/2');
+      await expect(child.locator('.search-match-highlight-current')).toBeVisible();
+      await prevBtn(page).click();
+      await expect(child).toBeHidden();
+      await nextBtn(page).click();
+      await expect(child).toBeVisible();
+      await closeBtn(page).click();
+      await expect(child).toBeHidden();
+    });
+
     test('match-case toggle filters to exact-case matches', async ({ page, request }) => {
       await setup(page, request, testEmail);
       await typeContent(page, TOKEN_LINE);

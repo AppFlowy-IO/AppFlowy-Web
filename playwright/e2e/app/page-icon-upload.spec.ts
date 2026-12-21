@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { AddPageSelectors, PageIconSelectors } from '../../support/selectors';
+import { AddPageSelectors, PageIconSelectors, SpaceSelectors } from '../../support/selectors';
+import { createDocumentPageAndNavigate } from '../../support/page-utils';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 
@@ -24,6 +25,37 @@ test.describe('Page Icon Upload', () => {
     });
 
     await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  test('keeps icon actions in view on a covered page in a short window', async ({ page, request }) => {
+    await signInAndWaitForApp(page, request, testEmail);
+    await SpaceSelectors.names(page).first().hover();
+    await createDocumentPageAndNavigate(page);
+
+    const meta = PageIconSelectors.viewMetaHoverArea(page);
+
+    await meta.hover();
+    await PageIconSelectors.addIconButton(page).click();
+    await page.getByRole('button', { name: '😀', exact: true }).click();
+    const icon = page.locator('[data-view-meta-preview] .view-icon');
+
+    await expect(icon).toBeVisible();
+    await meta.hover();
+    const addCover = page.getByRole('button', { name: /^add cover$/i });
+
+    await addCover.click();
+    await expect(addCover).toHaveCount(0);
+    await icon.click();
+
+    const upload = PageIconSelectors.iconPopoverTabUpload(page);
+    const remove = page.getByRole('button', { name: 'Remove', exact: true });
+
+    await expect(remove).toBeInViewport({ ratio: 1 });
+    await expect(upload).toBeInViewport({ ratio: 1 });
+    await upload.click();
+    await expect(upload).toHaveAttribute('aria-selected', 'true');
+    await remove.click();
+    await expect(icon).toHaveCount(0);
   });
 
   test.fixme('should upload page icon image and display after refresh', async ({ page, request }) => {

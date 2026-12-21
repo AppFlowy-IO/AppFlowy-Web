@@ -86,6 +86,29 @@ describe('InlineCommentComposer person mentions', () => {
     expect(submitPendingComment).toHaveBeenCalledWith(`Please check @[Bob](${bob.person_id}) `);
   });
 
+  it('keeps the composer usable when picking a name after an IME commit', () => {
+    render(<InlineCommentComposer />);
+    const input = type('確認 @');
+    const value = '確認 @Bo';
+
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, {
+      inputType: 'insertCompositionText',
+      data: 'Bo',
+      isComposing: true,
+      target: { value, selectionStart: value.length, selectionEnd: value.length },
+    });
+    fireEvent.compositionEnd(input, { data: 'Bo' });
+    fireEvent.click(screen.getByRole('option', { name: /Bob/ }));
+
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(input.value).toBe('確認 @Bob ');
+    expect(input.selectionStart).toBe(input.value.length);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(submitPendingComment).toHaveBeenCalledTimes(1);
+    expect(submitPendingComment).toHaveBeenCalledWith(`確認 @[Bob](${bob.person_id}) `);
+  });
+
   it('ranks who is on the page first and the commenter last, once ranked', () => {
     window.localStorage.setItem(COMMENT_MENTION_RANKING_OVERRIDE_KEY, 'ranked');
     render(<InlineCommentComposer />);

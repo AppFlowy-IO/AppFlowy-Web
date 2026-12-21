@@ -16,12 +16,9 @@ function Body() {
 
 const line = 'Wind meets Wind.';
 
-it.each([
-  { key: 'ArrowRight', which: 39, offset: 0, expected: 1 },
-  { key: 'ArrowLeft', which: 37, offset: line.length, expected: line.length - 1 },
-])('moves $key from the native caret before selectionchange reaches Slate', async ({ key, which, offset, expected }) => {
+async function renderAtNativeCaret(offset: number, lines = [line, 'Control 572.']) {
   const editor = withReact(createEditor());
-  const paragraphs = [line, 'Control 572.'].map(
+  const paragraphs = lines.map(
     (text, index) => ({ type: BlockType.Paragraph, blockId: String(index), children: [{ text }] } as Element)
   );
   const view = render(
@@ -35,13 +32,23 @@ it.each([
   Object.defineProperty(editable, 'isContentEditable', { value: true });
   await act(async () => {
     editable.focus();
-    editor.select({ path: [0, 0], offset: 7 });
+    editor.select({ path: [0, 0], offset: Math.min(7, lines[0].length) });
   });
-  window.getSelection()!.collapse(view.getByText(line).firstChild, offset);
-  const pressArrow = () =>
+  window.getSelection()!.collapse(view.getByText(lines[0]).firstChild, offset);
+  const press = (key: string, which: number) =>
     act(async () => {
       fireEvent.keyDown(editable, { key, which, keyCode: which });
     });
+
+  return { editor, press };
+}
+
+it.each([
+  { key: 'ArrowRight', which: 39, offset: 0, expected: 1 },
+  { key: 'ArrowLeft', which: 37, offset: line.length, expected: line.length - 1 },
+])('moves $key from the native caret before selectionchange reaches Slate', async ({ key, which, offset, expected }) => {
+  const { editor, press } = await renderAtNativeCaret(offset);
+  const pressArrow = () => press(key, which);
 
   await pressArrow();
   expect(editor.selection?.anchor).toEqual({ path: [0, 0], offset: expected });
@@ -54,4 +61,16 @@ it.each([
     await act(async () => editor.insertText('Blue '));
     expect(editor.children.map(Node.string)).toEqual(['Wind meets Blue Wind.', 'Control 572.']);
   }
+});
+
+it.each([
+  { key: 'Backspace', which: 8, word: '星光', offset: 0 },
+  { key: 'Backspace', which: 8, word: '별빛', offset: 0 },
+  { key: 'Delete', which: 46, word: 'Starboard', offset: 9 },
+])('respects the native caret at the edge of $word on $key', async ({ key, which, word, offset }) => {
+  const { editor, press } = await renderAtNativeCaret(offset, [word]);
+
+  await press(key, which);
+  expect(editor.children.map(Node.string)).toEqual([word]);
+  expect(editor.selection?.anchor).toEqual({ path: [0, 0], offset });
 });

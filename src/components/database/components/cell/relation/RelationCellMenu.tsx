@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { RelationCell as RelationCellType, RelationCellData } from '@/application/database-yjs/cell.type';
+import { RelationCell as RelationCellType } from '@/application/database-yjs/cell.type';
 import { useDatabaseContext } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useUpdateRelationCell } from '@/application/database-yjs/dispatch/relation';
@@ -28,8 +28,8 @@ function RelationCellMenu({
   onOpenChange?: (open: boolean) => void;
 }) {
   const { templateEditingRowId } = useDatabaseContext();
-  const data = cell?.data;
-  const relationRowIds = useMemo(() => (data?.toJSON() as RelationCellData) ?? [], [data]);
+  // The selector emits a new cell on deep updates while Yjs mutates its array in place.
+  const relationRowIds = useMemo(() => cell?.data?.toArray() ?? [], [cell]);
 
   // Delay hook activation to allow the popover to establish before data fetching
   const [hookEnabled, setHookEnabled] = useState(false);

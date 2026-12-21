@@ -25,7 +25,7 @@ import {
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
 import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
-import { findView } from '@/components/_shared/outline/utils';
+import { findParentView, findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
 import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
@@ -809,6 +809,30 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
     return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
+
+  // Reconnecting can update the active page without delivering the sidebar
+  // notification. Only refresh lists still showing the unavailable page.
+  const outdatedOutline = viewNoAccess && originalCrumbs.length > 0;
+  const outdatedFavorites = viewNoAccess && favoriteViews?.some((view) => view.view_id === viewId);
+  // A shallow root refresh preserves lazy-loaded children. Refresh their actual
+  // sidebar parent too, since row and tab breadcrumbs can follow a different path.
+  const parentId = useMemo(() => {
+    if (outdatedOutline && outline && viewId) return findParentView(outline, viewId)?.view_id;
+  }, [outdatedOutline, outline, viewId]);
+  const outdatedParentId = parentId && loadedViewIds.has(parentId) ? parentId : undefined;
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedOutline) void loadOutline(currentWorkspaceId, false);
+  }, [currentWorkspaceId, loadOutline, outdatedOutline]);
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedParentId) void loadViewChildren(outdatedParentId);
+  }, [currentWorkspaceId, loadViewChildren, outdatedParentId]);
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedFavorites) void loadFavoriteViews();
+  }, [currentWorkspaceId, loadFavoriteViews, outdatedFavorites]);
+
   const outlineRoot = originalCrumbs[0];
   const outlineRootParentId = outlineRoot && BreadcrumbSource.fromView(outlineRoot, UIVariant.App).parentViewId;
   // Navigation responses can start at a detached view. A nonempty outline
@@ -821,7 +845,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const [fallbackCrumbs, setFallbackCrumbs] = useState<View[]>([]);
 
   useEffect(() => {
-    if (!breadcrumbViewId) {
+    if (viewNoAccess || !breadcrumbViewId) {
       setFallbackCrumbs([]);
       return;
     }
@@ -869,7 +893,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
+  }, [viewNoAccess, breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
 
   const sourceCrumbs = !hasCompleteOutlinePath && fallbackCrumbs[fallbackCrumbs.length - 1]?.view_id === breadcrumbViewId
     ? fallbackCrumbs
@@ -885,12 +909,13 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, []);
 
   const breadcrumbs = useMemo(() => {
+    if (viewNoAccess) return NO_BREADCRUMB_ANCESTORS;
     if (!appendedCrumb) return sourceCrumbs;
     const index = sourceCrumbs.findIndex((v) => v.view_id === appendedCrumb.view_id);
 
     if (index === -1) return [...sourceCrumbs, appendedCrumb];
     return [...sourceCrumbs.slice(0, index), appendedCrumb];
-  }, [sourceCrumbs, appendedCrumb]);
+  }, [sourceCrumbs, appendedCrumb, viewNoAccess]);
 
   // Load view metadata — with server fallback for lazy-loaded outline
   const loadViewMeta = useCallback(
@@ -1027,7 +1052,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     loadRowDocument,
     createRowDocument,
     duplicateRowDocument,
-  } = useDatabaseOperations(enhancedLoadView, createRow, syncContext.syncAllToServer);
+  } = useDatabaseOperations(enhancedLoadView, createRow, syncContext.syncAllToServer, loadViewMeta);
 
   // ── Focused context values ──────────────────────────────────────────────────
   // Each useMemo has only its own deps, so unrelated changes don't propagate.

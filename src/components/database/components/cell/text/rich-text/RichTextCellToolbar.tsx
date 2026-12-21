@@ -136,6 +136,8 @@ export function RichTextCellToolbar() {
           top: position?.top ?? -9999,
           left: position?.left ?? -9999,
           opacity: visible && position ? 1 : 0,
+          // The controls unmount immediately, before the opacity transition ends.
+          visibility: visible ? 'visible' : 'hidden',
           pointerEvents: visible && position ? 'auto' : 'none',
         }}
         className={

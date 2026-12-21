@@ -210,11 +210,7 @@ export async function requestViewPdf(
 
     if (apiError) throw apiError;
 
-    const cd = response.headers?.['content-disposition'] as string | undefined;
-    const fallback = `export-${viewId}.pdf`;
-    const filename = parseFilenameFromContentDisposition(cd) ?? fallback;
-
-    return { kind: 'file', blob: response.data, filename };
+    return { kind: 'file', blob: response.data, filename: exportFilename(response, viewId) };
   } catch (error) {
     throw await exportRequestError(error);
   }
@@ -342,13 +338,24 @@ async function downloadPdfExportJob(
 
     if (apiError) throw apiError;
 
-    const cd = response.headers?.['content-disposition'] as string | undefined;
-    const filename = parseFilenameFromContentDisposition(cd) ?? (job.file_name || `export-${job.view_id}.pdf`);
-
-    return { blob: response.data, filename };
+    return { blob: response.data, filename: exportFilename(response, job.view_id, job.file_name) };
   } catch (error) {
     throw await exportRequestError(error);
   }
+}
+
+function exportFilename(response: Pick<AxiosResponse<Blob>, 'data' | 'headers'>, viewId: string, jobName?: string) {
+  const header = response.headers?.['content-disposition'] as string | undefined;
+  const name = parseFilenameFromContentDisposition(header) || jobName;
+
+  if (name) return name;
+
+  // Cross-origin downloads can expose the content type but hide Content-Disposition.
+  // Including linked pages can produce either a PDF or a ZIP.
+  const type = response.data.type || response.headers?.['content-type'];
+  const zip = typeof type === 'string' && /^application\/zip(?:\s*;|$)/i.test(type);
+
+  return `export-${viewId}.${zip ? 'zip' : 'pdf'}`;
 }
 
 /** The job in a `202 Accepted` answer, which arrives as a blob because the request asked for one. */

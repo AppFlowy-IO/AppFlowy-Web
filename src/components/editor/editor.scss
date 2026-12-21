@@ -376,7 +376,9 @@ td[data-block-type="simple_table_cell"] {
   }
 }
 
-.block-element .collapsed .block-element {
+// Find decorates hidden text too. Reveal the active match's ancestors only
+// while it is selected, without changing the document's saved toggle state.
+.block-element .collapsed:not(:has(.block-element .search-match-highlight-current)) .block-element {
   display: none !important;
 }
 
