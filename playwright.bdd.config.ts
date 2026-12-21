@@ -22,6 +22,9 @@ const testDir = defineBddConfig({
 
 function optInSuites(): RegExp | undefined {
   const skipped = [
+    // Disposable local services only. These suites exercise different Cloud versions.
+    ...(process.env.RUN_MEETING_CLOUD === '1' ? [] : ['@meeting-cloud']),
+    ...(process.env.RUN_MEETING_LEGACY === '1' ? [] : ['@meeting-legacy']),
     // Requires a Cloud with the durable row template worker (Cloud Premium #1836).
     ...(process.env.RUN_CLOUD_TEMPLATE_SCHEDULES === '1' ? [] : ['@cloud-template-schedules']),
     // Requires the worker to resolve This page on scheduled relation properties.
@@ -71,8 +74,12 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE_URL || 'http://localhost:3000',
     viewport: { width: 1440, height: 900 },
-    // The saved dashboard suite signs in with owner credentials. Never record its login or token headers.
-    trace: process.env.RUN_DASHBOARD_PUBLISH_FIXTURE === '1' ? 'off' : 'on-first-retry',
+    // Keep credentials and streaming tokens out of traces for live account fixtures.
+    trace: process.env.RUN_DASHBOARD_PUBLISH_FIXTURE === '1' ||
+      process.env.RUN_MEETING_CLOUD === '1' ||
+      process.env.RUN_MEETING_LEGACY === '1'
+      ? 'off'
+      : 'on-first-retry',
     screenshot: 'only-on-failure',
     video: process.env.PLAYWRIGHT_VIDEO === 'on'
       ? { mode: 'on', size: { width: 1440, height: 900 } }

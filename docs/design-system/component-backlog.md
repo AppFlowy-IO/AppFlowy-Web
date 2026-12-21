@@ -9,12 +9,12 @@ component library and recorded interactions.
 | Candidate | Status | Web uses | Composition and locations | First logged |
 | --- | --- | --- | --- | --- |
 | Labeled checkbox | Discuss | 4 | `TemplateChoiceField` uses `Label`, the database `CheckboxIndicator` and native input semantics. Used twice in `ApplyTemplate`, once in `TemplateTextInput` and once in `TemplateRelationFilter`. | 2026-12-15 |
-| Single-choice field | Discuss | 3 | `TemplateSelect` uses `Label`, an outlined `Button` and `DropdownMenuRadioGroup` with selected ticks. Used twice in `TemplateRepeatDialog` and once in `ApplyTemplate`. | 2026-12-15 |
+| Single-choice field | Discuss | 4 | `TemplateSelect` uses `Label`, an outlined `Button` and `DropdownMenuRadioGroup` with selected ticks. Used twice in `TemplateRepeatDialog`, once in `ApplyTemplate` and once for the transcript language in `MeetingNotesPanel`. | 2026-12-15 |
 | Truncated label | Discuss | 10 | `TemplateLabel` uses `Tooltip` for clipped names and default captions in the menu, the two-line editor banner, Repeat, Apply and the single-choice fields. It also handles keyboard focus on the enclosing control. | 2026-12-15 |
 | Dynamic property choice | Watching | 1 | `RowPropertyCell` pairs a `Button` and `Tooltip` with `TemplatePropertyOptions`. Dates, people and self-relations use the same control. `DropdownMenuItemTick` marks the selected choice, including the fixed value. | 2026-12-16 |
 | Weekday selector | Watching | 1 | `WeekdayPicker` in `TemplateRepeatDialog` uses seven outlined buttons and weekday tooltips with selected, disabled and focus states. It keeps a programmatic group label and a consistent type weight for all seven days. At least one day must stay selected. Its bounds stay fixed when the frequency changes. | 2026-12-15 |
 
-The files above are in [database templates](../../src/components/database/components/template/).
+The template components above are in [database templates](../../src/components/database/components/template/).
 Keep these compositions scoped to templates until their behavior has been
 reviewed for wider use.
 
@@ -24,6 +24,17 @@ reviewed for wider use.
 | --- | --- | --- | --- | --- |
 | Selectable button group | Watching | 2 | Design and slide count in `SlideGenerationSetup` use outlined buttons with pressed states and semantic selection colors. | 2026-12-16 |
 | Presentation checkboxes | Watching | 2 | Template reuse and database properties use `Label`, native checkbox semantics and `CheckboxIndicator`. | 2026-12-16 |
+
+## AI Meeting
+
+| Candidate | Status | Web uses | Composition and locations | First logged |
+| --- | --- | --- | --- | --- |
+| Meeting destination picker | Watching | 2 | `MeetingDestinationPicker` combines an outlined button, popover, search input and choices with a selected tick. It displays page paths and database names for the default location and recurring meeting rules. | 2026-12-21 |
+| Recurring meeting rule | Watching | 1 | `MeetingFilingSettings` combines the Calendar series list and destination picker with Edit and Remove actions in the Filing tab. | 2026-12-21 |
+| Meeting section picker | Watching | 1 | `AIMeetingBlock` uses the language selector's native select pattern with section icons in narrow columns, matching Desktop’s 480px breakpoint. | 2026-12-21 |
+| Recording controls | Watching | 2 | `MeetingRecordingControls` combines an elapsed timer with pause, resume and stop buttons in the meeting and the floating bar. | 2026-12-21 |
+| Meeting recovery | Watching | 1 | `RecoveryActions` groups transcript recovery, audio download and a discard confirmation using `AlertDialog`. | 2026-12-21 |
+| Speaker editor | Watching | 1 | `SpeakerPicker` combines a speaker name button and tooltip with a popover, editable name, workspace member results and actions for one segment or all matching segments. | 2026-12-21 |
 
 ## Component gaps
 

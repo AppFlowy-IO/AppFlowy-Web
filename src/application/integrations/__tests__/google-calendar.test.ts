@@ -1,10 +1,18 @@
-import { CalendarReminders, parseCalendarEvent } from '../google-calendar';
+import { getServerInfo } from '@/application/services/js-services/http/auth-api';
+import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
+import { calendarReminderKey, CalendarReminders, loadMeetingSeries, parseCalendarEvent } from '../google-calendar';
 import { listConnections, queryIntegration } from '@/application/services/domains/integration';
 
 jest.mock('@/application/services/domains/integration', () => ({
   listConnections: jest.fn(),
   queryIntegration: jest.fn(),
 }));
+jest.mock('@/utils/server-info', () => ({
+  getServerInfoSnapshot: () => ({ info: { enable_meeting: true, enable_meeting_coordination: mockCoordinate } }),
+}));
+let mockCoordinate: boolean | undefined;
+jest.mock('@/application/services/js-services/http/auth-api', () => ({ getServerInfo: jest.fn() }));
+jest.mock('@/application/services/js-services/http/meeting-api', () => ({ coordinateMeeting: jest.fn() }));
 const api = jest.mocked({ listConnections, queryIntegration });
 const now = Date.parse('2026-09-21T08:00:00Z');
 const connection = { id: 'calendar', provider: 'google-calendar', status: 'active', connected_at: '' };
@@ -18,6 +26,135 @@ const event = (minutes = 5) => ({
 const flush = async () => {
   for (let i = 0; i < 15; i++) await Promise.resolve();
 };
+
+describe('Google Calendar recurring meeting choices', () => {
+  let controller: AbortController;
+  const recurring = (minutes: number, recurringEventId = 'weekly') => ({
+    ...event(minutes),
+    recurringEventId,
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(now);
+    controller = new AbortController();
+    api.listConnections.mockReset().mockResolvedValue([connection]);
+    api.queryIntegration.mockReset();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('reads 30 days on demand and follows empty pages using the same time window', async () => {
+    const { signal } = controller;
+
+    api.listConnections.mockResolvedValue([
+      { ...connection, provider: 'google-drive', id: 'drive' },
+      { ...connection, account_identifier: 'person@example.com' },
+    ]);
+    api.queryIntegration
+      .mockResolvedValueOnce({ items: [event()], nextPageToken: 'next' })
+      .mockResolvedValueOnce({ items: [], nextPageToken: 'last' })
+      .mockResolvedValueOnce({
+        items: [
+          recurring(60),
+          recurring(-1, 'past'),
+          recurring(30 * 24 * 60, 'after-window'),
+          recurring(10, '  '),
+          { ...recurring(15, 'cancelled'), status: 'cancelled' },
+          { ...recurring(20, 'not-meet'), hangoutLink: '' },
+        ],
+      });
+
+    expect(api.listConnections).not.toHaveBeenCalled();
+    await expect(loadMeetingSeries('workspace', signal)).resolves.toEqual([
+      {
+        connectionId: 'calendar',
+        seriesId: 'weekly',
+        title: 'Planning',
+        account: 'person@example.com',
+        start: now + 60 * 60_000,
+      },
+    ]);
+    expect(api.listConnections).toHaveBeenCalledWith('workspace', signal);
+    expect(api.queryIntegration).toHaveBeenCalledTimes(3);
+    for (const [index, pageToken] of [undefined, 'next', 'last'].entries()) {
+      expect(api.queryIntegration).toHaveBeenNthCalledWith(
+        index + 1,
+        'workspace',
+        'calendar',
+        '/calendar/v3/calendars/primary/events',
+        {
+          timeMin: new Date(now).toISOString(),
+          timeMax: new Date(now + 30 * 24 * 60 * 60_000).toISOString(),
+          singleEvents: 'true',
+          orderBy: 'startTime',
+          maxResults: '250',
+          ...(pageToken ? { pageToken } : {}),
+        },
+        signal
+      );
+    }
+  });
+
+  it('keeps the earliest occurrence per series and connection across pages', async () => {
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'second' }]);
+    api.queryIntegration
+      .mockResolvedValueOnce({ items: [recurring(15)], nextPageToken: 'more' })
+      .mockResolvedValueOnce({ items: [{ ...recurring(10), summary: 'Earlier' }, recurring(20)] })
+      .mockResolvedValueOnce({ items: [recurring(10)], nextPageToken: 'more' })
+      .mockResolvedValueOnce({ items: [{ ...recurring(20, 'standup'), summary: undefined }] });
+
+    await expect(loadMeetingSeries('workspace', controller.signal)).resolves.toEqual([
+      { connectionId: 'calendar', seriesId: 'weekly', title: 'Earlier', start: now + 10 * 60_000 },
+      { connectionId: 'second', seriesId: 'weekly', title: 'Planning', start: now + 10 * 60_000 },
+      { connectionId: 'second', seriesId: 'standup', title: '', start: now + 20 * 60_000 },
+    ]);
+  });
+
+  it('returns an empty list without calendar connections', async () => {
+    api.listConnections.mockResolvedValue([]);
+
+    await expect(loadMeetingSeries('workspace', controller.signal)).resolves.toEqual([]);
+    expect(api.queryIntegration).not.toHaveBeenCalled();
+  });
+
+  it('rejects a repeating token instead of looping or returning an incomplete list', async () => {
+    api.queryIntegration.mockResolvedValue({ items: [recurring(10)], nextPageToken: 'loop' });
+
+    await expect(loadMeetingSeries('workspace', controller.signal)).rejects.toThrow('Unable to load recurring meetings');
+    expect(api.queryIntegration).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not expose provider errors or return partial results when a calendar fails', async () => {
+    const providerError = new Error('sensitive calendar data');
+    const expected = /^Unable to load recurring meetings$/;
+
+    api.listConnections.mockRejectedValueOnce(providerError);
+    await expect(loadMeetingSeries('workspace', controller.signal)).rejects.toThrow(expected);
+    api.listConnections.mockResolvedValue([connection, { ...connection, id: 'second' }]);
+    api.queryIntegration.mockResolvedValueOnce({ items: [recurring(10)] }).mockRejectedValueOnce(providerError);
+    await expect(loadMeetingSeries('workspace', controller.signal)).rejects.toThrow(expected);
+  });
+
+  it('distinguishes a malformed provider response from an empty calendar', async () => {
+    api.queryIntegration.mockResolvedValueOnce({ error: { message: 'sensitive calendar data' } });
+
+    await expect(loadMeetingSeries('workspace', controller.signal)).rejects.toThrow('Unable to load recurring meetings');
+  });
+
+  it('stops reading on cancellation even if a provider returns a late result', async () => {
+    api.queryIntegration.mockImplementation(async () => {
+      controller.abort();
+      return { items: [recurring(10)], nextPageToken: 'more' };
+    });
+
+    await expect(loadMeetingSeries('workspace', controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(api.queryIntegration).toHaveBeenCalledTimes(1);
+    await expect(loadMeetingSeries('workspace', controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(api.listConnections).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Google Calendar meeting reminders', () => {
   let service: CalendarReminders;
@@ -36,7 +173,15 @@ describe('Google Calendar meeting reminders', () => {
   });
   afterEach(() => {
     service.dispose();
+    mockCoordinate = undefined;
     jest.useRealTimers();
+  });
+
+  it('keeps the series separate from the occurrence and calendar for recurring filing rules', () => {
+    const recurring = parseCalendarEvent({ ...event(), recurringEventId: 'weekly' }, 'workspace', 'calendar');
+
+    expect(recurring).toMatchObject({ id: 'event', connectionId: 'calendar', seriesId: 'weekly' });
+    expect(parseCalendarEvent(event(), 'workspace', 'calendar')?.seriesId).toBeUndefined();
   });
 
   it('reads primary-calendar events and refreshes before reminding 90 seconds before start', async () => {
@@ -65,6 +210,138 @@ describe('Google Calendar meeting reminders', () => {
       {},
       expect.any(AbortSignal)
     );
+  });
+
+  it('uses the same meeting code and UTC start across accounts, casing and tracking parameters', () => {
+    const original = parseCalendarEvent(event(), 'workspace', 'calendar')!;
+    const other = {
+      ...original,
+      connectionId: 'work',
+      meetUrl: 'https://meet.google.com/ABC-DEFG-HIJ/?authuser=1#test',
+    };
+
+    expect(calendarReminderKey(original)).toEqual(calendarReminderKey(other));
+    expect(calendarReminderKey(original)).not.toEqual(calendarReminderKey({ ...other, start: other.start + 1 }));
+  });
+
+  it('honors a dismissal in another tab during the capability refresh', async () => {
+    mockCoordinate = false;
+    const other = new CalendarReminders('workspace', 'user', jest.fn(), jest.fn());
+
+    jest.mocked(getServerInfo).mockImplementationOnce(async () => {
+      other.dismiss(parseCalendarEvent(event(), 'workspace', 'calendar')!);
+      return { enable_page_history: false, enable_meeting: true, enable_meeting_coordination: false };
+    });
+    service.start();
+    await flush();
+    await jest.advanceTimersByTimeAsync(210_000);
+    other.dispose();
+    expect(getServerInfo).toHaveBeenCalledTimes(1);
+    expect(show).not.toHaveBeenCalled();
+    expect(coordinateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('defers to an active desktop and rechecks if its presence expires before the meeting', async () => {
+    mockCoordinate = true;
+    jest
+      .mocked(coordinateMeeting)
+      .mockResolvedValueOnce({ status: 'busy', client: 'desktop', ttl_seconds: 30 })
+      .mockResolvedValueOnce({ status: 'granted' });
+    service.start();
+    await flush();
+    await jest.advanceTimersByTimeAsync(210_000);
+    expect(show).not.toHaveBeenCalled();
+    expect(coordinateMeeting).toHaveBeenCalledWith(
+      'workspace',
+      expect.any(String),
+      {
+        action: 'remind',
+        occurrence_id: calendarReminderKey(parseCalendarEvent(event(), 'workspace', 'calendar')!),
+      },
+      expect.any(AbortSignal)
+    );
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(coordinateMeeting).mock.calls[1][1]).toBe(jest.mocked(coordinateMeeting).mock.calls[0][1]);
+  });
+
+  it('pauses polling without giving up a pending reminder during transient server discovery failures', async () => {
+    mockCoordinate = true;
+    jest.mocked(coordinateMeeting).mockResolvedValueOnce({ status: 'granted' });
+    service.setAvailable(false);
+    service.start();
+    await flush();
+    expect(api.listConnections).not.toHaveBeenCalled();
+    service.setAvailable(true);
+    await jest.advanceTimersByTimeAsync(210_000);
+    expect(show).toHaveBeenCalledTimes(1);
+
+    service.setAvailable(false);
+    await service.refresh();
+    expect(api.listConnections).toHaveBeenCalledTimes(1);
+    service.setAvailable(true);
+    await jest.advanceTimersByTimeAsync(5);
+    expect(api.listConnections).toHaveBeenCalledTimes(2);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(coordinateMeeting).toHaveBeenCalledTimes(1);
+  });
+
+  it('reclaims a grant interrupted by a server refresh with the same owner session', async () => {
+    mockCoordinate = true;
+    let grant!: () => void;
+
+    jest
+      .mocked(coordinateMeeting)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          grant = () => resolve({ status: 'granted' });
+        })
+      )
+      .mockResolvedValueOnce({ status: 'granted' });
+    service.start();
+    await jest.advanceTimersByTimeAsync(210_000);
+    service.setAvailable(false);
+    grant();
+    await flush();
+    expect(show).not.toHaveBeenCalled();
+    service.setAvailable(true);
+    await jest.advanceTimersByTimeAsync(5);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(coordinateMeeting).mock.calls[1][1]).toBe(jest.mocked(coordinateMeeting).mock.calls[0][1]);
+  });
+
+  it('suppresses a granted reminder if the workspace changed while waiting', async () => {
+    mockCoordinate = true;
+    let grant!: () => void;
+    jest.mocked(coordinateMeeting).mockReturnValueOnce(
+      new Promise((resolve) => {
+        grant = () => resolve({ status: 'granted' });
+      })
+    );
+    service.start();
+    await flush();
+    await jest.advanceTimersByTimeAsync(210_000);
+    service.dispose();
+    grant();
+    await flush();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [-2, 20, 1],
+    [-11, 10, 0],
+    [-2, -1, 0],
+  ])('limits late reminders for a meeting starting at %i and ending at %i minutes', async (start, end, count) => {
+    const late = { ...event(start), end: { dateTime: new Date(now + end * 60_000).toISOString() } };
+
+    api.queryIntegration.mockImplementation(async (_workspace, _connection, endpoint) =>
+      endpoint.endsWith('/event') ? late : { items: [late] }
+    );
+    service.start();
+    await flush();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(show).toHaveBeenCalledTimes(count);
   });
 
   it('ignores cancelled, declined, all-day and non-Meet events', () => {
@@ -120,19 +397,22 @@ describe('Google Calendar meeting reminders', () => {
     ['workspace', 'user', 0],
     ['workspace', 'other-user', 1],
     ['other-workspace', 'user', 1],
-  ] as const)('remembers a dismissal after reopening only for its workspace and user (%s, %s)', async (workspace, user, count) => {
-    service.start();
-    await jest.advanceTimersByTimeAsync(210_000);
-    expect(show).toHaveBeenCalledTimes(1);
-    service.dismiss(show.mock.calls[0][0]);
-    service.dispose();
-    show.mockClear();
+  ] as const)(
+    'remembers a dismissal after reopening only for its workspace and user (%s, %s)',
+    async (workspace, user, count) => {
+      service.start();
+      await jest.advanceTimersByTimeAsync(210_000);
+      expect(show).toHaveBeenCalledTimes(1);
+      service.dismiss(show.mock.calls[0][0]);
+      service.dispose();
+      show.mockClear();
 
-    service = new CalendarReminders(workspace, user, show, dismiss);
-    service.start();
-    await jest.advanceTimersByTimeAsync(1);
-    expect(show).toHaveBeenCalledTimes(count);
-  });
+      service = new CalendarReminders(workspace, user, show, dismiss);
+      service.start();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(show).toHaveBeenCalledTimes(count);
+    }
+  );
 
   it('shows a rescheduled occurrence after dismissing the original time and reopening', async () => {
     service.start();
@@ -231,7 +511,9 @@ describe('Google Calendar meeting reminders', () => {
   });
 
   it('keeps a dismissal for the current session when browser storage is blocked', async () => {
-    const blocked = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Blocked'); });
+    const blocked = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Blocked');
+    });
     try {
       service.start();
       await jest.advanceTimersByTimeAsync(210_000);

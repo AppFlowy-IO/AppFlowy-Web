@@ -8,6 +8,7 @@ import * as IntegrationService from '@/application/services/domains/integration'
 
 import { ConnectionsPanel } from '../ConnectionsPanel';
 
+jest.mock('@/components/app/hooks/useMeetingEnabled', () => ({ useMeetingEnabled: () => true }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: mockTranslator }),
 }));
@@ -78,13 +79,13 @@ describe('Connections settings', () => {
     expect(screen.getByRole('menuitem', { name: 'Google Calendar' })).toBeTruthy();
   });
 
-  it('keeps a connected calendar manageable while Web meeting reminders are disabled', async () => {
+  it('shows calendar reminder preferences alongside the connected account', async () => {
     api.listConnections.mockResolvedValue([calendar]);
     render(<ConnectionsPanel workspaceId='workspace' />);
 
     const row = await screen.findByTestId('connection-calendar-1');
 
-    expect(screen.queryByText(translations.settings.connections.calendarReminderHint)).toBeNull();
+    expect(screen.getByText(translations.settings.connections.calendarReminderHint)).toBeTruthy();
     expect(screen.queryByRole('button', { name: translations.settings.connections.enableBrowserNotifications })).toBeNull();
     openMenu(within(row).getByRole('button'));
     expect(await screen.findByRole('menuitem', { name: 'Disconnect account' })).toBeTruthy();

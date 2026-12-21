@@ -1,4 +1,58 @@
+.ai-meeting-recording-controls {
+  display: flex;
+}
+
 .ai-meeting-block {
+  .ai-meeting-header {
+    container-type: inline-size;
+  }
+
+  .ai-meeting-title {
+    @apply text-2xl;
+  }
+
+  @container (max-width: 360px) {
+    .ai-meeting-title {
+      @apply text-xl;
+    }
+
+    .ai-meeting-recording-controls {
+      display: contents;
+    }
+
+    .ai-meeting-recording-state {
+      order: 1;
+      width: 100%;
+    }
+
+    .ai-meeting-regenerate-label {
+      @apply sr-only;
+    }
+  }
+
+  .ai-meeting-tabs {
+    container-type: inline-size;
+  }
+
+  .ai-meeting-tab-list {
+    display: flex;
+  }
+
+  .ai-meeting-tab-picker {
+    display: none;
+  }
+
+  // Match AiMeetingUIContainer even in a narrow column on a wide screen.
+  @container (max-width: 480px) {
+    .ai-meeting-tab-list {
+      display: none;
+    }
+
+    .ai-meeting-tab-picker {
+      display: inline-flex;
+    }
+  }
+
   &[data-ai-meeting-active="summary"] {
     .block-element[data-block-type="ai_meeting_notes"],
     .block-element[data-block-type="ai_meeting_transcription"] {

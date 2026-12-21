@@ -1,6 +1,10 @@
-import { BlockType, SpacePermission, ViewLayout } from '@/application/types';
+import { AccessLevel, BlockType, SpacePermission, ViewLayout } from '@/application/types';
+import type { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
-import { calendarMeetingPage, createCalendarMeetingPage } from '../meeting-page';
+import { calendarMeetingPage, createCalendarMeetingPage, fileCalendarMeeting } from '../meeting-page';
+import { getMeetingPolicy, getMeetingSettings } from '../meeting-settings';
+
+jest.mock('../meeting-settings', () => ({ getMeetingPolicy: jest.fn(), getMeetingSettings: jest.fn() }));
 
 const event = {
   id: 'event',
@@ -75,4 +79,68 @@ it('adds the notes to an existing private space without creating a second space'
     .resolves.toEqual({ view_id: 'notes' });
   expect(addPage).toHaveBeenCalledWith('private', page);
   expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
+});
+
+describe('private Calendar destinations', () => {
+  const uid = '626259007224418304';
+  const owned = { view_id: 'mine', is_private: true, is_space: true, created_by: uid };
+  const page = calendarMeetingPage(event, 'Planning', 'Attendees');
+  const addPage = jest.fn().mockResolvedValue({ view_id: 'notes' });
+  const createSpaceWithInitialPage = jest.fn().mockResolvedValue({ page: { view_id: 'new-page' } });
+  const loadViewMeta = jest.fn();
+  const ops = { addPage, createSpaceWithInitialPage, loadViewMeta } as unknown as AppOperationsContextType;
+  const file = (creator: string | null = uid) =>
+    fileCalendarMeeting(ops, event, creator, page, 'Meetings', new AbortController().signal);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(getMeetingSettings).mockRejectedValue({ httpStatus: 404 });
+    jest.mocked(getMeetingPolicy).mockResolvedValue(undefined);
+    loadViewMeta.mockResolvedValue({ view_id: event.workspaceId, children: [owned] });
+  });
+
+  it('rechecks ownership and skips another user’s shared private space', async () => {
+    loadViewMeta.mockResolvedValue({
+      view_id: event.workspaceId,
+      children: [{ ...owned, view_id: 'shared', created_by: '626259007224418305' }, owned],
+    });
+    await file();
+    expect(loadViewMeta).toHaveBeenCalledWith(event.workspaceId, undefined, { authoritative: true });
+    expect(addPage).toHaveBeenCalledWith('mine', page);
+    expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { created_by: undefined },
+    { created_by: Number(uid) },
+    { is_private: false },
+    { is_space: false, extra: { is_space: true } },
+    { extra: { space_permission: SpacePermission.Public } },
+    { is_published: true },
+    { is_locked: true },
+    { access_level: AccessLevel.ReadOnly },
+    { workspace_id: 'other' },
+  ])('creates a private space instead of writing to an ineligible parent %j', async (changes) => {
+    loadViewMeta.mockResolvedValue({ view_id: event.workspaceId, children: [{ ...owned, ...changes }] });
+    await file();
+    expect(addPage).not.toHaveBeenCalled();
+    expect(createSpaceWithInitialPage).toHaveBeenCalledWith(expect.objectContaining({ space_permission: SpacePermission.Private }));
+  });
+
+  it('requires an exact current profile UID to reuse a space', async () => {
+    await file(null);
+    expect(loadViewMeta).not.toHaveBeenCalled();
+    expect(addPage).not.toHaveBeenCalled();
+    expect(createSpaceWithInitialPage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('respects a newly mandatory database with an existing private space = %s', async (exists) => {
+    loadViewMeta.mockResolvedValue({ view_id: event.workspaceId, children: exists ? [owned] : [] });
+    jest.mocked(getMeetingPolicy).mockResolvedValueOnce(undefined).mockResolvedValueOnce({
+      mode: 'database', required_for_all: true, database_id: 'db', view_id: 'tab',
+    });
+    await expect(file()).rejects.toThrow('Meeting destination changed');
+    expect(addPage).not.toHaveBeenCalled();
+    expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
+  });
 });

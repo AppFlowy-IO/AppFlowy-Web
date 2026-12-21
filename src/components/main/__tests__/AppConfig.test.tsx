@@ -2,16 +2,16 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useContext } from 'react';
 
+import { clearMeetingBackups } from '@/application/integrations/meeting-recovery';
 import { UserService } from '@/application/services/domains';
 import { clearHttpResponseCaches } from '@/application/services/js-services/http/core';
 import { emit, EventType } from '@/application/session';
 import { signOutCurrentUser } from '@/application/session/sign-out';
 import { mentionPickMemoryStorageKey } from '@/components/editor/components/panels/mention-panel/mentionPickMemory';
 import { AFConfigContext } from '@/components/main/app.hooks';
-import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
 import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
+import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
 import { useAppLanguage } from '@/components/main/useAppLanguage';
-
 import { clearDisplaySizeImageCache } from '@/utils/display-size-image-cache';
 
 import AppConfig from '../AppConfig';
@@ -19,6 +19,7 @@ import AppConfig from '../AppConfig';
 let mockTokenValid = false;
 let mockUserId: string | undefined = 'user-1';
 
+jest.mock('@/application/integrations/meeting-recovery', () => ({ clearMeetingBackups: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/utils/display-size-image-cache', () => ({ clearDisplaySizeImageCache: jest.fn() }));
 
 jest.mock('dexie-react-hooks', () => ({
@@ -85,6 +86,7 @@ jest.mock('@/components/main/useAppLanguage', () => ({
 jest.mock('@/utils/log', () => ({
   Log: {
     debug: jest.fn(),
+    warn: jest.fn(),
     error: jest.fn(),
   },
 }));
@@ -275,6 +277,19 @@ describe('AppConfig authentication startup', () => {
     expect(screen.getByTestId('authentication-state').textContent).toBe('false');
     expect(screen.getByTestId('authenticated-user-id').textContent).toBe('none');
     expect(mockClearHttpResponseCaches).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the signed-in account’s local meeting audio on explicit sign-out', () => {
+    mockTokenValid = true;
+    mockUserId = 'recording-owner';
+    render(
+      <AppConfig>
+        <AuthenticationState />
+      </AppConfig>
+    );
+    signOutCurrentUser(7);
+    expect(clearMeetingBackups).toHaveBeenCalledWith('recording-owner');
+    expect(clearMeetingBackups).toHaveBeenCalledTimes(1);
   });
 
   it("removes the @-mention pick memory of the user who signs out, and nobody else's", () => {

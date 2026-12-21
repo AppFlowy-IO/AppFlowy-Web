@@ -22,6 +22,12 @@ jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useServerInfoState: () => ({ info: { enable_meeting: mockMeetingEnabled } }),
 }));
 
+let mockIsTemplate = false;
+
+jest.mock('@/components/database/components/template/TemplateParentContext', () => ({
+  useIsTemplateDocument: () => mockIsTemplate,
+}));
+
 let mockReadOnly = false;
 let mockRegeneratingSummary = false;
 let mockPreprocessingSpeakers = false;
@@ -90,6 +96,7 @@ beforeEach(() => {
   localStorage.clear();
   mockReadOnly = false;
   mockMeetingEnabled = true;
+  mockIsTemplate = false;
   mockRegeneratingSummary = false;
   mockPreprocessingSpeakers = false;
   mockSummaryError = undefined;
@@ -98,7 +105,7 @@ beforeEach(() => {
     workspaceId: 'workspace', reportError: jest.fn(), available: true, busy: false, stage: 'idle', progress: undefined, error: undefined, errorCode: undefined,
     message: '', usage: undefined, quotaExceeded: false, errorDismissed: false, showPromotion: false, dismissPromotion: jest.fn(),
     dismissError: jest.fn(), canRetry: false, retry: jest.fn(async () => undefined), importSource: jest.fn(async () => undefined), importCaptions: jest.fn(),
-    cancel: jest.fn(async () => undefined), language: 'en', setLanguage: jest.fn(),
+    cancel: jest.fn(async () => undefined), speakerLabels: true, language: 'en', setLanguage: jest.fn(),
   };
 });
 afterEach(cleanup);
@@ -170,12 +177,40 @@ describe('Flutter transcript block integration', () => {
     expect((screen.getByRole('button', { name: translations.document.aiMeeting.import.pasteUrl })).disabled).toBe(true);
   });
 
-  it('renders the two import actions and hides live meeting creation', () => {
+  it('offers the Desktop new meeting action on the import screen without opening audio', () => {
     renderBlock();
     expect(screen.getByRole('button', { name: 'Transcribe audio file' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Paste YouTube URL' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Start transcribing' })).toBeNull();
     expect(screen.getByPlaceholderText('AI transcript')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New AI meeting notes' }));
+    expect(mockSetBlockData).toHaveBeenCalledWith(expect.anything(), 'meeting', { show_notes_directly: true });
+    expect(mockRecording).not.toHaveBeenCalled();
+  });
+
+  it('keeps an editable blank note in templates without offering live capture', () => {
+    mockIsTemplate = true;
+    renderBlock(meeting({ show_notes_directly: true }));
+    expect(screen.getByText('Section contents').closest('.ai-meeting-content')?.classList.contains('hidden')).toBe(false);
+    expect(mockRecording).not.toHaveBeenCalled();
+  });
+
+  it('protects a saved Desktop recording that has no transcript yet', () => {
+    renderBlock(meeting({ recording_state: 'recorded', audio_file_path: 'recording.m4a' }));
+    expect(screen.queryByRole('button', { name: 'Transcribe audio file' })).toBeNull();
+    expect(mockRecording).not.toHaveBeenCalled();
+  });
+
+  it('opens a blank Desktop meeting on editable notes without an import prompt', () => {
+    renderBlock(meeting({ show_notes_directly: true }));
+    expect(screen.getByText('Section contents').closest('.ai-meeting-content')?.classList.contains('hidden')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Transcribe audio file' })).toBeNull();
+    expect(mockRecording).toHaveBeenCalledWith(expect.objectContaining({ speakerLabels: true }));
+  });
+
+  it.each(['recording', 'paused'])('does not compete with a %s meeting before its first words', (recording_state) => {
+    renderBlock(meeting({ recording_state, transcription_type: 'realtime' }));
+    expect(screen.getByRole('status').textContent).toContain(translations.document.aiMeeting.recordingElsewhere);
+    expect(screen.queryByRole('button', { name: 'Transcribe audio file' })).toBeNull();
     expect(mockRecording).not.toHaveBeenCalled();
   });
 
@@ -207,7 +242,7 @@ describe('Flutter transcript block integration', () => {
     await waitFor(() => expect(container.querySelector('[data-ai-meeting-active="transcript"]')).toBeTruthy());
     expect(screen.getByRole('status').textContent).toBe('Processing your file');
     expect(screen.getByText(translations.document.aiMeeting.import.languageSupportMessage)).toBeTruthy();
-    expect(screen.getByRole('combobox').disabled).toBe(true);
+    expect(screen.getByRole('combobox', { name: 'Transcript language' }).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Transcribe audio file' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockImporter.cancel).toHaveBeenCalledTimes(1);
@@ -259,7 +294,7 @@ describe('Flutter transcript block integration', () => {
   ] as const)('keeps Flutter language-editing rules for %s in %s', async (type, recording, disabled) => {
     // Without a summary, Flutter's tabs are Notes and Transcript, so Transcript is index 1.
     renderBlock(meeting({ transcription_type: type, recording_state: recording, selected_tab_index: 1 }, ['', '', 'Transcript text']));
-    await waitFor(() => expect(screen.getByRole('combobox').disabled).toBe(disabled));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Transcript language' }).disabled).toBe(disabled));
   });
 
   it('preprocesses every completed import, including blocks with an existing summary', () => {

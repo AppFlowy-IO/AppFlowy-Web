@@ -1,8 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useSnackbar } from 'notistack';
-import React, { Suspense, useCallback, useEffect, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { clearData, db } from '@/application/db';
+import { clearMeetingBackups } from '@/application/integrations/meeting-recovery';
 import { UserService } from '@/application/services/domains';
 import { clearHttpResponseCaches, initAPIService } from '@/application/services/js-services/http/core';
 import { EventType, on } from '@/application/session';
@@ -15,8 +16,8 @@ import { InfoSnackbarProps } from '@/components/_shared/notify';
 import { removePrivatePayloadsForUser } from '@/components/database/dashboard/private/private-storage';
 import { removeMentionPickMemoryForUser } from '@/components/editor/components/panels/mention-panel/mentionPickMemory';
 import { AFConfigContext, defaultConfig } from '@/components/main/app.hooks';
-import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
 import { useServerErrorCatalog } from '@/components/main/hooks/useServerErrorCatalog';
+import { useUserTimezone } from '@/components/main/hooks/useUserTimezone';
 import { useAppLanguage } from '@/components/main/useAppLanguage';
 import { clearDisplaySizeImageCache } from '@/utils/display-size-image-cache';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -24,7 +25,7 @@ import { Log } from '@/utils/log';
 
 initAPIService(defaultConfig);
 
-const LoginModal = React.lazy(() => import('@/components/login/LoginModal'));
+const LoginModal = lazy(() => import('@/components/login/LoginModal'));
 
 interface AuthenticationState {
   isAuthenticated: boolean;
@@ -40,17 +41,17 @@ function readAuthenticationState(): AuthenticationState {
   return { isAuthenticated: userId !== undefined, userId };
 }
 
-function AppConfig({ children }: { children: React.ReactNode }) {
-  const [authenticationState, setAuthenticationState] = React.useState<AuthenticationState>(readAuthenticationState);
-  const authenticatedUserIdRef = React.useRef(authenticationState.userId);
+function AppConfig({ children }: { children: ReactNode }) {
+  const [authenticationState, setAuthenticationState] = useState<AuthenticationState>(readAuthenticationState);
+  const authenticatedUserIdRef = useRef(authenticationState.userId);
   const { isAuthenticated, userId } = authenticationState;
 
   const currentUser = useLiveQuery(async () => {
     if (!userId) return;
     return db.users.get(userId);
   }, [userId]);
-  const [loginOpen, setLoginOpen] = React.useState(false);
-  const [loginCompletedRedirectTo, setLoginCompletedRedirectTo] = React.useState<string>('');
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginCompletedRedirectTo, setLoginCompletedRedirectTo] = useState<string>('');
 
   const updateCurrentUser = useCallback(
     async (user: User) => {
@@ -75,6 +76,17 @@ function AppConfig({ children }: { children: React.ReactNode }) {
   useEffect(() => registerSignOutCleanup(removePrivatePayloadsForUser), []);
   // Nor what that user picked after typing what in the @-mention picker (MEN-WEB-10).
   useEffect(() => registerSignOutCleanup(removeMentionPickMemoryForUser), []);
+  useEffect(
+    () =>
+      registerSignOutCleanup((id) => {
+        const owner = getTokenParsed()?.user?.id ?? id;
+
+        if (owner !== null && owner !== undefined) {
+          void clearMeetingBackups(String(owner)).catch(() => Log.warn('Could not clear local meeting recordings'));
+        }
+      }),
+    []
+  );
 
   useEffect(() => {
     const syncAuthenticationState = () => {
@@ -168,16 +180,16 @@ function AppConfig({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     window.toast = {
-      success: (message: string | React.ReactNode) => {
+      success: (message: string | ReactNode) => {
         enqueueSnackbar(message, { variant: 'success' });
       },
-      error: (message: string | React.ReactNode) => {
+      error: (message: string | ReactNode) => {
         enqueueSnackbar(message, { variant: 'error' });
       },
-      warning: (message: string | React.ReactNode) => {
+      warning: (message: string | ReactNode) => {
         enqueueSnackbar(message, { variant: 'warning' });
       },
-      default: (message: string | React.ReactNode) => {
+      default: (message: string | ReactNode) => {
         enqueueSnackbar(message, { variant: 'default' });
       },
 

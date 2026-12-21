@@ -1,0 +1,209 @@
+import {
+  listMeetingBackups,
+  type MeetingBackup,
+  MeetingCheckpoint,
+  resolveMeetingBackup,
+} from '@/application/integrations/meeting-recovery';
+import { MeetingTranscription } from '@/application/integrations/meeting-transcription';
+import { deleteBlock } from '@/application/slate-yjs/utils/yjs';
+
+import { applyAudioTranscript, updateMeetingData } from '../ai-meeting.import';
+import { createLiveTranscriptWriter } from '../ai-meeting.live-transcript';
+import { MeetingRecorder } from '../meeting-recorder';
+
+import { meetingNote } from './meetingRecorderFixture';
+
+jest.mock('@/application/integrations/meeting-transcription');
+jest.mock('@/application/integrations/meeting-recovery');
+
+function fixture() {
+  const document = meetingNote();
+  const { note, target } = document;
+  const release = jest.fn();
+  const retain = jest.fn(() => release);
+  const recorder = new MeetingRecorder('work', 'alice', retain);
+
+  return {
+    ...document,
+    recorder,
+    retain,
+    release,
+    start: async () => {
+      await recorder.start({ ...note, target, source: 'microphone', pendingDuration: 0, speakerLabels: true });
+      const callbacks = jest.mocked(MeetingTranscription).mock.calls[0][1];
+
+      await callbacks.onReady?.();
+      callbacks.onState('recording');
+      return callbacks;
+    },
+  };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(MeetingCheckpoint.prototype.close).mockResolvedValue(undefined);
+  jest.mocked(listMeetingBackups).mockResolvedValue([]);
+  jest.mocked(resolveMeetingBackup).mockImplementation(async (_user, backup, recover, apply) => {
+    if (!apply(backup) && recover) throw new Error('The meeting has changed');
+  });
+});
+
+it('retains just one sync owner across remounts and queues a background summary once', async () => {
+  const f = fixture();
+  const cb = await f.start();
+  const detach = f.recorder.attach();
+
+  expect(f.retain).toHaveBeenCalledWith(f.doc);
+  detach();
+  cb.onState('paused');
+  expect(f.read()?.recording_state).toBe('paused');
+  cb.onState('recording');
+  cb.onTranscript('Original text', 0);
+  expect(f.text()).toBe('Original text');
+  expect(f.release).not.toHaveBeenCalled();
+  cb.onState('stopping');
+  cb.onTranscript('New text', 1);
+  cb.onState('idle');
+  expect(f.read()?.web_recording_id).toBeUndefined();
+  expect(f.release).toHaveBeenCalledTimes(1);
+  expect(f.recorder.consumeSummary('another', f.target.blockId)).toBe(false);
+  expect(f.recorder.consumeSummary('note', f.target.blockId)).toBe(true);
+  expect(f.recorder.consumeSummary('note', f.target.blockId)).toBe(false);
+  expect(f.text()).toBe('Original textNew text');
+});
+
+it('preserves a caption import completed while the browser is waiting for permission', async () => {
+  const { recorder, note, target, doc, read, text } = fixture();
+
+  await recorder.start({ ...note, target, source: 'microphone', pendingDuration: 0, speakerLabels: true });
+  const session = recorder.getSnapshot().active!.session;
+  const callbacks = jest.mocked(MeetingTranscription).mock.calls[0][1];
+
+  doc.transact(() => {
+    applyAudioTranscript(note.editor, target.blockId, note.transcriptId, {
+      id: '',
+      text: 'Captions',
+      segments: [{ text: 'Captions', start: 0, end: 5, speaker: '' }],
+    });
+    updateMeetingData(note.editor, target.blockId, { transcription_type: 'urlSource' });
+  });
+  expect(session.stop).toHaveBeenCalledTimes(1);
+  await callbacks.onReady?.();
+  callbacks.onState('recording');
+  callbacks.onTranscript('Live text', 0);
+  callbacks.onState('idle');
+  expect(read()).toMatchObject({ transcription_type: 'urlSource', recording_state: 'recorded' });
+  expect(text()).toBe('Captions');
+});
+
+it.each(['recording', 'paused'] as const)('preserves text without auto-summary after a fatal error while %s', async (state) => {
+  const f = fixture();
+  const cb = await f.start();
+
+  cb.onTranscript('First sentence', 0);
+  cb.onState(state);
+  cb.onError(new Error('Ownership expired'));
+  cb.onState('stopping');
+  cb.onState('idle');
+  expect(f.text()).toBe('First sentence');
+  expect(f.read()?.web_recording_id).toBeUndefined();
+  expect(f.recorder.consumeSummary(f.target.viewId, f.target.blockId)).toBe(false);
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(true);
+});
+
+it('clears a recoverable resume error and still summarizes a clean stop', async () => {
+  const f = fixture();
+  const cb = await f.start();
+
+  cb.onState('paused');
+  cb.onError(new Error('Resume failed'), true);
+  cb.onState('recording');
+  cb.onTranscript('Resumed', 0);
+  cb.onState('idle');
+  expect(f.recorder.getSnapshot().error).toBeUndefined();
+  expect(f.recorder.consumeSummary(f.target.viewId, f.target.blockId)).toBe(true);
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
+});
+
+it.each(['revoked', 'deleted', 'replaced', 'destroyed'])(
+  'stops when the original note is %s and ignores late turns',
+  async (event) => {
+    const f = fixture();
+    const cb = await f.start();
+    const active = f.recorder.getSnapshot().active!;
+
+    f.recorder.revoke({ viewId: 'unrelated' });
+    expect(active.session.stop).not.toHaveBeenCalled();
+    if (event === 'revoked') f.recorder.revoke({ viewId: 'database' });
+    if (event === 'deleted') deleteBlock(f.note.editor.sharedRoot, f.target.blockId);
+    if (event === 'destroyed') f.doc.destroy();
+    if (event === 'replaced') {
+      cb.onState('stopping');
+      updateMeetingData(f.note.editor, f.target.blockId, { web_recording_id: 'a-new-session' });
+    }
+
+    expect(active.session.stop).toHaveBeenCalledTimes(1);
+    cb.onTranscript('Late text', 0);
+    cb.onPendingDuration(30);
+    cb.onState('idle');
+    expect(f.release).toHaveBeenCalledTimes(1);
+    if (event === 'replaced') {
+      expect(f.text()).toBe('');
+      expect(f.read()?.web_recording_id).toBe('a-new-session');
+      expect(f.read()?.pending_billing_duration).toBeUndefined();
+    }
+  }
+);
+
+it('continues capture with a warning if the browser refuses a checkpoint', async () => {
+  const f = fixture();
+
+  jest.mocked(MeetingCheckpoint.prototype.begin).mockRejectedValueOnce(new Error('Quota exceeded'));
+  const cb = await f.start();
+
+  expect(f.recorder.getSnapshot().active?.backupUnavailable).toBe(true);
+  cb.onTranscript('Still transcribing', 0);
+  cb.onState('idle');
+  expect(f.text()).toBe('Still transcribing');
+});
+
+it.each(['unchanged', 'new-turn', 'new-session'])(
+  'checks the session and transcript before recovery (%s)',
+  async (change) => {
+    const f = fixture();
+    const { editor, transcriptId } = f.note;
+    const backup: MeetingBackup = {
+      ...f.target,
+      owner: 'alice',
+      id: 'first',
+      createdAt: 1,
+      updatedAt: 0,
+      bytes: 12,
+      sampleRate: 48000,
+      pending: { transcriptId, text: 'Unfinished sentence' },
+    };
+
+    updateMeetingData(editor, f.target.blockId, {
+      transcription_type: 'realtime',
+      recording_state: 'recording',
+      web_recording_id: 'first',
+    });
+    jest.mocked(listMeetingBackups).mockResolvedValue([backup]);
+    await f.recorder.refresh();
+    f.recorder.bindBackup(backup, f.note);
+    if (change === 'new-turn')
+      createLiveTranscriptWriter(editor, f.target.blockId, transcriptId, false)('Corrected sentence');
+    if (change === 'new-session') {
+      updateMeetingData(editor, f.target.blockId, { web_recording_id: 'second' });
+      await expect(f.recorder.resolveBackup(backup, true)).rejects.toThrow();
+      expect(f.read()?.web_recording_id).toBe('second');
+      expect(f.recorder.consumeSummary('note', f.target.blockId)).toBe(false);
+      return;
+    }
+
+    await f.recorder.resolveBackup(backup, true);
+    expect(f.text()).toBe(change === 'new-turn' ? 'Corrected sentence' : 'Unfinished sentence');
+    expect(f.read()?.recording_state).toBe('recorded');
+    expect(f.recorder.consumeSummary('note', f.target.blockId)).toBe(true);
+  }
+);

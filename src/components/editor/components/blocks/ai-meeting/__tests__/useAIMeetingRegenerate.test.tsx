@@ -217,6 +217,30 @@ describe('Flutter speaker preprocessing before summary generation', () => {
     expect(mockFetch.mock.calls[0][0].inputText).toContain('Annie:');
   });
 
+  it('marks a manually selected summary language as explicit for Desktop', async () => {
+    const { result, meeting } = fixture({ summary_language_explicit: false });
+
+    await act(async () => {
+      result.current.handleSummaryOptionSelect({ summary_language: 'fr' });
+    });
+    expect(dataStringTOJson(meeting.get(YjsEditorKey.block_data))).toMatchObject({
+      summary_language: 'fr',
+      summary_language_explicit: true,
+    });
+  });
+
+  it('keeps a notes-only meeting editable if the summary fails', async () => {
+    const { result, notesId, meeting } = fixture();
+
+    replaceBlockChildrenWithMarkdown({ editor: mockEditor, blockId: notesId, markdown: 'Planning notes' });
+    mockFetch.mockRejectedValueOnce(new Error('Offline'));
+    await act(async () => {
+      await result.current.handleRegenerateSummary();
+    });
+    expect(result.current.summaryError).toBeTruthy();
+    expect(dataStringTOJson(meeting.get(YjsEditorKey.block_data))).toMatchObject({ show_notes_directly: true });
+  });
+
   it('does not preprocess a notes-only block', async () => {
     const { result, notesId } = fixture({});
 
@@ -269,6 +293,36 @@ afterEach(() => {
 });
 
 describe('transcription to cited summary lifecycle', () => {
+  it.each(['automatic', 'manual'])('preserves a peer’s edits during %s generation', async (mode) => {
+    const { result, summaryId, sharedRoot, applyTranscript } = fixture();
+
+    applyTranscript();
+    if (mode === 'manual') {
+      replaceBlockChildrenWithMarkdown({ editor: mockEditor, blockId: summaryId, markdown: 'Original' });
+    }
+
+    let finish!: () => void;
+    const streamPromise = new Promise<void>((resolve) => { finish = resolve; });
+
+    mockFetch.mockImplementation(async (_payload, callback) => {
+      callback('Generated summary', '');
+      return { streamPromise };
+    });
+    let running!: Promise<void>;
+
+    act(() => {
+      running = mode === 'automatic' ? result.current.handleTranscriptReady() : result.current.handleRegenerateSummary();
+    });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    replaceBlockChildrenWithMarkdown({ editor: mockEditor, blockId: summaryId, markdown: 'Peer summary' });
+    const saved = traverseBlock(summaryId, sharedRoot);
+
+    await act(async () => { finish(); await running; });
+    expect(traverseBlock(summaryId, sharedRoot)).toEqual(saved);
+    expect(result.current.isRegeneratingSummary).toBe(false);
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
   it.each(['completed', 'failed'])('cancels the stream immediately and preserves the saved summary after a late %s response', async (response) => {
     const { result, summaryId, transcriptId, sharedRoot, applyTranscript } = fixture();
 

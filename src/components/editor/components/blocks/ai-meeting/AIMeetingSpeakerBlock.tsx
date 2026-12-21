@@ -1,16 +1,20 @@
-import { forwardRef, memo, useCallback, useMemo } from 'react';
+import { forwardRef, memo, useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Element as SlateElement } from 'slate';
-import { ReactEditor, useSlateStatic } from 'slate-react';
+import { useSlateStatic } from 'slate-react';
 
-import { getUserIconUrl } from '@/application/user-metadata';
-import { BlockType } from '@/application/types';
-import { formatTimestamp, getBaseSpeakerId, parseSpeakerInfoMap } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.utils';
-import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
-import { useCurrentUserOptional } from '@/components/main/app.hooks';
-import { AIMeetingNode, AIMeetingSpeakerNode, EditorElementProps } from '@/components/editor/editor.type';
+import type { YjsEditor } from '@/application/slate-yjs';
+import type { MentionablePerson } from '@/application/types';
+import { AIMeetingSpeakerNode, EditorElementProps } from '@/components/editor/editor.type';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+
+import { editMeetingSpeaker, SpeakerIdentity } from './ai-meeting.speaker-edit';
+import { formatTimestamp, getBaseSpeakerId } from './ai-meeting.utils';
+import { MeetingSpeakerContext } from './MeetingSpeakerContext';
 
 // Returns true only for actual image/URL sources (not emojis or non-URL strings)
 const isImageSource = (value?: string) => {
@@ -63,113 +67,184 @@ const resolveSpeakerInfo = (
   };
 };
 
+function SpeakerPicker({
+  initialIdentity,
+  members,
+  apply,
+}: {
+  initialIdentity: SpeakerIdentity;
+  members: MentionablePerson[];
+  apply: (identity: SpeakerIdentity, all: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const { name } = initialIdentity;
+  const [identity, setIdentity] = useState(initialIdentity);
+  const search = identity.name.trim().toLowerCase();
+  const matches = open
+    ? members
+        .filter((person) => !person.invited && `${person.name} ${person.email}`.toLowerCase().includes(search))
+        .slice(0, 6)
+    : [];
+  const save = (all: boolean) => {
+    if (!search) return;
+    apply(identity, all);
+    setOpen(false);
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setIdentity(initialIdentity);
+      }}
+    >
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              variant='ghost'
+              size='sm'
+              className='ai-meeting-speaker__name min-w-0 shrink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+              aria-label={`${t('document.aiMeeting.renameSpeaker')} ${name}`}
+            >
+              <span className='truncate'>{name}</span>
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{name}</TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        align='start'
+        className='appflowy-scroller flex max-h-96 w-80 max-w-full flex-col gap-2 overflow-y-auto p-3'
+        contentEditable={false}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <Input
+          aria-label={t('document.aiMeeting.speakerName')}
+          value={identity.name}
+          maxLength={128}
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setIdentity({ name: event.target.value })}
+        />
+        {!identity.email &&
+          matches.map((person) => (
+            <Button
+              key={person.person_id}
+              variant='ghost'
+              className='justify-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+              onClick={() =>
+                setIdentity({
+                  name: person.name || person.email,
+                  email: person.email,
+                  avatar_url: person.avatar_url || person.custom_image_url || undefined,
+                })
+              }
+            >
+              <span className='min-w-0 whitespace-normal break-words text-left'>
+                {person.name || person.email}
+                {person.name && <span className='block text-text-secondary'>{person.email}</span>}
+              </span>
+            </Button>
+          ))}
+        <div className='flex flex-wrap gap-2'>
+          <Button
+            size='sm'
+            variant='outline'
+            className='focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+            disabled={!search}
+            onClick={() => save(false)}
+          >
+            {t('document.aiMeeting.thisSegment')}
+          </Button>
+          <Button
+            size='sm'
+            className='focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill'
+            disabled={!search}
+            onClick={() => save(true)}
+          >
+            {t('document.aiMeeting.allSegments')}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// Keep the expensive avatar and popover stable when a different speaker is renamed.
+const SpeakerHeader = memo(function SpeakerHeader({
+  name,
+  email,
+  avatarUrl,
+  memberAvatar,
+  speakerId,
+  blockId,
+  meetingId,
+  members,
+  timestamp,
+}: ReturnType<typeof resolveSpeakerInfo> & {
+  memberAvatar?: string;
+  speakerId?: string;
+  blockId: string;
+  meetingId?: string;
+  members?: MentionablePerson[];
+  timestamp: number;
+}) {
+  const editor = useSlateStatic() as YjsEditor;
+  const resolvedAvatar = avatarUrl || memberAvatar;
+  const displayTimestamp = formatTimestamp(timestamp);
+  const avatarLabel = speakerId ? name.trim().charAt(0).toUpperCase() : '?';
+
+  return (
+    <div className="ai-meeting-speaker__header" contentEditable={false}>
+      <Avatar size="sm" shape="circle" className="ai-meeting-speaker__avatar">
+        <AvatarImage src={isImageSource(resolvedAvatar) ? resolvedAvatar : undefined} alt={name} />
+        <AvatarFallback name={name}>
+          {resolvedAvatar && !isImageSource(resolvedAvatar) ? (
+            <span className="text-xs">{resolvedAvatar}</span>
+          ) : (
+            <span>{avatarLabel}</span>
+          )}
+        </AvatarFallback>
+      </Avatar>
+      {meetingId && speakerId && members ? (
+        <SpeakerPicker
+          initialIdentity={{ name, email: email || undefined, avatar_url: avatarUrl || undefined }}
+          members={members}
+          apply={(identity, all) => editMeetingSpeaker(editor, meetingId, blockId, speakerId, identity, all)}
+        />
+      ) : <div className="ai-meeting-speaker__name">{name}</div>}
+      {displayTimestamp && <div className="ai-meeting-speaker__timestamp">{displayTimestamp}</div>}
+    </div>
+  );
+});
+
 export const AIMeetingSpeakerBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<AIMeetingSpeakerNode>>(({ node, children, className, ...attributes }, ref) => {
     const { t } = useTranslation();
-    const editor = useSlateStatic();
-
+    const meeting = useContext(MeetingSpeakerContext);
     const speakerId = (node.data?.speaker_id || (node.data as Record<string, unknown>)?.speakerId) as
       | string
       | undefined;
-    const timestampRaw = node.data?.timestamp ?? (node.data as Record<string, unknown>)?.timestamp;
-    const timestamp = typeof timestampRaw === 'number' ? timestampRaw : Number(timestampRaw);
-
-    const parentAiMeeting = useMemo(() => {
-      try {
-        const path = ReactEditor.findPath(editor, node);
-        const match = Editor.above(editor, {
-          at: path,
-          match: (n) => {
-            return !Editor.isEditor(n) && SlateElement.isElement(n) && n.type === BlockType.AIMeetingBlock;
-          },
-        });
-
-        if (!match) return null;
-
-        return match[0] as AIMeetingNode;
-      } catch {
-        return null;
-      }
-    }, [editor, node]);
-
-    const speakerInfoMap = useMemo(() => {
-      const raw = parentAiMeeting?.data?.speaker_info_map;
-
-      return parseSpeakerInfoMap(raw);
-    }, [parentAiMeeting?.data?.speaker_info_map]);
-
-    const unknownSpeakerLabel = t('document.aiMeeting.speakerUnknown');
-    const getFallbackLabel = useCallback(
-      (id: string) => t('document.aiMeeting.speakerFallback', { id }),
-      [t]
+    const info = resolveSpeakerInfo(
+      speakerId,
+      meeting?.speakerInfoMap,
+      t('document.aiMeeting.speakerUnknown'),
+      (id) => t('document.aiMeeting.speakerFallback', { id })
     );
-    const speakerInfo = useMemo(
-      () => resolveSpeakerInfo(speakerId, speakerInfoMap, unknownSpeakerLabel, getFallbackLabel),
-      [getFallbackLabel, speakerId, speakerInfoMap, unknownSpeakerLabel]
-    );
-    const speakerName = speakerInfo.name;
-    const displayTimestamp = useMemo(() => formatTimestamp(timestamp), [timestamp]);
-
-    const currentUser = useCurrentUserOptional();
-    const { users: mentionableUsers } = useMentionableUsersWithAutoFetch(true);
-
-    // Resolve the raw avatar value: may be an image URL, an emoji, or empty
-    const resolvedAvatar = useMemo(() => {
-      // 1. Speaker info map may already have an avatar URL (set by Flutter write-back)
-      if (speakerInfo.avatarUrl) return speakerInfo.avatarUrl;
-
-      if (!speakerInfo.email) return '';
-
-      // 2. Try workspace member data (avatar_url or custom_image_url)
-      const member = mentionableUsers.find((u) => u.email === speakerInfo.email);
-      const memberAvatar = member?.avatar_url || member?.custom_image_url || '';
-
-      if (memberAvatar) return memberAvatar;
-
-      // 3. If speaker is the current logged-in user, use their profile icon (metadata.icon_url)
-      //    This covers emoji avatars like 🤖 that aren't exposed by the mentionable-person API
-      if (currentUser?.email === speakerInfo.email) {
-        return getUserIconUrl(currentUser);
-      }
-
-      return '';
-    }, [speakerInfo.avatarUrl, speakerInfo.email, mentionableUsers, currentUser]);
-
-    const avatarColorKey = speakerName || speakerId || unknownSpeakerLabel;
-    const avatarLabel = useMemo(() => {
-      if (speakerName && speakerName !== unknownSpeakerLabel) {
-        return speakerName.trim().charAt(0).toUpperCase();
-      }
-
-      if (speakerId) return getBaseSpeakerId(speakerId).charAt(0).toUpperCase();
-      return '?';
-    }, [speakerId, speakerName, unknownSpeakerLabel]);
 
     return (
-      <div
-        ref={ref}
-        {...attributes}
-        className={cn('ai-meeting-speaker', className)}
-      >
-        <div className="ai-meeting-speaker__header" contentEditable={false}>
-          <Avatar
-            size="sm"
-            shape="circle"
-            className="ai-meeting-speaker__avatar"
-          >
-            {/* Only pass real image URLs to AvatarImage; emojis handled in fallback */}
-            <AvatarImage src={isImageSource(resolvedAvatar) ? resolvedAvatar : undefined} alt={speakerName} />
-            <AvatarFallback name={avatarColorKey}>
-              {resolvedAvatar && !isImageSource(resolvedAvatar) ? (
-                <span className="text-xs">{resolvedAvatar}</span>
-              ) : (
-                <span>{avatarLabel}</span>
-              )}
-            </AvatarFallback>
-          </Avatar>
-          <div className="ai-meeting-speaker__name">{speakerName}</div>
-          {displayTimestamp && <div className="ai-meeting-speaker__timestamp">{displayTimestamp}</div>}
-        </div>
+      <div ref={ref} {...attributes} className={cn('ai-meeting-speaker', className)}>
+        <SpeakerHeader
+          {...info}
+          memberAvatar={meeting?.avatars.get(info.email)}
+          speakerId={speakerId}
+          blockId={node.blockId}
+          meetingId={meeting?.readOnly ? undefined : meeting?.blockId}
+          members={meeting?.members}
+          timestamp={Number(node.data?.timestamp)}
+        />
         <div className="ai-meeting-speaker__content">{children}</div>
       </div>
     );

@@ -6,8 +6,8 @@ import { useReadOnly, useSlateStatic } from 'slate-react';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
-import { getBlock } from '@/application/slate-yjs/utils/yjs';
-import { AIMeetingBlockData, BlockType } from '@/application/types';
+import { getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
+import { AIMeetingBlockData, BlockType, YjsEditorKey } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import { useAIEnabled } from '@/components/app/app.hooks';
 import { WriterRequest } from '@/components/chat/request/writer-request';
@@ -100,7 +100,10 @@ export function useAIMeetingRegenerate({
   const updateSummaryOptions = useCallback(
     (updates: Partial<Pick<AIMeetingBlockData, 'summary_template' | 'summary_detail' | 'summary_language'>>) => {
       if (readOnly) return;
-      CustomEditor.setBlockData(editor, node.blockId, updates);
+      CustomEditor.setBlockData(editor, node.blockId, {
+        ...updates,
+        ...(updates.summary_language ? { summary_language_explicit: true } : {}),
+      });
     },
     [editor, node.blockId, readOnly]
   );
@@ -136,9 +139,11 @@ export function useAIMeetingRegenerate({
     initializeMeetingSections(editor, node.blockId);
     let meeting = traverseBlock(node.blockId, editor.sharedRoot);
     let sections = meeting?.children.filter(Element.isElement) ?? [];
-    const summaryBlockId = sections.find((section) => section.type === BlockType.AIMeetingSummaryBlock)?.blockId;
+    const originalSummary = sections.find((section) => section.type === BlockType.AIMeetingSummaryBlock);
+    const summaryBlockId = originalSummary?.blockId;
 
     if (!summaryBlockId) return;
+    const summarySnapshot = JSON.stringify(originalSummary);
     const transcriptNode = sections.find((section) => section.type === BlockType.AIMeetingTranscriptionBlock);
     const notes = buildCopyText(sections.find((section) => section.type === BlockType.AIMeetingNotesBlock));
     let currentData = (meeting?.data ?? {}) as AIMeetingBlockData;
@@ -171,9 +176,9 @@ export function useAIMeetingRegenerate({
     const defaultSpeakers = getDefaultSpeakers(transcriptNode, speakerInfoMap, speakerLabel);
     const title = currentData.title?.trim() ?? '';
     const shouldInfer = Boolean(transcript && (Object.keys(defaultSpeakers).length || !title || title === defaultTitle));
-    const hasSummary = () => Boolean(buildCopyText(sections.find((section) => section.type === BlockType.AIMeetingSummaryBlock)));
+    const keepSummary = overrides?.skipSummaryIfPresent && Boolean(buildCopyText(originalSummary));
 
-    if (!shouldInfer && overrides?.skipSummaryIfPresent && hasSummary()) return;
+    if (!shouldInfer && keepSummary) return;
     const controller = new AbortController();
 
     activeRequest.current = controller;
@@ -181,7 +186,7 @@ export function useAIMeetingRegenerate({
     isRegeneratingRef.current = true;
     setSummaryError(undefined);
     setIsRegeneratingSummary(true);
-    CustomEditor.setBlockData(editor, node.blockId, { selected_tab_index: 0, show_notes_directly: false });
+    CustomEditor.setBlockData(editor, node.blockId, { selected_tab_index: 0, ...(transcript ? { show_notes_directly: false } : {}) });
     handleRegenerateMenuClose();
 
     try {
@@ -229,7 +234,9 @@ export function useAIMeetingRegenerate({
       sections = meeting?.children.filter(Element.isElement) ?? [];
       currentData = (meeting?.data ?? {}) as AIMeetingBlockData;
       speakerInfoMap = readSpeakerInfoMap(currentData.speaker_info_map);
-      if (overrides?.skipSummaryIfPresent && hasSummary()) return;
+      const currentSummary = sections.find((section) => section.type === BlockType.AIMeetingSummaryBlock);
+
+      if (keepSummary || JSON.stringify(currentSummary) !== summarySnapshot) return;
       const templateId = getSummaryTemplateId(
         overrides?.templateId ?? currentData.summary_template ?? selectedSummaryTemplate,
         activeTemplateConfig.templateOptions
@@ -267,7 +274,18 @@ export function useAIMeetingRegenerate({
 
       await streamPromise;
 
-      if (controller.signal.aborted || !getBlock(node.blockId, editor.sharedRoot)) return;
+      if (controller.signal.aborted) return;
+      // Replacing the children also replaces their IDs and formatting. A peer
+      // may have edited or moved the summary while the response was streaming.
+      const root = editor.sharedRoot;
+      const currentMeeting = getBlock(node.blockId, root);
+
+      if (
+        !currentMeeting ||
+        getBlock(summaryBlockId, root)?.get(YjsEditorKey.block_parent) !== node.blockId ||
+        !getChildrenArray(currentMeeting.get(YjsEditorKey.block_children), root).toArray().includes(summaryBlockId) ||
+        JSON.stringify(traverseBlock(summaryBlockId, root)) !== summarySnapshot
+      ) return;
 
       const normalizedMarkdown = normalizeGeneratedSummaryMarkdown(generatedContent);
 

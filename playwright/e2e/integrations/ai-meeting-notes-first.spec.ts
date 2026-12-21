@@ -1,6 +1,7 @@
 import { expect, Page } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { desktopMeeting } from '../../support/meeting-note';
 import { mockServerInfo } from '../../support/server-info-helpers';
 
 // Flutter's MeetingPageCreator and `/AI Meeting Notes` set `show_notes_directly: true` and never
@@ -11,33 +12,6 @@ const path = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-
 const summaryText = 'Decision: ship search on Friday.';
 const transcriptText = 'We will ship search on Friday.';
 const attendeeText = 'Speaker A (speaker-a@example.com)';
-
-const paragraph = (text = '') => ({ type: 'paragraph', data: {}, children: [{ type: 'text', children: [{ text }] }] });
-// The fixture seeds a lone text child as a section without child blocks, as Flutter creates them.
-const withoutChildBlocks = [{ type: 'text', children: [{ text: '' }] }];
-
-function desktopMeeting({ summary, notes = [''], transcript }: { summary?: string; notes?: string[]; transcript?: string }) {
-  return {
-    type: 'ai_meeting',
-    data: {
-      title: 'Weekly sync',
-      show_notes_directly: true,
-      selected_tab_index: 0,
-      recording_state: transcript ? 'recorded' : 'idle',
-    },
-    children: [
-      { type: 'ai_meeting_summary', data: {}, children: summary ? [paragraph(summary)] : withoutChildBlocks },
-      { type: 'ai_meeting_notes', data: {}, children: notes.map(paragraph) },
-      {
-        type: 'ai_meeting_transcription',
-        data: {},
-        children: transcript
-          ? [{ type: 'ai_meeting_speaker', data: { speaker_id: 'A', timestamp: 0 }, children: [paragraph(transcript)] }]
-          : withoutChildBlocks,
-      },
-    ],
-  };
-}
 
 type SavedNode = { type?: string; blockId?: string; data?: Record<string, unknown>; children?: SavedNode[] };
 
@@ -199,4 +173,63 @@ test('a meeting inserted on Web starts with the same sections as desktop', async
       ['ai_meeting_notes', 1],
       ['ai_meeting_transcription', 0],
     ]);
+
+  await meeting(page).getByRole('button', { name: 'New AI meeting notes' }).click();
+  await expect.poll(() => savedMeetingData(page)).toMatchObject({ show_notes_directly: true });
+  await expect(meeting(page).getByRole('button', { name: 'Start transcribing' })).toBeVisible();
+  await expect(meeting(page).getByRole('button', { name: 'Microphone only' })).toBeHidden();
+});
+
+test('speaker edits persist in the shared meeting and are unavailable to viewers', async ({ page, integrationsURL }) => {
+  await openMeeting(page, integrationsURL, desktopMeeting({ summary: summaryText, transcript: transcriptText }));
+  await waitForEditor(page);
+  await tab(page, 'Transcript').click();
+  const speaker = meeting(page).getByRole('button', { name: /Edit speaker/ });
+
+  await speaker.focus();
+  await page.keyboard.press('Enter');
+  const name = page.getByRole('textbox', { name: 'Speaker name' });
+
+  await name.fill('Discard this change');
+  await page.keyboard.press('Escape');
+  await expect(name).toBeHidden();
+  await expect(speaker).not.toContainText('Discard this change');
+  await speaker.click();
+  await name.fill('Taylor');
+  await page.getByRole('button', { name: 'All matching segments' }).click();
+  await expect(speaker).toContainText('Taylor');
+  await page.reload({ waitUntil: 'commit' });
+  await waitForEditor(page);
+  await expect(speaker).toContainText('Taylor');
+  await page.getByLabel('Read only').check();
+  await tab(page, 'Transcript').click();
+  await expect(speaker).toHaveCount(0);
+  await expect(meeting(page).getByText('Taylor')).toBeVisible();
+});
+
+test('a narrow meeting uses the Desktop section picker and saves the same tab index', async ({
+  page,
+  integrationsURL,
+}) => {
+  await openMeeting(page, integrationsURL, desktopMeeting({ summary: summaryText, transcript: transcriptText }));
+  await waitForEditor(page);
+  const block = meeting(page);
+  const picker = block.getByRole('combobox', { name: 'Meeting section' });
+
+  await block.evaluate((node) => {
+    node.style.width = '330px';
+  });
+  await expect(picker).toBeVisible();
+  await expect(tab(page, 'Transcript')).toBeHidden();
+  await picker.focus();
+  await picker.press('End');
+  await expect(editor(page).getByText(transcriptText)).toBeVisible();
+  await expect.poll(() => savedMeetingData(page)).toMatchObject({ selected_tab_index: 2 });
+  expect(await block.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await block.evaluate((node) => {
+    node.style.width = '';
+  });
+  await expect(picker).toBeHidden();
+  await expect(tab(page, 'Transcript')).toBeVisible();
+  await expect(block).toHaveAttribute('data-ai-meeting-active', 'transcript');
 });

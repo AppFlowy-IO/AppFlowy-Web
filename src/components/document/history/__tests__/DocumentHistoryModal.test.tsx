@@ -269,5 +269,6 @@ describe('DocumentHistoryModal version preview', () => {
     expect(lastEditorProps?.getViewIdFromDatabaseId).toBe(getViewIdFromDatabaseId);
     expect(lastEditorProps?.loadDatabaseRelations).toBe(loadDatabaseRelations);
     expect(lastEditorProps?.readOnly).toBe(true);
+    expect(lastEditorProps?.preview).toBe(true);
   });
 });

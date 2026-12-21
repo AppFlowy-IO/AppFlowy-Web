@@ -1,6 +1,6 @@
 import { MeetingParagraph, MeetingTranscript, MeetingWord } from '@/application/services/js-services/http/meeting-api';
 
-export const TRANSCRIPT_LANGUAGES = ['auto', 'en', 'es', 'fr', 'de', 'it', 'pt', 'ja'] as const;
+export const TRANSCRIPT_LANGUAGES = ['auto', 'en', 'es', 'fr', 'de', 'it', 'pt', 'zh', 'yue', 'ja', 'ko'] as const;
 
 export function defaultTranscriptLanguage(workspaceId: string) {
   try {
@@ -25,7 +25,7 @@ export function normalizeTranscriptLanguage(value?: string | null) {
 }
 
 export function detectedTranscriptLanguage(value?: string | null) {
-  const code = normalizeTranscriptLanguage(value);
+  const code = normalizeTranscriptLanguage(value)?.split(/[-_]/)[0];
 
   return TRANSCRIPT_LANGUAGES.some((language) => language === code) ? code : undefined;
 }

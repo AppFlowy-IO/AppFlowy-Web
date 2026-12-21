@@ -130,14 +130,43 @@ export function deleteMeetingTranscript(workspaceId: string, transcriptId: strin
   );
 }
 
-export function getMeetingStreamingToken(workspaceId: string, signal?: AbortSignal) {
+type MeetingAction =
+  | { action: 'acquire' | 'renew' | 'release' }
+  | { action: 'remind' | 'reserve' | 'cancel'; occurrence_id: string }
+  | { action: 'publish'; occurrence_id: string; view_id: string; document_id: string; row_id?: string };
+
+export type MeetingDecision =
+  | { status: 'granted'; ttl_seconds?: number }
+  | { status: 'busy'; client?: 'web' | 'desktop'; ttl_seconds?: number }
+  | { status: 'existing'; view_id: string; document_id: string; row_id?: string }
+  | { status: 'lost' };
+
+export function coordinateMeeting(
+  workspaceId: string,
+  sessionId: string,
+  action: MeetingAction,
+  signal?: AbortSignal
+) {
+  return executeAPIRequest<MeetingDecision>(
+    () =>
+      getAxios()?.post(
+        `${meetingPath(workspaceId)}/coordinate`,
+        { ...action, client: 'web', session_id: sessionId },
+        { signal, timeout: 8_000 }
+      ),
+    { suppressResponseDataLogging: true }
+  );
+}
+
+export function getMeetingStreamingToken(workspaceId: string, signal?: AbortSignal, recordingSessionId?: string) {
   return executeAPIRequest<{ token: string; expires_in_seconds: number }>(
     () =>
       getAxios()?.post(
-        `/api/meeting/${encodeURIComponent(workspaceId)}/v2/streaming-token`,
+        `${meetingPath(workspaceId)}/streaming-token`,
         {
           expires_in_seconds: 60,
           max_session_duration_seconds: 10_800,
+          ...(recordingSessionId && { recording_session_id: recordingSessionId }),
         },
         { signal, timeout: 30_000 }
       ),

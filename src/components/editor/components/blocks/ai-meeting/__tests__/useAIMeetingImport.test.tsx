@@ -1,8 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
-import { applyAudioTranscript, initializeMeetingSections, updateMeetingData } from '../ai-meeting.import';
-import { useAIMeetingImport } from '../useAIMeetingImport';
+import translations from '@/@types/translations/en.json';
 import { AudioTranscriptionError, readMediaDuration } from '@/application/integrations/transcription-media';
 import { YoutubeCaptionTranscript } from '@/application/integrations/youtube-url';
 import * as api from '@/application/services/js-services/http/meeting-api';
@@ -10,7 +9,9 @@ import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { createBlock, dataStringTOJson, getBlock, getChildrenArray, getText, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
 import { AIMeetingBlockData, BlockType, SubscriptionInterval, SubscriptionPlan, WorkspaceUsageAndLimit, YjsEditorKey, YSharedRoot } from '@/application/types';
-import translations from '@/@types/translations/en.json';
+
+import { applyAudioTranscript, initializeMeetingSections, updateMeetingData } from '../ai-meeting.import';
+import { useAIMeetingImport } from '../useAIMeetingImport';
 
 const mockT = (key: string) => {
   const value = key.split('.').reduce<unknown>((current, part) => (current as Record<string, unknown>)?.[part], translations);
@@ -103,7 +104,7 @@ const captions: YoutubeCaptionTranscript = {
 
 describe('YouTube caption persistence', () => {
   it.each([
-    ['ja', 'ja'], ['ko', 'ko'], ['zh', 'zh-CN'], ['zh-Hant', 'zh-TW'], ['pt-BR', 'pt'],
+    ['ja', 'ja'], ['ko', 'ko'], ['zh', 'zh-CN'], ['zh-Hant', 'zh-TW'], ['yue-HK', 'zh-TW'], ['pt-BR', 'pt'],
   ])('uses caption language %s for summary language %s', (language, expected) => {
     const { result, readData } = fixture();
 
@@ -209,6 +210,57 @@ describe('Flutter import state and editor integration', () => {
     expect(result.current.stage).toBe('idle');
   });
 
+  it.each(['recording', 'paused'])('rejects all imports if a collaborator is %s before the first transcript', async (recording_state) => {
+    const { result, blockId, onFinished, readData } = fixture();
+    const live = { recording_state, transcription_type: 'realtime', audio_file_path: 'existing.wav' };
+
+    updateMeetingData(mockEditor, blockId, live);
+    await act(async () => {
+      await result.current.importSource(file());
+      await result.current.importSource({ url: 'https://example.com/file.mp3' });
+      result.current.importCaptions(captions);
+    });
+
+    expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
+    expect(readData()).toEqual(live);
+  });
+
+  it('protects a recording started while an upload request was in flight', async () => {
+    const { result, blockId, onFinished, readData } = fixture();
+
+    mocked.submitMeetingTranscript.mockImplementationOnce(async () => {
+      updateMeetingData(mockEditor, blockId, { recording_state: 'recording', transcription_type: 'realtime' });
+      return { id: 'stale', status: 'queued' };
+    });
+    await act(async () => { await result.current.importSource(file()); });
+
+    expect(readData()).toMatchObject({ recording_state: 'recording', transcription_type: 'realtime' });
+    expect(readData().transcript_id).toBeUndefined();
+    expect(onFinished).not.toHaveBeenCalled();
+  });
+
+  it('keeps speaker opt-out through an upload retry and saves plain paragraphs', async () => {
+    const { result, readData, transcriptBlockId } = fixture({ speaker_labels: false });
+
+    mocked.uploadMeetingAudio.mockRejectedValueOnce(new Error('Offline'));
+    mocked.getMeetingTranscript.mockResolvedValue({
+      id: 'job', status: 'completed', text: 'Hello', language_code: 'ja-JP',
+      words: [{ text: 'Hello', start: 100, end: 200 }],
+    });
+    await act(async () => { await result.current.importSource(file()); });
+    await act(async () => { await result.current.retry(); });
+    expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith(
+      mockWorkspaceId, expect.objectContaining({ speaker_labels: false }), 90, expect.any(AbortSignal)
+    );
+    expect(readData()).toMatchObject({ speaker_labels: false, transcript_language: 'ja' });
+    const content = JSON.stringify(traverseBlock(transcriptBlockId, mockEditor.sharedRoot));
+
+    expect(content).toContain('Hello');
+    expect(content).not.toContain('ai_meeting_speaker');
+  });
+
   it('preserves custom titles', async () => {
     const { result, readData } = fixture({ title: 'Custom meeting title' });
 
@@ -305,12 +357,47 @@ describe('Flutter import state and editor integration', () => {
 
     mocked.getMeetingUsage.mockReturnValueOnce(new Promise((_, reject) => { rejectUsage = reject; }));
     const { result, rerender } = fixture();
+
+    await waitFor(() => expect(mocked.getMeetingUsage).toHaveBeenCalledTimes(1));
     const signal = mocked.getMeetingUsage.mock.calls[0][1];
 
     rerender({ readOnly: false, enabled: true, hasTranscript: true });
     expect(signal?.aborted).toBe(true);
     await act(async () => { rejectUsage(new Error('Offline')); });
     expect(result.current.error).toBeUndefined();
+  });
+
+  it.each(['pending', 'completed', 'replaced'])('cancels only a still-owned import when a resumed job is %s', async (status) => {
+    let complete!: (response: api.MeetingTranscript) => void;
+
+    mocked.getMeetingTranscript.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    const { blockId, transcriptBlockId, result, readData, onFinished } = fixture({
+      transcript_id: 'job', transcription_type: 'audioFile', recording_state: 'recorded',
+    });
+
+    await waitFor(() => expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1));
+    if (status === 'completed') {
+      applyAudioTranscript(mockEditor, blockId, transcriptBlockId, { id: 'job', text: 'Peer result', segments: [] });
+    } else if (status === 'replaced') {
+      updateMeetingData(mockEditor, blockId, { transcript_id: 'replacement' });
+    }
+
+    const before = traverseBlock(blockId, mockEditor.sharedRoot);
+
+    await act(async () => {
+      await result.current.cancel();
+      complete({ id: 'job', status: 'completed', text: 'Late result' });
+    });
+    expect(mocked.getMeetingTranscript.mock.calls[0][2]?.aborted).toBe(true);
+    expect(result.current.busy).toBe(false);
+    expect(onFinished).not.toHaveBeenCalled();
+    if (status === 'pending') {
+      expect(readData()).toMatchObject({ transcript_id: '', recording_state: 'idle' });
+      expect(mocked.deleteMeetingTranscript).toHaveBeenCalledWith(mockWorkspaceId, 'job');
+    } else {
+      expect(traverseBlock(blockId, mockEditor.sharedRoot)).toEqual(before);
+      expect(mocked.deleteMeetingTranscript).not.toHaveBeenCalled();
+    }
   });
 
   it.each(['plain', 'speaker'])('preserves a collaborator’s %s transcript edits and paragraph IDs when a resumed result arrives late', async (format) => {
@@ -463,7 +550,7 @@ describe('Flutter import state and editor integration', () => {
     rerender({ readOnly: false, enabled: true, hasTranscript: false });
 
     expect(result.current).toMatchObject({ usage: undefined, quotaExceeded: false, error: undefined, showPromotion: false });
-    expect(mocked.getMeetingUsage).toHaveBeenLastCalledWith(mockWorkspaceId, expect.any(AbortSignal));
+    await waitFor(() => expect(mocked.getMeetingUsage).toHaveBeenLastCalledWith(mockWorkspaceId, expect.any(AbortSignal)));
   });
 
   it('can dismiss non-quota errors', async () => {
@@ -616,11 +703,14 @@ describe('Flutter quota messages and promotion eligibility', () => {
     expect(result.current.showPromotion).toBe(false);
   });
 
-  it('skips hosted usage on self-hosted servers and still reports their own quota errors', () => {
+  it('skips hosted usage on self-hosted servers and still reports their own quota errors', async () => {
     mockHosted = false;
     const { result } = fixture();
 
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+    expect(result.current.quotaExceeded).toBe(false);
+    expect(result.current.message).toBe('');
     act(() => { result.current.reportError(new AudioTranscriptionError('quotaExceeded')); });
     expect(result.current.quotaExceeded).toBe(true);
     expect(result.current.message).toContain('Contact your administrator');

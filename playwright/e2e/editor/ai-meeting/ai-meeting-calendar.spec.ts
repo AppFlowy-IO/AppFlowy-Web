@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { calendarMeetingPage, createCalendarMeetingPage } from '../../../../src/application/integrations/meeting-page';
+import { calendarMeetingPage, createCalendarMeetingPage } from '../../../../src/application/integrations/meeting-page-payload';
 import type {
   CreateSpaceWithInitialPageResponse,
   SpacePermissionResponse,
@@ -18,7 +18,7 @@ declare global {
   }
 }
 
-test('a connected Google Calendar never starts a live meeting in Web, including after reload', async ({
+test('a connected Google Calendar shows reminders without automatically starting capture', async ({
   page,
   request,
 }) => {
@@ -31,6 +31,7 @@ test('a connected Google Calendar never starts a live meeting in Web, including 
 
   const calendarReads: string[] = [];
   const captureRequests: string[] = [];
+
   await page.exposeFunction('reportMeetingCapture', (source: string) => {
     captureRequests.push(source);
   });
@@ -48,6 +49,7 @@ test('a connected Google Calendar never starts a live meeting in Web, including 
   });
   await page.route('**/api/integrations/proxy', (route) => {
     const { endpoint } = route.request().postDataJSON() as { endpoint: string };
+
     if (!endpoint.startsWith('/calendar/')) return route.fallback();
     calendarReads.push(endpoint);
     const event = {
@@ -56,6 +58,7 @@ test('a connected Google Calendar never starts a live meeting in Web, including 
       hangoutLink: 'https://meet.google.com/abc-defg-hij',
       start: { dateTime: new Date(Date.now() + 60_000).toISOString() },
     };
+
     return route.fulfill({
       json: { code: 0, data: { data: endpoint.endsWith('/planning') ? event : { items: [event] } } },
     });
@@ -67,17 +70,18 @@ test('a connected Google Calendar never starts a live meeting in Web, including 
   });
 
   await signInAndWaitForApp(page, request, generateRandomEmail());
-  const reminder = page.getByText('Your meeting is starting soon', { exact: true });
+  const reminder = page.getByText('Upcoming meeting in 1 minute', { exact: true });
   const startButton = page.getByRole('button', { name: 'Start transcribing', exact: true });
-  await expect(reminder).toHaveCount(0);
-  await expect(startButton).toHaveCount(0);
+
+  await expect(reminder).toBeVisible({ timeout: 30_000 });
+  await expect(startButton).toBeVisible();
 
   await page.reload();
   await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(reminder).toHaveCount(0);
-  await expect(startButton).toHaveCount(0);
-  expect(calendarReads).toEqual([]);
+  await expect(reminder).toBeVisible({ timeout: 30_000 });
+  await expect(startButton).toBeVisible();
+  expect(calendarReads.length).toBeGreaterThan(0);
   expect(captureRequests).toEqual([]);
 });
 
@@ -114,19 +118,23 @@ test('Cloud accepts the first calendar notes page in a new private space and Web
     notes,
     'Meeting'
   );
+
   await page.goto(`/app/${workspaceId}/${created.view_id}`);
   const block = page.locator('.ai-meeting-block');
+
   await expect(block.getByText('attendee@example.test', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.reload();
   await expect(block.getByText('attendee@example.test', { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(block.getByRole('button', { name: 'Start transcribing' })).toHaveCount(0);
+  await expect(block.getByRole('button', { name: 'Start transcribing' })).toBeEnabled();
 
   const view = await apiGet<View>(request, token, `/api/workspace/${workspaceId}/view/${created.view_id}?depth=0`);
+
   expect(view.parent_view_id).toBeTruthy();
   const space = await apiGet<SpacePermissionResponse>(
     request,
     token,
     `/api/workspace/${workspaceId}/spaces/${view.parent_view_id}/permission`
   );
+
   expect(space.permission.visibility).toBe('private');
 });

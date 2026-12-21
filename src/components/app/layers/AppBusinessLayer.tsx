@@ -40,6 +40,7 @@ import {
   DATABASE_TAB_VIEW_ID_QUERY_PARAM,
   resolveSidebarSelectedViewId,
 } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import { MeetingRecorderProvider } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderProvider';
 import { getErrorDiagnostic, getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
@@ -47,6 +48,7 @@ import { AppContextConsumer } from '../components/AppContextConsumer';
 import { useAuthInternal } from '../contexts/AuthInternalContext';
 import { DatabaseRestoreNoticeProvider } from '../DatabaseRestoreNotice';
 import { useDatabaseOperations } from '../hooks/useDatabaseOperations';
+import { useMeetingAvailability } from '../hooks/useMeetingEnabled';
 import { useMentionLocalIndexSources } from '../hooks/useMentionLocalIndexSources';
 import { usePageOperations } from '../hooks/usePageOperations';
 import { useRowOperations } from '../hooks/useRowOperations';
@@ -184,6 +186,7 @@ function purgePermissionProbeTarget(workspaceId: string, routeViewId: string, ta
 // Depends on workspace ID and sync context from previous layers
 export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const authContext = useAuthInternal();
+  const meetingEnabled = useMeetingAvailability();
   const { currentWorkspaceId, isAuthenticated, userWorkspaceInfo } = authContext;
   const requesterId = isAuthenticated ? getTokenParsed()?.user?.id ?? userWorkspaceInfo?.userId : undefined;
   const currentRequesterIdRef = useRef(requesterId);
@@ -1252,14 +1255,23 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
                   workspaceId={currentWorkspaceId || ''}
                   eventEmitter={syncContext.eventEmitter}
                 >
-                  <AppContextConsumer
-                    requestAccessError={requestAccessError}
-                    openModalViewId={openModalViewId}
-                    previewOptions={pagePreview?.options}
-                    closeModal={closePageModal}
+                  <MeetingRecorderProvider
+                    workspaceId={currentWorkspaceId || ''}
+                    userId={requesterId}
+                    enabled={meetingEnabled && authContext.aiEnabled !== false}
+                    bindViewSync={bindViewSync}
+                    scheduleDeferredCleanup={syncContext.scheduleDeferredCleanup}
+                    toView={enhancedToView}
                   >
-                    {children}
-                  </AppContextConsumer>
+                    <AppContextConsumer
+                      requestAccessError={requestAccessError}
+                      openModalViewId={openModalViewId}
+                      previewOptions={pagePreview?.options}
+                      closeModal={closePageModal}
+                    >
+                      {children}
+                    </AppContextConsumer>
+                  </MeetingRecorderProvider>
                 </DatabaseRestoreNoticeProvider>
               </AppSyncContext.Provider>
             </AppEventEmitterContext.Provider>

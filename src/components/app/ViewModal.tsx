@@ -36,8 +36,12 @@ import {
   useScheduleDeferredCleanup,
   useSetOpenPageModalEffectiveViewId,
 } from '@/components/app/app.hooks';
+import {
+  PAGE_PREVIEW_WIDTH,
+  type PagePreviewOptions,
+  ViewPermissionPendingContext,
+} from '@/components/app/contexts/AppNavigationContext';
 import DatabaseView from '@/components/app/DatabaseView';
-import { PAGE_PREVIEW_WIDTH, type PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import MoreActions from '@/components/app/header/MoreActions';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { type SetPanelSearch, usePanelSearch } from '@/components/app/hooks/usePanelSearch';
@@ -569,7 +573,11 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
 
   const content = <>
     {renderModalTitle()}
-    {notFound ? <RecordNotFound viewId={effectiveViewId} /> : <div className={'h-full w-full'}>{viewDom}</div>}
+    {notFound ? <RecordNotFound viewId={effectiveViewId} /> : (
+      <ViewPermissionPendingContext.Provider value={!probedObjectPermission}>
+        <div className={'h-full w-full'}>{viewDom}</div>
+      </ViewPermissionPendingContext.Provider>
+    )}
   </>;
 
   if (sidePanel && open) {

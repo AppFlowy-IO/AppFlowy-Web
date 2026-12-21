@@ -1,41 +1,10 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
-
-const tones = { microphone: 440, tab: 880 };
-
-type Source = keyof typeof tones;
-
-declare global {
-  interface Window {
-    meetingTestInputs: { source: Source; track: MediaStreamTrack }[];
-  }
-}
-
-// Replace the device pickers with independent, silent-to-the-user Web Audio sources.
-// The recorder still builds the mix, runs its worklet and sends the actual PCM over a WebSocket.
-function installAudioSources(frequencies: typeof tones) {
-  window.meetingTestInputs = [];
-  const context = new AudioContext();
-  const capture = async (source: Source) => {
-    await context.resume();
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    const output = context.createMediaStreamDestination();
-
-    oscillator.frequency.value = frequencies[source];
-    gain.gain.value = 0.2;
-    oscillator.connect(gain).connect(output);
-    oscillator.start();
-    window.meetingTestInputs.push({ source, track: output.stream.getAudioTracks()[0] });
-    return output.stream;
-  };
-
-  Object.defineProperties(navigator.mediaDevices, {
-    getUserMedia: { value: () => capture('microphone') },
-    getDisplayMedia: { value: () => capture('tab') },
-  });
-}
+import { installAudioSources, openMeeting, readBackup, tones } from '../../support/meeting-recording';
+import { mockServerInfo } from '../../support/server-info-helpers';
 
 // Measure just the injected frequency, regardless of the oscillator's phase at the frame boundary.
 function toneAmplitude(frame: Buffer, sampleRate: number, frequency: number) {
@@ -61,6 +30,7 @@ for (const source of ['Microphone only', 'Meeting tab and microphone']) {
     const includesTab = source === 'Meeting tab and microphone';
     const frames: { durationMs: number; microphone: number; tab: number }[] = [];
 
+    await mockServerInfo(page);
     await page.addInitScript(installAudioSources, tones);
     await page.route('**/meeting-recording-fixture', (route) =>
       route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
@@ -129,3 +99,162 @@ for (const source of ['Microphone only', 'Meeting tab and microphone']) {
     );
   });
 }
+
+test('a new AI Meeting Note accepts notes and records a labeled turn only after an explicit click', async ({
+  page,
+  integrationsURL,
+}) => {
+  const { block, saved, summaryRequests } = await openMeeting(page, integrationsURL);
+
+  await expect(block.getByText('Transcribe audio file')).toHaveCount(0);
+  // The first character adds Summary before Notes. Hiding Notes for even
+  // one render can send the rest of the keystrokes into the wrong section.
+  await block.evaluate((element) => {
+    new MutationObserver(() => element.setAttribute('data-tab-changed', 'true')).observe(element, {
+      attributes: true, attributeFilter: ['data-ai-meeting-active'],
+    });
+  });
+  await block.locator('[data-block-type="ai_meeting_notes"] .text-element').last().click();
+  await page.keyboard.type('Check release plan');
+  await expect(block.getByRole('button', { name: 'Summary', exact: true })).toBeVisible();
+  await expect(block).not.toHaveAttribute('data-tab-changed', 'true');
+  await expect(block.locator('[data-block-type="ai_meeting_notes"]')).toContainText('Check release plan');
+  await expect(saved).toContainText('Check release plan');
+  await block.getByRole('button', { name: 'Start transcribing' }).click();
+  expect(await page.evaluate(() => window.meetingTestInputs)).toEqual([]);
+  await block.getByRole('button', { name: 'Microphone only' }).click();
+  await expect(saved).toContainText('Launch on Friday.');
+  await expect(saved).toContainText('"recording_state":"recording"');
+  await expect(saved).toContainText('"speaker_id":"B"');
+  await expect(saved).toContainText('"timestamp":2');
+  await block.getByRole('button', { name: 'Stop transcribing' }).click();
+  await expect(saved).toContainText('"recording_state":"recorded"');
+  await expect(saved).toContainText('Check release plan');
+  await expect(saved).toContainText('Friday launch confirmed.');
+  expect(summaryRequests).toHaveLength(2);
+  expect(summaryRequests[1]).toContain('Launch on Friday.');
+  expect(summaryRequests[1]).toContain('Check release plan');
+  expect(await page.evaluate(() => window.meetingTestInputs.map(({ track }) => track.readyState))).toEqual(['ended']);
+});
+
+test('records into the original note while away and moves controls between pages', async ({
+  page,
+  integrationsURL,
+}, testInfo) => {
+  const { block, saved, frames, nextTurn, summaryRequests } = await openMeeting(page, integrationsURL);
+
+  await block.getByRole('button', { name: 'Start transcribing' }).click();
+  await block.getByRole('button', { name: 'Meeting tab and microphone' }).click();
+  await expect(saved).toContainText('Launch on Friday.');
+  await expect.poll(frames).toBeGreaterThan(1);
+  await page.getByRole('button', { name: 'Leave meeting' }).click();
+  await expect(block).toHaveCount(0);
+  const bar = page.getByRole('region', { name: 'Meeting', exact: true });
+  const pause = bar.getByRole('button', { name: 'Pause' });
+  const tracks = () =>
+    page.evaluate(() => window.meetingTestInputs.map(({ track }) => [track.readyState, track.enabled]));
+
+  await pause.focus();
+  await page.keyboard.press('Enter');
+  await expect(saved).toContainText('"recording_state":"paused"');
+  expect(await tracks()).toEqual([
+    ['live', false],
+    ['live', false],
+  ]);
+  await bar.screenshot({ path: testInfo.outputPath('meeting-paused.png') });
+  await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
+  await bar.screenshot({ path: testInfo.outputPath('meeting-paused-dark.png') });
+  const beforeResume = frames();
+
+  await bar.getByRole('button', { name: 'Resume' }).press('Space');
+  await expect.poll(frames).toBeGreaterThan(beforeResume);
+  expect(await tracks()).toEqual([
+    ['live', true],
+    ['live', true],
+  ]);
+  nextTurn();
+  await expect(saved).toContainText('Discuss rollout.');
+  await bar.getByRole('button', { name: 'Open meeting' }).click();
+  await expect(block.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('button', { name: 'Leave meeting' }).click();
+  await bar.getByRole('button', { name: 'Stop transcribing' }).click();
+  await expect(saved).toContainText('"recording_state":"recorded"');
+  await expect(saved).not.toContainText('web_recording_id');
+  await expect.poll(() => page.evaluate(readBackup)).toBeUndefined();
+  expect(summaryRequests).toHaveLength(0);
+  expect(await tracks()).toEqual([
+    ['ended', true],
+    ['ended', true],
+  ]);
+  await page.getByRole('button', { name: 'Return to document' }).click();
+  await expect(saved).toContainText('Friday launch confirmed.');
+  expect(summaryRequests[1]).toContain('Discuss rollout.');
+});
+
+test('restores an interrupted turn without restarting capture and downloads the saved audio', async ({
+  page,
+  integrationsURL,
+}, testInfo) => {
+  // Simulate a process disappearing before any pagehide/finalization handlers run.
+  await page.addInitScript(() => window.addEventListener('pagehide', (event) => event.stopImmediatePropagation(), true));
+  const { block, saved } = await openMeeting(page, integrationsURL, true);
+
+  await block.getByRole('button', { name: 'Start transcribing' }).click();
+  await block.getByRole('button', { name: 'Microphone only' }).click();
+  await expect.poll(() => page.evaluate(readBackup)).toMatchObject({ pending: { text: 'Launch on Friday.' } });
+  await expect(block.getByText('Launch on Friday.', { exact: true })).toBeVisible();
+  await expect(saved).not.toContainText('Launch on Friday.');
+  const other = await page.context().newPage();
+
+  await mockServerInfo(other);
+  await other.route(page.url(), (route) => route.fulfill({ contentType: 'text/html', body: fixtureHTML('code-block') }));
+  await other.goto(page.url());
+  await expect(other.getByText('Recording on another device')).toBeVisible({ timeout: 60000 });
+  expect(
+    await other.evaluate(async () =>
+      (await navigator.locks.query()).held?.some((lock) => lock.name?.startsWith('appflowy-meeting:'))
+    )
+  ).toBe(true);
+  await expect(other.getByText('Interrupted meeting')).toHaveCount(0);
+  await other.close();
+
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.reload();
+  const bar = page.getByRole('region', { name: 'Meeting', exact: true });
+  const recover = bar.getByRole('button', { name: 'Recover transcript' });
+
+  await expect(recover).toBeVisible({ timeout: 60000 });
+  expect(await page.evaluate(() => window.meetingTestInputs)).toEqual([]);
+  await bar.screenshot({ path: testInfo.outputPath('meeting-recovery.png') });
+  await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
+  await page.setViewportSize({ width: 340, height: 640 });
+  expect(await bar.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await bar.screenshot({ path: testInfo.outputPath('meeting-recovery-dark.png') });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    bar.getByRole('button', { name: 'Download WAV' }).click(),
+  ]);
+  const audio = await readFile(await download.path());
+
+  expect(audio.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(audio.readUInt32LE(40)).toBe(audio.length - 44);
+  expect(audio.length).toBeGreaterThan(44);
+  await recover.press('Enter');
+  await expect(saved).toContainText('Launch on Friday.');
+  await expect(saved).toContainText('"recording_state":"recorded"');
+  await expect(saved).toContainText('"speaker_id":"B"');
+  await expect(saved).not.toContainText('web_recording_id');
+  await expect(recover).toHaveCount(0);
+  const discard = bar.getByRole('button', { name: 'Discard backup' });
+
+  await discard.click();
+  await page.keyboard.press('Escape');
+  await expect(discard).toBeFocused();
+  await discard.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard backup' }).click();
+  await expect(bar).toHaveCount(0);
+  expect(await page.evaluate(readBackup)).toBeUndefined();
+  await expect(saved).toContainText('Launch on Friday.');
+  expect(await page.evaluate(() => window.meetingTestInputs)).toEqual([]);
+});

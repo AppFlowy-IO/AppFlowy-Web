@@ -11,7 +11,7 @@ declare global {
 
 test.use({ launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } });
 
-// Exercise the Calendar and recording components directly while the Web application keeps live meetings off.
+// Exercise Calendar and recording together with a simulated Google account and audio input.
 test('a dismissed reminder survives reload and a rescheduled meeting creates private, transcribed notes', async ({
   page,
   integrationsURL,
@@ -38,6 +38,16 @@ test('a dismissed reminder survives reload and a rescheduled meeting creates pri
     let data: unknown = {};
 
     if (path === '/api/server-info') data = { connections: ['google-drive', 'google-calendar'], enable_meeting: true };
+    else if (path.endsWith('/settings')) data = { ai_model: '' };
+    else if (path.endsWith('/settings/meeting-notes')) return route.fulfill({ status: 404 });
+    else if (path.endsWith('/view/workspace'))
+      data = {
+        view_id: 'workspace',
+        children: [
+          { view_id: 'someone-else', is_space: true, is_private: true, created_by: '626259007224418305' },
+          { view_id: 'unknown-creator', is_space: true, is_private: true },
+        ],
+      };
     else if (path === '/api/integrations/connections')
       data = {
         connections: [
@@ -108,10 +118,18 @@ test('a dismissed reminder survives reload and a rescheduled meeting creates pri
   // This file's launch options give it a worker of its own, and so a Vite
   // server that compiles the app from nothing: allow for that first load.
   const chooseWorkAccount = page.getByRole('button', { name: 'Choose from work@example.com' });
-  const reminder = page.getByText('Your meeting is starting soon', { exact: true });
+  const reminder = page.getByText('Upcoming meeting in 1 minute', { exact: true });
 
   await expect(chooseWorkAccount).toBeVisible({ timeout: 60_000 });
   await expect(reminder).toBeVisible();
+  const prompt = page.getByRole('status').filter({ has: reminder });
+
+  await expect(prompt).toContainText('Product planning is starting soon');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((dark) => document.documentElement.setAttribute('data-dark-mode', String(dark)), theme === 'dark');
+    await prompt.screenshot({ path: testInfo.outputPath(`reminder-${theme}.png`), animations: 'disabled' });
+  }
+
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(reminder).toHaveCount(0);
   await page.reload();
@@ -136,6 +154,7 @@ test('a dismissed reminder survives reload and a rescheduled meeting creates pri
   await page.bringToFront();
   await expect(page.getByRole('heading', { name: /Product planning/ })).toBeVisible();
   await expect(page.getByTestId('space-permission')).toHaveText('1');
+  await expect(page.getByTestId('meeting-parent')).toBeEmpty();
   await expect(page.getByTestId('document-content')).toContainText('Alice (alice@example.com)');
   await page.getByRole('button', { name: 'Microphone only', exact: true }).click();
   await expect(page.getByText('Transcribing…', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -158,6 +177,7 @@ test('a meeting cancelled after the reminder closes its notification and reserve
   integrationsURL,
 }) => {
   const notices: { action: string; title: string; tag: string }[] = [];
+
   await page.exposeFunction('recordTestCalendarNotification', (action: string, title: string, tag: string) => {
     notices.push({ action, title, tag });
   });
@@ -179,6 +199,7 @@ test('a meeting cancelled after the reminder closes its notification and reserve
   let eventReads = 0;
   let startTime = '';
   const meetNavigations: string[] = [];
+
   await context.route('https://meet.google.com/**', (route) => {
     meetNavigations.push(route.request().url());
     return route.fulfill({ body: 'Test meeting' });
@@ -194,6 +215,7 @@ test('a meeting cancelled after the reminder closes its notification and reserve
     startTime ||= new Date(Date.now() + 60_000).toISOString();
     const { endpoint } = route.request().postDataJSON() as { endpoint: string };
     const single = endpoint.endsWith('/planning');
+
     if (single) eventReads++;
     const event = {
       id: 'planning',
@@ -202,6 +224,7 @@ test('a meeting cancelled after the reminder closes its notification and reserve
       start: { dateTime: startTime },
       status: cancelled ? 'cancelled' : 'confirmed',
     };
+
     return route.fulfill({ json: { code: 0, data: { data: single ? event : { items: [event] } } } });
   });
   await page.route('**/integrations-fixture', (route) =>
@@ -209,15 +232,18 @@ test('a meeting cancelled after the reminder closes its notification and reserve
   );
   await page.goto(new URL('/integrations-fixture', integrationsURL).href);
   const start = page.getByRole('button', { name: 'Start transcribing', exact: true });
+
   await expect(start).toBeVisible({ timeout: 60_000 });
   await expect.poll(() => notices.map((notice) => notice.action)).toEqual(['show']);
-  expect(notices[0].title).toBe('Your meeting is starting soon');
+  expect(notices[0].title).toBe('Upcoming meeting in 1 minute');
   expect(notices[0].tag).toBeTruthy();
 
   cancelled = true;
   const popup = page.waitForEvent('popup');
+
   await start.click();
   const meetWindow = await popup;
+
   await expect.poll(() => meetWindow.isClosed()).toBe(true);
   await expect(start).toHaveCount(0);
   await expect.poll(() => notices).toEqual([notices[0], { ...notices[0], action: 'close' }]);

@@ -36,6 +36,7 @@ import {
   useOpenPageModal,
   useScheduleDeferredCleanup,
 } from '@/components/app/app.hooks';
+import { ViewPermissionPendingContext } from '@/components/app/contexts/AppNavigationContext';
 import DatabaseView from '@/components/app/DatabaseView';
 import {
   INITIAL_VIEW_OBJECT_CAPABILITIES,
@@ -57,7 +58,8 @@ const ViewHelmet = lazy(() => import('@/components/_shared/helmet/ViewHelmet'));
 
 function AppPage() {
   const viewId = useAppViewId();
-  const objectPermission = useViewObjectPermission(viewId) ?? INITIAL_VIEW_OBJECT_CAPABILITIES;
+  const probedObjectPermission = useViewObjectPermission(viewId);
+  const objectPermission = probedObjectPermission ?? INITIAL_VIEW_OBJECT_CAPABILITIES;
   const outline = useAppOutline();
   const ref = useRef<HTMLDivElement>(null);
   const workspaceId = useCurrentWorkspaceId();
@@ -777,7 +779,9 @@ function AppPage() {
         <RecordNotFound viewId={viewId} error={error} onRetry={handleRetry} />
       ) : (
         <div className={`h-full w-full ${isTransitioning ? 'pointer-events-none opacity-80' : ''}`}>
-          {displayDom}
+          <ViewPermissionPendingContext.Provider value={!probedObjectPermission}>
+            {displayDom}
+          </ViewPermissionPendingContext.Provider>
           {(isTransitioning || !displayDom) && (
             <div className='absolute inset-0 z-10 flex items-center justify-center'>
               <LoadingDots />
