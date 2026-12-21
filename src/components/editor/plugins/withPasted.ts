@@ -1,4 +1,4 @@
-import { BasePoint, Editor, Path, Range, Transforms } from 'slate';
+import { BasePoint, Editor, Path, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { ERROR_CODE } from '@/application/constants';
@@ -22,7 +22,7 @@ import type { PasteAsMenuPayload } from '@/components/editor/components/panels/p
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
 import { parseHTML } from '@/components/editor/parsers/html-parser';
 import { parseMarkdown } from '@/components/editor/parsers/markdown-parser';
-import { parsedBlockToSlateElement } from '@/components/editor/parsers/parsed-block-to-slate';
+import { parsedBlockToSlateElement, parsedBlockToTextNodes } from '@/components/editor/parsers/parsed-block-to-slate';
 import { parsePlainTextFragments } from '@/components/editor/parsers/paste-fragment-detectors';
 import { parseTSVTable } from '@/components/editor/parsers/table-parser';
 import { ParsedBlock } from '@/components/editor/parsers/types';
@@ -74,7 +74,7 @@ export const withPasted = (editor: ReactEditor) => {
       if (blockId && isInsideSimpleTableCell(editor as YjsEditor, blockId)) {
         const plainText = text?.trim();
 
-        const rows = /<(table|tr)\b/i.test(html) ? extractCellTextsFromHTML(html) : [];
+        const rows: (string | Text[])[][] = /<(table|tr)\b/i.test(html) ? extractTableCells(html) : [];
 
         if (!rows.length && text.includes('\t')) {
           // Ignore only a spreadsheet's final record separator. Blank rows, edge
@@ -118,37 +118,14 @@ export const withPasted = (editor: ReactEditor) => {
   return editor;
 };
 
-/**
- * Extracts cell text values from an HTML table fragment.
- * Returns a 2D array of strings (rows × columns).
- */
-function extractCellTextsFromHTML(html: string): string[][] {
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
-    const rows = doc.querySelectorAll('tr');
-
-    if (rows.length === 0) return [];
-
-    const result: string[][] = [];
-
-    rows.forEach((row) => {
-      const cells = row.querySelectorAll('td, th');
-      const rowTexts: string[] = [];
-
-      cells.forEach((cell) => {
-        rowTexts.push(cell.textContent ?? '');
-      });
-
-      if (rowTexts.length > 0) {
-        result.push(rowTexts);
-      }
-    });
-
-    return result;
-  } catch {
-    return [];
-  }
+// Use the same sanitized HTML and inline marks as a paste outside a table.
+// Keep empty cells in place so later values land in their original columns.
+function extractTableCells(html: string): Text[][][] {
+  return parseHTML(html, { preserveBlockStructure: true })
+    .filter((block) => block.type === BlockType.SimpleTableBlock)
+    .flatMap((table) => table.children.map((row) =>
+      row.children.map((cell) => cell.children.flatMap(parsedBlockToTextNodes))
+    ));
 }
 
 /**

@@ -4,6 +4,7 @@
  * All operations run inside Yjs transactions for atomicity and proper undo/redo.
  */
 
+import { Text, Transforms } from 'slate';
 import * as Y from 'yjs';
 
 import {
@@ -27,6 +28,7 @@ import type { SimpleTableNode } from '@/components/editor/editor.type';
 import { YHistoryEditor } from '../plugins/withHistory';
 import { YjsEditor } from '../plugins/withYjs';
 
+import { slateNodeToDeltaInsert } from './convert';
 import { remapColumnAttributes, remapRowAttributes } from './simple-table-attributes';
 import {
   copyBlockText,
@@ -795,7 +797,7 @@ export function createSimpleTable(
 
 // Keep the cell identity and the original paragraph whenever possible. Removing
 // table rows or cells for a text edit invalidates references and the grid shape.
-function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string) {
+function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string | Text[]) {
   const children = getChildrenArray(cell.get(YjsEditorKey.block_children), root).toArray();
   const first = children.length ? getBlock(children[0], root) : undefined;
   let text = first && first.get(YjsEditorKey.block_type) === BlockType.Paragraph
@@ -810,7 +812,11 @@ function writeCell(root: YjsEditor['sharedRoot'], cell: YBlock, value: string) {
   }
 
   if (text.length) text.delete(0, text.length);
-  if (value) text.insert(0, value);
+  if (typeof value === 'string') {
+    if (value) text.insert(0, value);
+  } else {
+    text.applyDelta(value.filter((leaf) => leaf.text).map(slateNodeToDeltaInsert));
+  }
 }
 
 export function replaceTableCells(editor: YjsEditor, ids: string[], text: string) {
@@ -826,7 +832,7 @@ export function replaceTableCells(editor: YjsEditor, ids: string[], text: string
   }], 'replaceTableCells');
 }
 
-export function pasteTableCells(editor: YjsEditor, cellId: string, values: string[][], replaceFirst: boolean) {
+export function pasteTableCells(editor: YjsEditor, cellId: string, values: (string | Text[])[][], replaceFirst: boolean) {
   if (editor.readOnly || !values.length) return false;
   editor.flushLocalChanges();
   if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
@@ -872,7 +878,10 @@ export function pasteTableCells(editor: YjsEditor, cellId: string, values: strin
   }], 'pasteTableCells');
   // A normal paste into an editing cell inserts at its caret.
   if (!replaceFirst) {
-    editor.insertText(values[0][0]);
+    const first = values[0][0];
+
+    if (typeof first === 'string') editor.insertText(first);
+    else if (first.length) Transforms.insertNodes(editor, first, { select: true });
     editor.flushLocalChanges();
   }
 
