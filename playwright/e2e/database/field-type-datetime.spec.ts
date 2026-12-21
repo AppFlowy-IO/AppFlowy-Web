@@ -19,6 +19,24 @@ import {
 } from '../../support/field-type-test-helpers';
 
 test.describe('Field Type - DateTime', () => {
+  test('keeps the date picker inside a short window', async ({ page, request }) => {
+    setupFieldTypeTest(page);
+    await loginAndCreateGrid(page, request, generateRandomEmail());
+    await addNewProperty(page, FieldType.DateTime);
+    const fieldId = await getLastFieldId(page);
+
+    // Neither side of the cell has room for the full calendar.
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await getDataRowCellsForField(page, fieldId).first().click();
+
+    const picker = page.getByTestId('datetime-picker-popover');
+    await expect(picker).toBeInViewport({ ratio: 0.99 });
+    await expect(picker.locator('input').first()).toBeInViewport();
+    const clear = picker.getByText('Clear date', { exact: true });
+    await clear.scrollIntoViewIfNeeded();
+    await expect(clear).toBeInViewport({ ratio: 0.99 });
+  });
+
   test('RichText ↔ DateTime converts and preserves date data', async ({ page, request }) => {
     setupFieldTypeTest(page);
     const testEmail = generateRandomEmail();

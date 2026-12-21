@@ -4,6 +4,8 @@ import * as Y from 'yjs';
 
 import { CollabVersionRecord } from '@/application/collab-version.type';
 import { Types, ViewIcon } from '@/application/types';
+import { isSameUserUid } from '@/application/user-uid';
+import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import ComponentLoading from '@/components/_shared/progress/ComponentLoading';
 import { VersionHistoryDialog, VersionHistoryEmptyState } from '@/components/_shared/version-history';
 import {
@@ -131,6 +133,7 @@ export function DocumentHistoryModal({
   const previewYDocRef = useRef<Map<string, Y.Doc>>(new Map());
   const [preview, setPreview] = useState<VersionPreview | null>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [restoreTarget, setRestoreTarget] = useState<VersionPreview | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
   const selectedVersionIdRef = useRef(selectedVersionId);
   const activeViewIdRef = useRef(viewId);
@@ -144,7 +147,7 @@ export function DocumentHistoryModal({
     let filtered = [...versions];
 
     if (onlyShowMine && currentUser) {
-      filtered = filtered.filter((version) => version.editors.some((editor) => editor.toString() === currentUser.uid));
+      filtered = filtered.filter((version) => version.editors.some((editor) => isSameUserUid(editor, currentUser.uid)));
     }
 
     const now = new Date();
@@ -321,6 +324,7 @@ export function DocumentHistoryModal({
     setSelectedVersionId('');
     setError(null);
     setLoading(open);
+    setRestoreTarget(null);
     setPreview(null);
     clearPreviewDocs();
   }, [viewId, open, clearPreviewDocs]);
@@ -335,6 +339,9 @@ export function DocumentHistoryModal({
   const hasSelection = visibleVersions.some((version) => version.versionId === selectedVersionId);
   const currentPreview =
     hasSelection && preview?.viewId === viewId && preview.versionId === selectedVersionId ? preview : null;
+  const canRestore = open && !!currentPreview?.doc && !loading && !isRestoring && !!revertCollabVersion;
+  // A confirmation belongs to the exact preview the user inspected, even when a new page has the same version ID.
+  const confirming = canRestore && restoreTarget === currentPreview;
   const previewLoading = Boolean(visibleVersions.length && previewCollabVersion && !currentPreview);
   const emptyMessage = visibleVersions.length
     ? undefined
@@ -355,7 +362,7 @@ export function DocumentHistoryModal({
           onlyShowMine={onlyShowMine}
           onDateFilterChange={setDateFilter}
           onOnlyShowMineChange={setOnlyShowMine}
-          onRestoreClicked={currentPreview?.doc && !loading && revertCollabVersion ? handleRestore : undefined}
+          onRestoreClicked={canRestore ? () => setRestoreTarget(currentPreview) : undefined}
           isRestoring={isRestoring}
           onClose={handleClose}
           isPro={isPro}
@@ -378,6 +385,23 @@ export function DocumentHistoryModal({
         getMentionUser={getMentionUser}
         getViewIdFromDatabaseId={getViewIdFromDatabaseId}
         loadDatabaseRelations={loadDatabaseRelations}
+      />
+      <ConfirmModal
+        open={confirming}
+        title={t('versionHistory.confirmRestoreTitle', 'Restore to this version?')}
+        description={t(
+          'versionHistory.confirmRestoreDescription',
+          'The contents of the page excluding database and linked content will be restored.'
+        )}
+        confirmText={t('versionHistory.restore')}
+        confirmTestId='version-history-confirm-restore'
+        onClose={() => setRestoreTarget(null)}
+        onConfirm={() => {
+          setRestoreTarget(null);
+          if (confirming) {
+            void handleRestore();
+          }
+        }}
       />
     </VersionHistoryDialog>
   );

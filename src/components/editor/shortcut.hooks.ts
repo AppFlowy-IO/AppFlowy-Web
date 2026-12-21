@@ -73,8 +73,8 @@ export function useShortcuts(editor: ReactEditor) {
       }
 
       if (!readOnly && !e.isComposing) {
-        // A click or native Home/End can move the caret before Slate's throttled
-        // selectionchange. Slate handles horizontal arrows from its own selection.
+        // Native Home/End or a click can move the caret before Slate receives
+        // selectionchange. Navigation and deletion both use Slate's selection.
         const domSelection = window.getSelection();
         const range = domSelection?.rangeCount
           ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
@@ -85,7 +85,7 @@ export function useShortcuts(editor: ReactEditor) {
           const inCodeBlock =
             block?.[0].type === BlockType.CodeBlock && block[0] === getBlockEntry(yjsEditor, range.focus)?.[0];
 
-          if (inCodeBlock || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          if (inCodeBlock || ['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'].includes(e.key)) {
             editor.select(range);
           }
         }

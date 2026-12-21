@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { ViewService } from '@/application/services/domains';
-import { View, ViewLayout } from '@/application/types';
+import { View, ViewIconType, ViewLayout } from '@/application/types';
 import { DocumentWidthMenu } from '@/components/app/view-actions/DocumentWidthMenu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -18,6 +18,7 @@ const view: View = {
 const latest = {
   ...view,
   name: 'Renamed since opening',
+  icon: { ty: ViewIconType.Emoji, value: '🌊' },
   is_space: false,
   extra: { is_space: false, font: 'Arial', future: { nested: true }, document_width: { mode: 'fixed', max_width: 960 } },
 };
@@ -55,7 +56,7 @@ it.each([
   fireEvent.click(await screen.findByTestId(`document-width-${choice}`));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   expect(ViewService.getNavigation).toHaveBeenCalledWith('workspace', 'page', 0);
-  expect(mockUpdatePage).toHaveBeenCalledWith('page', { name: latest.name, extra });
+  expect(mockUpdatePage).toHaveBeenCalledWith('page', { name: latest.name, icon: latest.icon, extra });
   expect(screen.queryByTestId('document-width-menu')).toBeNull();
 });
 

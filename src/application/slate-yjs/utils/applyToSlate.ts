@@ -7,6 +7,7 @@ import { BlockJson } from '@/application/slate-yjs/types';
 import { applyTextYEvent } from '@/application/slate-yjs/utils/applyTextToSlate';
 import { blockTextToSlateNode, blockToSlateNode, webBlock } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
 import { BlockData, BlockType, YBlock, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
@@ -125,7 +126,9 @@ function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapE
       ([type, keys]) => Object.is(type, textMap) && keys.has(externalId)
     );
 
-    if (!textMap.has(externalId) || storageChanged) {
+    // The local edit may already have split a leaf for a mark. Rebuilding
+    // the row here would invalidate its pending Slate paths.
+    if (event.transaction.origin !== LEGACY_TEXT_PROMOTION && (!textMap.has(externalId) || storageChanged)) {
       const textRow = blockTextToSlateNode({ ...node, type: newType, data: newData }, externalId, editor.sharedRoot);
       const previous = node.children[0];
 

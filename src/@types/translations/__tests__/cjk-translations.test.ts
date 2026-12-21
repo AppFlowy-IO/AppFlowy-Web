@@ -25,6 +25,7 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
       'settings.accountPage.password.title',
       'settings.accountPage.deleteAccount.title',
       'web.startWeekOn',
+      'moreAction.duplicateCheckFailed',
       'versionHistory.versionHistory',
       'shareAction.findAndReplace',
       'disclosureAction.lockPage',

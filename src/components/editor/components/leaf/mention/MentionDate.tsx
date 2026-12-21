@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Editor, Text, Transforms } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
+import { v4 as uuidv4 } from 'uuid';
 
 import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { DateFormat, Mention, MentionType, TimeFormat } from '@/application/types';
@@ -93,7 +94,8 @@ function MentionDate({ date, reminder, includeTime = false, text }: MentionDateP
     (option: string) => {
       updateMention({
         reminder_option: option,
-        reminder_id: reminder?.id ?? '',
+        // MentionLeaf treats an empty ID as a plain date. Keep the same ID across option changes.
+        reminder_id: option === 'none' ? '' : reminder?.id || uuidv4(),
       });
     },
     [updateMention, reminder?.id]

@@ -1,9 +1,34 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import type React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { useSetBoardColumnRenderedDispatch } from '@/application/database-yjs/dispatch';
 
 import HiddenColumnItem from '../HiddenColumnItem';
+
+import type { ReactNode } from 'react';
+
+type Target = {
+  element: HTMLElement;
+  getData: () => { columnId: string };
+  canDrop: (args: { source: { data: Record<string, unknown> } }) => boolean;
+  onDragEnter: () => void;
+  onDrop: () => void;
+};
+
+const mockBoard = Symbol('board');
+const mockTargets = new Set<Target>();
+let mockReadOnly = false;
+
+jest.mock('@atlaskit/pragmatic-drag-and-drop/element/adapter', () => ({
+  dropTargetForElements: (target: Target) => {
+    mockTargets.add(target);
+    return () => mockTargets.delete(target);
+  },
+}));
+
+jest.mock('@/application/database-yjs', () => ({ useReadOnly: () => mockReadOnly }));
+jest.mock('@/components/database/components/board/drag-and-drop/board-context', () => ({
+  useBoardDragContext: () => ({ instanceId: mockBoard, sorted: false }),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -21,11 +46,11 @@ jest.mock('@/components/database/components/board/column/useRenderColumn', () =>
 
 jest.mock('@/components/database/components/drag-and-drop/DragItem', () => ({
   __esModule: true,
-  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
 jest.mock('@/components/database/components/board/column/HiddenItemMenu', () => ({
-  HiddenItemMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  HiddenItemMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
 const mockUseSetBoardColumnRenderedDispatch = useSetBoardColumnRenderedDispatch as jest.MockedFunction<
@@ -33,6 +58,42 @@ const mockUseSetBoardColumnRenderedDispatch = useSetBoardColumnRenderedDispatch 
 >;
 
 describe('HiddenColumnItem', () => {
+  it('accepts cards from this board on the hidden group until it becomes read-only', () => {
+    const props = {
+      id: 'done',
+      fieldId: 'status',
+      getRows: () => [],
+      groupId: 'board',
+      isShownOnBoard: false,
+      automaticallyHidden: false,
+    };
+    const { rerender } = render(<HiddenColumnItem {...props} />);
+    const group = screen.getByTestId('board-hidden-group');
+    const target = [...mockTargets].find((entry) => entry.element === group);
+
+    expect(target).toBeDefined();
+    const source = (instanceId: symbol, type = 'card') => ({
+      source: { data: { type, instanceId, columnId: 'queued' } },
+    });
+
+    expect(target!.getData()).toEqual({ columnId: 'done' });
+    expect(target!.canDrop(source(mockBoard))).toBe(true);
+    expect(target!.canDrop(source(Symbol('other')))).toBe(false);
+    expect(target!.canDrop(source(mockBoard, 'column'))).toBe(false);
+    act(() => target!.onDragEnter());
+    expect(group.dataset.dropHighlighted).toBe('true');
+    act(() => target!.onDrop());
+    expect(group.dataset.dropHighlighted).toBeUndefined();
+
+    mockReadOnly = true;
+    try {
+      rerender(<HiddenColumnItem {...props} />);
+      expect(mockTargets.size).toBe(0);
+    } finally {
+      mockReadOnly = false;
+    }
+  });
+
   it('shows an auto-hidden group on the first eye click and hides it on the second', () => {
     const setColumnRendered = jest.fn();
     const baseProps = {

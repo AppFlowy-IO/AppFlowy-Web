@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
-import { createEditor, Text } from 'slate';
+import { createEditor, Node, Text } from 'slate';
 
 import { DateFormat, MentionType, TimeFormat } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
@@ -88,4 +88,31 @@ it('keeps date chips read-only without mounting an editor', () => {
   mockReadOnly = true;
   render(<MentionDate date={date} text={text} />);
   expect(mockPicker).not.toHaveBeenCalled();
+});
+
+it.each(['onDayOfEvent', 'atTimeOfEvent'])('assigns an ID when choosing %s for a plain date', async (option) => {
+  mockReminders = true;
+  render(<MentionDate date={date} includeTime={option === 'atTimeOfEvent'} text={text} />);
+
+  await act(async () => mockPicker.mock.calls.at(-1)?.[0].onReminderOptionChange(option));
+  expect(Node.leaf(mockEditor, [0, 0]).mention).toMatchObject({
+    date,
+    reminder_option: option,
+    reminder_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
+  });
+});
+
+it.each([
+  ['tenMinsBefore', 'prior-id'],
+  ['none', ''],
+])('writes the reminder ID for a change to %s', async (option, expectedId) => {
+  mockReminders = true;
+  render(<MentionDate date={date} includeTime text={text} reminder={{ id: 'prior-id', option: 'fiveMinsBefore' }} />);
+
+  await act(async () => mockPicker.mock.calls.at(-1)?.[0].onReminderOptionChange(option));
+  expect(Node.leaf(mockEditor, [0, 0]).mention).toMatchObject({
+    date,
+    reminder_option: option,
+    reminder_id: expectedId,
+  });
 });

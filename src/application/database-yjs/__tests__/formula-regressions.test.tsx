@@ -11,7 +11,7 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from '@/application/database-yjs/database.type';
-import { useSwitchPropertyType } from '@/application/database-yjs/dispatch';
+import { useSwitchPropertyType, useUpdateAdvancedFilterAndRebuild } from '@/application/database-yjs/dispatch';
 import { applyFilterUpdate } from '@/application/database-yjs/dispatch/filter-update';
 import {
   CheckboxFilterCondition,
@@ -21,6 +21,7 @@ import {
 } from '@/application/database-yjs/fields';
 import { parseFormulaTypeOption } from '@/application/database-yjs/fields/formula';
 import { createFields, createRow } from '@/application/database-yjs/fields/formula/__tests__/fixture';
+import { getFilterChildren } from '@/application/database-yjs/filter';
 import * as formulaMaterialization from '@/application/database-yjs/formula/materialize';
 import type { BackgroundRowDocChange } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import * as relationCache from '@/application/database-yjs/relation/cache';
@@ -34,6 +35,7 @@ import {
   useFilterSelector,
   useRowOrdersSelector,
 } from '@/application/database-yjs/selector';
+import { setYMapBigInt } from '@/application/database-yjs/yjs-bigint';
 import {
   DateFormat,
   MentionablePerson,
@@ -1373,6 +1375,104 @@ describe('formula property insertions', () => {
       expect(parseFormulaTypeOption(f.fields.get('formula')).formula).toBe('prop("price-second")');
     }
   );
+});
+
+describe('formula filter result changes', () => {
+  function addNumberRule(filters: YDatabaseFilters, advanced: boolean, source: string) {
+    const filter = dataFilter(NumberFilterCondition.GreaterThan, '40');
+
+    if (advanced) {
+      const root = new Y.Map() as YDatabaseFilter;
+
+      root.set(YjsDatabaseKey.id, 'root');
+      root.set(YjsDatabaseKey.filter_type, FilterType.Or);
+      root.set(YjsDatabaseKey.children, Y.Array.from([filter]));
+      filters.push([root]);
+    } else {
+      filters.push([filter]);
+    }
+
+    // Desktop stores rollup_target_ty as Yrs Any::BigInt on the integrated map.
+    if (source === 'Desktop') {
+      setYMapBigInt(filter, YjsDatabaseKey.rollup_target_type, BigInt(FieldType.Number));
+    } else {
+      filter.set(YjsDatabaseKey.rollup_target_type, FieldType.Number);
+    }
+  }
+
+  it.each([
+    { source: 'Web', advanced: false },
+    { source: 'Web', advanced: true },
+    { source: 'Desktop', advanced: false },
+    { source: 'Desktop', advanced: true },
+  ])('pauses and resumes a $source number rule unchanged (advanced: $advanced)', async ({ source, advanced }) => {
+    const f = fixture('20');
+
+    addNumberRule(f.filters, advanced, source);
+    const saved = f.filters.toJSON();
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    await waitFor(() => expect(result.current).toEqual([]));
+    act(() => {
+      f.option('formula').set(YjsDatabaseKey.expression, '"high"');
+    });
+    await waitFor(() => expect(result.current?.map((row) => row.id)).toEqual([f.rowId]));
+    const useRule = advanced ? useAdvancedFilterSelector : useFilterSelector;
+    const chip = renderHook(() => useRule('filter'), { wrapper: f.wrapper });
+
+    expect(chip.result.current).toMatchObject({ rollupTargetFieldType: FieldType.Number, content: '40' });
+    if (advanced) {
+      const panel = renderHook(useAdvancedFiltersSelector, { wrapper: f.wrapper });
+
+      expect(panel.result.current[0]).toMatchObject({ rollupTargetFieldType: FieldType.Number, content: '40' });
+    }
+
+    act(() => {
+      f.option('formula').set(YjsDatabaseKey.expression, '20');
+    });
+    await waitFor(() => expect(result.current).toEqual([]));
+    expect(f.filters.toJSON()).toEqual(saved);
+  });
+
+  it('keeps a paused Desktop number predicate through an advanced filter rebuild and sync', () => {
+    const f = fixture('"high"');
+
+    addNumberRule(f.filters, true, 'Desktop');
+    const { result } = renderHook(useUpdateAdvancedFilterAndRebuild, { wrapper: f.wrapper });
+
+    act(() => result.current({ filterId: 'filter', content: '50' }));
+    const peer = new Y.Doc();
+
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(f.context.databaseDoc));
+    const database = peer.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
+    const view = database.get(YjsDatabaseKey.views).get(f.context.activeViewId);
+    const [saved] = getFilterChildren(view.get(YjsDatabaseKey.filters).get(0));
+
+    expect(Number(saved.get(YjsDatabaseKey.rollup_target_type))).toBe(FieldType.Number);
+    expect(Number(saved.get(YjsDatabaseKey.condition))).toBe(NumberFilterCondition.GreaterThan);
+    expect(saved.get(YjsDatabaseKey.content)).toBe('50');
+    peer.destroy();
+  });
+
+  it('keeps the original text predicate even when the new result is numeric', () => {
+    const f = fixture('20');
+    const filter = dataFilter(TextFilterCondition.TextContains, '40');
+
+    filter.set(YjsDatabaseKey.rollup_target_type, FieldType.RichText);
+    f.filters.push([filter]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    expect(result.current?.map((row) => row.id)).toEqual([f.rowId]);
+  });
+
+  it('still evaluates old filters without a stored result type', () => {
+    const f = fixture('"high"');
+
+    f.filters.push([dataFilter(TextFilterCondition.TextContains, '40')]);
+    const { result } = renderHook(useRowOrdersSelector, { wrapper: f.wrapper });
+
+    expect(result.current).toEqual([]);
+  });
 });
 
 describe('date formula filter selectors', () => {

@@ -76,6 +76,7 @@ import RichTextCellContext from './RichTextCellContext';
 const isEnterHotkey = createHotkey(HOT_KEY_NAME.ENTER);
 const isRedoHotkey = createHotkey(HOT_KEY_NAME.REDO);
 const isEscapeHotkey = createHotkey(HOT_KEY_NAME.ESCAPE);
+const isSelectAllHotkey = createHotkey(HOT_KEY_NAME.SELECT_ALL);
 const isBoldHotkey = createHotkey(HOT_KEY_NAME.BOLD);
 const isItalicHotkey = createHotkey(HOT_KEY_NAME.ITALIC);
 const isUnderlineHotkey = createHotkey(HOT_KEY_NAME.UNDERLINE);
@@ -776,6 +777,13 @@ function RichTextCellEditorInner({
 
       // Keep the grid's own shortcuts (arrows, delete row, ...) out of the editor.
       e.stopPropagation();
+
+      // The browser can extend Select All into the surrounding document of an inline grid.
+      if (!e.defaultPrevented && isSelectAllHotkey(event)) {
+        e.preventDefault();
+        Transforms.select(editor, Editor.range(editor, []));
+        return true;
+      }
 
       // With nothing highlighted in the mention / page-link panel (e.g. "+1
       // 555" typed as text), Enter closes it and saves, as without a panel.

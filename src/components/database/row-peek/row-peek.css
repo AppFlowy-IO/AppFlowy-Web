@@ -25,6 +25,14 @@
   box-shadow: inset 1px 0 var(--border-primary);
 }
 
+/* HoverControls extends 64px left of the block. Leave space for both buttons
+   inside the scrollable panel, clear of the resize handle. */
+@media (hover: hover) and (min-width: 640px) {
+  #body .row-peek[data-peek-mode='side'] .row-document-editable {
+    padding-left: max(0px, calc(64px - var(--row-page-inset)));
+  }
+}
+
 #body .row-peek[data-peek-mode='center'] .row-peek-header {
   padding: 16px 20px 0 64px;
 }

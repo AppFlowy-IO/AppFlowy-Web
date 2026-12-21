@@ -304,6 +304,7 @@
     "charCount": "文字数: {}",
     "createdAt": "作成日: {}",
     "deleteView": "削除",
+    "duplicateCheckFailed": "この項目を複製できるか確認できませんでした。ページを再読み込みして、もう一度お試しください。",
     "duplicateView": "複製",
     "wordCountLabel": "単語数：",
     "charCountLabel": "文字数：",

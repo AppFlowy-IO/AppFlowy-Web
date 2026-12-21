@@ -1,26 +1,33 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import { FieldType } from '@/application/database-yjs';
 import { getCellDataText } from '@/application/database-yjs/cell.parse';
+import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import { AIService, ViewService } from '@/application/services/domains';
 import { duplicateRowDocument as duplicateRowDocumentAPI } from '@/application/services/js-services/http/collab-api';
 import {
+  CreateRow,
   DatabasePrompt,
   DatabasePromptField,
-  DatabasePromptRow,
   GenerateAISummaryRowPayload,
   GenerateAITranslateRowPayload,
   LoadRowDocumentOptions,
+  LoadView,
+  LoadViewMeta,
   RowDocumentSourcePayload,
   Types,
   YDatabase,
+  YDatabaseRow,
   YDoc,
   YjsDatabaseKey,
   YjsEditorKey,
 } from '@/application/types';
-import { openRowSubDocument } from '@/application/view-loader';
 import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/utils/error-utils';
+import { openRowSubDocument } from '@/application/view-loader';
+import { isDatabaseContainer, isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { PromptDatabaseConfiguration } from '@/components/chat';
 import { Log } from '@/utils/log';
 
@@ -47,13 +54,16 @@ async function waitForSyncOrTimeout(sync: Promise<void>): Promise<void> {
 
 // Hook for managing database-related operations
 export function useDatabaseOperations(
-  loadView?: (viewId: string, isSubDocument?: boolean, loadAwareness?: boolean) => Promise<YDoc | null>,
-  createRow?: (rowKey: string) => Promise<YDoc>,
-  syncAllToServer?: (workspaceId: string) => Promise<void>
+  loadView?: LoadView,
+  createRow?: CreateRow,
+  syncAllToServer?: (workspaceId: string) => Promise<void>,
+  loadViewMeta?: LoadViewMeta
 ) {
   const { currentWorkspaceId, aiEnabled } = useAuthInternal();
 
-  const rowDocsRef = useRef<Map<string, DatabasePromptRow>>(new Map());
+  // Trash and outline changes replace the lookup. They should not trigger a
+  // refresh of every prompt provider that depends on loadDatabasePrompts.
+  const promptLoaders = useLatest({ currentWorkspaceId, loadViewMeta, createRow });
 
   // Generate AI summary for row
   const generateAISummaryForRow = useCallback(
@@ -99,57 +109,76 @@ export function useDatabaseOperations(
     [aiEnabled, currentWorkspaceId]
   );
 
-  // Get rows from database view
+  const getPromptRow = useMemo(() => {
+    if (!currentWorkspaceId) return;
+
+    // createRow registers a sync owner. Share the pending acquisition as well
+    // as the live document within this workspace.
+    const rows = new Map<string, Promise<YDoc>>();
+
+    return (key: string, acquire: CreateRow) => {
+      const existing = rows.get(key);
+
+      if (existing) return existing;
+
+      const pending = acquire(key);
+      const evict = () => {
+        if (rows.get(key) === pending) rows.delete(key);
+      };
+
+      rows.set(key, pending);
+      void pending.then((row) => row.once('destroy', evict), evict);
+      return pending;
+    };
+  }, [currentWorkspaceId]);
+
   const getRows = useCallback(
-    async (viewId: string) => {
-      if (!currentWorkspaceId) return [];
+    async (viewId: string, database: YDatabase, guid: string) => {
+      if (!getPromptRow || promptLoaders.current.currentWorkspaceId !== currentWorkspaceId) return [];
 
-      const doc = await loadView?.(viewId);
-      const database = doc?.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase;
+      // The picker can save a folder container ID. Only a confirmed container
+      // uses the inline rows. A missing or empty tab must not expand to all rows.
       const view = database.get(YjsDatabaseKey.views).get(viewId);
-      const rowOrders = view?.get(YjsDatabaseKey.row_orders) || [];
+      const inline = getInlineViewRowOrders(database);
+      const selected = view?.get(YjsDatabaseKey.row_orders);
 
-      const rowPromises = rowOrders
-        .map(async (row: { id: string }) => {
-          if (rowDocsRef.current.has(row.id)) {
-            return rowDocsRef.current.get(row.id);
-          }
+      if (!view) {
+        const meta = await promptLoaders.current.loadViewMeta?.(viewId);
 
-          if (!createRow) return;
+        // Web also flags linked tabs without children as containers.
+        if (!isDatabaseContainer(meta) || isEmbeddedDatabaseViewWithoutChildren(meta)) return [];
+      }
 
-          const rowKey = getRowKey(doc?.guid || '', row.id);
-          const rowDoc = await createRow(rowKey);
+      // The user can switch workspaces while a container lookup is pending.
+      const { createRow: acquire, currentWorkspaceId: activeId } = promptLoaders.current;
 
-          const rowSharedRoot = rowDoc?.getMap(YjsEditorKey.data_section);
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const data = rowSharedRoot?.get(YjsEditorKey.database_row) as { [fieldId: string]: any };
+      if (!acquire || activeId !== currentWorkspaceId) return [];
+      const orders = materializeVisibleRowOrders((view ? selected : inline)?.toArray(), inline?.toArray()) ?? [];
 
-          const databaseRow = {
-            id: row.id,
-            data,
-          };
+      return Promise.all(orders.map(async ({ id }) => {
+        const row = await getPromptRow(getRowKey(guid, id), acquire);
 
-          rowDocsRef.current.set(row.id, databaseRow);
+        // Row documents can open before their first update arrives. A later
+        // refresh can reuse the document even if this wait times out.
+        const loaded = await waitForDatabaseRowHydration(row);
+        const data = loaded?.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database_row) as YDatabaseRow | undefined;
 
-          return databaseRow;
-        })
-        .filter((p): p is Promise<DatabasePromptRow> => p !== undefined);
-
-      return Promise.all(rowPromises);
+        return data ? { id, data } : undefined;
+      }));
     },
-    [createRow, currentWorkspaceId, loadView]
+    [currentWorkspaceId, getPromptRow, promptLoaders]
   );
 
-  // Get fields from database view
-  const getFields = useCallback(
+  const loadPromptDatabase = useCallback(
     async (viewId: string) => {
-      if (!currentWorkspaceId) return [];
+      if (!currentWorkspaceId || !loadView) throw new Error('Workspace is unavailable');
 
-      const doc = await loadView?.(viewId);
-      const database = doc?.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase;
-      const fields = database.get(YjsDatabaseKey.fields);
+      const doc = await loadView(viewId, false, false, { preserveViewMetadata: true });
+      const database = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase | undefined;
 
-      return Array.from(fields.entries())
+      if (!database) throw new Error('Cannot find prompt database');
+
+      const fields = Array.from(database.get(YjsDatabaseKey.fields).entries())
         .map(([id, field]) => {
           const isPrimary = field.get(YjsDatabaseKey.is_primary) || false;
           const name = field.get(YjsDatabaseKey.name) || '';
@@ -166,23 +195,20 @@ export function useDatabaseOperations(
           };
         })
         .filter((f) => [FieldType.RichText, FieldType.SingleSelect, FieldType.MultiSelect].includes(f.fieldType));
+
+      return { database, guid: doc.guid, fields };
     },
     [currentWorkspaceId, loadView]
   );
 
-  // Load database prompts with fields
-  const loadDatabasePromptsWithFields = useCallback(
+  const loadDatabasePrompts = useCallback(
     async (
-      config: PromptDatabaseConfiguration,
-      fields: {
-        id: string;
-        name: string;
-        isPrimary: boolean;
-        fieldType: FieldType;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data: any;
-      }[]
-    ) => {
+      config: PromptDatabaseConfiguration
+    ): Promise<{
+      rawDatabasePrompts: DatabasePrompt[];
+      fields: DatabasePromptField[];
+    }> => {
+      const { database, guid, fields } = await loadPromptDatabase(config.databaseViewId);
       const titleField = fields.find((field) => field.id === config.titleFieldId);
 
       if (!titleField) {
@@ -203,11 +229,12 @@ export function useDatabaseOperations(
         ? fields.find((field) => field.id === config.categoryFieldId)
         : undefined;
 
-      const rows = await getRows(config.databaseViewId);
+      const rows = await getRows(config.databaseViewId, database, guid);
 
-      return rows
+      const rawDatabasePrompts = rows
         .map((row) => {
-          const cells = row?.data.get(YjsDatabaseKey.cells);
+          if (!row) return null;
+          const cells = row.data.get(YjsDatabaseKey.cells);
 
           const nameCell = cells?.get(titleField.id);
           const name = nameCell && titleField ? getCellDataText(nameCell, titleField.data) : '';
@@ -232,21 +259,6 @@ export function useDatabaseOperations(
           };
         })
         .filter((prompt): prompt is DatabasePrompt => prompt !== null);
-    },
-    [getRows]
-  );
-
-  // Load database prompts
-  const loadDatabasePrompts = useCallback(
-    async (
-      config: PromptDatabaseConfiguration
-    ): Promise<{
-      rawDatabasePrompts: DatabasePrompt[];
-      fields: DatabasePromptField[];
-    }> => {
-      const fields = await getFields(config.databaseViewId);
-
-      const rawDatabasePrompts = await loadDatabasePromptsWithFields(config, fields);
 
       return {
         rawDatabasePrompts,
@@ -254,17 +266,17 @@ export function useDatabaseOperations(
           id: field.id,
           name: field.name,
           isPrimary: field.isPrimary,
-          isSelect: field.fieldType === FieldType.SingleSelect || field.fieldType === FieldType.MultiSelect,
+          isSelect: field.isSelect,
         })),
       };
     },
-    [getFields, loadDatabasePromptsWithFields]
+    [getRows, loadPromptDatabase]
   );
 
   // Test database prompt configuration
   const testDatabasePromptConfig = useCallback(
     async (viewId: string) => {
-      const fields = await getFields(viewId);
+      const { fields } = await loadPromptDatabase(viewId);
       const titleField = fields.find((field) => field.isPrimary);
 
       if (!titleField) {
@@ -299,7 +311,7 @@ export function useDatabaseOperations(
 
       return { config, fields };
     },
-    [getFields]
+    [loadPromptDatabase]
   );
 
   // Check if row document exists

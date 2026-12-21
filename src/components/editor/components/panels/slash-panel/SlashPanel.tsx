@@ -1,5 +1,6 @@
 import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
 import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
+import { autoUpdate } from '@floating-ui/react';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -253,7 +254,7 @@ export function SlashPanel({
 }: {
   setEmojiPosition: (position: { top: number; left: number }) => void;
 }) {
-  const { isPanelOpen, panelPosition, closePanel, searchText, removeContent, openPanel } = usePanelContext();
+  const { isPanelOpen, panelPosition: origin, closePanel, searchText, removeContent, openPanel } = usePanelContext();
   const {
     addPage,
     openPageModal,
@@ -290,7 +291,8 @@ export function SlashPanel({
   const editor = useSlateStatic() as YjsEditor;
 
   const { t } = useTranslation();
-  const optionsRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
+  const [panelPosition, setPanelPosition] = useState(origin);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
   const selectedOptionRef = useRef<string | null>(null);
@@ -310,6 +312,29 @@ export function SlashPanel({
   const open = useMemo(() => {
     return isPanelOpen(PanelType.Slash);
   }, [isPanelOpen]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (!menu || !origin) {
+      setPanelPosition(origin);
+      return;
+    }
+
+    // A banner can move the entire line without changing the Slate selection.
+    // Follow the block's displacement so typing more text never moves the menu sideways.
+    const root = ReactEditor.toDOMNode(editor, editor);
+    const block = root.ownerDocument.getSelection()?.anchorNode?.parentElement?.closest('[data-block-type]');
+    const reference = block && root.contains(block) ? block : root;
+    const initial = reference.getBoundingClientRect();
+
+    return autoUpdate(reference, menu, () => {
+      const rect = reference.getBoundingClientRect();
+      const top = origin.top + (rect.top - initial.top);
+      const left = origin.left + (rect.left - initial.left);
+
+      setPanelPosition((prev) => prev?.top === top && prev.left === left ? prev : { top, left });
+    });
+  }, [editor, menu, open, origin]);
 
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
@@ -1930,6 +1955,7 @@ export function SlashPanel({
       searchText,
       isInsideSimpleTableCell,
       isInsideAIMeeting,
+      isTemplateDocument: Boolean(templateDraft),
     });
   }, [
     t,
@@ -1952,6 +1978,7 @@ export function SlashPanel({
     editor,
     getIsInsideAIMeeting,
     getIsInsideSimpleTableCell,
+    templateDraft,
     canCreateDashboard,
   ]);
 
@@ -1980,11 +2007,10 @@ export function SlashPanel({
   useEffect(() => {
     selectedOptionRef.current = selectedOption;
     if (!selectedOption) return;
-    const el = optionsRef.current?.querySelector(`[data-option-key="${selectedOption}"]`) as HTMLButtonElement | null;
+    const el = menu?.querySelector(`[data-option-key="${selectedOption}"]`) as HTMLButtonElement | null;
 
     // Scroll the option into view within the menu only, without affecting parent scroll containers
-    if (el && optionsRef.current) {
-      const menu = optionsRef.current;
+    if (el && menu) {
       const elOffsetTop = el.offsetTop;
       const elHeight = el.offsetHeight;
       const menuScrollTop = menu.scrollTop;
@@ -1999,7 +2025,7 @@ export function SlashPanel({
         menu.scrollTop = elOffsetTop + elHeight - menuHeight;
       }
     }
-  }, [selectedOption]);
+  }, [menu, selectedOption]);
 
   useEffect(() => {
     if (!open) return;
@@ -2115,7 +2141,7 @@ export function SlashPanel({
         onMouseDown={(e) => e.preventDefault()}
       >
         <div
-          ref={optionsRef}
+          ref={setMenu}
           className={
             'appflowy-scroller flex max-h-[400px] w-[320px] flex-col gap-2 overflow-y-auto overflow-x-hidden p-2'
           }
