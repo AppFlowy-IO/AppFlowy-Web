@@ -2,13 +2,15 @@ import { renderHook } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { FieldType } from '@/application/database-yjs';
-import { LoadViewMeta, View, ViewLayout, YDoc, YjsDatabaseKey as K, YjsEditorKey } from '@/application/types';
+import { CreateRow, LoadViewMeta, View, ViewLayout, YDoc, YjsDatabaseKey as K, YjsEditorKey } from '@/application/types';
 import { useDatabaseOperations } from '@/components/app/hooks/useDatabaseOperations';
 
 jest.mock('@/application/services/domains', () => ({ AIService: {}, ViewService: {} }));
 jest.mock('@/application/view-loader', () => ({ openRowSubDocument: jest.fn() }));
+let mockWorkspaceId = 'workspace';
+
 jest.mock('@/components/app/contexts/AuthInternalContext', () => ({
-  useAuthInternal: () => ({ currentWorkspaceId: 'workspace', aiEnabled: true }),
+  useAuthInternal: () => ({ currentWorkspaceId: mockWorkspaceId, aiEnabled: true }),
 }));
 
 const config = {
@@ -69,14 +71,23 @@ function fixture() {
   const metadata: LoadViewMeta = async (id) => ({ view_id: id, extra: { is_database_container: id === 'folder' } } as View);
   const loadMeta = jest.fn(metadata);
   const createRow = jest.fn(async (_key: string) => row);
-  const { result } = renderHook(() => useDatabaseOperations(async () => doc, createRow, undefined, loadMeta));
+  const loadView = jest.fn(async () => doc);
+  const initialProps: { lookup: LoadViewMeta; acquire: CreateRow } = { lookup: loadMeta, acquire: createRow };
+  const { result, rerender } = renderHook(
+    ({ lookup, acquire }) => useDatabaseOperations(loadView, acquire, undefined, lookup),
+    { initialProps }
+  );
   const load = async (databaseViewId = 'folder') =>
     (await result.current.loadDatabasePrompts({ ...config, databaseViewId })).rawDatabasePrompts;
 
-  return { load, createRow, hydrate, loadMeta };
+  return { load, createRow, hydrate, loadMeta, row, loadView, result, rerender };
 }
 
 describe('custom prompts from a database', () => {
+  beforeEach(() => {
+    mockWorkspaceId = 'workspace';
+  });
+
   it('uses the inline row order when the picker saves a database container', async () => {
     const { load, hydrate, createRow } = fixture();
 
@@ -125,5 +136,69 @@ describe('custom prompts from a database', () => {
     await expect(load()).resolves.toMatchObject([{ id: 'first', name: 'Haiku' }]);
     await expect(load()).resolves.toHaveLength(1);
     expect(createRow).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one registration across overlapping loads and callback changes in the same workspace', async () => {
+    const { load, createRow, hydrate, loadMeta, rerender } = fixture();
+
+    hydrate();
+    const first = load();
+
+    rerender({ lookup: loadMeta, acquire: (key) => createRow(key) });
+    const results = await Promise.all([first, load()]);
+
+    expect(results).toMatchObject([[{ name: 'Haiku' }], [{ name: 'Haiku' }]]);
+    expect(createRow).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed acquisition and replaces a destroyed row', async () => {
+    const { load, createRow, hydrate, row } = fixture();
+
+    hydrate();
+    createRow.mockRejectedValueOnce(new Error('offline'));
+    await expect(load()).rejects.toThrow('offline');
+    await expect(load()).resolves.toHaveLength(1);
+
+    const replacement = new Y.Doc() as YDoc;
+
+    Y.applyUpdate(replacement, Y.encodeStateAsUpdate(row));
+    row.destroy();
+    createRow.mockResolvedValueOnce(replacement);
+    await expect(load()).resolves.toHaveLength(1);
+    expect(createRow).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not register rows in a different workspace after a pending container lookup', async () => {
+    const { load, hydrate, createRow, loadMeta, rerender } = fixture();
+
+    hydrate();
+    loadMeta.mockImplementationOnce(async (id) => {
+      mockWorkspaceId = 'other-workspace';
+      rerender({ lookup: loadMeta, acquire: createRow });
+      return { view_id: id, extra: { is_database_container: true } } as View;
+    });
+
+    await expect(load()).resolves.toEqual([]);
+    expect(createRow).not.toHaveBeenCalled();
+    await expect(load()).resolves.toHaveLength(1);
+    expect(createRow).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the provider loader stable while using the latest metadata lookup', async () => {
+    const { load, hydrate, loadMeta, loadView, result, rerender, createRow } = fixture();
+    const initialLoader = result.current.loadDatabasePrompts;
+
+    hydrate();
+    await expect(load('grid')).resolves.toHaveLength(1);
+    expect(loadView).toHaveBeenCalledTimes(1);
+    expect(loadView).toHaveBeenCalledWith('grid', false, false, { preserveViewMetadata: true });
+
+    const updatedLookup = jest.fn(async () => null);
+
+    rerender({ lookup: updatedLookup, acquire: createRow });
+    expect(result.current.loadDatabasePrompts).toBe(initialLoader);
+    await expect(load()).resolves.toEqual([]);
+    expect(updatedLookup).toHaveBeenCalledWith('folder');
+    expect(loadMeta).not.toHaveBeenCalled();
   });
 });
