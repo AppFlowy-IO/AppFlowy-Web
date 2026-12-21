@@ -59,7 +59,7 @@ function TrashPage() {
   const deleteView = useMemo(() => {
     return trashList?.find((view) => view.view_id === deleteViewId);
   }, [deleteViewId, trashList]);
-  const canConfirmDelete = deleteViewId === 'all' ? canManageAll : Boolean(deleteView && canManage(deleteView));
+  const canConfirmDelete = isDeletingAll ? canManageAll : Boolean(deleteView && canManage(deleteView));
   const { deleteTrash, restorePage, loadView, bindViewSync } = useAppOperations();
   const scheduleDeferredCleanup = useScheduleDeferredCleanup();
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -329,6 +329,8 @@ function TrashPage() {
           </div>
         }
         onOk={() => {
+          // A closing dialog can still receive a click during its exit transition.
+          if (!canConfirmDelete || !deleteViewId) return;
           void handleDelete(isDeletingAll ? undefined : deleteViewId);
         }}
         PaperProps={{

@@ -115,10 +115,12 @@ describe('Board group loading state', () => {
     jest.spyOn(inner, 'getBoundingClientRect').mockImplementation(() => ({ top } as DOMRect));
     jest.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({ bottom: 600 } as DOMRect);
 
+    scroller.scrollLeft = 220;
     mockOverlayReady = true;
     rerender(board());
     const header = screen.getByTestId('sticky-board-header');
 
+    expect(header.scrollLeft).toBe(220);
     expect(header.style.opacity).toBe('0');
     expect(header.style.pointerEvents).toBe('none');
 

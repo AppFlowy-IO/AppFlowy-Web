@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
+let mockDialogConfirm: () => void;
 const mockLoadView = jest.fn();
 const mockBindViewSync = jest.fn((doc: Y.Doc) => ({ doc }));
 const mockScheduleDeferredCleanup = jest.fn();
@@ -57,8 +58,9 @@ jest.mock('@/components/_shared/modal', () => ({
     onOk: () => void;
     title: React.ReactNode;
     children: React.ReactNode;
-  }) =>
-    open ? (
+  }) => {
+    mockDialogConfirm = onOk;
+    return open ? (
       <div role='dialog'>
         {title}
         {children}
@@ -66,7 +68,8 @@ jest.mock('@/components/_shared/modal', () => ({
           confirm
         </button>
       </div>
-    ) : null,
+    ) : null;
+  },
 }));
 
 jest.mock('@/components/_shared/skeleton/TableSkeleton', () => ({
@@ -185,6 +188,7 @@ describe('TrashPage row lifecycle ordering', () => {
     mockTrashRows = [{ ...firstRow, access_level: AccessLevel.ReadAndWrite }];
     rerender(<TrashPage />);
     expect(screen.queryByTestId('confirm-permanent-delete')).toBeNull();
+    mockDialogConfirm();
     expect(mockLoadView).not.toHaveBeenCalled();
     expect(mockDeleteTrash).not.toHaveBeenCalled();
   });

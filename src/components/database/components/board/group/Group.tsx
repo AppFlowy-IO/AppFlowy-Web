@@ -226,6 +226,7 @@ const HydratedGroup = ({
 
   useLayoutEffect(() => {
     if (!stickyHeader) return;
+    if (scroller) stickyHeader.scrollLeft = scroller.scrollLeft;
 
     const updateVisibility = () => {
       const inner = innerRef.current;
