@@ -171,8 +171,9 @@ export async function presentationRequest<T>(config: AxiosRequestConfig, operati
   }
 }
 
-export const getPresentationStatus = (scope: WorkspaceScope, signal?: AbortSignal) =>
-  presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal });
+export const getPresentationStatus = (
+  scope: WorkspaceScope, signal?: AbortSignal, params?: { sourcePageId: string; slideRequestId?: string }
+) => presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal, params });
 export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<SourceEnvelope>({ url: `${base(scope)}/sources`, method: 'POST', data: input, signal });
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>

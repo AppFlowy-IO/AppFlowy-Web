@@ -5,7 +5,7 @@ import i18next from 'i18next';
 
 import ko from '@/@types/translations/ko-KR.json';
 
-import { DETACH_SLIDE_OBSERVER, pendingSlides } from '../pending-slides';
+import { DETACH_SLIDE_OBSERVER, markSlidePanelForReload, pendingSlides, restoreSlidePanel } from '../pending-slides';
 import {
   resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate,
@@ -778,6 +778,24 @@ test.each(['running', 'succeeded', 'failed'] as const)('reopening a detached %s 
   expect(Object.keys(sessionStorage).filter((key) => key.startsWith('appflowy.presentation.'))).toHaveLength(0);
 });
 
+test('a fresh tab follows the server job and restores a visible panel only once', async () => {
+  expect(pendingSlides(scope)).toBeUndefined();
+  const pending = pendingSlides(scope, live.id)!;
+
+  expect((await pendingSlides(scope, 'other-tab')?.receipt)?.jobId).toBe(live.id);
+  expect(restoreSlidePanel(scope)).toBe(false);
+  markSlidePanelForReload(scope);
+  expect(restoreSlidePanel({ ...scope, pageId: 'different' })).toBe(false);
+  expect(restoreSlidePanel(scope)).toBe(true);
+  expect(restoreSlidePanel(scope)).toBe(false);
+  mockRequest.mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
+  await expect(resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+  expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['GET']);
+  expect(mockRequest.mock.calls[0][0].url).toContain('/jobs/' + live.id);
+  expect(pendingSlides(scope)).toBeUndefined();
+});
+
 test.each(['submitting', 'queued'])('explicit cancel while %s after reopening stops the original job', async (stage) => {
   let accept!: () => void;
   const admission = new Promise((resolve) => { accept = () => resolve(response(live)); });
@@ -802,6 +820,30 @@ test.each(['submitting', 'queued'])('explicit cancel while %s after reopening st
   await expect(second).rejects.toMatchObject({ name: 'AbortError' });
   expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['POST', 'GET', 'DELETE']);
   expect(pendingSlides(scope)).toBeUndefined();
+});
+
+test('lost admission survives a transient read and slow acceptance using only the original request', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRequest.mockRejectedValueOnce({ isAxiosError: true, response: { status: 503, data: {} } });
+    for (let index = 0; index < 4; index++) mockRequest.mockResolvedValueOnce(response({ ...status, slideJobId: null }));
+    mockRequest.mockResolvedValueOnce(response({ ...status, slideJobId: live.id }))
+      .mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
+    const pending = { stage: 'checking' as const, receipt: Promise.resolve({ requestId: 'original', savedAt: Date.now() }) };
+    const resumed = resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn());
+    const result = expect(resumed).rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+
+    await jest.advanceTimersByTimeAsync(35000);
+    await result;
+    expect(mockRequest.mock.calls).toHaveLength(7);
+    for (const [config] of mockRequest.mock.calls.slice(0, 6)) {
+      expect(config.method ?? 'GET').toBe('GET');
+      expect(config.params).toEqual({ sourcePageId: scope.pageId, slideRequestId: 'original' });
+    }
+    expect(pendingSlides(scope)).toBeUndefined();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('a transient first status read after reopening retries the same GET without creating another deck', async () => {

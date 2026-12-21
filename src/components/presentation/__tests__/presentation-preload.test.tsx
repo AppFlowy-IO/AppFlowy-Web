@@ -28,6 +28,7 @@ jest.mock('../PresentationStudio', () => {
 // The menu reads page and workspace access to explain unavailable AI options.
 jest.mock('@/components/app/app.hooks', () => ({
   useAIEnabled: () => true,
+  useCurrentWorkspaceIdOptional: () => 'workspace',
   useAppView: (id: string) => ({ view_id: id }),
   useUserWorkspaceInfoOptional: () => undefined,
 }));

@@ -2,7 +2,7 @@
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
 import { watchSlideProgress } from './job-progress';
-import { DETACH_SLIDE_OBSERVER, forgetSlides, trackSlideSubmission, type PendingSlides } from './pending-slides';
+import { DETACH_SLIDE_OBSERVER, forgetSlides, forgetSubmission, pendingSlides, slideLookup, trackSlideSubmission, type PendingSlides } from './pending-slides';
 import { presentationQuotaReason } from './presentation-policy';
 import {
   artifactToDeck, generationRequest, isMapArtifact, reviewedStyleToStyle, serverOptions, sourceSelections,
@@ -200,7 +200,7 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
     return undefined;
   });
   const [status, session, styles, mapArtifact, deck] = await Promise.all([
-    getPresentationStatus(scope, signal), sessionRead, listStyles(scope, signal),
+    getPresentationStatus(scope, signal, restoreDeck ? slideLookup(scope) : undefined), sessionRead, listStyles(scope, signal),
     // The saved map pointer restores the independent mind-map view, not PPT guidance.
     restoreMap ? sessionRead.then((stored) => loadSavedMap(scope, stored?.payload.narrative, signal)) : undefined,
     restoreDeck ? sessionRead.then((stored) => restorePageDeck(scope, stored?.payload.artifact, signal)) : undefined,
@@ -368,11 +368,51 @@ export async function resumeSlideGeneration(
   const receipt = await pending.receipt;
 
   if (!receipt || signal.reason === DETACH_SLIDE_OBSERVER || !isTokenSessionCurrent(session)) throw abortError();
-  const { jobId, requestId, requestHash } = receipt;
+  const { requestId, requestHash } = receipt;
+  let jobId = receipt.jobId;
+
+  // A reload may arrive during assessment, before the server commits the job.
+  // Allow admission to finish without replaying the billable POST. A definite
+  // miss on an older server returns control to the original idempotent retry.
+  if (!jobId && requestId) {
+    // Allow up to 85s of backoff for the server's source assessment. A
+    // transient lookup failure must not erase the original request identity.
+    const attempts = 11;
+    let retryAfterMs = 0;
+
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (!isTokenSessionCurrent(session)) throw abortError();
+      await pause(Math.max(retryAfterMs, Math.min(1000 * 2 ** attempt, 10000)), signal);
+      if (!isTokenSessionCurrent(session)) throw abortError();
+      let slideJobId: string | null | undefined;
+
+      try {
+        ({ slideJobId } = await getPresentationStatus(scope, signal, { sourcePageId: scope.pageId, slideRequestId: requestId }));
+        retryAfterMs = 0;
+      } catch (error) {
+        if (!(error instanceof PresentationAPIError) || !error.retryable || attempt === attempts - 1 || (error.retryAfterSecs ?? 0) > 15) throw error;
+        retryAfterMs = (error.retryAfterSecs ?? 0) * 1000;
+        continue;
+      }
+
+      if (!isTokenSessionCurrent(session)) throw abortError();
+      if (slideJobId === undefined) break;
+      if (!slideJobId) continue;
+      const recovered = await pendingSlides(scope, slideJobId)?.receipt;
+
+      jobId = recovered?.jobId;
+      break;
+    }
+
+    if (!jobId) forgetSubmission(scope, requestId);
+  }
+
+  if (!jobId) throw new PresentationAPIError('No submitted presentation was found. Try generating again.', 'JOB_NOT_FOUND', 404);
+  const acceptedId = jobId;
   const done = () => {
     if (!isTokenSessionCurrent(session)) return;
-    forgetSlides(scope, jobId);
-    if (storedRequestId(requestHash) === requestId) storeRequestId(requestHash, undefined);
+    forgetSlides(scope, acceptedId);
+    if (requestHash && requestId && storedRequestId(requestHash) === requestId) storeRequestId(requestHash, undefined);
   };
 
   let initial: JobStatus;

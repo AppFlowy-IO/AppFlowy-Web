@@ -374,7 +374,7 @@ export default function PresentationStudio({
         setNotice(loaded.warnings?.join(' ') ?? '');
         // Page entry follows a newer generation before showing an older saved deck.
         // An explicitly opened deck or a mind map keeps its own selection.
-        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope);
+        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope, loaded.status.slideJobId);
 
         if (pending) {
           const observer = new AbortController();
@@ -617,6 +617,8 @@ export default function PresentationStudio({
   // Settings only collect intent. Source extraction, saved-result reuse and assessment begin
   // together after Generate, using one fresh source for the entire submitted selection.
   async function prepareSlides(signal: AbortSignal, onProgress: (stage: ReuseStage) => void): Promise<PageSnapshot | null> {
+    // A failure from the previous job must not look like a failed retry during assessment.
+    setNotice('');
     const source = {
       ...(await loadSourceSnapshot(workspaceId, snapshot.pageId, options, signal, style)),
       kind: snapshot.kind,

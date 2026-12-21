@@ -81,6 +81,8 @@ export interface ReviewedStyle {
   analysis?: { name: string; description: string; guidelines: string };
 }
 export interface PresentationStatus {
+  /** Owner-only job lookup on slide panel entry. Older servers omit this field. */
+  slideJobId?: string | null;
   schemaVersion: number; promptBundleVersion: string; plan: 'free' | 'paid';
   /** Optional during rollout; older servers expose plan and lifetime usage instead. */
   isPro?: boolean;

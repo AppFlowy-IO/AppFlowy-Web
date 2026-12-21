@@ -815,7 +815,7 @@ export default function SlideGenerationSetup({
             )}
           </Notice>
         )}
-        {!hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
+        {!busy && !hasSource && <Notice>{t('presentation.missingSource')}</Notice>}
       </fieldset>
       <footer className='ps-ppt-setup-footer'>
         {submitting && (

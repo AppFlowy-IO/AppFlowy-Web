@@ -256,6 +256,10 @@ test('clicking Generate disables duplicate submission and shows source analysis 
 
 test('the active job controls the footer even if a background lookup has a match', () => {
   const props = setupProps();
+
+  // A restored panel can learn about the active job before it loads the source.
+  props.snapshot = { ...props.snapshot, serverSource: undefined };
+
   const reuse = { available: true, checking: false, onOpen: jest.fn(), onRetry: jest.fn() };
   const setup = (generationStage?: SlidesWorkflowProps['generationStage']) => (
     <SlideGenerationSetup props={{ ...props, generationStage, reuse }} scope={{ workspaceId: 'workspace', pageId: 'page' }} />
@@ -270,6 +274,7 @@ test('the active job controls the footer even if a background lookup has a match
   expect(screen.getByRole('status').textContent).toBe('Your presentation is queued…');
   view.rerender(setup('running'));
   expect(screen.getByRole('status').textContent).toBe('Writing your slides…');
+  expect(screen.queryByText('Add some document content before generating.')).toBeNull();
   expect(generateButton().disabled).toBe(true);
   expect(screen.queryByRole('timer')).toBeNull();
   for (const [stage, message] of [
@@ -291,6 +296,7 @@ test('the active job controls the footer even if a background lookup has a match
   expect(screen.getByRole('status').textContent).toBe('Opening your presentation…');
   view.rerender(setup());
   expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByText('Add some document content before generating.')).toBeTruthy();
 });
 
 test('opening a known result retains Open at zero allowance while the background lookup is paused', () => {
