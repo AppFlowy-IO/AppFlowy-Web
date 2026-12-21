@@ -484,6 +484,27 @@ describe('Flutter import state and editor integration', () => {
     remoteDoc.destroy();
   });
 
+  it('switches polling to a replacement job as soon as Desktop saves its ID', async () => {
+    let complete!: (response: api.MeetingTranscript) => void;
+
+    mocked.getMeetingTranscript
+      .mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }))
+      .mockResolvedValueOnce({ id: 'replacement', status: 'completed', text: 'Recovered on Desktop' });
+    const { blockId, rerender, onFinished, readData } = fixture({ transcript_id: 'job', transcription_type: 'audioFile' });
+
+    await waitFor(() => expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1));
+    updateMeetingData(mockEditor, blockId, { transcript_id: 'replacement' });
+    rerender({ readOnly: false, enabled: true, hasTranscript: false });
+    expect(mocked.getMeetingTranscript.mock.calls[0][2]?.aborted).toBe(true);
+    await waitFor(() => expect(onFinished).toHaveBeenCalledTimes(1));
+    expect(mocked.getMeetingTranscript.mock.calls[1][1]).toBe('replacement');
+    await act(async () => { complete({ id: 'job', status: 'completed', text: 'Stale transcript' }); });
+    expect(onFinished).toHaveBeenCalledTimes(1);
+    expect(readData().transcript_id).toBe('replacement');
+    expect(mocked.deleteMeetingTranscript).not.toHaveBeenCalled();
+    expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
+  });
+
   it.each(['', 'replacement-job'])('ignores a late result when the live job has changed to "%s"', async (transcriptId) => {
     let complete!: (response: api.MeetingTranscript) => void;
 

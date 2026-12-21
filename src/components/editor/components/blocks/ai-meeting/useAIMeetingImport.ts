@@ -348,13 +348,15 @@ export function useAIMeetingImport({
   }, [available, busy, data.transcript_id, data.transcription_type, hasTranscript, run]);
 
   useEffect(() => {
-    if (available || !busy) return;
+    // A recovered job on another device can replace this one during a
+    // long poll. Free the shared session now so the new job can resume.
+    if (!busy || (available && !hasTranscript && session.current?.ownsTarget())) return;
     attempt.current++;
     running.current = false;
-    resumedId.current = undefined;
+    if (!available) resumedId.current = undefined;
     session.current?.suspend();
     setStage('idle');
-  }, [available, busy]);
+  }, [available, busy, data.audio_file_path, data.transcript_id, data.transcription_type, hasTranscript, transcriptBlockId]);
 
   const cancel = useCallback(async () => {
     const cancelledAttempt = ++attempt.current;
