@@ -45,6 +45,30 @@ test('two independent choice creations survive either delivery order, reopening 
   expect(read(a).options).toEqual([{ ...lake, name: 'Blue Lake' }]);
 });
 
+test.each(['tracked', 'legacy'])('a concurrent rename of a %s option cannot hide a new choice', (state) => {
+  const creator = new Y.Doc();
+  const editor = new Y.Doc();
+
+  // Force the rename to win the concurrent write to the shared JSON content.
+  creator.clientID = 1;
+  editor.clientID = 2;
+  if (state === 'legacy') {
+    creator.getMap('type_option').set(YjsDatabaseKey.content, JSON.stringify({ options: [lake] }));
+  } else {
+    write(creator, lake);
+  }
+
+  sync(creator, editor);
+  const renamed = { ...lake, name: 'Blue Lake' };
+
+  write(creator, lake, leaf);
+  write(editor, renamed);
+  sync(editor, creator);
+  sync(creator, editor);
+  expect(read(creator).options).toEqual([renamed, leaf]);
+  expect(read(editor)).toEqual(read(creator));
+});
+
 test('a legacy deletion takes precedence over stored addition keys', () => {
   const doc = new Y.Doc();
 

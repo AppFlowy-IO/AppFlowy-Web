@@ -57,8 +57,6 @@ export function writeChoices(map: Y.Map<unknown>, next: SelectTypeOption) {
     if (key.startsWith(choiceKey) && (!compatible || !retained.has(key.slice(choiceKey.length)))) map.delete(key);
   }
 
-  let tracked = false;
-
   for (const choice of next.options) {
     const key = choiceKey + choice.id;
 
@@ -66,13 +64,11 @@ export function writeChoices(map: Y.Map<unknown>, next: SelectTypeOption) {
       const value = JSON.stringify(choice);
 
       if (map.get(key) !== value) map.set(key, value);
-      tracked = true;
     }
   }
 
-  const ids = order(next.options);
-
-  if (tracked && map.get(idsKey) !== ids) map.set(idsKey, ids);
-  if (!tracked && map.has(idsKey)) map.delete(idsKey);
+  // Write both keys even for a rename so the same concurrent edit wins both.
+  // Otherwise a new ID can look like a legacy deletion and disappear on read.
+  map.set(idsKey, order(next.options));
   map.set(YjsDatabaseKey.content, JSON.stringify(next));
 }
