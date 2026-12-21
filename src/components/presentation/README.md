@@ -114,8 +114,9 @@ The server owns slide/export quotas, AI accounting, source permissions and deplo
 `exportAvailable`, `maxExportSlides`, and `capabilities.{customSlideCount,mindmapStyles,companyStyles}`.
 They are optional in the Web DTO for rollout compatibility. Explicit values win; older responses
 fall back to `plan` and existing export usage. `maxSlides` is the current request budget (including
-zero), separate from the immutable deck's export-size limit. The Free allowance counts **12
-generated slides per workspace**, not 12 decks; its single export is independent of generation.
+zero), separate from the immutable deck's export-size limit. Gateway supplies the remaining
+lifetime Free slides per workspace and the maximum size of its single export. The two limits
+default to 12 independently. Display the returned values even when the generation balance is zero.
 
 With a positive slide allowance, Cloud handles the requested length in the brief. At zero,
 Free workspaces can upgrade while retaining their settings. Known shared-AI exhaustion offers
