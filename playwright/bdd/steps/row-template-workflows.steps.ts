@@ -24,6 +24,7 @@ import {
   dynamicFields,
   frequency,
   modal,
+  openApplyDialog,
   openMenu,
   projection,
   repeat,
@@ -78,7 +79,7 @@ When('I choose {string} from the suggestions on the page', async ({ page }, name
 
 Then('the template suggestions disappear', async ({ page }) => {
   await expect(suggestions(page)).toHaveCount(0);
-  await expect(modal(page).getByTestId('apply-template')).toBeVisible();
+  await expect(modal(page).getByTestId('apply-template')).toHaveCount(0);
 });
 
 When('I write my own notes instead of choosing a template', async ({ page }) => {
@@ -167,14 +168,6 @@ Then('the original template still contains only {string}', async ({ page }, text
 const applyDialog = (page: Page) => page.getByRole('dialog', { name: 'Apply template', exact: true });
 const replaceWarning = (page: Page) => page.getByRole('alertdialog', { name: 'Replace this page’s content?' });
 const propertiesWarning = 'Saved properties include the title. Matching values on this row will be overwritten.';
-
-async function openApplyDialog(page: Page) {
-  await modal(page).getByTestId('apply-template').click();
-  const dialog = applyDialog(page);
-
-  await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
-  return dialog;
-}
 
 async function appendTemplate(page: Page) {
   const dialog = await openApplyDialog(page);

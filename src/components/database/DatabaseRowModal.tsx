@@ -7,10 +7,10 @@ import { useDuplicateRowDispatch, useTrashAwareDeleteRowsDispatch } from '@/appl
 import { DatabaseViewLayout, UIVariant, YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
-import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { AFScroller } from '@/components/_shared/scroller';
 import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
+import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { RowPeekBannerActionsProvider } from '@/components/database/row-peek/RowPeekBannerActions';
 import { RowPeekHeader } from '@/components/database/row-peek/RowPeekHeader';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
@@ -21,14 +21,7 @@ import {
 } from '@/components/database/row-peek/RowPeekNavigation';
 import { RowPeekMode, RowPeekSurface } from '@/components/database/row-peek/RowPeekSurface';
 import { useRowPeekRowDeletion } from '@/components/database/row-peek/useRowPeekRowDeletion';
-import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import '@/components/database/row-peek/row-peek.css';
@@ -184,64 +177,49 @@ function DatabaseRowModal({
               shareUrl={rowUrl?.toString()}
             >
               {!readOnly ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      size='icon'
-                      variant='ghost'
-                      className='row-peek-icon-button'
-                      data-testid='row-detail-more-actions'
-                      aria-label={t('grid.rowPage.moreRowActions')}
-                    >
-                      <MoreIcon className='h-5 w-5' />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align='end' className='row-peek-menu w-60 rounded-xl'>
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        data-testid='row-detail-duplicate'
-                        disabled={duplicateLoading}
-                        onSelect={async () => {
-                          if (duplicatePending.current) return;
-                          duplicatePending.current = true;
-                          setDuplicateLoading(true);
-                          try {
-                            if (!(await prepare()) || currentRow.current !== rowId) return;
-                            await duplicateRow?.(rowId);
-                            if (currentRow.current === rowId) closeImmediately();
-                          } catch (error) {
-                            toast.error(error instanceof Error ? error.message : t('error.generalError'));
-                          } finally {
-                            duplicatePending.current = false;
-                            setDuplicateLoading(false);
-                          }
-                        }}
-                      >
-                        {duplicateLoading ? <Progress variant='primary' /> : <DuplicateIcon className='h-5 w-5' />}
-                        {t('grid.row.duplicate')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant='destructive'
-                        data-testid='row-detail-delete'
-                        onSelect={async () => {
-                          // Drain pending writes, but a rejected draft must not
-                          // prevent the user's explicit request to discard its row.
-                          await prepare();
-                          if (currentRow.current !== rowId) return;
-                          try {
-                            await deleteRows([rowId]);
-                            if (currentRow.current === rowId) closeImmediately();
-                          } catch (error) {
-                            toast.error(error instanceof Error ? error.message : t('error.generalError'));
-                          }
-                        }}
-                      >
-                        <DeleteIcon className='h-5 w-5' />
-                        {t('grid.row.delete')}
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <RowActionsMenu rowId={rowId}>
+                  <DropdownMenuItem
+                    data-testid='row-detail-duplicate'
+                    disabled={duplicateLoading}
+                    onSelect={async () => {
+                      if (duplicatePending.current) return;
+                      duplicatePending.current = true;
+                      setDuplicateLoading(true);
+                      try {
+                        if (!(await prepare()) || currentRow.current !== rowId) return;
+                        await duplicateRow?.(rowId);
+                        if (currentRow.current === rowId) closeImmediately();
+                      } catch (error) {
+                        toast.error(error instanceof Error ? error.message : t('error.generalError'));
+                      } finally {
+                        duplicatePending.current = false;
+                        setDuplicateLoading(false);
+                      }
+                    }}
+                  >
+                    {duplicateLoading ? <Progress variant='primary' /> : <DuplicateIcon className='h-5 w-5' />}
+                    {t('grid.row.duplicate')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant='destructive'
+                    data-testid='row-detail-delete'
+                    onSelect={async () => {
+                      // Drain pending writes, but a rejected draft must not
+                      // prevent the user's explicit request to discard its row.
+                      await prepare();
+                      if (currentRow.current !== rowId) return;
+                      try {
+                        await deleteRows([rowId]);
+                        if (currentRow.current === rowId) closeImmediately();
+                      } catch (error) {
+                        toast.error(error instanceof Error ? error.message : t('error.generalError'));
+                      }
+                    }}
+                  >
+                    <DeleteIcon className='h-5 w-5' />
+                    {t('grid.row.delete')}
+                  </DropdownMenuItem>
+                </RowActionsMenu>
               ) : null}
             </RowPeekHeader>
             {/* Each row starts at the top; the surrounding shell persists across rows. */}

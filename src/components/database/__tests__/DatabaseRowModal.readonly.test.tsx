@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { useReadOnly } from '@/application/database-yjs';
+import { RowTemplateMenuProvider, useRegisterRowTemplate } from '@/components/database/components/template/RowTemplateMenu';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 
 mockResizeObserver();
@@ -42,6 +43,27 @@ describe('DatabaseRowModal readonly actions', () => {
     expect(screen.queryByTestId('row-detail-duplicate')).toBeNull();
     expect(screen.queryByTestId('row-detail-delete')).toBeNull();
     expect(screen.getByTestId('row-detail-open-full-page')).toBeTruthy();
+  });
+
+  it('does not borrow Apply from a full page behind a peek of the same row', () => {
+    mockUseReadOnly.mockReturnValue(false);
+
+    function FullPageEditor() {
+      useRegisterRowTemplate('row-1', jest.fn());
+      return null;
+    }
+
+    render(
+      <RowTemplateMenuProvider>
+        <FullPageEditor />
+        <DatabaseRowModal onOpenChange={jest.fn()} open rowId='row-1' />
+      </RowTemplateMenuProvider>
+    );
+    const trigger = screen.getByRole('button', { name: 'grid.rowPage.moreRowActions' });
+
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expect(screen.getByTestId('row-detail-duplicate')).toBeTruthy();
+    expect(screen.queryByTestId('apply-template')).toBeNull();
   });
 
   it('keeps the row mutation menu available for editable databases', () => {

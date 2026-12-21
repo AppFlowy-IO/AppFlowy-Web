@@ -21,7 +21,11 @@ Given('a titled page with an empty body in a database without templates', async 
   await createNamedGridDatabase(page, 'Editorial planning', ['Original page']);
   await openRowDetail(page);
   await expect(choices(page).getByRole('button')).toHaveCount(1);
-  await expect(modal(page).getByTestId('apply-template')).toHaveCount(0);
+  await modal(page).getByTestId('row-detail-more-actions').click();
+  await expect(page.getByTestId('row-detail-duplicate')).toBeVisible();
+  await expect(page.getByTestId('apply-template')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('row-detail-duplicate')).toHaveCount(0);
 });
 
 async function startTemplate(page: Page, name: string) {
