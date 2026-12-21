@@ -58,7 +58,16 @@ same signed-in session. A pending slide job advertising `progressStream` also su
 `GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
 correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
 seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
-Older servers use polling throughout. Only an explicit cancel requests deletion of the job.
+Older servers use polling throughout. Closing the slides panel, pressing Escape or navigating
+away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
+same page in the same tab follows the original submission, including when the first POST is
+still pending. The panel shows preparation until the server grants a job ID. It checks status
+again on reopen and displays progress, the completed version, or the terminal error.
+Only a worker recovery event shows “Resuming your presentation”.
+A 24-hour session storage record contains the job ID, request ID, request hash and timestamp
+scoped to account, workspace and page. No source or prompt text is stored. A reload can
+restore the job once the server has returned its ID. Opening a specific shared deck takes
+precedence over restoring the page job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
 and then assesses the source before submitting generation. A matching result opens without an

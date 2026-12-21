@@ -24,13 +24,15 @@ const shared = new URLSearchParams(location.search).get('shared');
 
 function Fixture() {
   const [setup, setSetup] = useState(true);
+  const [open, setOpen] = useState(true);
   const [deck, setDeck] = useState<SavedDeck>();
 
   useEffect(() => {
     if (shared) void loadSavedDeck({ workspaceId: 'workspace', pageId: snapshot.pageId }, shared, 1).then(setDeck);
   }, []);
   if (shared && !deck) return null;
-  return <PresentationShell setup={setup} onClose={() => undefined}>
+  if (!open) return <button onClick={() => setOpen(true)}>Reopen presentation</button>;
+  return <PresentationShell setup={setup} onClose={() => setOpen(false)}>
     <PresentationStudio workspaceId='workspace' userId='actor' snapshot={snapshot}
       canWrite initialDeck={deck} onSetupChange={setSetup} />
   </PresentationShell>;

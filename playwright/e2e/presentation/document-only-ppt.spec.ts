@@ -317,3 +317,68 @@ test('a retry retains the request and a disconnected progress stream resumes the
   await expect.poll(() => reads).toEqual(['events', 'GET', 'DELETE']);
   expect(calls.errors).toEqual([]);
 });
+
+test('close detaches the panel and reopen or reload follows the same durable slide job', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('token', JSON.stringify({
+      access_token: 'test-only', refresh_token: 'test-only', user: { id: 'actor' },
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    }));
+  });
+  const { calls, generate } = await openSetup(page);
+  let submissions = 0;
+  let cancellations = 0;
+  let showResult!: () => void;
+  const readingStatus = new Promise<void>((resolve) => { showResult = resolve; });
+  let admit!: () => void;
+  const preparing = new Promise<void>((resolve) => { admit = resolve; });
+  let state = 'running';
+  const result = () => ({ json: { code: 0, data: {
+    id: 'one', kind: 'slides', state, errorReason: state === 'failed' ? 'SLIDE_EVIDENCE_MISSING' : null,
+  } } });
+
+  await page.route('**/generate*', async (route) => {
+    submissions++;
+    await preparing;
+    return route.fulfill(result());
+  });
+  await page.route('**/jobs/one', async (route) => {
+    if (route.request().method() === 'DELETE') cancellations++;
+    if (state === 'failed') await readingStatus;
+    return route.fulfill(result());
+  });
+  await generate.click();
+  const progress = page.locator('footer').getByRole('status');
+
+  try {
+    await expect.poll(() => submissions).toBe(1);
+    await page.getByRole('button', { name: 'Close generation settings' }).click();
+    await page.getByRole('button', { name: 'Reopen presentation' }).click();
+    await expect(progress).toHaveText('Preparing your presentation…');
+    await expect(generate).toBeDisabled();
+  } finally {
+    admit();
+  }
+
+  await expect(progress).toHaveText('Writing your slides…');
+  await page.getByRole('button', { name: 'Close generation settings' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  state = 'validating';
+  await page.getByRole('button', { name: 'Reopen presentation' }).click();
+  await expect(progress).toHaveText('Saving your presentation…');
+  await expect(generate).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  state = 'failed';
+  try {
+    await page.reload();
+    await expect(progress).toHaveText('Checking for a saved presentation…');
+  } finally {
+    showResult();
+  }
+
+  await expect(page.getByText(/An essential figure was missing/)).toBeVisible();
+  await expect(generate).toBeEnabled();
+  expect({ submissions, cancellations }).toEqual({ submissions: 1, cancellations: 0 });
+  expect(calls.errors).toEqual([]);
+});

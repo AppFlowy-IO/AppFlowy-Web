@@ -3,6 +3,7 @@ import { ArrowLeft, FileText, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ReactComponent as MindMapIcon } from '@/assets/icons/mind_map.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 
@@ -21,6 +22,7 @@ import DocumentPresenter, { BlockContent } from './DocumentPresenter';
 import { mindMapNeedsRefresh } from './mindmap-freshness';
 import { resolveMapReferences } from './mindmap-references';
 import MindMapViewer from './MindMapViewer';
+import { DETACH_SLIDE_OBSERVER, pendingSlides } from './pending-slides';
 import {
   createGenerationRunner,
   deckBelongsToPage,
@@ -29,6 +31,7 @@ import {
   editMap,
   exportDeck,
   loadPresentation,
+  resumeSlideGeneration,
   loadSavedMap,
   loadSourceSnapshot,
   uiOptions,
@@ -163,6 +166,9 @@ export default function PresentationStudio({
     [workspaceId, snapshot.pageId]
   );
   const [runGeneration] = useState(createGenerationRunner);
+  // Restoring a job must follow the latest selection callbacks without restarting
+  // the status read every time a stage or preference changes.
+  const resumed = useLatest({ openDeck, report });
   const assessmentCache = useRef(new Map<string, SlideAssessment>());
   const [status, setStatus] = useState<PresentationStatus>();
   const refreshStatus = usePresentationStatusRefresh(workspaceId, userId, setStatus);
@@ -366,6 +372,28 @@ export default function PresentationStudio({
 
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
+        // Page entry follows a newer generation before showing an older saved deck.
+        // An explicitly opened deck or a mind map keeps its own selection.
+        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope);
+
+        if (pending) {
+          const observer = new AbortController();
+
+          generation.current = observer;
+          setStage('setup');
+          setGenerationStage(pending.stage);
+          void resumeSlideGeneration(scope, pending, observer.signal, (job) => {
+            if (!observer.signal.aborted) setGenerationStage(job.progressStage ?? job.state);
+          }).then(({ deck, status }) => {
+            if (observer.signal.aborted) return;
+            setStatus(status);
+            resumed.current.openDeck(deck);
+          }).catch((error: unknown) => {
+            if (!observer.signal.aborted) resumed.current.report(error);
+          }).finally(() => {
+            if (generation.current === observer) setGenerationStage(undefined);
+          });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -376,9 +404,9 @@ export default function PresentationStudio({
     return () => {
       controller.abort();
       window.clearTimeout(preferenceTimer.current);
-      generation.current?.abort();
+      generation.current?.abort(DETACH_SLIDE_OBSERVER);
     };
-  }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt]);
+  }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt, resumed]);
 
   const savedMapDue =
     (mapPresentationOpen || mode === 'mindmap') && loadedIdentity === identity && !savedMapKnown && !loadFailed;

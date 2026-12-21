@@ -5,8 +5,9 @@ import i18next from 'i18next';
 
 import ko from '@/@types/translations/ko-KR.json';
 
+import { DETACH_SLIDE_OBSERVER, pendingSlides } from '../pending-slides';
 import {
-  createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
+  resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate,
 } from '../presentation-client';
 import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
@@ -18,9 +19,10 @@ import type { GenerationOptions } from '../types';
 
 const mockRequest = jest.fn();
 let mockSessionCurrent = true;
+let mockActor = 'slide-owner';
 
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({ request: mockRequest }) }));
-jest.mock('@/application/session/token', () => ({ captureTokenSession: () => ({ id: 'signed-in-lifetime' }), isTokenSessionCurrent: () => mockSessionCurrent }));
+jest.mock('@/application/session/token', () => ({ captureTokenSession: () => ({ id: 'signed-in-lifetime', userId: mockActor }), isTokenSessionCurrent: () => mockSessionCurrent }));
 
 const scope = { workspaceId: '27387b91-1919-4ce6-bba0-a1456d3be718', pageId: '37d01578-4109-4604-9358-9342b53f1864' };
 const id = '6424a3b8-5300-45a7-8b30-f7b53d19f307';
@@ -72,7 +74,7 @@ function route(config: AxiosRequestConfig) {
 }
 let generatedIds = 0;
 beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => `00000000-0000-4000-8000-${String(++generatedIds).padStart(12, '0')}` }); });
-beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; sessionStorage.clear(); });
+beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; mockActor = 'slide-owner'; sessionStorage.clear(); });
 
 test('generation sends IDs and version fences, never prototype authority or source snapshots', () => {
   const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };
@@ -722,4 +724,99 @@ test('a non-retryable provider failure or quota denial never submits another job
       .rejects.toMatchObject({ code: reason });
     expect(mockRequest).toHaveBeenCalledTimes(1);
   }
+});
+
+test.each(['running', 'succeeded', 'failed'] as const)('reopening a detached %s slide job uses its status and never resubmits', async (state) => {
+  const controller = new AbortController();
+  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
+  const stages: string[] = [];
+  let reads = 0;
+
+  mockRequest.mockImplementation(async (config: AxiosRequestConfig) => {
+    if (config.url?.endsWith('/generate')) return response(live);
+    if (config.url?.endsWith('/events')) return progressResponse(frame(reads ? 'correcting' : 'writing'), frame('done'));
+    if (config.url?.endsWith('/decks')) {
+      expect(config.params.pageId).toBe(scope.pageId);
+      return response({ items: [artifact] });
+    }
+
+    if (config.url?.endsWith(`/jobs/${id}`)) {
+      if (state === 'failed') return response({ ...live, state, errorReason: 'SLIDE_EVIDENCE_MISSING' });
+      if (reads++ === 0 && state === 'running') return response({ ...live, state });
+      return response(job);
+    }
+
+    return route(config);
+  });
+
+  await expect(createGenerationRunner()(input, controller.signal, (event) => {
+    if (event.progressStage === 'writing') controller.abort(DETACH_SLIDE_OBSERVER);
+  })).rejects.toMatchObject({ name: 'AbortError' });
+
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain('native-page-revision');
+  expect(pendingSlides({ ...scope, pageId: 'different' })).toBeUndefined();
+  expect(pendingSlides({ ...scope, workspaceId: 'different' })).toBeUndefined();
+  mockActor = 'other-user';
+  expect(pendingSlides(scope)).toBeUndefined();
+  mockActor = 'slide-owner';
+
+  expect(pendingSlides(scope)?.stage).toBe('checking');
+  const resumed = resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal,
+    (event) => stages.push(event.progressStage ?? event.state));
+
+  if (state === 'failed') {
+    await expect(resumed).rejects.toMatchObject({ code: 'SLIDE_EVIDENCE_MISSING' });
+    expect(stages).toEqual(['failed']);
+  } else {
+    await expect(resumed).resolves.toMatchObject({ deck: { id, version: 3 }, status });
+    expect(stages).toEqual(state === 'running' ? ['running', 'correcting', 'succeeded'] : ['succeeded']);
+  }
+
+  expect(pendingSlides(scope)).toBeUndefined();
+  expect(mockRequest.mock.calls.filter(([request]) => request.method === 'DELETE')).toHaveLength(0);
+  expect(mockRequest.mock.calls.filter(([request]) => request.url.endsWith('/generate'))).toHaveLength(1);
+  expect(Object.keys(sessionStorage).filter((key) => key.startsWith('appflowy.presentation.'))).toHaveLength(0);
+});
+
+test.each(['submitting', 'queued'])('explicit cancel while %s after reopening stops the original job', async (stage) => {
+  let accept!: () => void;
+  const admission = new Promise((resolve) => { accept = () => resolve(response(live)); });
+  const original = new AbortController();
+  const resumed = new AbortController();
+
+  mockRequest.mockReturnValueOnce(admission)
+    .mockResolvedValueOnce(response(live))
+    .mockResolvedValueOnce(response({ ...live, state: 'canceled' }));
+  const first = createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options }, original.signal);
+  const detached = expect(first).rejects.toMatchObject({ name: 'AbortError' });
+
+  original.abort(DETACH_SLIDE_OBSERVER);
+  expect(pendingSlides(scope)?.stage).toBe('submitting');
+  const second = resumeSlideGeneration(scope, pendingSlides(scope)!, resumed.signal, (event) => {
+    if (event.state === stage) resumed.abort();
+  });
+
+  if (stage === 'submitting') resumed.abort();
+  accept();
+  await detached;
+  await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['POST', 'GET', 'DELETE']);
+  expect(pendingSlides(scope)).toBeUndefined();
+});
+
+test('a transient first status read after reopening retries the same GET without creating another deck', async () => {
+  const observer = new AbortController();
+  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
+
+  mockRequest.mockResolvedValueOnce(response(live))
+    .mockRejectedValueOnce({ isAxiosError: true, response: { status: 503, data: {} } })
+    .mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
+  await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER)))
+    .rejects.toMatchObject({ name: 'AbortError' });
+
+  await expect(resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+  expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['POST', 'GET', 'GET']);
+  expect(mockRequest.mock.calls[1][0].url).toBe(mockRequest.mock.calls[2][0].url);
+  expect(pendingSlides(scope)).toBeUndefined();
 });

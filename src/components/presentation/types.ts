@@ -111,7 +111,7 @@ export interface ChartItem {
   label: string;
   value: number;
   sourceId: string;
-  calculation?: { operation: 'add' | 'subtract' | 'percent_of' | 'apply_percent'; sourceId: string }[];
+  calculation?: { operation: 'add' | 'subtract' | 'percent_of' | 'apply_percent' | 'share_with' | 'multiply_by_count'; sourceId: string; lotCount?: number }[];
 }
 export interface ChartFormat {
   kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar' | 'column_line';
@@ -231,7 +231,7 @@ export interface GenerationOptions {
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
 export type SlidesStage = 'setup' | 'preview';
 export type ReuseStage = 'checking' | 'opening';
-export type GenerationStage = 'submitting' | 'opening' | JobStatus['state'] | NonNullable<JobStatus['progressStage']>;
+export type GenerationStage = 'submitting' | ReuseStage | JobStatus['state'] | NonNullable<JobStatus['progressStage']>;
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */

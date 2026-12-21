@@ -188,3 +188,24 @@ it('keeps calculation inputs in citation order across all chart series', () => {
 
   expect(slideSourceIds(data)).toEqual(['page', 'number', 'table', 'budget', 'cell', 'rate', 'photo']);
 });
+
+it('keeps each population and its shared price in a two-series annual market chart', () => {
+  const data: Slide = {
+    ...slide('market', ['brief']),
+    chart: {
+      unit: '$',
+      items: [{
+        label: 'East', sourceId: 'fee', value: 100, calculation: [{ operation: 'multiply_by_count', sourceId: 'all' }],
+      }],
+      format: {
+        kind: 'column', name: 'Total', series: [{
+          name: 'Serviceable', items: [{
+            label: 'East', sourceId: 'fee', value: 80, calculation: [{ operation: 'multiply_by_count', sourceId: 'serviceable' }],
+          }],
+        }],
+      },
+    },
+  };
+
+  expect(slideSourceIds(data)).toEqual(['brief', 'fee', 'all', 'serviceable']);
+});

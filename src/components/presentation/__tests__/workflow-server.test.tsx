@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import {
   createGenerationRunner,
+  resumeSlideGeneration,
   deckBelongsToPage,
   exportDeck,
   loadPresentation,
@@ -15,6 +16,7 @@ import {
   tryOpenReusableGeneration,
   uiOptions,
 } from '../presentation-client';
+import { DETACH_SLIDE_OBSERVER, pendingSlides } from '../pending-slides';
 import PresentationStudio from '../PresentationStudio';
 import { sourceToSnapshot } from '../server-adapter';
 import { regenerationReference } from '../workflow-state';
@@ -25,6 +27,7 @@ import { blockCitation, editedPageSource } from './fixtures/edited-page-source';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { PageSnapshot, SavedDeck } from '../types';
 
+jest.mock('../pending-slides', () => ({ DETACH_SLIDE_OBSERVER: Symbol('detach'), pendingSlides: jest.fn() }));
 jest.mock('../server-client', () => ({
   PresentationAPIError: class extends Error {
     constructor(message: string, public code: string, public status: number) {
@@ -35,6 +38,7 @@ jest.mock('../server-client', () => ({
 jest.mock('../presentation-client', () => ({
   PresentationAPIError: jest.requireMock('../server-client').PresentationAPIError,
   createGenerationRunner: jest.fn(),
+  resumeSlideGeneration: jest.fn(),
   deckBelongsToPage: jest.fn(),
   loadPresentation: jest.fn(),
   loadSavedDeck: jest.fn(),
@@ -55,6 +59,7 @@ jest.mock('../SlidesWorkflow', () => ({
   default: (props: SlidesWorkflowProps) => (
     <div>
       <span data-testid='stage'>{props.stage}</span>
+      <span data-testid='job-progress'>{props.generationStage}</span>
       <span data-testid='deck'>
         {props.activeDeck?.id}:{props.activeDeck?.version}
       </span>
@@ -617,5 +622,45 @@ test('a studio opened on the mind map takes the saved map from its load and read
   await screen.findByText('Create presentation');
   expect(jest.mocked(loadPresentation).mock.calls[0].slice(2)).toEqual([false, true]);
   expect(loadSavedMap).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});
+
+test('closing the panel detaches, then reopening follows progress ahead of an old deck and opens the result', async () => {
+  const first = openSavedDeck();
+
+  await preview();
+  run.mockImplementationOnce((_input, signal: AbortSignal) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Detached', 'AbortError')));
+  }));
+  fireEvent.click(screen.getByText('Regenerate deck'));
+  fireEvent.click(screen.getByText('Generate'));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  first.unmount();
+  expect(run.mock.calls[0][1].reason).toBe(DETACH_SLIDE_OBSERVER);
+
+  const completion = pending<{ deck: SavedDeck; status: typeof status }>();
+
+  (pendingSlides as jest.Mock).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'running' }) });
+  (resumeSlideGeneration as jest.Mock).mockImplementationOnce((_scope, _receipt, _signal, update) => {
+    update({ state: 'running', progressStage: 'correcting' });
+    return completion.promise;
+  });
+  openSavedDeck();
+  await screen.findByText('correcting');
+  expect(screen.getByTestId('stage').textContent).toBe('setup');
+  expect(screen.getByText<HTMLButtonElement>('Generate').disabled).toBe(true);
+  await act(async () => completion.resolve({ deck: { ...deck, version: 2 }, status }));
+  await preview();
+  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:2');
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test('a failed job on reopen shows the cause and keeps the previous deck available', async () => {
+  (pendingSlides as jest.Mock).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'failed' }) });
+  (resumeSlideGeneration as jest.Mock).mockRejectedValueOnce(new Error('An essential figure was missing.'));
+  openSavedDeck();
+  await screen.findByText('An essential figure was missing.');
+  await ready();
+  expect(screen.getByTestId('deck').textContent).toBe('saved-deck:1');
   expect(run).not.toHaveBeenCalled();
 });
