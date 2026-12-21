@@ -3,6 +3,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { RowTemplateMenuProvider } from '@/components/database/components/template/RowTemplateMenu';
+
 import { useRowPeekLayout } from './RowPeekLayout';
 
 import type { ReactNode } from 'react';
@@ -122,7 +124,9 @@ export function RowPeekSurface({
         <div ref={centerRef} className='flex h-full min-h-0 w-full flex-col'>
           {/* Keep the portal in the dialog's React tree so its focus trap recognizes
               menus portaled by the row editors, even though the DOM target moves. */}
-          {open && authorized && attached ? createPortal(children, content) : null}
+          {open && authorized && attached
+            ? createPortal(<RowTemplateMenuProvider>{children}</RowTemplateMenuProvider>, content)
+            : null}
         </div>
       </Dialog>
     </>

@@ -37,9 +37,10 @@ persistent override. **Use database default in this view** clears it.
   Its template value is a default for new rows. Existing rows gain the field
   and keep their own values. Only users with write access see this action.
 - On a blank page, pick a saved template under **Choose a template** to insert
-  its body. Editing the result leaves the source unchanged. Typing hides the list.
+  its body. Editing the result leaves the source unchanged. Adding content hides
+  the list and **New template**. Clearing the body brings them back.
   A template with only properties or appearance opens its options.
-- On an existing row, **Apply template** inserts content into an empty page or
+- On an existing row, **••• → Apply template** inserts content into an empty page or
   appends to a populated page. Replacing existing blocks requires confirmation.
   The title and properties, and the icon and cover, are separate opt-ins.
   Save the row body before applying a template with child views.

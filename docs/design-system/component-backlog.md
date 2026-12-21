@@ -30,7 +30,8 @@ reviewed for wider use.
 | Component | Gap | Current treatment |
 | --- | --- | --- |
 | `CheckboxIndicator` | Only the visible check mark is shared. | Keep native form behavior, label association, focus, Space and disabled handling in the feature. |
-| `Button` | No selectable variant or built-in keyboard focus treatment. | Add an offset focus outline on the standalone action and an inset outline for list items. Weekdays use the theme selection fill with primary text. |
+| `Button` | No selectable variant or built-in keyboard focus treatment. | Use the row menu for Apply template and an inset focus outline for saved choices. Weekdays use the theme selection fill with primary text. |
+| Primary button contrast | White text on the default blue fill measures 2.32:1 in the template dialog. | Review the shared foreground and background tokens across Web and Flutter before changing either client. |
 | Resizable instructions | `TextareaAutosize` controls height and disables manual resizing. | Keep the native three-row textarea with Web field tokens and vertical resizing. |
 | Template upload and palette | File selection and native color inputs have no equivalent shared controls. | Preserve the native pickers and use existing Web tokens and icons. |
 | Presentation disclosures | No shared disclosure with native details behavior. | Keep `details` and `summary` with the AppFlowy chevron for More settings. |

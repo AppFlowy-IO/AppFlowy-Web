@@ -6,6 +6,7 @@ import { useCellSelector, useDatabaseContextOptional, usePrimaryFieldId } from '
 import { DASHBOARD_GEOMETRY, DASHBOARD_MOTION } from '@/application/database-yjs/dashboard-geometry';
 import { AFScroller } from '@/components/_shared/scroller';
 import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
+import { RowTemplateMenuProvider } from '@/components/database/components/template/RowTemplateMenu';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import { cn } from '@/lib/utils';
 
@@ -120,14 +121,16 @@ export function DatabaseRowSidePeek({
           />
         </div>
       )}
-      <div
-        className='flex shrink-0 items-center gap-1 px-3'
-        data-testid='row-side-peek-header'
-        style={{ height: SIDE_PEEK.headerHeight }}
-      >
-        <SidePeekHeader onClose={close} onSwitchToCenter={onSwitchToCenter} openPage={openPage} rowId={rowId} />
-      </div>
-      <SidePeekBody rowId={rowId} />
+      <RowTemplateMenuProvider>
+        <div
+          className='flex shrink-0 items-center gap-1 px-3'
+          data-testid='row-side-peek-header'
+          style={{ height: SIDE_PEEK.headerHeight }}
+        >
+          <SidePeekHeader onClose={close} onSwitchToCenter={onSwitchToCenter} openPage={openPage} rowId={rowId} />
+        </div>
+        <SidePeekBody rowId={rowId} />
+      </RowTemplateMenuProvider>
     </Drawer>
   );
 }

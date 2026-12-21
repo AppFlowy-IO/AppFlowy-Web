@@ -10,77 +10,54 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as CloseIcon } from '@/assets/icons/double_arrow_right.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as ExpandIcon } from '@/assets/icons/full_screen.svg';
-import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
+import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-/** The Duplicate / Delete menu of an open record. */
-function RowActionsMenu({ rowId, onClose }: { rowId: string; onClose: () => void }) {
+function RecordActions({ rowId, onClose }: { rowId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const duplicateRow = useDuplicateRowDispatch();
   const deleteRows = useTrashAwareDeleteRowsDispatch();
   const [duplicateLoading, setDuplicateLoading] = useState(false);
 
   return (
-    <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div className={'h-7 w-7'}>
-            <DropdownMenuTrigger asChild>
-              <Button size={'icon'} variant='ghost' data-testid='row-detail-more-actions'>
-                <MoreIcon />
-              </Button>
-            </DropdownMenuTrigger>
-          </div>
-        </TooltipTrigger>
-        <TooltipContent>{t('grid.rowPage.moreRowActions')}</TooltipContent>
-      </Tooltip>
-      <DropdownMenuContent className={' w-fit min-w-fit'}>
-        <DropdownMenuGroup>
-          <DropdownMenuItem
-            data-testid='row-detail-duplicate'
-            onSelect={async () => {
-              if (duplicateLoading) return;
-              setDuplicateLoading(true);
-              try {
-                await duplicateRow?.(rowId);
-                onClose();
-                // eslint-disable-next-line
-              } catch (e: any) {
-                toast.error(e.message);
-              } finally {
-                setDuplicateLoading(false);
-              }
-            }}
-          >
-            {duplicateLoading ? <Progress variant={'primary'} /> : <DuplicateIcon className={'h-5 w-5'} />}
+    <RowActionsMenu rowId={rowId}>
+      <DropdownMenuItem
+        data-testid='row-detail-duplicate'
+        onSelect={async () => {
+          if (duplicateLoading) return;
+          setDuplicateLoading(true);
+          try {
+            await duplicateRow?.(rowId);
+            onClose();
+            // eslint-disable-next-line
+          } catch (e: any) {
+            toast.error(e.message);
+          } finally {
+            setDuplicateLoading(false);
+          }
+        }}
+      >
+        {duplicateLoading ? <Progress variant={'primary'} /> : <DuplicateIcon className={'h-5 w-5'} />}
 
-            {t('grid.row.duplicate')}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant={'destructive'}
-            data-testid='row-detail-delete'
-            onSelect={() => {
-              void deleteRows([rowId]).catch((e: Error) => {
-                toast.error(e.message);
-              });
-              onClose();
-            }}
-          >
-            <DeleteIcon className={'h-5 w-5'} />
-            {t('grid.row.delete')}
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        {t('grid.row.duplicate')}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        variant={'destructive'}
+        data-testid='row-detail-delete'
+        onSelect={() => {
+          void deleteRows([rowId]).catch((e: Error) => {
+            toast.error(e.message);
+          });
+          onClose();
+        }}
+      >
+        <DeleteIcon className={'h-5 w-5'} />
+        {t('grid.row.delete')}
+      </DropdownMenuItem>
+    </RowActionsMenu>
   );
 }
 
@@ -163,7 +140,7 @@ export function CenterPeekHeader({ rowId, onClose, openPage }: PeekHeaderProps) 
       {openPage ? (
         <FullPageButton onClose={onClose} openPage={openPage} rowId={rowId} testId='row-detail-open-full-page' />
       ) : null}
-      {!readOnly ? <RowActionsMenu onClose={onClose} rowId={rowId} /> : null}
+      {!readOnly ? <RecordActions onClose={onClose} rowId={rowId} /> : null}
     </>
   );
 }
@@ -185,7 +162,11 @@ export function SidePeekHeader({ rowId, onClose, openPage, onSwitchToCenter }: S
   return (
     <>
       <div className='flex flex-1 items-center gap-1'>
-        <HeaderButton label={t('button.close', { defaultValue: 'Close' })} onClick={onClose} testId='row-side-peek-close'>
+        <HeaderButton
+          label={t('button.close', { defaultValue: 'Close' })}
+          onClick={onClose}
+          testId='row-side-peek-close'
+        >
           <CloseIcon />
         </HeaderButton>
         {openPage ? (
@@ -201,7 +182,7 @@ export function SidePeekHeader({ rowId, onClose, openPage, onSwitchToCenter }: S
           </HeaderButton>
         ) : null}
       </div>
-      {!readOnly ? <RowActionsMenu onClose={onClose} rowId={rowId} /> : null}
+      {!readOnly ? <RecordActions onClose={onClose} rowId={rowId} /> : null}
     </>
   );
 }

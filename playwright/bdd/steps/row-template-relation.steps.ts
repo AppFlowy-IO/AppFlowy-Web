@@ -21,7 +21,7 @@ import { closeRowDetailWithEscape, openRowDetailByRowId, typeInRowDocument } fro
 import { createRowAndGetId, editTemplate, selectTemplate } from '../../support/row-template-helpers';
 import {
   closeEditor,
-  modal,
+  openApplyDialog,
   openMenu,
   templateKeys,
   templateProperty,
@@ -373,8 +373,7 @@ Then('each new task links to itself in both directions', async ({ page }) => {
 
 When('I apply the template properties to an existing task', async ({ page }) => {
   await openRowDetailByRowId(page, tasks(page).grid.rowIds[0]);
-  await modal(page).getByTestId('apply-template').click();
-  const dialog = page.getByRole('dialog', { name: 'Apply template', exact: true });
+  const dialog = await openApplyDialog(page);
   const apply = dialog.getByTestId('confirm-apply-template');
 
   await expect(apply).toBeDisabled();

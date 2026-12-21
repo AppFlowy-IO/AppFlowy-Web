@@ -1,13 +1,15 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { encodeTemplateDocumentSnapshot } from '@/application/database-yjs/template/document';
 import { fieldsKey, templatePage } from '@/application/database-yjs/template/variables';
 import type { YjsEditor } from '@/application/slate-yjs';
-import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
+import { getTextMap, initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import { YDatabaseRow, YDoc, YjsEditorKey } from '@/application/types';
+import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 
 import { ApplyTemplate } from '../ApplyTemplate';
+import { RowTemplateMenuProvider } from '../RowTemplateMenu';
 
 const mockTemplate = { templateId: 'id', name: 'Weekly review', defaultCells: {}, icon: '', cover: '' };
 const mockTemplates: (typeof mockTemplate & { isDocumentEmpty: boolean; documentData?: number[] })[] = [];
@@ -32,8 +34,8 @@ jest.mock('@/application/database-yjs/template', () => ({
   ...jest.requireActual('@/application/database-yjs/template/decoration'),
   sanitizeTemplateCells: (_database: unknown, cells: unknown) => cells,
   useHasDatabaseRowTemplates: () => mockTemplates.length > 0,
-  useDatabaseRowTemplates: () => ({
-    templates: mockTemplates,
+  useDatabaseRowTemplates: (enabled: boolean) => ({
+    templates: enabled ? mockTemplates : [],
     store: { read: () => ({ templates: mockTemplates }) },
   }),
 }));
@@ -54,23 +56,92 @@ function mountPage(doc: Y.Doc) {
   const editor = { sharedRoot: { doc }, flushLocalChanges: jest.fn() } as unknown as YjsEditor;
 
   render(
-    <ApplyTemplate
-      doc={doc}
-      row={doc.getMap('row') as YDatabaseRow}
-      rowId='row'
-      documentId={doc.guid}
-      workspaceId='workspace'
-      editorRef={{ current: editor }}
-    />
+    <RowTemplateMenuProvider>
+      <RowActionsMenu rowId='row'>{null}</RowActionsMenu>
+      <ApplyTemplate
+        doc={doc}
+        row={doc.getMap('row') as YDatabaseRow}
+        rowId='row'
+        documentId={doc.guid}
+        workspaceId='workspace'
+        editorRef={{ current: editor }}
+      />
+    </RowTemplateMenuProvider>
   );
   return editor;
+}
+
+function openMenu() {
+  const button = screen.getByRole('button', { name: 'grid.rowPage.moreRowActions' });
+
+  fireEvent.keyDown(button, { key: 'Enter' });
+  return button;
+}
+
+function chooseApply() {
+  const button = openMenu();
+
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Apply template' }));
+  return button;
 }
 
 function open(template: (typeof mockTemplates)[number]) {
   mockTemplates.splice(0, mockTemplates.length, template);
   mountPage(new Y.Doc());
-  fireEvent.click(screen.getByTestId('apply-template'));
+  chooseApply();
 }
+
+it('hides inline actions while typing and restores them when the body is cleared', () => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  const { blocks, page } = templatePage(doc);
+  const paragraph = Array.from(blocks.values()).find((block) => block !== page)!;
+  const text = new Y.Text();
+
+  paragraph.set(YjsEditorKey.block_external_id, 'text');
+  getTextMap(doc.getMap(YjsEditorKey.data_section)).set('text', text);
+  mockTemplates.splice(0, mockTemplates.length, { ...mockTemplate, isDocumentEmpty: false });
+  mountPage(doc);
+  expect(screen.getByTestId('blank-page-new-template')).toBeTruthy();
+  expect(screen.queryByTestId('apply-template')).toBeNull();
+  act(() => text.insert(0, 'My notes'));
+  expect(screen.queryByTestId('blank-page-templates')).toBeNull();
+  expect(screen.queryByTestId('apply-template')).toBeNull();
+  act(() => text.delete(0, text.length));
+  expect(screen.getByRole('button', { name: 'Apply Weekly review' })).toBeTruthy();
+  expect(screen.getByTestId('blank-page-new-template')).toBeTruthy();
+  chooseApply();
+  expect(screen.getByTestId('apply-template-source')).toBeTruthy();
+});
+
+it('opens Apply from a populated row with the keyboard and restores focus on dismissal', async () => {
+  mockTemplates.splice(0, mockTemplates.length, { ...mockTemplate, isDocumentEmpty: false });
+  mountPage(new Y.Doc());
+  expect(screen.queryByTestId('blank-page-templates')).toBeNull();
+  expect(screen.queryByTestId('apply-template')).toBeNull();
+  const button = openMenu();
+  const item = screen.getByRole('menuitem', { name: 'Apply template' });
+
+  fireEvent.keyDown(item, { key: 'Enter' });
+  const dialog = screen.getByRole('dialog', { name: 'Apply template' });
+
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement).toBe(button));
+  expect(mockCommit).not.toHaveBeenCalled();
+});
+
+it('offers only New template when no saved templates exist', () => {
+  const doc = new Y.Doc() as YDoc;
+
+  initializeDocumentStructure(doc, true, doc.guid);
+  mockTemplates.splice(0);
+  mountPage(doc);
+  expect(screen.getByTestId('blank-page-new-template')).toBeTruthy();
+  openMenu();
+  expect(screen.queryByTestId('apply-template')).toBeNull();
+});
 
 it('moves focus to Cancel before a destructive replacement and restores the previous controls', () => {
   open({ ...mockTemplate, isDocumentEmpty: false });
@@ -222,6 +293,7 @@ it.each(['readOnly', 'canWrite'] as const)('hides all template actions when %s d
   try {
     mountPage(doc);
     expect(screen.queryByTestId('blank-page-new-template')).toBeNull();
+    openMenu();
     expect(screen.queryByTestId('apply-template')).toBeNull();
     expect(screen.queryByTestId('blank-page-templates')).toBeNull();
   } finally {
@@ -257,7 +329,7 @@ it('keeps native checkbox semantics and clears choices when switching templates 
     { ...mockTemplate, templateId: 'second', name: 'Team notes', isDocumentEmpty: false }
   );
   mountPage(new Y.Doc());
-  fireEvent.click(screen.getByTestId('apply-template'));
+  chooseApply();
   fireEvent.click(screen.getByRole('checkbox', { name: /Apply saved properties/ }));
   expect(screen.getByTestId('checkbox-checked-icon')).toBeTruthy();
   const source = screen.getByRole('button', { name: 'Template' });

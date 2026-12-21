@@ -11,6 +11,15 @@ export const modal = (page: Page) => RowDetailSelectors.modal(page).last();
 export const body = (page: Page) => modal(page).getByTestId('editor-content');
 export const openMenu = (page: Page) => page.getByTestId('database-template-menu-trigger').click();
 
+export async function openApplyDialog(page: Page) {
+  await modal(page).getByTestId('row-detail-more-actions').click();
+  await page.getByRole('menuitem', { name: 'Apply template', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Apply template', exact: true });
+
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+  return dialog;
+}
+
 export function templateProperty(editor: Locator, name: string) {
   return editor.locator('.row-property').filter({ has: editor.page().getByText(name, { exact: true }) });
 }

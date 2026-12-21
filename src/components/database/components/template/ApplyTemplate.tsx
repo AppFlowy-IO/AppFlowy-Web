@@ -13,12 +13,12 @@ import { decodeTemplateDocumentSnapshot, isBlankRowPage } from '@/application/da
 import { templatePage, variableFields } from '@/application/database-yjs/template/variables';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/database-template/document.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
-import { ReactComponent as TableIcon } from '@/assets/icons/table.svg';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 import { useDatabaseTemplateEditor } from './DatabaseTemplateEditor';
+import { useRegisterRowTemplate } from './RowTemplateMenu';
 import {
   focus,
   rowFocus,
@@ -53,13 +53,12 @@ export function ApplyTemplate(props: TemplatePage) {
   const needList = blank || !!selection;
   const { templates, store } = useDatabaseRowTemplates(needList);
   const hasRecords = useHasDatabaseRowTemplates(!needList);
-  const showApply = needList ? templates.length > 0 : hasRecords;
+  const hasTemplates = needList ? templates.length > 0 : hasRecords;
+  const available = !readOnly && !inserting && !selection && !editor;
   const capture = useTemplateDestination(props, store);
 
-  if (readOnly || (!blank && !showApply && !selection && !editor)) return null;
-
   const choose = async (trigger: HTMLButtonElement, template?: DatabaseRowTemplate | 'new') => {
-    if (inserting || selection) return;
+    if (!available) return;
     try {
       const target = capture();
 
@@ -86,69 +85,62 @@ export function ApplyTemplate(props: TemplatePage) {
     }
   };
 
+  useRegisterRowTemplate(props.rowId, available && hasTemplates ? choose : undefined);
+
+  if (readOnly || (!blank && !selection && !editor)) return null;
+
   return (
-    <div className='px-[var(--row-page-inset,96px)] max-sm:px-6'>
+    <>
       {blank && (
-        <div className='-mx-2 flex flex-col' data-testid='blank-page-templates'>
-          {templates.length > 0 && (
-            <>
-              <span className='px-2 py-1.5 text-xs font-normal text-text-secondary'>
-                {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
-              </span>
-              <div className='max-h-36 overflow-y-auto overscroll-contain'>
-                {templates.map((template) => (
-                  <Button
-                    key={template.templateId}
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    className={`${rowFocus} h-8 w-full justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
-                    disabled={inserting}
-                    aria-label={t('button.apply', { defaultValue: 'Apply' }) + ' ' + template.name}
-                    onClick={(event) => void choose(event.currentTarget, template)}
-                  >
-                    {template.icon ? (
-                      <span aria-hidden className='w-5 shrink-0 truncate'>
-                        {template.icon}
-                      </span>
-                    ) : (
-                      <DocumentIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />
-                    )}
-                    <TemplateLabel>{template.name}</TemplateLabel>
-                  </Button>
-                ))}
-              </div>
-            </>
-          )}
-          <Button
-            type='button'
-            variant='ghost'
-            data-testid='blank-page-new-template'
-            disabled={inserting || !!selection || !!editor}
-            className={`${rowFocus} h-8 w-full justify-start gap-2 px-2 text-sm font-normal text-text-action max-sm:h-10`}
-            onClick={(event) => void choose(event.currentTarget, 'new')}
-          >
-            <PlusIcon aria-hidden className='h-5 w-5 text-icon-info-thick' />
-            {t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' })}
-          </Button>
+        <div className='px-[var(--row-page-inset,96px)] max-sm:px-6'>
+          <div className='-mx-2 flex flex-col' data-testid='blank-page-templates'>
+            {templates.length > 0 && (
+              <>
+                <span className='px-2 py-1.5 text-xs font-normal text-text-secondary'>
+                  {t('grid.rowTemplate.choose', { defaultValue: 'Choose a template' })}
+                </span>
+                <div className='max-h-32 overflow-y-auto overscroll-contain max-sm:max-h-40'>
+                  {templates.map((template) => (
+                    <Button
+                      key={template.templateId}
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className={`${rowFocus} h-8 w-full justify-start gap-2 rounded-200 px-2 font-normal text-text-secondary max-sm:h-10`}
+                      disabled={inserting}
+                      aria-label={t('button.apply', { defaultValue: 'Apply' }) + ' ' + template.name}
+                      onClick={(event) => void choose(event.currentTarget, template)}
+                    >
+                      {template.icon ? (
+                        <span aria-hidden className='w-5 shrink-0 truncate'>
+                          {template.icon}
+                        </span>
+                      ) : (
+                        <DocumentIcon aria-hidden className='h-5 w-5 shrink-0 text-icon-secondary' />
+                      )}
+                      <TemplateLabel>{template.name}</TemplateLabel>
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
+            <Button
+              type='button'
+              variant='ghost'
+              data-testid='blank-page-new-template'
+              disabled={!available}
+              className={`${rowFocus} h-8 w-full justify-start gap-2 px-2 text-sm font-normal text-text-action max-sm:h-10`}
+              onClick={(event) => void choose(event.currentTarget, 'new')}
+            >
+              <PlusIcon aria-hidden className='h-5 w-5 text-icon-info-thick' />
+              {t('grid.rowTemplate.newTemplate', { defaultValue: 'New template' })}
+            </Button>
+          </div>
         </div>
-      )}
-      {showApply && (
-        <Button
-          variant='ghost'
-          size='sm'
-          className={`${focus} -ml-2 h-8 rounded-200 px-2 max-sm:h-10`}
-          data-testid='apply-template'
-          disabled={inserting}
-          onClick={(event) => void choose(event.currentTarget)}
-        >
-          <TableIcon aria-hidden className='h-5 w-5 text-icon-secondary' />
-          {t('grid.rowTemplate.applyTemplate', { defaultValue: 'Apply template' })}
-        </Button>
       )}
       {editor}
       {selection && <ApplyDialog {...selection} templates={templates} onClose={() => setSelection(undefined)} />}
-    </div>
+    </>
   );
 }
 

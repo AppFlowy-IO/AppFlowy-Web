@@ -22,6 +22,7 @@ import { useSyncInternalOptional } from '@/components/app/contexts/SyncInternalC
 import DocumentInfo from '@/components/app/header/DocumentInfo';
 import { useHeaderMenuPadding } from '@/components/app/header/HeaderMenuOffset';
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
+import { useRowTemplateMenu } from '@/components/database/components/template/RowTemplateMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import {
@@ -133,6 +134,7 @@ function MoreActions({
 } & ComponentProps<typeof DropdownMenu>) {
   const workspaceId = useCurrentWorkspaceId();
   const menuPadding = useHeaderMenuPadding();
+  const template = useRowTemplateMenu(rowId);
   const databaseHistoryEnabled = useDatabaseHistoryEnabled();
   const activeOutlineView = useAppView(activeViewId);
   const user = useCurrentUserOptional();
@@ -254,11 +256,23 @@ function MoreActions({
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <Button data-testid='page-more-actions' size={'icon'} variant={'ghost'} className={'text-icon-secondary'}>
+          <Button
+            ref={template.triggerRef}
+            aria-label={rowId ? t('grid.rowPage.moreRowActions') : t('button.more')}
+            data-testid='page-more-actions'
+            size='icon'
+            variant='ghost'
+            className='text-icon-secondary'
+          >
             <MoreIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent collisionPadding={menuPadding} {...menuContentProps}>
+        <DropdownMenuContent
+          collisionPadding={menuPadding}
+          onCloseAutoFocus={template.onCloseAutoFocus}
+          {...menuContentProps}
+        >
+          {open && template.item}
           {open && (
             <PermissionedMoreActionsContent
               chatOptions={ChatOptions}
