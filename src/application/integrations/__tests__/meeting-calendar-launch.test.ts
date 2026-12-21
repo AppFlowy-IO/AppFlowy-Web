@@ -38,7 +38,8 @@ const page = {
   rowId: '09e1d880-93ec-45e4-b753-a0aeef56d7af',
 };
 const reference = { view_id: page.viewId, document_id: page.documentId, row_id: page.rowId };
-const create = jest.fn(async (beforeCreate: () => void) => {
+const create = jest.fn(async (beforeCreate: () => void, refreshCoordination?: () => Promise<void>) => {
+  await refreshCoordination?.();
   beforeCreate();
   return page;
 });
@@ -69,7 +70,7 @@ it('reserves and publishes the same reference using the canonical Desktop occurr
   const session = request.mock.calls[0][1];
 
   expect(request.mock.calls).toEqual([
-    ['workspace', session, { action: 'reserve', occurrence_id }, controller.signal],
+    ['workspace', session, { action: 'reserve', occurrence_id }],
     ['workspace', session, { action: 'publish', occurrence_id, ...reference }],
   ]);
 });
@@ -97,6 +98,34 @@ it('leaves the reminder available if the other client is still filing', async ()
   await jest.advanceTimersByTimeAsync(2500);
   await expect(waiting).resolves.toEqual({ status: 'busy' });
   expect(create).not.toHaveBeenCalled();
+});
+
+it('returns a late reservation after navigation interrupts the grant request', async () => {
+  request.mockImplementationOnce(async (_, _session, _action, signal) => {
+    controller.abort();
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    return { status: 'granted', ttl_seconds: 120 };
+  });
+  await expect(open()).rejects.toMatchObject({ name: 'AbortError' });
+  expect(create).not.toHaveBeenCalled();
+  expect(request.mock.calls[1]).toEqual(['workspace', request.mock.calls[0][1], { action: 'cancel', occurrence_id }]);
+});
+
+it('releases a possibly accepted reservation when its response is lost', async () => {
+  request.mockRejectedValueOnce(new Error('Connection lost'));
+  await expect(open()).rejects.toThrow('Connection lost');
+  expect(create).not.toHaveBeenCalled();
+  expect(request.mock.calls[1]).toEqual(['workspace', request.mock.calls[0][1], { action: 'cancel', occurrence_id }]);
+});
+
+it('does not send a late reservation through a changed account', async () => {
+  request.mockImplementationOnce(async () => {
+    mockCurrent = false;
+    return { status: 'granted', ttl_seconds: 120 };
+  });
+  await expect(open()).rejects.toThrow('Meeting account changed');
+  expect(create).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it('cancels a reservation when navigation interrupts destination validation', async () => {
@@ -177,6 +206,23 @@ it('requires a new reservation if coordination activates during a legacy filing 
     return page;
   });
   await expect(open()).rejects.toThrow('Meeting coordination changed');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('catches activation during filing even when the tab still caches an explicit off', async () => {
+  mockEnabled = false;
+  create.mockImplementationOnce(async (beforeCreate, refreshCoordination) => {
+    jest.mocked(getServerInfo).mockResolvedValueOnce({
+      enable_page_history: false,
+      enable_meeting: true,
+      enable_meeting_coordination: true,
+    });
+    await refreshCoordination?.();
+    beforeCreate();
+    return page;
+  });
+  await expect(open()).rejects.toThrow('Meeting coordination changed');
+  expect(getServerInfo).toHaveBeenCalledTimes(2);
   expect(request).not.toHaveBeenCalled();
 });
 

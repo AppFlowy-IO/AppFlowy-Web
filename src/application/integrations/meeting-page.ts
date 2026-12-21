@@ -42,7 +42,8 @@ export async function fileCalendarMeeting(
   page: ReturnType<typeof calendarMeetingPage>,
   spaceName: string,
   signal: AbortSignal,
-  beforeCreate?: () => void
+  beforeCreate?: () => void,
+  refreshCoordination?: () => Promise<void>
 ): Promise<{ viewId: string; documentId: string; rowId?: string }> {
   const destination = await loadMeetingDestination(event, signal);
 
@@ -50,6 +51,7 @@ export async function fileCalendarMeeting(
     const privateSpaceId = await ownedPrivateSpace(operations, event.workspaceId, creatorUid);
 
     throwIfAborted(signal);
+    await refreshCoordination?.();
     // Even when the lookup found no usable parent, a mandatory filing rule
     // may have been added while the workspace was loading.
     if (creatorUid && operations.addPage && !sameMeetingDestination(destination, await loadMeetingDestination(event, signal))) {
@@ -90,6 +92,7 @@ export async function fileCalendarMeeting(
 
   // Access checks and loading the database can take time. Recheck workspace
   // policy and personal filing rules before writing attendees into a shared location.
+  await refreshCoordination?.();
   if (!sameMeetingDestination(destination, await loadMeetingDestination(event, signal))) {
     throw new Error('Meeting destination changed');
   }

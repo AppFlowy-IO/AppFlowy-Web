@@ -134,6 +134,19 @@ describe('private Calendar destinations', () => {
     expect(createSpaceWithInitialPage).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes coordination after lookup and before the final destination check', async () => {
+    const refresh = async () => {
+      expect(loadViewMeta).toHaveBeenCalledTimes(1);
+      expect(getMeetingPolicy).toHaveBeenCalledTimes(1);
+      throw new Error('Meeting coordination changed');
+    };
+
+    await expect(fileCalendarMeeting(ops, event, uid, page, 'Meetings', new AbortController().signal, undefined, refresh))
+      .rejects.toThrow('Meeting coordination changed');
+    expect(addPage).not.toHaveBeenCalled();
+    expect(createSpaceWithInitialPage).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('respects a newly mandatory database with an existing private space = %s', async (exists) => {
     loadViewMeta.mockResolvedValue({ view_id: event.workspaceId, children: exists ? [owned] : [] });
     jest.mocked(getMeetingPolicy).mockResolvedValueOnce(undefined).mockResolvedValueOnce({

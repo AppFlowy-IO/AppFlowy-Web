@@ -15,7 +15,7 @@ type Launch = { status: 'created' | 'existing' | 'unpublished'; page: MeetingPag
 export async function openCalendarMeeting(
   event: CalendarEvent,
   signal: AbortSignal,
-  create: (beforeCreate: () => void) => Promise<MeetingPage>
+  create: (beforeCreate: () => void, refreshCoordination?: () => Promise<void>) => Promise<MeetingPage>
 ): Promise<Launch> {
   const account = captureTokenSession();
   const server = getCloudBaseURL();
@@ -26,19 +26,27 @@ export async function openCalendarMeeting(
   };
 
   checkLaunch();
+  const supported = getServerInfoSnapshot().info?.enable_meeting_coordination !== undefined;
   const coordinate = await shouldCoordinateMeeting(signal);
 
   checkLaunch();
   if (!coordinate) {
+    // A slow destination lookup can outlive the server's explicit off flag
+    // while this tab still caches it. Refresh before the last policy check.
+    const refreshCoordination = async () => {
+      checkLaunch();
+      if (await shouldCoordinateMeeting(signal, supported)) throw new Error('Meeting coordination changed');
+      checkLaunch();
+    };
+
     const page = await create(() => {
       checkLaunch();
-      // Re-enter through reserve on retry if activation raced the folder lookup.
       const { info } = getServerInfoSnapshot();
 
       if (!info?.enable_meeting || info.ai_enabled === false || info.enable_meeting_coordination) {
         throw new Error('Meeting coordination changed');
       }
-    });
+    }, refreshCoordination);
 
     return { status: 'created', page };
   }
@@ -46,6 +54,11 @@ export async function openCalendarMeeting(
   const session = uuid();
   const occurrence_id = calendarReminderKey(event);
   const { workspaceId } = event;
+  const cancelReservation = () => {
+    if (current()) {
+      void coordinateMeeting(workspaceId, session, { action: 'cancel', occurrence_id }).catch(() => undefined);
+    }
+  };
 
   // A competing device may still be filing its note. Wait briefly for the page reference.
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -53,7 +66,12 @@ export async function openCalendarMeeting(
     checkLaunch();
     const started = Date.now();
     const tick = performance.now();
-    const decision = await coordinateMeeting(workspaceId, session, { action: 'reserve', occurrence_id }, signal);
+    // Let the bounded request finish after navigation so a late grant can
+    // be returned. A lost response may also have reserved this occurrence.
+    const decision = await coordinateMeeting(workspaceId, session, { action: 'reserve', occurrence_id }).catch((error) => {
+      cancelReservation();
+      throw error;
+    });
 
     if (decision.status === 'busy') continue;
     if (decision.status === 'existing') {
@@ -91,9 +109,7 @@ export async function openCalendarMeeting(
       });
     } catch (error) {
       // A network error after dispatch does not prove that the write failed.
-      if (!dispatched && current()) {
-        void coordinateMeeting(workspaceId, session, { action: 'cancel', occurrence_id }).catch(() => undefined);
-      }
+      if (!dispatched) cancelReservation();
 
       throw error;
     }
