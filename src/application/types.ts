@@ -756,6 +756,7 @@ export enum YjsDatabaseKey {
   layout_settings = 'layout_settings',
   modified_at = 'modified_at',
   row_orders = 'row_orders',
+  row_placements = 'row_placements',
   sorts = 'sorts',
   height = 'height',
   cells = 'cells',
@@ -1160,6 +1161,8 @@ export interface YDatabaseView extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.row_orders): YDatabaseRowOrders;
 
+  get(key: YjsDatabaseKey.row_placements): YDatabaseRowPlacements | undefined;
+
   get(key: YjsDatabaseKey.calculations): YDatabaseCalculations;
 
   get(key: YjsDatabaseKey.is_inline): boolean;
@@ -1172,6 +1175,8 @@ export interface YDatabaseView extends Y.Map<unknown> {
 }
 
 export type YDatabaseFieldOrders = Y.Array<{ id: FieldId }>; // [ { id: FieldId } ]
+
+export type YDatabaseRowPlacements = Y.Map<{ a: string; p: Uint8Array }>;
 
 export type YDatabaseRowOrders = Y.Array<{
   id: RowId;

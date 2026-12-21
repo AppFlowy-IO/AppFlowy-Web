@@ -716,6 +716,41 @@ describe('useRowOrdersSelector', () => {
     expect(result.current?.map((row) => row.id)).toEqual(['row-new', 'row-a', 'row-b']);
   });
 
+  it('renders Desktop linked views from canonical rows and follows placement edits', async () => {
+    const fixture = createDatabaseFixture();
+    const inline = addInlineView(fixture, fixture.rowOrders.toJSON());
+    const placements = new Y.Map<{ a: string; p: Uint8Array }>();
+
+    fixture.rowOrders.delete(0, fixture.rowOrders.length);
+    fixture.views.get(fixture.viewId).set(YjsDatabaseKey.row_placements, placements);
+    const { result } = renderHook(() => useRowOrdersSelector(), { wrapper: createWrapper(fixture) });
+    const ids = () => result.current?.map((row) => row.id);
+
+    await waitFor(() => expect(ids()).toEqual(['row-c', 'row-a', 'row-b']));
+    act(() => {
+      placements.set('row-a', { a: '', p: new Uint8Array([9, 1]) });
+      placements.set('row-b', { a: '', p: new Uint8Array([5, 1]) });
+    });
+    await waitFor(() => expect(ids()).toEqual(['row-b', 'row-a', 'row-c']));
+
+    act(() => {
+      placements.set('row-b', { a: 'row-a', p: new Uint8Array([1]) });
+      placements.set('row-c', { a: 'missing', p: new Uint8Array([1]) });
+    });
+    await waitFor(() => expect(ids()).toEqual(['row-a', 'row-c', 'row-b']));
+
+    act(() => {
+      fixture.databaseDoc.transact(() => {
+        const first = inline.get(0);
+
+        inline.delete(0);
+        inline.insert(0, [{ ...first, is_deleted: true }]);
+      });
+    });
+    await waitFor(() => expect(ids()).toEqual(['row-a', 'row-b']));
+    expect(fixture.rowOrders.length).toBe(0);
+  });
+
   it('updates linked-view visibility immediately when the inline tombstone changes', async () => {
     const fixture = createDatabaseFixture();
     const inlineRowOrders = addInlineView(fixture, fixture.rowOrders.toJSON());
@@ -755,7 +790,7 @@ describe('useRowOrdersSelector', () => {
   it('reconciles all-view row-order changes once per Yjs transaction', async () => {
     const fixture = createDatabaseFixture();
     const inlineRowOrders = addInlineView(fixture, fixture.rowOrders.toJSON());
-    const materializeSpy = jest.spyOn(rowOrderVisibility, 'materializeVisibleRowOrders');
+    const materializeSpy = jest.spyOn(rowOrderVisibility, 'readVisibleRowOrders');
     const { result } = renderHook(() => useRowOrdersSelector(), {
       wrapper: createWrapper(fixture),
     });

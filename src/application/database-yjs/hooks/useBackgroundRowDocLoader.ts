@@ -22,8 +22,8 @@ import {
 import { shareEquivalentRowDocRevision } from '@/application/database-yjs/row-doc-revision';
 import {
   getInlineViewRowOrders,
-  materializeVisibleRowOrders,
-  RowOrderVisibilityEntry,
+  getRowPlacements,
+  readVisibleRowOrders,
 } from '@/application/database-yjs/row-order-visibility';
 import { ROW_SYNC_RETRY_DELAYS_MS } from '@/application/database-yjs/row-sync';
 import { getRowKey } from '@/application/database-yjs/row_meta';
@@ -411,15 +411,6 @@ function cancelUnavailableFlush(store: LoaderStore) {
   if (store.unavailableFlushHandle !== null) cancelAnimationFrame(store.unavailableFlushHandle);
   store.unavailableFlushHandle = null;
   store.pendingUnavailableRowIds.clear();
-}
-
-/** The rows a view renders; the inline view's tombstones decide visibility. */
-function readVisibleRowOrders(rowOrders?: YDatabaseRowOrders, inlineRowOrders?: YDatabaseRowOrders) {
-  const rawRowOrders = rowOrders?.toJSON() as RowOrderVisibilityEntry[] | undefined;
-  const canonicalRowOrders =
-    inlineRowOrders === rowOrders ? rawRowOrders : (inlineRowOrders?.toJSON() as RowOrderVisibilityEntry[] | undefined);
-
-  return materializeVisibleRowOrders(rawRowOrders, canonicalRowOrders);
 }
 
 function disposeStoreDoc(store: LoaderStore, rowId: string, doc: YDoc) {
@@ -858,10 +849,14 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
 
     const observesInlineRowOrders = inlineRowOrders !== undefined && inlineRowOrders !== rowOrders;
 
+    const placements = getRowPlacements(rowOrders);
+
+    placements?.observeDeep(handleRowOrdersChange);
     rowOrders.observeDeep(handleRowOrdersChange);
     if (observesInlineRowOrders) inlineRowOrders.observeDeep(handleRowOrdersChange);
 
     return () => {
+      placements?.unobserveDeep(handleRowOrdersChange);
       rowOrders.unobserveDeep(handleRowOrdersChange);
       if (observesInlineRowOrders) inlineRowOrders.unobserveDeep(handleRowOrdersChange);
     };
