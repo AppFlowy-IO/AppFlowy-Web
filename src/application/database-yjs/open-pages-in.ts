@@ -13,8 +13,8 @@ export type OpenPagesIn = 'side_peek' | 'center_peek' | 'full_page';
 
 export const OPEN_PAGES_IN_VALUES: readonly OpenPagesIn[] = ['side_peek', 'center_peek', 'full_page'];
 
-/** Where a record is opened from: a dashboard widget, a chart drill-down, or a view of its own. */
-export type OpenRecordSource = 'dashboard_widget' | 'drilldown' | 'view';
+/** The action or view that opened a record. */
+export type OpenRecordSource = 'dashboard_widget' | 'drilldown' | 'view' | 'new_row';
 
 /** A known stored value, or `null` (absent, empty, unknown or not a string). */
 export function parseOpenPagesIn(raw: unknown): OpenPagesIn | null {
@@ -24,7 +24,8 @@ export function parseOpenPagesIn(raw: unknown): OpenPagesIn | null {
 }
 
 /**
- * A known stored value wins; otherwise records opened from a dashboard widget
+ * New pages open beside the view for title editing. For existing records,
+ * a known stored value wins; otherwise records opened from a dashboard widget
  * or a drill-down open in a side peek. A view's own records follow its
  * layout's interaction default: desktop's grid, board, list, gallery,
  * calendar and chart pass `defaultOpenPagesIn: sidePeek`, while Timeline
@@ -33,6 +34,8 @@ export function parseOpenPagesIn(raw: unknown): OpenPagesIn | null {
  * A mobile context opens records full screen before this resolver runs.
  */
 export function resolveOpenPagesIn(raw: unknown, source: OpenRecordSource, layout?: DatabaseViewLayout): OpenPagesIn {
+  if (source === 'new_row') return 'side_peek';
+
   const stored = parseOpenPagesIn(raw);
 
   if (stored) return stored;

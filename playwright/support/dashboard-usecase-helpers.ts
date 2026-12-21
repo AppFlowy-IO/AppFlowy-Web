@@ -61,7 +61,6 @@ import {
   pickExistingView,
   readDashboardSetting,
   readDatabaseViews,
-  readViewConditions,
   registerDashboardWorld,
   removeGlobalFilterTarget,
   rowColumnPitch,
@@ -1531,24 +1530,12 @@ async function primaryFieldId(page: Page, databaseId: string): Promise<string> {
   }, databaseId);
 }
 
-/**
- * Add a row through a grid widget's inline "+ New page" row (in the widget
- * body: the header's `+ New` tool opens a row page instead, WP09) and type its
- * name into the new row. A filtered widget opens the new row's page instead (its title
- * focused) so the row can be filled in. The widget's effective filters decide
- * (saved, private and global ones, WP07 P0-5), so with any filter active the
- * page is waited for briefly. `viewName` is a use-case view name or a fixture
- * widget label ("Tasks Grid").
- */
+/** Use the grid widget's "New page" button and type directly into the focused row title. */
 export async function addRowInWidget(page: Page, viewName: string, title: string) {
   const widget = widgetLocator(page, viewName);
   const database = fixtureDatabase(page, databaseForLabel(page, viewName));
   const viewId = viewIdForLabel(page, viewName);
   const before = await browserRowIds(page, database.databaseId, viewId);
-  const mayFilter =
-    (await readViewConditions(page, viewId)).filters.length > 0 ||
-    (await widget.getByTestId('database-actions-filter').getAttribute('data-active').catch(() => null)) === 'true' ||
-    (await page.locator('[data-testid="dashboard-global-filter-chip"][data-active="true"]').count()) > 0;
   const button = widget.getByTestId('dashboard-widget-body').getByTestId('grid-new-row');
 
   await button.scrollIntoViewIfNeeded();
@@ -1566,28 +1553,11 @@ export async function addRowInWidget(page: Page, viewName: string, title: string
     .not.toBe('');
   const cell = widget.getByTestId(`grid-cell-${rowId}-${await primaryFieldId(page, database.databaseId)}`);
   const titleInput = rowPage(page).getByTestId('row-title-input');
-  const opensPage =
-    mayFilter &&
-    (await titleInput
-      .waitFor({ state: 'visible', timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false));
 
-  if (opensPage) {
-    await titleInput.click();
-    await page.keyboard.type(title);
-    await expect(titleInput).toContainText(title);
-    await closeRowDetailWithEscape(page);
-    await expect(rowPage(page)).toHaveCount(0, { timeout: USE_CASE_TIMEOUT });
-  } else {
-    await cell.scrollIntoViewIfNeeded();
-    await cell.click();
-    const input = cell.locator('input, textarea, [contenteditable="true"]').first();
-
-    await expect(input).toBeVisible({ timeout: USE_CASE_TIMEOUT });
-    await input.fill(title);
-    await input.press('Enter');
-  }
+  await expect(titleInput).toBeFocused({ timeout: USE_CASE_TIMEOUT });
+  await page.keyboard.type(title);
+  await expect(titleInput).toContainText(title);
+  await closeRowDetailWithEscape(page);
 
   database.rowIds[title] = rowId;
   await expect(cell).toContainText(title, { timeout: USE_CASE_TIMEOUT });

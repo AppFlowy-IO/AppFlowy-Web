@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import translations from '@/@types/translations/en.json';
 import { loadParityFixture } from '@/application/database-yjs/__tests__/dashboard-parity-helpers';
@@ -7,6 +7,7 @@ import GridNewRow from '../GridNewRow';
 
 const newRow = jest.fn(async () => 'row-id');
 const revealCreatedRow = jest.fn();
+const mockDatabase = { isDocumentBlock: false };
 
 jest.mock('react-i18next', () => {
   const i18n = jest.requireActual('i18next').createInstance();
@@ -21,7 +22,7 @@ jest.mock('react-i18next', () => {
 });
 
 jest.mock('@/application/database-yjs', () => ({
-  useDatabaseContext: () => ({ isDocumentBlock: false }),
+  useDatabaseContext: () => mockDatabase,
   useDatabaseFields: () => undefined,
   useDatabaseView: () => undefined,
 }));
@@ -35,7 +36,7 @@ jest.mock('@/application/database-yjs/group-row', () => ({
 }));
 
 jest.mock('@/components/database/grid/useGridContext', () => ({
-  useGridContext: () => ({ lastVisibleRowId: undefined, revealCreatedRow }),
+  useGridContext: () => ({ lastVisibleRowId: 'visible-row', revealCreatedRow }),
 }));
 
 /** `dashboard-parity/widget-content.json` (addendum A6), shared with desktop. */
@@ -57,10 +58,17 @@ describe('GridNewRow (addendum A6)', () => {
     expect(fixture.labels.new_row_label).toBe('New page');
   });
 
-  it('adds a row at the end and reveals it', async () => {
+  it.each([false, true])('opens and reveals the new page (embedded grid: %s)', async (isDocumentBlock) => {
+    jest.clearAllMocks();
+    mockDatabase.isDocumentBlock = isDocumentBlock;
     render(<GridNewRow />);
     fireEvent.click(screen.getByTestId('grid-new-row'));
-    await Promise.resolve();
-    expect(newRow).toHaveBeenCalledWith({ cellsData: {}, tailing: true });
+    await waitFor(() => expect(revealCreatedRow).toHaveBeenCalledTimes(1));
+    expect(newRow).toHaveBeenCalledWith({
+      beforeRowId: isDocumentBlock ? 'visible-row' : undefined,
+      cellsData: {},
+      tailing: !isDocumentBlock,
+      openAfterCreate: true,
+    });
   });
 });

@@ -828,7 +828,9 @@ export function useNewRowDispatch() {
 
         assertCurrent();
 
-        if ((!suppressAutoOpen && shouldOpenRowModal) || openAfterCreate) {
+        if (openAfterCreate) {
+          navigateToRow?.(rowId, undefined, { source: 'new_row' });
+        } else if (!suppressAutoOpen && shouldOpenRowModal) {
           navigateToRow?.(rowId);
         }
 

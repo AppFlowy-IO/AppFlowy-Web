@@ -65,6 +65,9 @@ Web matches Figma in every row below. "Desktop" is what Desktop does today.
 
 ## Web behavior that Desktop does not read
 
+- **New page** opens the new row in side peek with the title ready for typing.
+  The ungrouped tile, group headers, group footers and in-group tiles all use
+  this behavior. Desktop leaves the ungrouped tile's new row closed.
 - **New group keeps the new group visible.** Web stores the new option in
   `shown_empty_group_ids` of the Gallery layout setting (slot `5`) so "Hide
   empty groups" does not hide it while it is empty. Desktop reads that key only
@@ -85,8 +88,6 @@ These follow Desktop and are not listed as differences:
 - Clicking a card opens the row, the action Desktop also offers as its Peek
   button. Figma's toolbar holds only editing actions, so read-only cards show
   no toolbar.
-- The ungrouped "New page" tile creates a row without opening it. Group
-  headers, group footers and in-group tiles open the new row.
 - Grouped cards cannot be reordered by drag.
 - "No groups for {field}" is shown when a grouping leaves nothing visible.
   It comes from Desktop; Figma has no empty state.

@@ -44,7 +44,7 @@ const expandedIcon = (
   />
 );
 
-export function useCreateListGroupRow(groupFieldId?: string, groupId?: string, openAfterCreate = false) {
+export function useCreateListGroupRow(groupFieldId?: string, groupId?: string) {
   const fields = useDatabaseFields();
   const view = useDatabaseView();
   const createRow = useNewRowDispatch();
@@ -52,10 +52,10 @@ export function useCreateListGroupRow(groupFieldId?: string, groupId?: string, o
   return useCallback(async () => {
     await createRow({
       cellsData: getListGroupCellsData(fields, groupFieldId, groupId, view),
-      openAfterCreate,
+      openAfterCreate: true,
       tailing: true,
     });
-  }, [createRow, fields, groupFieldId, groupId, openAfterCreate, view]);
+  }, [createRow, fields, groupFieldId, groupId, view]);
 }
 
 export function ListGroupHeader({
@@ -65,7 +65,6 @@ export function ListGroupHeader({
   group,
   groupConfigId,
   className,
-  openAfterCreate = false,
   variant = 'list',
   onDeleteGroup,
 }: {
@@ -76,7 +75,6 @@ export function ListGroupHeader({
   groupConfigId?: string;
   /** Overrides the List's height and gutter, e.g. for the timeline's 36px rows. */
   className?: string;
-  openAfterCreate?: boolean;
   /**
    * `gallery` follows the Figma gallery group header (node 7435:211111): a 4px
    * gap after the toggle, a 14px medium option tag and count, 24px secondary
@@ -91,7 +89,7 @@ export function ListGroupHeader({
   const toggleCollapsed = useToggleListGroupCollapsedDispatch(groupConfigId);
   const setVisibility = useSetListGroupVisibilityDispatch(groupConfigId, fieldId);
   const clearGrouping = useClearGroupByFieldDispatch();
-  const createRow = useCreateListGroupRow(fieldId, group.id, openAfterCreate);
+  const createRow = useCreateListGroupRow(fieldId, group.id);
   const { pending, run } = useRowCreationAction();
   const isCheckbox = fieldType === FieldType.Checkbox;
   const isChecked = group.id === 'Yes';

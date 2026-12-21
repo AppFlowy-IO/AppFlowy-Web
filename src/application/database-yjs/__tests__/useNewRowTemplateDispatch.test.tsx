@@ -1432,7 +1432,8 @@ describe('useNewRowDispatch atomic publication lifecycle', () => {
     const rowId = await pending;
 
     expect(fixture.createRow).toHaveBeenCalledTimes(1);
-    expect(fixture.navigateToRow).toHaveBeenCalledWith(rowId);
+    expect(fixture.navigateToRow).toHaveBeenCalledTimes(1);
+    expect(fixture.navigateToRow).toHaveBeenCalledWith(rowId, undefined, { source: 'new_row' });
     fixture.database.get(YjsDatabaseKey.views).forEach((view) => {
       expect(view.get(YjsDatabaseKey.row_orders).toJSON()).toEqual([{ id: rowId, height: 36 }]);
     });

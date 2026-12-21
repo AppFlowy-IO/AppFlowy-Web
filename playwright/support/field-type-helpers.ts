@@ -15,6 +15,7 @@ import {
 import { generateRandomEmail } from './test-config';
 import { signInAndWaitForApp } from './auth-flow-helpers';
 import { waitForGridReady, createDatabaseView } from './database-ui-helpers';
+import { closeRowDetail } from './row-detail-helpers';
 
 // Re-export for convenience
 export { generateRandomEmail, FieldType };
@@ -254,6 +255,7 @@ export async function addRows(page: Page, count: number): Promise<void> {
     await button.click();
     await created;
     await expect(button).toBeEnabled();
+    await closeRowDetail(page);
   }
 }
 

@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { waitForRowBodyCompletion } from '../../support/atomic-creation-helpers';
 import { createDatabaseView } from '../../support/database-ui-helpers';
-import { openRowDetail, openRowDetailByRowId, closeRowDetailWithEscape } from '../../support/row-detail-helpers';
+import { openRowDetail, closeRowDetailWithEscape } from '../../support/row-detail-helpers';
 import {
   AddPageSelectors,
   DatabaseGridSelectors,
@@ -166,6 +166,7 @@ test('atomic creation keeps document/sidebar, database tabs and row-page content
   const previousRows = new Set(
     await DatabaseGridSelectors.dataRows(page).evaluateAll((rows) => rows.map((row) => row.getAttribute('data-testid')))
   );
+  const newRowCompletion = waitForRowBodyCompletion(page);
 
   await DatabaseGridSelectors.newRowButton(page).click();
   await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(4);
@@ -174,9 +175,7 @@ test('atomic creation keeps document/sidebar, database tabs and row-page content
   ).find((id) => !previousRows.has(id));
 
   expect(newRowId).toBeTruthy();
-  const newRowCompletion = waitForRowBodyCompletion(page);
-
-  await openRowDetailByRowId(page, newRowId!.replace('grid-row-', ''));
+  await expect(RowDetailSelectors.modal(page)).toHaveAttribute('data-peek-mode', 'side');
   await newRowCompletion;
   const newRowEditor = RowDetailSelectors.modal(page).getByTestId('editor-content').first();
 
@@ -202,12 +201,17 @@ test('atomic creation keeps document/sidebar, database tabs and row-page content
   await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(4);
   expect(atomicRequests).toHaveLength(beforeOffline);
   await page.context().setOffline(false);
+  const reconnectedBody = waitForRowBodyCompletion(page);
+
   await DatabaseGridSelectors.newRowButton(page).click();
   await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(5);
+  await reconnectedBody;
   const reconnectedRequests = atomicRequests.slice(beforeOffline);
 
-  expect(new Set(reconnectedRequests.map((entry) => entry.body)).size).toBe(1);
-  expect(reconnectedRequests.every((entry) => new URL(entry.url).pathname.endsWith('/row/default'))).toBe(true);
+  // Reconnecting creates one row, then the peek opens that row's document.
+  expect(new Set(reconnectedRequests.map((entry) => entry.body)).size).toBe(2);
+  expect(new URL(reconnectedRequests[0].url).pathname).toMatch(/\/row\/default$/);
+  expect(new URL(reconnectedRequests.at(-1)!.url).pathname).toMatch(/\/page-view\/row-document$/);
   await info.attach('creation-phase-timings', {
     body: JSON.stringify(timings, null, 2),
     contentType: 'application/json',

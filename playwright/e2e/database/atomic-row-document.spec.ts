@@ -292,16 +292,6 @@ test('opening an untouched row waits for the server document; body content alone
 
 test('a fresh atomic row opens its page without a preliminary Row full-sync', async ({ page, request }) => {
   await createGrid(page, request);
-  const before = new Set(await DatabaseGridSelectors.dataRows(page).evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute('data-testid'))
-  ));
-
-  await DatabaseGridSelectors.newRowButton(page).click();
-  await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(before.size + 1);
-  const created = (await DatabaseGridSelectors.dataRows(page).evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute('data-testid'))
-  )).find((id) => !before.has(id));
-  const rowId = created!.replace('grid-row-', '');
   const commands = collectCreationCommands(page);
   const replyCodes = collectCreationReplyCodes(page);
 
@@ -313,8 +303,14 @@ test('a fresh atomic row opens its page without a preliminary Row full-sync', as
   const protocol = loadSync(new URL('../../../src/proto/collab.proto', import.meta.url).pathname);
   const requestType = protocol.lookupType('collab.CollabBatchSyncRequest');
   let rowSyncRequests = 0;
+  let rowId = '';
   let documentId = '';
 
+  // The peek starts loading its body as soon as the row command succeeds.
+  await page.route('**/v2/database/*/row/default', async (route) => {
+    rowId = route.request().postDataJSON().row_id;
+    await route.continue();
+  });
   await page.route('**/collab/full-sync/batch{,?**}', async (route) => {
     const body = route.request().postDataBuffer();
     const batch = body ? requestType.decode(body) as unknown as collab.CollabBatchSyncRequest : undefined;
@@ -344,7 +340,10 @@ test('a fresh atomic row opens its page without a preliminary Row full-sync', as
     await route.fulfill({ response });
   });
   try {
-    await openRowDetailByRowId(page, rowId);
+    await DatabaseGridSelectors.newRowButton(page).click();
+    await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(4);
+    await expect(DatabaseGridSelectors.rowById(page, rowId)).toBeVisible();
+    await expect(RowDetailSelectors.titleInput(page)).toBeFocused();
     await expect.poll(() => documentId).not.toBe('');
     expect(rowSyncRequests).toBe(0);
     await expect(page.getByTestId('row-document-loading')).toBeVisible();
@@ -383,6 +382,8 @@ test('new ordinary rows can open an atomic empty page immediately after normal s
       )
     );
 
+    const completion = waitForRowBodyCompletion(page);
+
     await DatabaseGridSelectors.newRowButton(page).click();
     await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(before.size + 1);
     const created = (
@@ -391,9 +392,7 @@ test('new ordinary rows can open an atomic empty page immediately after normal s
       )
     ).find((id) => !before.has(id));
     const rowId = created!.replace('grid-row-', '');
-    const completion = waitForRowBodyCompletion(page);
 
-    await openRowDetailByRowId(page, rowId);
     await completion;
     const editor = editorForRow(page);
     const text = `Body for newly synchronized row ${index}`;

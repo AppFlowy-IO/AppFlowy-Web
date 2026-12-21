@@ -2085,7 +2085,8 @@ function Database(props: Database2Props) {
           rowId,
           viewId || activeViewId,
           permissions ?? { readOnly, canWrite, canComment, canShare },
-          peekSource
+          peekSource,
+          options
         );
         return;
       }
@@ -2119,7 +2120,7 @@ function Database(props: Database2Props) {
         mobile: mobileContext,
         raw: readViewOpenPagesIn(doc, activeViewId),
         layout: readViewLayout(doc, activeViewId),
-        source: options?.source === 'drilldown' ? 'drilldown' : isDashboardWidget ? 'dashboard_widget' : 'view',
+        source: options?.source ?? (isDashboardWidget ? 'dashboard_widget' : 'view'),
       });
 
       const shouldNavigateReadonlyRow = readOnly && props.variant === UIVariant.Publish;
