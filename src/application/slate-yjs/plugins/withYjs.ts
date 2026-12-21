@@ -81,6 +81,10 @@ function prepareLegacyTextEdit(editor: YjsEditor, op: Operation) {
   if (editor.readOnly) return;
   if (op.type === 'insert_node' || op.type === 'remove_node') {
     if (!Text.isText(op.node) || !op.node.text) return;
+  } else if (op.type === 'split_node') {
+    // A partial mark splits its leaf before set_node. Capture the original
+    // selection while both endpoints still map to the unsplit shared text.
+    if (!Text.isText(Editor.node(editor, op.path)[0])) return;
   } else if (op.type !== 'insert_text' && op.type !== 'remove_text' && op.type !== 'set_node') {
     return;
   }

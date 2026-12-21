@@ -198,19 +198,21 @@ it.each([false, true])('preserves concurrent first edits through Undo (language 
   }
 });
 
-it('restores a mid-line caret after undoing the first edit', async () => {
+it.each([4, 6])('restores a mid-line selection ending at %i after the first Undo', async (offset) => {
   const { doc, editor } = legacyRow();
 
   try {
-    const point = { path: [1, 0, 0], offset: 4 };
+    const path = [1, 0, 0];
+    const range = { anchor: { path, offset: 4 }, focus: { path, offset } };
 
-    Transforms.select(editor, point);
+    Transforms.select(editor, range);
     await Promise.resolve();
-    editor.insertText('京都');
+    if (offset === 4) editor.insertText('京都');
+    else editor.addMark('bold', true);
     await Promise.resolve();
     editor.undo();
     expect(Node.string(editor.children[1])).toBe(source);
-    expect(editor.selection).toEqual({ anchor: point, focus: point });
+    expect(editor.selection).toEqual(range);
   } finally {
     editor.disconnect();
     editor.undoManager.destroy();
