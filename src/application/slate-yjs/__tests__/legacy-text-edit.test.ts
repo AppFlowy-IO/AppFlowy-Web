@@ -49,7 +49,7 @@ it.each([
 
   observer.connect();
   try {
-    const before = yDocToSlateContent(doc);
+    const before = Node.string(editor);
     const index = action === 'empty' ? 0 : 1;
     const id = index === 0 ? 'paragraph' : 'code';
     const leaf = [index, 0, 0];
@@ -83,7 +83,9 @@ it.each([
     expect(yDocToSlateContent(peer)).toEqual(after);
     expect(Node.string(observer.children[index])).toBe(expected);
     editor.undo();
-    expect(yDocToSlateContent(doc)).toEqual(before);
+    expect(Node.string(editor)).toBe(before);
+    // Undo restores the original text and marks without deleting the shared container.
+    expect(textMap.get(id).toDelta()).toEqual(index ? [{ insert: source }] : []);
     editor.redo();
     expect(yDocToSlateContent(doc)).toEqual(after);
     expect(Node.string(editor.children[index])).toBe(expected);
@@ -92,6 +94,31 @@ it.each([
     editor.disconnect();
     editor.undoManager.destroy();
     peer.destroy();
+    doc.destroy();
+  }
+});
+
+it.each(['mark', 'insert'])('keeps split leaves in place for a first partial %s', (action) => {
+  const { doc, editor, textMap } = legacyRow();
+
+  try {
+    const path = [1, 0, 0];
+    const end = action === 'mark' ? 6 : 4;
+
+    Transforms.select(editor, { anchor: { path, offset: 4 }, focus: { path, offset: end } });
+    editor.addMark('bold', true);
+    if (action === 'insert') editor.insertText('京都');
+    editor.flushLocalChanges();
+
+    expect(textMap.get('code').toDelta()).toEqual([
+      { insert: source.slice(0, 4) },
+      { insert: action === 'mark' ? '東京' : '京都', attributes: { bold: true } },
+      { insert: source.slice(end) },
+    ]);
+    expect(Node.string(editor.children[1])).toBe(textMap.get('code').toString());
+  } finally {
+    editor.disconnect();
+    editor.undoManager.destroy();
     doc.destroy();
   }
 });
@@ -122,6 +149,71 @@ it('reuses the promoted text when a peer edits the new row', () => {
     editor.disconnect();
     editor.undoManager.destroy();
     peer.destroy();
+    doc.destroy();
+  }
+});
+
+it.each([false, true])('preserves concurrent first edits through Undo (language changed=%s)', (changeLanguage) => {
+  const { doc, editor, textMap } = legacyRow();
+  const peer = new Y.Doc() as YDoc;
+
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+  const other = withYHistory(withYjs(createEditor(), peer, { readOnly: false, localOrigin: CollabOrigin.Local }));
+  const send = (from: Y.Doc, to: Y.Doc) =>
+    Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to)), CollabOrigin.Remote);
+
+  other.connect();
+  try {
+    if (changeLanguage) {
+      const data = JSON.parse(getTestingDocData(doc).blocks.get('code').get(YjsEditorKey.block_data));
+
+      Transforms.setNodes(editor, { data: { ...data, language: 'javascript' } }, { at: [1] });
+      editor.flushLocalChanges();
+      editor.undoManager.stopCapturing();
+    }
+    const ids = [doc.clientID, peer.clientID];
+
+    Transforms.insertText(editor, '京都 ', { at: Editor.start(editor, [1, 0]) });
+    editor.flushLocalChanges();
+    Transforms.insertText(other, ' 부산', { at: Editor.end(other, [1, 0]) });
+    other.flushLocalChanges();
+    send(peer, doc);
+    send(doc, peer);
+    expect([doc.clientID, peer.clientID]).toEqual(ids);
+    expect(textMap.get('code').toString()).toBe('京都 ' + source + ' 부산');
+    expect(Node.string(editor.children[1])).toBe(textMap.get('code').toString());
+    expect(other.children).toEqual(editor.children);
+    editor.undo();
+    send(doc, peer);
+    expect(textMap.get('code').toString()).toBe(source + ' 부산');
+    expect(other.children).toEqual(editor.children);
+    expect(yDocToSlateContent(peer)).toEqual(yDocToSlateContent(doc));
+  } finally {
+    other.disconnect();
+    other.undoManager.destroy();
+    editor.disconnect();
+    editor.undoManager.destroy();
+    peer.destroy();
+    doc.destroy();
+  }
+});
+
+it('restores a mid-line caret after undoing the first edit', async () => {
+  const { doc, editor } = legacyRow();
+
+  try {
+    const point = { path: [1, 0, 0], offset: 4 };
+
+    Transforms.select(editor, point);
+    await Promise.resolve();
+    editor.insertText('京都');
+    await Promise.resolve();
+    editor.undo();
+    expect(Node.string(editor.children[1])).toBe(source);
+    expect(editor.selection).toEqual({ anchor: point, focus: point });
+  } finally {
+    editor.disconnect();
+    editor.undoManager.destroy();
     doc.destroy();
   }
 });

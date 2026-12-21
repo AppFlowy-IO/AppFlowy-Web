@@ -5,6 +5,7 @@ import type { FirstBodyOwner } from '@/application/row-document/first-body-owner
 import { translateYEvents } from '@/application/slate-yjs/utils/applyToSlate';
 import { applyToYjs } from '@/application/slate-yjs/utils/applyToYjs';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
+import { promoteLegacyText } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { ensureValidSelection, isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { BlockData, CollabOrigin, YjsEditorKey, YSharedRoot } from '@/application/types';
 
@@ -75,9 +76,9 @@ export const YjsEditor = {
 };
 
 // Legacy blocks render data.delta with the block ID as their temporary textId.
-// Queue the data change before the first leaf edit so applyToYjs creates Y.Text
-// in the same transaction. Opening or selecting a block must stay read-only.
-function prepareLegacyTextEdit(editor: Editor, op: Operation) {
+// Opening or selecting a block must stay read-only.
+function prepareLegacyTextEdit(editor: YjsEditor, op: Operation) {
+  if (editor.readOnly) return;
   if (op.type === 'insert_node' || op.type === 'remove_node') {
     if (!Text.isText(op.node) || !op.node.text) return;
   } else if (op.type !== 'insert_text' && op.type !== 'remove_text' && op.type !== 'set_node') {
@@ -92,9 +93,8 @@ function prepareLegacyTextEdit(editor: Editor, op: Operation) {
   const row = block.children[op.path[op.path.length - 2]];
 
   if (!Element.isElement(row) || row.textId !== block.blockId) return;
-  const { delta: _delta, ...data } = block.data as BlockData;
-
-  Transforms.setNodes(editor, { data }, { at: blockPath });
+  editor.flushLocalChanges();
+  promoteLegacyText(editor.sharedRoot, block.blockId, block.data as BlockData);
 }
 
 export function withYjs<T extends Editor>(

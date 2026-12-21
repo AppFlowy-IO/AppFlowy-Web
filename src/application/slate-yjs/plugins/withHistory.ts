@@ -3,6 +3,7 @@ import { ReactEditor } from 'slate-react';
 import * as Y from 'yjs';
 
 import { relativeRangeToSlateRange, slateRangeToRelativeRange } from '@/application/slate-yjs/utils/positions';
+import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
 import { isValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { getDocument } from '@/application/slate-yjs/utils/yjs';
 import { CollabOrigin } from '@/application/types';
@@ -62,11 +63,9 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     captureTimeout: 200,
   });
 
-  const { onChange } = e;
+  const { onChange, applyRemoteEvents } = e;
 
-  e.onChange = () => {
-    onChange();
-
+  const rememberSelection = () => {
     const selection = e.selection;
 
     try {
@@ -76,6 +75,17 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
     } catch (e) {
       //console.error(e);
     }
+  };
+
+  e.onChange = () => {
+    onChange();
+    rememberSelection();
+  };
+
+  e.applyRemoteEvents = (events, transaction) => {
+    applyRemoteEvents(events, transaction);
+    // The caret can only be anchored in the shared text after promotion.
+    if (transaction.origin === LEGACY_TEXT_PROMOTION) rememberSelection();
   };
 
   const handleStackItemChanged = ({ stackItem }: HistoryStackEvent) => {
