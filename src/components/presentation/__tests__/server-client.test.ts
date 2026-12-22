@@ -832,6 +832,23 @@ describe('a sign-in in another tab while a job runs', () => {
     expect(new Set(sent().filter((call) => call.startsWith('POST'))).size).toBe(1);
   });
 
+  test.each([
+    ['of the same member leaves Cancel working', 'slide-owner', 1],
+    ['of another member does not cancel the job', 'other-user', 0],
+  ])('%s', async (_, actor, cancels) => {
+    const click = new AbortController();
+
+    during('slides', () => undefined);
+    const result = expect(createGenerationRunner()({ ...input, task: 'slides', requestId: 'request' }, click.signal)).rejects.toMatchObject({ name: 'AbortError' });
+
+    await jest.advanceTimersByTimeAsync(500);
+    renew();
+    mockActor = actor;
+    click.abort();
+    await result;
+    expect(sent().filter((call) => call === `DELETE ${id}`)).toHaveLength(cancels);
+  });
+
   test('of another member ends the request without another call', async () => {
     during('slides', () => { renew(); mockActor = 'other-user'; });
     const result = expect(createGenerationRunner()({ ...input, task: 'slides', requestId: 'request' })).rejects.toMatchObject({ name: 'AbortError' });

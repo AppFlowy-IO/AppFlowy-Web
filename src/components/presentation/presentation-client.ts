@@ -412,7 +412,8 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
   } catch (error) {
     const detached = job.kind === 'slides' && signal?.reason === DETACH_SLIDE_OBSERVER;
 
-    if (signal?.aborted && !detached && !terminal(job) && isTokenSessionCurrent(session)) {
+    // The same member may cancel after another tab renewed the sign-in, but nobody else may.
+    if (signal?.aborted && !detached && !terminal(job) && captureTokenSession().userId === session.userId) {
       try { onJob?.(await cancelJob(scope, job.id)); } catch { /* Keep the durable key so a retry can recover an uncertain cancellation. */ }
     }
 
