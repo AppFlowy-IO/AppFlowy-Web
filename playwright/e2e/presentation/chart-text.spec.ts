@@ -33,6 +33,14 @@ test('a chart shows all of its numbers and names', async ({ page }, testInfo) =>
       while (walker.nextNode()) {
         const node = walker.currentNode as Text;
         const clip = clipOf(node.parentElement as Element);
+        const lines = document.createRange();
+        // An ellipsis hides the lines below its box.
+        const end = Math.min((node.parentElement as Element).getBoundingClientRect().bottom, clip.bottom);
+
+        lines.selectNodeContents(node);
+        // The last five pixels of a line are below its letters.
+        for (const line of lines.getClientRects())
+          if (line.top < end - 5 && line.bottom > clip.bottom + 5) report('half of', node.data);
 
         for (const number of node.data.matchAll(/\S*\d\S*/g)) {
           const range = document.createRange();

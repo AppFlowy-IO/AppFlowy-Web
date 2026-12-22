@@ -89,8 +89,8 @@ const plain = [
   // A name that needs one line more than the server reserved.
   { font: 'Courier New', unit: '$', first: 1250000, height: 345, labels: regions.slice(4) },
   { font: 'Verdana', unit: '$', first: 1250000, height: 300, horizontal: true },
-  // A unit that needs more lines than a row has.
-  { font: 'Georgia', unit: 'customers', first: 12500, height: 240, horizontal: true },
+  // A number and a unit that need three lines in a low row.
+  { font: 'Georgia', unit: 'active accounts', first: 12500, height: 240, horizontal: true },
 ];
 const elements = plain.map(
   ({ first, height, labels = [...regions.slice(0, 4), 'Other'], ...chart }, index): SceneElement => ({

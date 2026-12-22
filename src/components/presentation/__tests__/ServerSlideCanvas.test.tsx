@@ -356,6 +356,35 @@ test.each([
   }
 });
 
+test.each([
+  { height: 250, rows: 5, lines: 3 },
+  { height: 240, rows: 6, lines: 2 },
+])('a number and its unit have $lines whole lines when $rows rows share $height px', async ({ height, rows, lines }) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal: true, unit: 'active accounts', bounds: { x: 64, y: 280, width: 580, height },
+        items: ['A', 'B', 'C', 'D', 'E', 'F'].slice(0, rows).map((label, index) => ({ label, value: 12500 + index, sourceId: label })),
+        font: 'Arial', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const numbers = await screen.findAllByText('12,500');
+
+  expect(numbers).toHaveLength(2);
+  for (const number of numbers) {
+    const box = number.parentElement!;
+
+    expect(box.textContent).toBe('12,500 active accounts');
+    expect(linesOf(box)).toBe(lines);
+    // The edges of a line are empty, so the last one may stand 3 px lower than the row.
+    expect(lines * 16 * Number(box.style.lineHeight)).toBeLessThanOrEqual(height / rows + 3);
+  }
+});
+
 test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })
