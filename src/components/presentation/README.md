@@ -219,8 +219,9 @@ are written in the code. The mind map, style settings and prompt administration 
 
 Generation and regeneration open the finished preview directly. Editing the brief does not trigger an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
 
-Cloud can return `PRESENTATION_FILE_INVALID` during template upload, preview or PowerPoint export.
-Web keeps the error code and displays a localized recovery suggestion for the operation that failed.
+Cloud can return `PRESENTATION_FILE_INVALID` during template upload, preview, generation or PowerPoint
+export. Web keeps the error code and displays a localized recovery suggestion for the operation that
+failed.
 
 Reopening an imported-template deck restores its exact immutable style version, including layouts,
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new

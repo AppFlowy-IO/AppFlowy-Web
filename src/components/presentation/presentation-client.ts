@@ -373,7 +373,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
 
           // A failed job reports why through its reason, such as an AI provider without credit.
           const upgradeRequired = presentationQuotaReason(reason);
-          const message = presentationErrorMessage(reason, job.kind === 'export' ? 'export' : 'preview');
+          const message = presentationErrorMessage(reason, job.kind);
 
           throw new PresentationAPIError(message ?? jobFailedMessage(job.kind), reason, upgradeRequired ? 402 : 409, false, { jobId: job.id, state: job.state, ...(upgradeRequired && { upgradeRequired }) });
         }

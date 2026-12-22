@@ -95,7 +95,7 @@ export const PRESENTATION_MESSAGES = {
 
 type Message = keyof typeof PRESENTATION_MESSAGES;
 
-export type FileOperation = 'template' | 'export' | 'preview';
+export type FileOperation = 'template' | 'preview' | JobStatus['kind'];
 
 /** Reason codes with wording of their own. Every other code gets a general sentence. */
 const REASONS: Readonly<Record<string, Message>> = {
@@ -196,17 +196,17 @@ const REASONS: Readonly<Record<string, Message>> = {
   JOB_CANCELED: 'canceled',
 };
 
-/** Cloud uses the same reason for a template import, a preview and a PowerPoint export. */
-const FILE_INVALID: Record<FileOperation, Message> = {
-  template: 'templateInvalid',
-  export: 'exportFailed',
-  preview: 'fileInvalid',
-};
-
 const JOB_FAILED: Record<JobStatus['kind'], Message> = {
   slides: 'slidesFailed',
   mindmap: 'mapFailed',
   export: 'exportFailed',
+};
+
+/** Cloud uses the same reason for a template import, a preview and the file that a job makes. */
+const FILE_INVALID: Record<FileOperation, Message> = {
+  ...JOB_FAILED,
+  template: 'templateInvalid',
+  preview: 'fileInvalid',
 };
 
 /** In the reader's language. Call it on each failure, after the active workspace language has loaded. */

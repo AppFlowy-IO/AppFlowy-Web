@@ -454,8 +454,9 @@ test.each([
   ['mindmap', 'We couldn’t create the mind map. Please try again.'],
   ['export', 'We couldn’t create the PowerPoint file. Please try exporting again.'],
 ] as const)('a failed %s job without readable text says what could not be made', async (kind, message) => {
-  await expect(waitForJob(scope, { ...job, kind, state: 'failed', errorReason: 'SOME_FUTURE_REASON' }))
-    .rejects.toMatchObject({ code: 'SOME_FUTURE_REASON', message });
+  // An invalid file of a job was never saved, so there is nothing to reopen.
+  for (const errorReason of ['SOME_FUTURE_REASON', 'PRESENTATION_FILE_INVALID'])
+    await expect(waitForJob(scope, { ...job, kind, state: 'failed', errorReason })).rejects.toMatchObject({ code: errorReason, message });
 });
 
 test('polling backs off and keeps following the job through transient status failures', async () => {
