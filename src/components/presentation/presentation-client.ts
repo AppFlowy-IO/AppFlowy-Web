@@ -187,8 +187,8 @@ async function listPageDecks(scope: PresentationScope, signal?: AbortSignal): Pr
   return decks.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
-/** The catalog lists the decks of every member, without their authors. Only the author of a job
- * can read its progress. A deck that cannot be checked counts as somebody else's. */
+/** Only the author of a job can read its progress. A deck that cannot be checked counts as
+ * somebody else's. */
 async function isOwnDeck(scope: PresentationScope, deck: ArtifactSummary, signal?: AbortSignal): Promise<boolean> {
   try {
     const { generationJobId } = await readArtifact(scope, deck.id, deck.version, signal);
@@ -201,28 +201,38 @@ async function isOwnDeck(scope: PresentationScope, deck: ArtifactSummary, signal
 }
 
 /** Limits the reads on a page where other members keep making decks. */
-const UNOPENED_DECK_CHECKS = 3;
+const AUTHOR_CHECKS = 3;
+
+/** The list holds the decks of every member. An older server does not say whose they are, so
+ * the newest ones are checked. */
+async function newestOwnDeck(scope: PresentationScope, decks: ArtifactSummary[], signal?: AbortSignal): Promise<ArtifactSummary | undefined> {
+  if (decks.some((deck) => deck.own !== undefined)) return decks.find((deck) => deck.own);
+  const newest = decks.slice(0, AUTHOR_CHECKS);
+  const own = await Promise.all(newest.map((deck) => isOwnDeck(scope, deck, signal)));
+
+  return newest.find((_, index) => own[index]);
+}
 
 /**
- * Opening a deck saves it in the session. A deck of this member that is newer than the session
- * therefore finished after its panel closed, perhaps on another device, and was never opened.
+ * Opening a deck selects it in the session. A deck of this member that is newer than the session
+ * therefore finished after its panel closed, perhaps on another device, and was never opened. It
+ * comes before the selected deck. If the session selects nothing on this page, the member's
+ * newest deck opens, and the newest one of another member only if there is none.
  */
 async function restorePageDeck(scope: PresentationScope, session: StoredSession | null | undefined, signal?: AbortSignal) {
   const decks = await listPageDecks(scope, signal);
   // The session is workspace-wide. Only restore a deck in this page's authorized catalog.
   const selected = session ? decks.find((deck) => deck.id === session.payload.artifact?.id) : undefined;
-  const candidates = session && selected
-    ? decks.filter((deck) => Date.parse(deck.createdAt) > Date.parse(session.updatedAt)).slice(0, UNOPENED_DECK_CHECKS) : [];
-  const own = await Promise.all(candidates.map((deck) => isOwnDeck(scope, deck, signal)));
-  const unopened = candidates.find((_, index) => own[index]);
+  const own = await newestOwnDeck(scope, session && selected
+    ? decks.filter((deck) => Date.parse(deck.createdAt) > Date.parse(session.updatedAt)) : decks, signal);
   let unreadable = false;
 
-  for (const item of [unopened, selected ?? decks[0]]) {
+  for (const item of new Set([own, selected ?? decks[0]])) {
     if (!item) continue;
     try {
       const deck = await loadSavedDeck(scope, item.id, item.version, signal);
 
-      return { deck, unopened: item === unopened, unreadable };
+      return { deck, unopened: !!selected && item === own, unreadable };
     } catch (error) {
       if (aborted(error, signal)) throw error;
       unreadable = true;

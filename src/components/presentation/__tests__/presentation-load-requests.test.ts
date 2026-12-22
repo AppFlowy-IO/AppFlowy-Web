@@ -141,23 +141,30 @@ test('PPT loads independently of a missing saved mind map without clearing its s
   expect(mockRequest).toHaveBeenCalledTimes(4);
 });
 
-describe('a deck that finished after its panel closed', () => {
-  const deck = (id: string, createdAt: string) => ({ id, kind: 'deck', version: 3, createdAt, origin: 'ai', sourceRevision: 'revision', company: false });
-  const selected = deck('selected', '2026-10-27T00:00:00Z');
+describe.each([['that marks own decks', true], ['of an older release', false]])('the deck that opens on a server %s', (_, marks) => {
+  /** `own` is null for an imported deck, which no job made. */
+  const deck = (id: string, hour: number, own: boolean | null = true) => ({
+    id, kind: 'deck', version: 3, createdAt: `2026-10-28T${hour}:00:00Z`, origin: 'ai', sourceRevision: 'revision', company: false, own,
+  });
+  const selected = deck('selected', 10);
 
   /** Cloud lists the decks of every member, but reports progress only to the author of a job. */
-  function serve(decks: ReturnType<typeof deck>[], own: string[], savedAt = '2026-10-28T12:00:00.123456Z', unreadable: string[] = []) {
+  function serve(decks: ReturnType<typeof deck>[], { selects = 'selected', savedAt = '2026-10-28T12:00:00.123456Z', unreadable = [] as string[] } = {}) {
+    const listed = marks ? decks : decks.map(({ own: _own, ...item }) => item);
+
     mockRequest.mockImplementation((config: AxiosRequestConfig) => {
       const [, kind, id, part] = config.url!.replace(root, '').split('/');
 
       if (kind === 'status') return ok(status);
-      if (kind === 'session') return ok({ revision: 2, updatedAt: savedAt, payload: { artifact: { id: selected.id, version: 3 } } });
+      if (kind === 'session') return ok({ revision: 2, updatedAt: savedAt, payload: { artifact: { id: selects, version: 3 } } });
       if (kind === 'styles') return ok({ items: [], nextCursor: null });
       // Two catalog pages, in no particular order of dates.
-      if (kind === 'decks') return ok(config.params.after ? { items: decks.slice(1), nextCursor: null } : { items: decks.slice(0, 1), nextCursor: 'more' });
+      if (kind === 'decks') return ok(config.params.after ? { items: listed.slice(1), nextCursor: null } : { items: listed.slice(0, 1), nextCursor: 'more' });
       if (part === 'scene' && unreadable.includes(id)) return denied();
-      if (kind === 'artifacts') return ok(part === 'scene' ? scene : { ...artifact(id, plan), generationJobId: `job-of-${id}` });
-      if (kind === 'jobs' && part === 'events' && own.includes(id)) return Promise.resolve({
+      const made = decks.find((item) => id === item.id || id === `job-of-${item.id}`);
+
+      if (kind === 'artifacts') return ok(part === 'scene' ? scene : { ...artifact(id, plan), generationJobId: made?.own === null ? null : `job-of-${id}` });
+      if (kind === 'jobs' && part === 'events' && made?.own) return Promise.resolve({
         status: 200, headers: { 'content-type': 'text/event-stream' },
         data: new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id, stage: 'done' })}\n\n`)); stream.close(); } }),
       });
@@ -167,41 +174,72 @@ describe('a deck that finished after its panel closed', () => {
     return loadPresentation(scope, undefined, true, false);
   }
 
-  test('opens on the next visit instead of the older selection', async () => {
-    const loaded = await serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished']);
+  test('is one that finished after its panel closed instead of the older selection', async () => {
+    const loaded = await serve([selected, deck('finished', 13)]);
 
     expect(loaded).toMatchObject({ deck: { id: 'finished', version: 3 }, unopened: true });
   });
 
-  test('gives way to the newest one when several finished', async () => {
-    const loaded = await serve([deck('newest', '2026-10-28T15:00:00Z'), deck('older', '2026-10-28T13:00:00Z'), selected], ['job-of-older', 'job-of-newest']);
+  test('is the newest one when several finished', async () => {
+    const loaded = await serve([deck('newest', 15), deck('older', 13), selected]);
 
     expect(loaded).toMatchObject({ deck: { id: 'newest' }, unopened: true });
   });
 
   test('is found behind a newer deck that another member made', async () => {
-    const loaded = await serve([deck('colleague', '2026-10-28T15:00:00Z'), selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished']);
+    const loaded = await serve([deck('colleague', 15, false), selected, deck('finished', 13)]);
 
     expect(loaded).toMatchObject({ deck: { id: 'finished' }, unopened: true });
   });
 
-  test('another member’s newer deck does not replace the selection', async () => {
-    const loaded = await serve([selected, deck('colleague', '2026-10-28T13:00:00Z')], []);
+  test.each([['another member made', false], ['somebody imported', null]])('stays the selection when %s a newer one', async (_, own) => {
+    const loaded = await serve([selected, deck('colleague', 13, own)]);
 
     expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
   });
 
-  test('leaves the older selection open when it cannot be read', async () => {
-    const loading = serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished'], undefined, ['finished']);
+  test('is the older selection when the finished one cannot be read', async () => {
+    const loading = serve([selected, deck('finished', 13)], { unreadable: ['finished'] });
 
     await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' }, unopened: false, unreadable: expect.stringContaining('latest presentation') });
   });
 
-  test('a selection saved after it finished is kept without further reads', async () => {
-    const loaded = await serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished'], '2026-10-28T14:00:00Z');
+  test('stays a selection made after another one finished, without further reads', async () => {
+    const loaded = await serve([selected, deck('finished', 13)], { savedAt: '2026-10-28T14:00:00Z' });
 
     expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
     expect(calls().some((call) => call.includes('finished'))).toBe(false);
+  });
+
+  test('is the member’s newest one when the session selects a deck of another page', async () => {
+    const loaded = await serve([deck('older', 10), deck('mine', 11), deck('colleague', 13, false)], { selects: 'other-page' });
+
+    // The next visit finds it in the same way, so the selection of the other page stays.
+    expect(loaded).toMatchObject({ deck: { id: 'mine' }, unopened: false });
+  });
+
+  test('is the page’s newest one when nothing is selected and the member made none', async () => {
+    const loaded = await serve([deck('older', 10, false), deck('newer', 11, false)], { selects: 'other-page' });
+
+    expect(loaded).toMatchObject({ deck: { id: 'newer' }, unopened: false, unreadable: '' });
+  });
+
+  test('is read once when it cannot be opened', async () => {
+    const loaded = await serve([deck('mine', 11), deck('older', 10, false)], { selects: 'other-page', unreadable: ['mine'] });
+
+    expect(loaded.deck).toBeUndefined();
+    expect(loaded).toMatchObject({ unopened: false, unreadable: expect.stringContaining('latest presentation') });
+    expect(calls().filter((call) => call.endsWith('/mine/scene'))).toHaveLength(1);
+  });
+
+  test('needs few reads on a page where other members keep making decks', async () => {
+    await serve([selected, ...[13, 14, 15, 16, 17].map((hour) => deck(`colleague-${hour}`, hour, false))]);
+    const reads = calls().filter((call) => call.includes('colleague')).map((call) => call.replace(`GET ${root}`, ''));
+
+    expect(reads.sort()).toEqual(marks ? [] : [
+      '/artifacts/colleague-15', '/artifacts/colleague-16', '/artifacts/colleague-17',
+      '/jobs/job-of-colleague-15/events', '/jobs/job-of-colleague-16/events', '/jobs/job-of-colleague-17/events',
+    ]);
   });
 });
 

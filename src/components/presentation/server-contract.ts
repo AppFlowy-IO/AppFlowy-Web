@@ -134,6 +134,8 @@ export interface ArtifactSummary {
   company?: boolean;
   id: string; kind: 'deck' | 'map' | 'style'; version: number; createdAt: string;
   origin: string | null; sourceRevision: string | null;
+  /** Whether this member made it. Null if no job did. An older server does not send it. */
+  own?: boolean | null;
 }
 export interface ArtifactPage { items: ArtifactSummary[]; nextCursor: string | null; }
 export interface PresentationSession {

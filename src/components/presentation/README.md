@@ -49,8 +49,10 @@ when the source revision still matches. **Back to presentation** returns to the 
 The session selects the deck that opens. Opening a deck saves it there, so a deck that is newer
 than the session finished after its panel closed. If the signed-in member generated it, it opens in
 place of the older selection, also in another tab or on another device, and becomes the selection.
-The deck list names no author. Web asks for the progress of the deck's job, which Cloud reports
-only to the author. It checks the three newest decks at most.
+If the session selects no deck of this page, the member's newest deck opens, or else the newest one
+of another member. The selection does not change then.
+The deck list marks the member's decks with `own`. An older server does not. There Web asks for the
+progress of the deck's job, which Cloud reports only to the author, for the three newest decks at most.
 
 One deck or template that cannot be read does not block the panel. Settings open without it, and a
 notice says what is missing and offers **Try again**. That reads the decks and templates once more
