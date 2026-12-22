@@ -227,7 +227,7 @@ test('memoized thumbnails do not re-render when only the selected slide changes'
     );
   }
 
-  // Each canvas render reads the scene context once.
+  // Each canvas render reads two contexts once, the scene and the translations.
   const reads = jest.spyOn(jest.requireActual<typeof import('react')>('react'), 'useContext');
 
   render(<Workflow />);
@@ -236,7 +236,7 @@ test('memoized thumbnails do not re-render when only the selected slide changes'
   fireEvent.click(screen.getByRole('button', { name: 'Select second' }));
   expect(screen.getAllByText('Second slide')).toHaveLength(2);
   // Only the main canvas, whose index changed, rendered again.
-  expect(reads).toHaveBeenCalledTimes(1);
+  expect(reads).toHaveBeenCalledTimes(2);
   reads.mockRestore();
 });
 

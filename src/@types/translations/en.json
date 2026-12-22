@@ -6019,6 +6019,10 @@
     "fewerThemes": "Show fewer themes",
     "upgradeRequired": "Upgrade to continue",
     "limit": "Slide limit reached",
-    "upgradePro": "Upgrade to Pro"
+    "upgradePro": "Upgrade to Pro",
+    "deck": {
+      "slide": "Slide {{number}} of {{total}}",
+      "titledSlide": "Slide {{number}} of {{total}}: {{title}}"
+    }
   }
 }

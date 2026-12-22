@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import './init-presentation-i18n';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 
 import { getArtifactAsset, getArtifactScene } from '../presentation-client';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from '../ServerSlideCanvas';
@@ -100,6 +101,37 @@ test('renders saved geometry and shares one authorized image read across preview
   unmount();
   expect(signal?.aborted).toBe(true);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
+});
+
+test('a screen reader gets each slide as a named group with its title as a heading', async () => {
+  const [title] = scene.slides[0].elements;
+  const table = { id: 'table', kind: 'table', bounds: title.bounds, columns: ['Region'], rows: [['North']], accent: '112233', color: '112233', font: 'Arial' };
+  const slides = [
+    { ...scene.slides[0], elements: [{ ...title, text: 'R&D budget' }, table] },
+    // Cloud leaves an empty title in place, and the exported file does not call that a title either.
+    { ...scene.slides[0], id: 'two', elements: [{ ...title, text: ' ' }, { ...title, id: 'message', text: 'Thank you' }] },
+  ] as DeckScene['slides'];
+  const view = (index: number) => (
+    <ServerSlideSceneProvider scope={scope} deck={deck}>
+      <ServerSlideCanvas index={index} />
+      {/* The button around a thumbnail names it. */}
+      <ServerSlideCanvas index={index} miniature />
+    </ServerSlideSceneProvider>
+  );
+
+  jest.mocked(getArtifactScene).mockResolvedValue({ ...scene, slides });
+  const { rerender } = render(view(0));
+  const slide = await screen.findByRole('group', { name: 'Slide 1 of 2: R&D budget' });
+  const announced = slide.querySelector('[aria-live="polite"]')!;
+
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('R&D budget');
+  expect(within(slide).getByRole('table', { name: 'R&D budget' })).toBeTruthy();
+  rerender(view(1));
+  expect(screen.getByRole('group', { name: 'Slide 2 of 2' })).toBe(slide);
+  expect(screen.queryByRole('heading')).toBeNull();
+  // The same element changes its text, which is what makes a screen reader read it.
+  expect(slide.contains(announced)).toBe(true);
+  expect(announced.textContent).toBe('Slide 2 of 2');
 });
 
 test('does not retain private content when a new workspace read is rejected', async () => {

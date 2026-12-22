@@ -195,6 +195,11 @@ Each asset revision publishes only to its own mounted image copies, so image arr
 leave unrelated images, text and slide geometry untouched. Presenter shortcuts preserve native
 Space activation on buttons and ignore handled events, modified keys and other dialogs.
 
+For a screen reader the full slide is a group named by its number and title, with the title as a
+heading. A chart has its names and numbers as its description, and a table keeps its column headers.
+A live region in the slide reads the name of each new slide; it is not in the presenter's footer,
+which fullscreen hides. A thumbnail has none of this, because its button names it.
+
 ## Editing and compatibility
 
 Generation and regeneration open the finished preview directly. Editing the brief does not trigger an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.

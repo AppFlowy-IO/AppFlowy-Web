@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { useAppThemeMode } from '@/components/main/useAppThemeMode';
 import SlidesWorkflow from '@/components/presentation/SlidesWorkflow';
+import '@/i18n/config';
 
 import type { Theme } from '@/components/presentation/server-contract';
 import type { DeckScene } from '@/components/presentation/server-scene';
@@ -26,9 +27,9 @@ const theme: Theme = {
 };
 const plan: StoryPlan = {
   title: 'Saved deck',
-  slides: Array.from({ length: 3 }, (_, index) => ({
+  slides: ['Overview', 'Research & development', 'Next steps'].map((title, index) => ({
     id: `slide-${index}`,
-    title: `Slide ${index + 1}`,
+    title,
     layout: 'title',
     message: '',
     points: [],
@@ -118,4 +119,5 @@ function Fixture() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture />);
+// As in the app, the panel waits for its translations inside a boundary.
+createRoot(document.getElementById('root')!).render(<Suspense fallback={null}><Fixture /></Suspense>);

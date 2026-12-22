@@ -6034,6 +6034,10 @@
     "fewerThemes": "表示するテーマを減らす",
     "upgradeRequired": "続けるにはアップグレードしてください",
     "limit": "スライドの上限に達しました",
-    "upgradePro": "Pro にアップグレード"
+    "upgradePro": "Pro にアップグレード",
+    "deck": {
+      "slide": "スライド {{number}}/{{total}}",
+      "titledSlide": "スライド {{number}}/{{total}}：{{title}}"
+    }
   }
 }

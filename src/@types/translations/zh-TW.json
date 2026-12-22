@@ -2417,7 +2417,11 @@
     "fewerThemes": "收合佈景主題",
     "upgradeRequired": "升級後繼續",
     "limit": "已達投影片張數上限",
-    "upgradePro": "升級至專業版"
+    "upgradePro": "升級至專業版",
+    "deck": {
+      "slide": "第 {{number}} 張投影片，共 {{total}} 張",
+      "titledSlide": "第 {{number}} 張投影片，共 {{total}} 張：{{title}}"
+    }
   },
   "inlineComment": {
     "comments": "留言",

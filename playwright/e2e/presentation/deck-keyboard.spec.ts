@@ -1,13 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test('presenter buttons retain native Space activation and arrows keep navigating', async ({ page }) => {
-  const errors: string[] = [];
-
-  page.on('pageerror', (error) => errors.push(error.message));
-  // Keep the controls visible and exercise dialog keyboard behavior independently of browser fullscreen policy.
-  await page.addInitScript(() => {
-    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
-  });
+async function openDeck(page: Page) {
   await page.route('**/presentation-deck-fixture', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -23,6 +16,17 @@ test('presenter buttons retain native Space activation and arrows keep navigatin
   );
   await page.goto('/presentation-deck-fixture');
   await page.getByRole('button', { name: 'Open saved deck' }).click();
+}
+
+test('presenter buttons retain native Space activation and arrows keep navigating', async ({ page }) => {
+  const errors: string[] = [];
+
+  page.on('pageerror', (error) => errors.push(error.message));
+  // Keep the controls visible and exercise dialog keyboard behavior independently of browser fullscreen policy.
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+  });
+  await openDeck(page);
   const presenter = page.locator('.ps-presenter');
 
   await expect(presenter).toContainText('1 / 3');
@@ -43,4 +47,18 @@ test('presenter buttons retain native Space activation and arrows keep navigatin
   await expect(presenter).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Present', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('a screen reader hears the new slide in fullscreen, where the controls are hidden', async ({ page }) => {
+  await openDeck(page);
+  const presenter = page.locator('.ps-presenter');
+
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className ?? '')).toContain('ps-presenter');
+  await expect(presenter.locator('footer')).toBeHidden();
+  await page.keyboard.press('ArrowRight');
+  const slide = presenter.getByRole('group', { name: 'Slide 2 of 3: Research & development', exact: true });
+
+  await expect(slide.locator('[aria-live="polite"]')).toHaveText('Slide 2 of 3: Research & development');
+  await expect(slide.locator('[aria-live="polite"]')).toBeVisible();
+  await expect(slide.getByRole('heading', { name: 'Research & development', exact: true })).toBeVisible();
 });

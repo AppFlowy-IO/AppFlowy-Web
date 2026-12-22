@@ -3860,7 +3860,11 @@
     "fewerThemes": "테마 접기",
     "upgradeRequired": "계속하려면 업그레이드하세요",
     "limit": "슬라이드 한도에 도달했습니다",
-    "upgradePro": "Pro로 업그레이드"
+    "upgradePro": "Pro로 업그레이드",
+    "deck": {
+      "slide": "슬라이드 {{number}}/{{total}}",
+      "titledSlide": "슬라이드 {{number}}/{{total}}: {{title}}"
+    }
   },
   "inlineComment": {
     "comments": "댓글",

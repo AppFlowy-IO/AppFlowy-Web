@@ -2873,7 +2873,11 @@
     "fewerThemes": "收起主题",
     "upgradeRequired": "升级后继续",
     "limit": "已达幻灯片数量上限",
-    "upgradePro": "升级到专业版"
+    "upgradePro": "升级到专业版",
+    "deck": {
+      "slide": "第 {{number}} 张幻灯片，共 {{total}} 张",
+      "titledSlide": "第 {{number}} 张幻灯片，共 {{total}} 张：{{title}}"
+    }
   },
   "inlineComment": {
     "comments": "评论",

@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { chartNumbers, unitWord } from './chart-text';
 import { CompositeChart } from './CompositeChart';
@@ -235,7 +236,7 @@ function tableInk(surface: string, preferred: string) {
   return bg / 0.05 >= 1.05 / bg ? '#000000' : '#FFFFFF';
 }
 
-function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 'table' }>; box: CSSProperties }) {
+function NativeTable({ element, box, label }: { element: Extract<SceneElement, { kind: 'table' }>; box: CSSProperties; label?: string }) {
   const { width, height } = element.bounds;
   const table = useRef<HTMLTableElement>(null);
   const header = rgb(element.accent);
@@ -271,6 +272,7 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
       <foreignObject width={width} height={height}>
         <table
           ref={table}
+          aria-label={label}
           style={{
             width: '100%',
             height: '100%',
@@ -439,8 +441,13 @@ function NativeChart({ element }: { element: ChartElement }) {
   );
 }
 
+/** The text box that the exported file also marks as the title of its slide. */
+const isTitle = (element: SceneElement): element is Extract<SceneElement, { kind: 'text' }> =>
+  element.kind === 'text' && element.id === 'title' && !!element.text.trim();
+
 /** Renders server geometry; local draft layout helpers are never used for saved previews. */
 function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; miniature?: boolean }) {
+  const { t } = useTranslation();
   const state = useContext(SceneContext);
   const scene = state?.scene;
   const slide = scene?.slides[index];
@@ -457,11 +464,20 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
         Loading saved slide…
       </div>
     );
+
+  const title = slide.elements.find(isTitle)?.text.trim();
+  // React escapes the title already.
+  const position = { number: index + 1, total: scene.slides.length, title, interpolation: { escapeValue: false } };
+  const label = t(title ? 'presentation.deck.titledSlide' : 'presentation.deck.slide', position);
+
   return (
     <div
       className={`ps-slide ps-scene ${miniature ? 'ps-miniature' : ''}`}
       style={{ background: rgb(slide.background), fontFamily: slideFontFamily(scene.theme.font) }}
+      {...(miniature ? {} : { role: 'group', 'aria-label': label })}
     >
+      {/* Read aloud when another slide comes up, also in fullscreen, where only the slide is left. */}
+      {!miniature && <span className='sr-only' aria-live='polite'>{label}</span>}
       {slide.elements.map((element) => {
         const box: CSSProperties = {
           position: 'absolute',
@@ -476,6 +492,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
           return (
             <p
               key={element.id}
+              {...(!miniature && isTitle(element) ? { role: 'heading', 'aria-level': 3 } : {})}
               style={{
                 ...box,
                 color: rgb(element.color),
@@ -516,7 +533,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               <NativeChart element={element} />
             </div>
           );
-        return <NativeTable key={element.id} element={element} box={box} />;
+        return <NativeTable key={element.id} element={element} box={box} label={title} />;
       })}
     </div>
   );
