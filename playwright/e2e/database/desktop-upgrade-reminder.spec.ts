@@ -159,6 +159,7 @@ test('keyboard inline creation and the embedded New view button share the remind
 });
 
 test('Turn into database preserves the simple table on Cancel and imports it once on Continue', async ({ page, request }) => {
+  test.setTimeout(240_000);
   await signInAndWaitForApp(page, request, generateRandomEmail(), 0);
   const docId = await createDocumentPageAndNavigate(page);
   const editor = page.locator(`#editor-${docId}`);
@@ -189,8 +190,9 @@ test('Turn into database preserves the simple table on Cancel and imports it onc
   await expect(reminder).toBeVisible();
   expect(writes).toHaveLength(0);
   await reminder.getByRole('button', { name: 'Continue' }).click();
-  await expect(editor.getByTestId('database-grid')).toContainText('Projects');
-  await expect(table).toHaveCount(0);
+  // A server worker imports the table, which can take a while in CI.
+  await expect(table).toHaveCount(0, { timeout: 120_000 });
+  await expect(editor.getByTestId('database-grid')).toContainText('Projects', { timeout: 30_000 });
   expect(writes).toHaveLength(1);
 });
 

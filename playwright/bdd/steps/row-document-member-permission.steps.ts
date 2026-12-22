@@ -7,7 +7,7 @@ import { RowMetaKey } from '../../../src/application/database-yjs/database.type'
 import { getMetaIdMap } from '../../../src/application/database-yjs/row_meta';
 import { initializeDocumentStructure } from '../../../src/application/slate-yjs/utils/yjs';
 import { Types, ViewLayout, YDoc, YjsEditorKey } from '../../../src/application/types';
-import { AuthTestUtils } from '../../support/auth-utils';
+import { AuthTestUtils, storeBrowserSession } from '../../support/auth-utils';
 import { waitForGridReady } from '../../support/database-ui-helpers';
 import { openRowDetailByRowId } from '../../support/row-detail-helpers';
 import { DatabaseGridSelectors, RowDetailSelectors, SidebarSelectors } from '../../support/selectors';
@@ -557,19 +557,7 @@ async function signBrowserInWithSession(page: Page, session: AuthSession): Promi
   await page.addInitScript(() => {
     (window as Window & { Cypress?: boolean }).Cypress = true;
   });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(({ accessToken, refreshToken, tokenData }) => {
-    const storedToken = {
-      ...tokenData,
-      access_token: tokenData.access_token || accessToken,
-      refresh_token: tokenData.refresh_token || refreshToken,
-    };
-
-    localStorage.setItem('af_auth_token', storedToken.access_token);
-    localStorage.setItem('af_refresh_token', storedToken.refresh_token);
-    if (storedToken.user?.id) localStorage.setItem('af_user_id', storedToken.user.id);
-    localStorage.setItem('token', JSON.stringify(storedToken));
-  }, session);
+  await storeBrowserSession(page, session);
   await page.goto('/app', { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/\/app/, { timeout: FIXTURE_TIMEOUT_MS });
   await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });

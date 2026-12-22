@@ -19,6 +19,37 @@ export async function setDesktopReminderHistory(page: Page, state: 'fresh' | 'up
   }, { key, state });
 }
 
+export interface BrowserSession {
+  accessToken: string;
+  refreshToken: string;
+  tokenData: Record<string, unknown> & { access_token?: string; refresh_token?: string; user?: { id?: string } };
+}
+
+/**
+ * Put a session where the app reads it. This leaves the page on a static file, because the app
+ * must not run meanwhile: a page that starts without a session removes the stored one, which can
+ * happen just after this wrote it.
+ *
+ * The account becomes a returning user: the desktop reminder would otherwise open over the first
+ * database action.
+ */
+export async function storeBrowserSession(page: Page, session: BrowserSession): Promise<void> {
+  await page.goto('/appflowy.svg', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(({ accessToken, refreshToken, tokenData }) => {
+    const stored = {
+      ...tokenData,
+      access_token: tokenData.access_token || accessToken,
+      refresh_token: tokenData.refresh_token || refreshToken,
+    };
+
+    localStorage.setItem('af_auth_token', stored.access_token);
+    localStorage.setItem('af_refresh_token', stored.refresh_token);
+    if (stored.user?.id) localStorage.setItem('af_user_id', stored.user.id);
+    localStorage.setItem('token', JSON.stringify(stored));
+  }, session);
+  await setDesktopReminderHistory(page, 'upgraded');
+}
+
 /** Shared disposable-account password for local integration fixtures. */
 export const DEFAULT_LOCAL_FIXTURE_PASSWORD = 'AppFlowy!@123';
 
@@ -268,20 +299,7 @@ export class AuthTestUtils {
 
     const tokenData = await tokenResponse.json();
 
-    // Store the tokens in localStorage
-    await page.evaluate(
-      ({ tokenData, refreshToken }) => {
-        localStorage.setItem('af_auth_token', tokenData.access_token);
-        localStorage.setItem('af_refresh_token', tokenData.refresh_token || refreshToken);
-        if (tokenData.user) {
-          localStorage.setItem('af_user_id', tokenData.user.id);
-        }
-        localStorage.setItem('token', JSON.stringify(tokenData));
-      },
-      { tokenData, refreshToken: sessionRefreshToken }
-    );
-
-    await setDesktopReminderHistory(page, 'upgraded');
+    await storeBrowserSession(page, { accessToken: tokenData.access_token, refreshToken: sessionRefreshToken, tokenData });
 
     // Navigate to the app
     await page.goto('/app');

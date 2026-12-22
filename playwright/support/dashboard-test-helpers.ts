@@ -24,7 +24,7 @@ import { DASHBOARD_LAYOUT_KEY } from '../../src/application/database-yjs/dashboa
 import { FieldType } from '../../src/application/database-yjs/database.type';
 import { DatabaseViewLayout, ViewLayout } from '../../src/application/types';
 
-import { AuthTestUtils } from './auth-utils';
+import { AuthTestUtils, storeBrowserSession } from './auth-utils';
 import {
   CHART_AGGREGATION_BY_NAME,
   chooseChartCalculation,
@@ -745,19 +745,7 @@ export async function installDashboardTestBridge(context: BrowserContext) {
 }
 
 export async function signBrowserInWithSession(page: Page, session: AuthSession) {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.evaluate((tokens) => {
-    const stored = {
-      ...tokens.tokenData,
-      access_token: tokens.tokenData.access_token || tokens.accessToken,
-      refresh_token: tokens.tokenData.refresh_token || tokens.refreshToken,
-    };
-
-    localStorage.setItem('af_auth_token', stored.access_token);
-    localStorage.setItem('af_refresh_token', stored.refresh_token);
-    if (stored.user?.id) localStorage.setItem('af_user_id', stored.user.id);
-    localStorage.setItem('token', JSON.stringify(stored));
-  }, session);
+  await storeBrowserSession(page, session);
   await page.goto('/app', { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/\/app/, { timeout: FIXTURE_TIMEOUT_MS });
   await expect(SidebarSelectors.pageHeader(page)).toBeVisible({ timeout: FIXTURE_TIMEOUT_MS });
