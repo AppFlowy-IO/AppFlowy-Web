@@ -79,7 +79,8 @@ correction and layout review. Short stages can be skipped. When the stream ends,
 seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
 The server ends each stream after five minutes. Web opens another one if the last stayed open for
 a minute, and otherwise polls. Older servers use polling throughout. Web follows a job until the
-server reports its end, and polls every 30 seconds instead of 5 after ten minutes. Closing the slides panel, pressing Escape or navigating
+server reports its end, and polls every 30 seconds instead of 5 after ten minutes. It goes on when
+another tab renews the member's sign-in. Closing the slides panel, pressing Escape or navigating
 away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status

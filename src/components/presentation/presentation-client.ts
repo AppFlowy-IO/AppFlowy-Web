@@ -420,6 +420,20 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
   }
 }
 
+/** Another tab can renew the sign-in of the same member. The job goes on, so `follow` it again. */
+async function acrossSignIns<T>(follow: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const session = captureTokenSession();
+
+  try {
+    return await follow();
+  } catch (error) {
+    const renewed = !isTokenSessionCurrent(session) && captureTokenSession().userId === session.userId;
+
+    if (!renewed || signal?.aborted || !aborted(error)) throw error;
+    return acrossSignIns(follow, signal);
+  }
+}
+
 export interface GenerationResult {
   job: JobStatus; artifact: Artifact<ServerSlidePlan | MindMap>; result: ServerSlidePlan | MindMap;
   status: PresentationStatus; deck?: SavedDeck; map?: MindMap;
@@ -480,7 +494,14 @@ export async function runGeneration(input: GenerateInput, signal?: AbortSignal, 
 }
 
 /** Reattach to the current page's accepted job. Never POST, re-assess, or spend another slide. */
-export async function resumeSlideGeneration(
+export function resumeSlideGeneration(
+  scope: PresentationScope, pending: PendingSlides,
+  signal: AbortSignal, onJob: (job: JobStatus) => void
+) {
+  return acrossSignIns(() => followSlides(scope, pending, signal, onJob), signal);
+}
+
+async function followSlides(
   scope: PresentationScope, pending: PendingSlides,
   signal: AbortSignal, onJob: (job: JobStatus) => void
 ) {
@@ -698,12 +719,12 @@ export function createGenerationRunner() {
 
     storeRequestId(key, operation.requestId);
     try {
-      const result = await runGeneration({ ...input, requestId: operation.requestId }, signal, (job) => {
+      const result = await acrossSignIns(() => runGeneration({ ...input, requestId: operation.requestId }, signal, (job) => {
         ended ||= job.state === 'failed' || job.state === 'canceled';
         outdated ||= ended && !accepted && operation.requestId === stored && !signal?.aborted;
         accepted = true;
         if (!outdated) onJob?.(job);
-      }, () => { ended = true; });
+      }, () => { ended = true; }), signal);
 
       if (pending === operation) pending = undefined;
       storeRequestId(key, undefined);
@@ -720,9 +741,11 @@ export function createGenerationRunner() {
   };
 }
 
-export async function exportDeck(scope: PresentationScope, artifact: VersionedId, requestId: string, signal?: AbortSignal, onJob?: (job: JobStatus) => void) {
-  const job = await waitForJob(scope, await submitExport(scope, artifact, requestId, signal), signal, onJob);
-  const [file, status] = await Promise.all([downloadExport(scope, job.id, signal), getPresentationStatus(scope, signal)]);
+export function exportDeck(scope: PresentationScope, artifact: VersionedId, requestId: string, signal?: AbortSignal, onJob?: (job: JobStatus) => void) {
+  return acrossSignIns(async () => {
+    const job = await waitForJob(scope, await submitExport(scope, artifact, requestId, signal), signal, onJob);
+    const [file, status] = await Promise.all([downloadExport(scope, job.id, signal), getPresentationStatus(scope, signal)]);
 
-  return { ...file, job, status };
+    return { ...file, job, status };
+  }, signal);
 }

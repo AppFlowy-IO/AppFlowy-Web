@@ -21,10 +21,14 @@ import type { GenerationOptions } from '../types';
 
 const mockRequest = jest.fn();
 let mockSessionCurrent = true;
+let mockSignIns = 0;
 let mockActor = 'slide-owner';
 
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({ request: mockRequest }) }));
-jest.mock('@/application/session/token', () => ({ captureTokenSession: () => ({ id: 'signed-in-lifetime', userId: mockActor }), isTokenSessionCurrent: () => mockSessionCurrent }));
+jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => ({ generation: mockSignIns, userId: mockActor }),
+  isTokenSessionCurrent: (session: { generation: number }) => mockSessionCurrent && session.generation === mockSignIns,
+}));
 
 const scope = { workspaceId: '27387b91-1919-4ce6-bba0-a1456d3be718', pageId: '37d01578-4109-4604-9358-9342b53f1864' };
 const id = '6424a3b8-5300-45a7-8b30-f7b53d19f307';
@@ -765,6 +769,76 @@ describe('a finished deck that cannot be shown', () => {
     await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
     await expect(resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal, jest.fn())).rejects.toMatchObject({ code: reason });
     expect(Object.keys(sessionStorage)).toEqual([]);
+  });
+});
+
+describe('a sign-in in another tab while a job runs', () => {
+  const input = { scope, source: sourceToSnapshot(source), options };
+  const sent = () => mockRequest.mock.calls.map(([config]) => `${config.method ?? 'GET'} ${config.url.split('/').at(-1)} ${config.data?.requestId ?? ''}`.trim());
+  let end: JobStatus;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    end = job;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  /** The next read of the job comes back after `change`. From then on Cloud reports the end of the job. */
+  function during(kind: JobStatus['kind'], change: () => void) {
+    let changed = false;
+
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      if (config.responseType === 'blob') return Promise.resolve({ data: new Blob(['pptx']), headers: {} });
+      if (config.url?.endsWith('/decks')) return Promise.resolve(response({ items: [artifact], nextCursor: null }));
+      if (config.method !== 'POST' && !config.url?.endsWith(`/jobs/${id}`)) return Promise.resolve(route(config));
+      const current = changed ? { ...end, kind } : { ...job, kind, state: 'running' };
+
+      if (config.method !== 'POST' && !changed) { changed = true; change(); }
+      return Promise.resolve(response(current));
+    });
+  }
+
+  const renew = () => { mockSignIns++; };
+
+  test.each([
+    ['slides', 'generate', () => createGenerationRunner()({ ...input, task: 'slides', requestId: 'request' })],
+    ['mindmap', 'generate', () => createGenerationRunner()({ ...input, task: 'mindmap', requestId: 'request' })],
+    ['export', 'download', () => exportDeck(scope, { id, version: 3 }, 'request')],
+  ] as const)('of the same member does not end the %s request', async (kind, path, run) => {
+    during(kind, renew);
+    const result = expect(run()).resolves.toMatchObject({ job: { state: 'succeeded' }, status });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    await result;
+    // The same request ID returns the same job, so nothing is paid twice.
+    expect(sent().slice(0, 3)).toEqual([`POST ${path} request`, `GET ${id}`, `POST ${path} request`]);
+  });
+
+  test('of the same member does not end the following of a job after a reload', async () => {
+    during('slides', renew);
+    const pending = { stage: 'checking' as const, receipt: Promise.resolve({ jobId: id, savedAt: Date.now() }) };
+
+    await expect(resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn())).resolves.toMatchObject({ deck: { id }, status });
+    expect(sent().some((call) => call.startsWith('POST'))).toBe(false);
+  });
+
+  test('does not hide a failure of the job or start another one', async () => {
+    during('slides', renew);
+    end = { ...job, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' };
+    const result = expect(createGenerationRunner()({ ...input, task: 'slides' })).rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    await result;
+    expect(new Set(sent().filter((call) => call.startsWith('POST'))).size).toBe(1);
+  });
+
+  test('of another member ends the request without another call', async () => {
+    during('slides', () => { renew(); mockActor = 'other-user'; });
+    const result = expect(createGenerationRunner()({ ...input, task: 'slides', requestId: 'request' })).rejects.toMatchObject({ name: 'AbortError' });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    await result;
+    expect(sent()).toEqual(['POST generate request', `GET ${id}`]);
   });
 });
 
