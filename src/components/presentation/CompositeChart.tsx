@@ -1,3 +1,4 @@
+import { chartCategories, chartHeading, chartNumbers, isThreshold, textWidth, thresholdName } from './chart-text';
 import { slideFontFamily } from './font-family';
 
 import type { SceneElement } from './server-scene';
@@ -5,16 +6,42 @@ import type { ChartFormat } from './types';
 
 type Chart = Extract<SceneElement, { kind: 'chart' }>;
 
-// Mirror the native workbook's row labels. The captured column name is only
-// redundant when the legend already distinguishes multiple series.
-function rowName(label: string, multiple: boolean) {
-  const separator = label.lastIndexOf(' · ');
-
-  return multiple && separator > 0 ? label.slice(0, separator) : label;
-}
+/** Scene pixels. The exported chart writes 12 pt. */
+const TEXT = 16;
+const LINE = TEXT * 1.15;
+/** A number that would have to be smaller than this at its mark is listed with its category. */
+const SMALLEST_NUMBER = 12;
 
 function color(value: string) {
   return /^#?[0-9a-f]{6}$/i.test(value) ? '#' + value.replace(/^#/, '') : 'transparent';
+}
+
+/**
+ * Chromium adds the ellipsis after centered and right-aligned lines have their place, so it needs
+ * room beside the text. Centered names borrow half of that room from their neighbors.
+ */
+const ALIGNED = {
+  left: {},
+  center: { textAlign: 'center', padding: '0 8px', margin: '0 -4px' },
+  right: { textAlign: 'right', paddingRight: '1em' },
+} as const;
+
+/** Whole lines of a name, then an ellipsis. The tooltip has the complete name. */
+function Name({ name, lines, align = 'left' }: { name: string; lines: number; align?: keyof typeof ALIGNED }) {
+  return (
+    <div title={name} style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: Math.max(1, Math.floor(lines + 0.01)),
+      overflow: 'hidden', overflowWrap: 'anywhere', minWidth: 0, ...ALIGNED[align] }}>{name}</div>
+  );
+}
+
+/** One number in a list, with the color of its series when there are several. */
+function ListedNumber({ text, fill }: { text: string; fill?: string }) {
+  return (
+    <span style={{ whiteSpace: 'nowrap', fontWeight: fill ? 400 : 600 }}>
+      {fill && <span style={{ display: 'inline-block', width: '0.5em', height: '0.5em', marginRight: '0.25em', background: fill }} />}
+      {text}
+    </span>
+  );
 }
 
 /** Editable V6 charts use the plot and data allocated by the server. */
@@ -26,68 +53,113 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const palette = chart.palette ? chart.palette.map(color) : [color(chart.accent), '#CE722A', '#348385', '#8466C1', '#A8466D', '#6687B0'];
   const ink = color(chart.color);
   const legend = series.length > 1;
-  const title = !chart.unit || name === chart.unit ? name : name + ' (' + chart.unit + ')';
-  const labels = chart.items.map((item) => rowName(item.label, legend));
+  const labels = chartCategories(format, chart.unit, chart.items);
   const values = labels.map((_, index) => series.map((s) => s.items[index].value));
   const sums = values.map((row) => row.reduce((sum, value) => sum + value, 0));
   const combo = kind === 'column_line';
-  const scale = kind === 'stacked_bar' ? sums : values.flat();
+  const horizontal = kind === 'bar' || kind === 'stacked_bar';
+  const stacked = kind === 'stacked_bar';
+  const vertical = kind === 'column' || kind === 'line' || combo;
+  const last = series.length - 1;
+  const threshold = isThreshold(format);
+  const print = chartNumbers(chart.unit, values.flat());
+  // The legend prints the number of a threshold once, not every category.
+  const names = series.map((s, i) => threshold && i === last ? thresholdName(s.name, print(s.items[0].value)) : s.name);
+  const numbers = values.map((row) => row.slice(0, threshold ? last : undefined).map(print));
+  const scale = stacked ? sums : values.flat();
   const min = Math.min(0, ...scale);
   const max = Math.max(0, ...scale);
   const span = max - min || 1;
   const n = labels.length;
+  const title = chartHeading(format, chart.unit);
   // A unit can be a full source-column heading. Let it wrap inside the
   // allocated chart frame before reserving space for the plot and legend.
-  const titleLines = Math.max(1, Math.ceil(Array.from(title).length * 11.5 / (width - 12)));
-  const titleHeight = Math.min(3, titleLines) * 23 + 13;
-  const widestName = Math.max(...series.map((s) => Array.from(s.name).length * 9 + 30));
-  const legendColumns = legend && series.length > 2 && widestName * series.length > width ? 2 : series.length;
+  const titleLines = Math.min(3, Math.ceil(textWidth(title) * 19 / (width - 12)));
+  const titleHeight = titleLines && titleLines * 23 + (legend ? 1 : 13);
+  const widestName = Math.max(...names.map((s) => textWidth(s) * TEXT + 30));
+  // Names that do not fit side by side take a second row.
+  const legendColumns = widestName * series.length > width ? Math.ceil(series.length / 2) : series.length;
   const legendRows = Math.ceil(series.length / legendColumns);
   const legendWidth = width / legendColumns;
   const header = titleHeight + (legend ? 26 * legendRows + 2 : 0);
   const plot = height - header;
   const rowHeight = plot / n;
+  const barHeight = rowHeight * 0.68 / (stacked ? 1 : series.length);
   const widthPerCategory = width / n;
+  const columnWidth = widthPerCategory * 0.7 / (series.length - Number(combo));
+
+  // The exported chart writes a number at its bar, column or point, except where a second line
+  // could cross it. There, and where it is wider than its column, it is listed with its category.
+  const widest = Math.max(...numbers.flat().map(textWidth));
+  const room = legend ? columnWidth : widthPerCategory;
+  const labelled = kind === 'column' || (kind === 'line' && !legend);
+  const atMark = kind === 'bar' || (labelled && room - 4 >= widest * SMALLEST_NUMBER);
+  const markSize = Math.min(TEXT, kind === 'bar' ? barHeight * 1.1 : (room - 4) / widest);
+  const barSpace = width * 0.57 - (kind === 'bar' ? widest * markSize + 10 : 0);
+  const count = atMark ? 0 : numbers[0].length;
+  const fill = (j: number) => count > 1 ? palette[j] : undefined;
+  // A color key and a gap take 1.25 em beside each listed number. A single one is bold.
+  const listed = count > 1 ? widest + 1.25 : widest * 1.15;
+  // The numbers of a stacked bar follow its name on one line, or on two when that is larger.
+  const stackSize = (rows: number) =>
+    Math.min(rowHeight / (rows + 1) / 1.15, width * 0.4 / (Math.ceil(count / rows) * listed));
+  const stackRows = stackSize(2) > stackSize(1) ? 2 : 1;
+  const rowLine = Math.min(LINE, stacked ? rowHeight / (stackRows + 1) : rowHeight);
+
   const total = sums.reduce((sum, v) => sum + v, 0) || 1;
   const radius = Math.min(plot * 0.34, width * 0.155);
   const center = width * 0.225;
-  const bottom = header + plot * 0.7;
+  // Two lines of a name and every listed number fit under the plot. Their text shrinks only in a
+  // frame too low for one line of the name and the numbers.
+  const axis = Math.max(plot * 0.3, Math.min(plot * 0.6, (count + 2) * LINE + 6));
+  const axisLine = Math.min(LINE, (axis - 6) / (count + 1));
+  const bottom = header + plot - axis;
+  const below = atMark && min < 0 ? LINE : 0;
   const x = (i: number) => widthPerCategory * (i + 0.5);
   // The last series shares the exact zero baseline and value scale of the columns.
-  const y = (v: number) => bottom - (Math.max(0, plot * 0.7 - 15) * (v - min)) / span;
+  const y = (v: number) => bottom - below - (Math.max(0, plot - axis - below - 26) * (v - min)) / span;
   const baseline = y(0);
-  const description = labels.map((label, i) => label + ' ' + values[i].join(', ')).join('. ');
+  const subject = legend ? series.map((s) => s.name).join(', ') + (title && ' (' + title + ')') : title;
+  const description = labels.map((label, i) => label + ' ' + values[i].map(print).join(', ')).join('. ');
+  const lines = series.map((s, j) => {
+    if (kind !== 'line' && !(combo && j === last)) return null;
+    const points = s.items.map((item, i) => x(i) + ',' + y(item.value)).join(' ');
+
+    if (threshold && j === last)
+      return <polyline key={j} points={points} stroke={ink} strokeOpacity={0.55} strokeWidth={2} strokeDasharray='8 6' fill='none' />;
+    return (
+      <g key={j}>
+        <polyline points={points} stroke={palette[j]} strokeWidth={4} fill='none' />
+        {s.items.map((item, i) => <circle key={i} cx={x(i)} cy={y(item.value)} r={combo ? 4 : 5} fill={palette[j]} />)}
+      </g>
+    );
+  });
 
   return (
-    <svg viewBox={'0 0 ' + width + ' ' + height} role='img' aria-label={title + '. ' + description}
-      style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(chart.font), fontSize: 16 }} fill={ink}>
-      <foreignObject x={6} y={0} width={width - 12} height={titleHeight}>
-        <div style={{ textAlign: 'center', fontSize: titleLines > 2 ? 16 : 20, fontWeight: 600,
-          lineHeight: 1.15, color: ink, overflowWrap: 'anywhere' }}>{title}</div>
-      </foreignObject>
-      {legend && series.map((s, i) => (
+    <svg viewBox={'0 0 ' + width + ' ' + height} role='img' aria-label={subject + '. ' + description}
+      style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(chart.font), fontSize: TEXT }} fill={ink}>
+      {title && (
+        <foreignObject x={6} y={0} width={width - 12} height={titleHeight}>
+          <div style={{ fontSize: legend || titleLines > 2 ? TEXT : 18.7, lineHeight: 1.15, color: ink, overflowWrap: 'anywhere' }}>{title}</div>
+        </foreignObject>
+      )}
+      {legend && names.map((text, i) => (
         <g key={i} transform={'translate(' + (i % legendColumns * legendWidth + 6) + ' ' +
           (titleHeight + Math.floor(i / legendColumns) * 26 + 6) + ')'}>
-          {combo && i === series.length - 1
+          {threshold && i === last
+            ? <line x1={0} x2={14} y1={6} y2={6} stroke={ink} strokeOpacity={0.55} strokeWidth={2} strokeDasharray='6 2' />
+            : combo && i === last
             ? <line x1={0} x2={14} y1={6} y2={6} stroke={palette[i]} strokeWidth={3} />
             : <rect width={12} height={12} fill={palette[i]} />}
-          <text x={19} y={12}
-            textLength={Array.from(s.name).length * 9 > legendWidth - 28 ? Math.max(1, legendWidth - 28) : undefined}
-            lengthAdjust='spacingAndGlyphs'>{s.name}</text>
+          <foreignObject x={19} y={-3} width={Math.max(1, legendWidth - 28)} height={LINE}>
+            <div style={{ lineHeight: 1.15, color: ink }}><Name name={text} lines={1} /></div>
+          </foreignObject>
         </g>
       ))}
       {(min < 0 || combo) && <line x1={0} x2={width} y1={baseline} y2={baseline} stroke={ink} />}
-      {kind === 'line' && series.map((s, j) => (
-        <polyline key={j} points={s.items.map((v, i) => x(i) + ',' + y(v.value)).join(' ')}
-          stroke={palette[j]} strokeWidth={4} fill='none' />
-      ))}
+      {kind === 'line' && lines}
       {labels.map((label, i) => {
         const row = header + rowHeight * i;
-        const horizontal = kind === 'bar' || kind === 'stacked_bar';
-        const stacked = kind === 'stacked_bar';
-        const groupHeight = rowHeight * 0.68 / (stacked ? 1 : series.length);
-        const groupWidth = widthPerCategory * 0.7 / (series.length - Number(combo));
-        const value = values[i].join(' / ');
 
         if (kind === 'doughnut' || kind === 'pie') {
           // A stroke as wide as its diameter reaches the centre, even for one full slice.
@@ -103,7 +175,10 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
                 strokeWidth={kind === 'pie' ? 2 * r : ringWidth} strokeDasharray={arc + ' ' + (100 - arc)} strokeDashoffset={offset} />
               <rect x={width * 0.46} y={row + rowHeight / 2 - 6} width={12} height={12} fill={palette[i]} />
               <foreignObject x={width * 0.46 + 20} y={row} width={width * 0.54 - 20} height={rowHeight}>
-                <div style={{ display: 'flex', height: '100%', alignItems: 'center', color: ink }}>{label} · {value}{chart.unit === '%' ? '%' : ''}</div>
+                <div style={{ display: 'flex', height: '100%', alignItems: 'center', gap: 8, lineHeight: 1.15, color: ink }}>
+                  <Name name={label} lines={rowHeight / LINE} />
+                  <span style={{ flex: 'none', fontWeight: 600 }}>{numbers[i][0]}</span>
+                </div>
               </foreignObject>
             </g>
           );
@@ -113,37 +188,65 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
           <g key={i}>
             {values[i].map((v, j) => {
               const start = stacked ? values[i].slice(0, j).reduce((sum, q) => sum + q, 0) : 0;
+              const number = atMark && numbers[i][j];
 
-              if (combo && j === series.length - 1) return null;
-              if (horizontal) return (
-                <rect key={j} x={width * (0.42 + (0.57 * start) / span)}
-                  y={row + rowHeight * 0.16 + (stacked ? 0 : j * groupHeight)}
-                  width={(width * 0.57 * v) / span} height={groupHeight} fill={palette[j]} />
+              if (kind === 'line') return number && (
+                <text key={j} x={x(i)} y={y(v) - 11} textAnchor='middle' fontSize={markSize}>{number}</text>
               );
-              if (kind === 'line') return <circle key={j} cx={x(i)} cy={y(v)} r={5} fill={palette[j]} />;
+              if (combo && j === last) return null;
+              if (horizontal) {
+                const top = row + rowHeight * 0.16 + (stacked ? 0 : j * barHeight);
 
-              return <rect key={j} x={x(i) - widthPerCategory * 0.35 + j * groupWidth} y={Math.min(y(v), baseline)}
-                width={groupWidth} height={Math.abs(baseline - y(v))} fill={palette[j]} />;
+                return (
+                  <g key={j}>
+                    <rect x={width * 0.42 + (barSpace * start) / span} y={top}
+                      width={(barSpace * v) / span} height={barHeight} fill={palette[j]} />
+                    {number && <text x={width * 0.42 + (barSpace * v) / span + 6} y={top + barHeight / 2} dy='0.35em'
+                      fontSize={markSize}>{number}</text>}
+                  </g>
+                );
+              }
+
+              const left = x(i) - widthPerCategory * 0.35 + j * columnWidth;
+
+              return (
+                <g key={j}>
+                  <rect x={left} y={Math.min(y(v), baseline)} width={columnWidth} height={Math.abs(baseline - y(v))} fill={palette[j]} />
+                  {number && <text x={left + columnWidth / 2} y={v < 0 ? y(v) + markSize : y(v) - 5} textAnchor='middle'
+                    fontSize={markSize}>{number}</text>}
+                </g>
+              );
             })}
-            <foreignObject x={horizontal ? 0 : i * widthPerCategory + 3} y={horizontal ? row : bottom + 6}
-              width={horizontal ? width * 0.4 : widthPerCategory - 6} height={horizontal ? rowHeight : plot * 0.3 - 6}>
-              <div style={{ display: 'flex', flexDirection: 'column', color: ink, height: '100%', lineHeight: 1.15,
-                textAlign: horizontal ? 'right' : 'center', justifyContent: horizontal ? 'center' : 'flex-start', overflowWrap: 'anywhere' }}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
-            </foreignObject>
+            {horizontal && (
+              <foreignObject x={0} y={row} width={width * 0.42 - 2} height={rowHeight}>
+                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', color: ink,
+                  fontSize: rowLine / 1.15, lineHeight: rowLine + 'px' }}>
+                  <Name name={label} lines={rowHeight / rowLine - (stacked ? stackRows : 0)} align='right' />
+                  {stacked && (
+                    <div style={{ display: 'flex', flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: '0.5em', paddingRight: 16,
+                      fontSize: Math.min(TEXT, stackSize(stackRows)) }}>
+                      {numbers[i].map((text, j) => <ListedNumber key={j} text={text} fill={fill(j)} />)}
+                    </div>
+                  )}
+                </div>
+              </foreignObject>
+            )}
           </g>
         );
       })}
-      {combo && (
-        <g>
-          <polyline points={series[series.length - 1].items.map((v, i) => x(i) + ',' + y(v.value)).join(' ')}
-            stroke={palette[series.length - 1]} strokeWidth={4} fill='none' />
-          {series[series.length - 1].items.map((v, i) => (
-            <circle key={i} cx={x(i)} cy={y(v.value)} r={4} fill={palette[series.length - 1]} />
-          ))}
-        </g>
+      {combo && lines}
+      {vertical && (
+        <foreignObject x={0} y={bottom + 6} width={width} height={axis - 6}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + n + ', minmax(0, 1fr))', textAlign: 'center', color: ink,
+            fontSize: axisLine / 1.15, lineHeight: axisLine + 'px' }}>
+            {labels.map((label, i) => <Name key={i} name={label} lines={(axis - 6) / axisLine - count} align='center' />)}
+            {numbers[0].slice(0, count).map((_, j) => (
+              <div key={j} style={{ display: 'contents', fontSize: Math.min(axisLine / 1.15, (widthPerCategory - 4) / listed) }}>
+                {numbers.map((row, i) => <ListedNumber key={i} text={row[j]} fill={fill(j)} />)}
+              </div>
+            ))}
+          </div>
+        </foreignObject>
       )}
     </svg>
   );

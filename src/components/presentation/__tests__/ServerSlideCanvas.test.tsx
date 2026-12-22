@@ -185,6 +185,27 @@ test('horizontal charts keep the six category rows and zero values in source ord
   }
 });
 
+test.each([
+  { horizontal: true, unit: '%', values: [12, 14.5], printed: ['12.0%', '14.5%'] },
+  { horizontal: false, unit: '%', values: [12, 14.5], printed: ['12.0%', '14.5%'] },
+  { horizontal: true, unit: 'USD', values: [1250000, 98000], printed: ['1,250,000 USD', '98,000 USD'] },
+])('a chart saved without a format prints its numbers as $printed', async ({ horizontal, unit, values, printed }) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal, labels: true, unit, bounds: { x: 64, y: 280, width: 1152, height: 290 },
+        items: values.map((value, index) => ({ label: 'Q' + (index + 1), value, sourceId: 'source-' + index })),
+        font: 'Arial', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+
+  for (const text of printed) expect(await screen.findAllByText(text)).toHaveLength(2);
+});
+
 test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })
@@ -467,7 +488,7 @@ test('draws negative columns below zero and a constant line above the same basel
   });
   render(<Preview />);
   const [chart] = await screen.findAllByRole('img', { name: /Cash.*East -63.*West 32/ });
-  const zero = Number(chart.querySelector('line[stroke="#243B53"]')?.getAttribute('y1'));
+  const zero = Number(chart.querySelector('line[stroke="#243B53"]:not([stroke-dasharray])')?.getAttribute('y1'));
   const [negative, positive] = chart.querySelectorAll('rect[y][fill="#454D85"]');
   const points = chart.querySelector('polyline')?.getAttribute('points')?.split(' ').map((s) => Number(s.split(',')[1]));
 

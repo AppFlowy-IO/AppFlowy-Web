@@ -1,0 +1,74 @@
+import { chartCategories, chartHeading, chartNumbers, isThreshold } from '../chart-text';
+
+import type { ChartFormat, ChartItem } from '../types';
+
+const item = (label: string, value = 1, sourceId = label): ChartItem => ({ label, value, sourceId });
+const format = (kind: ChartFormat['kind'], name: string, series: ChartFormat['series'] = []): ChartFormat => ({ kind, name, series });
+const lost = { name: 'Lost', items: [item('Q1')] };
+
+describe('numbers of a chart', () => {
+  test.each([
+    ['', [1250000, 980000], ['1,250,000', '980,000']],
+    ['accounts', [1250], ['1,250']],
+    ['%', [12, 14.5], ['12.0%', '14.5%']],
+    ['x', [1.5], ['1.5×']],
+    ['$', [1250000, -90000], ['$1,250,000', '-$90,000']],
+    ['€M', [1.25, 0.5], ['€1.25M', '€0.50M']],
+    ['$k', [3], ['$3k']],
+    // One currency sign only: "R$" and "US$" are words.
+    ['US$', [3], ['3']],
+    // The noise of a calculation is not a digit of the source.
+    ['', [0.1 + 0.2, 1.1 * 3], ['0.3', '3.3']],
+    // More than six places: every digit stays.
+    ['', [0.12345678, 1200], ['0.12345678', '1,200']],
+    ['', [0, 0], ['0', '0']],
+  ])('unit %p prints %p as %p', (unit, values, expected) => {
+    expect(values.map(chartNumbers(unit, values))).toEqual(expected);
+  });
+});
+
+describe('heading of a chart', () => {
+  test.each([
+    ['one series is named by its title', format('column', 'Won'), '', 'Won'],
+    ['a word unit follows the name', format('column', 'Won'), 'deals', 'Won (deals)'],
+    ['a unit that the name says is not repeated', format('bar', 'Accounts reporting each issue'), 'accounts', 'Accounts reporting each issue'],
+    ['a part of a word does not name the unit', format('bar', 'Accountability'), 'account', 'Accountability (account)'],
+    ['a symbol stands in the numbers', format('column', 'Revenue'), '$M', 'Revenue'],
+    ['several series leave only the unit', format('column', 'Won', [lost]), 'deals', 'deals'],
+    ['several series with a symbol leave nothing', format('column', 'Won', [lost]), '%', ''],
+  ])('%s', (_, chart, unit, expected) => {
+    expect(chartHeading(chart, unit)).toBe(expected);
+  });
+});
+
+describe('categories of a chart', () => {
+  const cells = [item('Delivery · Support tickets'), item('Billing · Support tickets')];
+
+  test.each([
+    ['the legend names the column of several series', format('column', 'Won', [lost]), '', cells, ['Delivery', 'Billing']],
+    ['the title names the shared column', format('bar', 'Open support tickets by topic'), '', cells, ['Delivery', 'Billing']],
+    ['the unit names the shared column', format('bar', 'Main topics'), 'Support tickets', cells, ['Delivery', 'Billing']],
+    ['a column that nothing names stays', format('bar', 'Main topics'), 'accounts', cells, cells.map((cell) => cell.label)],
+    ['different columns stay', format('bar', 'W1 and W2'), '', [item('Week · W1'), item('Week · W2')], ['Week · W1', 'Week · W2']],
+    ['a plain name stays', format('bar', 'Won', [lost]), '', [item('East'), item('West')], ['East', 'West']],
+  ])('%s', (_, chart, unit, items, expected) => {
+    expect(chartCategories(chart, unit, items)).toEqual(expected);
+  });
+});
+
+describe('threshold', () => {
+  const line = (items: ChartItem[]) => [{ name: 'Minimum', items }];
+  const repeated = [item('Minimum', 100, 'limit'), item('Minimum', 100, 'limit')];
+  const calculated = repeated.map((point) => ({ ...point, calculation: [{ operation: 'add' as const, sourceId: 'extra' }] }));
+
+  test.each([
+    ['one source number at every category', format('column_line', 'Stock', line(repeated)), true],
+    ['the same in a line chart', format('line', 'Stock', line(repeated)), true],
+    ['equal measurements with their own sources', format('column_line', 'Stock', line([item('Q1', 100), item('Q2', 100)])), false],
+    ['a calculated number', format('column_line', 'Stock', line(calculated)), false],
+    ['a chart that draws no line', format('column', 'Stock', line(repeated)), false],
+    ['one series', format('line', 'Stock'), false],
+  ])('%s', (_, chart, expected) => {
+    expect(isThreshold(chart)).toBe(expected);
+  });
+});

@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { chartNumbers, unitWord } from './chart-text';
 import { CompositeChart } from './CompositeChart';
 import { slideFontFamily } from './font-family';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
@@ -328,7 +329,7 @@ type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
 
 // Match the server's horizontal chart rows in scene pixels. Keep the number
 // outside the bar so even a zero or a short bar has a readable value.
-function HorizontalBars({ element, max }: { element: ChartElement; max: number }) {
+function HorizontalBars({ element, max, print }: { element: ChartElement; max: number; print: (value: number) => string }) {
   const { width, height } = element.bounds;
   const row = height / Math.max(1, element.items.length);
   const start = width * 0.4;
@@ -362,9 +363,7 @@ function HorizontalBars({ element, max }: { element: ChartElement; max: number }
           />
           {element.labels !== false && (
             <foreignObject x={end + 12} y={index * row} width={width - end - 12} height={row}>
-              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>
-                {item.value} {element.unit}
-              </div>
+              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>{print(item.value)}</div>
             </foreignObject>
           )}
         </g>
@@ -373,7 +372,7 @@ function HorizontalBars({ element, max }: { element: ChartElement; max: number }
   );
 }
 
-function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
+function ColumnBars({ element, max, print }: { element: ChartElement; max: number; print: (value: number) => string }) {
   const min = Math.min(0, ...element.items.map((item) => item.value));
   const span = max - min || 1;
   // Use scene pixels so text scales uniformly with the slide, including narrower exhibit columns.
@@ -408,11 +407,7 @@ function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
                 }}
               >
                 <div>{item.label}</div>
-                {element.labels !== false && (
-                  <div style={{ marginTop: 4 }}>
-                    {item.value} {element.unit}
-                  </div>
-                )}
+                {element.labels !== false && <div style={{ marginTop: 4 }}>{print(item.value)}</div>}
               </div>
             </foreignObject>
           </g>
@@ -426,17 +421,20 @@ function NativeChart({ element }: { element: ChartElement }) {
   if (element.format) return <CompositeChart chart={element} format={element.format} />;
   const max = Math.max(0, ...element.items.map((item) => item.value));
   const { width, height } = element.bounds;
+  const word = unitWord(element.unit);
+  const number = chartNumbers(element.unit, element.items.map((item) => item.value));
+  const print = (value: number) => number(value) + (word && ' ' + word);
 
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
       role='img'
-      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
+      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${number(item.value)}`).join(', ')}`}
       style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(element.font) }}
     >
       {element.horizontal
-        ? <HorizontalBars element={element} max={max} />
-        : <ColumnBars element={element} max={max} />}
+        ? <HorizontalBars element={element} max={max} print={print} />
+        : <ColumnBars element={element} max={max} print={print} />}
     </svg>
   );
 }

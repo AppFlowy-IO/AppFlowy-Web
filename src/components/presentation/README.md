@@ -167,7 +167,11 @@ including server labels/values when new keys have no client translation.
 For new automatic slide requests Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
 and `/reusable`. This lets Cloud reuse its assessment, including checked image data. Older Cloud installations can ignore this capability. Plan v3 supports a native
 table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
-draws up to four series inside the supplied scene bounds. Pie and doughnut charts have
+draws up to four series inside the supplied scene bounds. [`chart-text.ts`](./chart-text.ts) holds
+the text rules of the exported chart: which title, unit and category names appear, and how numbers
+are written. Numbers stand at their bar, column or point while they fit, and else with the category.
+The preview has no value axis, so it lists the numbers of lines that PowerPoint shows on an axis, and
+the legend prints the number of a threshold. Pie and doughnut charts have
 one series with one color per category. A placed image may render as an editable chart,
 table or KPI after Cloud checks the transcription. Use the scene for display and the
 original plan's asset reference for its citation. In a column_line chart the
