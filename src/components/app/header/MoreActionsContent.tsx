@@ -80,8 +80,11 @@ function MoreActionsContent({
   const handleDuplicateClick = useCallback(async () => {
     if (!workspaceId) return;
     itemClicked?.();
-    let showingLoader = false;
+    // Show blocking loader to prevent user from interacting with the UI
+    // (e.g., clicking on the duplicated page before it's fully created)
+    const blockPage = () => showBlockingLoader(`${t('moreAction.duplicateView')}...`);
 
+    blockPage();
     try {
       const source = await assertGenericDeepDuplicateIsSafe({
         workspaceId,
@@ -89,9 +92,15 @@ function MoreActionsContent({
         knownView: view,
       });
 
-      if (containsDatabaseView(source) && !(await confirmViewCreation())) return;
-      showBlockingLoader(`${t('moreAction.duplicateView')}...`);
-      showingLoader = true;
+      if (containsDatabaseView(source)) {
+        const decision = confirmViewCreation();
+
+        // The loader would cover the notice.
+        if (typeof decision !== 'boolean') hideBlockingLoader();
+        if (!(await decision)) return;
+        blockPage();
+      }
+
       // Sync all collab documents to the server via HTTP API before duplicating
       // This is similar to desktop's collab_full_sync_batch - ensures the server
       // has the latest data before the duplicate operation
@@ -120,7 +129,7 @@ function MoreActionsContent({
     } catch (e: any) {
       toast.error(e.message);
     } finally {
-      if (showingLoader) hideBlockingLoader();
+      hideBlockingLoader();
     }
   }, [
     workspaceId,

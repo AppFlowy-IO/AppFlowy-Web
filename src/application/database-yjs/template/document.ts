@@ -262,10 +262,7 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
         if (block.external_type) value.set(YjsEditorKey.block_external_type, block.external_type);
       });
     });
-    return {
-      encodedState: encodeTemplateDocument(doc),
-      isDocumentEmpty: readTemplateDocumentEmptiness(doc)!,
-    };
+    return { encodedState: encodeTemplateDocument(doc), isDocumentEmpty: readTemplateDocumentEmptiness(doc)! };
   } catch {
     throw new Error('Invalid template document snapshot');
   } finally {

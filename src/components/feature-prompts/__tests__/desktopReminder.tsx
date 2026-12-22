@@ -2,6 +2,8 @@ import { screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 import { FeaturePromptProvider } from '../FeaturePromptProvider';
+// The provider loads this on demand. Loaded here, a slow first import cannot outlast findByRole.
+import '../FeaturePromptNotice';
 
 /** Each test gets its own signed-in account and starts with both displays available. */
 export function FreshDesktopReminder({ children }: { children: ReactNode }) {

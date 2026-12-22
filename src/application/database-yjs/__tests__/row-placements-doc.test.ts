@@ -422,6 +422,33 @@ describe('what the app reads and writes through the mode-aware helpers', () => {
     expect(view.get(YjsDatabaseKey.row_orders).toArray()).toEqual([]);
   });
 
+  it.each(['an anchored view', 'a view without rows of its own'])('reports the first row a Database gets to %s', (kind) => {
+    const { doc, database } = open(largest.state);
+    const view = viewOf(database, kind === 'an anchored view' ? anchored.id : array.id);
+    const source = viewOf(database, storage.id);
+    const own = view.get(YjsDatabaseKey.row_orders);
+
+    doc.transact(() => {
+      own.delete(0, own.length);
+      (source as unknown as Y.Map<unknown>).delete(YjsDatabaseKey.row_orders);
+    });
+    let calls = 0;
+    const stop = observeViewRowOrders(database, view, () => {
+      calls += 1;
+    });
+
+    // The storage view gets its list together with the first row.
+    source.set(YjsDatabaseKey.row_orders, Y.Array.from([{ id: 'first', height: 60 }]));
+    expect(calls).toBe(1);
+    expect(ids(viewRowOrderEntries(database, view))).toEqual(['first']);
+    source.get(YjsDatabaseKey.row_orders).push([{ id: 'second', height: 60 }]);
+    expect(calls).toBe(2);
+
+    stop();
+    source.set(YjsDatabaseKey.row_orders, new Y.Array());
+    expect(calls).toBe(2);
+  });
+
   it('rewrites a copy of the Database in array mode with the same rows in every view', () => {
     for (const item of documents.cases) {
       const { doc, database } = open(item.state);

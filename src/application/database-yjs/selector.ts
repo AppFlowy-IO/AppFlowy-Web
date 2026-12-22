@@ -3922,8 +3922,11 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       }
     };
 
+    // The view counts as anchored whatever is stored here, and only a map can be observed.
+    const placements = rowPlacements instanceof YMap ? rowPlacements : undefined;
+
     rowOrders?.observeDeep(handleRowOrdersChange);
-    rowPlacements?.observeDeep(handleRowOrdersChange);
+    placements?.observeDeep(handleRowOrdersChange);
     if (inlineRowOrders !== rowOrders) {
       inlineRowOrders?.observeDeep(handleRowOrdersChange);
     }
@@ -4042,7 +4045,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
 
     return () => {
       rowOrders?.unobserveDeep(handleRowOrdersChange);
-      rowPlacements?.unobserveDeep(handleRowOrdersChange);
+      placements?.unobserveDeep(handleRowOrdersChange);
       if (inlineRowOrders !== rowOrders) {
         inlineRowOrders?.unobserveDeep(handleRowOrdersChange);
       }

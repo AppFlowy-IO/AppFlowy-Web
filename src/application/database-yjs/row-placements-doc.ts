@@ -290,8 +290,8 @@ export function fillDefaultOrder(
 /**
  * Calls `handler` once for every transaction that can change the rows a view holds or their
  * order: a change of the view's own array, of its placements, or, while the view is anchored or
- * shows the default order, of the storage view's rows. It follows a view that changes mode, or
- * that gets or loses the rows of its own. Returns the function that stops it.
+ * shows the default order, of the storage view's rows, the first one included. It follows a view
+ * that changes mode, or that gets or loses the rows of its own. Returns the function that stops it.
  */
 export function observeViewRowOrders(
   database: YDatabase | undefined,
@@ -320,16 +320,21 @@ export function observeViewRowOrders(
 
     readsStorage = isAnchoredView(view) || showsDefaultOrder(database, view);
 
-    const canonical = readsStorage ? storageRowOrders(database, view) : undefined;
+    // The view that lists the rows. In an empty Database it gets its list with the first row.
+    const source = readsStorage ? canonicalViewOf(database, view) : undefined;
+    const sourceMap = source as unknown as Y.Map<unknown> | undefined;
+    const canonical = source?.get(YjsDatabaseKey.row_orders);
     const storage = canonical && canonical !== own ? canonical : undefined;
 
     own?.observeDeep(notify);
     placements?.observeDeep(notify);
     storage?.observeDeep(notify);
+    sourceMap?.observe(handleSourceChange);
     detach = () => {
       own?.unobserveDeep(notify);
       placements?.unobserveDeep(notify);
       storage?.unobserveDeep(notify);
+      sourceMap?.unobserve(handleSourceChange);
     };
   };
 
@@ -341,6 +346,9 @@ export function observeViewRowOrders(
     attach();
     notify(undefined, transaction);
   };
+
+  // A listener of its own: `attach` replaces it, while the one on the view stays.
+  const handleSourceChange: typeof handleViewChange = (event, transaction) => handleViewChange(event, transaction);
 
   const viewMap = view as unknown as Y.Map<unknown>;
 

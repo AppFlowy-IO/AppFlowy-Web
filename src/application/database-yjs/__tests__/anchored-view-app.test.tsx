@@ -250,6 +250,16 @@ describe('an anchored view in the app', () => {
     expect(shown(storage.id)).toEqual([...storage.shown, added]);
   });
 
+  it('shows the default order when what is stored as placements cannot be read', () => {
+    const { doc, viewOf } = open();
+
+    (viewOf(anchored.id) as unknown as Y.Map<unknown>).set(YjsDatabaseKey.row_placements, 'not placements');
+    const { result } = renderHook(() => useRowOrdersSelector(), { wrapper: wrapperFor(doc, anchored.id) });
+
+    act(() => void jest.advanceTimersByTime(500));
+    expect(ids(result.current)).toEqual(storage.shown);
+  });
+
   it('deletes rows from the trash flow and reads the trash flag of a row', () => {
     const { sharedRoot, database, viewOf, shown } = open();
     const trashed = anchored.rows.find((id) => !anchored.shown.includes(id));

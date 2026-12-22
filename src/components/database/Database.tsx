@@ -1931,10 +1931,10 @@ function Database(props: Database2Props) {
     const database = sharedRoot.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
 
-    if (!view || !viewMembershipRowOrders(database, view)) return;
+    if (!view) return;
 
     // An anchored view, and a view without rows of its own, holds the rows of the Database,
-    // which the storage view lists.
+    // which the storage view lists. An empty Database can have no list yet.
     const readOrderedRowIds = () =>
       new Set(
         ((viewMembershipRowOrders(database, view)?.toJSON() ?? []) as { id: string; is_deleted?: boolean }[])

@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import '@/i18n/config';
@@ -22,12 +22,17 @@ const PublishPage = lazy(() => import('@/pages/PublishPage'));
 const McpAuthorizePage = lazy(() => import('@/pages/McpAuthorizePage'));
 const McpSetupPage = lazy(() => import('@/pages/McpSetupPage'));
 
-const WrappedRoutes = withAppWrapper(() => {
+/** Follows the account and the page by itself, so that the routes do not render again with them. */
+function RouteFeaturePrompts({ children }: { children: ReactNode }) {
   const userId = useAuthenticatedUserIdOptional();
-  const location = useLocation();
+  const { pathname, search } = useLocation();
 
+  return <FeaturePromptProvider userId={userId} scope={pathname + search}>{children}</FeaturePromptProvider>;
+}
+
+const WrappedRoutes = withAppWrapper(() => {
   return (
-    <FeaturePromptProvider userId={userId} scope={location.pathname + location.search}>
+    <RouteFeaturePrompts>
       <Routes>
         <Route path='/:namespace/:publishName' element={<PublishPage />} />
         <Route path='/login' element={<LoginPage />} />
@@ -45,7 +50,7 @@ const WrappedRoutes = withAppWrapper(() => {
         <Route path='/app/*' element={<AppRouter />} />
         <Route path='*' element={<NotFound />} />
       </Routes>
-    </FeaturePromptProvider>
+    </RouteFeaturePrompts>
   );
 });
 

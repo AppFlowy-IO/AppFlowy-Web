@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { memo, StrictMode } from 'react';
 
 import { FeaturePrompt, FeaturePromptProvider, useFeaturePrompt } from '../FeaturePromptProvider';
 
@@ -122,4 +122,63 @@ it('keeps the limit for this tab when persistent storage is blocked', async () =
   } finally {
     denied.mockRestore();
   }
+});
+
+describe('an action that reaches the check after the page changed', () => {
+  // Such an action reads its source over the network first, as a page copy or a template row does.
+  function startOn(prompt: FeaturePrompt) {
+    let request!: ReturnType<typeof useFeaturePrompt>;
+    const Action = () => {
+      request = useFeaturePrompt();
+      return null;
+    };
+
+    const app = (user: string, scope: string) => (
+      <FeaturePromptProvider userId={user} scope={scope}><Action /></FeaturePromptProvider>
+    );
+    const { rerender } = render(app('alice', 'first'));
+    const started = request;
+
+    return { check: () => started(prompt), navigate: (user: string, scope: string) => rerender(app(user, scope)) };
+  }
+
+  it('continues when no notice is due', async () => {
+    const action = startOn({ ...definition, maxShows: 0 });
+
+    action.navigate('alice', 'second');
+    expect(await action.check()).toBe(true);
+  });
+
+  it('still asks when a notice is due', async () => {
+    const action = startOn(definition);
+
+    action.navigate('alice', 'second');
+    const decision = action.check();
+
+    fireEvent.click(await screen.findByText('web.continue'));
+    expect(await decision).toBe(true);
+  });
+
+  it('stops when the account changed', async () => {
+    const action = startOn(definition);
+
+    action.navigate('bob', 'first');
+    expect(await action.check()).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+it('does not render what asks for notices again when the page changes', () => {
+  const rendered = jest.fn();
+  const Asks = memo(function Asks() {
+    useFeaturePrompt();
+    rendered();
+    return null;
+  });
+  const app = (scope: string) => <FeaturePromptProvider userId='alice' scope={scope}><Asks /></FeaturePromptProvider>;
+  const { rerender } = render(app('first'));
+
+  rendered.mockClear();
+  rerender(app('second'));
+  expect(rendered).not.toHaveBeenCalled();
 });
