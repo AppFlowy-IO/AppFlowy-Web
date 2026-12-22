@@ -1,7 +1,8 @@
-import { expect, Page } from '@playwright/test';
-import type * as Y from 'yjs';
+import { expect, Locator, Page } from '@playwright/test';
 
 import { fixtureHTML, test as base } from '../../support/integrations-server';
+
+import type * as Y from 'yjs';
 
 const initial = [
   ['Alpha', 'Beta', 'Gamma'],
@@ -386,7 +387,7 @@ test.describe('table interactions', () => {
         doc.transact(() => {
           for (const block of blocks.values()) {
             if (block.get('ty') !== type) continue;
-            const order = children.get(block.get('children')!)!;
+            const order = children.get(block.get('children'))!;
             const last = order.get(2);
 
             order.delete(2);
@@ -572,6 +573,50 @@ test.describe('table interactions', () => {
     await check(page, initial);
   });
 
+  for (const multiple of [false, true]) {
+    test('floating Text Color releases its highlight in ' + (multiple ? 'a range' : 'one cell'), async ({ page }) => {
+      const target = cell(page, 1, 0);
+      const toolbar = page.getByTestId('selection-toolbar');
+
+      await open(page, 'Cell', 1, 0);
+      await button(page, 'Cell background color').click();
+      await page.getByRole('menuitemradio', { name: 'Purple' }).click();
+      const background = await target.evaluate((td) => td.style.backgroundColor);
+
+      expect(background).toBeTruthy();
+      if (multiple) await drag(page, [1, 0], [1, 1]);
+      else await target.locator('[data-slate-string]').dblclick();
+
+      await expect(toolbar).toHaveCSS('opacity', '1');
+      await toolbar.getByRole('button', { name: 'Text Color', exact: true }).click();
+      const olive = page.getByRole('button', { name: 'Olive', exact: true });
+
+      const ink = await olive.locator('span').evaluate((swatch) => getComputedStyle(swatch).color);
+
+      await olive.click();
+      await expect(olive).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
+      await cell(page, 2, 0).click();
+
+      const verify = async () => {
+        await expect(table(page).locator('.range-cell')).toHaveCount(0);
+        await expect(table(page).locator('.text-color')).toHaveCount(multiple ? 2 : 1);
+        for (const col of multiple ? [0, 1] : [0]) {
+          const leaf = cell(page, 1, col).locator('.text-color');
+
+          await expect(leaf).toHaveCSS('color', ink);
+          await expect(leaf).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        }
+
+        expect(await target.evaluate((td) => td.style.backgroundColor)).toBe(background);
+      };
+
+      await verify();
+      await page.reload();
+      await verify();
+    });
+  }
+
   test('floating Align stays visible and disabled in cells and works in a paragraph', async ({ page }) => {
     const toolbar = page.getByTestId('selection-toolbar');
     const align = toolbar.getByRole('button', { name: 'Align', exact: true });
@@ -588,6 +633,34 @@ test.describe('table interactions', () => {
     await align.click();
     await page.getByRole('button', { name: 'Center', exact: true }).click();
     await expect(page.locator('[data-slate-string]').first()).toHaveCSS('text-align', 'center');
+  });
+
+  test('cell actions reuse the toolbar color icons and keep the eraser compact', async ({ page }) => {
+    await cell(page, 1, 1).locator('[data-slate-string]').dblclick();
+    const toolbar = page.getByTestId('selection-toolbar');
+    const paths = (icon: Locator) =>
+      icon.locator('path').evaluateAll((nodes) => nodes.map((path) => path.getAttribute('d')));
+
+    await expect(toolbar).toHaveCSS('opacity', '1');
+    const text = await paths(toolbar.getByTestId('text-color-button'));
+    const background = await paths(toolbar.getByTestId('bg-color-button'));
+
+    expect(text.length).toBeGreaterThan(0);
+    expect(background.length).toBeGreaterThan(0);
+    expect(text).not.toEqual(background);
+    await open(page, 'Cell');
+    const eraser = button(page, 'Clear contents').locator('.simple-table-menu-icon');
+
+    await expect(eraser).toHaveCSS('width', '20px');
+    await expect(eraser).toHaveCSS('mask-size', '16px');
+    for (const [label, expected] of [['Text color', text], ['Cell background color', background]] as const) {
+      const icon = button(page, label).locator('svg').first();
+
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveCSS('width', '20px');
+      await expect(icon).toHaveCSS('height', '20px');
+      expect(await paths(icon)).toEqual(expected);
+    }
   });
 
   test('cell actions outline only the target until dismissal', async ({ page }) => {
@@ -870,25 +943,42 @@ test.describe('table interactions', () => {
     });
   }
 
-  test('alignment hover keeps the checkmark and only keyboard navigation shows an outline', async ({ page }) => {
-    await open(page, 'Column');
-    await button(page, 'Align').focus();
-    await page.keyboard.press('ArrowRight');
-    const left = page.getByRole('menuitemradio', { name: 'Left' });
-    const center = page.getByRole('menuitemradio', { name: 'Center' });
+  for (const kind of ['Cell', 'Row', 'Column']) {
+    test(kind + ' alignment hover keeps the checkmark and only keyboard navigation shows an outline', async ({ page }) => {
+      await open(page, kind);
+      await button(page, 'Align').focus();
+      await page.keyboard.press('ArrowRight');
+      const left = page.getByRole('menuitemradio', { name: 'Left' });
+      const center = page.getByRole('menuitemradio', { name: 'Center' });
 
-    await expect(left).toBeFocused();
-    await expect(left).toHaveCSS('outline-width', '2px');
-    await center.hover();
-    await expect(center).toBeFocused();
-    await expect(center).toHaveCSS('outline-width', '0px');
-    await expect(center).toHaveCSS('border-radius', '6px');
-    await expect(center).toHaveCSS('height', '30px');
-    await expect(left).toBeChecked();
-    await expect(center).not.toBeChecked();
-    await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitemradio', { name: 'Right' })).toHaveCSS('outline-width', '2px');
-  });
+      await expect(left).toBeFocused();
+      await expect(left).toHaveCSS('outline-width', '2px');
+      await center.hover();
+      await expect(center).toBeFocused();
+      await expect(center).toHaveCSS('outline-width', '0px');
+      if (kind !== 'Cell') {
+        await expect(center).toHaveCSS('border-radius', '6px');
+        await expect(center).toHaveCSS('height', '30px');
+      }
+
+      await expect(left).toBeChecked();
+      await expect(center).not.toBeChecked();
+      await expect(left).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(left.locator('[data-slot="dropdown-menu-tick"]')).toBeVisible();
+      const hoverFill = await center.evaluate(async (item) => {
+        await Promise.all(item.getAnimations().map((animation) => animation.finished));
+        return getComputedStyle(item).backgroundColor;
+      });
+
+      expect(hoverFill).not.toBe('rgba(0, 0, 0, 0)');
+      await left.hover();
+      await expect(left).toHaveCSS('background-color', hoverFill);
+      await expect(left).toBeChecked();
+      await center.hover();
+      await page.keyboard.press('ArrowDown');
+      await expect(page.getByRole('menuitemradio', { name: 'Right' })).toHaveCSS('outline-width', '2px');
+    });
+  }
 
   test('first row menu uses shared controls and keyboard navigation', async ({ page }) => {
     await open(page, 'Row', 0, 0);

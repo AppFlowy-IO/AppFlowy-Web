@@ -62,9 +62,9 @@ export function TableAlignmentMenu({
           <DropdownMenuRadioItem
             key={value}
             value={value}
-            className={`cursor-pointer gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick focus-visible:hover:[outline:none] ${
-              axisMenu ? '' : 'rounded-300'
-            }`}
+            className={`cursor-pointer gap-2 data-[state=checked]:bg-transparent data-[state=checked]:focus:bg-fill-content-hover
+              focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-theme-thick
+              focus-visible:hover:[outline:none] ${axisMenu ? '' : 'rounded-300'}`}
             onSelect={() => onSelect(value)}
           >
             {axisMenu ? (
