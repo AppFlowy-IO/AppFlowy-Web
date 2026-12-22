@@ -18,7 +18,7 @@ import { exportFileName } from './export-file-name';
 import FullscreenControl from './FullscreenControl';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
-import { savedDeckScene } from './server-scene';
+import { presenterNotes, savedDeckScene } from './server-scene';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
@@ -173,9 +173,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const selectedIndex = Math.min(index, Math.max(0, (plan?.slides.length ?? 1) - 1));
   const slide = plan?.slides[selectedIndex];
   const sceneSlide = scene?.slides.find((item) => item.id === slide?.id);
-  // The notes of the scene are those of the exported file. They also hold the text and the tables
-  // that the slide has no room for.
-  const notes = (sceneSlide?.notes ?? slide?.notes ?? '').split(/\n{2,}/).filter((paragraph) => paragraph.trim());
+  const notes = presenterNotes(slide?.notes, sceneSlide);
   const slideCount = plan?.slides.length ?? 0;
 
   useEffect(() => {

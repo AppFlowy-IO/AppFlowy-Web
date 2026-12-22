@@ -138,11 +138,13 @@ describe('speaker notes', () => {
   const table = 'Region | Revenue | Owner\nNorthern region | $180,000 | Finance operations';
   const warning = 'Some cells were shortened. The full table is in the speaker notes.';
 
-  function notes(plan: string, scene?: string) {
+  const shown = (...texts: string[]) => texts.map((text, i) => ({ kind: 'text', id: `text-${i}`, text }));
+
+  function notes(plan: string, scene?: string, elements: object[] = []) {
     const input = props(jest.fn());
     const deck = input.activeDeck!;
     const slide = { ...deck.plan.slides[0], notes: plan };
-    const value = { slides: [{ id: slide.id, notes: scene, warnings: [warning] }] };
+    const value = { slides: [{ id: slide.id, elements, notes: scene, warnings: [warning] }] };
     const { container } = render(
       <SlidesWorkflow
         {...input}
@@ -158,8 +160,30 @@ describe('speaker notes', () => {
     return [...container.querySelectorAll('.ps-notes')].map((paragraph) => paragraph.textContent);
   }
 
+  // Cloud puts the title, message and points ahead of the notes of a slide with a chart, a table,
+  // a picture or a template.
+  const copy = 'Access comes first\nAccess: 15 accounts, search: 12 accounts\nCounts can overlap\n\n';
+  const chart = [
+    ...shown('Access comes first', 'Access: 15 accounts,\nsearch: 12 accounts', 'Note\nCounts can overlap'),
+    { kind: 'chart', id: 'chart' },
+  ];
+
+  test('start with what the presenter says, not with a copy of the slide', () => {
+    const talk = 'Say that access comes first.\n\nThen ask for the pilot.';
+
+    expect(notes(talk, copy + talk, chart)).toEqual(['Say that access comes first.', 'Then ask for the pilot.']);
+  });
+
+  test('end with the text that the slide does not show', () => {
+    const talk = 'Say that access comes first.';
+    const web = 'External sources:\nhttps://example.com (retrieved 2026-12-22)';
+
+    expect(notes(talk, `${copy}${talk}\nThe sample is small\n\n${web}`, chart.slice(0, 2)))
+      .toEqual([talk, 'Counts can overlap', 'The sample is small', web]);
+  });
+
   test('hold the full table that the slide had no room for, as in the exported file', () => {
-    expect(notes('', 'Revenue by region\n\n\n\n' + table)).toEqual(['Revenue by region', table]);
+    expect(notes('', `Revenue by region\n\n\n\n${table}`, shown('Revenue by region'))).toEqual([table]);
     expect(screen.getByText(warning)).toBeTruthy();
   });
 
@@ -167,8 +191,8 @@ describe('speaker notes', () => {
     expect(notes('Open with the request.\n\nThen show the budget.')).toEqual(['Open with the request.', 'Then show the budget.']);
   });
 
-  test.each(['', '\n\n'])('say so when the slide has none (%j)', (scene) => {
-    expect(notes('', scene)).toEqual(['No speaker notes.']);
+  test.each(['', '\n\n', copy])('say so when the slide has none (%j)', (scene) => {
+    expect(notes('', scene, chart)).toEqual(['No speaker notes.']);
   });
 });
 
