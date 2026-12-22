@@ -18,6 +18,7 @@ import { chartNumbers, unitWord } from './chart-text';
 import { CompositeChart } from './CompositeChart';
 import { slideFontFamily } from './font-family';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { registerSceneTable } from './scene-tables';
 import { savedDeckScene } from './server-scene';
 
@@ -94,12 +95,12 @@ export function ServerSlideSceneProvider({
 
     async function load() {
       try {
-        if (!deck.version) throw new Error('The saved presentation has no server version. Reopen it to continue.');
+        if (!deck.version) throw new Error(presentationMessage('fileInvalid'));
         const version = deck.version;
         const scene = known ?? (await getArtifactScene(scope, deck.id, version, controller.signal));
 
         if (controller.signal.aborted) return;
-        if (!supported(scene)) throw new Error('This presentation scene requires a newer web client.');
+        if (!supported(scene)) throw new Error(presentationMessage('madeByNewerVersion'));
         const assets = new Map<string, Extract<SceneElement, { kind: 'image' }>>();
 
         scene.slides.forEach((slide) =>
@@ -146,7 +147,7 @@ export function ServerSlideSceneProvider({
           setState({
             key,
             images,
-            error: error instanceof Error ? error.message : 'Unable to load this presentation.',
+            error: error instanceof Error ? error.message : presentationMessage('fileInvalid'),
           });
           controller.abort();
         }
@@ -181,10 +182,12 @@ function SceneImage({
   element,
   box,
   images,
+  unavailable,
 }: {
   element: Extract<SceneElement, { kind: 'image' }>;
   box: CSSProperties;
   images: SceneState['images'];
+  unavailable: string;
 }) {
   const id = assetKey(element.asset_id, element.revision);
   const subscribe = useCallback((listener: () => void) => images.subscribe(id, listener), [images, id]);
@@ -197,7 +200,7 @@ function SceneImage({
   ) : (
     <div
       role='img'
-      aria-label={src === null ? 'Image unavailable' : element.attribution}
+      aria-label={src === null ? unavailable : element.attribution}
       aria-busy={src === undefined}
       style={{
         ...box,
@@ -209,7 +212,7 @@ function SceneImage({
         fontSize: '1.25cqw',
       }}
     >
-      {src === null && 'Image unavailable'}
+      {src === null && unavailable}
     </div>
   );
 }
@@ -461,7 +464,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
   if (!state || !scene || !slide)
     return (
       <div role='status' className='ps-slide'>
-        Loading saved slide…
+        {t('presentation.deck.loadingSlide')}
       </div>
     );
 
@@ -525,7 +528,10 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
             />
           );
         if (element.kind === 'image')
-          return <SceneImage key={element.id} element={element} box={box} images={state.images} />;
+          return (
+            <SceneImage key={element.id} element={element} box={box} images={state.images}
+              unavailable={t('presentation.deck.imageUnavailable')} />
+          );
 
         if (element.kind === 'chart')
           return (

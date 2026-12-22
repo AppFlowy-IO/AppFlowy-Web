@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { render, screen } from '@testing-library/react';
 import * as React from 'react';
 

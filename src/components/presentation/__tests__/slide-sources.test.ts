@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { sourceToSnapshot } from '../server-adapter';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from '../slide-sources';
 

@@ -3,7 +3,8 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 export function usePresentationFullscreen(target: RefObject<HTMLElement>) {
   const [active, setActive] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  // A key of `presentation.fullscreen`. With the sentence here, `toggle` would change with the language.
+  const [error, setError] = useState<'unavailable' | 'enterFailed' | 'exitFailed'>();
   const changing = useRef(false);
   const ownedElement = useRef<HTMLElement | null>(null);
   const isActive = useCallback(() => !!target.current && document.fullscreenElement === target.current, [target]);
@@ -12,9 +13,9 @@ export function usePresentationFullscreen(target: RefObject<HTMLElement>) {
     const element = target.current;
 
     if (!element || changing.current) return;
-    setError('');
+    setError(undefined);
     if (!element.requestFullscreen || !document.fullscreenEnabled) {
-      setError('Fullscreen is unavailable here. Open AppFlowy in a browser tab with fullscreen allowed.');
+      setError('unavailable');
       return;
     }
 
@@ -33,9 +34,7 @@ export function usePresentationFullscreen(target: RefObject<HTMLElement>) {
 
       setActive(isActive());
     } catch {
-      setError(
-        `Couldn’t ${exiting ? 'exit' : 'enter'} fullscreen. Check your browser’s fullscreen permission and try again.`
-      );
+      setError(exiting ? 'exitFailed' : 'enterFailed');
     } finally {
       changing.current = false;
       setPending(false);

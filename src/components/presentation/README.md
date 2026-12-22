@@ -200,6 +200,11 @@ heading. A chart has its names and numbers as its description, and a table keeps
 A live region in the slide reads the name of each new slide; it is not in the presenter's footer,
 which fullscreen hides. A thumbnail has none of this, because its button names it.
 
+The texts of AI Slides belong in the locale files with a `presentation` section, each in all of
+those languages. `presentationErrors` has the sentences for failures; [`presentation-errors.ts`](./presentation-errors.ts)
+repeats the English ones for a locale that has not loaded. `panel-language.test.tsx` finds texts that
+are written in the code. The mind map, style settings and prompt administration are English only.
+
 ## Editing and compatibility
 
 Generation and regeneration open the finished preview directly. Editing the brief does not trigger an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.

@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { render, screen, waitFor } from '@testing-library/react';
 
 import { loadPresentation, loadSavedDeck, serverOptions } from '../presentation-client';

@@ -1150,7 +1150,7 @@ export default function PresentationStudio({
                   loadingSources={!!needsSources && !sourceFailed}
                   onRetrySources={sourceFailed ? () => setFailedSourceKey(undefined) : undefined}
                   sourceStatus={otherPage ? 'other-page' : pageCheckDue ? 'pending' : undefined}
-                  origin={activeDeck ? 'Saved presentation' : 'Current page'}
+                  origin={t(activeDeck ? 'presentation.deck.saved' : 'presentation.currentPage')}
                 />
               </>
             )

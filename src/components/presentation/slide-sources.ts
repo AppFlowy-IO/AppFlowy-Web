@@ -1,3 +1,5 @@
+import { t } from 'i18next';
+
 import { cellText } from './server-adapter';
 import { numberSourceIds } from './source-numbering';
 
@@ -24,11 +26,11 @@ const excerpt = (text: string) =>
 const assetKey = (pageId: string, assetId: string) => JSON.stringify([pageId, assetId]);
 
 /** What to call a cited image or file that has no caption and no text of its own. */
-function mediaKind(mediaType: string): string {
-  if (mediaType.startsWith('image/')) return 'Image';
-  if (mediaType.startsWith('video/')) return 'Video';
-  if (mediaType.startsWith('audio/')) return 'Audio';
-  return mediaType === 'application/pdf' ? 'PDF' : 'File';
+function mediaKind(mediaType: string) {
+  if (mediaType.startsWith('image/')) return 'image';
+  if (mediaType.startsWith('video/')) return 'video';
+  if (mediaType.startsWith('audio/')) return 'audio';
+  return mediaType === 'application/pdf' ? 'pdf' : 'file';
 }
 
 /** Resolve readable passages once per snapshot, including nested table cells and row properties. */
@@ -36,7 +38,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
   const details = new Map<string, SourceDetails>();
   const documentTitle = snapshot.title;
 
-  details.set(snapshot.pageId, { documentTitle, excerpt: 'Document title' });
+  details.set(snapshot.pageId, { documentTitle, excerpt: t('presentation.source.pageTitle') });
 
   function visit(blocks: SourceBlock[], ancestors: { level: number; title: string }[] = []): string {
     const headings = [...ancestors];
@@ -58,7 +60,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
       details.set(block.id, {
         documentTitle,
         section: headings.map((heading) => heading.title).filter(Boolean).join(' › '),
-        excerpt: passage || 'Open this source to view its content.',
+        excerpt: passage || t('presentation.source.openToRead'),
       });
       // Parents only need a short preview; each child's own details remain available.
       if (passageLength <= excerptLimit && passage) {
@@ -75,7 +77,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
     details.set(property.id, {
       documentTitle,
       section: property.name,
-      excerpt: excerpt(`${property.name}: ${property.value ?? 'Not provided'}`),
+      excerpt: excerpt(`${property.name}: ${property.value ?? t('presentation.source.noValue')}`),
     });
   }
 
@@ -99,7 +101,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
         const fieldName = fieldNames.get(fieldId);
 
         details.set(cell.sourceId, {
-          documentTitle: view.name || 'Database',
+          documentTitle: view.name || t('presentation.source.database'),
           section: [rowTitle, fieldName].filter(Boolean).join(' › '),
           excerpt: excerpt(cellText(cell.value)),
         });
@@ -145,7 +147,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
 
       if (detail) details.set(id, detail);
       else if (location.kind === 'document' && !location.blockId && !location.propertyId && title)
-        details.set(id, { documentTitle: title, excerpt: 'Document title' });
+        details.set(id, { documentTitle: title, excerpt: t('presentation.source.pageTitle') });
       continue;
     }
 
@@ -165,7 +167,8 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
         excerpt: excerpt(
           extracted ||
             asset.caption.trim() ||
-            (location.kind === 'attachment' && kind === 'PDF' ? `${kind}, page ${location.page}` : kind)
+            (location.kind === 'attachment' && kind === 'pdf'
+              ? t('presentation.source.pdfPage', { page: location.page }) : t(`presentation.source.kind.${kind}`))
         ),
       });
       continue;
@@ -178,7 +181,7 @@ export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string
       if (url.protocol !== 'https:' && url.protocol !== 'http:') continue;
       details.set(id, {
         documentTitle: url.hostname,
-        section: 'External web source',
+        section: t('presentation.source.web'),
         excerpt: excerpt(location.quote),
       });
     } catch {
@@ -223,9 +226,9 @@ export function numberSlideSources(
 
     return [id, {
       number,
-      ...(source ? { ...source, excerpt: source.excerpt || 'The original excerpt is unavailable.' } : {
-        documentTitle: 'Source unavailable',
-        excerpt: 'This location is not available in the saved document snapshot.',
+      ...(source ? { ...source, excerpt: source.excerpt || t('presentation.source.originalUnavailable') } : {
+        documentTitle: t('presentation.source.missing'),
+        excerpt: t('presentation.source.notInSnapshot'),
       }),
     }];
   }));

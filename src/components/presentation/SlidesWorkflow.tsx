@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as DownloadIcon } from '@/assets/icons/download.svg';
 import { ReactComponent as PresentIcon } from '@/assets/icons/full_screen.svg';
@@ -100,9 +101,8 @@ export interface SlidesWorkflowProps {
   reuse?: { available: boolean; checking: boolean; error?: string; onOpen: () => void; onRetry: () => void };
 }
 
-const OTHER_PAGE_NOTICE = 'This presentation was made from another page.';
-
 export default function SlidesWorkflow(props: SlidesWorkflowProps) {
+  const { t } = useTranslation();
   const {
     snapshot,
     sourceSnapshot = snapshot,
@@ -221,8 +221,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const exportLimit = props.maxExportSlides;
   const freeExportBlocked = props.isPro === false &&
     (props.exportAvailable === false || (exportLimit !== undefined && (plan?.slides.length ?? 0) > exportLimit));
-  const exportSize = exportLimit === undefined ? '' : ` for a deck of at most ${exportLimit} ${exportLimit === 1 ? 'slide' : 'slides'}`;
-  const exportMessage = `Free workspaces have one lifetime PowerPoint export${exportSize}. Upgrade to Pro for additional exports or larger decks.`;
+  const exportMessage = exportLimit === undefined
+    ? t('presentation.download.freeLimit') : t('presentation.download.freeLimitSlides', { count: exportLimit });
 
   function closeDownload() {
     downloadController.current?.abort();
@@ -263,7 +263,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       retryId.current = undefined;
       setDownloadOpen(false);
-      setNotice('PowerPoint downloaded. You can continue viewing and presenting this deck.');
+      setNotice(t('presentation.download.done'));
     } catch (e) {
       if (!controller.signal.aborted) {
         setDownloadError((e as Error).message);
@@ -285,17 +285,17 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
             <div className='ps-preview-title'>
               <h2 title={plan.title}>{plan.title}</h2>
               <p>
-                {style.name && <>{style.name} · </>}{plan.slides.length} slides · {origin}
+                {style.name && <>{style.name} · </>}{t('presentation.deck.slideCount', { count: plan.slides.length })} · {origin}
               </p>
             </div>
-            <div className='ps-preview-actions' role='group' aria-label='Presentation preview actions'>
+            <div className='ps-preview-actions' role='group' aria-label={t('presentation.deck.actions')}>
               <Button
                 variant='outline'
                 disabled={!props.canRegenerate}
                 onClick={() => onStage('setup')}
               >
                 <RegenerateIcon className='h-4 w-4' aria-hidden='true' />
-                Regenerate
+                {t('presentation.deck.regenerate')}
               </Button>
               <Button
                 variant='outline'
@@ -306,23 +306,18 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                 }}
               >
                 <DownloadIcon className='h-4 w-4' aria-hidden='true' />
-                Export PPTX
+                {t('presentation.deck.export')}
               </Button>
               <Button onClick={() => setPresenting(true)}>
                 <PresentIcon className='h-4 w-4' aria-hidden='true' />
-                Present
+                {t('presentation.present')}
               </Button>
             </div>
           </header>
           {sourceStatus === 'other-page' ? (
-            <Notice>{OTHER_PAGE_NOTICE}</Notice>
+            <Notice>{t('presentation.deck.otherPage')}</Notice>
           ) : (
-            sourceChanged &&
-            !sourceStatus && (
-              <Notice>
-                The page has changed since this presentation was saved. Regenerate to use its current content.
-              </Notice>
-            )
+            sourceChanged && !sourceStatus && <Notice>{t('presentation.deck.pageChanged')}</Notice>
           )}
           {!!scene?.sourceWarnings?.length && (
             <Notice>
@@ -330,11 +325,11 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
             </Notice>
           )}
           <div className='ps-preview-layout'>
-            <nav className='ps-thumbnails' aria-label='Slides'>
+            <nav className='ps-thumbnails' aria-label={t('presentation.deck.slideList')}>
               {plan.slides.map((s, i) => (
                 <button
                   key={s.id}
-                  aria-label={`Preview slide ${i + 1}: ${s.title}`}
+                  aria-label={t('presentation.deck.previewSlide', { number: i + 1, title: s.title, interpolation: { escapeValue: false } })}
                   aria-current={selectedIndex === i ? 'true' : undefined}
                   className={selectedIndex === i ? 'ps-thumb-selected' : ''}
                   onClick={() => setIndex(i)}
@@ -351,7 +346,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   variant='ghost'
                   size='icon'
                   disabled={!selectedIndex}
-                  aria-label='Previous slide'
+                  aria-label={t('presentation.deck.previous')}
                   aria-keyshortcuts='ArrowLeft'
                   onClick={() => setIndex(selectedIndex - 1)}
                 >
@@ -364,7 +359,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   variant='ghost'
                   size='icon'
                   disabled={selectedIndex === plan.slides.length - 1}
-                  aria-label='Next slide'
+                  aria-label={t('presentation.deck.next')}
                   aria-keyshortcuts='ArrowRight'
                   onClick={() => setIndex(selectedIndex + 1)}
                 >
@@ -372,11 +367,13 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                 </Button>
               </div>
               <details className='ps-details'>
-                <summary>Sources & speaker notes</summary>
+                <summary>{t('presentation.deck.details')}</summary>
                 {props.loadingSources ? (
-                  <p role='status' className='ps-notes'>Loading sources…</p>
+                  <p role='status' className='ps-notes'>{t('presentation.source.loadingList')}</p>
                 ) : props.onRetrySources ? (
-                  <Notice>Couldn’t load sources. <Action onClick={props.onRetrySources}>Try again</Action></Notice>
+                  <Notice>
+                    {t('presentation.source.listFailed')} <Action onClick={props.onRetrySources}>{t('presentation.retry')}</Action>
+                  </Notice>
                 ) : null}
                 {(savedCitations || (!props.loadingSources && !props.onRetrySources)) && (
                   <SourceLinks
@@ -386,7 +383,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                     onSource={onSource}
                   />
                 )}
-                {(notes.length ? notes : ['No speaker notes.']).map((paragraph, i) => (
+                {(notes.length ? notes : [t('presentation.deck.noNotes')]).map((paragraph, i) => (
                   <p key={i} className='ps-notes'>{paragraph}</p>
                 ))}
                 {[...new Set([...slide.warnings, ...(sceneSlide?.warnings ?? [])])].map((warning) => (
@@ -406,29 +403,23 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           <div className='ps-icon-tile'>
             <Download size={25} />
           </div>
-          <h2>{!lab && !exportReady ? 'PowerPoint download unavailable' : 'Your presentation, ready to go.'}</h2>
-          <p>
-            {!lab && !exportReady
-              ? 'You can view this saved presentation. Download requires editor access and a current server artifact.'
-              : 'Download an editable PowerPoint with your selected presentation style.'}
-          </p>
-          {!exportReady && (
-            <Notice>Reload the saved presentation and check your workspace access before downloading.</Notice>
-          )}
+          <h2>{t(!lab && !exportReady ? 'presentation.download.unavailable' : 'presentation.download.title')}</h2>
+          <p>{t(!lab && !exportReady ? 'presentation.download.accessNeeded' : 'presentation.download.description')}</p>
+          {!exportReady && <Notice>{t('presentation.download.reload')}</Notice>}
           {style.compatibilityWarnings?.map((w) => (
             <Notice key={w}>{w}</Notice>
           ))}
           {!downloadError && freeExportBlocked && (
-            <PresentationPaywall message={`${exportMessage} Preview and presenting remain available.`} onUpgrade={props.onUpgrade} />
+            <PresentationPaywall message={exportMessage + ' ' + t('presentation.download.viewingFree')} onUpgrade={props.onUpgrade} />
           )}
           {downloadError &&
             (downloadUpgrade ? (
               <PresentationPaywall message={downloadError} onUpgrade={props.onUpgrade} />
             ) : (
-              <Notice>{downloadError} Retry resumes the same download request.</Notice>
+              <Notice>{downloadError} {t('presentation.download.resume')}</Notice>
             ))}
           <div className='ps-inline'>
-            <Action onClick={closeDownload}>{downloading ? 'Cancel download' : 'Back to preview'}</Action>
+            <Action onClick={closeDownload}>{t(downloading ? 'presentation.download.cancel' : 'presentation.deck.backToPreview')}</Action>
             <Action
               primary
               disabled={!exportReady || downloading}
@@ -436,7 +427,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                 void download();
               }}
             >
-              {downloading ? 'Preparing PowerPoint…' : downloadError ? 'Retry download' : 'Download PowerPoint (.pptx)'}
+              {t(downloading ? 'presentation.download.preparing'
+                : downloadError ? 'presentation.download.retry' : 'presentation.download.start')}
             </Action>
           </div>
         </div>
@@ -454,6 +446,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
 }
 
 function DeckPresenter({ plan, initialIndex, onClose }: { plan: StoryPlan; initialIndex: number; onClose: () => void }) {
+  const { t } = useTranslation();
   const [index, setIndex] = useState(initialIndex);
   const ref = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -520,7 +513,7 @@ function DeckPresenter({ plan, initialIndex, onClose }: { plan: StoryPlan; initi
       <div className='ps-root ps-presenter' ref={attach}>
         <header>
           <span>{plan.title}</span>
-          <Action aria-label='Exit presentation' onClick={onClose}>
+          <Action aria-label={t('presentation.deck.exit')} onClick={onClose}>
             <X size={18} />
           </Action>
         </header>
@@ -528,16 +521,16 @@ function DeckPresenter({ plan, initialIndex, onClose }: { plan: StoryPlan; initi
           <ServerSlideCanvas index={index} />
         </main>
         <footer>
-          <span>← → to navigate · Esc to exit</span>
+          <span>{t('presentation.deck.keys')}</span>
           <div className='ps-inline'>
-            <Action aria-label='Previous slide' disabled={!index} onClick={() => setIndex(index - 1)}>
+            <Action aria-label={t('presentation.deck.previous')} disabled={!index} onClick={() => setIndex(index - 1)}>
               <ArrowLeft size={17} />
             </Action>
             <span>
               {index + 1} / {plan.slides.length}
             </span>
             <Action
-              aria-label='Next slide'
+              aria-label={t('presentation.deck.next')}
               disabled={index === plan.slides.length - 1}
               onClick={() => setIndex(index + 1)}
             >

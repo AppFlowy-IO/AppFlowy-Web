@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 
@@ -207,7 +208,18 @@ test('reads each distinct image once, at most four at a time', async () => {
 });
 
 test('memoized thumbnails do not re-render when only the selected slide changes', async () => {
-  const known = sceneWith([slide('one', [text('one', 'First slide')]), slide('two', [text('two', 'Second slide')])]);
+  const first = slide('one', [text('one', 'First slide')]);
+  const { elements } = first;
+  let drawn = 0;
+
+  // A canvas reads the elements of its slide whenever it renders.
+  Object.defineProperty(first, 'elements', {
+    get: () => {
+      drawn++;
+      return elements;
+    },
+  });
+  const known = sceneWith([first, slide('two', [text('two', 'Second slide')])]);
   const deck = {
     id: 'deck',
     version: 3,
@@ -227,17 +239,13 @@ test('memoized thumbnails do not re-render when only the selected slide changes'
     );
   }
 
-  // Each canvas render reads two contexts once, the scene and the translations.
-  const reads = jest.spyOn(jest.requireActual<typeof import('react')>('react'), 'useContext');
-
   render(<Workflow />);
   await waitFor(() => expect(screen.getAllByText('First slide')).toHaveLength(2));
-  reads.mockClear();
+  drawn = 0;
   fireEvent.click(screen.getByRole('button', { name: 'Select second' }));
+  // The main canvas moved on to the second slide. The thumbnail of the first is left alone.
   expect(screen.getAllByText('Second slide')).toHaveLength(2);
-  // Only the main canvas, whose index changed, rendered again.
-  expect(reads).toHaveBeenCalledTimes(2);
-  reads.mockRestore();
+  expect(drawn).toBe(0);
 });
 
 test('an image completion redraws only that asset, leaving other images and text-only slides untouched', async () => {

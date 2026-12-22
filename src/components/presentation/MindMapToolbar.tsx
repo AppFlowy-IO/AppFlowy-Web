@@ -1,5 +1,6 @@
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
+import { useTranslation } from 'react-i18next';
 import { useTransformComponent, type ReactZoomPanPinchContextState } from 'react-zoom-pan-pinch';
 
 import { ReactComponent as BackIcon } from '@/assets/icons/arrow_left.svg';
@@ -116,6 +117,7 @@ export default function MindMapToolbar({
   onParent: () => void;
   onShowAll: () => void;
 }) {
+  const { t } = useTranslation();
   const mac = isMac();
   const modifier = mac ? '⌘' : 'Ctrl';
   const keyModifier = mac ? 'Meta' : 'Control';
@@ -196,7 +198,7 @@ export default function MindMapToolbar({
       <div className='ps-fullscreen-control'>
         {fullscreen.error && (
           <span className='ps-fullscreen-error' role='alert'>
-            {fullscreen.error}
+            {t(`presentation.fullscreen.${fullscreen.error}`)}
           </span>
         )}
         <MapTool
