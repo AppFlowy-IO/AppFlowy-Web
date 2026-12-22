@@ -1,5 +1,6 @@
 import { CSSProperties } from 'react';
 
+import { slideFontFamily } from './font-family';
 import { buildSlideScene, SLIDE_HEIGHT, SLIDE_WIDTH } from './slide-scene';
 import { PresentationStyle, Slide } from './types';
 
@@ -21,7 +22,7 @@ export default function SlideCanvas({
   return (
     <div
       className={`ps-slide ps-scene ${miniature ? 'ps-miniature' : ''}`}
-      style={{ background: scene.background, fontFamily: `${scene.font}, sans-serif` }}
+      style={{ background: scene.background, fontFamily: slideFontFamily(scene.font) }}
     >
       {scene.elements.map((element, i) => {
         const box: CSSProperties = {
@@ -42,7 +43,7 @@ export default function SlideCanvas({
               style={{
                 ...box,
                 color: element.color,
-                fontFamily: `${element.font || scene.font}, sans-serif`,
+                fontFamily: slideFontFamily(element.font || scene.font),
                 fontSize: `${element.size / 9.6}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.2,
@@ -81,7 +82,7 @@ export default function SlideCanvas({
               style={{
                 ...box,
                 color: element.color,
-                fontFamily: `${scene.font}, sans-serif`,
+                fontFamily: slideFontFamily(scene.font),
                 fontSize: '1.25cqw',
                 tableLayout: 'fixed',
                 borderCollapse: 'collapse',

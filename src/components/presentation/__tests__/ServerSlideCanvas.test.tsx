@@ -272,6 +272,47 @@ test.each([
   expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
 });
 
+test('every kind of slide text names its font in quotes with a generic fallback', async () => {
+  const bounds = { x: 0, y: 0, width: 640, height: 300 };
+  const colors = { color: '243B53', accent: '35C9C8' };
+  const items = [{ sourceId: 'east', label: 'East', value: 2 }, { sourceId: 'west', label: 'West', value: 3 }];
+  const heading = 'Source Serif 4';
+  const body = 'Source Sans 3';
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    theme: { ...scene.theme, font: heading, bodyFont: body },
+    slides: [{
+      ...scene.slides[0],
+      elements: [
+        { id: 'title', kind: 'text', bounds, text: 'Server title', font: heading, size: 48, bold: true, color: '112233' },
+        { id: 'table', kind: 'table', bounds, columns: ['Region'], rows: [['East']], font: body, ...colors },
+        { id: 'plain', kind: 'chart', bounds, unit: 'USD', items, font: body, ...colors },
+        {
+          id: 'formatted', kind: 'chart', bounds, unit: 'USD', items, font: body, ...colors,
+          format: { kind: 'column', name: 'Sales', series: [] },
+        },
+      ],
+    }],
+  });
+  const { container } = render(
+    <ServerSlideSceneProvider scope={scope} deck={deck}><ServerSlideCanvas /></ServerSlideSceneProvider>
+  );
+  const title = await screen.findByText('Server title');
+  const family = (element: Element | null) => (element as HTMLElement).style.fontFamily;
+
+  expect(family(container.querySelector('.ps-slide'))).toBe('"Source Serif 4", serif');
+  expect(family(title)).toBe('"Source Serif 4", serif');
+  expect(family(screen.getByRole('table'))).toBe('"Source Sans 3", sans-serif');
+  const charts = screen.getAllByRole('img');
+
+  expect(charts).toHaveLength(2);
+  for (const chart of charts) {
+    expect(family(chart)).toBe('"Source Sans 3", sans-serif');
+    expect(family(chart.parentElement)).toBe('"Source Sans 3", sans-serif');
+  }
+});
+
 test('legacy tables share a font fit and a single font listener across preview sizes', async () => {
   jest.mocked(getArtifactScene).mockResolvedValue({
     ...scene,

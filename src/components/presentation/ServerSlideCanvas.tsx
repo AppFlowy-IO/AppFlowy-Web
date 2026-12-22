@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { CompositeChart } from './CompositeChart';
+import { slideFontFamily } from './font-family';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
 import { registerSceneTable } from './scene-tables';
 import { savedDeckScene } from './server-scene';
@@ -275,7 +276,7 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
             transformOrigin: 'top left',
             tableLayout: 'fixed',
             borderCollapse: 'collapse',
-            fontFamily: element.font,
+            fontFamily: slideFontFamily(element.font),
             lineHeight: 1.2,
             overflowWrap: 'anywhere',
             textAlign: 'left',
@@ -431,7 +432,7 @@ function NativeChart({ element }: { element: ChartElement }) {
       viewBox={`0 0 ${width} ${height}`}
       role='img'
       aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
-      style={{ width: '100%', height: '100%', fontFamily: element.font }}
+      style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(element.font) }}
     >
       {element.horizontal
         ? <HorizontalBars element={element} max={max} />
@@ -461,7 +462,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
   return (
     <div
       className={`ps-slide ps-scene ${miniature ? 'ps-miniature' : ''}`}
-      style={{ background: rgb(slide.background), fontFamily: scene.theme.font }}
+      style={{ background: rgb(slide.background), fontFamily: slideFontFamily(scene.theme.font) }}
     >
       {slide.elements.map((element) => {
         const box: CSSProperties = {
@@ -480,7 +481,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               style={{
                 ...box,
                 color: rgb(element.color),
-                fontFamily: element.font,
+                fontFamily: slideFontFamily(element.font),
                 fontSize: `${(element.size / scene.width) * 100}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.25,
@@ -513,7 +514,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
 
         if (element.kind === 'chart')
           return (
-            <div key={element.id} style={{ ...box, fontFamily: element.font }}>
+            <div key={element.id} style={{ ...box, fontFamily: slideFontFamily(element.font) }}>
               <NativeChart element={element} />
             </div>
           );

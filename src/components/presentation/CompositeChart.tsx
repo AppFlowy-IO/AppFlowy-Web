@@ -1,3 +1,5 @@
+import { slideFontFamily } from './font-family';
+
 import type { SceneElement } from './server-scene';
 import type { ChartFormat } from './types';
 
@@ -58,7 +60,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
 
   return (
     <svg viewBox={'0 0 ' + width + ' ' + height} role='img' aria-label={title + '. ' + description}
-      style={{ width: '100%', height: '100%', fontFamily: chart.font, fontSize: 16 }} fill={ink}>
+      style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(chart.font), fontSize: 16 }} fill={ink}>
       <foreignObject x={6} y={0} width={width - 12} height={titleHeight}>
         <div style={{ textAlign: 'center', fontSize: titleLines > 2 ? 16 : 20, fontWeight: 600,
           lineHeight: 1.15, color: ink, overflowWrap: 'anywhere' }}>{title}</div>
