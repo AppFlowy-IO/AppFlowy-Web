@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 
 import { exportFileName } from './export-file-name';
 import FullscreenControl from './FullscreenControl';
+import { PresentationAPIError } from './presentation-client';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
 import { presenterNotes, savedDeckScene } from './server-scene';
@@ -266,7 +267,10 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       setNotice(t('presentation.download.done'));
     } catch (e) {
       if (!controller.signal.aborted) {
-        setDownloadError((e as Error).message);
+        // A failed job or a refusal leaves nothing to resume.
+        const resumes = e instanceof PresentationAPIError && e.retryable;
+
+        setDownloadError((e as Error).message + (resumes ? ` ${t('presentation.download.resume')}` : ''));
         setDownloadUpgrade(presentationUpgradeRequired(e));
         if (presentationUpgradeRequired(e)) void props.onStatusRefresh?.();
       }
@@ -416,7 +420,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
             (downloadUpgrade ? (
               <PresentationPaywall message={downloadError} onUpgrade={props.onUpgrade} />
             ) : (
-              <Notice>{downloadError} {t('presentation.download.resume')}</Notice>
+              <Notice>{downloadError}</Notice>
             ))}
           <div className='ps-inline'>
             <Action onClick={closeDownload}>{t(downloading ? 'presentation.download.cancel' : 'presentation.deck.backToPreview')}</Action>

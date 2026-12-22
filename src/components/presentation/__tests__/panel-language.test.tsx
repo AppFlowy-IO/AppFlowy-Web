@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 
+import { PresentationAPIError } from '../presentation-client';
 import SlidesWorkflow from '../SlidesWorkflow';
 
 import { MARKED_LANGUAGE, untranslated } from './marked-language';
@@ -14,7 +15,7 @@ jest.mock('../ServerSlideCanvas', () => ({
   ServerSlideSceneProvider: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('../SlideGenerationSetup', () => ({ __esModule: true, default: () => null }));
-jest.mock('../presentation-client', () => ({ PresentationAPIError: class extends Error {} }));
+jest.mock('../presentation-client', () => ({ PresentationAPIError: class extends Error { retryable = true; } }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -81,8 +82,10 @@ test('an export says how it goes in the language of the reader', async () => {
   show({ initialAction: 'download', onDownload: () => new Promise((resolve, reject) => { end = { resolve, reject }; }) });
   fireEvent.click(screen.getByRole('button', { name: /pptx/ }));
   expect(untranslated()).toEqual([]);
-  end?.reject(new Error('失敗'));
-  fireEvent.click(await screen.findByRole('button', { name: /Retry/ }));
+  end?.reject(new PresentationAPIError('失敗', '', 0));
+  expect(await screen.findByText(/Retry resumes/)).toBeTruthy();
+  expect(untranslated()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
   expect(untranslated()).toEqual([]);
   end?.resolve({ blob: new Blob(), fileName: '1.pptx' });
   expect(await screen.findByText(/PowerPoint downloaded/)).toBeTruthy();

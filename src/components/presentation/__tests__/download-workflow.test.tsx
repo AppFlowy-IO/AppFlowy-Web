@@ -15,7 +15,7 @@ jest.mock('../ServerSlideCanvas', () => ({
 jest.mock('../SlideGenerationSetup', () => ({ __esModule: true, default: () => null }));
 jest.mock('../presentation-client', () => ({
   PresentationAPIError: class extends Error {
-    constructor(message: string, _code: string, public status: number) {
+    constructor(message: string, _code: string, public status: number, public retryable = false) {
       super(message);
     }
   },
@@ -210,6 +210,19 @@ test('uncertain export retries retain identity but switching artifact starts a n
   fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
   await waitFor(() => expect(download).toHaveBeenCalledTimes(3));
   expect(download.mock.calls[2][0]).not.toBe(download.mock.calls[0][0]);
+});
+
+test.each([
+  ['a lost connection resumes the same request', new PresentationAPIError('No connection.', 'TRANSPORT_ERROR', 0, true), true],
+  ['a failed job starts another one', new PresentationAPIError('No file was made.', 'GENERATION_FAILED', 409), false],
+  ['a refusal cannot help', new PresentationAPIError('No access.', 'SOURCE_ACCESS_DENIED', 403), false],
+])('a retry after %s, and the dialog says no more than that', async (_, error, resumes) => {
+  render(<SlidesWorkflow {...props(jest.fn().mockRejectedValue(error))} />);
+  fireEvent.click(screen.getByText('Export PPTX'));
+  fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
+  await screen.findByText('Retry download');
+  expect(screen.getByText(new RegExp(error.message)).textContent)
+    .toBe(error.message + (resumes ? ' Retry resumes the same download request.' : ''));
 });
 
 test('the downloaded file is named after the deck', async () => {
