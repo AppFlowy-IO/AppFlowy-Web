@@ -342,6 +342,8 @@ function HorizontalBars({ element, max, widest, print }: BarsProps) {
   const start = width * 0.4;
   // A long number takes its room from the bars.
   const end = Math.min(width * 0.84, width - 12 - 16 * widest);
+  // Lines have empty edges, so a name may be a few pixels higher than its row.
+  const lines = row / 19.2 + 0.2;
   const labelStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
@@ -357,9 +359,9 @@ function HorizontalBars({ element, max, widest, print }: BarsProps) {
       <line x1={start} x2={start} y1={0} y2={height} stroke={rgb(element.color)} strokeWidth={1} />
       {element.items.map((item, index) => (
         <g key={index}>
-          <foreignObject x={0} y={index * row} width={start - 16} height={row}>
-            <div title={item.label} style={{ ...labelStyle, justifyContent: 'flex-end', textAlign: 'right' }}>
-              {item.label}
+          <foreignObject x={0} y={index * row} width={start} height={row}>
+            <div style={{ ...labelStyle, justifyContent: 'flex-end' }}>
+              <Name name={item.label} lines={lines} align='right' />
             </div>
           </foreignObject>
           <rect

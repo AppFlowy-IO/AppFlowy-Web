@@ -331,6 +331,31 @@ test('a long name leaves a line for the number of its column', async () => {
   }
 });
 
+test.each([
+  { height: 240, rows: 5, lines: 2 },
+  { height: 330, rows: 6, lines: 3 },
+])('a long name has $lines lines and then an ellipsis when $rows rows share $height px', async ({ height, rows, lines }) => {
+  const label = 'Security review took longer than the procurement window allowed';
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal: true, unit: '$', bounds: { x: 64, y: 280, width: 480, height },
+        items: [label, 'B', 'C', 'D', 'E', 'F'].slice(0, rows).map((name, index) => ({ label: name, value: 125 + index, sourceId: name })),
+        font: 'Verdana', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+
+  for (const name of await screen.findAllByTitle(label)) {
+    expect(name.textContent).toBe(label);
+    expect(linesOf(name)).toBe(lines);
+  }
+});
+
 test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })
