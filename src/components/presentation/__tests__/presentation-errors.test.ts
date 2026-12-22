@@ -13,9 +13,14 @@ test('a layout failure names no cause, because the server uses one code for size
   expect(message).toMatch(/try again.*instructions/i);
 });
 
-test('an answer cut off at the output limit asks for less instead of the same request again', () => {
-  expect(presentationErrorMessage('MODEL_OUTPUT_TRUNCATED')).toMatch(/fewer slides or a smaller source/);
+test('an answer cut off at the output limit asks for less instead of only the same request again', () => {
+  expect(presentationErrorMessage('MODEL_OUTPUT_TRUNCATED')).toMatch(/use less content/);
 });
+
+test.each(['AI_EXECUTION_TIMEOUT', 'MODEL_OUTPUT_TOO_LARGE', 'MODEL_OUTPUT_TRUNCATED', 'JOB_ATTEMPTS_EXHAUSTED'])(
+  '%s can also end a template analysis, a mind map or an export, so its text names no slides', (reason) => {
+    expect(presentationErrorMessage(reason)).not.toMatch(/slide|presentation/i);
+  });
 
 test('a model that cannot be used now is worth another try', () => {
   // Cloud also sends this code for a short outage, before a job exists.

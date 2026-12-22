@@ -26,7 +26,7 @@ export const PRESENTATION_MESSAGES = {
   reviewFailed: 'The slides did not pass the final layout check. The previous version is unchanged. Please try again.',
   validationFailed: 'The generated content couldn’t be verified. Please try again.',
   answerUnusable: 'The AI returned an answer that could not be used. Please try again.',
-  answerTooLarge: 'The AI’s answer was too large to use. Try fewer slides or a smaller source.',
+  answerTooLarge: 'The AI’s answer was too large to use. Please try again, or use less content.',
 
   // Plans and allowances of the workspace.
   slideLimit: 'This workspace has no remaining slide allowance for this request.',
@@ -52,7 +52,7 @@ export const PRESENTATION_MESSAGES = {
   aiBusy: 'The AI service is busy. Please try again shortly.',
   aiUnavailable: 'The AI service is unavailable right now. Please try again later.',
   aiInterrupted: 'The connection to the AI service was interrupted. Please try again.',
-  attemptsExhausted: 'The presentation could not be generated after several attempts. Try again later.',
+  attemptsExhausted: 'We couldn’t finish this after several attempts. Please try again later.',
   offline: 'We couldn’t connect to AppFlowy. Check your internet connection and try again.',
   controlsUnavailable: 'Some presentation controls are unavailable. Close and reopen to try again.',
 
@@ -70,7 +70,7 @@ export const PRESENTATION_MESSAGES = {
   sourceTooLarge: 'The source is too large. Select shorter media, fewer pages or a smaller view.',
   sourceTooLargeForAI: 'The source is too large for the AI model. Select fewer pages, a smaller view or shorter media.',
   imagesUnusable: 'The page has too many images, or some are too large. Remove some or use smaller PNG or JPEG files.',
-  generationTooLong: 'Generation took too long. Try fewer slides or a smaller source.',
+  generationTooLong: 'The AI took too long to answer. Please try again, or use less content.',
   aiModelUnavailable: 'The AI model for this request is not available right now. Please try again.',
   aiNotLicensed: 'AI features are not available on this server.',
   itemInUse: 'Saved presentations still use this item. Delete them before deleting it.',
