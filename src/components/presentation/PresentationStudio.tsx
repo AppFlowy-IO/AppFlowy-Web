@@ -169,7 +169,7 @@ export default function PresentationStudio({
   const [runGeneration] = useState(createGenerationRunner);
   // Restoring a job must follow the latest selection callbacks without restarting
   // the status read every time a stage or preference changes.
-  const resumed = useLatest({ openDeck, report });
+  const resumed = useLatest({ openDeck, report, persistSelection });
   const assessmentCache = useRef(new Map<string, SlideAssessment>());
   const [status, setStatus] = useState<PresentationStatus>();
   const refreshStatus = usePresentationStatusRefresh(workspaceId, userId, setStatus);
@@ -359,6 +359,9 @@ export default function PresentationStudio({
           }
 
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
+          // The session still selects an older deck. Its next change would bring that one back.
+          if (loaded.unopened && !pending && selected.version && mapContext.current.canWrite)
+            resumed.current.persistSelection({ id: selected.id, version: selected.version }, undefined, undefined, selected);
         }
 
         if (!selected || pending) {

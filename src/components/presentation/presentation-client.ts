@@ -124,22 +124,22 @@ export async function listStyles(scope: Pick<PresentationScope, 'workspaceId'>, 
   return styles;
 }
 
-/** The session selection is workspace-wide. Only restore artifacts in this page's authorized catalog. */
-async function findPageArtifact(
-  scope: PresentationScope, list: typeof listDecks, selected: VersionedId | null | undefined, signal?: AbortSignal,
+/** The session selection is workspace-wide. Only restore a map in this page's authorized catalog. */
+async function findPageMap(
+  scope: PresentationScope, selected: VersionedId | null | undefined, signal?: AbortSignal,
 ): Promise<ArtifactSummary | undefined> {
   let after: string | undefined;
   let latest: ArtifactSummary | undefined;
 
   do {
-    const page = await list(scope, after, 100, signal, scope.pageId);
+    const page = await listMaps(scope, after, 100, signal, scope.pageId);
 
     for (const item of page.items) {
       if (item.origin === 'structural') continue;
       if (latest && item.id !== selected?.id && item.createdAt <= latest.createdAt) continue;
       // A style save changes a map's origin to "manual". Check the original before
       // restoring a legacy map, even when the session points to the styled version.
-      if (item.kind === 'map' && item.origin === 'manual' && item.version > 1) {
+      if (item.origin === 'manual' && item.version > 1) {
         const original = await readArtifact<MindMap>(scope, item.id, 1, signal);
 
         if (original.origin === 'structural') continue;
@@ -155,10 +155,52 @@ async function findPageArtifact(
   return latest;
 }
 
-async function restorePageDeck(scope: PresentationScope, selected: VersionedId | null | undefined, signal?: AbortSignal) {
-  const deck = await findPageArtifact(scope, listDecks, selected, signal);
+/** Every deck made from this page that the member may read, newest first. */
+async function listPageDecks(scope: PresentationScope, signal?: AbortSignal): Promise<ArtifactSummary[]> {
+  const decks: ArtifactSummary[] = [];
+  let after: string | undefined;
 
-  return deck ? loadSavedDeck(scope, deck.id, deck.version, signal) : undefined;
+  do {
+    const page = await listDecks(scope, after, 100, signal, scope.pageId);
+
+    decks.push(...page.items);
+    after = page.nextCursor ?? undefined;
+  } while (after);
+
+  return decks.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+/** The catalog lists the decks of every member, without their authors. Only the author of a job
+ * can read its progress. A deck that cannot be checked counts as somebody else's. */
+async function isOwnDeck(scope: PresentationScope, deck: ArtifactSummary, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const { generationJobId } = await readArtifact(scope, deck.id, deck.version, signal);
+
+    return !!generationJobId && await watchSlideProgress(scope, { id: generationJobId }, signal, () => undefined);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return false;
+  }
+}
+
+/** Limits the reads on a page where other members keep making decks. */
+const UNOPENED_DECK_CHECKS = 3;
+
+/**
+ * Opening a deck saves it in the session. A deck of this member that is newer than the session
+ * therefore finished after its panel closed, perhaps on another device, and was never opened.
+ */
+async function restorePageDeck(scope: PresentationScope, session: StoredSession | null | undefined, signal?: AbortSignal) {
+  const decks = await listPageDecks(scope, signal);
+  // The session is workspace-wide. Only restore a deck in this page's authorized catalog.
+  const selected = session ? decks.find((deck) => deck.id === session.payload.artifact?.id) : undefined;
+  const candidates = session && selected
+    ? decks.filter((deck) => Date.parse(deck.createdAt) > Date.parse(session.updatedAt)).slice(0, UNOPENED_DECK_CHECKS) : [];
+  const own = await Promise.all(candidates.map((deck) => isOwnDeck(scope, deck, signal)));
+  const unopened = candidates.find((_, index) => own[index]);
+  const deck = unopened ?? selected ?? decks[0];
+
+  return deck && { deck: await loadSavedDeck(scope, deck.id, deck.version, signal), unopened: !!unopened };
 }
 
 /** The deck's source page is identified by its membership in that page's deck list. */
@@ -177,7 +219,7 @@ export async function deckBelongsToPage(scope: PresentationScope, deckId: string
 
 /** Preserve a selected map version only after establishing that its source includes this page. */
 export async function loadSavedMap(scope: PresentationScope, saved: VersionedId | null | undefined, signal?: AbortSignal): Promise<Artifact<MindMap> | undefined> {
-  const map = await findPageArtifact(scope, listMaps, saved, signal);
+  const map = await findPageMap(scope, saved, signal);
 
   if (!map) return undefined;
   const version = saved?.id === map.id ? saved.version : map.version;
@@ -191,6 +233,8 @@ export async function loadSavedMap(scope: PresentationScope, saved: VersionedId 
 export interface LoadedPresentation {
   status: PresentationStatus; session: StoredSession | null | undefined; warnings: string[]; styles: PresentationStyle[];
   map?: MindMap; mapArtifact?: Artifact<MindMap>; deck?: SavedDeck;
+  /** The deck finished after its panel closed, so the session still selects an older one. */
+  unopened: boolean;
 }
 export async function loadPresentation(scope: PresentationScope, signal?: AbortSignal, restoreDeck = false, restoreMap = true): Promise<LoadedPresentation> {
   const warnings: string[] = [];
@@ -201,14 +245,17 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
     // Do not invent revision zero: an inaccessible existing session cannot safely be overwritten.
     return undefined;
   });
-  const [status, session, styles, mapArtifact, deck] = await Promise.all([
+  const [status, session, styles, mapArtifact, restored] = await Promise.all([
     getPresentationStatus(scope, signal, restoreDeck ? slideLookup(scope) : undefined), sessionRead, listStyles(scope, signal),
     // The saved map pointer restores the independent mind-map view, not PPT guidance.
     restoreMap ? sessionRead.then((stored) => loadSavedMap(scope, stored?.payload.narrative, signal)) : undefined,
-    restoreDeck ? sessionRead.then((stored) => restorePageDeck(scope, stored?.payload.artifact, signal)) : undefined,
+    restoreDeck ? sessionRead.then((stored) => restorePageDeck(scope, stored, signal)) : undefined,
   ]);
 
-  return { status, session, styles, warnings, map: mapArtifact?.content, mapArtifact, deck };
+  return {
+    status, session, styles, warnings, map: mapArtifact?.content, mapArtifact,
+    deck: restored?.deck, unopened: !!restored?.unopened,
+  };
 }
 
 export async function importPresentationTemplate(scope: Pick<PresentationScope, 'workspaceId'>, file: File, signal?: AbortSignal): Promise<PresentationStyle> {

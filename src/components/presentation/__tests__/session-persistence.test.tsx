@@ -280,6 +280,24 @@ test('opening a saved deck displays its old style but saves only reusable option
   });
 });
 
+test.each([
+  ['becomes the saved selection', true, true, 1],
+  ['is only shown to a reader', true, false, 0],
+  ['that was already selected is not saved again', false, true, 0],
+])('a restored deck %s', async (_, unopened, canWrite, saves) => {
+  const deck: SavedDeck = {
+    id: 'finished-later', version: 3, plan: { title: 'Deck', slides: [] }, style: themeToStyle(themes[1]),
+    sourceRevision: source.revision, createdAt: '', options,
+  };
+
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session: stored('first'), styles: [], warnings: [], deck, unopened } as never);
+  render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source} canWrite={canWrite} />);
+  await advance(2000);
+  expect(screen.getByTestId('style').textContent).toBe('chosen');
+  expect(saveSession).toHaveBeenCalledTimes(saves);
+  if (saves) expect(jest.mocked(saveSession).mock.calls[0][2]).toMatchObject({ artifact: { id: deck.id, version: 3 } });
+});
+
 test('automatic design clears a legacy palette before the next render', async () => {
   jest
     .mocked(loadPresentation)

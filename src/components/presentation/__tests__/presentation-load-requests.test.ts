@@ -1,3 +1,5 @@
+import { ReadableStream } from 'node:stream/web';
+
 import type { AxiosRequestConfig } from 'axios';
 
 import { deckBelongsToPage, listSavedDecks, loadPresentation, loadSavedDeck, loadSavedMap, runGeneration } from '../presentation-client';
@@ -137,6 +139,63 @@ test('PPT loads independently of a missing saved mind map without clearing its s
   expect(loaded.mapArtifact).toBeUndefined();
   expect(calls().some((call) => call.includes('/artifacts/'))).toBe(false);
   expect(mockRequest).toHaveBeenCalledTimes(4);
+});
+
+describe('a deck that finished after its panel closed', () => {
+  const deck = (id: string, createdAt: string) => ({ id, kind: 'deck', version: 3, createdAt, origin: 'ai', sourceRevision: 'revision', company: false });
+  const selected = deck('selected', '2026-10-27T00:00:00Z');
+
+  /** Cloud lists the decks of every member, but reports progress only to the author of a job. */
+  function serve(decks: ReturnType<typeof deck>[], own: string[], savedAt = '2026-10-28T12:00:00.123456Z') {
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      const [, kind, id, part] = config.url!.replace(root, '').split('/');
+
+      if (kind === 'status') return ok(status);
+      if (kind === 'session') return ok({ revision: 2, updatedAt: savedAt, payload: { artifact: { id: selected.id, version: 3 } } });
+      if (kind === 'styles') return ok({ items: [], nextCursor: null });
+      // Two catalog pages, in no particular order of dates.
+      if (kind === 'decks') return ok(config.params.after ? { items: decks.slice(1), nextCursor: null } : { items: decks.slice(0, 1), nextCursor: 'more' });
+      if (kind === 'artifacts') return ok(part === 'scene' ? scene : { ...artifact(id, plan), generationJobId: `job-of-${id}` });
+      if (kind === 'jobs' && part === 'events' && own.includes(id)) return Promise.resolve({
+        status: 200, headers: { 'content-type': 'text/event-stream' },
+        data: new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id, stage: 'done' })}\n\n`)); stream.close(); } }),
+      });
+      if (kind === 'jobs') return denied();
+      throw new Error(`Unexpected request ${config.url}`);
+    });
+    return loadPresentation(scope, undefined, true, false);
+  }
+
+  test('opens on the next visit instead of the older selection', async () => {
+    const loaded = await serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished']);
+
+    expect(loaded).toMatchObject({ deck: { id: 'finished', version: 3 }, unopened: true });
+  });
+
+  test('gives way to the newest one when several finished', async () => {
+    const loaded = await serve([deck('newest', '2026-10-28T15:00:00Z'), deck('older', '2026-10-28T13:00:00Z'), selected], ['job-of-older', 'job-of-newest']);
+
+    expect(loaded).toMatchObject({ deck: { id: 'newest' }, unopened: true });
+  });
+
+  test('is found behind a newer deck that another member made', async () => {
+    const loaded = await serve([deck('colleague', '2026-10-28T15:00:00Z'), selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished']);
+
+    expect(loaded).toMatchObject({ deck: { id: 'finished' }, unopened: true });
+  });
+
+  test('another member’s newer deck does not replace the selection', async () => {
+    const loaded = await serve([selected, deck('colleague', '2026-10-28T13:00:00Z')], []);
+
+    expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
+  });
+
+  test('a selection saved after it finished is kept without further reads', async () => {
+    const loaded = await serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished'], '2026-10-28T14:00:00Z');
+
+    expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
+    expect(calls().some((call) => call.includes('finished'))).toBe(false);
+  });
 });
 
 test('restores the selected version only from this page, otherwise its latest AI map across catalog pages', async () => {

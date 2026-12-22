@@ -46,6 +46,12 @@ AI Slides opens the current page’s saved deck in preview. **Regenerate** opens
 even with unchanged settings. It reads the current source and sends the saved deck ID and version
 when the source revision still matches. **Back to presentation** returns to the saved preview.
 
+The session selects the deck that opens. Opening a deck saves it there, so a deck that is newer
+than the session finished after its panel closed. If the signed-in member generated it, it opens in
+place of the older selection, also in another tab or on another device, and becomes the selection.
+The deck list names no author. Web asks for the progress of the deck's job, which Cloud reports
+only to the author. It checks the three newest decks at most.
+
 Pages without a saved deck open settings directly. Initial slide generation and mind maps check
 for a successful result with the same source and settings before assessment. A match offers
 **Open presentation** or **Open mind map** without a new generation request. Changing the
