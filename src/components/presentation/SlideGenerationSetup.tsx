@@ -234,8 +234,7 @@ export default function SlideGenerationSetup({
     };
   }, [selectionKey, canGenerateSelection, canPrepare]);
 
-  // Only an explicit click waits for a background lookup. If a match arrives, Open must win
-  // over artifact regeneration, which deliberately bypasses reuse on the server.
+  // Initial generation waits for a pending lookup so a match can open without a new job.
   useEffect(() => {
     if (!requestedSelection) return;
     if (!waitingForResult || !ready) {

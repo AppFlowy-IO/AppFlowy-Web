@@ -124,7 +124,7 @@ test('a fresh source check reports lookup and opening separately without submitt
   const lookup = new Promise<void>((resolve) => { finishLookup = resolve; });
   const scene = new Promise<void>((resolve) => { finishScene = resolve; });
 
-  await page.route('**/reusable', async (route) => {
+  await page.route((url) => url.pathname === '/api/presentation/workspace/reusable', async (route) => {
     await lookup;
     await route.fulfill({ json: { code: 0, data: {
       id: 'saved', kind: 'slides', state: 'succeeded', artifactId: 'deck', resultVersion: 1,
