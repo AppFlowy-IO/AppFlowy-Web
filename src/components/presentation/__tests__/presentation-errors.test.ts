@@ -1,6 +1,18 @@
-import { PRESENTATION_MESSAGES } from '../presentation-errors';
+import { PRESENTATION_MESSAGES, presentationErrorMessage } from '../presentation-errors';
 
 test.each(Object.entries(PRESENTATION_MESSAGES))('%s is a sentence without codes or operator causes', (_, message) => {
   expect(message).toMatch(/^[A-Z].* .*\.$/);
   expect(message).not.toMatch(/provider|quota|\bhost|database service|[A-Z]_[A-Z]/i);
+});
+
+test('a layout failure names no cause, because the server uses one code for size, contrast and overlap', () => {
+  const message = presentationErrorMessage('SLIDE_LAYOUT_OVERFLOW');
+
+  expect(message).not.toMatch(/fit|contrast|overlap/);
+  // The settings have no slide count. The instructions are where a reader can change the result.
+  expect(message).toMatch(/try again.*instructions/i);
+});
+
+test('an answer cut off at the output limit asks for less instead of the same request again', () => {
+  expect(presentationErrorMessage('MODEL_OUTPUT_TRUNCATED')).toMatch(/fewer slides or a smaller source/);
 });

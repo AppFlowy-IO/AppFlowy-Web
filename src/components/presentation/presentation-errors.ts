@@ -18,7 +18,7 @@ export const PRESENTATION_MESSAGES = {
 
   // The result did not pass a check.
   figureMissing: 'An essential figure was missing from the visible slides. Try more slides or specify which figures to keep.',
-  layoutFailed: 'The content could not fit legibly. Try more slides or a simpler layout.',
+  layoutFailed: 'One of the slides would be hard to read. Please try again, or ask for less text per slide in the instructions.',
   exportMismatch: 'PowerPoint did not match the preview. The previous version is unchanged.',
   exhibitMissing: 'A requested chart or table was missing. Check the source labels and units.',
   reviewInterrupted: 'The slide review was interrupted. The previous version is unchanged.',
@@ -99,6 +99,7 @@ const REASONS: Readonly<Record<string, Message>> = {
   IDEMPOTENCY_KEY_REUSED: 'requestReused',
 
   SLIDE_EVIDENCE_MISSING: 'figureMissing',
+  // Cloud sends this for every layout check, such as size, contrast, overlap and image size.
   SLIDE_LAYOUT_OVERFLOW: 'layoutFailed',
   SLIDE_EXPORT_MISMATCH: 'exportMismatch',
   SLIDE_EXHIBIT_MISSING: 'exhibitMissing',
@@ -111,6 +112,7 @@ const REASONS: Readonly<Record<string, Message>> = {
   INVALID_MODEL_OUTPUT: 'answerUnusable',
   AI_MODEL_INVALID_RESPONSE: 'answerUnusable',
   MODEL_OUTPUT_TOO_LARGE: 'answerTooLarge',
+  MODEL_OUTPUT_TRUNCATED: 'answerTooLarge',
 
   SLIDE_GENERATION_LIMIT: 'slideLimit',
   PPT_EXPORT_LIMIT: 'exportLimit',
