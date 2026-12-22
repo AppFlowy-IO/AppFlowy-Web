@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
-import { createGenerationRunner, loadPresentation, loadSourceSnapshot, saveSession } from '../presentation-client';
+import {
+  createGenerationRunner, getSession, loadPresentation, loadSourceSnapshot, PresentationAPIError, saveSession,
+} from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
 import { serverOptions, themeToStyle } from '../server-adapter';
 import * as reuseClient from '../useReusableGeneration';
@@ -22,6 +24,7 @@ jest.mock('../presentation-client', () => ({
   loadSourceSnapshot: jest.fn(),
   editMap: jest.fn(),
   exportDeck: jest.fn(),
+  getSession: jest.fn(),
   saveSession: jest.fn(),
 }));
 jest.mock('../SlidesWorkflow', () => ({
@@ -247,6 +250,84 @@ test('a changed preference is written once', async () => {
   expect(saveSession).toHaveBeenCalledTimes(1);
   expect(jest.mocked(saveSession).mock.calls[0][1]).toBe(3);
   expect(jest.mocked(saveSession).mock.calls[0][2].options).toMatchObject({ allowWebSearch: true, themeId: null });
+});
+
+describe('another tab saves the shared settings first', () => {
+  const deck: SavedDeck = {
+    id: 'deck', version: 2, plan: { title: 'Deck', slides: [] }, style: themeToStyle(themes[1]),
+    sourceRevision: source.revision, createdAt: '', options,
+  };
+  let saved: StoredSession;
+  const elsewhere = (patch: Partial<PresentationSession>) => {
+    saved = { ...saved, revision: saved.revision + 1, payload: { ...saved.payload, ...patch } };
+  };
+
+  beforeEach(() => {
+    saved = stored('first');
+    jest.mocked(loadPresentation).mockResolvedValue({ status, session: saved, styles: [], warnings: [] } as never);
+    jest.mocked(createGenerationRunner).mockReturnValue(
+      jest.fn().mockResolvedValue({ deck, artifact: { id: deck.id, version: deck.version }, status })
+    );
+    jest.mocked(getSession).mockImplementation(async () => saved);
+    jest.mocked(saveSession).mockImplementation(async (_scope, revision, payload) => {
+      if (revision !== saved.revision) throw new PresentationAPIError('Changed elsewhere.', 'OPERATION_CONFLICT', 409);
+      elsewhere(payload);
+      return saved;
+    });
+  });
+
+  test('a change is saved on top of it without a notice', async () => {
+    open();
+    await advance(2000);
+    elsewhere({ artifact: { id: 'other-deck', version: 1 } });
+    fireEvent.click(screen.getByText('Allow web search'));
+    await advance(2000);
+    expect(saved.payload).toMatchObject({ artifact: { id: 'other-deck', version: 1 }, options: { allowWebSearch: true } });
+    expect(screen.queryByText(/changed elsewhere/i)).toBeNull();
+
+    fireEvent.click(screen.getByText('Save reviewed template'));
+    await advance(2000);
+    expect(saved.payload.style).toEqual({ id: 'saved-template', version: 2 });
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  test('the deck that both tabs followed is not saved twice', async () => {
+    open();
+    await advance(2000);
+    elsewhere({ artifact: { id: deck.id, version: deck.version }, options: serverOptions(options, deck.style) });
+    fireEvent.click(screen.getByText('Generate'));
+    await advance(2000);
+    expect(saveSession).toHaveBeenCalledTimes(1);
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/changed elsewhere/i)).toBeNull();
+  });
+
+  test('a second refusal says what is not saved', async () => {
+    jest.mocked(saveSession).mockRejectedValue(new PresentationAPIError('Changed elsewhere.', 'OPERATION_CONFLICT', 409));
+    open();
+    await advance(2000);
+    fireEvent.click(screen.getByText('Allow web search'));
+    await advance(2000);
+    expect(saveSession).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/changed elsewhere/i)).toBeNull();
+    expect(screen.getByText(/changes to settings won’t be saved/)).toBeTruthy();
+  });
+
+  test('a change of the previous page is dropped once another page is open', async () => {
+    let answer!: (session: StoredSession) => void;
+    const view = open();
+
+    await advance(2000);
+    elsewhere({});
+    jest.mocked(getSession).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByText('Allow web search'));
+    await advance(2000);
+    expect(getSession).toHaveBeenCalledTimes(1);
+    view.rerender(<PresentationStudio workspaceId='workspace' userId='user' snapshot={{ ...source, pageId: 'next-page' }} canWrite />);
+    await act(async () => answer(saved));
+    await advance(2000);
+    expect(saveSession).toHaveBeenCalledTimes(1);
+  });
 });
 
 test('opening a saved deck displays its old style but saves only reusable options', async () => {

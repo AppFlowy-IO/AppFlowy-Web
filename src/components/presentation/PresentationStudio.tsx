@@ -31,7 +31,9 @@ import {
   tryOpenReusableGeneration,
   editMap,
   exportDeck,
+  getSession,
   loadPresentation,
+  PresentationAPIError,
   resumeSlideGeneration,
   loadSavedMap,
   loadSourceSnapshot,
@@ -481,35 +483,45 @@ export default function PresentationStudio({
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
   function persistSession(patch: Partial<PresentationSession>) {
     const epoch = scopeEpoch.current;
+    const save = async (again = true): Promise<void> => {
+      if (session.current === undefined || scopeEpoch.current !== epoch) return;
+      const payload: PresentationSession = {
+        artifact: null,
+        narrative: null,
+        style: null,
+        options: serverOptions(options, style),
+        mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
+        ...session.current?.payload,
+        ...patch,
+      };
 
-    sessionQueue.current = sessionQueue.current
-      .then(async () => {
-        if (session.current === undefined || scopeEpoch.current !== epoch) return;
-        const payload: PresentationSession = {
-          artifact: null,
-          narrative: null,
-          style: null,
-          options: serverOptions(options, style),
-          mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
-          ...session.current?.payload,
-          ...patch,
-        };
+      // A restored draft can exceed the current limit. Keep it editable until it fits.
+      if (instructionLength(payload.options) > MAX_INSTRUCTION_CHARACTERS) return;
+      const serialized = sessionIdentity(payload);
 
-        // A restored draft can exceed the current limit. Keep it editable until it fits.
-        if (instructionLength(payload.options) > MAX_INSTRUCTION_CHARACTERS) return;
-        const serialized = sessionIdentity(payload);
-
-        if (serialized === savedSession.current) return;
+      if (serialized === savedSession.current) return;
+      try {
         const saved = await saveSession(scope, session.current?.revision ?? 0, payload);
 
-        if (scopeEpoch.current === epoch) {
-          session.current = saved;
-          savedSession.current = serialized;
-        }
-      })
-      .catch((error) => {
-        if (scopeEpoch.current === epoch) report(error);
-      });
+        if (scopeEpoch.current !== epoch) return;
+        session.current = saved;
+        savedSession.current = serialized;
+      } catch (error) {
+        if (!(error instanceof PresentationAPIError) || error.code !== 'OPERATION_CONFLICT') throw error;
+        if (!again) throw new Error(presentationMessage('settingsUnavailable'));
+        // Another tab of this member saved the shared session first. Put this change on top of it.
+        const latest = await getSession(scope);
+
+        if (scopeEpoch.current !== epoch) return;
+        session.current = latest;
+        savedSession.current = latest ? sessionIdentity(latest.payload) : undefined;
+        await save(false);
+      }
+    };
+
+    sessionQueue.current = sessionQueue.current.then(() => save()).catch((error) => {
+      if (scopeEpoch.current === epoch) report(error);
+    });
   }
 
   function persistSelection(

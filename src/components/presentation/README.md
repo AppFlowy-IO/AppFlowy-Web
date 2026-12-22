@@ -110,6 +110,8 @@ Background lookups pause during the job to avoid checking the same source twice.
 
 Session writes are scheduled by preference edits and merge only those fields into the latest saved
 payload. Opening a studio does not clear deck/narrative references or another mode's map style.
+All tabs and devices of a member share one session. If another one saved first, Web reads the session
+again and saves the same fields once more on top of it.
 
 **Present AI mind map** checks the current page’s map catalog. It restores the selected version
 if it belongs to this page, then falls back to the latest eligible map from the page. It skips
