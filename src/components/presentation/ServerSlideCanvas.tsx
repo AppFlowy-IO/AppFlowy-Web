@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { chartNumbers, unitWord } from './chart-text';
+import { chartNumbers, textWidth, unitWord } from './chart-text';
 import { CompositeChart } from './CompositeChart';
 import { slideFontFamily } from './font-family';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
@@ -331,14 +331,17 @@ const shapeClips: Partial<Record<Extract<SceneElement, { kind: 'shape' }>['geome
 };
 
 type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
+/** `widest` is the width in em of the longest number, which `print` keeps on one line. */
+type BarsProps = { element: ChartElement; max: number; widest: number; print: (value: number) => ReactNode };
 
 // Match the server's horizontal chart rows in scene pixels. Keep the number
 // outside the bar so even a zero or a short bar has a readable value.
-function HorizontalBars({ element, max, print }: { element: ChartElement; max: number; print: (value: number) => string }) {
+function HorizontalBars({ element, max, widest, print }: BarsProps) {
   const { width, height } = element.bounds;
   const row = height / Math.max(1, element.items.length);
   const start = width * 0.4;
-  const end = width * 0.84;
+  // A long number takes its room from the bars.
+  const end = Math.min(width * 0.84, width - 12 - 16 * widest);
   const labelStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
@@ -368,7 +371,10 @@ function HorizontalBars({ element, max, print }: { element: ChartElement; max: n
           />
           {element.labels !== false && (
             <foreignObject x={end + 12} y={index * row} width={width - end - 12} height={row}>
-              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>{print(item.value)}</div>
+              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>
+                {/* Centering would cut the number at the top when its unit needs more lines than the row has. */}
+                <div style={{ margin: 'auto 0' }}>{print(item.value)}</div>
+              </div>
             </foreignObject>
           )}
         </g>
@@ -377,7 +383,7 @@ function HorizontalBars({ element, max, print }: { element: ChartElement; max: n
   );
 }
 
-function ColumnBars({ element, max, print }: { element: ChartElement; max: number; print: (value: number) => string }) {
+function ColumnBars({ element, max, widest, print }: BarsProps) {
   const min = Math.min(0, ...element.items.map((item) => item.value));
   const span = max - min || 1;
   // Use scene pixels so text scales uniformly with the slide, including narrower exhibit columns.
@@ -412,7 +418,9 @@ function ColumnBars({ element, max, print }: { element: ChartElement; max: numbe
                 }}
               >
                 <div>{item.label}</div>
-                {element.labels !== false && <div style={{ marginTop: 4 }}>{print(item.value)}</div>}
+                {element.labels !== false && (
+                  <div style={{ marginTop: 4, fontSize: Math.min(16, (column - 8) / widest) }}>{print(item.value)}</div>
+                )}
               </div>
             </foreignObject>
           </g>
@@ -428,7 +436,14 @@ function NativeChart({ element }: { element: ChartElement }) {
   const { width, height } = element.bounds;
   const word = unitWord(element.unit);
   const number = chartNumbers(element.unit, element.items.map((item) => item.value));
-  const print = (value: number) => number(value) + (word && ' ' + word);
+  const widest = Math.max(...element.items.map((item) => textWidth(number(item.value))));
+  // Only the unit may wrap. A number on two lines reads as two numbers.
+  const print = (value: number) => (
+    <>
+      <span style={{ whiteSpace: 'nowrap' }}>{number(value)}</span>
+      {word && ' ' + word}
+    </>
+  );
 
   return (
     <svg
@@ -438,8 +453,8 @@ function NativeChart({ element }: { element: ChartElement }) {
       style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(element.font) }}
     >
       {element.horizontal
-        ? <HorizontalBars element={element} max={max} print={print} />
-        : <ColumnBars element={element} max={max} print={print} />}
+        ? <HorizontalBars element={element} max={max} widest={widest} print={print} />
+        : <ColumnBars element={element} max={max} widest={widest} print={print} />}
     </svg>
   );
 }

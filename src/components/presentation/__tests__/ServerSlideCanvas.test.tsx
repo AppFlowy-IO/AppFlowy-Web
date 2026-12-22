@@ -261,8 +261,42 @@ test.each([
     }],
   });
   render(<Preview />);
+  const charts = await screen.findAllByRole('img', { name: /Q1/ });
 
-  for (const text of printed) expect(await screen.findAllByText(text)).toHaveLength(2);
+  expect(charts).toHaveLength(2);
+  for (const chart of charts) {
+    const texts = [...chart.querySelectorAll('foreignObject')].map((box) => box.textContent);
+
+    printed.forEach((text) => expect(texts.some((value) => value?.endsWith(text))).toBe(true));
+  }
+});
+
+test.each([
+  { horizontal: true, width: 480, height: 300 },
+  { horizontal: false, width: 500, height: 270 },
+])('a large number of a chart without a format has room for one line (horizontal $horizontal)', async ({ horizontal, width, height }) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal, unit: '$', bounds: { x: 64, y: 280, width, height },
+        items: [125, 126, 127, 128, 129].map((value) => ({ label: 'R' + value, value: value * 100000, sourceId: 'source-' + value })),
+        font: 'Courier New', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const numbers = await screen.findAllByText('$12,500,000');
+
+  expect(numbers).toHaveLength(2);
+  for (const number of numbers) {
+    const size = parseFloat(number.closest<HTMLElement>('[style*="font-size"]')!.style.fontSize);
+
+    // jsdom has no layout. The number takes 6.6 em in this font, the widest of the usual ones.
+    expect(6.6 * size).toBeLessThanOrEqual(Number(number.closest('foreignObject')!.getAttribute('width')));
+    expect(number.style.whiteSpace).toBe('nowrap');
+  }
 });
 
 test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
