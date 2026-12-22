@@ -502,6 +502,22 @@ test.each(['slides', 'mindmap', 'export'] as const)('a %s job that runs for an h
   }
 });
 
+test.each([429, 500, 520, 524])('an HTTP %i from a layer in front of Cloud does not end the wait for a job', async (httpStatus) => {
+  jest.useFakeTimers();
+  try {
+    mockRequest
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: httpStatus, headers: {}, data: '<html>Please wait</html>' } })
+      .mockResolvedValueOnce(response(job));
+    const finished = expect(waitForJob(scope, { ...job, state: 'running' })).resolves.toMatchObject({ state: 'succeeded' });
+
+    await jest.advanceTimersByTimeAsync(5000);
+    await finished;
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('polling stops on a permanent status failure', async () => {
   jest.useFakeTimers();
   mockRequest.mockImplementationOnce(() => Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_ACCESS_DENIED', retryable: false } } }));

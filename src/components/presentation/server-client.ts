@@ -51,7 +51,8 @@ function errorFromBody(body: unknown, status: number, retryAfter?: unknown, oper
   const limit = value.details && typeof value.details === 'object' ? (value.details as { maxBytes?: unknown }).maxBytes : undefined;
   const sizeMessage = reason === 'TEMPLATE_TOO_LARGE' && typeof limit === 'number' && Number.isFinite(limit) && limit > 0
     ? templateUploadSizeMessage(limit) : undefined;
-  const retryable = value.retryable === true || (value.retryable === undefined && !value.reason && [502, 503, 504].includes(status));
+  // Without a reason, a layer in front of Cloud answered. Its limit or outage is short and says nothing about the request.
+  const retryable = value.retryable === true || (value.retryable === undefined && !value.reason && (status === 429 || status >= 500));
 
   return new PresentationAPIError(
     sizeMessage ?? presentationErrorMessage(reason, operation) ?? unknownReasonMessage(value, status, retryable),
