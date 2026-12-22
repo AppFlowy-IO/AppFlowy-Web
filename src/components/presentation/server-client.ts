@@ -2,7 +2,7 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 
 import { getAxiosInstance } from '@/application/services/js-services/http';
-import { captureTokenSession } from '@/application/session/token';
+import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { getErrorMessage } from '@/utils/errors';
 
 import { presentationErrorMessage, presentationMessage, type FileOperation } from './presentation-errors';
@@ -95,6 +95,8 @@ export async function presentationRequest<T>(config: AxiosRequestConfig, operati
       throw new PresentationAPIError(presentationMessage('offline'), 'TRANSPORT_ERROR', 0, true);
     }
 
+    // The shared client holds a request back when another tab renews the sign-in before it is sent.
+    if (!isTokenSessionCurrent(session) && captureTokenSession().userId === session.userId) return presentationRequest<T>(config, operation);
     throw error;
   }
 }

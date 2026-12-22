@@ -22,7 +22,7 @@ Presentation style management and prompt administration remain implemented witho
 
 ## Server integration
 
-[`server-client.ts`](./server-client.ts) uses the application's Axios instance, runtime server URL, and token refresh. An answer still counts when another tab renews the member's sign-in during the request, and is dropped when somebody else signs in. [`server-contract.ts`](./server-contract.ts) contains the wire DTOs. [`server-adapter.ts`](./server-adapter.ts) projects those DTOs into UI state. [`presentation-client.ts`](./presentation-client.ts) coordinates job polling, cancellation and artifact loading through those APIs.
+[`server-client.ts`](./server-client.ts) uses the application's Axios instance, runtime server URL, and token refresh. An answer still counts when another tab renews the member's sign-in during the request, and is dropped when somebody else signs in. If the renewal comes before the request is sent, the shared client holds it back, and the panel sends it again. [`server-contract.ts`](./server-contract.ts) contains the wire DTOs. [`server-adapter.ts`](./server-adapter.ts) projects those DTOs into UI state. [`presentation-client.ts`](./presentation-client.ts) coordinates job polling, cancellation and artifact loading through those APIs.
 
 All business calls are under `/api/presentation/{workspace_id}`:
 

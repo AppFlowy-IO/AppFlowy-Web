@@ -684,6 +684,26 @@ describe('a sign-in in another tab during a short request', () => {
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
 
+  /** The shared client holds the first request back. Cloud would answer the next one. */
+  function holdBack(change: () => void) {
+    mockRequest.mockImplementationOnce(() => { change(); return Promise.reject(new Error('Request session changed')); })
+      .mockResolvedValue(response('answer'));
+    return client.assessSources(scope, input);
+  }
+
+  test('of the same member sends a request again that was held back', async () => {
+    await expect(holdBack(() => { mockSignIns++; })).resolves.toBe('answer');
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['of another member', () => { mockSignIns++; mockActor = 'other-user'; }],
+    ['that did not happen', () => undefined],
+  ])('%s does not send a request again', async (_, change) => {
+    await expect(holdBack(change)).rejects.toThrow('Request session changed');
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
   test('of another member drops the answer', async () => {
     mockRequest.mockImplementation(() => { mockSignIns++; mockActor = 'other-user'; return Promise.resolve(response(status)); });
     await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({ name: 'AbortError', message: PRESENTATION_MESSAGES.signIn });
