@@ -430,14 +430,17 @@ describe('another tab saves the shared settings first', () => {
       expect(saved.payload.options).toEqual({ ...settings, ...brief, allowWebSearch: true });
     });
 
-    test('the brief stays when this tab could not read it at first', async () => {
+    test.each([
+      ['could not read it', undefined, ['Allow web search', 'presentation.retry', 'Use the style only']],
+      ['found nothing saved', null, ['presentation.retry', 'Allow web search', 'Use the style only']],
+    ])('the brief stays when this tab at first %s', async (_, session, names) => {
       saved.payload.options = { ...settings, ...brief };
       jest.mocked(loadPresentation)
-        .mockResolvedValueOnce({ status, session: undefined, styles: [], warnings: [], unreadable: 'A template is missing.' } as never)
+        .mockResolvedValueOnce({ status, session, styles: [], warnings: [], unreadable: 'A template is missing.' } as never)
         .mockResolvedValueOnce({ status, session: saved, styles: [], warnings: [], unreadable: '' } as never);
       open();
       await advance(2000);
-      await press('Allow web search', 'presentation.retry', 'Use the style only');
+      await press(...names);
       expect(saved.payload.options).toEqual({ ...settings, ...brief, allowWebSearch: true, templateReuse: 'style-only' });
     });
 

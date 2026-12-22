@@ -688,7 +688,11 @@ export default function PresentationStudio({
 
       if (controller.signal.aborted) return;
       // Nothing is saved without a session. This read can bring the one that the first read missed.
-      session.current ??= loaded.session;
+      if (!session.current) {
+        session.current = loaded.session;
+        keepSavedSettings.current = true;
+      }
+
       setNotice(loaded.warnings.join(' '));
       setCompanyStyles(loaded.styles);
       if (loaded.deck && loaded.deck.id !== activeDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
