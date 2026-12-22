@@ -374,7 +374,7 @@ function HorizontalBars({ element, max, widest, print }: BarsProps) {
           />
           {element.labels !== false && (
             <foreignObject x={end + 12} y={index * row} width={width - end - 12} height={row}>
-              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>
+              <div style={labelStyle}>
                 {/* The number and the whole lines of its unit that fit. Letters stand a little out of lines this tight. */}
                 <div style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: Math.floor(row / 16.8 + 0.2),
                   overflow: 'hidden', lineHeight: 1.05, margin: 'auto 0', padding: '1px 0 2px' }}>{print(item.value)}</div>
