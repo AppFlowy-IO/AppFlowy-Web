@@ -157,7 +157,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
           <div style={{ fontSize: legend || titleLines > 2 ? TEXT : 18.7, lineHeight: 1.15, color: ink, overflowWrap: 'anywhere' }}>{title}</div>
         </foreignObject>
       )}
-      {legend && names.map((text, i) => (
+      {legend && series.map((s, i) => (
         <g key={i} transform={'translate(' + (i % legendColumns * legendWidth + 6) + ' ' +
           (titleHeight + Math.floor(i / legendColumns) * 21 + 6) + ')'}>
           {threshold && i === last
@@ -166,7 +166,11 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
             ? <line x1={0} x2={14} y1={6} y2={6} stroke={palette[i]} strokeWidth={3} />
             : <rect width={12} height={12} fill={palette[i]} />}
           <foreignObject x={19} y={-3} width={Math.max(1, legendWidth - 28)} height={LINE}>
-            <div style={{ lineHeight: 1.15, color: ink }}><Name name={text} lines={1} /></div>
+            <div style={{ display: 'flex', lineHeight: 1.15, color: ink }}>
+              <Name name={s.name} lines={1} />
+              {/* The number of a threshold stands nowhere else, so a long name is cut before it. */}
+              <span style={{ flex: 'none' }}>{names[i].slice(s.name.length)}</span>
+            </div>
           </foreignObject>
         </g>
       ))}

@@ -106,7 +106,27 @@ test('a threshold is a dashed line without points, and its number is printed onc
   expect(line.getAttribute('stroke')).toBe('#243B53');
   expect(line.getAttribute('stroke-dasharray')).toBeTruthy();
   expect(svg.querySelectorAll('circle')).toHaveLength(0);
-  expect(texts.filter((text) => text?.includes('100'))).toEqual(['Minimum: 100']);
+  expect(texts.filter((text) => text?.includes('100'))).toEqual([': 100']);
+  expect(svg.textContent).toContain('Minimum: 100');
+});
+
+test('the name of a threshold is cut before its number', () => {
+  const name = 'Minimum stock agreed with the logistics partner in the contract';
+  const { svg } = draw('line', { rows: [[120, 98, 143]], limit: [name, 100], width: 427 });
+  const label = svg.querySelector<HTMLElement>('[title="' + name + '"]')!;
+  const number = label.nextElementSibling as HTMLElement;
+
+  expect(label.textContent).toBe(name);
+  expect(number.textContent).toBe(': 100');
+  // The name shrinks in this row and the number does not.
+  expect(label.parentElement!.style.display).toBe('flex');
+  expect(number.style.flexShrink).toBe('0');
+});
+
+test('a name that says the number of its threshold is not given it twice', () => {
+  const { svg } = draw('line', { rows: [[120, 98, 143]], limit: ['At least 100 units', 100] });
+
+  expect(svg.querySelector('[title="At least 100 units"]')!.closest('foreignObject')!.textContent).toBe('At least 100 units');
 });
 
 test('a measured line keeps its colour and points', () => {
