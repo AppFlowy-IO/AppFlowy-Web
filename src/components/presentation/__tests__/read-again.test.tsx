@@ -75,16 +75,16 @@ function nextRead() {
   return (answer: unknown) => act(async () => read.resolve(answer));
 }
 
-const studio = (pageId = 'page') => (
-  <PresentationStudio workspaceId='workspace' userId='user' snapshot={{ ...page, pageId }} canWrite />
+const studio = (pageId = 'page', canWrite = true) => (
+  <PresentationStudio workspaceId='workspace' userId='user' snapshot={{ ...page, pageId }} canWrite={canWrite} />
 );
 const again = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Try again' });
 const generate = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' });
 const brief = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Additional instructions' });
 const type = (value: string) => fireEvent.change(brief(), { target: { value } });
-const open = async () => {
+const open = async (canWrite = true) => {
   jest.mocked(loadPresentation).mockResolvedValueOnce(missing as never);
-  const view = render(studio());
+  const view = render(studio('page', canWrite));
 
   await screen.findByText(/couldn’t load everything/);
   return view;
@@ -161,10 +161,11 @@ test('is available again when the preparation ends without a generation', async 
 });
 
 test.each([
-  ['opens the deck that came back', false, 0],
-  ['opens and selects a deck of the member that the session does not know yet', true, 1],
-])('%s', async (_, unopened, saves) => {
-  await open();
+  ['opens the deck that came back', false, true, 0],
+  ['opens and selects a deck of the member that the session does not know yet', true, true, 1],
+  ['only opens such a deck for a reader', true, false, 0],
+])('%s', async (_, unopened, canWrite, saves) => {
+  await open(canWrite);
   const answer = nextRead();
 
   fireEvent.click(again());

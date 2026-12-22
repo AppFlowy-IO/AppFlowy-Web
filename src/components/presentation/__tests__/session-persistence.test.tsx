@@ -354,7 +354,7 @@ describe('another tab saves the shared settings first', () => {
     expect(screen.getByText(/changes to settings won’t be saved/)).toBeTruthy();
   });
 
-  test('a change of the previous page is dropped once another page is open', async () => {
+  test('a change of the previous workspace is dropped once another one is open', async () => {
     let answer!: (session: StoredSession) => void;
     const view = open();
 
@@ -364,10 +364,16 @@ describe('another tab saves the shared settings first', () => {
     fireEvent.click(screen.getByText('Allow web search'));
     await advance(2000);
     expect(getSession).toHaveBeenCalledTimes(1);
-    view.rerender(<PresentationStudio workspaceId='workspace' userId='user' snapshot={{ ...source, pageId: 'next-page' }} canWrite />);
+    jest.mocked(loadPresentation).mockResolvedValue({ status, session: { ...stored('first'), revision: 8 }, styles: [], warnings: [] } as never);
+    view.rerender(<PresentationStudio workspaceId='next' userId='user' snapshot={{ ...source, pageId: 'next-page' }} canWrite />);
+    await advance(2000);
     await act(async () => answer(saved));
     await advance(2000);
     expect(saveSession).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText('Allow web search'));
+    await advance(2000);
+    expect(jest.mocked(saveSession).mock.calls[1].slice(0, 2)).toEqual([expect.objectContaining({ workspaceId: 'next' }), 8]);
   });
 });
 
