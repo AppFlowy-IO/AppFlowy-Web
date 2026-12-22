@@ -44,6 +44,21 @@ function ListedNumber({ text, fill }: { text: string; fill?: string }) {
   );
 }
 
+/**
+ * The part of a ring between two shares of a turn, from the top clockwise. A pie has no inner
+ * radius. This is a filled shape because Chromium draws wide dashed strokes with stray wedges.
+ */
+function ringPart(center: { x: number; y: number }, outer: number, inner: number, from: number, share: number) {
+  const point = (radius: number, turn: number) =>
+    (center.x + radius * Math.sin(2 * Math.PI * turn)) + ' ' + (center.y - radius * Math.cos(2 * Math.PI * turn));
+  // An arc that ends exactly where it starts is not drawn.
+  const to = from + Math.min(share, 0.9999);
+  const large = Number(share > 0.5);
+
+  return ['M', point(outer, from), 'A', outer, outer, 0, large, 1, point(outer, to), 'L', point(inner, to),
+    'A', inner, inner, 0, large, 0, point(inner, from), 'Z'].join(' ');
+}
+
 /** Editable V6 charts use the plot and data allocated by the server. */
 export function CompositeChart({ chart, format }: { chart: Chart; format: ChartFormat }) {
   const { width, height } = chart.bounds;
@@ -107,8 +122,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const rowLine = Math.min(LINE, stacked ? rowHeight / (stackRows + 1) : rowHeight);
 
   const total = sums.reduce((sum, v) => sum + v, 0) || 1;
-  const radius = Math.min(plot * 0.34, width * 0.155);
-  const center = width * 0.225;
+  const radius = Math.min(plot * 0.34, width * 0.155) * 1.275;
   // Two lines of a name and every listed number fit under the plot. Their text shrinks only in a
   // frame too low for one line of the name and the numbers.
   const axis = Math.max(plot * 0.3, Math.min(plot * 0.6, (count + 2) * LINE + 6));
@@ -162,17 +176,12 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
         const row = header + rowHeight * i;
 
         if (kind === 'doughnut' || kind === 'pie') {
-          // A stroke as wide as its diameter reaches the centre, even for one full slice.
-          const ringWidth = radius * 0.55;
-          const r = kind === 'pie' ? (radius + ringWidth / 2) / 2 : radius;
-          const arc = Math.min(100, (100 * sums[i]) / total);
-          const offset = (-100 * sums.slice(0, i).reduce((sum, v) => sum + v, 0)) / total;
+          const from = sums.slice(0, i).reduce((sum, v) => sum + v, 0) / total;
+          const center = { x: width * 0.225, y: header + plot / 2 };
 
           return (
             <g key={i}>
-              <circle cx={center} cy={header + plot / 2} r={r} pathLength={100} stroke={palette[i]}
-                transform={'rotate(-90 ' + center + ' ' + (header + plot / 2) + ')'} fill='none'
-                strokeWidth={kind === 'pie' ? 2 * r : ringWidth} strokeDasharray={arc + ' ' + (100 - arc)} strokeDashoffset={offset} />
+              <path d={ringPart(center, radius, kind === 'pie' ? 0 : radius * 0.58, from, sums[i] / total)} fill={palette[i]} />
               <rect x={width * 0.46} y={row + rowHeight / 2 - 6} width={12} height={12} fill={palette[i]} />
               <foreignObject x={width * 0.46 + 20} y={row} width={width * 0.54 - 20} height={rowHeight}>
                 <div style={{ display: 'flex', height: '100%', alignItems: 'center', gap: 8, lineHeight: 1.15, color: ink }}>

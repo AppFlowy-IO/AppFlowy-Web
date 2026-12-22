@@ -65,6 +65,40 @@ test('a pie lists its shares with their unit', () => {
   expect(svg.textContent).toContain('$0.50M');
 });
 
+describe('shares of a pie or doughnut', () => {
+  const shapes = (svg: Element) => [...svg.querySelectorAll('path')].map((path) => ({
+    fill: path.getAttribute('fill'),
+    // Numbers of "M x y A r r 0 large 1 x y L x y A r r 0 large 0 x y Z", rounded to a tenth of a pixel.
+    path: path.getAttribute('d')!.match(/-?[\d.]+(?:e-?\d+)?/g)!.map((value) => Math.round(Number(value) * 10) / 10),
+  }));
+
+  // At 480 x 300 the center is (108, 168) and the outer radius 94.9.
+  test('every share is one filled shape from the top clockwise', () => {
+    const { svg } = draw('pie', { rows: [[25, 75]] });
+    const [first, second] = shapes(svg);
+
+    expect(first.fill).toBe('#454D85');
+    expect(first.path).toEqual([108, 73.1, 94.9, 94.9, 0, 0, 1, 202.9, 168, 108, 168, 0, 0, 0, 0, 0, 108, 168]);
+    expect(second.fill).toBe('#B4532A');
+    expect(second.path.slice(0, 9)).toEqual([202.9, 168, 94.9, 94.9, 0, 1, 1, 108, 73.1]);
+    expect(svg.querySelectorAll('[stroke-dasharray]')).toHaveLength(0);
+  });
+
+  test('a doughnut keeps its hole', () => {
+    const { svg } = draw('doughnut', { rows: [[25, 75]] });
+
+    expect(shapes(svg)[0].path).toEqual([108, 73.1, 94.9, 94.9, 0, 0, 1, 202.9, 168, 163, 168, 55, 55, 0, 0, 0, 108, 113]);
+  });
+
+  test('one share of everything is still drawn', () => {
+    const [none, all] = shapes(draw('pie', { rows: [[0, 40]] }).svg);
+
+    // An arc that ends where it starts would be left out.
+    expect(none.path.slice(0, 2)).toEqual(none.path.slice(7, 9));
+    expect(all.path.slice(0, 9)).toEqual([108, 73.1, 94.9, 94.9, 0, 1, 1, 107.9, 73.1]);
+  });
+});
+
 test('a threshold is a dashed line without points, and its number is printed once', () => {
   const { svg, texts } = draw('column_line', { rows: [[120, 98, 143]], limit: ['Minimum', 100] });
   const line = svg.querySelector('polyline')!;

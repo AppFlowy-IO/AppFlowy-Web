@@ -449,14 +449,8 @@ test.each(['line', 'doughnut', 'pie', 'bar', 'stacked_bar', 'column', 'column_li
       expect(chart.textContent).toContain('West');
       expect(chart.querySelector('[stroke="#863961"],[fill="#863961"]')).not.toBeNull();
       expect(chart.innerHTML).not.toContain('#CE722A');
-      if (kind === 'doughnut' || kind === 'pie') {
-        const sectors = chart.querySelectorAll('circle');
-
-        expect(sectors).toHaveLength(2);
-        const diameter = Number(sectors[0].getAttribute('r')) * 2;
-
-        expect(Number(sectors[0].getAttribute('stroke-width')) === diameter).toBe(kind === 'pie');
-      } else expect(chart.textContent).toContain('Renewals');
+      if (kind === 'doughnut' || kind === 'pie') expect(chart.querySelectorAll('path')).toHaveLength(2);
+      else expect(chart.textContent).toContain('Renewals');
       if (kind === 'line') expect(chart.querySelectorAll('polyline')).toHaveLength(2);
       if (kind === 'column_line') {
         expect(chart.querySelectorAll('polyline')).toHaveLength(1);
