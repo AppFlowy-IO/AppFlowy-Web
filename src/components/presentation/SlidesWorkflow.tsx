@@ -67,6 +67,8 @@ export interface SlidesWorkflowProps {
    * Resolve fresh evidence on click; null means an unchanged saved result was opened.
    */
   onPrepareGeneration?: (signal: AbortSignal, onProgress: (stage: ReuseStage) => void) => Promise<PageSnapshot | null>;
+  /** Tells while a click on Generate is prepared, before a job runs. */
+  onPreparing?: (preparing: boolean) => void;
   onSource: (id: string) => void;
   onStyles: () => void;
   canGenerate: boolean;

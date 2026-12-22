@@ -206,9 +206,17 @@ export default function SlideGenerationSetup({
   const waitingForResult = requestedSelection === selectionKey;
   const progress = props.generationStage ?? (waitingForResult ? 'checking' : analysisStage);
   const submitting = progress !== undefined;
+  const preparing = waitingForResult || assessing;
+  const { onPreparing } = props;
   const activeJob = progress === 'running' || slideStages.some((stage) => stage === progress);
   const [showBackgroundHint, setShowBackgroundHint] = useState(false);
   const { workspaceId, pageId } = scope ?? {};
+
+  useEffect(() => {
+    if (!preparing) return;
+    onPreparing?.(true);
+    return () => onPreparing?.(false);
+  }, [preparing, onPreparing]);
 
   useEffect(() => {
     setShowBackgroundHint(false);

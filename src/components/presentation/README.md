@@ -53,8 +53,9 @@ The deck list names no author. Web asks for the progress of the deck's job, whic
 only to the author. It checks the three newest decks at most.
 
 One deck or template that cannot be read does not block the panel. Settings open without it, and a
-notice says what is missing and offers **Try again**. A failed status, session or catalog read still
-fails the whole load.
+notice says what is missing and offers **Try again**. That reads the decks and templates once more
+and leaves the settings and a template under review as they are. A failed status, session or catalog
+read still fails the whole load.
 
 Pages without a saved deck open settings directly. Initial slide generation and mind maps check
 for a successful result with the same source and settings before assessment. A match offers

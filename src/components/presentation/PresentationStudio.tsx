@@ -219,6 +219,8 @@ export default function PresentationStudio({
   // Keep only the active stage so repeated polls of the same job state don't render again.
   const [generationStage, setGenerationStage] = useState<GenerationStage>();
   const busy = generationStage !== undefined;
+  // A click on Generate is being prepared. The job does not run yet.
+  const [preparing, setPreparing] = useState(false);
   const generation = useRef<AbortController>();
   const [sourceNode, setSourceNode] = useState<string>();
   // A cited source that cannot be opened: the page, as it is now, does not have it, or the page
@@ -587,17 +589,38 @@ export default function PresentationStudio({
     }
   }
 
-  function openDeck(deck: SavedDeck) {
+  function openDeck(deck: SavedDeck, select = true) {
     const source = snapshot.serverSource && snapshot.revision === deck.sourceRevision ? snapshot : undefined;
 
     setActiveDeck({ ...deck, source });
     // This render still holds the previous style and options, so save the deck's own.
-    if (deck.version) persistSelection({ id: deck.id, version: deck.version }, undefined, undefined, deck);
+    if (select && deck.version) persistSelection({ id: deck.id, version: deck.version }, undefined, undefined, deck);
     setStyle(deck.style);
     if (deck.options) setOptions(deck.options);
     setUnreadable('');
     setStage('preview');
     setMode('slides');
+  }
+
+  /** Reads again what could not be read. The settings and a template under review stay as they are. */
+  async function readAgain() {
+    const controller = new AbortController();
+
+    generation.current = controller;
+    setGenerationStage('checking');
+    setNotice('');
+    try {
+      const loaded = await loadPresentation(scope, controller.signal, initialMode === 'slides' && !initialDeck, false);
+
+      if (controller.signal.aborted) return;
+      setCompanyStyles(loaded.styles);
+      if (loaded.deck && loaded.deck.id !== activeDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
+      setUnreadable(loaded.unreadable);
+    } catch (error) {
+      if (!controller.signal.aborted) report(error);
+    } finally {
+      if (generation.current === controller) setGenerationStage(undefined);
+    }
   }
 
   async function openExisting(present = true) {
@@ -1040,7 +1063,8 @@ export default function PresentationStudio({
             (upgradeRequired ? <PresentationPaywall message={notice} onUpgrade={upgrade} /> : <Notice>{notice}</Notice>)}
           {unreadable && (
             <Notice>
-              {unreadable} <Action onClick={() => setLoadAttempt((value) => value + 1)}>{t('presentation.retry')}</Action>
+              {unreadable}{' '}
+              <Action disabled={busy || preparing} onClick={() => void readAgain()}>{t('presentation.retry')}</Action>
             </Notice>
           )}
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
@@ -1104,6 +1128,7 @@ export default function PresentationStudio({
                   stage={stage}
                   onStage={setStage}
                   onPrepareGeneration={canUseAI ? prepareSlides : undefined}
+                  onPreparing={setPreparing}
                   onGenerate={(prepared) => {
                     void generate('slides', prepared);
                   }}
