@@ -41,7 +41,6 @@ import {
   saveSession,
   serverOptions,
   slideSetupHash,
-  styleReference,
 } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
@@ -66,6 +65,7 @@ import type {
   PresentationScope,
   PresentationSession,
   PresentationStatus,
+  ServerGenerationOptions,
   StoredSession,
   VersionedId,
 } from './server-contract';
@@ -125,6 +125,31 @@ function sessionIdentity(payload: unknown): string {
         )
       : value
   );
+}
+
+type Settings = ServerGenerationOptions & Pick<PresentationSession, 'style'>;
+
+/** A template is saved with its design mode and palette. The server drops a brief or a preset whose switch is off. */
+const SAVED_WITH: Partial<Record<keyof Settings, (keyof Settings)[]>> = {
+  style: ['design', 'themeId'],
+  design: ['style', 'themeId'],
+  instructions: ['instructionsEnabled'],
+  audience: ['preconfigure'],
+  tone: ['preconfigure'],
+  contentDensity: ['preconfigure'],
+};
+
+function settingsOf(options: GenerationOptions, style: PresentationStyle): Settings {
+  return { ...serverOptions(options, style), style: style.serverStyle?.reference ?? null };
+}
+
+function changedSettings(before: Settings, after: Settings): Partial<Settings> {
+  const keys = (Object.keys(after) as (keyof Settings)[])
+    // No audience and "Auto" are the same choice.
+    .filter((key) => sessionIdentity(after[key] ?? 'Auto') !== sessionIdentity(before[key] ?? 'Auto'))
+    .flatMap((key) => [key, ...(SAVED_WITH[key] ?? [])]);
+
+  return Object.fromEntries(keys.map((key) => [key, after[key]]));
 }
 
 /**
@@ -220,7 +245,10 @@ export default function PresentationStudio({
   const scopeEpoch = useRef(0);
   const sessionQueue = useRef<Promise<void>>(Promise.resolve());
   const preferenceTimer = useRef<number>();
-  const pendingPreferences = useRef<Partial<PresentationSession>>({});
+  // What the member changed here and is not saved yet.
+  const unsavedSettings = useRef<Partial<Settings>>({});
+  // Another tab saved settings, or this tab could not show the saved ones. A save must keep them then.
+  const keepSavedSettings = useRef(false);
   const defaultMapAttempt = useRef<string>();
   // Whether the supplied deck belongs to another page, once looked up.
   const [deckPage, setDeckPage] = useState<{ key: string; other: boolean }>();
@@ -348,7 +376,8 @@ export default function PresentationStudio({
     savedSession.current = undefined;
     sessionQueue.current = Promise.resolve();
     window.clearTimeout(preferenceTimer.current);
-    pendingPreferences.current = {};
+    unsavedSettings.current = {};
+    keepSavedSettings.current = !initialDeck;
     // The saved map belongs to the mind-map view. Slides open without reading it.
     const restoreMap = initialMode !== 'slides';
 
@@ -371,6 +400,7 @@ export default function PresentationStudio({
           if (matches(selected.options, selected.style)) {
             setStyle(selected.style);
             if (selected.options) setOptions(selected.options);
+            keepSavedSettings.current = false;
           }
 
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
@@ -389,6 +419,7 @@ export default function PresentationStudio({
           if (matches(restored, template)) {
             if (restored) setOptions(restored);
             setStyle(template ?? AUTOMATIC_STYLE);
+            keepSavedSettings.current = loaded.session === undefined || (restored?.designMode === 'template' && !template);
           }
         }
 
@@ -497,41 +528,60 @@ export default function PresentationStudio({
   }, [readSources, activeDeck, scope, deckKey, incoming.kind, includeSavedProperties, setSnapshot]);
 
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
-  function persistSession(patch: Partial<PresentationSession>, madeAt = '') {
+  function persistSession(
+    pointers: Partial<Omit<PresentationSession, 'style' | 'options'>> = {},
+    madeAt = '',
+    deckSettings?: Settings
+  ) {
     const epoch = scopeEpoch.current;
     const save = async (again = true): Promise<void> => {
-      if (session.current === undefined || scopeEpoch.current !== epoch) return;
+      const known = session.current;
+
+      if (known === undefined || scopeEpoch.current !== epoch) return;
+      const shown = preferences.current;
+      const changes = deckSettings ?? unsavedSettings.current;
+      const { style, ...options } = {
+        // A restored deck shows settings that the session does not have yet. The first change saves them too.
+        ...(known && keepSavedSettings.current
+          ? { ...known.payload.options, style: known.payload.style }
+          : settingsOf(shown.options, shown.style)),
+        ...changes,
+      };
       const payload: PresentationSession = {
         artifact: null,
         narrative: null,
-        style: null,
-        options: serverOptions(options, style),
         mapStyle: { structure: 'right-facing', branchLine: 'rounded' },
-        ...session.current?.payload,
-        ...patch,
+        ...known?.payload,
+        ...pointers,
+        style,
+        options,
       };
 
       // A restored draft can exceed the current limit. Keep it editable until it fits.
       if (instructionLength(payload.options) > MAX_INSTRUCTION_CHARACTERS) return;
       const serialized = sessionIdentity(payload);
 
-      if (serialized === savedSession.current) return;
       try {
-        const saved = await saveSession(scope, session.current?.revision ?? 0, payload);
+        if (serialized !== savedSession.current) {
+          const saved = await saveSession(scope, known?.revision ?? 0, payload);
 
-        if (scopeEpoch.current !== epoch) return;
-        session.current = saved;
-        savedSession.current = serialized;
+          if (scopeEpoch.current !== epoch) return;
+          session.current = saved;
+          savedSession.current = serialized;
+        }
+
+        // A change made during the request has a save of its own.
+        if (unsavedSettings.current === changes) unsavedSettings.current = {};
       } catch (error) {
         if (!(error instanceof PresentationAPIError) || error.code !== 'OPERATION_CONFLICT') throw error;
         if (!again) throw new Error(presentationMessage('settingsUnavailable'));
         // Another tab of this member saved the shared session first. Put this change on top of it.
-        const known = session.current;
         const latest = await getSession(scope);
 
         if (scopeEpoch.current !== epoch) return;
         session.current = latest;
         savedSession.current = latest ? sessionIdentity(latest.payload) : undefined;
+        keepSavedSettings.current = true;
         // This computer may have slept. Selecting its older result would hide the later one everywhere.
         if (selectedLater(madeAt, known, latest)) return;
         await save(false);
@@ -547,36 +597,42 @@ export default function PresentationStudio({
     artifact: VersionedId | null,
     savedMap?: VersionedId | null,
     mapStyle?: MindMapStyle,
-    selection: { style: PresentationStyle; options?: GenerationOptions; createdAt?: string } = { style, options }
+    made: { createdAt?: string; style?: PresentationStyle; options?: GenerationOptions } = {}
   ) {
-    window.clearTimeout(preferenceTimer.current);
-    pendingPreferences.current = {};
+    // A deck brings all of its settings. A map has none.
+    const deckSettings = made.style && settingsOf(made.options ?? options, made.style);
+
+    if (deckSettings) {
+      window.clearTimeout(preferenceTimer.current);
+      unsavedSettings.current = {};
+      keepSavedSettings.current = false;
+    }
+
     persistSession({
       artifact,
       ...(savedMap !== undefined && { narrative: savedMap }),
       ...(mapStyle && { mapStyle }),
-      style: styleReference(selection.style) ?? null,
-      options: serverOptions(selection.options ?? options, selection.style),
-    }, selection.createdAt);
+    }, made.createdAt, deckSettings);
   }
 
-  function schedulePreferences(patch: Partial<PresentationSession>) {
-    pendingPreferences.current = { ...pendingPreferences.current, ...patch };
+  function changePreferences(next: { options: GenerationOptions; style: PresentationStyle }) {
+    const { options, style } = preferences.current;
+
+    unsavedSettings.current = {
+      ...unsavedSettings.current,
+      ...changedSettings(settingsOf(options, style), settingsOf(next.options, next.style)),
+    };
+    preferences.current = next;
     window.clearTimeout(preferenceTimer.current);
-    preferenceTimer.current = window.setTimeout(() => {
-      persistSession(pendingPreferences.current);
-      pendingPreferences.current = {};
-    }, 600);
+    preferenceTimer.current = window.setTimeout(() => persistSession(), 600);
   }
 
   function changeOptions(next: GenerationOptions) {
-    preferences.current.options = next;
     setOptions(next);
-    schedulePreferences({ options: serverOptions(next, preferences.current.style) });
+    changePreferences({ ...preferences.current, options: next });
   }
 
   function changeStyle(next: PresentationStyle) {
-    preferences.current.style = next;
     setStyle(next);
     // A reviewed upload is already durable. Make it selectable again without reopening the studio.
     if (next.serverStyle && !next.requiresReview && next.reviewed !== false) {
@@ -589,7 +645,7 @@ export default function PresentationStudio({
     }
 
     // Selecting a design mode can change options and style in one event, before React renders.
-    schedulePreferences({ style: styleReference(next) ?? null, options: serverOptions(preferences.current.options, next) });
+    changePreferences({ ...preferences.current, style: next });
   }
 
   function report(error: unknown) {
@@ -777,7 +833,7 @@ export default function PresentationStudio({
           { id: result.artifact.id, version: result.artifact.version },
           { id: result.artifact.id, version: result.artifact.version },
           undefined,
-          { ...preferences.current, createdAt: result.artifact.createdAt }
+          { createdAt: result.artifact.createdAt }
         );
       }
     } catch (error) {

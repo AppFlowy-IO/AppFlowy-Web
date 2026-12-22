@@ -118,11 +118,14 @@ discards late replies. An explicit click waits for any background lookup for the
 Once a job starts or a deck opens, settings stay locked until the operation finishes or is canceled.
 Background lookups pause during the job to avoid checking the same source twice.
 
-Session writes are scheduled by preference edits and merge only those fields into the latest saved
-payload. Opening a studio does not clear deck/narrative references or another mode's map style.
+Session writes are scheduled by preference edits and merged into the latest saved payload. Opening a
+studio does not clear deck/narrative references or another mode's map style.
 All tabs and devices of a member share one session. If another one saved first, Web reads the session
-again and saves the same fields once more on top of it. A deck or map that was opened there after the
-one of this tab was made stays selected.
+again and saves once more on top of it. This tab still shows its older settings then, so from there on
+it saves only the settings that the member changes in it. The same holds for a tab that could not show
+the saved settings, for example because it followed a job with other ones. The template, the design
+mode and the palette are saved together. Opening a deck saves all settings of that deck. A deck or map
+that another tab opened after the one of this tab was made stays selected.
 
 **Present AI mind map** checks the current page’s map catalog. It restores the selected version
 if it belongs to this page, then falls back to the latest eligible map from the page. It skips

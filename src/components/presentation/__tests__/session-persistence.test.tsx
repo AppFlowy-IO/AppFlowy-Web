@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
 import {
-  createGenerationRunner, getSession, loadPresentation, loadSourceSnapshot, PresentationAPIError, saveSession,
+  createGenerationRunner, getSession, loadPresentation, loadSourceSnapshot, PresentationAPIError, resumeSlideGeneration,
+  saveSession,
 } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
 import { serverOptions, themeToStyle } from '../server-adapter';
@@ -24,6 +25,7 @@ jest.mock('../presentation-client', () => ({
   loadSourceSnapshot: jest.fn(),
   editMap: jest.fn(),
   exportDeck: jest.fn(),
+  resumeSlideGeneration: jest.fn(),
   getSession: jest.fn(),
   saveSession: jest.fn(),
 }));
@@ -38,7 +40,12 @@ jest.mock('../SlidesWorkflow', () => ({
       <button disabled={!props.canGenerate} onClick={() => props.onGenerate()}>
         Generate
       </button>
+      <span data-testid='brief'>{props.options.instructions}</span>
       <button onClick={() => props.onOptions({ ...props.options, allowWebSearch: true })}>Allow web search</button>
+      <button onClick={() => props.onOptions({ ...props.options, templateReuse: 'style-only' })}>Use the style only</button>
+      <button onClick={() => props.onOptions({ ...props.options, instructions: 'Six slides', instructionsEnabled: true })}>Type a brief</button>
+      <button onClick={() => props.onOptions({ ...props.options, instructions: '', instructionsEnabled: true })}>Clear the brief</button>
+      <button onClick={() => props.onOptions({ ...props.options, audience: 'Auto', tone: 'persuasive', preconfigure: true })}>Set the tone</button>
       <button onClick={() => props.onOptions({ ...props.options, instructions: '🙂'.repeat(1000) })}>Shorten instructions</button>
       <button
         onClick={() => {
@@ -289,6 +296,175 @@ describe('another tab saves the shared settings first', () => {
     await advance(2000);
     expect(saved.payload.style).toEqual({ id: 'saved-template', version: 2 });
     expect(getSession).toHaveBeenCalledTimes(1);
+  });
+
+  describe('and this tab still shows older ones', () => {
+    const settings = { ...serverOptions(options), preconfigure: false, instructionsEnabled: false };
+    const brief = { instructions: 'Twelve slides for the board', instructionsEnabled: true };
+    const template = { design: 'template', themeId: 'chosen' } as const;
+    const imported = { ...settings, ...template };
+    const press = async (...names: string[]) => {
+      for (const name of names) {
+        fireEvent.click(screen.getByText(name));
+        await advance(2000);
+      }
+    };
+
+    beforeEach(() => {
+      saved.payload.options = settings;
+    });
+
+    test.each([
+      ['one change', ['Allow web search'], { allowWebSearch: true }],
+      ['two changes', ['Allow web search', 'Use the style only'], { allowWebSearch: true, templateReuse: 'style-only' }],
+    ])('its brief and template stay after %s here', async (_, names, changed) => {
+      open();
+      await advance(2000);
+      elsewhere({ style: { id: 'other', version: 1 }, options: { ...settings, ...brief, ...template } });
+      await press(...names);
+      expect(screen.getByTestId('brief').textContent).toBe('');
+      expect(saved.payload.style).toEqual({ id: 'other', version: 1 });
+      expect(saved.payload.options).toEqual({ ...settings, ...brief, ...template, ...changed });
+    });
+
+    test.each([
+      ['a template', 'Save reviewed template', settings, null, { id: 'saved-template', version: 2 }, 'template', 'first'],
+      ['automatic design', 'Switch design mode and theme', imported, { id: 'other', version: 1 }, null, 'auto', null],
+    ])('%s chosen here replaces the design as a whole and nothing else', async (_, name, there, reference, style, design, themeId) => {
+      saved.payload.options = imported;
+      open();
+      await advance(2000);
+      elsewhere({ style: reference, options: { ...there, ...brief } });
+      await press(name);
+      expect(saved.payload.style).toEqual(style);
+      expect(saved.payload.options).toEqual({ ...settings, ...brief, design, themeId });
+    });
+
+    test('a setting that was saved here and then changed there is not brought back', async () => {
+      open();
+      await advance(2000);
+      elsewhere({ options: { ...settings, ...brief } });
+      await press('Allow web search');
+      elsewhere({ options: { ...saved.payload.options, allowWebSearch: false } });
+      await press('Use the style only');
+      expect(saved.payload.options).toEqual({ ...settings, ...brief, templateReuse: 'style-only' });
+    });
+
+    test('a brief cleared here is cleared', async () => {
+      saved.payload.options = { ...settings, ...brief };
+      open();
+      await advance(2000);
+      elsewhere({ options: { ...saved.payload.options, allowWebSearch: true } });
+      await press('Clear the brief');
+      expect(saved.payload.options).toEqual({ ...settings, instructionsEnabled: true, allowWebSearch: true });
+    });
+
+    test('a brief and a tone set here take effect after a deck without them was opened there', async () => {
+      saved.payload.options = { ...settings, instructions: 'Old', instructionsEnabled: true, tone: 'educational', preconfigure: true };
+      open();
+      await advance(2000);
+      elsewhere({ options: settings });
+      await press('Type a brief', 'Set the tone');
+      expect(saved.payload.options).toEqual({
+        ...settings, instructions: 'Six slides', instructionsEnabled: true, tone: 'persuasive', preconfigure: true,
+      });
+    });
+
+    test('a tone set here keeps the audience chosen there', async () => {
+      open();
+      await advance(2000);
+      elsewhere({ options: { ...settings, audience: 'Executives', preconfigure: true } });
+      await press('Set the tone');
+      expect(saved.payload.options).toEqual({ ...settings, audience: 'Executives', tone: 'persuasive', preconfigure: true });
+    });
+
+    test.each([
+      ['a setting', 'Use the style only', { ...brief, allowWebSearch: true, templateReuse: 'style-only' }],
+      ['a deck', 'Generate', { instructions: '', allowWebSearch: false, templateReuse: 'auto' }],
+    ])('a failed save of %s is made good by the next change', async (_, name, kept) => {
+      open();
+      await advance(2000);
+      elsewhere({ options: { ...settings, ...brief } });
+      await press('Allow web search');
+      jest.mocked(saveSession).mockRejectedValueOnce(new Error('No connection.'));
+      await press(name, 'Set the tone');
+      expect(saved.payload.options).toMatchObject({ ...kept, tone: 'persuasive' });
+    });
+
+    test.each([
+      ['are saved with the first change', false, { id: 'saved-template', version: 2 }, { instructions: 'Four slides', design: 'template', themeId: 'first' }],
+      ['give way to those that were saved there', true, null, { ...brief, design: 'auto', themeId: null }],
+    ])('the settings of a restored deck %s', async (_, conflict, style, kept) => {
+      const restored = {
+        ...deck, style: mockReviewedTemplate, options: { ...options, designMode: 'template', instructions: 'Four slides' },
+      };
+
+      jest.mocked(loadPresentation).mockResolvedValue({ status, session: saved, styles: [], warnings: [], deck: restored } as never);
+      open();
+      await advance(2000);
+      if (conflict) elsewhere({ options: { ...settings, ...brief } });
+      await press('Allow web search');
+      expect(saved.payload.style).toEqual(style);
+      expect(saved.payload.options).toMatchObject({ ...kept, allowWebSearch: true });
+    });
+
+    test('a saved template that could not be read stays', async () => {
+      saved.payload = { ...saved.payload, style: { id: 'other', version: 1 }, options: imported };
+      open();
+      await advance(2000);
+      await press('Allow web search');
+      expect(saved.payload.style).toEqual({ id: 'other', version: 1 });
+      expect(saved.payload.options).toEqual({ ...imported, allowWebSearch: true });
+    });
+
+    test('the brief stays when this tab followed a job and shows no settings', async () => {
+      saved.payload.options = { ...settings, ...brief };
+      jest.mocked(loadPresentation).mockResolvedValue({
+        status: { ...status, slideJobId: 'job' }, session: saved, styles: [], warnings: [],
+      } as never);
+      jest.mocked(resumeSlideGeneration).mockRejectedValue(new Error('The job failed.'));
+      open();
+      await advance(2000);
+      expect(screen.getByTestId('brief').textContent).toBe('');
+      await press('Allow web search');
+      expect(saved.payload.options).toEqual({ ...settings, ...brief, allowWebSearch: true });
+    });
+
+    test('the brief stays when this tab could not read it at first', async () => {
+      saved.payload.options = { ...settings, ...brief };
+      jest.mocked(loadPresentation)
+        .mockResolvedValueOnce({ status, session: undefined, styles: [], warnings: [], unreadable: 'A template is missing.' } as never)
+        .mockResolvedValueOnce({ status, session: saved, styles: [], warnings: [], unreadable: '' } as never);
+      open();
+      await advance(2000);
+      await press('Allow web search', 'presentation.retry', 'Use the style only');
+      expect(saved.payload.options).toEqual({ ...settings, ...brief, allowWebSearch: true, templateReuse: 'style-only' });
+    });
+
+    test('a deck opened here takes over its own settings, also from a change that was not saved yet', async () => {
+      open();
+      await advance(2000);
+      elsewhere({ options: { ...settings, ...brief } });
+      fireEvent.click(screen.getByText('Allow web search'));
+      await press('Generate', 'Use the style only');
+      expect(saved.payload.artifact).toEqual({ id: 'deck', version: 2 });
+      expect(saved.payload.options).toMatchObject({ instructions: '', allowWebSearch: false, templateReuse: 'style-only' });
+    });
+
+    test('a mind map selected here changes no setting', async () => {
+      const map = { nodes: [], warnings: [] };
+      const artifact = { id: 'map', version: 1, content: map, createdAt: '2026-12-23T10:00:00Z', mapStyle: saved.payload.mapStyle };
+      let finish!: (result: unknown) => void;
+
+      jest.mocked(createGenerationRunner).mockReturnValue(jest.fn(() => new Promise((resolve) => (finish = resolve))) as never);
+      render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source} initialMode='mindmap' canWrite />);
+      await advance(2000);
+      elsewhere({ options: { ...settings, ...brief } });
+      await act(async () => finish({ map, artifact, status }));
+      await advance(2000);
+      expect(saved.payload.narrative).toEqual({ id: 'map', version: 1 });
+      expect(saved.payload.options).toEqual({ ...settings, ...brief });
+    });
   });
 
   test('the deck that both tabs followed is not saved twice', async () => {
