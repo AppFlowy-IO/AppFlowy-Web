@@ -279,6 +279,8 @@ export default function PresentationStudio({
   const mapUnavailable = status ? aiMapUnavailableReason(status, canWrite) : undefined;
   const canGenerateMap = canUseAI && !mapUnavailable;
   const compactSetup = mode === 'slides' && stage === 'setup' && loadedIdentity === identity;
+  // Regenerate requests a new version even when the brief and source are unchanged.
+  const checkSlideReuse = compactSetup && !activeDeck && !busy;
   const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
   const checkMapReuse = mode === 'mindmap' && savedMapKnown && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
   const reuseInput = {
@@ -293,7 +295,7 @@ export default function PresentationStudio({
     reuseInput,
     loadedIdentity === identity &&
       canWrite &&
-      ((compactSetup && !busy) || checkMapReuse) &&
+      (checkSlideReuse || checkMapReuse) &&
       instructionLength(reuseInput.options) <= MAX_INSTRUCTION_CHARACTERS &&
       !style.requiresReview &&
       style.reviewed !== false &&
@@ -618,8 +620,7 @@ export default function PresentationStudio({
     }
   }
 
-  // Settings only collect intent. Source extraction, saved-result reuse and assessment begin
-  // together after Generate, using one fresh source for the entire submitted selection.
+  // Both actions read fresh sources. Only initial generation can open a matching saved result.
   async function prepareSlides(signal: AbortSignal, onProgress: (stage: ReuseStage) => void): Promise<PageSnapshot | null> {
     // A failure from the previous job must not look like a failed retry during assessment.
     setNotice('');
@@ -629,6 +630,7 @@ export default function PresentationStudio({
     };
 
     if (signal.aborted) return null;
+    if (!checkSlideReuse) return source;
     const result = await tryOpenReusableGeneration({
       scope, task: 'slides', source, options, style,
     }, signal, onProgress);

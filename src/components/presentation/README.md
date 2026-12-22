@@ -41,13 +41,16 @@ All business calls are under `/api/presentation/{workspace_id}`:
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
 
-Before assessment, the studio checks for a successful result with the same source and generation
-settings. A match shows **Open presentation** or **Open mind map**, skips assessment and opens the
-saved artifact without a new generation request. Any generation-setting change removes the match
-immediately; late network replies cannot restore Open for obsolete inputs. Open revalidates, and a
-miss never silently submits paid generation. AI Slides first opens the saved deck for the current
-page, without preparing sources or assessing them. Regenerate opens settings; a page with no deck
-opens settings directly.
+AI Slides opens the current page’s saved deck in preview. **Regenerate** opens its settings.
+**Regenerate presentation** skips both the background and submission-time saved-result checks,
+even with unchanged settings. It reads the current source and sends the saved deck ID and version
+when the source revision still matches. **Back to presentation** returns to the saved preview.
+
+Pages without a saved deck open settings directly. Initial slide generation and mind maps check
+for a successful result with the same source and settings before assessment. A match offers
+**Open presentation** or **Open mind map** without a new generation request. Changing the
+settings clears the match immediately. Open revalidates the match and never starts a paid job.
+
 Loading, preview and settings share one dialog with fixed viewport-bounded dimensions. The footer
 stays at the bottom while the settings body scrolls. Its single status follows the active request
 through source preparation, saved-deck lookup, and either opening a match or assessing the brief
@@ -109,10 +112,9 @@ left, Web explains why generation is unavailable. If the model fails, the user c
 or return to the page. Late AI results remain available without overriding a later view
 choice or its session selection.
 
-Slide setup checks saved results as part of the existing load/generation flow. The primary action
-is **Open presentation** for a match, **Generate presentation** for an allowed new selection, or
-**Upgrade workspace** for a known plan/slide restriction. It never asks users to run a separate
-saved-presentation search. A known limit has one explanatory prompt. Upgrade
+Slide setup offers **Generate presentation** for a new selection, **Open presentation** for a
+matching initial request, or **Regenerate presentation** when editing a saved deck’s settings.
+A known plan or slide limit replaces generation with **Upgrade workspace** and one prompt. Upgrade
 uses the existing workspace-owner/member billing flow and preserves the settings draft.
 Request errors apply only to the settings and plan access that produced them, so changing to an
 allowed design or receiving updated plan access restores the appropriate primary action.

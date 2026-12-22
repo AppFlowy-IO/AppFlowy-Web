@@ -24,7 +24,7 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
   const createdAt = '2026-12-04T00:00:00Z';
   const deckOptions = options;
   let version = 1;
-  const calls = { reads: 0, generate: [] as Record<string, unknown>[], errors: [] as string[] };
+  const calls = { reads: 0, reuse: 0, generate: [] as Record<string, unknown>[], errors: [] as string[] };
 
   await page.route('**/api/ai/**', (route) => {
     calls.errors.push('Unexpected AI writer request');
@@ -83,7 +83,12 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
       });
     }
 
-    if (path.endsWith('/reusable')) return reply(null);
+    if (path.endsWith('/reusable')) {
+      calls.reuse++;
+      return reply(request.postDataJSON().options.instructions === deckOptions.instructions
+        ? { id: 'original-job', state: 'succeeded', kind: 'slides', artifactId: 'saved-deck', resultVersion: version }
+        : null);
+    }
     if (path.endsWith('/slides/assess')) return reply({
       assessment: { condition: 'concise', recommendedSlideCount: 2 },
       sourceRevision: 'revision', promptBundleVersion: 'test', coverage: [],
@@ -128,6 +133,26 @@ async function openRegeneration(page: Page) {
   await page.getByText('More settings', { exact: true }).click();
   await expect(page.getByRole('switch', { name: /story plan/i })).toHaveCount(0);
 }
+
+test('Regenerate submits a new version even when the saved presentation matches', async ({ page }) => {
+  const calls = await openSavedDeck(page);
+
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  const submit = page.getByRole('button', { name: 'Regenerate presentation', exact: true });
+
+  await expect(submit).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Open presentation', exact: true })).toHaveCount(0);
+  expect(calls.generate).toHaveLength(0);
+  await submit.click();
+  await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
+  expect(calls.reuse).toBe(0);
+  expect(calls.generate).toHaveLength(1);
+  expect(calls.generate[0]).toMatchObject({
+    artifact: { id: 'saved-deck', version: 1 },
+    options: { instructions: options.instructions },
+  });
+  expect(calls.errors).toEqual([]);
+});
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test('regenerate directly with a new count in ' + colorScheme, async ({ page }) => {
