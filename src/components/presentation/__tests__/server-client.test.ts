@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { ReadableStream } from 'node:stream/web';
 
 import type { AxiosRequestConfig } from 'axios';

@@ -2379,7 +2379,12 @@
     "controlsUnavailable": "部分功能暫時無法使用。請關閉後重新開啟。",
     "pageAccess": "你已無法存取此來源頁面。",
     "pageLoading": "來源仍在載入。請關閉此預覽後再試一次。",
-    "editorNeeded": "產生或下載簡報需要此頁面的編輯權限。"
+    "editorNeeded": "產生或下載簡報需要此頁面的編輯權限。",
+    "slidesUsedUp": "此工作區的投影片產生額度已用完。仍可使用已儲存的簡報、預覽和放映功能。",
+    "companyStyleNeedsPro": "儲存或編輯公司樣式需要專業版。你仍可在方案的上傳限額內上傳並使用一般範本。",
+    "guestsExcluded": "訪客無法使用 AI 心智圖或投影片。請聯絡工作區擁有者將你新增為成員。",
+    "editAccessNeeded": "使用 AI 心智圖或投影片需要此頁面的編輯權限。請聯絡頁面擁有者授予你編輯權限。",
+    "askOwner": "請聯絡工作區擁有者升級至專業版。"
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "無法找到該內容。",
@@ -2573,6 +2578,34 @@
       "presentation": "AI 簡報",
       "closeSetup": "關閉產生設定",
       "closePreview": "關閉簡報預覽"
+    },
+    "template": {
+      "formats": ".pptx 或 .potx",
+      "formatsUpTo": ".pptx 或 .potx · 最大 {{size}} MB",
+      "freeSize": "免費方案支援最大 5 MB 的 PowerPoint 範本。",
+      "maxSize": "請選擇不超過 {{size}} MB 的 PowerPoint 範本。",
+      "unreviewed": "{{name}} · 需要檢閱",
+      "layouts_one": "支援 {{count}} 個版面配置 · 請檢查色彩和字型。",
+      "layouts_other": "支援 {{count}} 個版面配置 · 請檢查色彩和字型。",
+      "analyzing": "正在用 AI 分析範本主題…",
+      "analysis": "AI 主題分析",
+      "guidance": "設計指南",
+      "analyze": "用 AI 分析主題",
+      "name": "範本名稱",
+      "accent": "強調",
+      "accentColor": "範本強調色",
+      "background": "背景",
+      "backgroundColor": "範本背景色",
+      "text": "文字",
+      "textColor": "範本文字色彩",
+      "headingFont": "標題字型",
+      "headingFontName": "範本標題字型",
+      "bodyFont": "內文字型",
+      "bodyFontName": "範本內文字型",
+      "reuse": "主題相似時沿用其投影片順序和章節",
+      "sequence": "偵測到的投影片順序",
+      "notes": "匯入說明",
+      "use": "使用此範本"
     }
   },
   "inlineComment": {

@@ -3822,7 +3822,12 @@
     "controlsUnavailable": "일부 기능을 사용할 수 없습니다. 닫았다가 다시 열어 주세요.",
     "pageAccess": "이 소스 페이지에 더 이상 접근할 수 없습니다.",
     "pageLoading": "소스를 아직 불러오는 중입니다. 이 미리보기를 닫고 다시 시도해 주세요.",
-    "editorNeeded": "프레젠테이션을 생성하거나 다운로드하려면 이 페이지의 편집 권한이 필요합니다."
+    "editorNeeded": "프레젠테이션을 생성하거나 다운로드하려면 이 페이지의 편집 권한이 필요합니다.",
+    "slidesUsedUp": "이 워크스페이스의 슬라이드 생성 한도를 모두 사용했습니다. 저장된 프레젠테이션, 미리보기, 발표는 계속 사용할 수 있습니다.",
+    "companyStyleNeedsPro": "회사 스타일을 저장하거나 편집하려면 Pro가 필요합니다. 일반 템플릿은 플랜의 업로드 한도 내에서 계속 업로드하고 사용할 수 있습니다.",
+    "guestsExcluded": "게스트는 AI 마인드맵이나 슬라이드를 사용할 수 없습니다. 워크스페이스 소유자에게 멤버로 추가해 달라고 요청하세요.",
+    "editAccessNeeded": "AI 마인드맵이나 슬라이드를 사용하려면 이 페이지의 편집 권한이 필요합니다. 페이지 소유자에게 편집 권한을 요청하세요.",
+    "askOwner": "워크스페이스 소유자에게 Pro로 업그레이드해 달라고 요청하세요."
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "이 콘텐츠를 찾을 수 없습니다.",
@@ -4016,6 +4021,34 @@
       "presentation": "AI 프레젠테이션",
       "closeSetup": "생성 설정 닫기",
       "closePreview": "미리보기 닫기"
+    },
+    "template": {
+      "formats": ".pptx 또는 .potx",
+      "formatsUpTo": ".pptx 또는 .potx · 최대 {{size}}MB",
+      "freeSize": "무료 플랜에서는 최대 5MB의 PowerPoint 템플릿을 사용할 수 있습니다.",
+      "maxSize": "{{size}}MB 이하의 PowerPoint 템플릿을 선택해 주세요.",
+      "unreviewed": "{{name}} · 검토 필요",
+      "layouts_one": "지원되는 레이아웃 {{count}}개 · 색상과 글꼴을 확인하세요.",
+      "layouts_other": "지원되는 레이아웃 {{count}}개 · 색상과 글꼴을 확인하세요.",
+      "analyzing": "AI로 템플릿 테마를 분석하는 중…",
+      "analysis": "AI 테마 분석",
+      "guidance": "디자인 지침",
+      "analyze": "AI로 테마 분석",
+      "name": "템플릿 이름",
+      "accent": "강조",
+      "accentColor": "템플릿 강조 색상",
+      "background": "배경",
+      "backgroundColor": "템플릿 배경 색상",
+      "text": "텍스트",
+      "textColor": "템플릿 텍스트 색상",
+      "headingFont": "제목 글꼴",
+      "headingFontName": "템플릿 제목 글꼴",
+      "bodyFont": "본문 글꼴",
+      "bodyFontName": "템플릿 본문 글꼴",
+      "reuse": "주제가 비슷하면 슬라이드 순서와 섹션을 재사용",
+      "sequence": "감지된 슬라이드 순서",
+      "notes": "가져오기 참고 사항",
+      "use": "이 템플릿 사용"
     }
   },
   "inlineComment": {

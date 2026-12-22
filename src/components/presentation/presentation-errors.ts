@@ -30,14 +30,17 @@ export const PRESENTATION_MESSAGES = {
 
   // Plans and allowances of the workspace.
   slideLimit: 'This workspace has no remaining slide allowance for this request.',
+  slidesUsedUp: 'This workspace has used its generated-slide allowance. Saved presentations, preview, and presenting remain available.',
   exportLimit: 'This workspace has used its PowerPoint export allowance.',
   slideCountPlan: 'A paid plan is required for a custom slide count.',
   mapStylePlan: 'A paid plan is required for this mind-map style.',
   companyStylePlan: 'Pro is required to save or edit a company style.',
+  companyStyleNeedsPro: 'Saving or editing a company style requires Pro. You can still upload and use ordinary templates within your plan’s upload allowance.',
   planRequired: 'Your plan doesn’t include this. Upgrade the workspace to continue.',
   aiLimit: 'This workspace has reached its AI response allowance.',
   storageLimit: 'This workspace is out of storage. Free up space or upgrade the workspace, then try again.',
   templatePlanLimit: 'This file is larger than your plan allows. Choose a smaller file or upgrade the workspace.',
+  askOwner: 'Ask your workspace owner to upgrade to Pro.',
 
   // Busy or unavailable for now.
   unavailable: 'We couldn’t finish this right now. Please try again in a few minutes.',
@@ -58,6 +61,8 @@ export const PRESENTATION_MESSAGES = {
   pageAccess: 'You no longer have access to this source page.',
   pageLoading: 'The source is still loading. Close this preview and try again.',
   editorNeeded: 'You need editor access to this page to generate or download presentations.',
+  editAccessNeeded: 'You need edit access to this page to use AI mind maps or slides. Ask the page owner to give you edit access.',
+  guestsExcluded: 'Guests can’t use AI mind maps or slides. Ask a workspace owner to add you as a member.',
   sourceAccess: 'You no longer have permission to read one of the sources.',
   sourceMissing: 'This page or one of its sources is no longer available. Refresh and try again.',
   sourceEmpty: 'This page has no content to present. Add some text or database rows, then try again.',

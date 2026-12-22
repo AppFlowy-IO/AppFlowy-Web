@@ -20,7 +20,7 @@ import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 import { slideSubmissionTime } from './pending-slides';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
-import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
+import { presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
 import { slideStages } from './server-contract';
@@ -36,6 +36,13 @@ import type { SlideAssessment, PresentationStyle, ReuseStage } from './types';
 type AnalysisRetry = 'template' | 'sources';
 
 const BACKGROUND_HINT_DELAY_MS = 30_000;
+
+/** The colors of a template that can be changed, with the keys of their label and full name. */
+const TEMPLATE_COLORS = [
+  { key: 'color', label: 'accent', name: 'accentColor' },
+  { key: 'background', label: 'background', name: 'backgroundColor' },
+  { key: 'textColor', label: 'text', name: 'textColor' },
+] as const;
 
 export default function SlideGenerationSetup({
   props,
@@ -473,7 +480,9 @@ export default function SlideGenerationSetup({
                   { value: '', label: t('presentation.newTemplate') },
                   ...savedTemplates.map((item) => ({
                     value: item.id,
-                    label: `${item.name}${item.requiresReview || item.reviewed === false ? ' · Review required' : ''}`,
+                    label: item.requiresReview || item.reviewed === false
+                      ? t('presentation.template.unreviewed', { name: item.name, interpolation: { escapeValue: false } })
+                      : item.name,
                   })),
                 ]}
                 disabled={importing || busy}
@@ -546,29 +555,29 @@ export default function SlideGenerationSetup({
                   </AppTooltip>
                 </div>
                 <p className='ps-muted'>
-                  {review.serverStyle?.templateSlides.length ?? 0} supported layouts · Review the colors and fonts.
+                  {t('presentation.template.layouts', { count: review.serverStyle?.templateSlides.length ?? 0 })}
                 </p>
-                {analyzingTemplate && <p role='status' className='ps-muted'>Analyzing template theme with AI…</p>}
+                {analyzingTemplate && <p role='status' className='ps-muted'>{t('presentation.template.analyzing')}</p>}
                 {review.serverStyle?.analysis && (
-                  <div className='flex flex-col gap-1 text-sm text-text-secondary' aria-label='AI theme analysis'>
-                    <strong>AI theme analysis</strong>
+                  <div className='flex flex-col gap-1 text-sm text-text-secondary' aria-label={t('presentation.template.analysis')}>
+                    <strong>{t('presentation.template.analysis')}</strong>
                     <p>{review.serverStyle.analysis.description}</p>
                     <details>
-                      <summary>Design guidance</summary>
+                      <summary>{t('presentation.template.guidance')}</summary>
                       <p>{review.serverStyle.analysis.guidelines}</p>
                       </details>
                   </div>
                 )}
                 {analyzeTemplate && (
                   <Button variant='outline' className='self-start' onClick={analyzeTemplate}>
-                    Analyze theme with AI
+                    {t('presentation.template.analyze')}
                   </Button>
                 )}
                 <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
-                  Template name
+                  {t('presentation.template.name')}
                   <Input
                     className='w-full font-normal'
-                    aria-label='Template name'
+                    aria-label={t('presentation.template.name')}
                     value={review.name}
                     maxLength={80}
                     disabled={importing}
@@ -581,11 +590,11 @@ export default function SlideGenerationSetup({
                   ))}
                 </div>
                 <div className='ps-ppt-theme-fields'>
-                  {(['color', 'background', 'textColor'] as const).map((key, i) => (
+                  {TEMPLATE_COLORS.map(({ key, label, name }) => (
                     <label key={key}>
-                      {['Accent', 'Background', 'Text'][i]}
+                      {t(`presentation.template.${label}`)}
                       <input
-                        aria-label={`Template ${['accent', 'background', 'text'][i]} color`}
+                        aria-label={t(`presentation.template.${name}`)}
                         type='color'
                         disabled={importing}
                         value={review[key] ?? '#20242B'}
@@ -596,10 +605,10 @@ export default function SlideGenerationSetup({
                 </div>
                 <div className='grid grid-cols-2 gap-3'>
                   <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
-                    Heading font
+                    {t('presentation.template.headingFont')}
                     <Input
                       className='w-full font-normal'
-                      aria-label='Template heading font'
+                      aria-label={t('presentation.template.headingFontName')}
                       disabled={importing}
                       value={review.font}
                       onChange={(e) =>
@@ -616,10 +625,10 @@ export default function SlideGenerationSetup({
                     />
                   </Label>
                   <Label className='min-w-0 flex-col items-stretch gap-2 text-sm text-text-primary'>
-                    Body font
+                    {t('presentation.template.bodyFont')}
                     <Input
                       className='w-full font-normal'
-                      aria-label='Template body font'
+                      aria-label={t('presentation.template.bodyFontName')}
                       disabled={importing}
                       value={review.bodyFont ?? review.font}
                       onChange={(e) =>
@@ -647,11 +656,11 @@ export default function SlideGenerationSetup({
                     checked={options.templateReuse !== 'style-only'}
                     className='shrink-0 rounded-200 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-border-theme-thick'
                   />
-                  Reuse its sequence and sections when the topics are similar
+                  {t('presentation.template.reuse')}
                 </Label>
                 {review.templateSlides?.length ? (
                   <details>
-                    <summary>Detected slide sequence</summary>
+                    <summary>{t('presentation.template.sequence')}</summary>
                     <ol>
                       {review.templateSlides.map((s) => (
                         <li key={s.id}>{s.title}</li>
@@ -661,7 +670,7 @@ export default function SlideGenerationSetup({
                 ) : null}
                 {!!review.compatibilityWarnings?.length && (
                   <details>
-                    <summary>Import notes</summary>
+                    <summary>{t('presentation.template.notes')}</summary>
                     {review.compatibilityWarnings.map((w) => (
                       <p key={w}>{w}</p>
                     ))}
@@ -674,7 +683,7 @@ export default function SlideGenerationSetup({
                     onClick={() => {
                       if (!scope) return;
                       if (review.company && props.companyStyles === false) {
-                        setNotice(COMPANY_STYLE_MESSAGE, true);
+                        setNotice(presentationMessage('companyStyleNeedsPro'), true);
                         return;
                       }
 
@@ -688,7 +697,7 @@ export default function SlideGenerationSetup({
                       });
                     }}
                   >
-                    Use this template
+                    {t('presentation.template.use')}
                   </Button>
                 )}
               </div>

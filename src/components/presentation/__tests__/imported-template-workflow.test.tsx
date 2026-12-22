@@ -1,11 +1,13 @@
-import './init-presentation-i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import i18next from 'i18next';
 import * as React from 'react';
 
 import { analyzePresentationTemplate, importPresentationTemplate, assessPresentation, reviewPresentationTemplate } from '../presentation-client';
 import { AUTOMATIC_STYLE } from '../automatic-style';
 import { reviewedStyleToStyle } from '../server-adapter';
 import SlideGenerationSetup from '../SlideGenerationSetup';
+
+import { MARKED_LANGUAGE, untranslated } from './marked-language';
 
 import type { Theme } from '../server-contract';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
@@ -42,19 +44,19 @@ const saved = reviewedStyleToStyle({
 const pending = reviewedStyleToStyle({ ...saved.serverStyle!, reference: { id: 'draft', version: 1 } }, true);
 const selected = jest.fn();
 
-function Setup({ initialStyle = AUTOMATIC_STYLE, styles = [saved, pending], maxTemplateBytes }: {
-  initialStyle?: PresentationStyle; styles?: PresentationStyle[]; maxTemplateBytes?: number | null;
-}) {
+function Setup({ initialStyle = AUTOMATIC_STYLE, styles = [saved, pending], title = 'Source', ...plan }: {
+  initialStyle?: PresentationStyle; styles?: PresentationStyle[]; title?: string;
+} & Partial<Pick<SlidesWorkflowProps, 'maxTemplateBytes' | 'companyStyles' | 'remainingSlides'>>) {
   const [style, setStyle] = React.useState(initialStyle);
   const [options, setOptions] = React.useState({
     designMode: 'template' as const, slideCountMode: 'auto' as const, slideCount: 6,
     audience: '', instructions: '', allowWebSearch: false, includeProperties: false,
   });
   const props = {
-    snapshot: { pageId: 'page', revision: 'revision', title: 'Source', blocks: [], properties: [], serverSource: {} },
+    snapshot: { pageId: 'page', revision: 'revision', title, blocks: [], properties: [], serverSource: {} },
     options, onOptions: setOptions, style, styles,
     onStyle: (next: PresentationStyle) => { selected(next); setStyle(next); },
-    canGenerate: true, remainingSlides: 100, maxSlides: 100, maxTemplateBytes, onGenerate: jest.fn(),
+    canGenerate: true, remainingSlides: 100, maxSlides: 100, onGenerate: jest.fn(), ...plan,
   } as unknown as SlidesWorkflowProps;
 
   return <SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />;
@@ -68,7 +70,8 @@ const settle = async () => {
 const choose = (id: string) => fireEvent.change(screen.getByLabelText('Saved templates'), { target: { value: id } });
 const generate = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' });
 
-beforeEach(() => {
+beforeEach(async () => {
+  await i18next.changeLanguage('en');
   jest.useFakeTimers();
   jest.clearAllMocks();
   jest.mocked(assessPresentation).mockResolvedValue({ assessment: { condition: 'clear', recommendedSlideCount: 6 } } as never);
@@ -109,6 +112,45 @@ test('self-host uploads above 50 MB reach analysis and show no size cap', async 
   await settle();
   expect(importPresentationTemplate).toHaveBeenCalledWith(expect.anything(), file, expect.any(AbortSignal));
   expect(analyzePresentationTemplate).toHaveBeenCalledTimes(1);
+});
+
+test('the import and the review of a template have their texts from the locale files', async () => {
+  const analyzed = {
+    ...pending, name: '青', templateName: '青', company: true, compatibilityWarnings: ['図'],
+    templateSlides: [{ id: 'slide', title: '表紙', text: '', elements: [] }],
+    serverStyle: { ...pending.serverStyle!, analysis: { name: '青', description: '静か', guidelines: '余白' } },
+  };
+  const uploaded = { ...analyzed, id: 'upload', serverStyle: { ...analyzed.serverStyle, analysis: undefined } };
+  const upload = (size: number) => fireEvent.change(screen.getByLabelText(/Import presentation template/), {
+    target: { files: [Object.defineProperty(new File(['pptx'], 'brand.pptx'), 'size', { value: size })] },
+  });
+  const limit = 50 * 1024 * 1024;
+  let failAnalysis!: (reason: Error) => void;
+
+  jest.mocked(importPresentationTemplate).mockResolvedValueOnce(uploaded);
+  jest.mocked(analyzePresentationTemplate).mockImplementationOnce(() => new Promise((_resolve, reject) => { failAnalysis = reject; }));
+  await i18next.changeLanguage(MARKED_LANGUAGE);
+  render(<Setup title='頁' styles={[analyzed]} maxTemplateBytes={limit} remainingSlides={0} companyStyles={false} />);
+  await settle();
+  expect(untranslated()).toEqual([]);
+  upload(limit + 1);
+  await settle();
+  expect(untranslated()).toEqual([]);
+  upload(limit);
+  await settle();
+  expect(screen.getByText(/Analyzing template theme/)).toBeTruthy();
+  expect(untranslated()).toEqual([]);
+  await act(async () => failAnalysis(new Error('失敗')));
+  expect(screen.getByRole('button', { name: /Analyze theme/ })).toBeTruthy();
+  expect(untranslated()).toEqual([]);
+  fireEvent.change(screen.getByLabelText(/Saved templates/), { target: { value: analyzed.id } });
+  await settle();
+  expect(screen.getByLabelText(/AI theme analysis/)).toBeTruthy();
+  expect(untranslated()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: /Use this template/ }));
+  await settle();
+  expect(screen.getByText(/company style/)).toBeTruthy();
+  expect(untranslated()).toEqual([]);
 });
 
 test('selects a saved reviewed template without uploading or reviewing it again', async () => {

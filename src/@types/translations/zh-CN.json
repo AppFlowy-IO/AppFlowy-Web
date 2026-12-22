@@ -2835,7 +2835,12 @@
     "controlsUnavailable": "部分功能暂时不可用。请关闭后重新打开。",
     "pageAccess": "你已无法访问此来源页面。",
     "pageLoading": "来源仍在加载。请关闭此预览后重试。",
-    "editorNeeded": "生成或下载演示文稿需要此页面的编辑权限。"
+    "editorNeeded": "生成或下载演示文稿需要此页面的编辑权限。",
+    "slidesUsedUp": "此工作区的幻灯片生成额度已用完。仍可使用已保存的演示文稿、预览和演示功能。",
+    "companyStyleNeedsPro": "保存或编辑公司样式需要专业版。你仍可在套餐的上传限额内上传并使用普通模板。",
+    "guestsExcluded": "访客无法使用 AI 思维导图或幻灯片。请联系工作区所有者将你添加为成员。",
+    "editAccessNeeded": "使用 AI 思维导图或幻灯片需要此页面的编辑权限。请联系页面所有者授予你编辑权限。",
+    "askOwner": "请联系工作区所有者升级到专业版。"
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "无法找到该内容。",
@@ -3029,6 +3034,34 @@
       "presentation": "AI 演示文稿",
       "closeSetup": "关闭生成设置",
       "closePreview": "关闭演示文稿预览"
+    },
+    "template": {
+      "formats": ".pptx 或 .potx",
+      "formatsUpTo": ".pptx 或 .potx · 最大 {{size}} MB",
+      "freeSize": "免费版支持最大 5 MB 的 PowerPoint 模板。",
+      "maxSize": "请选择不超过 {{size}} MB 的 PowerPoint 模板。",
+      "unreviewed": "{{name}} · 需要检查",
+      "layouts_one": "支持 {{count}} 个版式 · 请检查颜色和字体。",
+      "layouts_other": "支持 {{count}} 个版式 · 请检查颜色和字体。",
+      "analyzing": "正在用 AI 分析模板主题…",
+      "analysis": "AI 主题分析",
+      "guidance": "设计指南",
+      "analyze": "用 AI 分析主题",
+      "name": "模板名称",
+      "accent": "强调",
+      "accentColor": "模板强调色",
+      "background": "背景",
+      "backgroundColor": "模板背景色",
+      "text": "文字",
+      "textColor": "模板文字颜色",
+      "headingFont": "标题字体",
+      "headingFontName": "模板标题字体",
+      "bodyFont": "正文字体",
+      "bodyFontName": "模板正文字体",
+      "reuse": "主题相似时沿用其幻灯片顺序和章节",
+      "sequence": "检测到的幻灯片顺序",
+      "notes": "导入说明",
+      "use": "使用此模板"
     }
   },
   "inlineComment": {

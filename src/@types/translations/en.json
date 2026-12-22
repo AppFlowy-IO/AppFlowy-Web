@@ -5681,7 +5681,12 @@
     "controlsUnavailable": "Some presentation controls are unavailable. Close and reopen to try again.",
     "pageAccess": "You no longer have access to this source page.",
     "pageLoading": "The source is still loading. Close this preview and try again.",
-    "editorNeeded": "You need editor access to this page to generate or download presentations."
+    "editorNeeded": "You need editor access to this page to generate or download presentations.",
+    "slidesUsedUp": "This workspace has used its generated-slide allowance. Saved presentations, preview, and presenting remain available.",
+    "companyStyleNeedsPro": "Saving or editing a company style requires Pro. You can still upload and use ordinary templates within your plan’s upload allowance.",
+    "guestsExcluded": "Guests can’t use AI mind maps or slides. Ask a workspace owner to add you as a member.",
+    "editAccessNeeded": "You need edit access to this page to use AI mind maps or slides. Ask the page owner to give you edit access.",
+    "askOwner": "Ask your workspace owner to upgrade to Pro."
   },
   "userError": {
     "ACTION_PROBLEM": "Something went wrong. Contact support if this keeps happening.",
@@ -6175,6 +6180,34 @@
       "presentation": "AI presentation",
       "closeSetup": "Close generation settings",
       "closePreview": "Close presentation preview"
+    },
+    "template": {
+      "formats": ".pptx or .potx",
+      "formatsUpTo": ".pptx or .potx · up to {{size}} MB",
+      "freeSize": "The Free plan allows PowerPoint templates up to 5 MB.",
+      "maxSize": "Choose a PowerPoint template up to {{size}} MB.",
+      "unreviewed": "{{name}} · Review required",
+      "layouts_one": "{{count}} supported layout · Review the colors and fonts.",
+      "layouts_other": "{{count}} supported layouts · Review the colors and fonts.",
+      "analyzing": "Analyzing template theme with AI…",
+      "analysis": "AI theme analysis",
+      "guidance": "Design guidance",
+      "analyze": "Analyze theme with AI",
+      "name": "Template name",
+      "accent": "Accent",
+      "accentColor": "Template accent color",
+      "background": "Background",
+      "backgroundColor": "Template background color",
+      "text": "Text",
+      "textColor": "Template text color",
+      "headingFont": "Heading font",
+      "headingFontName": "Template heading font",
+      "bodyFont": "Body font",
+      "bodyFontName": "Template body font",
+      "reuse": "Reuse its sequence and sections when the topics are similar",
+      "sequence": "Detected slide sequence",
+      "notes": "Import notes",
+      "use": "Use this template"
     }
   }
 }
