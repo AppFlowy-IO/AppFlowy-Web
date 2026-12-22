@@ -2,7 +2,7 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 
 import { getAxiosInstance } from '@/application/services/js-services/http';
-import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import { captureTokenSession } from '@/application/session/token';
 import { getErrorMessage } from '@/utils/errors';
 
 import { presentationErrorMessage, presentationMessage, type FileOperation } from './presentation-errors';
@@ -80,7 +80,8 @@ export async function presentationRequest<T>(config: AxiosRequestConfig, operati
   try {
     const response = await client.request({ ...config, skipResponseCache: true });
 
-    if (!isTokenSessionCurrent(session)) throw new DOMException('The signed-in session changed.', 'AbortError');
+    // Another tab can renew the sign-in of the same member. The answer is still theirs.
+    if (captureTokenSession().userId !== session.userId) throw new DOMException(presentationMessage('signIn'), 'AbortError');
     if (config.responseType === 'blob') return response as T;
     const body = response.data;
 

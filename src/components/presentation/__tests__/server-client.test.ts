@@ -670,9 +670,24 @@ test('select evidence shows option names, not the ids kept for filters', () => {
   expect(snapshot.blocks.find((block) => block.id === 'cell:status')?.text).toBe('Tasks · Status: Done, Later');
 });
 
-test('responses arriving after the login lifetime changes are not exposed to the new actor', async () => {
-  mockRequest.mockImplementation(() => { mockSessionCurrent = false; return Promise.resolve(response(status)); });
-  await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({ name: 'AbortError' });
+describe('a sign-in in another tab during a short request', () => {
+  const input = { sources: [{ pageId: scope.pageId }], options: serverOptions(options) };
+  const requests: [string, () => Promise<unknown>][] = [
+    ['sources', () => client.resolveSources(scope, input)],
+    ['reusable', () => client.findReusableResult(scope, { ...input, requestId: id, task: 'slides' })],
+    ['slides/assess', () => client.assessSources(scope, input)],
+  ];
+
+  test.each(requests)('of the same member keeps the answer of %s, which is asked for once', async (_, send) => {
+    mockRequest.mockImplementation(() => { mockSignIns++; return Promise.resolve(response('answer')); });
+    await expect(send()).resolves.toBe('answer');
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  test('of another member drops the answer', async () => {
+    mockRequest.mockImplementation(() => { mockSignIns++; mockActor = 'other-user'; return Promise.resolve(response(status)); });
+    await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({ name: 'AbortError', message: PRESENTATION_MESSAGES.signIn });
+  });
 });
 
 
@@ -814,12 +829,27 @@ describe('a sign-in in another tab while a job runs', () => {
     expect(sent().slice(0, 3)).toEqual([`POST ${path} request`, `GET ${id}`, `POST ${path} request`]);
   });
 
+  test('of the same member while the finished deck is read does not ask for the job again', async () => {
+    const signIns = mockSignIns;
+
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      if (config.url?.endsWith('/status') && mockSignIns === signIns) renew();
+      return Promise.resolve(route(config));
+    });
+    await expect(createGenerationRunner()({ ...input, task: 'slides', requestId: 'request' })).resolves.toMatchObject({ deck: { id }, status });
+    expect(sent().filter((call) => call.startsWith('POST'))).toEqual(['POST generate request']);
+    expect(pendingSlides(scope)).toBeUndefined();
+  });
+
   test('of the same member does not end the following of a job after a reload', async () => {
     during('slides', renew);
-    const pending = { stage: 'checking' as const, receipt: Promise.resolve({ jobId: id, savedAt: Date.now() }) };
+    const result = expect(resumeSlideGeneration(scope, pendingSlides(scope, id)!, new AbortController().signal, jest.fn())).resolves.toMatchObject({ deck: { id }, status });
 
-    await expect(resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn())).resolves.toMatchObject({ deck: { id }, status });
+    await jest.advanceTimersByTimeAsync(1000);
+    await result;
     expect(sent().some((call) => call.startsWith('POST'))).toBe(false);
+    expect(sent().filter((call) => call === 'GET scene')).toHaveLength(1);
+    expect(pendingSlides(scope)).toBeUndefined();
   });
 
   test('does not hide a failure of the job or start another one', async () => {
@@ -856,6 +886,23 @@ describe('a sign-in in another tab while a job runs', () => {
     await jest.advanceTimersByTimeAsync(1000);
     await result;
     expect(sent()).toEqual(['POST generate request', `GET ${id}`]);
+  });
+
+  test('of another member, who cannot see the job, does not forget it', async () => {
+    const observer = new AbortController();
+
+    mockRequest.mockResolvedValueOnce(response(live));
+    await expect(createGenerationRunner()({ ...input, task: 'slides' }, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
+    const pending = pendingSlides(scope)!;
+    const saved = { ...sessionStorage };
+
+    mockRequest.mockImplementation(() => {
+      renew();
+      mockActor = 'other-user';
+      return Promise.reject({ isAxiosError: true, response: { status: 404, data: { code: 1026, reason: 'RESOURCE_NOT_FOUND' } } });
+    });
+    await expect(resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn())).rejects.toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
+    expect({ ...sessionStorage }).toEqual(saved);
   });
 });
 

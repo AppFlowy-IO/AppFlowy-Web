@@ -490,7 +490,7 @@ export async function runGeneration(input: GenerateInput, signal?: AbortSignal, 
     getPresentationStatus(input.scope, signal),
   ]);
 
-  if (job.kind === 'slides' && !signal?.aborted && isTokenSessionCurrent(session)) forgetSlides(input.scope, job.id);
+  if (job.kind === 'slides' && !signal?.aborted) forgetSlides(input.scope, job.id);
   return { ...result, status };
 }
 
@@ -552,7 +552,7 @@ async function followSlides(
   if (!jobId) throw new PresentationAPIError(jobFailedMessage('slides'), 'JOB_NOT_FOUND', 404);
   const acceptedId = jobId;
   const done = () => {
-    if (!isTokenSessionCurrent(session)) return;
+    if (captureTokenSession().userId !== session.userId) return;
     forgetSlides(scope, acceptedId);
     if (requestHash && requestId && storedRequestId(requestHash) === requestId) storeRequestId(requestHash, undefined);
   };
@@ -590,7 +590,7 @@ async function followSlides(
     endIfRefused(loadSavedDeck(scope, job.artifactId, job.resultVersion, signal), done), getPresentationStatus(scope, signal),
   ]);
 
-  if (signal.aborted || !isTokenSessionCurrent(session)) throw abortError();
+  if (signal.aborted) throw abortError();
   done();
   return { deck, status };
 }
