@@ -5662,7 +5662,7 @@
     "sourceTooLargeForAI": "The source is too large for the AI model. Select fewer pages, a smaller view or shorter media.",
     "imagesUnusable": "The page has too many images, or some are too large. Remove some or use smaller PNG or JPEG files.",
     "generationTooLong": "Generation took too long. Try fewer slides or a smaller source.",
-    "aiModelGone": "The AI model for this request is no longer available. Start a new generation.",
+    "aiModelUnavailable": "The AI model for this request is not available right now. Please try again.",
     "aiNotLicensed": "AI features are not available on this server.",
     "itemInUse": "Saved presentations still use this item. Delete them before deleting it.",
     "templateTooLarge": "This PowerPoint template is too large. Choose a smaller file.",

@@ -16,3 +16,8 @@ test('a layout failure names no cause, because the server uses one code for size
 test('an answer cut off at the output limit asks for less instead of the same request again', () => {
   expect(presentationErrorMessage('MODEL_OUTPUT_TRUNCATED')).toMatch(/fewer slides or a smaller source/);
 });
+
+test('a model that cannot be used now is worth another try', () => {
+  // Cloud also sends this code for a short outage, before a job exists.
+  expect(presentationErrorMessage('AI_MODEL_UNAVAILABLE')).toMatch(/not available right now\. Please try again\.$/);
+});

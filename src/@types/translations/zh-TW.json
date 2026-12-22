@@ -2360,7 +2360,7 @@
     "sourceTooLargeForAI": "來源內容超出 AI 模型的處理範圍。請選擇較少的頁面、較小的檢視或較短的媒體。",
     "imagesUnusable": "頁面中的圖片過多，或部分圖片過大。請移除一些圖片，或使用較小的 PNG 或 JPEG 檔案。",
     "generationTooLong": "產生時間過長。請減少投影片張數或縮小來源範圍。",
-    "aiModelGone": "此要求使用的 AI 模型已無法使用。請重新產生。",
+    "aiModelUnavailable": "此要求使用的 AI 模型目前無法使用。請再試一次。",
     "aiNotLicensed": "此伺服器未提供 AI 功能。",
     "itemInUse": "已儲存的簡報仍在使用此項目。請先刪除這些簡報。",
     "templateTooLarge": "此 PowerPoint 範本過大。請選擇較小的檔案。",

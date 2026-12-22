@@ -2816,7 +2816,7 @@
     "sourceTooLargeForAI": "来源内容超出 AI 模型的处理范围。请选择更少的页面、更小的视图或更短的媒体。",
     "imagesUnusable": "页面中的图片过多，或部分图片过大。请移除一些图片，或使用更小的 PNG 或 JPEG 文件。",
     "generationTooLong": "生成时间过长。请减少幻灯片数量或缩小来源范围。",
-    "aiModelGone": "此请求使用的 AI 模型已不可用。请重新生成。",
+    "aiModelUnavailable": "此请求使用的 AI 模型暂时不可用。请重试。",
     "aiNotLicensed": "此服务器未提供 AI 功能。",
     "itemInUse": "已保存的演示文稿仍在使用此项目。请先删除这些演示文稿。",
     "templateTooLarge": "此 PowerPoint 模板过大。请选择更小的文件。",
