@@ -81,6 +81,8 @@ test.each([
   ['100%', 2.98],
   ['$12.5M', 3.75],
   ['Average revenue per account 2025', 19.2],
+  // On a Mac a Chinese character is a little wider than it is high.
+  ['每个账户的平均收入（二〇二二年）', 16.31],
 ])('the estimated width has room for %s', (text, measured) => {
   expect(textWidth(text)).toBeGreaterThanOrEqual(measured);
 });

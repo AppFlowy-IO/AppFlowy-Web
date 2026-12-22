@@ -91,8 +91,8 @@ export function thresholdName(name: string, number: string) {
   return says(name, number) ? name : `${name}: ${number}`;
 }
 
-/** Widths in em that differ from most characters. East Asian characters are square. */
-const WIDTHS: [RegExp, number][] = [[/[\u2E80-\uFFEF]/, 1], [/[%M]/, 1.08], [/\d/, 0.65], [/[.,]/, 0.45]];
+/** Widths in em that differ from most characters. East Asian characters are square, or 2% wider on a Mac. */
+const WIDTHS: [RegExp, number][] = [[/[\u2E80-\uFFEF]/, 1.03], [/[%M]/, 1.08], [/\d/, 0.65], [/[.,]/, 0.45]];
 
 /** Width in em, estimated for the wider of the fonts that slides use, such as Verdana and Courier. */
 export function textWidth(text: string) {
