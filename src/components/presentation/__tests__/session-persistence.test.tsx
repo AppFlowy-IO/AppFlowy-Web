@@ -258,8 +258,8 @@ describe('another tab saves the shared settings first', () => {
     sourceRevision: source.revision, createdAt: '', options,
   };
   let saved: StoredSession;
-  const elsewhere = (patch: Partial<PresentationSession>) => {
-    saved = { ...saved, revision: saved.revision + 1, payload: { ...saved.payload, ...patch } };
+  const elsewhere = (patch: Partial<PresentationSession>, updatedAt = saved.updatedAt) => {
+    saved = { ...saved, updatedAt, revision: saved.revision + 1, payload: { ...saved.payload, ...patch } };
   };
 
   beforeEach(() => {
@@ -300,6 +300,47 @@ describe('another tab saves the shared settings first', () => {
     expect(saveSession).toHaveBeenCalledTimes(1);
     expect(getSession).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/changed elsewhere/i)).toBeNull();
+  });
+
+  const laterDeck = { artifact: { id: 'other-deck', version: 1 } };
+
+  // This tab read the session at 9:00 and saves its deck last.
+  test.each([
+    ['gives way to a deck that was opened there after it was made', '10:00', laterDeck, '10:15', 'other-deck'],
+    ['replaces a deck that was opened there before it was made', '10:00', laterDeck, '09:30', 'deck'],
+    ['replaces a later deck when a click here opens it again', '08:00', laterDeck, '10:15', 'deck'],
+    ['is selected when an older server dates a setting that was saved there', '10:00', {}, '10:15', 'deck'],
+  ])('a deck %s', async (_, made, patch, changed, selected) => {
+    const at = (time: string) => `2026-12-23T${time}:00Z`;
+
+    saved.updatedAt = at('09:00');
+    jest.mocked(createGenerationRunner).mockReturnValue(
+      jest.fn().mockResolvedValue({ deck: { ...deck, createdAt: at(made) }, artifact: { id: deck.id, version: deck.version }, status })
+    );
+    open();
+    await advance(2000);
+    elsewhere(patch, at(changed));
+    fireEvent.click(screen.getByText('Generate'));
+    await advance(2000);
+    expect(screen.getByTestId('style').textContent).toBe('chosen');
+    expect(saved.payload.artifact?.id).toBe(selected);
+    expect(screen.queryByText(/changed elsewhere/i)).toBeNull();
+  });
+
+  test('a mind map that was styled there stays selected', async () => {
+    const map = { nodes: [], warnings: [] };
+    const artifact = { id: 'map', version: 1, content: map, createdAt: '2026-12-23T10:00:00Z', mapStyle: saved.payload.mapStyle };
+    let finish!: (result: unknown) => void;
+
+    saved.updatedAt = '2026-12-23T09:00:00Z';
+    jest.mocked(createGenerationRunner).mockReturnValue(jest.fn(() => new Promise((resolve) => (finish = resolve))) as never);
+    render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={source} initialMode='mindmap' canWrite />);
+    await advance(2000);
+    elsewhere({ artifact: { id: 'map', version: 2 }, narrative: { id: 'map', version: 2 } }, '2026-12-23T10:15:00Z');
+    await act(async () => finish({ map, artifact, status }));
+    await advance(2000);
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(saved.payload.narrative).toEqual({ id: 'map', version: 2 });
   });
 
   test('a second refusal says what is not saved', async () => {

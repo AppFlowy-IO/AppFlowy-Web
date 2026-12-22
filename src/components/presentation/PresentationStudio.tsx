@@ -114,8 +114,8 @@ const DEFAULT_OPTIONS: GenerationOptions = {
   allowWebSearch: false,
 };
 
-/** Key order is not part of a session payload's identity. */
-function sessionIdentity(payload: PresentationSession): string {
+/** Key order is not part of the identity of a session payload or its fields. */
+function sessionIdentity(payload: unknown): string {
   return JSON.stringify(payload, (_key, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(
@@ -125,6 +125,17 @@ function sessionIdentity(payload: PresentationSession): string {
         )
       : value
   );
+}
+
+/**
+ * Tells whether another tab selected something after the deck or map of this tab was made at `madeAt`.
+ * A result that is older than the session known here was opened by a click, so it is the latest choice.
+ */
+function selectedLater(madeAt: string, known: StoredSession | null | undefined, latest: StoredSession | null): boolean {
+  const made = Date.parse(madeAt);
+
+  return !!latest && sessionIdentity(latest.payload.artifact) !== sessionIdentity(known?.payload.artifact ?? null) &&
+    made < Date.parse(latest.updatedAt) && !(known && made < Date.parse(known.updatedAt));
 }
 
 /** UI state references immutable server artifacts; generated content is never reimported to save it. */
@@ -486,7 +497,7 @@ export default function PresentationStudio({
   }, [readSources, activeDeck, scope, deckKey, incoming.kind, includeSavedProperties, setSnapshot]);
 
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
-  function persistSession(patch: Partial<PresentationSession>) {
+  function persistSession(patch: Partial<PresentationSession>, madeAt = '') {
     const epoch = scopeEpoch.current;
     const save = async (again = true): Promise<void> => {
       if (session.current === undefined || scopeEpoch.current !== epoch) return;
@@ -515,11 +526,14 @@ export default function PresentationStudio({
         if (!(error instanceof PresentationAPIError) || error.code !== 'OPERATION_CONFLICT') throw error;
         if (!again) throw new Error(presentationMessage('settingsUnavailable'));
         // Another tab of this member saved the shared session first. Put this change on top of it.
+        const known = session.current;
         const latest = await getSession(scope);
 
         if (scopeEpoch.current !== epoch) return;
         session.current = latest;
         savedSession.current = latest ? sessionIdentity(latest.payload) : undefined;
+        // This computer may have slept. Selecting its older result would hide the later one everywhere.
+        if (selectedLater(madeAt, known, latest)) return;
         await save(false);
       }
     };
@@ -533,7 +547,7 @@ export default function PresentationStudio({
     artifact: VersionedId | null,
     savedMap?: VersionedId | null,
     mapStyle?: MindMapStyle,
-    selection: { style: PresentationStyle; options?: GenerationOptions } = { style, options }
+    selection: { style: PresentationStyle; options?: GenerationOptions; createdAt?: string } = { style, options }
   ) {
     window.clearTimeout(preferenceTimer.current);
     pendingPreferences.current = {};
@@ -543,7 +557,7 @@ export default function PresentationStudio({
       ...(mapStyle && { mapStyle }),
       style: styleReference(selection.style) ?? null,
       options: serverOptions(selection.options ?? options, selection.style),
-    });
+    }, selection.createdAt);
   }
 
   function schedulePreferences(patch: Partial<PresentationSession>) {
@@ -758,7 +772,9 @@ export default function PresentationStudio({
         setMode('mindmap');
         persistSelection(
           { id: result.artifact.id, version: result.artifact.version },
-          { id: result.artifact.id, version: result.artifact.version }
+          { id: result.artifact.id, version: result.artifact.version },
+          undefined,
+          { ...preferences.current, createdAt: result.artifact.createdAt }
         );
       }
     } catch (error) {
