@@ -729,6 +729,45 @@ test('a successful generation keeps its key if the authoritative status read fai
   expect(submissions[0].data.requestId).toBe(submissions[1].data.requestId);
 });
 
+describe('a finished deck that cannot be shown', () => {
+  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
+  const answer = (path: string, httpStatus: number, reason: string) =>
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      if (config.url?.endsWith(path)) return Promise.reject({ isAxiosError: true, response: { status: httpStatus, data: { code: 1026, reason, retryable: httpStatus === 503 } } });
+      if (config.url?.endsWith('/decks')) return Promise.resolve(response({ items: [artifact], nextCursor: null }));
+      if (config.url?.endsWith(`/jobs/${id}`)) return Promise.resolve(response(job));
+      return Promise.resolve(route(config));
+    });
+  const refusals = [['/scene', 400, 'UNSUPPORTED_RENDER_VERSION'], [`/artifacts/${id}`, 404, 'RESOURCE_NOT_FOUND']] as const;
+  const clickTwice = async (code: string) => {
+    const runner = createGenerationRunner();
+
+    for (let click = 0; click < 2; click++) await expect(runner(input)).rejects.toMatchObject({ code });
+    return new Set(mockRequest.mock.calls.map(([config]) => config).filter((config) => config.url.endsWith('/generate')).map((config) => config.data.requestId)).size;
+  };
+
+  test.each(refusals)('leaves the next click free to make a new one after %s answers %i %s', async (path, httpStatus, reason) => {
+    answer(path, httpStatus, reason);
+    expect(await clickTwice(reason)).toBe(2);
+    expect(pendingSlides(scope)).toBeUndefined();
+  });
+
+  test.each([[401, 'AUTHENTICATION_REQUIRED'], [503, 'PERSISTENCE_UNAVAILABLE']])('is asked for again after %i %s', async (httpStatus, reason) => {
+    answer('/scene', httpStatus, reason);
+    expect(await clickTwice(reason)).toBe(1);
+  });
+
+  test.each(refusals)('is followed only once after a reload when %s answers %i %s', async (path, httpStatus, reason) => {
+    const observer = new AbortController();
+
+    answer(path, httpStatus, reason);
+    mockRequest.mockResolvedValueOnce(response(live));
+    await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER))).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal, jest.fn())).rejects.toMatchObject({ code: reason });
+    expect(Object.keys(sessionStorage)).toEqual([]);
+  });
+});
+
 test('valid scalar semantic metadata does not crash the server source projection', () => {
   const snapshot = sourceToSnapshot({ ...source, blocks: [{ ...source.blocks[0], semantic: null }] });
 

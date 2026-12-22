@@ -457,7 +457,7 @@ export function slideSetupHash(options: GenerationOptions, style?: PresentationS
   }));
 }
 
-export async function runGeneration(input: GenerateInput, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<GenerationResult> {
+export async function runGeneration(input: GenerateInput, signal?: AbortSignal, onJob?: (job: JobStatus) => void, onRefused?: () => void): Promise<GenerationResult> {
   const session = captureTokenSession();
   const requestId = input.requestId ?? crypto.randomUUID();
   const admission = submitWithRetry(input, requestId, signal);
@@ -470,10 +470,13 @@ export async function runGeneration(input: GenerateInput, signal?: AbortSignal, 
     if (next.kind === 'slides' && (next.state === 'failed' || next.state === 'canceled')) forgetSlides(input.scope, next.id);
     onJob?.(next);
   });
-  const result = await loadGenerationResult(input, job, signal);
+  const [result, status] = await Promise.all([
+    endIfRefused(loadGenerationResult(input, job, signal), () => { forgetSlides(input.scope, job.id); onRefused?.(); }),
+    getPresentationStatus(input.scope, signal),
+  ]);
 
   if (job.kind === 'slides' && !signal?.aborted && isTokenSessionCurrent(session)) forgetSlides(input.scope, job.id);
-  return result;
+  return { ...result, status };
 }
 
 /** Reattach to the current page's accepted job. Never POST, re-assess, or spend another slide. */
@@ -562,7 +565,7 @@ export async function resumeSlideGeneration(
   }
 
   const [deck, status] = await Promise.all([
-    loadSavedDeck(scope, job.artifactId, job.resultVersion, signal), getPresentationStatus(scope, signal),
+    endIfRefused(loadSavedDeck(scope, job.artifactId, job.resultVersion, signal), done), getPresentationStatus(scope, signal),
   ]);
 
   if (signal.aborted || !isTokenSessionCurrent(session)) throw abortError();
@@ -590,26 +593,36 @@ export async function tryOpenReusableGeneration(
   if (signal?.aborted) throw abortError();
   if (!job) return null;
   onProgress?.('opening');
-  return loadGenerationResult(input, job, signal);
+  const [result, status] = await Promise.all([loadGenerationResult(input, job, signal), getPresentationStatus(input.scope, signal)]);
+
+  return { ...result, status };
 }
 
-async function loadGenerationResult(input: GenerateInput, job: JobStatus, signal?: AbortSignal): Promise<GenerationResult> {
+/** Calls `end` if Cloud refuses to show a finished deck or map. Asking for the same job again would not help. */
+async function endIfRefused<T>(result: Promise<T>, end: () => void): Promise<T> {
+  try {
+    return await result;
+  } catch (error) {
+    if (error instanceof PresentationAPIError && !error.retryable && [400, 403, 404].includes(error.status)) end();
+    throw error;
+  }
+}
+
+async function loadGenerationResult(input: GenerateInput, job: JobStatus, signal?: AbortSignal): Promise<Omit<GenerationResult, 'status'>> {
 
   if (!job.artifactId || !job.resultVersion) throw new PresentationAPIError(jobFailedMessage(job.kind), 'INVALID_JOB_RESULT', 502);
   const deckScene = job.kind === 'slides' ? sceneRead(input.scope, job.artifactId, job.resultVersion, signal) : undefined;
-  const [artifact, status] = await Promise.all([
-    readArtifact<ServerSlidePlan | MindMap>(input.scope, job.artifactId, job.resultVersion, signal), getPresentationStatus(input.scope, signal),
-  ]);
+  const artifact = await readArtifact<ServerSlidePlan | MindMap>(input.scope, job.artifactId, job.resultVersion, signal);
 
   if ('slides' in artifact.content) {
     const scene = await (deckScene ?? getArtifactScene(input.scope, artifact.id, artifact.version, signal));
     const deck = await restoreDeckStyle(input.scope,
       artifactToDeck(artifact as Artifact<ServerSlidePlan>, scene, input.source, input.options), input.style, signal);
 
-    return { job, artifact, result: artifact.content, status, deck };
+    return { job, artifact, result: artifact.content, deck };
   }
 
-  return { job, artifact, result: artifact.content, status, map: artifact.content };
+  return { job, artifact, result: artifact.content, map: artifact.content };
 }
 
 function stableJson(value: unknown): string {
@@ -676,7 +689,8 @@ export function createGenerationRunner() {
     }
 
     const operation = pending;
-    let failedTerminal = false;
+    // The job failed, or Cloud refuses its result. The next click needs a new ID.
+    let ended = false;
     // The server has the job from its first report on. Until it ends, a new ID would pay for another one.
     let accepted = false;
     // The job of an earlier click had already failed. This click needs one of its own.
@@ -685,17 +699,17 @@ export function createGenerationRunner() {
     storeRequestId(key, operation.requestId);
     try {
       const result = await runGeneration({ ...input, requestId: operation.requestId }, signal, (job) => {
-        failedTerminal ||= job.state === 'failed' || job.state === 'canceled';
-        outdated ||= failedTerminal && !accepted && operation.requestId === stored && !signal?.aborted;
+        ended ||= job.state === 'failed' || job.state === 'canceled';
+        outdated ||= ended && !accepted && operation.requestId === stored && !signal?.aborted;
         accepted = true;
         if (!outdated) onJob?.(job);
-      });
+      }, () => { ended = true; });
 
       if (pending === operation) pending = undefined;
       storeRequestId(key, undefined);
       return result;
     } catch (error) {
-      if (pending === operation && (failedTerminal || (!accepted && error instanceof PresentationAPIError && !error.retryable && error.status >= 400))) {
+      if (pending === operation && (ended || (!accepted && error instanceof PresentationAPIError && !error.retryable && error.status >= 400))) {
         pending = undefined;
         storeRequestId(key, undefined);
       }
