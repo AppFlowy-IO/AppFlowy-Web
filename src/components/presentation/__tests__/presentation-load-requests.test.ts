@@ -149,14 +149,14 @@ describe.each([['that marks own decks', true], ['of an older release', false]])(
   const selected = deck('selected', 10);
 
   /** Cloud lists the decks of every member, but reports progress only to the author of a job. */
-  function serve(decks: ReturnType<typeof deck>[], { selects = 'selected', savedAt = '2026-10-28T12:00:00.123456Z', unreadable = [] as string[] } = {}) {
+  function serve(decks: ReturnType<typeof deck>[], { selects = 'selected', savedAt = '2026-10-28T12:00:00.123456Z', revision = 2, unreadable = [] as string[] } = {}) {
     const listed = marks ? decks : decks.map(({ own: _own, ...item }) => item);
 
     mockRequest.mockImplementation((config: AxiosRequestConfig) => {
       const [, kind, id, part] = config.url!.replace(root, '').split('/');
 
       if (kind === 'status') return ok(status);
-      if (kind === 'session') return ok({ revision: 2, updatedAt: savedAt, payload: { artifact: { id: selects, version: 3 } } });
+      if (kind === 'session') return ok({ revision, updatedAt: savedAt, payload: { artifact: { id: selects, version: 3 } } });
       if (kind === 'styles') return ok({ items: [], nextCursor: null });
       // Two catalog pages, in no particular order of dates.
       if (kind === 'decks') return ok(config.params.after ? { items: listed.slice(1), nextCursor: null } : { items: listed.slice(0, 1), nextCursor: 'more' });
@@ -178,6 +178,12 @@ describe.each([['that marks own decks', true], ['of an older release', false]])(
     const loaded = await serve([selected, deck('finished', 13)]);
 
     expect(loaded).toMatchObject({ deck: { id: 'finished', version: 3 }, own: true, unopened: true });
+  });
+
+  test('is one that finished before a setting was saved, because only a selection moves the date of the session', async () => {
+    const loaded = await serve([selected, deck('finished', 13)], { revision: 9 });
+
+    expect(loaded).toMatchObject({ deck: { id: 'finished' }, session: { revision: 9 }, unopened: true });
   });
 
   test('is the newest one when several finished', async () => {

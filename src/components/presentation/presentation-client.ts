@@ -214,10 +214,10 @@ async function newestOwnDeck(scope: PresentationScope, decks: ArtifactSummary[],
 }
 
 /**
- * Opening a deck selects it in the session. A deck of this member that is newer than the session
- * therefore finished after its panel closed, perhaps on another device, and was never opened. It
- * comes before the selected deck. If the session selects nothing on this page, the member's
- * newest deck opens, and the newest one of another member only if there is none.
+ * Opening a deck selects it in the session and dates the session. A deck of this member that is
+ * newer than that date therefore finished after its panel closed, perhaps on another device, and
+ * was never opened. It comes before the selected deck. If the session selects nothing on this
+ * page, the member's newest deck opens, and the newest one of another member only if there is none.
  */
 async function restorePageDeck(scope: PresentationScope, session: StoredSession | null | undefined, signal?: AbortSignal) {
   const decks = await listPageDecks(scope, signal);
