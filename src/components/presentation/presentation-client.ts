@@ -676,13 +676,14 @@ export function createGenerationRunner() {
 
     const operation = pending;
     let failedTerminal = false;
-    let succeededTerminal = false;
+    // The server has the job from its first report on. Until it ends, a new ID would pay for another one.
+    let accepted = false;
 
     storeRequestId(key, operation.requestId);
     try {
       const result = await runGeneration({ ...input, requestId: operation.requestId }, signal, (job) => {
         failedTerminal ||= job.state === 'failed' || job.state === 'canceled';
-        succeededTerminal ||= job.state === 'succeeded';
+        accepted = true;
         onJob?.(job);
       });
 
@@ -690,7 +691,7 @@ export function createGenerationRunner() {
       storeRequestId(key, undefined);
       return result;
     } catch (error) {
-      if (pending === operation && (failedTerminal || (!succeededTerminal && error instanceof PresentationAPIError && !error.retryable && error.status >= 400))) {
+      if (pending === operation && (failedTerminal || (!accepted && error instanceof PresentationAPIError && !error.retryable && error.status >= 400))) {
         pending = undefined;
         storeRequestId(key, undefined);
       }

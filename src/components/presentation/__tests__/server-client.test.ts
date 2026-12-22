@@ -518,6 +518,29 @@ test.each([429, 500, 520, 524])('an HTTP %i from a layer in front of Cloud does 
   }
 });
 
+test('the next click continues an accepted job whose status could no longer be read', async () => {
+  jest.useFakeTimers();
+  try {
+    const runner = createGenerationRunner();
+    const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
+    const denied = { isAxiosError: true, response: { status: 403, headers: {}, data: { code: 1012, reason: 'SOURCE_ACCESS_DENIED', retryable: false } } };
+
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => config.url?.includes('/jobs/') ? Promise.reject(denied)
+      : Promise.resolve(config.url?.endsWith('/generate') ? response({ ...job, state: 'running' }) : route(config)));
+    const stopped = expect(runner(input)).rejects.toMatchObject({ code: 'SOURCE_ACCESS_DENIED' });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    await stopped;
+    mockRequest.mockImplementation((config) => Promise.resolve(route(config)));
+    await runner(input);
+    const [first, second] = mockRequest.mock.calls.map(([config]) => config).filter((config) => config.url.endsWith('/generate'));
+
+    expect(second.data.requestId).toBe(first.data.requestId);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('polling stops on a permanent status failure', async () => {
   jest.useFakeTimers();
   mockRequest.mockImplementationOnce(() => Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_ACCESS_DENIED', retryable: false } } }));
