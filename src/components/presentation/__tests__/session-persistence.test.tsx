@@ -350,6 +350,16 @@ describe('another tab saves the shared settings first', () => {
       expect(saved.payload.options).toEqual({ ...settings, ...brief, templateReuse: 'style-only' });
     });
 
+    test('a setting that was switched off there again is saved when it is switched on here', async () => {
+      open();
+      await advance(2000);
+      elsewhere({ options: { ...settings, allowWebSearch: true } });
+      await press('Use the style only');
+      elsewhere({ options: { ...saved.payload.options, allowWebSearch: false } });
+      await press('Allow web search');
+      expect(saved.payload.options).toEqual({ ...settings, templateReuse: 'style-only', allowWebSearch: true });
+    });
+
     test('a brief cleared here is cleared', async () => {
       saved.payload.options = { ...settings, ...brief };
       open();

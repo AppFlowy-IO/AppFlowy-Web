@@ -623,6 +623,8 @@ export default function PresentationStudio({
       ...unsavedSettings.current,
       ...changedSettings(settingsOf(options, style), settingsOf(next.options, next.style)),
     };
+    // Another tab may have changed the known settings again, so a change that equals them is new as well.
+    if (keepSavedSettings.current) savedSession.current = undefined;
     preferences.current = next;
     window.clearTimeout(preferenceTimer.current);
     preferenceTimer.current = window.setTimeout(() => persistSession(), 600);
