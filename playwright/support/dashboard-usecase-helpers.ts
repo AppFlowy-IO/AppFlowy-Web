@@ -1530,7 +1530,10 @@ async function primaryFieldId(page: Page, databaseId: string): Promise<string> {
   }, databaseId);
 }
 
-/** Use the grid widget's "New page" button and type directly into the focused row title. */
+/**
+ * Use the grid widget's "New page" button and type directly into the focused row title. The page
+ * opens beside the dashboard. On a phone it opens full screen, and Back returns to the dashboard.
+ */
 export async function addRowInWidget(page: Page, viewName: string, title: string) {
   const widget = widgetLocator(page, viewName);
   const database = fixtureDatabase(page, databaseForLabel(page, viewName));
@@ -1552,12 +1555,18 @@ export async function addRowInWidget(page: Page, viewName: string, title: string
     )
     .not.toBe('');
   const cell = widget.getByTestId(`grid-cell-${rowId}-${await primaryFieldId(page, database.databaseId)}`);
-  const titleInput = rowPage(page).getByTestId('row-title-input');
+  const titleInput = page.getByTestId('row-title-input').last();
 
   await expect(titleInput).toBeFocused({ timeout: USE_CASE_TIMEOUT });
   await page.keyboard.type(title);
   await expect(titleInput).toContainText(title);
-  await closeRowDetailWithEscape(page);
+  if ((await rowPage(page).count()) > 0) {
+    await closeRowDetailWithEscape(page);
+  } else {
+    await page.goBack();
+    // The dashboard opens at its top again, and draws a widget once it is in view.
+    await widget.scrollIntoViewIfNeeded({ timeout: USE_CASE_TIMEOUT });
+  }
 
   database.rowIds[title] = rowId;
   await expect(cell).toContainText(title, { timeout: USE_CASE_TIMEOUT });

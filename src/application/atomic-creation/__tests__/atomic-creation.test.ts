@@ -750,12 +750,19 @@ describe('explicit server RetryLater during atomic creation', () => {
       logicalTarget: command.view_id, hydrate: jest.fn() })).rejects.toBeDefined();
     const record = (await findPendingAtomicCreation(owner, 'document', command.view_id))!;
 
+    const entered = deferred<void>();
+
     send.mockClear();
-    send.mockImplementation(async (config) => retryLater(config));
+    send.mockImplementation(async (config) => {
+      entered.resolve();
+      return retryLater(config);
+    });
     jest.useFakeTimers();
     const recovery = recoverAtomicCreation({ owner, record, hydrate: jest.fn() });
     const failed = expect(recovery).rejects.toMatchObject({ cause: { code: -5 } });
 
+    // The journal is read in real time. Retry timers that start after the clock has moved would never fire.
+    await entered.promise;
     await jest.advanceTimersByTimeAsync(30_000);
     await failed;
     expect(send).toHaveBeenCalledTimes(16);
