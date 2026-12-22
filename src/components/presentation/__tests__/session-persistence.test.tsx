@@ -294,7 +294,7 @@ describe('another tab saves the shared settings first', () => {
   test('the deck that both tabs followed is not saved twice', async () => {
     open();
     await advance(2000);
-    elsewhere({ artifact: { id: deck.id, version: deck.version }, options: serverOptions(options, deck.style) });
+    elsewhere({ artifact: { id: 'deck', version: 2 }, options: serverOptions(options, deck.style) });
     fireEvent.click(screen.getByText('Generate'));
     await advance(2000);
     expect(saveSession).toHaveBeenCalledTimes(1);
