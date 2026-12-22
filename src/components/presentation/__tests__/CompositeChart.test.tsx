@@ -158,3 +158,22 @@ test.each([
 
   expect((1 + Math.ceil(names.length / numbersInLine)) * line).toBeLessThanOrEqual(Number(row.getAttribute('height')) + 0.01);
 });
+
+const years = [2022, 2023, 2024, 2025].map((year) => 'Average revenue per account ' + year);
+
+test.each([
+  { names: ['Won', 'Lost', 'Open', 'Paused'], width: 427, rows: 1 },
+  { names: ['Professional', 'Infrastructure', 'Support', 'Other'], width: 427, rows: 2 },
+  { names: years, width: 752, rows: 2 },
+  { names: years, width: 427, rows: 4 },
+])('the legend has $rows rows for $names at $width px', ({ names, width, rows }) => {
+  const { svg } = draw('column', { names, rows: names.map(() => [1, 2]), width });
+  const entries = names.map((name) => svg.querySelector('[title="' + name + '"]')!.closest('foreignObject')!);
+  const tops = entries.map((entry) => entry.parentElement!.getAttribute('transform')!.split(' ')[1]);
+
+  expect(new Set(tops).size).toBe(rows);
+  // In Courier New, the widest of the usual fonts for names, every character takes 0.6 em.
+  entries.forEach((entry, index) => {
+    expect(Number(entry.getAttribute('width'))).toBeGreaterThanOrEqual(names[index].length * 0.6 * 16);
+  });
+});

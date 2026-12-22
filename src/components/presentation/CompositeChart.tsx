@@ -92,11 +92,11 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const titleLines = Math.min(3, Math.ceil(textWidth(title) * 19 / (width - 12)));
   const titleHeight = titleLines && titleLines * 23 + (legend ? 1 : 13);
   const widestName = Math.max(...names.map((s) => textWidth(s) * TEXT + 30));
-  // Names that do not fit side by side take a second row.
-  const legendColumns = widestName * series.length > width ? Math.ceil(series.length / 2) : series.length;
-  const legendRows = Math.ceil(series.length / legendColumns);
+  // Names that do not fit side by side take more rows, down to one name in each.
+  const legendRows = Math.ceil(series.length / Math.max(1, Math.floor(width / widestName)));
+  const legendColumns = Math.ceil(series.length / legendRows);
   const legendWidth = width / legendColumns;
-  const header = titleHeight + (legend ? 26 * legendRows + 2 : 0);
+  const header = titleHeight + (legend ? 21 * legendRows + 7 : 0);
   const plot = height - header;
   const rowHeight = plot / n;
   const barHeight = rowHeight * 0.68 / (stacked ? 1 : series.length);
@@ -159,7 +159,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
       )}
       {legend && names.map((text, i) => (
         <g key={i} transform={'translate(' + (i % legendColumns * legendWidth + 6) + ' ' +
-          (titleHeight + Math.floor(i / legendColumns) * 26 + 6) + ')'}>
+          (titleHeight + Math.floor(i / legendColumns) * 21 + 6) + ')'}>
           {threshold && i === last
             ? <line x1={0} x2={14} y1={6} y2={6} stroke={ink} strokeOpacity={0.55} strokeWidth={2} strokeDasharray='6 2' />
             : combo && i === last
