@@ -101,3 +101,28 @@ const WIDTHS: [RegExp, number][] = [[/[\u2E80-\uFFEF]/, 1.03], [/[%M]/, 1.08], [
 export function textWidth(text: string) {
   return Array.from(text).reduce((width, char) => width + (WIDTHS.find(([chars]) => chars.test(char))?.[1] ?? 0.6), 0);
 }
+
+/**
+ * Lines that a text takes when each has room for `width` em. As in a browser, it wraps between
+ * words and between East Asian characters, but not before a comma or another mark.
+ */
+export function textLines(text: string, width: number) {
+  let lines = 0;
+  let room = 0;
+
+  for (const word of text.match(/[\u2E80-\uFFEF]\p{P}*\s*|[^\s\u2E80-\uFFEF]+\s*/gu) ?? []) {
+    const size = textWidth(word);
+
+    if (size > room) {
+      // A word longer than a line breaks inside.
+      const needed = Math.ceil(size / width);
+
+      lines += needed;
+      room = needed * width;
+    }
+
+    room -= size;
+  }
+
+  return lines;
+}

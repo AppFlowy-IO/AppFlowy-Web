@@ -1,4 +1,4 @@
-import { chartCategories, chartHeading, chartNumbers, isThreshold, textWidth } from '../chart-text';
+import { chartCategories, chartHeading, chartNumbers, isThreshold, textLines, textWidth } from '../chart-text';
 
 import type { ChartFormat, ChartItem } from '../types';
 
@@ -97,4 +97,19 @@ test.each([
   ['每个账户的平均收入（二〇二二年）', 16.31],
 ])('the estimated width has room for %s', (text, measured) => {
   expect(textWidth(text)).toBeGreaterThanOrEqual(measured);
+});
+
+// The estimate gives a letter 0.6 em, a digit 0.65 em and a Chinese character 1.03 em.
+test.each([
+  ['', 10, 0],
+  ['Revenue 2025', 10, 1],
+  ['Revenue per account', 10, 2],
+  // Its words would fill less than two lines, but no two of them fit on one.
+  ['Infrastructure programme revenue', 10, 3],
+  ['Kundenzufriedenheitsindex', 10, 2],
+  ['每个账户的平均收入', 5, 3],
+  // No line begins with a comma, so "区" goes down with it.
+  ['华北地区，华东区', 4.2, 3],
+])('%p takes lines of %p em: %p', (text, width, lines) => {
+  expect(textLines(text, width)).toBe(lines);
 });

@@ -1,4 +1,4 @@
-import { chartCategories, chartHeading, chartNumbers, isThreshold, textWidth, thresholdName } from './chart-text';
+import { chartCategories, chartHeading, chartNumbers, isThreshold, textLines, textWidth, thresholdName } from './chart-text';
 import { slideFontFamily } from './font-family';
 
 import type { SceneElement } from './server-scene';
@@ -89,7 +89,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const title = chartHeading(format, chart.unit);
   // A unit can be a full source-column heading. Let it wrap inside the
   // allocated chart frame before reserving space for the plot and legend.
-  const titleLines = Math.min(3, Math.ceil(textWidth(title) * 19 / (width - 12)));
+  const titleLines = Math.min(3, textLines(title, (width - 12) / 18.7));
   const titleHeight = titleLines && titleLines * 23 + (legend ? 1 : 13);
   const widestName = Math.max(...names.map((s) => textWidth(s) * TEXT + 30));
   // Names that do not fit side by side take more rows, down to one name in each.

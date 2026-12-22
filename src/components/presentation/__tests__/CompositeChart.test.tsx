@@ -45,6 +45,14 @@ test('one series keeps its title', () => {
   expect(name).toBe('Won (deals). Q1 120. Q2 98');
 });
 
+test('a title that wraps early has room for all of its lines', () => {
+  const title = 'Enterprise infrastructure modernisation requirements programme';
+  const { svg } = draw('column', { names: [title], rows: [[120, 98]], width: 380 });
+
+  // The letters fill 1.9 lines, but "programme" stands on a third one. A line is 21.5 px high.
+  expect(Number(svg.querySelector('foreignObject')!.getAttribute('height'))).toBeGreaterThanOrEqual(3 * 21.5);
+});
+
 test.each(['bar', 'column', 'line', 'stacked_bar', 'column_line'] as const)(
   'a %s chart prints every number as the exported chart does', (kind) => {
     const { svg, name } = draw(kind, { unit: '$', rows: [[1250000, 1410000], [980000, 0]] });
