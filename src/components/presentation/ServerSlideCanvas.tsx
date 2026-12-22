@@ -441,7 +441,7 @@ function NativeChart({ element }: { element: ChartElement }) {
   const max = Math.max(0, ...element.items.map((item) => item.value));
   const { width, height } = element.bounds;
   const word = unitWord(element.unit);
-  const number = chartNumbers(element.unit, element.items.map((item) => item.value));
+  const number = chartNumbers(element.unit, element.items);
   const widest = Math.max(...element.items.map((item) => textWidth(number(item.value))));
   // Only the unit may wrap. A number on two lines reads as two numbers.
   const print = (value: number) => (

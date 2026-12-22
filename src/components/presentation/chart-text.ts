@@ -29,18 +29,21 @@ function says(text: string, phrase: string) {
 
 /**
  * Prints the numbers of one chart with thousands separators and one precision: the fewest
- * decimal places at which every value is exact.
+ * decimal places at which every value is exact. A chart with a calculated share has at most
+ * two, because a share that does not end is rounded to two.
  */
-export function chartNumbers(unit: string, values: number[]) {
+export function chartNumbers(unit: string, items: ChartItem[]) {
   const symbol = unitWord(unit) ? '' : unit.trim();
   const prefix = /^[$€£¥]/.test(symbol) ? symbol[0] : '';
   const suffix = symbol.slice(prefix.length).replace('x', '×');
-  const places = [0, 1, 2, 3, 4, 5, 6].find((digits) => values.every((value) => {
+  const exact = [0, 1, 2, 3, 4, 5, 6].find((digits) => items.every(({ value }) => {
     const scaled = value * 10 ** digits;
 
     // Calculated values carry the noise of floating point, such as 0.30000000000000004.
     return Math.abs(scaled - Math.round(scaled)) <= 2 * Number.EPSILON * Math.abs(scaled);
   }));
+  const share = items.some(({ calculation }) => calculation?.some(({ operation }) => operation === 'share_with'));
+  const places = exact && share ? Math.min(exact, 2) : exact;
   // A value with more places keeps all of its digits.
   const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: places ?? 0, maximumFractionDigits: places ?? 20 });
 

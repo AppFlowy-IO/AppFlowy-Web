@@ -77,7 +77,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const vertical = kind === 'column' || kind === 'line' || combo;
   const last = series.length - 1;
   const threshold = isThreshold(format);
-  const print = chartNumbers(chart.unit, values.flat());
+  const print = chartNumbers(chart.unit, series.flatMap((s) => s.items));
   // The legend prints the number of a threshold once, not every category.
   const names = series.map((s, i) => threshold && i === last ? thresholdName(s.name, print(s.items[0].value)) : s.name);
   const numbers = values.map((row) => row.slice(0, threshold ? last : undefined).map(print));
