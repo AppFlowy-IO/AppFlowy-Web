@@ -150,10 +150,13 @@ fullscreen first, preserves the page/query/draft, and opens `action=change_plan`
 members receive the workspace-owner instruction. Comparison benefits use the Billing catalog,
 including server labels/values when new keys have no client translation.
 
-For new automatic slide requests Web sends `?compositeSlides=true` to both `/generate` and
-`/reusable`. Older Cloud installations can ignore this capability. Plan v3 supports a native
+For new automatic slide requests Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
+and `/reusable`. This lets Cloud reuse its assessment, including checked image data. Older Cloud installations can ignore this capability. Plan v3 supports a native
 table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
-draws up to four series inside the supplied scene bounds. In a column_line chart the
+draws up to four series inside the supplied scene bounds. Pie and doughnut charts have
+one series with one color per category. A placed image may render as an editable chart,
+table or KPI after Cloud checks the transcription. Use the scene for display and the
+original plan's asset reference for its citation. In a column_line chart the
 last series is the line, including a repeated threshold. Columns and the line share the same
 scale and zero baseline. Render the server-verified value and cite every calculation operand.
 Keep `slideSourceIds` in the same first-use order as Cloud's `Slide::evidence_ids`. Include

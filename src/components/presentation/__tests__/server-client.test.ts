@@ -137,7 +137,10 @@ test('presentation requests use authenticated Cloud paths, CAS queries and priva
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
   ]);
   expect(configs.every((config) => config.skipResponseCache === true)).toBe(true);
-  expect(configs[3].params).toEqual({ compositeSlides: true });
+  expect(configs[2].params).toEqual({ compositeSlides: true });
+  expect(configs[3].params).toEqual(configs[2].params);
+  await client.assessSources(scope, { ...assessment, style: reference });
+  expect(mockRequest.mock.calls.at(-1)?.[0].params).toBeUndefined();
   expect(configs[11].params).toBeUndefined();
   await client.findReusableResult(scope, { ...assessment, requestId: id, task: 'slides' });
   expect(mockRequest.mock.calls.at(-1)?.[0].params).toEqual({ compositeSlides: true });
@@ -498,9 +501,32 @@ test('responses arriving after the login lifetime changes are not exposed to the
 });
 
 
-test('a revoked saved preference does not hide authorized workspace data or invent a session revision', async () => {
+test('an omitted session selection keeps the brief and revision without a warning or automatic save', async () => {
+  const session = {
+    workspaceId: scope.workspaceId, actorId: mockActor, revision: 7, updatedAt: artifact.createdAt,
+    payload: {
+      artifact: { id, version: 3 }, narrative: null, style: null, mapStyle: artifact.mapStyle,
+      options: serverOptions({ instructions: 'Show trends' }),
+    },
+  };
+
   mockRequest.mockImplementation((config: AxiosRequestConfig) => {
-    if (config.url?.endsWith('/session')) return Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_PERMISSION_DENIED' } } });
+    if (config.url?.endsWith('/session')) return Promise.resolve(response(session));
+    if (config.url?.endsWith('/styles')) return Promise.resolve(response({ items: [], nextCursor: null }));
+    if (config.url?.endsWith('/decks')) return Promise.resolve(response({ items: [artifact], nextCursor: null }));
+    return Promise.resolve(route(config));
+  });
+  const loaded = await loadPresentation(scope, undefined, true, false);
+
+  expect(loaded.session).toEqual(session);
+  expect(loaded.deck?.id).toBe(id);
+  expect(loaded.warnings).toEqual([]);
+  expect(mockRequest.mock.calls.some(([config]) => config.method === 'PUT')).toBe(false);
+});
+
+test.each([403, 404])('a session HTTP %i keeps authorized data without guessing a cause or revision', async (httpStatus) => {
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url?.endsWith('/session')) return Promise.reject({ isAxiosError: true, response: { status: httpStatus, data: {} } });
     if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles') || config.url?.endsWith('/map'))
       return Promise.resolve(response({ items: [], nextCursor: null }));
     return Promise.resolve(route(config));
@@ -509,7 +535,7 @@ test('a revoked saved preference does not hide authorized workspace data or inve
 
   expect(loaded.status).toEqual(status);
   expect(loaded.session).toBeUndefined();
-  expect(loaded.warnings).toHaveLength(1);
+  expect(loaded.warnings).toEqual([expect.stringContaining('changes to settings won’t be saved')]);
   expect(mockRequest.mock.calls.some(([config]) => config.method === 'PUT')).toBe(false);
 });
 

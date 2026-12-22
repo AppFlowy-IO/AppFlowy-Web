@@ -115,6 +115,22 @@ it('reviews the exact saved version and changed server theme while preserving te
   expect(original.name).toBe('Company');
 });
 
+it.each([undefined, '#445566'])('saves a text color for a template that defines none (%s)', async (picked) => {
+  const theme = { ...original.serverStyle!.theme, textColor: '' };
+  const imported = { ...original, serverStyle: { ...original.serverStyle!, theme } };
+
+  jest.mocked(reviewPresentationStyle).mockResolvedValue(original);
+  render(<StyleSettings styles={[imported]} scope={{ workspaceId: 'workspace' }} onChange={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const input = screen.getByLabelText('Text color');
+
+  expect(input.value).toBe('#000000');
+  if (picked) fireEvent.change(input, { target: { value: picked } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save style' }));
+  await waitFor(() => expect(reviewPresentationStyle).toHaveBeenCalledTimes(1));
+  expect(jest.mocked(reviewPresentationStyle).mock.calls[0][1].serverStyle?.theme.textColor).toBe(picked ?? '#000000');
+});
+
 it('keeps an edit and its version after a failed review without publishing optimistic styles', async () => {
   jest.mocked(reviewPresentationStyle).mockRejectedValue(new Error('Style changed. Refresh before saving.'));
   const changed = jest.fn();

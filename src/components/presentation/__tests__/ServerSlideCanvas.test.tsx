@@ -356,10 +356,10 @@ test.each([290, 340])('fits a server grid measuring %i px at full size and in th
   }
 });
 
-test.each(['line', 'doughnut', 'bar', 'stacked_bar', 'column', 'column_line'] as const)(
+test.each(['line', 'doughnut', 'pie', 'bar', 'stacked_bar', 'column', 'column_line'] as const)(
   'previews the editable %s chart on both canvases', async (kind) => {
     const items = ['East', 'West'].map((label, i) => ({ label, sourceId: label, value: i + 2 }));
-    const series = kind === 'doughnut' ? [] : [{ name: 'Renewals', items: items.map((v) => ({ ...v, value: v.value * 2 })) }];
+    const series = kind === 'doughnut' || kind === 'pie' ? [] : [{ name: 'Renewals', items: items.map((v) => ({ ...v, value: v.value * 2 })) }];
 
     jest.mocked(getArtifactScene).mockResolvedValue({
       ...scene,
@@ -387,8 +387,14 @@ test.each(['line', 'doughnut', 'bar', 'stacked_bar', 'column', 'column_line'] as
       expect(chart.textContent).toContain('West');
       expect(chart.querySelector('[stroke="#863961"],[fill="#863961"]')).not.toBeNull();
       expect(chart.innerHTML).not.toContain('#CE722A');
-      if (kind === 'doughnut') expect(chart.querySelectorAll('circle')).toHaveLength(2);
-      else expect(chart.textContent).toContain('Renewals');
+      if (kind === 'doughnut' || kind === 'pie') {
+        const sectors = chart.querySelectorAll('circle');
+
+        expect(sectors).toHaveLength(2);
+        const diameter = Number(sectors[0].getAttribute('r')) * 2;
+
+        expect(Number(sectors[0].getAttribute('stroke-width')) === diameter).toBe(kind === 'pie');
+      } else expect(chart.textContent).toContain('Renewals');
       if (kind === 'line') expect(chart.querySelectorAll('polyline')).toHaveLength(2);
       if (kind === 'column_line') {
         expect(chart.querySelectorAll('polyline')).toHaveLength(1);
