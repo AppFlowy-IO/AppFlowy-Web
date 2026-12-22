@@ -13,6 +13,7 @@ import { ReactComponent as PresentIcon } from '@/assets/icons/full_screen.svg';
 import { ReactComponent as RegenerateIcon } from '@/assets/icons/regenerate.svg';
 import { Button } from '@/components/ui/button';
 
+import { exportFileName } from './export-file-name';
 import FullscreenControl from './FullscreenControl';
 import { presentationUpgradeRequired } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
@@ -257,7 +258,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       const link = document.createElement('a');
 
       link.href = url;
-      link.download = result.fileName;
+      link.download = exportFileName(plan?.title ?? '', result.fileName);
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       retryId.current = undefined;

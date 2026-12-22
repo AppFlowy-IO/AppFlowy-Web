@@ -37,7 +37,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
-| Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download` |
+| Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download`; the browser names the file after the deck |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
 

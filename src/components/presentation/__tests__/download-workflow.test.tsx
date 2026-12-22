@@ -188,6 +188,20 @@ test('uncertain export retries retain identity but switching artifact starts a n
   expect(download.mock.calls[2][0]).not.toBe(download.mock.calls[0][0]);
 });
 
+test('the downloaded file is named after the deck', async () => {
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const links = click.mock.instances as unknown as HTMLAnchorElement[];
+
+  Object.assign(URL, { createObjectURL: () => 'blob:deck', revokeObjectURL: jest.fn() });
+  const input = props(jest.fn().mockResolvedValue({ blob: new Blob(['pptx']), fileName: 'presentation-3f0c.pptx' }));
+
+  render(<SlidesWorkflow {...input} plan={{ ...input.plan!, title: 'Q1 roadmap: SSO/access' }} />);
+  fireEvent.click(screen.getByText('Export PPTX'));
+  fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
+  await waitFor(() => expect(links.map((link) => link.download)).toEqual(['Q1 roadmap SSO-access.pptx']));
+  click.mockRestore();
+});
+
 test('confirmed canceled export releases its request identity for the next attempt', async () => {
   const download = jest.fn().mockImplementation((_id, _signal, onJob) => {
     onJob({ state: 'canceled' });
