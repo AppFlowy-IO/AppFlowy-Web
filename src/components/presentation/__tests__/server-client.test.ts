@@ -369,6 +369,44 @@ test.each(['slides', 'mindmap'] as const)('the same %s request hours after a rel
   }
 });
 
+describe.each(['slides', 'mindmap'] as const)('a %s job that failed while the page was away', (task) => {
+  const input = { scope, task, source: sourceToSnapshot(source), options };
+  const reasons: Record<string, string> = {};
+  const requests: string[] = [];
+  const reports: string[] = [];
+
+  // Cloud keeps one job for each request ID, and returns it as it is now.
+  beforeEach(async () => {
+    [requests, reports].forEach((list) => list.splice(0));
+    mockRequest.mockRejectedValue({ isAxiosError: true, message: 'connection lost' });
+    await expect(createGenerationRunner()(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+    const [first] = mockRequest.mock.calls[0];
+
+    reasons[first.data.requestId] = 'AI_EXECUTION_UNAVAILABLE';
+    mockRequest.mockReset().mockImplementation((config: AxiosRequestConfig) => {
+      if (!config.url?.endsWith('/generate')) return Promise.resolve(route(config));
+      const errorReason = reasons[config.data.requestId] ?? reasons.later;
+
+      requests.push(config.data.requestId === first.data.requestId ? 'old' : 'new');
+      return Promise.resolve(response(errorReason ? { ...job, kind: task, state: 'failed', errorReason } : { ...job, kind: task }));
+    });
+  });
+
+  test('is replaced by the next click, which does not show the old failure', async () => {
+    reasons.later = '';
+    await expect(createGenerationRunner()(input, undefined, (next) => reports.push(next.state))).resolves.toMatchObject({ status });
+    expect(requests).toEqual(['old', 'new']);
+    expect(reports).toEqual(['succeeded']);
+  });
+
+  test('is replaced once, so a click pays for one job at most', async () => {
+    reasons.later = 'INVALID_MODEL_OUTPUT';
+    await expect(createGenerationRunner()(input, undefined, (next) => reports.push(next.state))).rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+    expect(requests).toEqual(['old', 'new']);
+    expect(reports).toEqual(['failed']);
+  });
+});
+
 test('abort cancels the known live job and confirmed cancellation clears the runner key', async () => {
   const controller = new AbortController();
   const runner = createGenerationRunner();

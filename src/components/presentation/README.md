@@ -89,7 +89,8 @@ Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
 and timestamp scoped to account, workspace and page. No source or prompt text is stored.
 An unfinished request also keeps its ID for 24 hours, so sending the same request again continues
-its job.
+its job. If that job has failed in the meantime, the click starts a new one instead of showing the
+old failure.
 While reconnecting, Web restores the saved deck or workspace settings only when they match
 the submission's settings hash. If neither matches, the instructions stay blank. A reload can
 restore the job once the server has returned its ID. Opening a specific shared deck takes

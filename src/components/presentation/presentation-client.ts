@@ -667,24 +667,28 @@ function storeRequestId(key: string, requestId: string | undefined) {
 export function createGenerationRunner() {
   let pending: { key: string; requestId: string; session: ReturnType<typeof captureTokenSession> } | undefined;
 
-  return async (input: GenerateInput, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<GenerationResult> => {
+  return async function run(input: GenerateInput, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<GenerationResult> {
     const key = digest(generationKey(input));
+    const stored = storedRequestId(key);
 
     if (!pending || pending.key !== key || !isTokenSessionCurrent(pending.session)) {
-      pending = { key, requestId: input.requestId ?? storedRequestId(key) ?? crypto.randomUUID(), session: captureTokenSession() };
+      pending = { key, requestId: input.requestId ?? stored ?? crypto.randomUUID(), session: captureTokenSession() };
     }
 
     const operation = pending;
     let failedTerminal = false;
     // The server has the job from its first report on. Until it ends, a new ID would pay for another one.
     let accepted = false;
+    // The job of an earlier click had already failed. This click needs one of its own.
+    let outdated = false;
 
     storeRequestId(key, operation.requestId);
     try {
       const result = await runGeneration({ ...input, requestId: operation.requestId }, signal, (job) => {
         failedTerminal ||= job.state === 'failed' || job.state === 'canceled';
+        outdated ||= failedTerminal && !accepted && operation.requestId === stored && !signal?.aborted;
         accepted = true;
-        onJob?.(job);
+        if (!outdated) onJob?.(job);
       });
 
       if (pending === operation) pending = undefined;
@@ -696,6 +700,7 @@ export function createGenerationRunner() {
         storeRequestId(key, undefined);
       }
 
+      if (outdated) return run(input, signal, onJob);
       throw error;
     }
   };
