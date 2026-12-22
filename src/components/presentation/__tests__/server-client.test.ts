@@ -349,6 +349,25 @@ test('a reload resubmits a pending generation with its original operation key', 
   expect(fresh.data.requestId).not.toBe(submissions[0].data.requestId);
 });
 
+test.each(['slides', 'mindmap'] as const)('the same %s request hours after a reload continues its job instead of paying for another', async (task) => {
+  const input = { scope, task, source: sourceToSnapshot(source), options };
+  const clicked = Date.now();
+  const now = jest.spyOn(Date, 'now').mockReturnValue(clicked);
+
+  try {
+    mockRequest.mockRejectedValue({ isAxiosError: true, message: 'connection lost' });
+    await expect(createGenerationRunner()(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+    const [first] = mockRequest.mock.calls[0];
+
+    now.mockReturnValue(clicked + 20 * 60 * 60 * 1000);
+    mockRequest.mockReset().mockImplementation((config) => Promise.resolve(route(config)));
+    await createGenerationRunner()(input);
+    expect(mockRequest.mock.calls[0][0].data.requestId).toBe(first.data.requestId);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 test('abort cancels the known live job and confirmed cancellation clears the runner key', async () => {
   const controller = new AbortController();
   const runner = createGenerationRunner();
@@ -458,6 +477,28 @@ test('polling backs off and keeps following the job through transient status fai
   await expect(running).resolves.toMatchObject({ state: 'succeeded' });
   expect(mockRequest).toHaveBeenCalledTimes(3);
   jest.useRealTimers();
+});
+
+test.each(['slides', 'mindmap', 'export'] as const)('a %s job that runs for an hour is followed to its end, less often after ten minutes', async (kind) => {
+  jest.useFakeTimers();
+  try {
+    const end = Date.now() + 60 * 60 * 1000;
+
+    mockRequest.mockImplementation(async () => response(Date.now() < end ? { ...job, kind, state: 'running' } : { ...job, kind }));
+    const finished = expect(waitForJob(scope, { ...job, kind, state: 'running' })).resolves.toMatchObject({ state: 'succeeded' });
+
+    await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
+    const early = mockRequest.mock.calls.length;
+
+    await jest.advanceTimersByTimeAsync(51 * 60 * 1000);
+    await finished;
+    // Every 5 seconds at first, every 30 seconds later.
+    expect(early).toBeGreaterThan(100);
+    expect(mockRequest.mock.calls.length - early).toBeLessThan(110);
+    expect(mockRequest.mock.calls.every(([config]) => (config.method ?? 'GET') === 'GET')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('polling stops on a permanent status failure', async () => {
@@ -746,6 +787,58 @@ test('a stalled stream closes and resumes through status without canceling the w
     await expect(result).resolves.toEqual(job);
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(mockRequest.mock.calls.every(([config]) => !config.method || config.method === 'GET')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+/** A healthy stream: one stage, then keep-alives until the server ends it after five minutes. */
+function lastingResponse(stage: string) {
+  return {
+    ...progressResponse(),
+    data: new ReadableStream({
+      start(controller) {
+        const send = (text: string) => controller.enqueue(new TextEncoder().encode(text));
+        const heartbeat = setInterval(() => send(': keep-alive\n\n'), 10_000);
+
+        send(frame(stage));
+        setTimeout(() => { clearInterval(heartbeat); controller.close(); }, 300_000);
+      },
+    }),
+  };
+}
+
+test('a stream that ended at the server limit is opened again, so the real stage stays visible', async () => {
+  jest.useFakeTimers();
+  try {
+    const updates: string[] = [];
+
+    mockRequest.mockResolvedValueOnce(lastingResponse('writing'))
+      .mockResolvedValueOnce(response({ ...live, state: 'running' }))
+      .mockResolvedValueOnce(lastingResponse('correcting'))
+      .mockResolvedValueOnce(response(job));
+    const finished = expect(waitForJob(scope, live, undefined, (event) => updates.push(event.progressStage ?? event.state))).resolves.toEqual(job);
+
+    await jest.advanceTimersByTimeAsync(601_000);
+    await finished;
+    expect(updates).toEqual(['queued', 'writing', 'writing', 'correcting', 'succeeded']);
+    expect(mockRequest.mock.calls.map(([config]) => config.url.split('/').pop())).toEqual(['events', id, 'events', id]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a stream that ends early is not opened again while the job is polled', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRequest.mockResolvedValueOnce(progressResponse(frame('writing')))
+      .mockResolvedValueOnce(response({ ...live, state: 'running' }))
+      .mockResolvedValueOnce(response(job));
+    const finished = expect(waitForJob(scope, live)).resolves.toEqual(job);
+
+    await jest.advanceTimersByTimeAsync(5000);
+    await finished;
+    expect(mockRequest.mock.calls.map(([config]) => config.url.split('/').pop())).toEqual(['events', id, id]);
   } finally {
     jest.useRealTimers();
   }

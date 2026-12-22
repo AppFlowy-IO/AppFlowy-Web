@@ -14,7 +14,6 @@ export async function watchSlideProgress(
   scope: PresentationScope,
   job: JobStatus,
   signal: AbortSignal | undefined,
-  deadline: number,
   emit: (stage: SlideStage) => void
 ): Promise<void> {
   const client = getAxiosInstance();
@@ -31,7 +30,7 @@ export async function watchSlideProgress(
 
   const resetIdle = () => {
     clearTimeout(timer);
-    timer = setTimeout(close, Math.min(IDLE_MS, deadline - Date.now()));
+    timer = setTimeout(close, IDLE_MS);
   };
 
   signal?.addEventListener('abort', close, { once: true });

@@ -253,11 +253,18 @@ const terminal = (job: JobStatus) => ['succeeded', 'failed', 'canceled'].include
 export const JOB_POLL_INITIAL_MS = 1000;
 /** Longest delay between polls of a running job. */
 export const JOB_POLL_MAX_MS = 5000;
+/** The server may work on a job for hours. Once it has run this long, read it less often. */
+const LONG_JOB_MS = 10 * 60 * 1000;
+const LONG_JOB_POLL_MAX_MS = 30 * 1000;
+/** The server ends a stream after five minutes. One that lasted this long is worth opening again. */
+const WORKING_STREAM_MS = 60 * 1000;
 
-/** Stream or poll durable status. Detaching the slide panel never cancels a job. */
+/** Stream or poll durable status until the server reports the end of the job, however long it
+ * takes. Detaching the slide panel never cancels a job. */
 export async function waitForJob(scope: PresentationScope, initial: JobStatus, signal?: AbortSignal, onJob?: (job: JobStatus) => void): Promise<JobStatus> {
   const session = captureTokenSession();
-  const deadline = Date.now() + 10 * 60 * 1000;
+  const started = Date.now();
+  const longestDelay = () => Date.now() - started < LONG_JOB_MS ? JOB_POLL_MAX_MS : LONG_JOB_POLL_MAX_MS;
   let job = initial;
   let delay = JOB_POLL_INITIAL_MS;
   let subscribe = initial.kind === 'slides' && initial.progressStream === true;
@@ -280,29 +287,32 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
         return job;
       }
 
-      if (Date.now() >= deadline) throw new PresentationAPIError('The job is still processing. Retry to resume this operation.', 'JOB_POLL_TIMEOUT', 0, true, { jobId: job.id });
       if (subscribe) {
-        subscribe = false;
-        await watchSlideProgress(scope, job, signal, deadline, (stage) => {
+        const opened = Date.now();
+
+        await watchSlideProgress(scope, job, signal, (stage) => {
           const state = stage === 'queued' || stage === 'validating' ? stage : 'running';
 
           job = { ...job, state, progressStage: stage };
           onJob?.(job);
         });
+        subscribe = Date.now() - opened >= WORKING_STREAM_MS;
       } else {
-        await pause(Math.min(delay, deadline - Date.now()), signal);
+        await pause(delay, signal);
       }
 
       if (signal?.aborted || !isTokenSessionCurrent(session)) throw abortError();
-      if (Date.now() >= deadline) continue;
       try {
-        job = await getJob(scope, job.id, signal);
-        delay = Math.min(Math.round(delay * 1.5), JOB_POLL_MAX_MS);
+        const next = await getJob(scope, job.id, signal);
+
+        // A status read has no stage. Keep the last one until the next stream names it again.
+        job = subscribe && !terminal(next) ? { ...next, progressStage: job.progressStage } : next;
+        delay = Math.min(Math.round(delay * 1.5), longestDelay());
       } catch (error) {
-        // A failed status read does not end the durable job. Keep polling it until the deadline,
-        // honoring any server-requested delay; permanent errors and aborts still end the wait.
+        // A failed status read does not end the durable job. Keep polling it, honoring any
+        // server-requested delay; permanent errors and aborts still end the wait.
         if (!(error instanceof PresentationAPIError) || !error.retryable) throw error;
-        delay = Math.max(Math.min(delay * 2, JOB_POLL_MAX_MS), (error.retryAfterSecs ?? 0) * 1000);
+        delay = Math.max(Math.min(delay * 2, longestDelay()), (error.retryAfterSecs ?? 0) * 1000);
       }
     }
   } catch (error) {
@@ -513,8 +523,9 @@ function stableJson(value: unknown): string {
     ? Object.fromEntries(Object.keys(entry).sort().map((key) => [key, entry[key]])) : entry);
 }
 
-/** A reload within this window resubmits the same operation and replays its durable job. */
-const PENDING_GENERATION_TTL_MS = 15 * 60 * 1000;
+/** A reload within this window resubmits the same operation and replays its durable job. The
+ * server may still finish an interrupted job for a day, so a new ID could pay for it twice. */
+const PENDING_GENERATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PENDING_GENERATION_PREFIX = 'appflowy.presentation.pending-generation.';
 
 /** Compact 53-bit string hash; storage keeps only this digest of the request, never its content. */

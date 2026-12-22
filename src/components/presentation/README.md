@@ -61,7 +61,9 @@ same signed-in session. A pending slide job advertising `progressStream` also su
 `GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
 correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
 seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
-Older servers use polling throughout. Closing the slides panel, pressing Escape or navigating
+The server ends each stream after five minutes. Web opens another one if the last stayed open for
+a minute, and otherwise polls. Older servers use polling throughout. Web follows a job until the
+server reports its end, and polls every 30 seconds instead of 5 after ten minutes. Closing the slides panel, pressing Escape or navigating
 away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status
@@ -69,6 +71,8 @@ again on reopen and displays progress, the completed version, or the terminal er
 Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
 and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+An unfinished request also keeps its ID for 24 hours, so sending the same request again continues
+its job.
 While reconnecting, Web restores the saved deck or workspace settings only when they match
 the submission's settings hash. If neither matches, the instructions stay blank. A reload can
 restore the job once the server has returned its ID. Opening a specific shared deck takes
