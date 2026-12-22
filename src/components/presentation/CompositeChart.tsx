@@ -117,7 +117,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const listed = count > 1 ? widest + 1.25 : widest * 1.15;
   // The numbers of a stacked bar follow its name on one line, or on two when that is larger.
   const stackSize = (rows: number) =>
-    Math.min(rowHeight / (rows + 1) / 1.15, width * 0.4 / (Math.ceil(count / rows) * listed));
+    Math.min(rowHeight / (rows + 1) / 1.15, (width * 0.42 - 18) / (Math.ceil(count / rows) * listed));
   const stackRows = stackSize(2) > stackSize(1) ? 2 : 1;
   const rowLine = Math.min(LINE, stacked ? rowHeight / (stackRows + 1) : rowHeight);
 

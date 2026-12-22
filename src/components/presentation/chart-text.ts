@@ -91,10 +91,10 @@ export function thresholdName(name: string, number: string) {
   return says(name, number) ? name : `${name}: ${number}`;
 }
 
-/**
- * Width in em, estimated for the wider of the fonts that slides use, such as Verdana and Courier.
- * East Asian characters are square.
- */
+/** Widths in em that differ from most characters. East Asian characters are square. */
+const WIDTHS: [RegExp, number][] = [[/[\u2E80-\uFFEF]/, 1], [/[%M]/, 1.08], [/\d/, 0.65], [/[.,]/, 0.45]];
+
+/** Width in em, estimated for the wider of the fonts that slides use, such as Verdana and Courier. */
 export function textWidth(text: string) {
-  return Array.from(text).reduce((width, char) => width + (/[\u2E80-\uFFEF]/.test(char) ? 1 : /[.,]/.test(char) ? 0.45 : 0.6), 0);
+  return Array.from(text).reduce((width, char) => width + (WIDTHS.find(([chars]) => chars.test(char))?.[1] ?? 0.6), 0);
 }

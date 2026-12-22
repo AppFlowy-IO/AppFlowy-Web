@@ -1,4 +1,4 @@
-import { chartCategories, chartHeading, chartNumbers, isThreshold } from '../chart-text';
+import { chartCategories, chartHeading, chartNumbers, isThreshold, textWidth } from '../chart-text';
 
 import type { ChartFormat, ChartItem } from '../types';
 
@@ -71,4 +71,16 @@ describe('threshold', () => {
   ])('%s', (_, chart, expected) => {
     expect(isThreshold(chart)).toBe(expected);
   });
+});
+
+// Measured in Chromium, in em, in the widest of Arial, Georgia, Verdana and Courier New.
+test.each([
+  ['$1,250,000,000', 8.4],
+  ['-$90,000', 4.8],
+  ['45.5%', 3.35],
+  ['100%', 2.98],
+  ['$12.5M', 3.75],
+  ['Average revenue per account 2025', 19.2],
+])('the estimated width has room for %s', (text, measured) => {
+  expect(textWidth(text)).toBeGreaterThanOrEqual(measured);
 });

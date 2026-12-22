@@ -141,3 +141,20 @@ test('numbers stand at their columns while they fit there, and else under the ca
   expect([...wide.svg.querySelectorAll('text')].map((node) => node.textContent)).not.toContain('6,000,000');
   expect(wide.svg.querySelector('[title="Q6"]')?.closest('foreignObject')?.textContent).toContain('5,000,0006,000,000');
 });
+
+test.each([
+  { names: ['Paid', 'Trial', 'Free'], width: 427, height: 243 },
+  { names: ['Paid', 'Trial', 'Free'], width: 405, height: 214 },
+  { names: ['New customers', 'Renewals', 'Upgrades', 'Partners'], width: 405, height: 214 },
+])('the numbers beside a stacked bar leave a line for its name: $names, $width px', ({ names, width, height }) => {
+  const rows = names.map(() => [1, 2, 3, 4, 5, 6].map(() => 24.5));
+  const { svg } = draw('stacked_bar', { unit: '%', names, rows, width, height });
+  const name = svg.querySelector<HTMLElement>('[title="Q1"]')!;
+  const row = name.closest('foreignObject')!;
+  const line = parseFloat(name.parentElement!.style.lineHeight);
+  const size = parseFloat((name.nextElementSibling as HTMLElement).style.fontSize);
+  // jsdom has no layout. "24.5%" takes 3.35 em in Verdana, and its color key and the gap 1.25 em.
+  const numbersInLine = Math.floor((Number(row.getAttribute('width')) - 16 + 0.5 * size) / (4.6 * size));
+
+  expect((1 + Math.ceil(names.length / numbersInLine)) * line).toBeLessThanOrEqual(Number(row.getAttribute('height')) + 0.01);
+});
