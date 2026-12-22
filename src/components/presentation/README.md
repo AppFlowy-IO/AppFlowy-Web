@@ -127,8 +127,9 @@ or after a synced source edit, Web looks for a matching AI result. An editor wit
 can generate once for that opening. The saved map stays visible while it updates and on failure.
 Retry starts another attempt. Imported maps keep their contents. Cloud’s `mapContentRevisions`
 lets Web check research-backed and manually styled AI maps without treating changed settings or
-expired research as an edit. On earlier Cloud versions Web checks the full source revision for AI
-maps generated without web search.
+expired research as an edit. A mentioned person or page that an older map did not record is no edit
+either. On earlier Cloud versions Web checks the full source revision for AI maps generated without
+web search.
 
 All new mind maps use AI. If usage cannot be checked or the workspace has no AI responses
 left, Web explains why generation is unavailable. If the model fails, the user can retry

@@ -1,11 +1,11 @@
 import type { Artifact } from './server-contract';
 import type { MindMap, PageSnapshot } from './types';
 
-// The native kinds published in Cloud's mapContentRevisions. The source envelope also lists
-// research, model and clock revisions, which can move independently of the user's content.
-const nativeKinds = new Set([
-  'page', 'page_metadata', 'database', 'database_row', 'absent_database_row', 'absent_database_view',
-  'blob', 'mention_page', 'mention_person',
+// An entry of these kinds that the saved map did not record is new content of the page. The source
+// envelope also lists research, model and clock revisions, which can move independently of it. A
+// mention is not here: older maps did not record it, and a new one also changes its page or row.
+const contentKinds = new Set([
+  'page', 'page_metadata', 'database', 'database_row', 'absent_database_row', 'absent_database_view', 'blob',
 ]);
 const dependencyKey = (item: { kind: string; id: string }) => `${item.kind}:${item.id}`;
 
@@ -33,7 +33,7 @@ export function mindMapNeedsRefresh(map: Artifact<MindMap> | undefined, page: Pa
       // Opening a row reads its optional properties too. A map made from just the row body did
       // not use the parent database or its row, so their presence alone cannot make it stale.
       if (page.kind === 'row' && !map.options?.includeProperties && (item.kind === 'database' || item.kind === 'database_row')) return false;
-      return nativeKinds.has(item.kind) && !previous.has(dependencyKey(item));
+      return contentKinds.has(item.kind) && !previous.has(dependencyKey(item));
     });
   }
 
