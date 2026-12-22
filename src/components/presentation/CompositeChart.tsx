@@ -104,22 +104,22 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const columnWidth = widthPerCategory * 0.7 / (series.length - Number(combo));
 
   // The exported chart writes a number at its bar, column or point, except where a second line
-  // could cross it. There, and where it is wider than its column, it is listed with its category.
+  // could cross it. There, and where it does not fit its bar or column, it is listed with its category.
   const widest = Math.max(...numbers.flat().map(textWidth));
   const room = legend ? columnWidth : widthPerCategory;
-  const labelled = kind === 'column' || (kind === 'line' && !legend);
-  const atMark = kind === 'bar' || (labelled && room - 4 >= widest * SMALLEST_NUMBER);
+  const labelled = kind === 'bar' || kind === 'column' || (kind === 'line' && !legend);
   const markSize = Math.min(TEXT, kind === 'bar' ? barHeight * 1.1 : (room - 4) / widest);
-  const barSpace = width * 0.57 - (kind === 'bar' ? widest * markSize + 10 : 0);
+  const atMark = labelled && markSize >= SMALLEST_NUMBER;
+  const barSpace = width * 0.57 - (atMark ? widest * markSize + 10 : 0);
   const count = atMark ? 0 : numbers[0].length;
   const fill = (j: number) => count > 1 ? palette[j] : undefined;
   // A color key and a gap take 1.25 em beside each listed number. A single one is bold.
   const listed = count > 1 ? widest + 1.25 : widest * 1.15;
-  // The numbers of a stacked bar follow its name on one line, or on two when that is larger.
-  const stackSize = (rows: number) =>
+  // The numbers listed for a bar follow its name on one line, or on two when that is larger.
+  const listSize = (rows: number) =>
     Math.min(rowHeight / (rows + 1) / 1.15, (width * 0.42 - 18) / (Math.ceil(count / rows) * listed));
-  const stackRows = stackSize(2) > stackSize(1) ? 2 : 1;
-  const rowLine = Math.min(LINE, stacked ? rowHeight / (stackRows + 1) : rowHeight);
+  const listRows = count && (listSize(2) > listSize(1) ? 2 : 1);
+  const rowLine = Math.min(LINE, rowHeight / (listRows + 1));
 
   const total = sums.reduce((sum, v) => sum + v, 0) || 1;
   const radius = Math.min(plot * 0.34, width * 0.155) * 1.275;
@@ -234,10 +234,10 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
               <foreignObject x={0} y={row} width={width * 0.42 - 2} height={rowHeight}>
                 <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', color: ink,
                   fontSize: rowLine / 1.15, lineHeight: rowLine + 'px' }}>
-                  <Name name={label} lines={rowHeight / rowLine - (stacked ? stackRows : 0)} align='right' />
-                  {stacked && (
+                  <Name name={label} lines={rowHeight / rowLine - listRows} align='right' />
+                  {listRows > 0 && (
                     <div style={{ display: 'flex', flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: '0.5em', paddingRight: 16,
-                      fontSize: Math.min(TEXT, stackSize(stackRows)) }}>
+                      fontSize: Math.min(TEXT, listSize(listRows)) }}>
                       {numbers[i].map((text, j) => <ListedNumber key={j} text={text} fill={fill(j)} />)}
                     </div>
                   )}

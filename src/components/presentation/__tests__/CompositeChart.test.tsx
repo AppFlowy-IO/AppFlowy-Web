@@ -162,6 +162,17 @@ test('numbers stand at their columns while they fit there, and else under the ca
   expect(wide.svg.querySelector('[title="Q6"]')?.closest('foreignObject')?.textContent).toContain('5,000,0006,000,000');
 });
 
+test('numbers stand at their bars while they are readable there, and else beside the category', () => {
+  const thick = draw('bar', { rows: [[10, 20], [5, 15]] });
+  const thin = draw('bar', { rows: [10, 11, 12, 13].map((step) => [1, 2, 3, 4, 5, 6].map((n) => n * step)), width: 427, height: 243 });
+  const category = thin.svg.querySelector<HTMLElement>('[title="Q6"]')!;
+
+  expect([...thick.svg.querySelectorAll('text')].map((node) => node.textContent)).toEqual(['10', '5', '20', '15']);
+  expect(thin.svg.querySelectorAll('text')).toHaveLength(0);
+  expect(category.parentElement!.textContent).toBe('Q660667278');
+  expect(parseFloat((category.nextElementSibling as HTMLElement).style.fontSize)).toBeGreaterThanOrEqual(12);
+});
+
 test.each([
   { names: ['Paid', 'Trial', 'Free'], width: 427, height: 243 },
   { names: ['Paid', 'Trial', 'Free'], width: 405, height: 214 },
