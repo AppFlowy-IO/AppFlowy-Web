@@ -171,6 +171,10 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   }, [props.activeDeck?.id, props.activeDeck?.version]);
   const selectedIndex = Math.min(index, Math.max(0, (plan?.slides.length ?? 1) - 1));
   const slide = plan?.slides[selectedIndex];
+  const sceneSlide = scene?.slides.find((item) => item.id === slide?.id);
+  // The notes of the scene are those of the exported file. They also hold the text and the tables
+  // that the slide has no room for.
+  const notes = (sceneSlide?.notes ?? slide?.notes ?? '').split(/\n{2,}/).filter((paragraph) => paragraph.trim());
   const slideCount = plan?.slides.length ?? 0;
 
   useEffect(() => {
@@ -381,11 +385,10 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                     onSource={onSource}
                   />
                 )}
-                <p className='ps-notes'>{slide.notes || 'No speaker notes.'}</p>
-                {[...new Set([
-                  ...slide.warnings,
-                  ...(scene?.slides.find((item) => item.id === slide.id)?.warnings ?? []),
-                ])].map((warning) => (
+                {(notes.length ? notes : ['No speaker notes.']).map((paragraph, i) => (
+                  <p key={i} className='ps-notes'>{paragraph}</p>
+                ))}
+                {[...new Set([...slide.warnings, ...(sceneSlide?.warnings ?? [])])].map((warning) => (
                   <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, sourceDetails)}</Notice>
                 ))}
               </details>

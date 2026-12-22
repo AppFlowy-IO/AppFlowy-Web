@@ -589,6 +589,7 @@
 }
 .ps-notes {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   line-height: 1.8;
   padding: 10px 0;
 }

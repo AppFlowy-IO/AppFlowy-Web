@@ -134,6 +134,44 @@ test('saved page links wait for the current page while saved web links open imme
   expect(input.onSource).toHaveBeenLastCalledWith('page');
 });
 
+describe('speaker notes', () => {
+  const table = 'Region | Revenue | Owner\nNorthern region | $180,000 | Finance operations';
+  const warning = 'Some cells were shortened. The full table is in the speaker notes.';
+
+  function notes(plan: string, scene?: string) {
+    const input = props(jest.fn());
+    const deck = input.activeDeck!;
+    const slide = { ...deck.plan.slides[0], notes: plan };
+    const value = { slides: [{ id: slide.id, notes: scene, warnings: [warning] }] };
+    const { container } = render(
+      <SlidesWorkflow
+        {...input}
+        plan={{ ...deck.plan, slides: [slide] }}
+        activeDeck={{
+          ...deck,
+          scene: scene === undefined ? undefined
+            : { id: deck.id, version: 1, workspaceId: 'workspace', value } as unknown as typeof deck.scene,
+        }}
+      />
+    );
+
+    return [...container.querySelectorAll('.ps-notes')].map((paragraph) => paragraph.textContent);
+  }
+
+  test('hold the full table that the slide had no room for, as in the exported file', () => {
+    expect(notes('', 'Revenue by region\n\n\n\n' + table)).toEqual(['Revenue by region', table]);
+    expect(screen.getByText(warning)).toBeTruthy();
+  });
+
+  test('come from the plan while there is no scene', () => {
+    expect(notes('Open with the request.\n\nThen show the budget.')).toEqual(['Open with the request.', 'Then show the budget.']);
+  });
+
+  test.each(['', '\n\n'])('say so when the slide has none (%j)', (scene) => {
+    expect(notes('', scene)).toEqual(['No speaker notes.']);
+  });
+});
+
 test('uncertain export retries retain identity but switching artifact starts a new request', async () => {
   const download = jest.fn().mockRejectedValue(new Error('Connection lost'));
   const view = render(<SlidesWorkflow {...props(download)} />);
