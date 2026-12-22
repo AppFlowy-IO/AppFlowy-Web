@@ -89,3 +89,66 @@ it('returns to the selected month when the same date is retyped', () => {
   fireEvent.change(input, { target: { value: '12/16/2026' } });
   expect(screen.getByText('December 2026')).toBeTruthy();
 });
+
+function renderRange() {
+  const timestamp = (hour: number) => String(new Date(2026, 11, 16, hour).getTime() / 1000);
+  const updateCell = jest.fn();
+  const picker = (start: number, end: number, isRange = true) => (
+    <DateTimeCellPicker
+      open
+      fieldId='date'
+      rowId='row'
+      cell={{
+        data: timestamp(start),
+        endTimestamp: isRange ? timestamp(end) : undefined,
+        fieldType: FieldType.DateTime,
+        createdAt: 0,
+        lastModified: 0,
+        isRange,
+        includeTime: true,
+      }}
+      updateCell={updateCell}
+      onOpenChange={jest.fn()}
+    />
+  );
+  const { rerender } = render(picker(10, 17));
+
+  return { updateCell, timestamp, receive: (...args: Parameters<typeof picker>) => rerender(picker(...args)) };
+}
+
+it.each([0, 1])('keeps a pending time edit at endpoint %i when the other endpoint changes', (index) => {
+  const { updateCell, timestamp, receive } = renderRange();
+  const inputs = screen.getAllByTestId<HTMLInputElement>('datetime-time-input');
+  const input = inputs[index];
+  const draft = index === 0 ? '9:00 AM' : '6:00 PM';
+
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: draft } });
+  if (index === 0) receive(10, 16);
+  else receive(11, 17);
+
+  expect(inputs[1 - index].value).toBe(index === 0 ? '4:00 PM' : '11:00 AM');
+  expect(input.value).toBe(draft);
+  expect(updateCell).not.toHaveBeenCalled();
+  fireEvent.blur(input);
+  expect(updateCell).toHaveBeenCalledWith(timestamp(index === 0 ? 9 : 11), {
+    endTimestamp: timestamp(index === 0 ? 16 : 18),
+    isRange: true,
+    includeTime: true,
+  });
+});
+
+it('does not restore a range another editor turned off', () => {
+  const { updateCell, timestamp, receive } = renderRange();
+
+  receive(11, 17, false);
+  const input = screen.getByTestId('datetime-time-input');
+
+  fireEvent.change(input, { target: { value: '9:00 AM' } });
+  fireEvent.blur(input);
+  expect(updateCell).toHaveBeenCalledWith(timestamp(9), {
+    endTimestamp: undefined,
+    isRange: false,
+    includeTime: true,
+  });
+});
