@@ -440,13 +440,14 @@ export default function PresentationStudio({
           setGenerationStage(pending.stage);
           void resumeSlideGeneration(scope, pending, observer.signal, (job) => {
             if (!observer.signal.aborted) setGenerationStage(job.progressStage ?? job.state);
-          }).then(({ deck, status }) => {
+          }).then(({ deck, status, hidesLaterDeck }) => {
             if (observer.signal.aborted) return;
             setStatus(status);
             // The member may have made a later deck in another tab. Opening this one would hide it.
             const later = loaded.own && selected && Date.parse(selected.createdAt) > Date.parse(deck.createdAt);
 
-            resumed.current.openDeck(later ? selected : deck);
+            if (later) resumed.current.openDeck(selected);
+            else resumed.current.openDeck(deck, !hidesLaterDeck);
           }).catch((error: unknown) => {
             if (!observer.signal.aborted) resumed.current.report(error);
           }).finally(() => {
@@ -824,7 +825,7 @@ export default function PresentationStudio({
       setStatus(result.status);
       reuse.refresh();
       if (result.deck) {
-        openDeck(result.deck);
+        openDeck(result.deck, !result.hidesLaterDeck);
       } else if (result.map) {
         setMapArtifact(result.artifact as Artifact<MindMap>);
         if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;

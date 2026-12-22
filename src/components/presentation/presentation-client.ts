@@ -242,6 +242,20 @@ async function restorePageDeck(scope: PresentationScope, session: StoredSession 
   return { own: false, unopened: false, unreadable };
 }
 
+/** A tab reads the deck of its job within seconds, unless its computer slept. */
+const LATE_READ_MS = 5 * 60 * 1000;
+
+/**
+ * Tells whether selecting this deck would hide a later one. While this computer slept, the member may
+ * have made that one on another device and closed the panel before it was finished.
+ */
+async function hidesLaterDeck(scope: PresentationScope, { createdAt }: SavedDeck, signal?: AbortSignal): Promise<boolean> {
+  if (Date.now() - Date.parse(createdAt) < LATE_READ_MS) return false;
+  const decks = await listPageDecks(scope, signal).catch(() => []);
+
+  return !!await newestOwnDeck(scope, decks.filter((deck) => Date.parse(deck.createdAt) > Date.parse(createdAt)), signal);
+}
+
 /** The deck's source page is identified by its membership in that page's deck list. */
 export async function deckBelongsToPage(scope: PresentationScope, deckId: string, signal?: AbortSignal): Promise<boolean> {
   let after: string | undefined;
@@ -438,6 +452,8 @@ async function acrossSignIns<T>(follow: () => Promise<T>, signal?: AbortSignal):
 export interface GenerationResult {
   job: JobStatus; artifact: Artifact<ServerSlidePlan | MindMap>; result: ServerSlidePlan | MindMap;
   status: PresentationStatus; deck?: SavedDeck; map?: MindMap;
+  /** The member made a later deck, which selecting this one would hide. */
+  hidesLaterDeck?: boolean;
 }
 async function submitWithRetry(input: GenerateInput, requestId: string, signal?: AbortSignal): Promise<JobStatus> {
   const body = generationRequest(input, requestId);
@@ -491,7 +507,7 @@ export async function runGeneration(input: GenerateInput, signal?: AbortSignal, 
   ]);
 
   if (job.kind === 'slides' && !signal?.aborted) forgetSlides(input.scope, job.id);
-  return { ...result, status };
+  return { ...result, status, hidesLaterDeck: !!result.deck && await hidesLaterDeck(input.scope, result.deck, signal) };
 }
 
 /** Reattach to the current page's accepted job. Never POST, re-assess, or spend another slide. */
@@ -592,7 +608,7 @@ async function followSlides(
 
   if (signal.aborted) throw abortError();
   done();
-  return { deck, status };
+  return { deck, status, hidesLaterDeck: await hidesLaterDeck(scope, deck, signal) };
 }
 
 /** Reads an authorized saved result without submitting a generation operation. */

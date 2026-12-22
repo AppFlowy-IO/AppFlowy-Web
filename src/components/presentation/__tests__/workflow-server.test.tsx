@@ -665,14 +665,37 @@ test.each([
   ['leaves a later version of its deck open', { id: 'followed', version: 2, createdAt: '2026-10-28T12:00:00Z' }, true, { id: 'followed', version: 2 }],
   ['opens in place of a later deck of another member', { id: 'theirs', createdAt: '2026-10-28T12:00:00Z' }, false, { id: 'followed', version: 1 }],
 ])('the deck of a followed job %s', async (_, found, own, expected) => {
+  const createdAt = '2026-10-28T11:00:00Z';
+
   jest.mocked(pendingSlides).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'job' }) } as never);
-  jest.mocked(resumeSlideGeneration).mockResolvedValueOnce({ deck: { ...deck, id: 'followed', createdAt: '2026-10-28T11:00:00Z' }, status } as never);
+  jest.mocked(resumeSlideGeneration).mockResolvedValueOnce({
+    deck: { ...deck, id: 'followed', createdAt }, status, hidesLaterDeck: own && found.createdAt > createdAt,
+  } as never);
   jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], deck: { ...deck, ...found }, own } as never);
   open();
   await preview();
   expect(screen.getByTestId('deck').textContent).toBe(`${expected.id}:${expected.version}`);
   await waitFor(() => expect(saveSession).toHaveBeenCalled());
   expect(jest.mocked(saveSession).mock.calls.map((call) => call[2].artifact)).toEqual([expected]);
+});
+
+test.each(['new', 'followed'])('the deck of a %s job that would hide a later one is shown but not selected', async (kind) => {
+  const result = { deck: { ...deck, id: 'mine' }, status, hidesLaterDeck: true };
+
+  if (kind === 'new') {
+    run.mockResolvedValue(result);
+    open();
+    await waitFor(() => expect(screen.getByText<HTMLButtonElement>('Generate').disabled).toBe(false));
+    fireEvent.click(screen.getByText('Generate'));
+  } else {
+    jest.mocked(pendingSlides).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'job' }) } as never);
+    jest.mocked(resumeSlideGeneration).mockResolvedValueOnce(result as never);
+    open();
+  }
+
+  await preview();
+  expect(screen.getByTestId('deck').textContent).toBe('mine:1');
+  expect(saveSession).not.toHaveBeenCalled();
 });
 
 test.each([

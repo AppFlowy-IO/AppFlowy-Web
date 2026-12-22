@@ -85,7 +85,10 @@ away stops observation. Only an explicit cancel requests deletion of the job. Re
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status
 again on reopen and displays progress, the completed version, or the terminal error. If the member
-made a later deck in another tab, that one stays open and selected.
+made a later deck in another tab, that one stays open and selected. A deck that is read more than
+five minutes after it was made, for example because the computer slept, is compared with the page's
+decks once more. If the member made a later one meanwhile, the panel shows its own deck without
+selecting it, so the later one opens at the next visit.
 Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
 and timestamp scoped to account, workspace and page. No source or prompt text is stored.
