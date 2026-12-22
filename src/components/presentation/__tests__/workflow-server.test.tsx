@@ -660,6 +660,22 @@ test('closing the panel detaches, then reopening follows progress ahead of an ol
 });
 
 test.each([
+  ['opens in place of an older deck', { id: 'first', createdAt: '2026-10-28T10:00:00Z' }, true, { id: 'followed', version: 1 }],
+  ['leaves a later deck of the member open', { id: 'third', createdAt: '2026-10-28T12:00:00Z' }, true, { id: 'third', version: 1 }],
+  ['leaves a later version of its deck open', { id: 'followed', version: 2, createdAt: '2026-10-28T12:00:00Z' }, true, { id: 'followed', version: 2 }],
+  ['opens in place of a later deck of another member', { id: 'theirs', createdAt: '2026-10-28T12:00:00Z' }, false, { id: 'followed', version: 1 }],
+])('the deck of a followed job %s', async (_, found, own, expected) => {
+  jest.mocked(pendingSlides).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'job' }) } as never);
+  jest.mocked(resumeSlideGeneration).mockResolvedValueOnce({ deck: { ...deck, id: 'followed', createdAt: '2026-10-28T11:00:00Z' }, status } as never);
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], deck: { ...deck, ...found }, own } as never);
+  open();
+  await preview();
+  expect(screen.getByTestId('deck').textContent).toBe(`${expected.id}:${expected.version}`);
+  await waitFor(() => expect(saveSession).toHaveBeenCalled());
+  expect(jest.mocked(saveSession).mock.calls.map((call) => call[2].artifact)).toEqual([expected]);
+});
+
+test.each([
   { submitted: '', session: '', expected: '' },
   { submitted: 'Compare costs', session: 'Compare costs', expected: 'Compare costs' },
   { submitted: 'Compare costs', session: 'Other page', expected: '' },

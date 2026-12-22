@@ -80,7 +80,8 @@ server reports its end, and polls every 30 seconds instead of 5 after ten minute
 away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status
-again on reopen and displays progress, the completed version, or the terminal error.
+again on reopen and displays progress, the completed version, or the terminal error. If the member
+made a later deck in another tab, that one stays open and selected.
 Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
 and timestamp scoped to account, workspace and page. No source or prompt text is stored.

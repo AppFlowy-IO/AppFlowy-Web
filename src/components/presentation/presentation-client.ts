@@ -232,14 +232,14 @@ async function restorePageDeck(scope: PresentationScope, session: StoredSession 
     try {
       const deck = await loadSavedDeck(scope, item.id, item.version, signal);
 
-      return { deck, unopened: !!selected && item === own, unreadable };
+      return { deck, own: item === own || item === selected, unopened: !!selected && item === own, unreadable };
     } catch (error) {
       if (aborted(error, signal)) throw error;
       unreadable = true;
     }
   }
 
-  return { unopened: false, unreadable };
+  return { own: false, unopened: false, unreadable };
 }
 
 /** The deck's source page is identified by its membership in that page's deck list. */
@@ -272,6 +272,8 @@ export async function loadSavedMap(scope: PresentationScope, saved: VersionedId 
 export interface LoadedPresentation {
   status: PresentationStatus; session: StoredSession | null | undefined; warnings: string[]; styles: PresentationStyle[];
   map?: MindMap; mapArtifact?: Artifact<MindMap>; deck?: SavedDeck;
+  /** This member made or opened the deck. Otherwise it is the newest one of another member. */
+  own: boolean;
   /** The deck finished after its panel closed, so the session still selects an older one. */
   unopened: boolean;
   /** Tells the reader what was left out because it could not be read. Loading again may bring it back. */
@@ -295,7 +297,7 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
 
   return {
     status, session, styles: templates.styles, warnings, map: mapArtifact?.content, mapArtifact,
-    deck: restored?.deck, unopened: !!restored?.unopened,
+    deck: restored?.deck, own: !!restored?.own, unopened: !!restored?.unopened,
     unreadable: [
       restored?.unreadable && presentationMessage('deckUnreadable'),
       templates.unreadable && presentationMessage('templatesUnreadable'),

@@ -177,7 +177,7 @@ describe.each([['that marks own decks', true], ['of an older release', false]])(
   test('is one that finished after its panel closed instead of the older selection', async () => {
     const loaded = await serve([selected, deck('finished', 13)]);
 
-    expect(loaded).toMatchObject({ deck: { id: 'finished', version: 3 }, unopened: true });
+    expect(loaded).toMatchObject({ deck: { id: 'finished', version: 3 }, own: true, unopened: true });
   });
 
   test('is the newest one when several finished', async () => {
@@ -195,13 +195,13 @@ describe.each([['that marks own decks', true], ['of an older release', false]])(
   test.each([['another member made', false], ['somebody imported', null]])('stays the selection when %s a newer one', async (_, own) => {
     const loaded = await serve([selected, deck('colleague', 13, own)]);
 
-    expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
+    expect(loaded).toMatchObject({ deck: { id: 'selected' }, own: true, unopened: false });
   });
 
   test('is the older selection when the finished one cannot be read', async () => {
     const loading = serve([selected, deck('finished', 13)], { unreadable: ['finished'] });
 
-    await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' }, unopened: false, unreadable: expect.stringContaining('latest presentation') });
+    await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' }, own: true, unopened: false, unreadable: expect.stringContaining('latest presentation') });
   });
 
   test('stays a selection made after another one finished, without further reads', async () => {
@@ -215,13 +215,13 @@ describe.each([['that marks own decks', true], ['of an older release', false]])(
     const loaded = await serve([deck('older', 10), deck('mine', 11), deck('colleague', 13, false)], { selects: 'other-page' });
 
     // The next visit finds it in the same way, so the selection of the other page stays.
-    expect(loaded).toMatchObject({ deck: { id: 'mine' }, unopened: false });
+    expect(loaded).toMatchObject({ deck: { id: 'mine' }, own: true, unopened: false });
   });
 
   test('is the page’s newest one when nothing is selected and the member made none', async () => {
     const loaded = await serve([deck('older', 10, false), deck('newer', 11, false)], { selects: 'other-page' });
 
-    expect(loaded).toMatchObject({ deck: { id: 'newer' }, unopened: false, unreadable: '' });
+    expect(loaded).toMatchObject({ deck: { id: 'newer' }, own: false, unopened: false, unreadable: '' });
   });
 
   test('is read once when it cannot be opened', async () => {

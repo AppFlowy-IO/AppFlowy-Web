@@ -401,7 +401,10 @@ export default function PresentationStudio({
           }).then(({ deck, status }) => {
             if (observer.signal.aborted) return;
             setStatus(status);
-            resumed.current.openDeck(deck);
+            // The member may have made a later deck in another tab. Opening this one would hide it.
+            const later = loaded.own && selected && Date.parse(selected.createdAt) > Date.parse(deck.createdAt);
+
+            resumed.current.openDeck(later ? selected : deck);
           }).catch((error: unknown) => {
             if (!observer.signal.aborted) resumed.current.report(error);
           }).finally(() => {
