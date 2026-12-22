@@ -249,9 +249,11 @@ const LATE_READ_MS = 5 * 60 * 1000;
  * Tells whether selecting this deck would hide a later one. While this computer slept, the member may
  * have made that one on another device and closed the panel before it was finished.
  */
-async function hidesLaterDeck(scope: PresentationScope, { createdAt }: SavedDeck, signal?: AbortSignal): Promise<boolean> {
-  if (Date.now() - Date.parse(createdAt) < LATE_READ_MS) return false;
-  const decks = await listPageDecks(scope, signal).catch(() => []);
+async function hidesLaterDeck(
+  scope: PresentationScope, { createdAt }: SavedDeck, signal?: AbortSignal, known?: ArtifactSummary[]
+): Promise<boolean> {
+  if (!known && Date.now() - Date.parse(createdAt) < LATE_READ_MS) return false;
+  const decks = known ?? await listPageDecks(scope, signal).catch(() => []);
 
   return !!await newestOwnDeck(scope, decks.filter((deck) => Date.parse(deck.createdAt) > Date.parse(createdAt)), signal);
 }
@@ -597,7 +599,9 @@ async function followSlides(
     onJob(next);
   });
 
-  if (!job.artifactId || !job.resultVersion || !(await deckBelongsToPage(scope, job.artifactId, signal))) {
+  const decks = await listPageDecks(scope, signal);
+
+  if (!job.artifactId || !job.resultVersion || !decks.some((deck) => deck.id === job.artifactId)) {
     done();
     throw new PresentationAPIError(presentationMessage('fileInvalid'), 'INVALID_JOB_RESULT', 404);
   }
@@ -608,7 +612,7 @@ async function followSlides(
 
   if (signal.aborted) throw abortError();
   done();
-  return { deck, status, hidesLaterDeck: await hidesLaterDeck(scope, deck, signal) };
+  return { deck, status, hidesLaterDeck: await hidesLaterDeck(scope, deck, signal, decks) };
 }
 
 /** Reads an authorized saved result without submitting a generation operation. */

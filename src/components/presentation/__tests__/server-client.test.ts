@@ -807,18 +807,20 @@ describe('a finished deck that cannot be shown', () => {
   });
 });
 
+const runNewJob = () => createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options });
+
 describe.each<[string, number, () => Promise<{ hidesLaterDeck?: boolean }>]>([
-  ['a new job', 0, () => createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options })],
+  ['a new job', 0, runNewJob],
   ['a job that a reload interrupted', 1, () => resumeSlideGeneration(scope, pendingSlides(scope, id)!, new AbortController().signal, jest.fn())],
 ])('the deck of %s', (_, usualLists, follow) => {
   const lists = () => mockRequest.mock.calls.filter(([config]) => config.url.endsWith('/decks')).length;
 
   /** Another device made a later deck. */
-  function cloud(own: boolean, createdAt = artifact.createdAt, readable = true) {
+  function cloud(own: boolean, createdAt = artifact.createdAt) {
     const items = [{ ...artifact, own: true }, { ...artifact, id: 'later', createdAt: '2026-10-28T08:00:00Z', own }];
 
     mockRequest.mockImplementation((config: AxiosRequestConfig) => {
-      if (config.url?.endsWith('/decks')) return readable || lists() <= usualLists ? Promise.resolve(response({ items, nextCursor: null })) : Promise.reject(new Error('unreadable'));
+      if (config.url?.endsWith('/decks')) return Promise.resolve(response({ items, nextCursor: null }));
       if (config.url?.endsWith(`/jobs/${id}`)) return Promise.resolve(response(job));
       if (config.url?.endsWith(`/artifacts/${id}`)) return Promise.resolve(response({ ...artifact, createdAt }));
       return Promise.resolve(route(config));
@@ -831,18 +833,20 @@ describe.each<[string, number, () => Promise<{ hidesLaterDeck?: boolean }>]>([
   ])('%s if this computer slept meanwhile', async (_, own) => {
     cloud(own);
     await expect(follow()).resolves.toMatchObject({ deck: { id }, hidesLaterDeck: own });
+    expect(lists()).toBe(1);
   });
 
-  test('is not compared with others right after it was made', async () => {
+  test('needs no further list right after it was made', async () => {
     cloud(true, new Date().toISOString());
     await expect(follow()).resolves.toMatchObject({ deck: { id }, hidesLaterDeck: false });
     expect(lists()).toBe(usualLists);
   });
+});
 
-  test('opens when the others cannot be read', async () => {
-    cloud(true, undefined, false);
-    await expect(follow()).resolves.toMatchObject({ deck: { id }, hidesLaterDeck: false });
-  });
+test('the deck of a new job opens when the others cannot be read', async () => {
+  mockRequest.mockImplementation((config: AxiosRequestConfig) =>
+    config.url?.endsWith('/decks') ? Promise.reject(new Error('unreadable')) : Promise.resolve(route(config)));
+  await expect(runNewJob()).resolves.toMatchObject({ deck: { id }, hidesLaterDeck: false });
 });
 
 describe('a sign-in in another tab while a job runs', () => {
