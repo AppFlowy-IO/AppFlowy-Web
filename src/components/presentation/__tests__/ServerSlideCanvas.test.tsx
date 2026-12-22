@@ -1,6 +1,7 @@
 import './init-presentation-i18n';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 
+import { textWidth } from '../chart-text';
 import { getArtifactAsset, getArtifactScene } from '../presentation-client';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from '../ServerSlideCanvas';
 
@@ -9,6 +10,11 @@ import type { SavedDeck } from '../types';
 import type { CSSProperties } from 'react';
 
 jest.mock('../presentation-client', () => ({ getArtifactScene: jest.fn(), getArtifactAsset: jest.fn() }));
+jest.mock('../chart-text', () => {
+  const actual = jest.requireActual('../chart-text');
+
+  return { ...actual, textWidth: jest.fn(actual.textWidth) };
+});
 const scope = { workspaceId: 'workspace', pageId: 'page' };
 const deck = { id: 'deck', version: 3 } as SavedDeck;
 const scene: DeckScene = {
@@ -303,6 +309,43 @@ test.each([
     expect(number.closest('[style*="font-variant"]')).toBeNull();
   }
 });
+
+test.each([undefined, { kind: 'column' as const, name: 'Revenue', series: [] }])(
+  'a chart is drawn again when a web font arrives (format %j)', async (format) => {
+    jest.mocked(getArtifactScene).mockResolvedValue({
+      ...scene,
+      slides: [{
+        ...scene.slides[0],
+        elements: [{
+          id: 'chart', kind: 'chart', format, unit: '$', bounds: { x: 64, y: 280, width: 500, height: 270 },
+          items: [125, 126].map((value) => ({ label: 'R' + value, value, sourceId: 'source-' + value })),
+          font: 'Late Font', color: '243B53', accent: '35C9C8',
+        }],
+      }],
+    });
+    const { textWidth: estimate } = jest.requireActual<typeof import('../chart-text')>('../chart-text');
+    const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+    const face = { status: 'loading' };
+    const fonts = Object.assign(new EventTarget(), { [Symbol.iterator]: () => [face].values() });
+
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    try {
+      render(<Preview />);
+      const [chart] = await screen.findAllByRole('img', { name: /R125/ });
+      const before = chart.innerHTML;
+
+      // The numbers are much wider in this font.
+      jest.mocked(textWidth).mockReturnValue(40);
+      face.status = 'loaded';
+      act(() => { fonts.dispatchEvent(new Event('loadingdone')); });
+      expect(chart.innerHTML).not.toBe(before);
+    } finally {
+      jest.mocked(textWidth).mockImplementation(estimate);
+      if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+      else Reflect.deleteProperty(document, 'fonts');
+    }
+  }
+);
 
 test.each([
   { unit: 'customers', em: 5.4 },

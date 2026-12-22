@@ -124,3 +124,20 @@ test('a number below a column is not cut when it is a little wider than measured
   await open(page, { style: '[data-chart="plain"] div:nth-child(2) > span { letter-spacing: 0.4px }' });
   expect(await faults(page)).toEqual([]);
 });
+
+test('a chart is drawn again when its web font arrives', async ({ page }) => {
+  let arrive = () => {};
+  const arrival = new Promise<void>((resolve) => (arrive = resolve));
+
+  await page.route('**/late.woff2', async (route) => {
+    await arrival;
+    // Its numbers are wider than those of the serif font that stands in for it.
+    await route.fulfill({ path: 'node_modules/katex/dist/fonts/KaTeX_Typewriter-Regular.woff2' });
+  });
+  await open(page, { font: 'Late Serif', style: '@font-face { font-family: "Late Serif"; src: url(/late.woff2); }' });
+  arrive();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.fonts.check('16px "Late Serif"'))).toBe(true);
+  // The other charts of this page are drawn without their slide, which waits for the font.
+  expect((await faults(page)).filter((fault) => fault.startsWith('plain'))).toEqual([]);
+});

@@ -438,7 +438,16 @@ function ColumnBars({ element, max, widest, print }: BarsProps) {
   );
 }
 
+function onFontsLoaded(listener: () => void) {
+  document.fonts?.addEventListener('loadingdone', listener);
+  return () => document.fonts?.removeEventListener('loadingdone', listener);
+}
+
+const loadedFonts = () => Array.from(document.fonts ?? []).filter((font) => font.status === 'loaded').length;
+
 function NativeChart({ element }: { element: ChartElement }) {
+  // The texts have other widths when a web font arrives after the first drawing.
+  useSyncExternalStore(onFontsLoaded, loadedFonts);
   if (element.format) return <CompositeChart chart={element} format={element.format} />;
   const max = Math.max(0, ...element.items.map((item) => item.value));
   const { width, height } = element.bounds;
