@@ -630,6 +630,9 @@ export default function PresentationStudio({
       const loaded = await loadPresentation(scope, controller.signal, initialMode === 'slides' && !initialDeck, false);
 
       if (controller.signal.aborted) return;
+      // Nothing is saved without a session. This read can bring the one that the first read missed.
+      session.current ??= loaded.session;
+      setNotice(loaded.warnings.join(' '));
       setCompanyStyles(loaded.styles);
       if (loaded.deck && loaded.deck.id !== activeDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
       setUnreadable(loaded.unreadable);

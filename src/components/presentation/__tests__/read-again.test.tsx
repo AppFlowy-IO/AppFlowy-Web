@@ -59,6 +59,7 @@ const status = {
 };
 const missing = { status, session, styles: [], warnings: [], unopened: false, unreadable: 'We couldn’t load everything.' };
 const found = { ...missing, unreadable: '', deck };
+const unsaved = { ...missing, session: undefined, warnings: ['Changes to settings won’t be saved.'] };
 
 function pending<T>() {
   let resolve!: (value: T) => void;
@@ -82,8 +83,8 @@ const again = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Try a
 const generate = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' });
 const brief = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Additional instructions' });
 const type = (value: string) => fireEvent.change(brief(), { target: { value } });
-const open = async (canWrite = true) => {
-  jest.mocked(loadPresentation).mockResolvedValueOnce(missing as never);
+const open = async (canWrite = true, first: object = missing) => {
+  jest.mocked(loadPresentation).mockResolvedValueOnce(first as never);
   const view = render(studio('page', canWrite));
 
   await screen.findByText(/couldn’t load everything/);
@@ -175,6 +176,21 @@ test.each([
   await act(async () => undefined);
   expect(saveSession).toHaveBeenCalledTimes(saves);
   if (saves) expect(jest.mocked(saveSession).mock.calls[0][2].artifact).toEqual({ id: 'deck', version: 1 });
+});
+
+test.each([
+  ['are saved once the session can be read', missing, 1],
+  ['keep the warning while the session cannot be read', unsaved, 0],
+])('settings that could not be read %s', async (_, second, saves) => {
+  await open(true, unsaved);
+  const answer = nextRead();
+
+  fireEvent.click(again());
+  await answer(second);
+  expect(screen.queryAllByText(/won’t be saved/)).toHaveLength(1 - saves);
+  type('Seven slides for the board');
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 700)));
+  expect(saveSession).toHaveBeenCalledTimes(saves);
 });
 
 test('reports a failed read and can be used once more', async () => {
