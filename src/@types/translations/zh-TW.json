@@ -2312,6 +2312,7 @@
     "menuName": "時間軸"
   },
   "presentationErrors": {
+    "settingsUnavailable": "無法載入簡報設定。你可以繼續操作，但設定變更不會儲存。",
     "accountingUnavailable": "暫時無法查詢 AI 剩餘額度。請幾分鐘後再試一次。",
     "fileInvalid": "無法顯示此簡報，請嘗試重新開啟。",
     "templateInvalid": "無法匯入此範本，請選擇有效的 .pptx 或 .potx 檔案。",

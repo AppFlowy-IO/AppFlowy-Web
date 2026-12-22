@@ -74,6 +74,8 @@ export interface SavedCitation {
 }
 
 export interface DeckScene {
+  /** Source omissions for this saved version, including unreadable database views. */
+  sourceWarnings?: string[];
   citations?: Record<string, SavedCitation>;
   schemaVersion: number;
   width: number;

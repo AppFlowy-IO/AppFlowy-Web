@@ -87,18 +87,21 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
         const groupWidth = widthPerCategory * 0.7 / (series.length - Number(combo));
         const value = values[i].join(' / ');
 
-        if (kind === 'doughnut') {
-          const arc = (100 * sums[i]) / total;
+        if (kind === 'doughnut' || kind === 'pie') {
+          // A stroke as wide as its diameter reaches the centre, even for one full slice.
+          const ringWidth = radius * 0.55;
+          const r = kind === 'pie' ? (radius + ringWidth / 2) / 2 : radius;
+          const arc = Math.min(100, (100 * sums[i]) / total);
           const offset = (-100 * sums.slice(0, i).reduce((sum, v) => sum + v, 0)) / total;
 
           return (
             <g key={i}>
-              <circle cx={center} cy={header + plot / 2} r={radius} pathLength={100} stroke={palette[i]}
+              <circle cx={center} cy={header + plot / 2} r={r} pathLength={100} stroke={palette[i]}
                 transform={'rotate(-90 ' + center + ' ' + (header + plot / 2) + ')'} fill='none'
-                strokeWidth={radius * 0.55} strokeDasharray={arc + ' ' + (100 - arc)} strokeDashoffset={offset} />
+                strokeWidth={kind === 'pie' ? 2 * r : ringWidth} strokeDasharray={arc + ' ' + (100 - arc)} strokeDashoffset={offset} />
               <rect x={width * 0.46} y={row + rowHeight / 2 - 6} width={12} height={12} fill={palette[i]} />
               <foreignObject x={width * 0.46 + 20} y={row} width={width * 0.54 - 20} height={rowHeight}>
-                <div style={{ display: 'flex', height: '100%', alignItems: 'center', color: ink }}>{label} · {value}</div>
+                <div style={{ display: 'flex', height: '100%', alignItems: 'center', color: ink }}>{label} · {value}{chart.unit === '%' ? '%' : ''}</div>
               </foreignObject>
             </g>
           );

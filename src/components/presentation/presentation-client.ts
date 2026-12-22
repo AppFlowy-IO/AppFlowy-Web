@@ -1,4 +1,6 @@
 /** Cloud presentation workflows: request identity, job polling and UI projections. */
+import i18next from 'i18next';
+
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
 import { watchSlideProgress } from './job-progress';
@@ -195,7 +197,9 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
   const warnings: string[] = [];
   const sessionRead = getSession(scope, signal).catch((error: unknown) => {
     if (!(error instanceof PresentationAPIError) || ![403, 404].includes(error.status)) throw error;
-    warnings.push('Saved preferences reference an unavailable artifact. You can continue without restoring them.');
+    // A whole-session failure tells us nothing about which selection, if any, is missing.
+    warnings.push(i18next.t('presentationErrors.settingsUnavailable') ||
+      'We couldn’t load your presentation settings. You can continue, but changes to settings won’t be saved.');
     // Do not invent revision zero: an inaccessible existing session cannot safely be overwritten.
     return undefined;
   });

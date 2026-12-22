@@ -102,6 +102,19 @@ test('a slide warning names what it cites where the model wrote citation IDs int
   expect(document.body.textContent).not.toContain(':rev:');
 });
 
+test.each([1, 2])('source omissions are visible outside notes only for the selected version (%i)', (version) => {
+  const warning = 'Some source images are missing from the slides.';
+  const scene = { workspaceId: 'workspace', id: 'deck', version, value: { slides: [], sourceWarnings: [warning] } };
+  const activeDeck = { id: 'deck', version: 1, scene } as unknown as SlidesWorkflowProps['activeDeck'];
+
+  preview(sourceToSnapshot(editedPageSource), { activeDeck, sourceChanged: false });
+  if (version === 1) {
+    expect(screen.getByText(warning).closest('details')).toBeNull();
+  } else {
+    expect(screen.queryByText(warning)).toBeNull();
+  }
+});
+
 test('saved evidence wins over newer live wording and is available for a deleted block', () => {
   const saved = { documentTitle: 'Original finance review', section: 'Budget', excerpt: 'Annual spend was $42M.' };
   const citations = { [removed]: saved, [cellId]: { ...saved, excerpt: 'Original figure 87' } };
