@@ -12,6 +12,7 @@ import {
 } from '../presentation-client';
 import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
 import * as client from '../server-client';
+import { presentationErrorMessage } from '../presentation-errors';
 import { templateUploadLimit } from '../presentation-policy';
 import type { Artifact, JobStatus, PresentationStatus, ReviewedStyle, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
 import type { DeckScene } from '../server-scene';
@@ -192,7 +193,7 @@ test('the shared upload transport does not reintroduce a hardcoded 50 MB cap', a
 
 test.each([
   ['RESOURCE_NOT_FOUND', 404, 'no longer available'],
-  ['INCOMPLETE_SOURCE', 400, "can't use yet"],
+  ['INCOMPLETE_SOURCE', 400, 'can’t use yet'],
   ['SOURCE_PROCESSING_BUSY', 429, 'busy'],
 ])('source preparation reason %s reads as a sentence, never the raw code', async (reason, httpStatus, text) => {
   mockRequest.mockRejectedValue({ isAxiosError: true, response: { status: httpStatus, headers: {}, data: { code: -2, message: reason, reason, retryable: httpStatus === 429 } } });
@@ -218,9 +219,57 @@ test.each([
   expect((failure as Error).message).not.toBe(reason);
 });
 
+test.each([
+  ['DEPENDENCY_UNAVAILABLE', 503, 'try again in a few minutes'],
+  ['PERSISTENCE_UNAVAILABLE', 503, 'try again in a few minutes'],
+  ['PRESENTATION_PROCESSING_FAILED', 503, 'try again in a few minutes'],
+  ['PRIVATE_OBJECT_UPLOAD_TIMEOUT', 503, 'try again in a few minutes'],
+  ['PRESENTATION_QUEUE_BUSY', 429, 'try again in a few minutes'],
+  ['TEMPLATE_UPLOAD_BUSY', 429, 'try again shortly'],
+  ['WORKSPACE_STORAGE_LIMIT', 402, 'Free up space or upgrade'],
+  ['TEMPLATE_FILE_PLAN_LIMIT', 402, 'Choose a smaller file or upgrade'],
+  ['AUTHENTICATION_REQUIRED', 401, 'Sign in again'],
+  ['UNSUPPORTED_RENDER_VERSION', 400, 'newer version of AppFlowy'],
+  ['INVALID_REQUEST', 400, 'Refresh the page and try again'],
+  ['INVALID_STATE', 400, 'Refresh the page and try again'],
+  // Reasons that this client has never heard of.
+  ['A_FUTURE_OUTAGE', 503, 'try again in a few minutes'],
+  ['A_FUTURE_REJECTION', 400, 'Refresh the page and try again'],
+])('%s with HTTP %i tells the reader what to do and keeps the code for operators', async (reason, httpStatus, text) => {
+  const retryable = [429, 503].includes(httpStatus);
+
+  mockRequest.mockRejectedValue({ isAxiosError: true, response: { status: httpStatus, headers: {}, data: { code: 1008, message: reason, reason, retryable } } });
+  const failure = await client.getPresentationStatus(scope).catch((error: unknown) => error);
+
+  expect(failure).toMatchObject({ code: reason, status: httpStatus, retryable });
+  expect((failure as Error).message).toContain(text);
+  expect((failure as Error).message).not.toContain(reason);
+});
+
+test('a gateway page in place of a reply reads as a temporary outage', async () => {
+  mockRequest.mockRejectedValue({ isAxiosError: true, response: { status: 502, headers: {}, data: '<html>502 Bad Gateway upstream-host</html>' } });
+  await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({
+    status: 502, retryable: true, message: "AppFlowy isn't available right now. Try again later.",
+  });
+});
+
+test('a sentence written by the server explains a reason this client does not know', async () => {
+  const message = 'This page is being moved. Open it again in its new space.';
+
+  mockRequest.mockRejectedValue({ isAxiosError: true, response: { status: 409, headers: {}, data: { code: 1008, message, reason: 'A_FUTURE_CONFLICT', retryable: false } } });
+  await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({ code: 'A_FUTURE_CONFLICT', message });
+});
+
+test('a reply without a presentation reason never shows its diagnostics', async () => {
+  mockRequest.mockResolvedValue({ status: 200, data: { code: 1012, message: 'permission denied for relation af_private_table' }, headers: {} });
+  const failure = await client.getPresentationStatus(scope).catch((error: unknown) => error);
+
+  expect(failure).toMatchObject({ serverCode: 1012, message: "You don't have permission to do this." });
+});
+
 test('a reason named like an object property is not mistaken for readable text', () => {
-  expect(client.presentationErrorMessage('constructor')).toBeUndefined();
-  expect(client.presentationErrorMessage('AI_EXECUTION_BUSY')).toContain('busy');
+  expect(presentationErrorMessage('constructor')).toBeUndefined();
+  expect(presentationErrorMessage('AI_EXECUTION_BUSY')).toContain('busy');
 });
 
 test('legacy HTTP-200 error envelopes do not masquerade as successful data', async () => {
@@ -380,11 +429,13 @@ test('a validation failure explains why the result could not be used without ret
   expect(mockRequest).not.toHaveBeenCalled();
 });
 
-test('a failed job without readable text keeps the generic sentence', async () => {
-  const failure = await waitForJob(scope, { ...job, state: 'failed', errorReason: 'SOME_FUTURE_REASON' }).catch((error: unknown) => error);
-
-  expect(failure).toMatchObject({ code: 'SOME_FUTURE_REASON' });
-  expect((failure as Error).message).toBe('The presentation job did not complete.');
+test.each([
+  ['slides', 'We couldn’t create the presentation. Please try again.'],
+  ['mindmap', 'We couldn’t create the mind map. Please try again.'],
+  ['export', 'We couldn’t create the PowerPoint file. Please try exporting again.'],
+] as const)('a failed %s job without readable text says what could not be made', async (kind, message) => {
+  await expect(waitForJob(scope, { ...job, kind, state: 'failed', errorReason: 'SOME_FUTURE_REASON' }))
+    .rejects.toMatchObject({ code: 'SOME_FUTURE_REASON', message });
 });
 
 test('polling backs off and keeps following the job through transient status failures', async () => {

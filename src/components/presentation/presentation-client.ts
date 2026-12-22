@@ -1,10 +1,9 @@
 /** Cloud presentation workflows: request identity, job polling and UI projections. */
-import i18next from 'i18next';
-
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 
 import { watchSlideProgress } from './job-progress';
 import { DETACH_SLIDE_OBSERVER, forgetSlides, forgetSubmission, pendingSlides, slideLookup, trackSlideSubmission, type PendingSlides } from './pending-slides';
+import { jobFailedMessage, presentationErrorMessage, presentationMessage } from './presentation-errors';
 import { presentationQuotaReason } from './presentation-policy';
 import {
   artifactToDeck, generationRequest, isMapArtifact, reviewedStyleToStyle, serverOptions, sourceSelections,
@@ -12,7 +11,7 @@ import {
 } from './server-adapter';
 import {
   cancelJob, downloadExport, getArtifactScene, getJob, getPresentationStatus,
-  getSession, listDecks, listMaps, listStyleRecords, PresentationAPIError, presentationErrorMessage, readArtifact,
+  getSession, listDecks, listMaps, listStyleRecords, PresentationAPIError, readArtifact,
   resolveSources, assessSources, reviewStyle, submitExport, submitGeneration, uploadTemplate, findReusableResult, analyzeTemplate,
 } from './server-client';
 
@@ -198,8 +197,7 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
   const sessionRead = getSession(scope, signal).catch((error: unknown) => {
     if (!(error instanceof PresentationAPIError) || ![403, 404].includes(error.status)) throw error;
     // A whole-session failure tells us nothing about which selection, if any, is missing.
-    warnings.push(i18next.t('presentationErrors.settingsUnavailable') ||
-      'We couldn’t load your presentation settings. You can continue, but changes to settings won’t be saved.');
+    warnings.push(presentationMessage('settingsUnavailable'));
     // Do not invent revision zero: an inaccessible existing session cannot safely be overwritten.
     return undefined;
   });
@@ -276,7 +274,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
           const upgradeRequired = presentationQuotaReason(reason);
           const message = presentationErrorMessage(reason, job.kind === 'export' ? 'export' : 'preview');
 
-          throw new PresentationAPIError(message ?? 'The presentation job did not complete.', reason, upgradeRequired ? 402 : 409, false, { jobId: job.id, state: job.state, ...(upgradeRequired && { upgradeRequired }) });
+          throw new PresentationAPIError(message ?? jobFailedMessage(job.kind), reason, upgradeRequired ? 402 : 409, false, { jobId: job.id, state: job.state, ...(upgradeRequired && { upgradeRequired }) });
         }
 
         return job;
