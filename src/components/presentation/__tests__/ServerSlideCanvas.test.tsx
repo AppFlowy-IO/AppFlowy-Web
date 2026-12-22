@@ -176,6 +176,33 @@ test('rejects unsupported image formats without hiding the rest of the deck', as
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
+test.each([
+  { geometry: 'right_connector', bounds: { x: 128, y: 72, width: 48, height: 20 }, along: 0 },
+  { geometry: 'down_connector', bounds: { x: 128, y: 72, width: 20, height: 48 }, along: 1 },
+] as const)('a $geometry has a shaft of a third of its frame and a head that ends at the frame', async ({ geometry, bounds, along }) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{ ...scene.slides[0], elements: [{ id: 'arrow', kind: 'shape', geometry, bounds, fill: '112233', line: '112233' }] }],
+  });
+  const { container } = render(<ServerSlideSceneProvider scope={scope} deck={deck}><ServerSlideCanvas /></ServerSlideSceneProvider>);
+  const shape = await waitFor(() => {
+    const element = container.querySelector<HTMLElement>('.ps-scene [aria-hidden="true"]');
+
+    if (!element) throw new Error('The shape is not drawn yet.');
+    return element;
+  });
+  const points = [...shape.style.clipPath.matchAll(/(-?[\d.]+)%? (-?[\d.]+)%?/g)].map((point) => [Number(point[1]), Number(point[2])]);
+  const across = (at: (position: number) => boolean) => {
+    const sides = points.filter((point) => at(point[along])).map((point) => point[1 - along]);
+
+    return [Math.min(...sides), Math.max(...sides)];
+  };
+
+  expect(across((position) => position === 0)).toEqual([33, 67]);
+  expect(across((position) => position > 0)).toEqual([0, 100]);
+  expect(Math.max(...points.map((point) => point[along]))).toBe(100);
+});
+
 test('horizontal charts keep the six category rows and zero values in source order', async () => {
   const items = ['Delivery', 'Installation', 'Initial inventory'].flatMap((cost, index) =>
     ['Purchase', 'Operating lease'].map((option, n) => ({
