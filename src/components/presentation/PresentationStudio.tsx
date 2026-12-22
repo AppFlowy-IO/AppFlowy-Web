@@ -1,6 +1,7 @@
 import Dialog from '@mui/material/Dialog';
 import { ArrowLeft, FileText, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as MindMapIcon } from '@/assets/icons/mind_map.svg';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
@@ -145,6 +146,7 @@ export default function PresentationStudio({
   initialAction = 'preview',
   onSetupChange,
 }: Props) {
+  const { t } = useTranslation();
   const identity = `${workspaceId}:${userId}:${incoming.pageId}`;
   const [sourceState, setSourceState] = useState<{
     identity: string;
@@ -202,6 +204,8 @@ export default function PresentationStudio({
   const [savedMapIdentity, setSavedMapIdentity] = useState<string>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Saved work that could not be read. The rest of the studio works without it.
+  const [unreadable, setUnreadable] = useState('');
   const session = useRef<StoredSession | null>();
   // Identity of the payload last loaded or saved, so an unchanged selection is not written again.
   const savedSession = useRef<string>();
@@ -316,6 +320,7 @@ export default function PresentationStudio({
 
     assessmentCache.current.clear();
     setLoadFailed(false);
+    setUnreadable('');
     setStatus(undefined);
     setActiveDeck(initialDeck);
     setMapArtifact(undefined);
@@ -384,6 +389,7 @@ export default function PresentationStudio({
 
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
+        setUnreadable(loaded.unreadable);
 
         if (pending) {
           const observer = new AbortController();
@@ -582,6 +588,7 @@ export default function PresentationStudio({
     if (deck.version) persistSelection({ id: deck.id, version: deck.version }, undefined, undefined, deck);
     setStyle(deck.style);
     if (deck.options) setOptions(deck.options);
+    setUnreadable('');
     setStage('preview');
     setMode('slides');
   }
@@ -1023,6 +1030,11 @@ export default function PresentationStudio({
         <main className='ps-content'>
           {notice && !noticeInMap &&
             (upgradeRequired ? <PresentationPaywall message={notice} onUpgrade={upgrade} /> : <Notice>{notice}</Notice>)}
+          {unreadable && (
+            <Notice>
+              {unreadable} <Action onClick={() => setLoadAttempt((value) => value + 1)}>{t('presentation.retry')}</Action>
+            </Notice>
+          )}
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>

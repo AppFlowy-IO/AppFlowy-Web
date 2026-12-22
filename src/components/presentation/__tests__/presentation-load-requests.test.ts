@@ -146,7 +146,7 @@ describe('a deck that finished after its panel closed', () => {
   const selected = deck('selected', '2026-10-27T00:00:00Z');
 
   /** Cloud lists the decks of every member, but reports progress only to the author of a job. */
-  function serve(decks: ReturnType<typeof deck>[], own: string[], savedAt = '2026-10-28T12:00:00.123456Z') {
+  function serve(decks: ReturnType<typeof deck>[], own: string[], savedAt = '2026-10-28T12:00:00.123456Z', unreadable: string[] = []) {
     mockRequest.mockImplementation((config: AxiosRequestConfig) => {
       const [, kind, id, part] = config.url!.replace(root, '').split('/');
 
@@ -155,6 +155,7 @@ describe('a deck that finished after its panel closed', () => {
       if (kind === 'styles') return ok({ items: [], nextCursor: null });
       // Two catalog pages, in no particular order of dates.
       if (kind === 'decks') return ok(config.params.after ? { items: decks.slice(1), nextCursor: null } : { items: decks.slice(0, 1), nextCursor: 'more' });
+      if (part === 'scene' && unreadable.includes(id)) return denied();
       if (kind === 'artifacts') return ok(part === 'scene' ? scene : { ...artifact(id, plan), generationJobId: `job-of-${id}` });
       if (kind === 'jobs' && part === 'events' && own.includes(id)) return Promise.resolve({
         status: 200, headers: { 'content-type': 'text/event-stream' },
@@ -190,11 +191,69 @@ describe('a deck that finished after its panel closed', () => {
     expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
   });
 
+  test('leaves the older selection open when it cannot be read', async () => {
+    const loading = serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished'], undefined, ['finished']);
+
+    await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' }, unopened: false, unreadable: expect.stringContaining('latest presentation') });
+  });
+
   test('a selection saved after it finished is kept without further reads', async () => {
     const loaded = await serve([selected, deck('finished', '2026-10-28T13:00:00Z')], ['job-of-finished'], '2026-10-28T14:00:00Z');
 
     expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
     expect(calls().some((call) => call.includes('finished'))).toBe(false);
+  });
+});
+
+describe('saved work that cannot be read', () => {
+  const unsupported = { status: 400, headers: {}, data: { code: 1008, message: 'UNSUPPORTED_RENDER_VERSION', reason: 'UNSUPPORTED_RENDER_VERSION', retryable: false } };
+  const unavailable = { status: 503, headers: {}, data: { code: 1032, message: 'PERSISTENCE_UNAVAILABLE', reason: 'PERSISTENCE_UNAVAILABLE', retryable: true } };
+  const template = (id: string) => ({ ...artifact(id, { reference: { id, version: 3 }, theme, templateSlides: [] }), origin: 'reviewed_style' });
+
+  /** A page with one selected deck and two templates. `broken` maps a path to its lasting failure. */
+  function serve(broken: Record<string, unknown>) {
+    const paths: Record<string, unknown> = {
+      '/status': status,
+      '/session': { revision: 2, updatedAt: '2026-10-28T12:00:00Z', payload: { artifact: { id: 'deck', version: 3 } } },
+      '/decks': { items: [{ ...artifact('deck', null), kind: 'deck' }], nextCursor: null },
+      '/styles': { items: [{ id: 'first', version: 3 }, { id: 'second', version: 3 }], nextCursor: null },
+      '/artifacts/deck': artifact('deck', plan),
+      '/artifacts/deck/scene': scene,
+      '/artifacts/first': template('first'),
+      '/artifacts/second': template('second'),
+    };
+
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      const path = config.url!.replace(root, '');
+
+      if (path in broken) return Promise.reject({ isAxiosError: true, response: broken[path] });
+      if (path in paths) return ok(paths[path]);
+      throw new Error(`Unexpected request ${path}`);
+    });
+    return loadPresentation(scope, undefined, true, false);
+  }
+
+  test('an unreadable deck leaves the rest of the panel usable', async () => {
+    const loaded = await serve({ '/artifacts/deck/scene': unsupported });
+
+    expect(loaded.deck).toBeUndefined();
+    expect(loaded).toMatchObject({ status, session: { revision: 2 }, unopened: false, unreadable: expect.stringContaining('couldn’t open the latest presentation') });
+    expect(loaded.styles.map((style) => style.id)).toEqual(['first', 'second']);
+  });
+
+  test('an unreadable template leaves the deck and the other templates usable', async () => {
+    const loaded = await serve({ '/artifacts/first': unavailable });
+
+    expect(loaded).toMatchObject({ deck: { id: 'deck' }, unreadable: expect.stringContaining('couldn’t load some of your templates') });
+    expect(loaded.styles.map((style) => style.id)).toEqual(['second']);
+  });
+
+  test('nothing is reported when everything can be read', async () => {
+    expect(await serve({})).toMatchObject({ deck: { id: 'deck' }, unreadable: '' });
+  });
+
+  test.each(['/status', '/session', '/decks', '/styles'])('a failed read of %s still fails the load', async (path) => {
+    await expect(serve({ [path]: unavailable })).rejects.toMatchObject({ code: 'PERSISTENCE_UNAVAILABLE' });
   });
 });
 

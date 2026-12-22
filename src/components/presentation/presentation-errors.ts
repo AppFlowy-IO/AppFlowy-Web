@@ -71,6 +71,8 @@ export const PRESENTATION_MESSAGES = {
   templateNotSaved: 'We couldn’t save this template. Check its colors, fonts and text, then try again.',
   templateNotReviewed: 'Review and save this template before using it.',
   fileInvalid: 'We couldn’t display this presentation. Try reopening it.',
+  deckUnreadable: 'We couldn’t open the latest presentation for this page. You can try again or generate a new one.',
+  templatesUnreadable: 'We couldn’t load some of your templates. You can try again or continue without them.',
   madeByNewerVersion: 'This presentation needs a newer version of AppFlowy. You can generate a new one from this page.',
 
   // Nothing better is known.

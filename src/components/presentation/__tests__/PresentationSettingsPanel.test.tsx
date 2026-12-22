@@ -53,14 +53,14 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(listStyles).mockReset().mockResolvedValue([]);
+  jest.mocked(listStyles).mockReset().mockResolvedValue({ styles: [], unreadable: false });
   jest.mocked(getPresentationStatus).mockReset().mockResolvedValue(status);
   mockWorkspace = 'workspace-one';
   mockUser = { uid: 'user-one' };
 });
 
 it('passes the paid upload allowance to settings and keeps saved styles readable during a status outage', async () => {
-  jest.mocked(listStyles).mockResolvedValue([]);
+  jest.mocked(listStyles).mockResolvedValue({ styles: [], unreadable: false });
   jest.mocked(getPresentationStatus).mockResolvedValueOnce({ ...status, plan: 'paid', maxTemplateBytes: 50 * 1024 * 1024 });
   const view = render(<PresentationSettingsPanel />, { wrapper });
 
@@ -73,14 +73,14 @@ it('passes the paid upload allowance to settings and keeps saved styles readable
 });
 
 it('passes explicit unlimited self-host allowance without replacing it with the paid cap', async () => {
-  jest.mocked(listStyles).mockResolvedValue([]);
+  jest.mocked(listStyles).mockResolvedValue({ styles: [], unreadable: false });
   jest.mocked(getPresentationStatus).mockResolvedValueOnce({ ...status, plan: 'paid', maxTemplateBytes: null });
   render(<PresentationSettingsPanel />, { wrapper });
   expect((await screen.findByTestId('styles')).getAttribute('data-max-template-bytes')).toBe('unlimited');
 });
 
 it('loads the authenticated workspace catalog and mounts administration only on explicit request', async () => {
-  jest.mocked(listStyles).mockResolvedValue([{ name: 'Server company style' } as PresentationStyle]);
+  jest.mocked(listStyles).mockResolvedValue({ styles: [{ name: 'Server company style' } as PresentationStyle], unreadable: false });
   render(<PresentationSettingsPanel />, { wrapper });
   await screen.findByText('Server company style');
   expect(listStyles).toHaveBeenCalledWith({ workspaceId: 'workspace-one' }, expect.any(AbortSignal));
@@ -94,7 +94,9 @@ it('aborts stale workspace reads and prevents the previous account catalog from 
 
   jest
     .mocked(listStyles)
-    .mockImplementation((_scope, signal) => new Promise((finish) => pending.push({ signal: signal!, finish })));
+    .mockImplementation((_scope, signal) => new Promise((resolve) => pending.push({
+      signal: signal!, finish: (styles) => resolve({ styles, unreadable: false }),
+    })));
   const view = render(<PresentationSettingsPanel />, { wrapper });
 
   expect(pending).toHaveLength(1);
@@ -112,7 +114,7 @@ it('aborts stale workspace reads and prevents the previous account catalog from 
 });
 
 it('shows a failed catalog request explicitly and retries without a local fallback', async () => {
-  jest.mocked(listStyles).mockRejectedValueOnce(new Error('Access denied')).mockResolvedValueOnce([]);
+  jest.mocked(listStyles).mockRejectedValueOnce(new Error('Access denied')).mockResolvedValueOnce({ styles: [], unreadable: false });
   render(<PresentationSettingsPanel />, { wrapper });
   await screen.findByText('Access denied');
   expect(screen.queryByTestId('styles')).toBeNull();
@@ -125,7 +127,7 @@ it('renders styles while one shared status read is pending and adopts its upload
   let finish!: (value: PresentationStatus) => void;
 
   jest.mocked(getPresentationStatus).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
-  jest.mocked(listStyles).mockResolvedValue([{ name: 'Server company style' } as PresentationStyle]);
+  jest.mocked(listStyles).mockResolvedValue({ styles: [{ name: 'Server company style' } as PresentationStyle], unreadable: false });
   render(<PresentationSettingsPanel />, { wrapper });
 
   await screen.findByText('Server company style');
@@ -134,4 +136,13 @@ it('renders styles while one shared status read is pending and adopts its upload
   await act(async () => finish({ ...status, plan: 'paid', maxTemplateBytes: null }));
   expect(screen.getByTestId('styles').getAttribute('data-max-template-bytes')).toBe('unlimited');
   expect(getPresentationStatus).toHaveBeenCalledTimes(1);
+});
+
+it('lists the readable company styles beside a notice about the others', async () => {
+  jest.mocked(listStyles).mockResolvedValue({ styles: [{ name: 'Readable style' } as PresentationStyle], unreadable: true });
+  render(<PresentationSettingsPanel />, { wrapper });
+  await screen.findByText('Readable style');
+  expect(screen.getByText(/couldn’t load some of your templates/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(listStyles).toHaveBeenCalledTimes(2));
 });

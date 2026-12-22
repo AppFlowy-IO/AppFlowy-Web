@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 
@@ -37,4 +37,7 @@ function Fixture() {
       canWrite initialDeck={deck} onSetupChange={setSetup} />
   </PresentationShell>;
 }
-createRoot(document.getElementById('root')!).render(<BrowserRouter><AppTheme><Fixture /></AppTheme></BrowserRouter>);
+// As in the app, the studio waits for its translations inside a boundary.
+createRoot(document.getElementById('root')!).render(
+  <BrowserRouter><AppTheme><Suspense fallback={null}><Fixture /></Suspense></AppTheme></BrowserRouter>
+);

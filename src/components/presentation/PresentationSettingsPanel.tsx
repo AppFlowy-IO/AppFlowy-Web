@@ -4,6 +4,7 @@ import { useCurrentWorkspaceId } from '@/components/app/app.hooks';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 
 import { listStyles } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { presentationCapabilities, templateUploadLimit } from './presentation-policy';
 import StyleSettings from './StyleSettings';
 import { Action, Notice } from './ui';
@@ -45,8 +46,9 @@ export default function PresentationSettingsPanel() {
     setResult(undefined);
     if (workspaceId && userId !== undefined)
       void listStyles({ workspaceId }, controller.signal)
-        .then((styles) => {
-          if (!controller.signal.aborted) setResult({ identity, styles });
+        .then(({ styles, unreadable }) => {
+          if (controller.signal.aborted) return;
+          setResult({ identity, styles, error: unreadable ? presentationMessage('templatesUnreadable') : undefined });
         })
         .catch((error: unknown) => {
           if (!controller.signal.aborted)

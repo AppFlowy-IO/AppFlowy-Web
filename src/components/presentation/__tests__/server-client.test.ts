@@ -547,7 +547,7 @@ test('saved template catalog follows every cursor and preserves review state and
     .mockResolvedValueOnce(response({ ...artifact, origin: 'reviewed_style', content: { ...reviewed, reference: { id, version: 2 } } }))
     .mockResolvedValueOnce(response({ items: [{ id: 'unfinished', version: 1 }], nextCursor: null }))
     .mockResolvedValueOnce(response({ ...artifact, origin: 'template', content: { ...reviewed, reference: { id: 'unfinished', version: 1 } } }));
-  const styles = await listStyles(scope);
+  const { styles } = await listStyles(scope);
 
   expect(styles.map(({ id, serverVersion, requiresReview }) => ({ id, serverVersion, requiresReview }))).toEqual([
     { id, serverVersion: 2, requiresReview: false },

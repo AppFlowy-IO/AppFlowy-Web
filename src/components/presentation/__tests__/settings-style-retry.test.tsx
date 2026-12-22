@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 test('retrying company styles keeps prompt administration open with its unsaved text', async () => {
-  jest.mocked(listStyles).mockRejectedValueOnce(new Error('Styles are unavailable')).mockResolvedValueOnce([]);
+  jest.mocked(listStyles).mockRejectedValueOnce(new Error('Styles are unavailable')).mockResolvedValueOnce({ styles: [], unreadable: false });
   render(<PresentationSettingsPanel />);
   await screen.findByText('Styles are unavailable');
   fireEvent.click(screen.getByRole('button', { name: 'Prompt administration' }));
@@ -51,7 +51,7 @@ test('retrying company styles keeps prompt administration open with its unsaved 
 });
 
 test('closes prompt administration for another workspace before it renders there', async () => {
-  jest.mocked(listStyles).mockResolvedValue([]);
+  jest.mocked(listStyles).mockResolvedValue({ styles: [], unreadable: false });
   const view = render(<PresentationSettingsPanel />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Prompt administration' }));

@@ -67,6 +67,11 @@ async function restoreDeckStyle(scope: PresentationScope, deck: SavedDeck, known
   return { ...deck, style };
 }
 
+/** The panel closed or the signed-in session ended, so the caller must stop. */
+function aborted(error: unknown, signal?: AbortSignal): boolean {
+  return !!signal?.aborted || (error instanceof DOMException && error.name === 'AbortError');
+}
+
 /** Read catalog metadata without rendering scenes for decks the user has not opened. */
 export async function listSavedDecks(scope: PresentationScope, signal?: AbortSignal): Promise<SavedDeckSummary[]> {
   const page = await listDecks(scope, undefined, 30, signal);
@@ -87,7 +92,7 @@ export async function listSavedDecks(scope: PresentationScope, signal?: AbortSig
           title: artifact.content.title, slideCount: artifact.content.slides.length,
         };
       } catch (error) {
-        if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+        if (aborted(error, signal)) throw error;
         // One unavailable artifact must not hide the other authorized catalog entries.
         decks[index] = {
           id: item.id, version: item.version, createdAt: item.createdAt,
@@ -103,25 +108,37 @@ export async function listSavedDecks(scope: PresentationScope, signal?: AbortSig
   return decks;
 }
 
-export async function listStyles(scope: Pick<PresentationScope, 'workspaceId'>, signal?: AbortSignal): Promise<PresentationStyle[]> {
+/** One unreadable template must not hide the others. */
+export async function listStyles(
+  scope: Pick<PresentationScope, 'workspaceId'>, signal?: AbortSignal
+): Promise<{ styles: PresentationStyle[]; unreadable: boolean }> {
   const styles: PresentationStyle[] = [];
+  let unreadable = false;
   let after: string | undefined;
 
   do {
     const page = await listStyleRecords(scope, after, 100, signal);
 
     for (let start = 0; start < page.items.length; start += 4) {
-      styles.push(...await Promise.all(page.items.slice(start, start + 4).map(async (item) => {
-        const record = await readArtifact<ReviewedStyle>(scope, item.id, item.version, signal);
+      const batch = await Promise.all(page.items.slice(start, start + 4).map(async (item) => {
+        try {
+          const record = await readArtifact<ReviewedStyle>(scope, item.id, item.version, signal);
 
-        return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', [], record.company ?? item.company);
-      })));
+          return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', [], record.company ?? item.company);
+        } catch (error) {
+          if (aborted(error, signal)) throw error;
+          unreadable = true;
+          return [];
+        }
+      }));
+
+      styles.push(...batch.flat());
     }
 
     after = page.nextCursor ?? undefined;
   } while (after);
 
-  return styles;
+  return { styles, unreadable };
 }
 
 /** The session selection is workspace-wide. Only restore a map in this page's authorized catalog. */
@@ -178,7 +195,7 @@ async function isOwnDeck(scope: PresentationScope, deck: ArtifactSummary, signal
 
     return !!generationJobId && await watchSlideProgress(scope, { id: generationJobId }, signal, () => undefined);
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (aborted(error, signal)) throw error;
     return false;
   }
 }
@@ -198,9 +215,21 @@ async function restorePageDeck(scope: PresentationScope, session: StoredSession 
     ? decks.filter((deck) => Date.parse(deck.createdAt) > Date.parse(session.updatedAt)).slice(0, UNOPENED_DECK_CHECKS) : [];
   const own = await Promise.all(candidates.map((deck) => isOwnDeck(scope, deck, signal)));
   const unopened = candidates.find((_, index) => own[index]);
-  const deck = unopened ?? selected ?? decks[0];
+  let unreadable = false;
 
-  return deck && { deck: await loadSavedDeck(scope, deck.id, deck.version, signal), unopened: !!unopened };
+  for (const item of [unopened, selected ?? decks[0]]) {
+    if (!item) continue;
+    try {
+      const deck = await loadSavedDeck(scope, item.id, item.version, signal);
+
+      return { deck, unopened: item === unopened, unreadable };
+    } catch (error) {
+      if (aborted(error, signal)) throw error;
+      unreadable = true;
+    }
+  }
+
+  return { unopened: false, unreadable };
 }
 
 /** The deck's source page is identified by its membership in that page's deck list. */
@@ -235,6 +264,8 @@ export interface LoadedPresentation {
   map?: MindMap; mapArtifact?: Artifact<MindMap>; deck?: SavedDeck;
   /** The deck finished after its panel closed, so the session still selects an older one. */
   unopened: boolean;
+  /** Tells the reader what was left out because it could not be read. Loading again may bring it back. */
+  unreadable: string;
 }
 export async function loadPresentation(scope: PresentationScope, signal?: AbortSignal, restoreDeck = false, restoreMap = true): Promise<LoadedPresentation> {
   const warnings: string[] = [];
@@ -245,7 +276,7 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
     // Do not invent revision zero: an inaccessible existing session cannot safely be overwritten.
     return undefined;
   });
-  const [status, session, styles, mapArtifact, restored] = await Promise.all([
+  const [status, session, templates, mapArtifact, restored] = await Promise.all([
     getPresentationStatus(scope, signal, restoreDeck ? slideLookup(scope) : undefined), sessionRead, listStyles(scope, signal),
     // The saved map pointer restores the independent mind-map view, not PPT guidance.
     restoreMap ? sessionRead.then((stored) => loadSavedMap(scope, stored?.payload.narrative, signal)) : undefined,
@@ -253,8 +284,12 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
   ]);
 
   return {
-    status, session, styles, warnings, map: mapArtifact?.content, mapArtifact,
+    status, session, styles: templates.styles, warnings, map: mapArtifact?.content, mapArtifact,
     deck: restored?.deck, unopened: !!restored?.unopened,
+    unreadable: [
+      restored?.unreadable && presentationMessage('deckUnreadable'),
+      templates.unreadable && presentationMessage('templatesUnreadable'),
+    ].filter(Boolean).join(' '),
   };
 }
 

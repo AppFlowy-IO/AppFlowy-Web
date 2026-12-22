@@ -279,6 +279,34 @@ test('a failed saved-deck lookup stops loading and can be retried', async () => 
   await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
 });
 
+test('an unreadable deck opens the settings with a retry that can bring it back', async () => {
+  const unreadable = 'We couldn’t open the latest presentation for this page.';
+
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], warnings: [], unreadable } as never);
+  open();
+  await screen.findByText(unreadable);
+  expect(screen.getByTestId('stage').textContent).toBe('setup');
+  expect(screen.queryByRole('alert')).toBeNull();
+  // Generating a new one stays possible.
+  expect(generateButton().disabled).toBe(false);
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [], deck } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+  expect(screen.queryByText(unreadable)).toBeNull();
+});
+
+test('a new presentation ends the notice about the one that could not be opened', async () => {
+  const unreadable = 'We couldn’t open the latest presentation for this page.';
+
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], warnings: [], unreadable } as never);
+  run.mockResolvedValue({ deck: { ...deck, id: 'new-deck' }, status });
+  open();
+  await screen.findByText(unreadable);
+  fireEvent.click(generateButton());
+  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+  expect(screen.queryByText(unreadable)).toBeNull();
+});
+
 test('a failed saved-map lookup returns to the page with a toast instead of a full-screen error', async () => {
   const toast = jest.spyOn(notify, 'error').mockImplementation(() => undefined);
   const onClose = jest.fn();
