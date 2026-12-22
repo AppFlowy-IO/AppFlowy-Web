@@ -50,6 +50,9 @@ export default function StyleSettings({
     };
   }, [scope.workspaceId]);
 
+  // A color input shows black for a color the template does not define. Save what it shows.
+  const textColor = draft?.serverStyle?.theme.textColor || '#000000';
+
   const updateTheme = (patch: Partial<Theme>) =>
     setDraft((current) =>
       current?.serverStyle
@@ -94,7 +97,7 @@ export default function StyleSettings({
         return;
       }
 
-      if (!draft.name.trim() || !/^#[\da-f]{6}$/i.test(draft.color) || !/^#[\da-f]{6}$/i.test(draft.background)) {
+      if (!draft.name.trim() || ![draft.color, draft.background, textColor].every((color) => /^#[\da-f]{6}$/i.test(color))) {
         setStatus('Enter a style name and valid six-digit colors.');
         return;
       }
@@ -102,7 +105,7 @@ export default function StyleSettings({
       const candidate = {
         ...draft,
         name: draft.name.trim(),
-        serverStyle: { ...draft.serverStyle, theme: { ...draft.serverStyle.theme, name: draft.name.trim() } },
+        serverStyle: { ...draft.serverStyle, theme: { ...draft.serverStyle.theme, name: draft.name.trim(), textColor } },
       };
       const saved = await reviewPresentationStyle(scope, candidate, signal, true);
 
@@ -243,6 +246,14 @@ export default function StyleSettings({
                     type='color'
                     value={draft.background}
                     onChange={(event) => updateTheme({ background: event.target.value })}
+                  />
+                </label>
+                <label className='ps-field'>
+                  Text color
+                  <input
+                    type='color'
+                    value={textColor}
+                    onChange={(event) => updateTheme({ textColor: event.target.value })}
                   />
                 </label>
               </div>
