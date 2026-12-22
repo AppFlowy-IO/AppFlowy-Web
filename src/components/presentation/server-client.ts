@@ -113,8 +113,8 @@ export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) 
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, method: 'DELETE', signal });
-export const readArtifact = <T = ServerSlidePlan | MindMap | ReviewedStyle>(scope: WorkspaceScope, id: string, version?: number, signal?: AbortSignal) =>
-  presentationRequest<Artifact<T>>({ url: `${base(scope)}/artifacts/${segment(id)}`, params: { version }, signal });
+export const readArtifact = <T = ServerSlidePlan | MindMap | ReviewedStyle>(scope: WorkspaceScope, id: string, version?: number, signal?: AbortSignal, skipTransportRetry?: boolean) =>
+  presentationRequest<Artifact<T>>({ url: `${base(scope)}/artifacts/${segment(id)}`, params: { version }, signal, skipTransportRetry });
 export const deleteArtifact = (scope: WorkspaceScope, id: string, expectedVersion: number, signal?: AbortSignal) =>
   presentationRequest<{ deleted: true }>({ url: `${base(scope)}/artifacts/${segment(id)}`, method: 'DELETE', params: { expectedVersion }, signal });
 export const listArtifactVersions = (scope: WorkspaceScope, id: string, before?: number, limit = 30, signal?: AbortSignal) =>

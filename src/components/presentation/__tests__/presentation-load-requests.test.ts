@@ -241,6 +241,16 @@ describe.each([['that marks own decks', true], ['of an older release', false]])(
       '/jobs/job-of-colleague-15/events', '/jobs/job-of-colleague-16/events', '/jobs/job-of-colleague-17/events',
     ]);
   });
+
+  test('does not wait for repeated reads of another member’s deck', async () => {
+    await serve([selected, deck('colleague', 13, false)]);
+    const reads = mockRequest.mock.calls.filter(([config]) => config.url.includes('colleague'));
+
+    // The app repeats a failed read for seven seconds. Only the deck that opens is worth that.
+    expect(reads).toHaveLength(marks ? 0 : 2);
+    expect(reads.every(([config]) => config.skipTransportRetry)).toBe(true);
+    expect(mockRequest.mock.calls.filter(([config]) => config.url.includes('selected')).some(([config]) => config.skipTransportRetry)).toBe(false);
+  });
 });
 
 describe('saved work that cannot be read', () => {

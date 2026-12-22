@@ -188,10 +188,10 @@ async function listPageDecks(scope: PresentationScope, signal?: AbortSignal): Pr
 }
 
 /** Only the author of a job can read its progress. A deck that cannot be checked counts as
- * somebody else's. */
+ * somebody else's. Repeated reads would hold up the panel for the deck of another member. */
 async function isOwnDeck(scope: PresentationScope, deck: ArtifactSummary, signal?: AbortSignal): Promise<boolean> {
   try {
-    const { generationJobId } = await readArtifact(scope, deck.id, deck.version, signal);
+    const { generationJobId } = await readArtifact(scope, deck.id, deck.version, signal, true);
 
     return !!generationJobId && await watchSlideProgress(scope, { id: generationJobId }, signal, () => undefined);
   } catch (error) {
