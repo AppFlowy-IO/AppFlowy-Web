@@ -61,7 +61,6 @@ import {
   pickExistingView,
   readDashboardSetting,
   readDatabaseViews,
-  readViewConditions,
   registerDashboardWorld,
   removeGlobalFilterTarget,
   rowColumnPitch,
@@ -1341,34 +1340,34 @@ export async function clickChartSegment(page: Page, widget: Locator, label: stri
     return;
   }
 
-  // Every slice has an anchor at the middle of its ring arc (drawn with the slice labels, once the
-  // entry animation has finished), whatever labels are shown and however large the ring is.
-  const anchor = widget.locator(`[data-testid="chart-donut-slice-anchor"][data-label="${label}"]`);
+  // Scrolling from a calendar can collapse its sticky header between hover and click.
+  // Keep the arc midpoint relative to the named path so Playwright checks the hit
+  // against that slice and follows it when the dashboard shifts.
+  const name = JSON.stringify(label);
+  const anchor = widget.locator(`[data-testid="chart-donut-slice-anchor"][data-label=${name}]`);
+  const selector = `.recharts-pie-sector path[name=${name}]`;
+  const slice = widget.locator(selector);
 
   await expect(anchor).toHaveCount(1, { timeout: USE_CASE_TIMEOUT });
-  await widget.locator('.recharts-pie').evaluate((element) => element.scrollIntoView({ block: 'center' }));
-  const point = await anchor.evaluate((element) => {
+  await slice.scrollIntoViewIfNeeded();
+  const position = await anchor.evaluate((element, selector) => {
     const surface = element.closest('svg');
+    const path = surface?.querySelector(selector);
+    const ring = surface?.querySelector('[data-testid="chart-donut-ring"]');
+    const transform = surface?.getScreenCTM();
 
-    if (!surface) return null;
-    const rect = surface.getBoundingClientRect();
-    const x = rect.x + Number(element.getAttribute('data-x'));
-    const y = rect.y + Number(element.getAttribute('data-y'));
-    const hit = document.elementFromPoint(x, y);
-    const sector = hit?.closest('.recharts-pie-sector');
-    // The anchors and the sectors both follow the slices in display order: the
-    // slice under the pointer must be this anchor's own, not a neighbour.
-    const anchors = Array.from(surface.querySelectorAll('[data-testid="chart-donut-slice-anchor"]'));
-    const sectors = Array.from(surface.querySelectorAll('.recharts-pie-sector'));
-    const sliceIndex = anchors.indexOf(element);
+    if (!ring || !path || !transform) throw new Error('Cannot locate the donut slice');
+    // Recharts adds the plot margin to the sector centre. The label anchors
+    // use the unshifted ring centre, which can put a thin slice out of reach.
+    const dx = Number(path.getAttribute('cx')) - Number(ring.getAttribute('cx'));
+    const dy = Number(path.getAttribute('cy')) - Number(ring.getAttribute('cy'));
+    const point = new DOMPoint(Number(element.dataset.x) + dx, Number(element.dataset.y) + dy).matrixTransform(transform);
+    const sector = path.getBoundingClientRect();
 
-    return { x, y, hits: Boolean(sector) && sliceIndex !== -1 && sectors[sliceIndex] === sector };
-  });
+    return { x: point.x - sector.x, y: point.y - sector.y };
+  }, selector);
 
-  if (!point) throw new Error(`Cannot locate the "${label}" slice`);
-  expect(point.hits, `the "${label}" slice is not under the pointer`).toBe(true);
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.click(point.x, point.y);
+  await slice.click({ position });
 }
 
 /** The chart drill-down (WP13): the dialog, or the phone sheet's content. */
@@ -1531,24 +1530,12 @@ async function primaryFieldId(page: Page, databaseId: string): Promise<string> {
   }, databaseId);
 }
 
-/**
- * Add a row through a grid widget's inline "+ New page" row (in the widget
- * body: the header's `+ New` tool opens a row page instead, WP09) and type its
- * name into the new row. A filtered widget opens the new row's page instead (its title
- * focused) so the row can be filled in. The widget's effective filters decide
- * (saved, private and global ones, WP07 P0-5), so with any filter active the
- * page is waited for briefly. `viewName` is a use-case view name or a fixture
- * widget label ("Tasks Grid").
- */
+/** Use the grid widget's "New page" button and type directly into the focused row title. */
 export async function addRowInWidget(page: Page, viewName: string, title: string) {
   const widget = widgetLocator(page, viewName);
   const database = fixtureDatabase(page, databaseForLabel(page, viewName));
   const viewId = viewIdForLabel(page, viewName);
   const before = await browserRowIds(page, database.databaseId, viewId);
-  const mayFilter =
-    (await readViewConditions(page, viewId)).filters.length > 0 ||
-    (await widget.getByTestId('database-actions-filter').getAttribute('data-active').catch(() => null)) === 'true' ||
-    (await page.locator('[data-testid="dashboard-global-filter-chip"][data-active="true"]').count()) > 0;
   const button = widget.getByTestId('dashboard-widget-body').getByTestId('grid-new-row');
 
   await button.scrollIntoViewIfNeeded();
@@ -1566,28 +1553,11 @@ export async function addRowInWidget(page: Page, viewName: string, title: string
     .not.toBe('');
   const cell = widget.getByTestId(`grid-cell-${rowId}-${await primaryFieldId(page, database.databaseId)}`);
   const titleInput = rowPage(page).getByTestId('row-title-input');
-  const opensPage =
-    mayFilter &&
-    (await titleInput
-      .waitFor({ state: 'visible', timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false));
 
-  if (opensPage) {
-    await titleInput.click();
-    await page.keyboard.type(title);
-    await expect(titleInput).toContainText(title);
-    await closeRowDetailWithEscape(page);
-    await expect(rowPage(page)).toHaveCount(0, { timeout: USE_CASE_TIMEOUT });
-  } else {
-    await cell.scrollIntoViewIfNeeded();
-    await cell.click();
-    const input = cell.locator('input, textarea, [contenteditable="true"]').first();
-
-    await expect(input).toBeVisible({ timeout: USE_CASE_TIMEOUT });
-    await input.fill(title);
-    await input.press('Enter');
-  }
+  await expect(titleInput).toBeFocused({ timeout: USE_CASE_TIMEOUT });
+  await page.keyboard.type(title);
+  await expect(titleInput).toContainText(title);
+  await closeRowDetailWithEscape(page);
 
   database.rowIds[title] = rowId;
   await expect(cell).toContainText(title, { timeout: USE_CASE_TIMEOUT });

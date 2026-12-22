@@ -2,7 +2,7 @@ import { TFunction } from 'i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useFieldSelector } from '@/application/database-yjs';
+import { parseRelationTypeOption, useFieldSelector } from '@/application/database-yjs';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as CountIcon } from '@/assets/icons/count.svg';
@@ -10,6 +10,16 @@ import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as TwoWayRelationIcon } from '@/assets/icons/two_way_relation.svg';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useRelationData } from '@/components/database/components/property/relation/useRelationData';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import {
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -26,7 +36,7 @@ import { Progress } from '@/components/ui/progress';
 import { SearchInput } from '@/components/ui/search-input';
 import { Switch } from '@/components/ui/switch';
 
-import { formatCandidatePath } from './relationDatabaseCandidates';
+import { RelationDatabaseLabel, useCurrentRelationCandidate } from './RelationDatabaseLabel';
 
 const RECIPROCAL_NAME_DEBOUNCE_MS = 300;
 
@@ -55,6 +65,7 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
     relationOption,
     relatedDatabaseId,
   } = useRelationData(fieldId);
+  const currentCandidate = useCurrentRelationCandidate(databaseCandidates);
   const [databaseQuery, setDatabaseQuery] = useState('');
   const filteredCandidates = useMemo(() => {
     const query = databaseQuery.trim().toLowerCase();
@@ -65,6 +76,9 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
   }, [databaseCandidates, databaseQuery]);
   const sourceLimit = relationOption?.source_limit ?? RelationLimit.NoLimit;
   const isTwoWay = Boolean(relationOption?.is_two_way);
+  const [updating, setUpdating] = useState(false);
+  const [confirmDisable, setConfirmDisable] = useState<string>();
+  const twoWayMenu = useRef<HTMLDivElement>(null);
   const twoWayDisabled = !relatedDatabaseId;
   const fieldName = field?.get(YjsDatabaseKey.name) ?? '';
 
@@ -77,7 +91,7 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
   // commit per change and silently drop `fieldName` from the dependencies.
   const [reciprocalDraft, setReciprocalDraft] = useState<string | null>(null);
   const [seededFrom, setSeededFrom] = useState(persistedReciprocalName);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingRename = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void }>();
 
   if (persistedReciprocalName !== seededFrom) {
     setSeededFrom(persistedReciprocalName);
@@ -86,41 +100,57 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
 
   const reciprocalName = reciprocalDraft ?? persistedReciprocalName;
 
-  useEffect(
-    () => () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    },
-    []
-  );
+  const flushRename = useCallback(() => {
+    const pending = pendingRename.current;
 
-  const handleReciprocalNameChange = useCallback(
-    (value: string) => {
-      setReciprocalDraft(value);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingRename.current = undefined;
+    pending.save();
+  }, []);
 
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      // Desktop debounces the write and ignores empty input.
-      if (!value) return;
+  // Radix can unmount the input on an outside click before the browser fires blur.
+  useEffect(() => flushRename, [flushRename]);
 
-      debounceRef.current = setTimeout(() => {
-        void onUpdateTypeOption({ reciprocal_field_name: value });
-      }, RECIPROCAL_NAME_DEBOUNCE_MS);
-    },
-    [onUpdateTypeOption]
-  );
+  const handleReciprocalNameChange = (value: string) => {
+    setReciprocalDraft(value);
+    clearTimeout(pendingRename.current?.timer);
+    pendingRename.current = undefined;
+    const name = value.trim();
 
-  const handleToggleTwoWay = useCallback(() => {
-    if (twoWayDisabled) return;
+    if (!name || name === persistedReciprocalName || !field) return;
+    pendingRename.current = {
+      timer: setTimeout(flushRename, RECIPROCAL_NAME_DEBOUNCE_MS),
+      save: () => {
+        const current = parseRelationTypeOption(field);
 
-    if (isTwoWay) {
-      void onUpdateTypeOption({ is_two_way: false });
-      return;
+        if (
+          !current.is_two_way ||
+          current.database_id !== relatedDatabaseId ||
+          current.reciprocal_field_id !== relationOption?.reciprocal_field_id ||
+          current.reciprocal_field_name !== relationOption?.reciprocal_field_name
+        ) {
+          return;
+        }
+
+        void onUpdateTypeOption({ reciprocal_field_name: name });
+      },
+    };
+  };
+
+  const updateTwoWay = async (enabled: boolean) => {
+    if (twoWayDisabled || updating) return;
+    setUpdating(true);
+    try {
+      await onUpdateTypeOption(
+        enabled
+          ? { is_two_way: true, reciprocal_field_name: relationOption?.reciprocal_field_name || fieldName }
+          : { is_two_way: false }
+      );
+    } finally {
+      setUpdating(false);
     }
-
-    void onUpdateTypeOption({
-      is_two_way: true,
-      reciprocal_field_name: relationOption?.reciprocal_field_name || fieldName,
-    });
-  }, [fieldName, isTwoWay, onUpdateTypeOption, relationOption?.reciprocal_field_name, twoWayDisabled]);
+  };
 
   return (
     <>
@@ -183,16 +213,7 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
                         iconSize={20}
                         view={candidate.displayView}
                       />
-                      <span className={'flex min-w-0 flex-1 flex-col'}>
-                        <span className={'truncate'}>
-                          {candidate.displayView.name || t('menuAppHeader.defaultNewPageName')}
-                        </span>
-                        {candidate.path.length > 0 ? (
-                          <span className={'line-clamp-2 text-xs text-text-secondary'}>
-                            {formatCandidatePath(candidate.path)}
-                          </span>
-                        ) : null}
-                      </span>
+                      <RelationDatabaseLabel candidate={candidate} current={currentCandidate} />
                       {candidate.databaseId === relatedDatabaseId && <DropdownMenuItemTick />}
                     </DropdownMenuItem>
                   ))
@@ -228,7 +249,15 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
         </DropdownMenuSub>
 
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={twoWayDisabled}>
+          <DropdownMenuSubTrigger
+            disabled={twoWayDisabled}
+            onPointerLeave={(event) => {
+              // A direct jump into the submenu must not move focus back to the outer menu.
+              if (event.relatedTarget instanceof Node && twoWayMenu.current?.contains(event.relatedTarget)) {
+                event.preventDefault();
+              }
+            }}
+          >
             <TwoWayRelationIcon className='h-5 w-5 shrink-0 text-icon-primary' />
             <span className='flex-1'>{t('grid.relation.twoWayRelation')}</span>
             <RowValue>
@@ -237,19 +266,20 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
           </DropdownMenuSubTrigger>
           <DropdownMenuPortal>
             {/* `_TwoWayRelationPopoverContent`: 320 wide, unpadded shell. */}
-            <DropdownMenuSubContent className={'w-[320px] p-0'}>
+            <DropdownMenuSubContent ref={twoWayMenu} className={'w-[320px] p-0'}>
               <div className={'px-2 pt-2'}>
-                <div
-                  className={'flex min-h-[32px] cursor-pointer items-center gap-[10px] rounded-300 px-2 py-1 text-sm'}
-                  onClick={handleToggleTwoWay}
-                >
+                <label className='flex min-h-[32px] cursor-pointer items-center gap-[10px] rounded-300 px-2 py-1 text-sm'>
                   <span className='flex-1'>{t('grid.relation.enable')}</span>
                   <Switch
                     checked={isTwoWay}
                     data-testid='relation-two-way-enable'
-                    onCheckedChange={handleToggleTwoWay}
+                    disabled={twoWayDisabled || updating}
+                    onCheckedChange={(enabled) => {
+                      if (enabled) void updateTwoWay(true);
+                      else setConfirmDisable(relationOption?.reciprocal_field_id ?? '');
+                    }}
                   />
-                </div>
+                </label>
               </div>
               <DropdownMenuSeparator />
               <div className={'px-4 pb-4 pt-1'}>
@@ -259,15 +289,36 @@ function RelationPropertyMenuContent({ fieldId }: { fieldId: string }) {
                 <Input
                   data-testid='relation-reciprocal-name'
                   value={reciprocalName}
-                  disabled={!isTwoWay}
+                  disabled={!isTwoWay || updating}
                   onChange={(event) => handleReciprocalNameChange(event.target.value)}
-                  onKeyDown={(event) => event.stopPropagation()}
+                  onBlur={flushRename}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) flushRename();
+                  }}
                 />
               </div>
             </DropdownMenuSubContent>
           </DropdownMenuPortal>
         </DropdownMenuSub>
       </DropdownMenuGroup>
+      <AlertDialog
+        open={isTwoWay && confirmDisable === (relationOption?.reciprocal_field_id ?? '')}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDisable(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('grid.relation.disableTwoWayRelationTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('grid.relation.disableTwoWayRelationDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('button.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void updateTwoWay(false)}>{t('button.confirm')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

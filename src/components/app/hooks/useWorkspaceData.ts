@@ -35,7 +35,7 @@ import {
 } from '@/components/app/outline/sidebarRevalidation';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { notification } from '@/proto/messages';
-import { createDeduplicatedNoArgsRequest, createDeduplicatedRequest } from '@/utils/deduplicateRequest';
+import { createDeduplicatedRequest } from '@/utils/deduplicateRequest';
 import { Log } from '@/utils/log';
 import { normalizeAppRouteId } from '@/utils/url';
 
@@ -614,6 +614,7 @@ export function useWorkspaceData() {
   const permissionRefreshRevisionRef = useRef(0);
 
   const mentionableUsersRef = useRef<WorkspaceSnapshot<MentionablePerson[]>>();
+  const rosterRevision = useRef(0);
 
   if (currentWorkspaceIdRef.current !== currentWorkspaceId) {
     currentWorkspaceIdRef.current = currentWorkspaceId;
@@ -3072,8 +3073,28 @@ export function useWorkspaceData() {
     [favoriteViews, loadFavoriteViews, loadRecentViews, outline, recentViews]
   );
 
-  // Load mentionable users
-  const _loadMentionableUsers = useCallback(async () => {
+  // Clear the snapshot before subscribers ask for a changed person. A request already in
+  // flight belongs to the previous roster and must not fill the new cache.
+  useEffect(() => {
+    if (!eventEmitter) return;
+    const invalidate = () => {
+      rosterRevision.current += 1;
+      mentionableUsersRef.current = undefined;
+    };
+
+    const handleRosterChanged = (change?: notification.IMentionablePersonListChanged) => {
+      if (!change?.pageMention) invalidate();
+    };
+
+    eventEmitter.prependListener(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, handleRosterChanged);
+    eventEmitter.prependListener(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, invalidate);
+    return () => {
+      eventEmitter.off(APP_EVENTS.MENTIONABLE_PERSON_LIST_CHANGED, handleRosterChanged);
+      eventEmitter.off(APP_EVENTS.WORKSPACE_MEMBER_PROFILE_CHANGED, invalidate);
+    };
+  }, [eventEmitter]);
+
+  const _loadMentionableUsers = useCallback(async (revision: number) => {
     if (!currentWorkspaceId) {
       throw new Error('No workspace found');
     }
@@ -3084,7 +3105,7 @@ export function useWorkspaceData() {
       const res = await WorkspaceService.getMentionableUsers(currentWorkspaceId);
 
       if (isStaleWorkspaceRequest(currentWorkspaceId, workspaceRevision)) return [];
-      if (res) {
+      if (res && revision === rosterRevision.current) {
         mentionableUsersRef.current = { workspaceId: currentWorkspaceId, revision: workspaceRevision, value: res };
       }
 
@@ -3096,7 +3117,9 @@ export function useWorkspaceData() {
   }, [currentWorkspaceId, isStaleWorkspaceRequest, workspaceRevision]);
 
   const loadMentionableUsers = useMemo(() => {
-    return createDeduplicatedNoArgsRequest(_loadMentionableUsers);
+    const load = createDeduplicatedRequest(_loadMentionableUsers);
+
+    return () => load(rosterRevision.current);
   }, [_loadMentionableUsers]);
 
   // Get mention user

@@ -32,12 +32,17 @@ import { getErrorMessage } from '@/utils/errors';
 import { applyAudioTranscript, updateMeetingData } from './ai-meeting.import';
 import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
 
+function clearUsageError(error: unknown) {
+  return error instanceof AudioTranscriptionError && error.code === 'usageFailed' ? undefined : error;
+}
+
 export function useAIMeetingImport({
   blockId,
   data,
   transcriptBlockId,
   transcriptTabIndex = 1,
   hasTranscript,
+  isEmptyMeeting,
   readOnly,
   enabled,
   onFinished,
@@ -47,6 +52,7 @@ export function useAIMeetingImport({
   transcriptBlockId?: string;
   transcriptTabIndex?: number;
   hasTranscript: boolean;
+  isEmptyMeeting: boolean;
   readOnly: boolean;
   enabled: boolean;
   onFinished: () => void;
@@ -76,6 +82,9 @@ export function useAIMeetingImport({
   }, [data, onFinished, readOnly, transcriptBlockId]);
   const busy = stage !== 'idle';
   const available = Boolean(workspaceId && transcriptBlockId && enabled && !readOnly);
+  // Only the hosted audio picker needs a preview of the remaining minutes.
+  // Opening a saved meeting or resuming a submitted job consumes no new minutes.
+  const shouldCheckUsage = available && hosted && isEmptyMeeting;
   const recordingTooLong = error instanceof AudioTranscriptionError && error.code === 'recordingTooLong';
   const needsMoreMinutes = quotaExceeded || recordingTooLong;
   const getMeetingSubscriptions = useCallback(async () => {
@@ -93,7 +102,7 @@ export function useAIMeetingImport({
   const canUpgrade = Boolean(getSubscriptions) && canUpgradeTranscriptionToPro(hosted, activeSubscriptionPlan);
 
   const reloadUsage = useCallback(async () => {
-    if (!available || !mounted.current) return;
+    if (!shouldCheckUsage || !mounted.current) return;
     usageRequest.current?.abort();
     const controller = new AbortController();
 
@@ -104,15 +113,13 @@ export function useAIMeetingImport({
       if (!mounted.current || controller.signal.aborted) return;
       setUsage(next);
       setQuotaExceeded(transcriptionUsage(next).exhausted);
-      setError((previous: unknown) =>
-        previous instanceof AudioTranscriptionError && previous.code === 'usageFailed' ? undefined : previous
-      );
+      setError(clearUsageError);
     } catch (failure) {
       if (!mounted.current || controller.signal.aborted) return;
       setError(new AudioTranscriptionError('usageFailed', failure));
       setErrorDismissed(false);
     }
-  }, [available, workspaceId]);
+  }, [shouldCheckUsage, workspaceId]);
 
   useEffect(() => {
     attempt.current++;
@@ -137,16 +144,23 @@ export function useAIMeetingImport({
   }, [blockId, editor, workspaceId]);
 
   useEffect(() => {
+    if (!shouldCheckUsage) {
+      setUsage(undefined);
+      setQuotaExceeded(false);
+      setError(clearUsageError);
+      return;
+    }
+
     void reloadUsage();
     return () => usageRequest.current?.abort();
-  }, [blockId, editor, reloadUsage]);
+  }, [blockId, editor, reloadUsage, shouldCheckUsage]);
   useEffect(() => {
-    if (!available || !quotaExceeded || busy) return;
+    if (!shouldCheckUsage || !quotaExceeded || busy) return;
     const refresh = () => { void reloadUsage(); };
 
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [available, busy, quotaExceeded, reloadUsage]);
+  }, [busy, quotaExceeded, reloadUsage, shouldCheckUsage]);
   useEffect(() => {
     setLanguageState(data.transcript_language || defaultTranscriptLanguage(workspaceId));
   }, [data.transcript_language, workspaceId]);
@@ -242,7 +256,6 @@ export function useAIMeetingImport({
         if (currentData.transcript_id !== result.id || !transcript || Node.string(transcript).trim()) return;
         if (!applyAudioTranscript(editor, blockId, targetId, result)) return;
         latest.current.onFinished();
-        void reloadUsage();
       } catch (failure) {
         if (!mounted.current || attempt.current !== id) return;
         if (failure instanceof DOMException && failure.name === 'AbortError') return;
@@ -255,7 +268,7 @@ export function useAIMeetingImport({
         }
       }
     },
-    [available, blockId, createSession, editor, language, reloadUsage, t, transcriptTabIndex]
+    [available, blockId, createSession, editor, language, t, transcriptTabIndex]
   );
 
   useEffect(() => {

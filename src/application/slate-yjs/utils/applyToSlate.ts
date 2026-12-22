@@ -1,15 +1,15 @@
 import isEqual from 'lodash-es/isEqual';
 import { Editor, Element, Path } from 'slate';
-import { YEvent, YMapEvent, YTextEvent } from 'yjs';
+import { Array as YArray, YArrayEvent, YEvent, YMapEvent, YTextEvent } from 'yjs';
 
 import { YjsEditor } from '@/application/slate-yjs';
-import { hasDirectBlockText } from '@/application/slate-yjs/command/const';
 import { BlockJson } from '@/application/slate-yjs/types';
 import { applyTextYEvent } from '@/application/slate-yjs/utils/applyTextToSlate';
-import { blockToSlateNode, deltaInsertToSlateNode } from '@/application/slate-yjs/utils/convert';
+import { blockTextToSlateNode, blockToSlateNode, webBlock } from '@/application/slate-yjs/utils/convert';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
-import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getText } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, YBlock, YjsEditorKey } from '@/application/types';
+import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
+import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
+import { BlockData, BlockType, YBlock, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,6 +56,10 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
       applyUpdateBlockYEvent(editor, blockId, event as YMapEvent<unknown>);
     }
 
+    if (path.length === 4 && path[2] === YjsEditorKey.children_map && event instanceof YArrayEvent) {
+      applyTableMove(editor, event);
+    }
+
     // Handle text content changes (document.meta.text_map[textId])
     if (path.length === 4 && path[0] === 'document' && path[1] === 'meta' && path[2] === 'text_map') {
       const textId = path[3] as string;
@@ -79,8 +83,10 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
 function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapEvent<unknown>) {
   const { target } = event;
   const block = target as YBlock;
-  const newType = block.get(YjsEditorKey.block_type);
-  const newData = dataStringTOJson(block.get(YjsEditorKey.block_data));
+  const { type: newType, data: newData } = webBlock(
+    block.get(YjsEditorKey.block_type),
+    dataStringTOJson(block.get(YjsEditorKey.block_data)) as BlockData
+  );
   const entry = findSlateEntryByBlockId(editor, blockId);
 
   if (!entry) {
@@ -106,6 +112,36 @@ function applyUpdateBlockYEvent(editor: YjsEditor, blockId: string, event: YMapE
   if (!isEqual(oldData, newData)) {
     newProperties.data = newData;
     oldProperties.data = oldData;
+  }
+
+  // Promotion of a legacy delta creates the Y.Text in this transaction. Yjs
+  // does not emit a per-character event for newly created or restored text.
+  if ((oldData.delta || newData?.delta) && !isEqual(oldData.delta, newData?.delta)) {
+    const externalId = block.get(YjsEditorKey.block_external_id);
+    const textMap = getTextMap(editor.sharedRoot);
+
+    // An existing external text sends its own character events. Only project a
+    // complete row when reading the legacy delta or switching text storage.
+    const storageChanged = Array.from(event.transaction.changed).some(
+      ([type, keys]) => Object.is(type, textMap) && keys.has(externalId)
+    );
+
+    // The local edit may already have split a leaf for a mark. Rebuilding
+    // the row here would invalidate its pending Slate paths.
+    if (event.transaction.origin !== LEGACY_TEXT_PROMOTION && (!textMap.has(externalId) || storageChanged)) {
+      const textRow = blockTextToSlateNode({ ...node, type: newType, data: newData }, externalId, editor.sharedRoot);
+      const previous = node.children[0];
+
+      if (textRow && !isEqual(textRow, previous)) {
+        const textPath = [...path, 0];
+
+        if (Element.isElement(previous) && previous.type === YjsEditorKey.text) {
+          editor.apply({ type: 'remove_node', path: textPath, node: previous });
+        }
+
+        editor.apply({ type: 'insert_node', path: textPath, node: textRow });
+      }
+    }
   }
 
   if (Object.keys(newProperties).length === 0) {
@@ -261,43 +297,7 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
   const index = parentChildren.toArray().findIndex((child) => child === key);
 
   const slateNode = blockToSlateNode(block.toJSON() as BlockJson);
-  const textId = block.get(YjsEditorKey.block_external_id);
-  // Match traverseBlock when inserting into an already connected editor.
-  // Legacy containers can have an unused YText; rendering it adds a blank row.
-  const yText = hasDirectBlockText(slateNode.type as BlockType) ? getText(textId, editor.sharedRoot) : undefined;
-  let textNode: Element | undefined;
-
-  Log.debug(`📊 Block creation details:`, {
-    key,
-    parentId,
-    index,
-    textId,
-    yTextFound: !!yText,
-    slateNodeType: slateNode.type,
-  });
-
-  if (yText) {
-    const delta = yText?.toDelta();
-    const slateDelta = delta.flatMap(deltaInsertToSlateNode);
-
-    if (slateDelta.length === 0) {
-      slateDelta.push({
-        text: '',
-      });
-    }
-
-    textNode = {
-      textId,
-      type: YjsEditorKey.text,
-      children: slateDelta,
-    };
-
-    Log.debug(`📝 Text node created:`, {
-      textId,
-      deltaLength: delta.length,
-      slateDeltaLength: slateDelta.length,
-    });
-  }
+  const textNode = blockTextToSlateNode(slateNode, block.get(YjsEditorKey.block_external_id), editor.sharedRoot);
 
   let path = [index];
 
@@ -396,4 +396,63 @@ function handleDeleteNode(editor: YjsEditor, key: string) {
   });
 
   Log.debug(`✅ Block deleted successfully: ${key}`);
+}
+
+// Reordering preserves block identities, so there is no block add/delete event.
+// Project the changed child order for local, remote and history transactions.
+function applyTableMove(editor: YjsEditor, event: YArrayEvent<string>) {
+  if (!event.changes.added.size || !event.changes.deleted.size) return;
+  const order = (event.target as YArray<string>).toArray();
+  const first = order[0] && getBlock(order[0], editor.sharedRoot);
+
+  if (!first) return;
+  const type = first.get(YjsEditorKey.block_type);
+
+  if (type !== BlockType.SimpleTableRowBlock && type !== BlockType.SimpleTableCellBlock) return;
+  const parent = findSlateEntryByBlockId(editor, first.get(YjsEditorKey.block_parent));
+
+  if (!parent) return;
+  const children = parent[0].children.flatMap((child, index) =>
+    Element.isElement(child) && child.type === type ? [{ id: child.blockId, index }] : []
+  );
+  const ids = children.map((child) => child.id);
+  const members = new Set(ids);
+
+  if (
+    ids.length !== order.length ||
+    members.size !== order.length ||
+    new Set(order).size !== order.length ||
+    !order.every((id) => members.has(id))
+  )
+    return;
+  // A single drag can cross hundreds of rows. Move the reinserted ID once,
+  // instead of shifting each intervening sibling in its own Slate operation.
+  const inserted = event.changes.delta.flatMap((part) => (Array.isArray(part.insert) ? part.insert : []));
+
+  if (inserted.length === 1) {
+    const from = ids.indexOf(inserted[0]);
+    const to = order.indexOf(inserted[0]);
+
+    if (from >= 0 && to >= 0 && from !== to) {
+      editor.apply({
+        type: 'move_node',
+        path: [...parent[1], children[from].index],
+        newPath: [...parent[1], children[to].index],
+      });
+      ids.splice(to, 0, ...ids.splice(from, 1));
+    }
+  }
+
+  for (const [i, id] of order.entries()) {
+    if (ids[i] === id) continue;
+    const from = ids.indexOf(id, i);
+
+    if (from < 0) return;
+    editor.apply({
+      type: 'move_node',
+      path: [...parent[1], children[from].index],
+      newPath: [...parent[1], children[i].index],
+    });
+    ids.splice(i, 0, ...ids.splice(from, 1));
+  }
 }

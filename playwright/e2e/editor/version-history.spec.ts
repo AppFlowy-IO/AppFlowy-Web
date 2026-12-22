@@ -266,6 +266,7 @@ test.describe.skip('Document Version History', () => {
       await expect(VersionHistorySelectors.restoreButton(page)).toBeVisible();
       await expect(VersionHistorySelectors.restoreButton(page)).toBeEnabled();
       await VersionHistorySelectors.restoreButton(page).click();
+      await page.getByTestId('version-history-confirm-restore').click();
 
       testLog.step(7, 'Wait for restore to complete');
       // After a successful restore the modal closes.
@@ -318,7 +319,7 @@ test.describe.skip('Document Version History', () => {
 
       testLog.step(7, 'Assert dialog description explains the external revert');
       await expect(RevertedDialogSelectors.dialog(page)).toContainText(
-        'This page was restored to a previous version from another device.'
+        'This page was restored to an earlier version from Version history.'
       );
 
       testLog.step(8, 'Assert "Got it" dismiss button is visible and labeled correctly');
@@ -377,6 +378,7 @@ test.describe.skip('Document Version History', () => {
       await expect(VersionHistorySelectors.restoreButton(page)).toBeVisible();
       await expect(VersionHistorySelectors.restoreButton(page)).toBeEnabled();
       await VersionHistorySelectors.restoreButton(page).click();
+      await page.getByTestId('version-history-confirm-restore').click();
 
       testLog.step(5, 'Wait for the version history modal to close (restore complete)');
       await expect(VersionHistorySelectors.modal(page)).not.toBeVisible({ timeout: 30000 });

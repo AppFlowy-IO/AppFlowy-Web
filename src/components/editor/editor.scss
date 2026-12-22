@@ -16,6 +16,11 @@
     }
   }
 
+  // Reserve the same space before and after the lazy carousel module arrives.
+  .gallery-block .carousel-container {
+    @apply h-[600px] max-sm:h-[360px];
+  }
+
 }
 
 .block-element--dragging {
@@ -50,6 +55,10 @@
 
 
 .block-element.selected {
+  &[data-block-type="document_breadcrumb"] {
+    @apply bg-fill-theme-select;
+  }
+
   &:not([data-block-type="table"]):not([data-block-type="simple_table"]):not([data-block-type="grid"]):not([data-block-type="board"]):not([data-block-type="calendar"]):not([data-block-type="list"]) {
     &[data-block-type="paragraph"],
     &[data-block-type="todo_list"],
@@ -167,6 +176,26 @@
   }
 }
 
+#body .hover-controls.breadcrumb-controls {
+  @apply h-7 pr-2;
+
+  > .hover-controls-placeholder {
+    display: none;
+  }
+
+  > div {
+    @apply gap-0;
+  }
+
+  button {
+    @apply h-5 w-5 p-0 text-text-secondary;
+
+    svg {
+      @apply h-5 w-5;
+    }
+  }
+}
+
 #body .hover-controls.callout-controls,
 #body .hover-controls.callout-body-controls {
   height: 28px;
@@ -192,7 +221,7 @@
 }
 
 // Both MUI and UI buttons are used here; keep their icon slots and row spacing identical.
-#body .text-block-menu,
+#body .block-controls-menu,
 #body .block-turn-into-menu {
   > button {
     min-height: 32px;
@@ -211,6 +240,11 @@
   > button > .MuiButton-startIcon {
     margin-left: 0;
     margin-right: 8px;
+
+    > svg {
+      width: 20px;
+      height: 20px;
+    }
   }
 
   > .MuiDivider-root {
@@ -241,77 +275,51 @@ td[data-block-type="simple_table_cell"] {
   }
 
   .block-element[data-block-type="link_preview"],
-  .link-preview-block,
-  .link-preview-card,
-  .link-preview-not-found,
-  .link-preview-content {
+  .bookmark-card {
     min-width: 0;
     max-width: 100%;
-  }
-
-  .block-element[data-block-type="link_preview"],
-  .link-preview-block,
-  .link-preview-card {
     width: 100%;
     box-sizing: border-box;
   }
 
-  .link-preview-block {
-    container-type: inline-size;
+  .bookmark-card:not(.bookmark-card-embed) {
+    height: auto;
   }
 
-  .link-preview-card {
-    overflow: hidden;
-  }
-
-  .link-preview-card-bookmark {
-    gap: 8px;
-    padding: 8px;
-  }
-
-  .link-preview-card-bookmark .link-preview-image,
-  .link-preview-card-bookmark .link-preview-empty-thumb {
+  .bookmark-card:not(.bookmark-card-embed) .bookmark-thumbnail {
     width: min(96px, 40%);
+    flex: 0 1 auto;
     min-width: 0;
-    flex-shrink: 1;
+    height: auto;
   }
 
-  .link-preview-title,
-  .link-preview-description,
-  .link-preview-url {
-    overflow: hidden;
+  .bookmark-title,
+  .bookmark-description,
+  .bookmark-url {
     overflow-wrap: anywhere;
-    text-overflow: ellipsis;
-    white-space: normal !important;
-    word-break: break-word;
-  }
-
-  .link-preview-url {
     white-space: normal;
   }
 
-  .link-preview-card-embed .link-preview-embed-image {
+  .bookmark-card-embed .bookmark-thumbnail {
     max-height: 220px;
   }
 
   @container (max-width: 260px) {
-    .link-preview-card-bookmark {
-      align-items: stretch;
+    .bookmark-card {
       flex-direction: column;
     }
 
-    .link-preview-card-bookmark .link-preview-image,
-    .link-preview-card-bookmark .link-preview-empty-thumb {
+    .bookmark-card:not(.bookmark-card-embed) .bookmark-thumbnail {
       aspect-ratio: 1.91 / 1;
       flex: none;
-      height: auto;
       max-height: 160px;
       width: 100%;
     }
 
-    .link-preview-card-bookmark .link-preview-content {
+    .bookmark-details {
       flex: none;
-      justify-content: flex-start;
+      gap: 8px;
+      padding: 8px;
     }
   }
 }
@@ -368,7 +376,9 @@ td[data-block-type="simple_table_cell"] {
   }
 }
 
-.block-element .collapsed .block-element {
+// Find decorates hidden text too. Reveal the active match's ancestors only
+// while it is selected, without changing the document's saved toggle state.
+.block-element .collapsed:not(:has(.block-element .search-match-highlight-current)) .block-element {
   display: none !important;
 }
 
@@ -589,17 +599,20 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   }
 }
 
+// A foreground tint remains visible over opaque media without intercepting viewer controls.
 .highlight-block {
-  animation: blink-bg 1s ease-in-out infinite;
+  position: relative;
+  isolation: isolate;
 
-}
-
-@keyframes blink-bg {
-  from, to {
-    background-color: unset;
-  }
-  50% {
-    background-color: var(--content-blue-100);
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--content-blue-400, #00bcf0);
+    opacity: .18;
+    pointer-events: none;
+    z-index: 20;
   }
 }
 
@@ -689,7 +702,7 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
 
 }
 
-.text-block-menu-paper.MuiPaper-root,
+.block-controls-menu-paper.MuiPaper-root,
 .callout-menu-paper.MuiPaper-root,
 .block-turn-into-paper.MuiPaper-root {
   border: 1px solid var(--border-primary);
@@ -984,7 +997,18 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   > .quote-content {
     width: 100%;
 
-    > .text-element {
+    // Inset the entire line, including any list marker. Table cells
+    // already apply the rail inset to the child block itself.
+    > .text-element,
+    &:not([data-block-type='simple_table_cell'] *, [data-block-type='table/cell'] *)
+      > .block-element:is(
+        [data-block-type='paragraph'],
+        [data-block-type='bulleted_list'],
+        [data-block-type='numbered_list'],
+        [data-block-type='todo_list']
+      )
+      > div
+      > .text-element {
       padding: 2px;
       padding-inline-start: 26px;
     }
@@ -1105,5 +1129,41 @@ span[data-slate-placeholder="true"]:not(.inline-block-content) {
   &:hover > [data-file-actions],
   &:focus-within > [data-file-actions] {
     opacity: 1;
+  }
+}
+
+#body .hover-controls.divider-controls {
+  height: 28px;
+  padding-inline: 0 8px;
+
+  > .hover-controls-placeholder {
+    display: none;
+  }
+
+  > div {
+    gap: 0;
+  }
+
+  button {
+    width: 28px;
+    height: 28px;
+    padding: 4px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+
+    &:hover, &[aria-expanded='true'] {
+      background: var(--fill-content-hover);
+    }
+  }
+
+  .divider-add-icon, .divider-drag-icon {
+    width: 20px;
+    height: 20px;
+    background: currentColor;
+    mask: url('../../assets/icons/divider/plus.svg') center no-repeat;
+  }
+
+  .divider-drag-icon {
+    mask-image: url('../../assets/icons/divider/drag.svg');
   }
 }

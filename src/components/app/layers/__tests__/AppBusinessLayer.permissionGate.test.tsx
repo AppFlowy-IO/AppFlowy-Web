@@ -2,7 +2,7 @@ import EventEmitter from 'events';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useContext, useState, type MutableRefObject, type ReactNode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
@@ -26,6 +26,7 @@ import { usePageOperations } from '@/components/app/hooks/usePageOperations';
 import { useRowOperations } from '@/components/app/hooks/useRowOperations';
 import { useViewOperations } from '@/components/app/hooks/useViewOperations';
 import { useWorkspaceData } from '@/components/app/hooks/useWorkspaceData';
+import RecentViews from '@/components/app/search/RecentViews';
 import {
   clearMentionLocalIndex,
   EMPTY_MENTION_LOCAL_SNAPSHOT,
@@ -74,6 +75,7 @@ jest.mock('@/components/app/contexts/AuthInternalContext', () => ({
 
 jest.mock('@/components/app/contexts/SyncInternalContext', () => ({
   useSyncInternal: jest.fn(),
+  useSyncInternalOptional: () => undefined,
 }));
 
 jest.mock('@/components/app/hooks/useDatabaseOperations', () => ({
@@ -96,6 +98,9 @@ jest.mock('@/components/app/hooks/useWorkspaceData', () => ({
   useWorkspaceData: jest.fn(),
 }));
 
+const loadOutline = jest.fn();
+const loadFavoriteViews = jest.fn();
+const loadViewChildren = jest.fn();
 const workspaceId = '00000000-0000-4000-8000-000000000000';
 const routeViewId = '00000000-0000-4000-8000-000000000001';
 const modalViewId = '00000000-0000-4000-8000-000000000002';
@@ -229,19 +234,25 @@ function renderBusinessLayer(
   outline: View[],
   modalTargetId = modalViewId,
   child: ReactNode = <NavigationProbe modalTargetId={modalTargetId} />,
-  trashList: View[] = []
+  trashList: View[] = [],
+  favoriteViews: View[] = []
 ) {
   const stableOutlineRef = { current: outline } as MutableRefObject<View[]>;
 
-  (useWorkspaceData as jest.Mock).mockReturnValue({
+  const workspaceData = {
     outline,
-    favoriteViews: [],
+    favoriteViews,
+    loadOutline,
+    loadFavoriteViews,
+    loadViewChildren,
     recentViews: [],
     trashList,
     workspaceDatabases: {},
     stableOutlineRef,
     loadedViewIds: new Set<string>(),
-  });
+  };
+
+  (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData);
   (useSyncInternal as jest.Mock).mockReturnValue({
     eventEmitter,
     awarenessMap: {},
@@ -251,13 +262,15 @@ function renderBusinessLayer(
     syncAllToServer: jest.fn(),
   });
 
-  return render(
+  render(
     <MemoryRouter initialEntries={[`/${routeViewId}`]}>
       <Routes>
         <Route path={'/:viewId'} element={<AppBusinessLayer>{child}</AppBusinessLayer>} />
       </Routes>
     </MemoryRouter>
   );
+
+  return workspaceData;
 }
 
 describe('AppBusinessLayer permission gates', () => {
@@ -731,6 +744,38 @@ describe('AppBusinessLayer permission gates', () => {
     expect(deleteCollabDB).toHaveBeenCalledWith(modalDatabaseId, { destroyDoc: true });
   });
 
+  it('keeps the child permission when the database already open is opened again', async () => {
+    const databaseChild: View = {
+      ...createView(effectiveModalViewId),
+      layout: ViewLayout.Grid,
+      extra: { database_id: modalDatabaseId, is_space: false },
+      parent_view_id: modalViewId,
+    };
+    const modalContainer: View = {
+      ...createView(modalViewId, [databaseChild]),
+      layout: ViewLayout.Grid,
+      extra: { database_id: modalDatabaseId, is_database_container: true, is_space: false },
+    };
+    const childPermission = () => JSON.parse(screen.getByTestId('effective-modal-permission').textContent || 'null');
+
+    renderBusinessLayer(
+      new EventEmitter(),
+      [createView(routeViewId), modalContainer],
+      modalViewId,
+      <NavigationProbe modalTargetId={modalViewId} effectiveTargetId={effectiveModalViewId} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'open modal' }));
+    await waitFor(() => expect(screen.getByTestId('modal-view-id').textContent).toBe(modalViewId));
+    fireEvent.click(screen.getByRole('button', { name: 'report effective modal' }));
+    const permission = createObjectPermission(modalDatabaseId, Types.Database);
+
+    await waitFor(() => expect(childPermission()).toEqual(permission));
+    // The open page is not mounted again, so it does not report its child again.
+    fireEvent.click(screen.getByRole('button', { name: 'open modal' }));
+    expect(childPermission()).toEqual(permission);
+  });
+
   it('closes an exactly revoked modal even when it has the route view id', async () => {
     const eventEmitter = new EventEmitter();
 
@@ -936,6 +981,73 @@ describe('AppBusinessLayer permission gates', () => {
     } finally {
       visibilityState.mockRestore();
     }
+  });
+
+  it('refreshes sidebar lists and hides the old breadcrumb when a page becomes unavailable', async () => {
+    const eventEmitter = new EventEmitter();
+
+    (AccessService.getObjectPermission as jest.Mock)
+      .mockResolvedValueOnce(createObjectPermission(routeViewId))
+      .mockResolvedValueOnce(createObjectPermission(routeViewId, Types.Document, { can_read: false }))
+      .mockResolvedValueOnce(createObjectPermission(routeViewId));
+    const page = createView(routeViewId);
+
+    renderBusinessLayer(eventEmitter, [page], modalViewId, undefined, [], [page]);
+
+    const crumbs = () => JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]') as string[];
+
+    await waitFor(() => expect(screen.getByTestId('object-permission').textContent).not.toBe('null'));
+    expect(crumbs()).toEqual([routeViewId]);
+    expect(loadOutline).not.toHaveBeenCalled();
+    expect(loadFavoriteViews).not.toHaveBeenCalled();
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(screen.getByTestId('no-access').textContent).toBe('true'));
+    expect(crumbs()).toEqual([]);
+    expect(loadOutline).toHaveBeenCalledWith(workspaceId, false);
+    expect(loadViewChildren).not.toHaveBeenCalled();
+    expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(screen.getByTestId('no-access').textContent).toBe('false'));
+    expect(crumbs()).toEqual([routeViewId]);
+    expect(loadOutline).toHaveBeenCalledTimes(1);
+    expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the expanded parent once when a denied page is below the root outline depth', async () => {
+    const page = createView(routeViewId);
+    const parent = createView(parentViewId, [page, createView(modalViewId)]);
+    const root = [5, 4, 3, 2, 1].reduce((child, depth) => createView(`level-${depth}`, [child]), parent);
+
+    (AccessService.getObjectPermission as jest.Mock)
+      .mockResolvedValueOnce(createObjectPermission(routeViewId))
+      .mockImplementation(resolveObjectPermission({ can_read: false }));
+    const workspace = renderBusinessLayer(new EventEmitter(), [root], modalViewId, undefined, [], [page]);
+
+    workspace.loadedViewIds.add(parentViewId);
+    await waitFor(() => expect(screen.getByTestId('object-permission').textContent).not.toBe('null'));
+    expect(loadViewChildren).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(loadViewChildren).toHaveBeenCalledWith(parentViewId));
+
+    // Favorites refresh first, while the shallow outline preserves the loaded children.
+    workspace.favoriteViews = [];
+    workspace.outline = [{ ...root }];
+    workspace.stableOutlineRef.current = workspace.outline;
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(AccessService.getObjectPermission).toHaveBeenCalledTimes(3));
+    expect(loadOutline).toHaveBeenCalledTimes(1);
+    expect(loadViewChildren).toHaveBeenCalledTimes(1);
+    expect(loadFavoriteViews).toHaveBeenCalledTimes(1);
   });
 
   it('drops retained capabilities when a background re-probe is denied', async () => {
@@ -1343,6 +1455,57 @@ describe('AppBusinessLayer permission gates', () => {
     (useWorkspaceData as jest.Mock).mockReturnValue(workspaceData(recentViews()));
     rerender(makeTree());
     expect(viewIds()).toEqual([routeViewId, modalViewId]);
+  });
+
+  it.each(['row', 'subpage'])('uses the database path when a recent %s is also in Shared with me', async (page) => {
+    const rowId = parentViewId;
+    const subpage = {
+      ...createView('00000000-0000-4000-8000-000000000006'),
+      name: 'Notes',
+      parent_view_id: rowId,
+    };
+    const row = {
+      ...createView(rowId, page === 'row' ? [] : [subpage]),
+      name: 'Dec 14 - Dec 27',
+      parent_view_id: rowId,
+      extra: {
+        is_space: false,
+        row_document: {
+          source: { database_id: modalDatabaseId, database_view_id: modalViewId, row_id: 'row' },
+        },
+      },
+    };
+    const shared = {
+      ...createView('shared', [row]),
+      extra: { is_space: true, is_hidden_space: true },
+    };
+    const list = { ...createView(modalViewId), name: 'List', layout: ViewLayout.List, parent_view_id: effectiveModalViewId };
+    const database = { ...createView(effectiveModalViewId, [list]), name: 'Weekly sync', parent_view_id: 'space' };
+    const space = { ...createView('space', [database, createView(routeViewId)]), name: 'General', parent_view_id: workspaceId };
+    const recent = page === 'row' ? row : subpage;
+
+    (useViewOperations as jest.Mock).mockImplementation(function useTestViewOperations() {
+      const navigate = useNavigate();
+
+      return { awarenessMap: {}, toView: (id: string) => navigate('/' + id) };
+    });
+
+    renderBusinessLayer(new EventEmitter(), [space, shared], modalViewId, (
+      <>
+        <RecentViews recentViews={[recent]} loading={false} onClose={jest.fn()} />
+        <NavigationProbe modalTargetId={modalViewId} />
+      </>
+    ));
+
+    expect(screen.getByText('General')).toBeTruthy();
+    expect(screen.queryByText('shared')).toBeNull();
+    fireEvent.click(screen.getByText(recent.name));
+
+    await waitFor(() => {
+      expect(JSON.parse(screen.getByTestId('breadcrumbs').textContent || '[]')).toEqual([
+        'space', effectiveModalViewId, modalViewId, rowId, ...(page === 'row' ? [] : [subpage.view_id]),
+      ]);
+    });
   });
 
   it.each(['missing', 'partial'])(

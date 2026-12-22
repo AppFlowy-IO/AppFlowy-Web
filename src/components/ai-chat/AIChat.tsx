@@ -1,14 +1,17 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import React, { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { getAxiosInstance } from '@/application/services/js-services/http';
 import { getUserIconUrl } from '@/application/user-metadata';
 import { useAIChatContext } from '@/components/ai-chat/AIChatProvider';
-import { useAppOperations, useCurrentWorkspaceId, useToView } from '@/components/app/app.hooks';
+import { ChatMentionComposer } from '@/components/ai-chat/mentions/ChatMentionComposer';
+import { ChatMentionsProvider } from '@/components/ai-chat/mentions/ChatMentionsProvider';
+import { renderQuestionMention } from '@/components/ai-chat/mentions/QuestionMention';
+import { useAppOperations, useCurrentWorkspaceId, useOpenPageModal } from '@/components/app/app.hooks';
 import { useCurrentUserWorkspaceAvatar } from '@/components/app/useWorkspaceMemberProfile';
 import { Chat } from '@/components/chat/chat';
 import { ChatRequest } from '@/components/chat/request/chat-request';
 import { useCurrentUser } from '@/components/main/app.hooks';
-import { getAxiosInstance } from '@/application/services/js-services/http';
 import { getPlatform } from '@/utils/platform';
 import { downloadPage } from '@/utils/url';
 
@@ -27,10 +30,10 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
     };
   }, [currentUser, currentUserAvatar]);
   const isMobile = getPlatform().isMobile;
-  const [openMobilePrompt, setOpenMobilePrompt] = React.useState(isMobile);
+  const [openMobilePrompt, setOpenMobilePrompt] = useState(isMobile);
 
   const { updatePage, loadDatabasePrompts, testDatabasePromptConfig } = useAppOperations();
-  const toView = useToView();
+  const openPagePreview = useOpenPageModal();
 
   const {
     selectionMode,
@@ -42,16 +45,12 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
     drawerOpen,
   } = useAIChatContext();
 
-  const handleOpenSource = React.useCallback(
+  const handleOpenSource = useCallback(
     (viewId: string, rowId?: string) => {
-      if (rowId) {
-        void toView(viewId, rowId);
-        return;
-      }
-
-      onOpenView(viewId);
+      if (drawerOpen) onCloseView();
+      openPagePreview?.(viewId, { placement: 'side', rowId });
     },
-    [onOpenView, toView]
+    [drawerOpen, onCloseView, openPagePreview]
   );
 
   const requestInstance = useMemo(() => {
@@ -113,20 +112,25 @@ export function AIChat({ chatId, onRendered }: { chatId: string; onRendered?: ()
       className={'relative flex w-full transform justify-center'}
     >
       <div className={'w-[952px] max-w-full px-24 max-sm:px-6'}>
-        <Chat
-          workspaceId={workspaceId}
-          requestInstance={requestInstance}
-          chatId={chatId}
-          currentUser={chatUser}
-          selectionMode={selectionMode}
-          onOpenSelectionMode={handleOpenSelectionMode}
-          onCloseSelectionMode={handleCloseSelectionMode}
-          openingViewId={(drawerOpen && openViewId) || undefined}
-          onCloseView={onCloseView}
-          onOpenView={handleOpenSource}
-          loadDatabasePrompts={loadDatabasePrompts}
-          testDatabasePromptConfig={testDatabasePromptConfig}
-        />
+        {/* What a reader may see of the pages and people that questions mention is kept once for the chat. */}
+        <ChatMentionsProvider workspaceId={workspaceId} chatId={chatId}>
+          <Chat
+            workspaceId={workspaceId}
+            requestInstance={requestInstance}
+            chatId={chatId}
+            currentUser={chatUser}
+            selectionMode={selectionMode}
+            onOpenSelectionMode={handleOpenSelectionMode}
+            onCloseSelectionMode={handleCloseSelectionMode}
+            openingViewId={(drawerOpen && openViewId) || undefined}
+            onCloseView={onCloseView}
+            onOpenView={handleOpenSource}
+            loadDatabasePrompts={loadDatabasePrompts}
+            testDatabasePromptConfig={testDatabasePromptConfig}
+            mentionComposer={ChatMentionComposer}
+            renderQuestionMention={renderQuestionMention}
+          />
+        </ChatMentionsProvider>
       </div>
 
       {

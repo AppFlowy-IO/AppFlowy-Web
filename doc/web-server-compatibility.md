@@ -23,8 +23,9 @@ new `min_server`. A build whose version is newer than
 untouched means the current requirements still apply. Advance
 `reviewed_through_client_version` when you review the table for a release.
 Update `source_build_version` when advancing the default Web version.
-The initial policy requires server 0.18.1 for web 0.17.1. Web 0.18.2 or later
-requires server 0.18.10. The old-server banner
+The initial policy requires server 0.18.1 for web 0.17.1. Web 0.18.2 through
+0.22.12 requires server 0.18.10. Starting with web 0.22.13, the minimum server
+version is 0.23.2. The old-server banner
 shows the required version and warns that some features may be unavailable.
 Web versions that cannot be parsed do not produce old-server warnings. There is
 no appcast or native update gate on web.
@@ -33,14 +34,14 @@ no appcast or native update gate on web.
 
 ```json
 {
-  "version": "0.18.1",
+  "version": "0.23.2",
   "min_web_client_version": "0.0.0"
 }
 ```
 
 The server controls the optional web floor with `APPFLOWY_MIN_WEB_CLIENT_VERSION`.
 Unset/invalid settings default to 0.0.0; desktop's `APPFLOWY_MIN_CLIENT_VERSION`
-does not apply to web. The web client ignores floors above its compiled 0.20.0
+does not apply to web. The web client ignores floors above its compiled 0.23.0
 cap. These fields are advisory, with no server request rejection.
 
 The existing server-info request refreshes every five minutes, revalidates on

@@ -1,217 +1,228 @@
-import { CircularProgress, IconButton, Tooltip } from '@mui/material';
-import React, { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CircularProgress, Tooltip } from '@mui/material';
+import { forwardRef, lazy, memo, Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Element } from 'slate';
-import { useReadOnly, useSlateStatic } from 'slate-react';
+import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
+import { ERROR_CODE } from '@/application/constants';
+import { readErrorIdentity } from '@/application/errors/error-message';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { AudioBlockData, AudioUrlType, BlockType } from '@/application/types';
-import { ReactComponent as AudioIcon } from '@/assets/icons/audio.svg';
-import { ReactComponent as ReloadIcon } from '@/assets/icons/regenerate.svg';
+import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { BlockType } from '@/application/types';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
-import FileToolbar from '@/components/editor/components/blocks/file/FileToolbar';
-import { AudioBlockNode, EditorElementProps, FileNode } from '@/components/editor/editor.type';
-import { useEditorContext } from '@/components/editor/EditorContext';
-import { constructFileUrl } from '@/components/editor/utils/file-url';
-import { FileHandler } from '@/utils/file';
+import { AudioBlockNode, EditorElementProps } from '@/components/editor/editor.type';
+import { useBlockSelected, useEditorContext } from '@/components/editor/EditorContext';
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
+import { Button } from '@/components/ui/button';
+import { resolveFileUrl } from '@/utils/file-storage-url';
+
+import { DriveCaption } from '../google-drive/DriveCaption';
+import { isImageUploadLimit } from '../image/image-data';
+import { ImageIcon } from '../image/ImageIcons';
+import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
+
+import { AUDIO_ACTION_EVENT, AudioAction } from './audio-actions';
+import { audioName } from './audio-data';
+import { retryAudioUpload, writableAudio } from './audio-upload';
+import { useAudioUploadAccount } from './audio-upload-ownership';
+import { clearAudioUploadError, useAudioUploadError, useAudioUploading } from './audio-upload-state';
+import { AudioBlockMenu } from './AudioBlockMenu';
+import { AudioIcon } from './AudioIcons';
+import './audio.scss';
+
+// Most documents have no audio: load the player and its slider with the first one.
+const AudioPlayer = lazy(() => import('./AudioPlayer'));
 
 export const AudioBlock = memo(
   forwardRef<HTMLDivElement, EditorElementProps<AudioBlockNode>>(({ node, children, ...attributes }, ref) => {
     const { t } = useTranslation();
-    const { blockId, data } = node;
-    const { uploadFile, workspaceId, viewId } = useEditorContext();
     const editor = useSlateStatic() as YjsEditor;
-    const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
-    const { openPopover } = usePopoverContext();
-    const emptyRef = useRef<HTMLDivElement>(null);
-    const fileHandlerRef = useRef(new FileHandler());
-    const [localUrl, setLocalUrl] = useState<string | undefined>();
-    const [needRetry, setNeedRetry] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [showToolbar, setShowToolbar] = useState(false);
+    const { uploadFile, workspaceId, viewId } = useEditorContext();
+    const { blockId, data } = node;
+    const readOnly = useReadOnly() || editor.isElementReadOnly(node);
+    const selected = useBlockSelected(blockId);
+    const picker = usePopoverContext();
+    const owner = useAuthenticatedUserIdOptional();
 
-    const { url: dataUrl, name, retry_local_url, duration_in_second } = data || {};
-    const remoteUrl = useMemo(
-      () => (dataUrl ? constructFileUrl(dataUrl, workspaceId, viewId) : ''),
-      [dataUrl, workspaceId, viewId]
-    );
-    const sourceUrl = remoteUrl || localUrl || '';
-    const hasContent = Boolean(sourceUrl);
+    useAudioUploadAccount(editor, owner);
+
+    const source = resolveFileUrl(data.url || '', workspaceId, viewId);
+    const uploading = useAudioUploading(editor, blockId);
+    const uploadError = useAudioUploadError(editor, blockId);
+    const failedUpload =
+      !source && !uploading && !!(data.upload_error || data.retry_local_url || data.pending_upload_id);
+    const [limit, setLimit] = useState(false);
+    const [menu, setMenu] = useState<HTMLElement>();
+    const [focusCaption, setFocusCaption] = useState(false);
+    const caption = useRef<HTMLTextAreaElement>(null);
+    // A replaced source or account, or read-only mode, closes the menu in this
+    // render, so it cannot act on the previous audio.
+    const scope = JSON.stringify([owner, source, readOnly]);
+    const [openScope, setOpenScope] = useState(scope);
+
+    if (openScope !== scope) {
+      setOpenScope(scope);
+      setMenu(undefined);
+    }
 
     useEffect(() => {
-      if (readOnly) return;
-      void (async () => {
-        if (!retry_local_url || dataUrl) {
-          setLocalUrl(undefined);
-          setNeedRetry(false);
-          return;
-        }
+      if (!uploadError) return;
+      const identity = readErrorIdentity(uploadError.error);
 
-        const fileData = await fileHandlerRef.current.getStoredFile(retry_local_url);
+      if (
+        identity.sourceDomain === 'appflowy.server' &&
+        identity.code === ERROR_CODE.SINGLE_UPLOAD_LIMIT_EXCEEDED &&
+        getWorkspacePlanPolicy().usesHostedBilling
+      )
+        setLimit(true);
+      clearAudioUploadError(editor, blockId);
+    }, [uploadError, editor, blockId]);
+    const onAction = useLatest((requested: AudioAction) => {
+      if (requested !== 'caption' || readOnly || !writableAudio(editor, blockId)) return;
+      CustomEditor.setBlockData(editor, blockId, { caption: data.caption ?? '' });
+      setFocusCaption(true);
+    });
 
-        setLocalUrl(fileData?.url);
-        setNeedRetry(!!fileData);
-      })();
-    }, [dataUrl, readOnly, retry_local_url]);
+    // Subscribe once per block: locating its element walks the document.
+    useEffect(() => {
+      const current = findSlateEntryByBlockId(editor, blockId)?.[0];
+      const element = current && ReactEditor.toDOMNode(editor, current);
+      const handle = (event: Event) => onAction.current((event as CustomEvent<AudioAction>).detail);
 
-    const openUploadPopover = useCallback(() => {
-      if (emptyRef.current && !readOnly) {
-        openPopover(blockId, BlockType.AudioBlock, emptyRef.current);
-      }
-    }, [blockId, openPopover, readOnly]);
+      element?.addEventListener(AUDIO_ACTION_EVENT, handle);
+      return () => element?.removeEventListener(AUDIO_ACTION_EVENT, handle);
+    }, [editor, blockId, onAction]);
+    useEffect(() => {
+      if (!focusCaption || typeof data.caption !== 'string') return;
+      if (!readOnly) caption.current?.focus();
+      setFocusCaption(false);
+    }, [focusCaption, data.caption, readOnly]);
 
-    const uploadFileRemote = useCallback(
-      async (file: File) => {
-        try {
-          return await uploadFile?.(file);
-        } catch {
-          return undefined;
-        }
-      },
-      [uploadFile]
+    const openPicker = () => {
+      if (!readOnly && !uploading) picker.openPopover(blockId, BlockType.AudioBlock);
+    };
+
+    const more = (
+      <Tooltip title={t('button.more')}>
+        <Button
+          variant='ghost'
+          size='icon'
+          aria-label={t('web.audioBlock.more')}
+          className='h-7 w-7 rounded p-1'
+          onClick={(event) => {
+            event.stopPropagation();
+            setMenu(event.currentTarget);
+          }}
+        >
+          <ImageIcon name='more' />
+        </Button>
+      </Tooltip>
     );
-
-    const handleRetry = useCallback(
-      async (e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!retry_local_url) return;
-
-        setLoading(true);
-        try {
-          const fileData = await fileHandlerRef.current.getStoredFile(retry_local_url);
-          const file = fileData?.file;
-
-          if (!file) {
-            notify.error(t('web.fileBlock.uploadFailed'));
-            return;
-          }
-
-          const url = await uploadFileRemote(file);
-
-          if (!url) {
-            notify.error(t('web.fileBlock.uploadFailed'));
-            return;
-          }
-
-          await fileHandlerRef.current.cleanup(retry_local_url);
-          CustomEditor.setBlockData(editor, blockId, {
-            url,
-            name,
-            uploaded_at: Date.now(),
-            url_type: AudioUrlType.Cloud,
-            retry_local_url: '',
-            pending_upload_id: '',
-          } as AudioBlockData);
-        } finally {
-          setLoading(false);
-        }
-      },
-      [blockId, editor, name, retry_local_url, t, uploadFileRemote]
-    );
-
-    const handleLoadedMetadata = useCallback(
-      (event: React.SyntheticEvent<HTMLAudioElement>) => {
-        if (readOnly) return;
-
-        const seconds = Math.round(event.currentTarget.duration);
-
-        if (!Number.isFinite(seconds) || seconds <= 0 || seconds === duration_in_second) return;
-
-        CustomEditor.setBlockData(editor, blockId, {
-          duration_in_second: seconds,
-        } as AudioBlockData);
-      },
-      [blockId, duration_in_second, editor, readOnly]
-    );
-
-    const className = [
-      'w-full',
-      !readOnly || hasContent ? 'cursor-pointer' : 'text-text-secondary',
-      attributes.className,
-    ]
-      .filter(Boolean)
-      .join(' ');
+    const toolbar = !readOnly && <div className={`audio-toolbar ${menu ? 'audio-toolbar-open' : ''}`}>{more}</div>;
 
     return (
       <div
         {...attributes}
-        contentEditable={readOnly ? false : undefined}
-        className={className}
-        onClick={() => {
-          if (!hasContent) {
-            openUploadPopover();
-          }
-        }}
-        onMouseEnter={() => {
-          if (hasContent) setShowToolbar(true);
-        }}
-        onMouseLeave={() => setShowToolbar(false)}
+        className={`audio-block relative w-full ${attributes.className || ''}`}
+        data-selected={!!selected || !!menu}
+        data-upload-open={picker.open && picker.blockId === blockId}
       >
-        <div contentEditable={false} data-media-placeholder={!hasContent} className={'embed-block flex-col p-4'}>
-          <div className={'flex w-full items-center gap-3'}>
-            <AudioIcon className={'h-6 w-6 flex-none'} />
-            <div ref={emptyRef} className={'min-w-0 flex-1 text-base font-medium'}>
-              {hasContent ? (
-                <div className={'truncate'}>
-                  {name?.trim() || t('document.selectionMenu.audio', { defaultValue: 'Audio' })}
-                </div>
+        <div
+          contentEditable={false}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {source ? (
+            <Suspense fallback={<div className='audio-player audio-selection-surface' aria-busy='true' />}>
+              <AudioPlayer
+                key={`${owner}:${source}`}
+                source={source}
+                name={audioName(data)}
+                duration={data.duration_in_second}
+                thumbnail={data.thumbnail}
+                toolbar={toolbar}
+                onDuration={(duration) => {
+                  const live = writableAudio(editor, blockId);
+
+                  if (!readOnly && live && live.data.url === data.url && duration !== live.data.duration_in_second)
+                    CustomEditor.setBlockData(editor, blockId, { duration_in_second: duration });
+                }}
+              />
+            </Suspense>
+          ) : (
+            <div
+              data-media-placeholder='true'
+              className='audio-empty audio-selection-surface flex items-center rounded-lg bg-block-bg-color-20 text-text-tertiary'
+            >
+              <button
+                type='button'
+                disabled={readOnly || uploading}
+                onClick={openPicker}
+                className='flex min-w-0 flex-1 items-center gap-2 text-left'
+              >
+                <AudioIcon name='music' />
+                <span className='min-w-0 truncate'>
+                  {uploading
+                    ? audioName(data)
+                    : failedUpload
+                    ? t(
+                        isImageUploadLimit(data.upload_error_code)
+                          ? 'web.audioBlock.uploadLimit'
+                          : 'web.fileBlock.uploadFailed'
+                      )
+                    : t('web.audioBlock.empty')}
+                </span>
+              </button>
+              {uploading ? (
+                <CircularProgress size={16} />
+              ) : failedUpload && !readOnly && data.retry_local_url && !isImageUploadLimit(data.upload_error_code) ? (
+                <Button
+                  size='sm'
+                  onClick={() =>
+                    void retryAudioUpload(editor, blockId, uploadFile).catch(() =>
+                      notify.error(t('web.fileBlock.uploadFailed'))
+                    )
+                  }
+                >
+                  {t('web.fileBlock.retry')}
+                </Button>
               ) : (
-                <div className={'text-text-secondary'}>
-                  {t('document.plugins.audio.addAudio', { defaultValue: 'Upload or embed audio' })}
-                </div>
-              )}
-              {needRetry && (
-                <div className={'text-sm font-normal text-function-error'}>{t('web.fileBlock.uploadFailed')}</div>
+                !readOnly && more
               )}
             </div>
-            {needRetry &&
-              (loading ? (
-                <CircularProgress size={16} />
-              ) : (
-                <Tooltip placement={'top'} title={t('web.fileBlock.retry')}>
-                  <IconButton onClick={handleRetry} size={'small'} color={'error'}>
-                    <ReloadIcon />
-                  </IconButton>
-                </Tooltip>
-              ))}
-          </div>
-
-          {hasContent && (
-            <audio
-              controls
-              preload='metadata'
-              src={sourceUrl}
-              className={'w-full min-w-0'}
-              onClick={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onLoadedMetadata={handleLoadedMetadata}
-            />
           )}
-
-          {showToolbar && remoteUrl && (
-            <FileToolbar
-              node={
-                {
-                  ...node,
-                  data: {
-                    ...data,
-                    url: remoteUrl,
-                  },
-                } as unknown as FileNode
-              }
+          {typeof data.caption === 'string' && (
+            <DriveCaption
+              ref={caption}
+              value={data.caption}
+              readOnly={readOnly}
+              label={t('web.audioBlock.caption')}
+              placeholder={t('document.plugins.pdf.captionPlaceholder')}
+              onChange={(value) => {
+                if (writableAudio(editor, blockId)) CustomEditor.setBlockData(editor, blockId, { caption: value });
+              }}
             />
           )}
         </div>
-        <div ref={ref} className={'pointer-events-none absolute h-full w-full text-transparent caret-transparent'}>
+        {menu && (
+          <AudioBlockMenu
+            node={node}
+            anchorEl={menu}
+            onClose={() => setMenu(undefined)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          />
+        )}
+        <PDFUploadLimitDialog open={limit} onClose={() => setLimit(false)} />
+        <div ref={ref} className='pointer-events-none absolute h-0 w-0 overflow-hidden text-transparent'>
           {children}
         </div>
       </div>
     );
   })
 );
-
 AudioBlock.displayName = 'AudioBlock';
-
 export default AudioBlock;

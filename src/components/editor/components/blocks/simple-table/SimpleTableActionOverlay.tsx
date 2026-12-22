@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { scrollSimpleTableFromMenu } from './SimpleTable.scroll';
 import { useSimpleTableContext } from './SimpleTableContext';
-import { ColumnActionTrigger, RowActionTrigger } from './SimpleTableContextMenu';
+import { CellActionTrigger, ColumnActionTrigger, RowActionTrigger } from './SimpleTableContextMenu';
 
 interface ElementBounds {
   top: number;
@@ -15,6 +16,7 @@ interface TriggerPosition {
   table: ElementBounds | null;
   row: ElementBounds | null;
   col: ElementBounds | null;
+  rightAligned?: boolean;
 }
 
 function sameBounds(a: ElementBounds | null, b: ElementBounds | null) {
@@ -43,7 +45,7 @@ export function SimpleTableActionOverlay() {
   const tableBlockId = context?.tableNode.blockId;
 
   useEffect(() => {
-    if (!tableBlockId) {
+    if (!tableBlockId || readOnly) {
       setPos({ viewport: null, table: null, row: null, col: null });
       return;
     }
@@ -69,7 +71,7 @@ export function SimpleTableActionOverlay() {
       // Find the hovered row
       const rowEl = hoveringRow === undefined ? null : tableEl.querySelector(`tr[data-row-index="${hoveringRow}"]`);
       // Find a cell in the hovered column
-      const colEl = hoveringColumn === undefined ? null : tableEl.querySelector(`td[data-cell-index="${hoveringColumn}"]`);
+      const colEl = hoveringColumn === undefined ? null : rowEl?.querySelector(`td[data-cell-index="${hoveringColumn}"]`);
 
       const newPos: TriggerPosition = {
         viewport: {
@@ -104,6 +106,8 @@ export function SimpleTableActionOverlay() {
       if (colEl) {
         const colRect = colEl.getBoundingClientRect();
 
+        newPos.rightAligned = colEl.getAttribute('data-table-cell-horizontal-align') === 'right';
+
         newPos.col = {
           left: colRect.left - rootRect.left,
           width: colRect.width,
@@ -114,7 +118,8 @@ export function SimpleTableActionOverlay() {
       }
 
       setPos((previous) => sameBounds(previous.viewport, newPos.viewport) && sameBounds(previous.table, newPos.table) &&
-        sameBounds(previous.row, newPos.row) && sameBounds(previous.col, newPos.col) ? previous : newPos);
+        sameBounds(previous.row, newPos.row) && sameBounds(previous.col, newPos.col) &&
+        previous.rightAligned === newPos.rightAligned ? previous : newPos);
     };
 
     const schedulePosition = () => {
@@ -136,7 +141,7 @@ export function SimpleTableActionOverlay() {
       scrollContainer.removeEventListener('scroll', schedulePosition);
       if (positionFrame !== null) cancelAnimationFrame(positionFrame);
     };
-  }, [hoveringRow, hoveringColumn, tableBlockId]);
+  }, [hoveringRow, hoveringColumn, tableBlockId, readOnly, context?.tableNode]);
 
   if (!context) return null;
   const viewportLeft = pos.viewport?.left ?? 0;
@@ -144,13 +149,33 @@ export function SimpleTableActionOverlay() {
   const columnLeft = Math.min(viewportRight, Math.max(viewportLeft, pos.col?.left ?? 0));
   const columnRight = Math.min(viewportRight, Math.max(viewportLeft, (pos.col?.left ?? 0) + (pos.col?.width ?? 0)));
   const visibleColumnWidth = Math.max(0, columnRight - columnLeft);
+  // Leave the insertion point and first character clear, even at the minimum column width.
+  const narrow = visibleColumnWidth < 72;
+  const actionLeft = pos.rightAligned && !narrow ? Math.max(columnLeft + 6, viewportLeft + 12) : columnRight - 30;
+  const actionTop = !narrow ? 5 : hoveringRow === 0 ? (pos.row?.height ?? 0) - 8 : -16;
   const hasHorizontalOverflow = pos.table && pos.viewport && pos.table.width > pos.viewport.width;
 
   return (
-    <div ref={overlayRef} className="simple-table-action-overlay" contentEditable={false}>
+    <div
+      ref={overlayRef}
+      className="simple-table-action-overlay"
+      contentEditable={false}
+      onWheel={(event) => {
+        // The grips sit outside the scroller. Leave wheel events from portaled menus alone.
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)) {
+          scrollSimpleTableFromMenu(event, event.currentTarget.parentElement);
+        }
+      }}
+    >
       <div className={`simple-table-selection-viewport ${hasHorizontalOverflow ? 'clipped' : ''}`} aria-hidden="true">
         <div className="simple-table-selection-layer">
           {pos.table && <div className="simple-table-block-selection" style={pos.table} />}
+          {!readOnly && context.interaction === 'cell' && hoveringCell && pos.row && pos.col && (
+            <div
+              className="simple-table-menu-selection cell"
+              style={{ top: pos.row.top, height: pos.row.height, left: pos.col.left, width: pos.col.width }}
+            />
+          )}
           {!readOnly && pos.row && hoveringCell && (
             <div className="simple-table-menu-selection row" style={pos.row} />
           )}
@@ -159,6 +184,11 @@ export function SimpleTableActionOverlay() {
           )}
         </div>
       </div>
+      {!readOnly && pos.row && hoveringCell && visibleColumnWidth >= 32 && (
+        <div className="absolute flex pointer-events-auto" style={{ left: actionLeft, top: pos.row.top + actionTop }}>
+          <CellActionTrigger row={hoveringCell.row} column={hoveringCell.col}/>
+        </div>
+      )}
       {!readOnly && pos.row && hoveringCell && (
         <div
           className="simple-table-row-trigger-container"

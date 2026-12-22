@@ -176,7 +176,7 @@ describe('Flutter transcript block integration', () => {
     expect(screen.getByRole('button', { name: 'Paste YouTube URL' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Start transcribing' })).toBeNull();
     expect(screen.getByPlaceholderText('AI transcript')).toBeTruthy();
-    expect(mockRecording).toHaveBeenCalledWith(expect.objectContaining({ hideStartButton: true }));
+    expect(mockRecording).not.toHaveBeenCalled();
   });
 
   it('persists a custom title on Enter and keeps an empty title as the placeholder', () => {

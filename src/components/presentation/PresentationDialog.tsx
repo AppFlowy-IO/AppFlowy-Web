@@ -13,7 +13,6 @@ import { loadSourceSnapshot } from './presentation-client';
 import { loadDocumentPresenter, loadPresentationStudio } from './presentation-preload';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationShell from './PresentationShell';
-import { forgetSavedDecks } from './saved-deck-cache';
 import { snapshotFromSlate } from './snapshot-adapter';
 import { DeckAction, Mode, PageSnapshot, SavedDeck, SourceProperty } from './types';
 import { usePresentationAccess } from './usePresentationAccess';
@@ -105,7 +104,7 @@ export default function PresentationDialog({
     async (signal?: AbortSignal): Promise<SourceRead> => {
       if (!sourceReadable) throw new Error('You no longer have access to this source page.');
       if (mode === 'slides') {
-        // Saved decks carry their own scene. Prepare current evidence only after Generate.
+        // Open the scene immediately. The studio resolves citations once it knows the saved deck.
         return {
           kind: 'server',
           snapshot: {
@@ -122,7 +121,8 @@ export default function PresentationDialog({
 
       if (mode !== 'document') {
         if (!workspaceId) throw new Error('Select a workspace before opening presentations.');
-        const resolved = await loadSourceSnapshot(workspaceId, viewId, undefined, signal);
+        // A row map may cite its properties. Read their current native revisions for the freshness check.
+        const resolved = await loadSourceSnapshot(workspaceId, viewId, isRow ? { includeProperties: true } : undefined, signal);
 
         return { kind: 'server', snapshot: isRow ? { ...resolved, kind: 'row' as const } : resolved };
       }
@@ -172,13 +172,6 @@ export default function PresentationDialog({
     };
   }, [mode, sourceReadable, identity, readSource]);
 
-  useEffect(() => {
-    const userId = user?.uid;
-
-    if (mode === 'document' || !workspaceId || !userId) return;
-    // The studio can generate decks; the Share panel must list them on its next visit.
-    return () => forgetSavedDecks(workspaceId, userId);
-  }, [mode, workspaceId, user?.uid]);
   function close() {
     onClose();
   }
@@ -197,13 +190,15 @@ export default function PresentationDialog({
     closeRef.current();
   }, [fullScreenFailure, failure]);
 
-  function source(referenceId: string, resolved = snapshot) {
+  function source(referenceId: string, resolved = snapshot, saved?: import('./server-scene').SavedCitation) {
     const location = resolved?.serverSource?.references[referenceId]?.location;
 
-    if (resolved?.serverSource && !location) return;
-    if (location?.kind === 'web') {
+    if (resolved?.serverSource && !location && !saved?.url) return;
+    const external = saved?.url ?? (location?.kind === 'web' ? location.url : undefined);
+
+    if (external) {
       try {
-        const url = new URL(location.url);
+        const url = new URL(external);
 
         if (url.protocol === 'https:' || url.protocol === 'http:')
           window.open(url.href, '_blank', 'noopener,noreferrer');
@@ -214,6 +209,7 @@ export default function PresentationDialog({
       return;
     }
 
+    if (location?.kind === 'web') return;
     if (location?.kind === 'database_cell') {
       // Database IDs are not navigable view IDs. Use the authorized prepared view and let
       // the normal database navigation open the row via its row parameter.

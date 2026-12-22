@@ -70,6 +70,26 @@ const baseComment: RowComment = {
 };
 
 describe('RowCommentItem', () => {
+  it('reserves separate header space for a long author, timestamp and comment actions', () => {
+    const mockState = useRowCommentState as jest.MockedFunction<typeof useRowCommentState>;
+    const authorId = 'LongContributorNameForTheDesignReview';
+
+    mockState.mockReturnValueOnce({ ...mockState(), currentUserId: authorId, canComment: true });
+    render(<RowCommentItem comment={{ ...baseComment, authorId }} isFirst />);
+
+    const item = screen.getByTestId('row-comment-item');
+    const actions = screen.getByTestId('row-comment-actions');
+    const header = screen.getByText(authorId, { selector: 'span' }).parentElement;
+
+    expect(item.classList.contains('grid')).toBe(true);
+    expect(header?.classList.contains('flex-wrap')).toBe(true);
+    expect(actions.classList.contains('col-start-3')).toBe(true);
+    expect(actions.classList.contains('invisible')).toBe(true);
+    expect(actions.classList.contains('group-hover:visible')).toBe(true);
+    expect(actions.classList.contains('absolute')).toBe(false);
+    expect(actions.querySelectorAll('button').length).toBe(3);
+  });
+
   it('renders desktop-created person mentions as inline mention chips', () => {
     const mentionId = 'person-id-1';
     const mentionName = 'Test User';

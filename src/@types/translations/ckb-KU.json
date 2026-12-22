@@ -1031,7 +1031,8 @@
     },
     "emptyValue": "بەتاڵ",
     "groups": {
-      "count": "{{count}} گروپ",
+      "count_one": "{{count}} گروپ",
+      "count_other": "{{count}} گروپ",
       "hideAll": "شاردنەوەی هەموو",
       "hideGroup": "شاردنەوەی گروپ",
       "noGroups": "هیچ گروپێک نییە",

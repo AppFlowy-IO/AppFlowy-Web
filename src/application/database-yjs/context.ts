@@ -43,8 +43,8 @@ import { useCurrentUser } from '@/components/main/app.hooks';
 
 /** Where a record is opened from, for the "Open pages in" resolver (WP13 §3.8). */
 export interface NavigateToRowOptions {
-  /** A chart drill-down: records open in a side peek by default, even on a standalone chart page. */
-  source?: 'drilldown';
+  /** New pages open for editing. Drill-downs use the chart's record-opening defaults. */
+  source?: 'drilldown' | 'new_row';
 }
 
 export interface DatabaseContextState {
@@ -144,7 +144,8 @@ export interface DatabaseContextState {
     rowId: string,
     viewId: string,
     permissions: DatabaseRowPermissions,
-    source?: DatabaseRowPeekSource
+    source?: DatabaseRowPeekSource,
+    options?: NavigateToRowOptions
   ) => void;
   loadView?: LoadView;
   bindViewSync?: BindViewSync;
@@ -168,6 +169,8 @@ export interface DatabaseContextState {
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;
   onRendered?: () => void;
   showActions?: boolean;
+  /** The host is still resolving which tabs belong to this block. Rows remain independently editable. */
+  tabStructureReadOnly?: boolean;
   workspaceId: string;
   createDatabaseView?: (viewId: string, payload: CreateDatabaseViewPayload) => Promise<CreateDatabaseViewResponse>;
   updatePage?: (viewId: string, payload: UpdatePagePayload) => Promise<void>;

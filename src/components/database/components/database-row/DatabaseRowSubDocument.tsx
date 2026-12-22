@@ -38,6 +38,7 @@ import { isPermissionDeniedError, isRecordNotFoundError } from '@/application/ut
 import { EditorSkeleton } from '@/components/_shared/skeleton/EditorSkeleton';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { useDatabaseMentionLocalRows } from '@/components/database/hooks/useDatabaseMentionLocalRows';
+import { ApplyTemplate } from '@/components/database/components/template/ApplyTemplate';
 import { Editor } from '@/components/editor';
 import type { EditorContentPadding } from '@/components/editor/EditorContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
@@ -377,7 +378,8 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         !rowDocumentSource ||
         !context?.databaseDoc ||
         !row?.doc ||
-        !writableRef.current
+        !writableRef.current ||
+        !navigator.onLine
       ) {
         throw new Error('The row page cannot be created from this source.');
       }
@@ -505,12 +507,16 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         return;
       }
 
+      // A cached body can be read before lazy Row metadata arrives. A local
+      // miss says nothing about whether a body exists on the server.
       if (!navigator.onLine) {
-        failOpen();
+        const attempt = await handleOpenDocument(documentId, { localOnly: true }, isCurrentRequest);
+
+        if (isCurrentRequest() && attempt !== 'ready' && attempt !== 'forbidden') failOpen();
         return;
       }
 
-      // Wait for row meta to load before making any decisions
+      // Online initialization and recovery also need the Row metadata.
       if (isDocumentEmptyResolved === undefined) {
         Log.debug('[DatabaseRowSubDocument] waiting for row meta to load', {
           rowId,
@@ -752,7 +758,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
         data-testid='row-document-load-error'
         className='flex min-h-[300px] w-full flex-col items-center justify-center gap-3 px-8 py-10 text-center text-sm text-text-secondary'
       >
-        {t(offlineFailure ? 'atomicCreation.offline' : 'chat.openPagePreviewFailedToast')}
+        {t(offlineFailure ? 'document.rowDocument.unavailableOffline' : 'chat.openPagePreviewFailedToast')}
         <button
           className='rounded-md bg-fill-theme-thick px-4 py-2 text-text-on-fill'
           onClick={() => {
@@ -761,7 +767,7 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
             setRetryAttempt((attempt) => attempt + 1);
           }}
         >
-          {t('atomicCreation.retry')}
+          {t('button.retry')}
         </button>
       </div>
     );
@@ -772,21 +778,34 @@ export const DatabaseRowSubDocument = memo(function DatabaseRowSubDocument({
   const { openPageModal: _openPageModal, ...editorContext } = context;
 
   return (
-    <Editor
-      {...editorContext}
-      fullWidth
-      contentPadding={contentPadding}
-      workspaceId={workspaceId}
-      viewId={documentId}
-      doc={doc}
-      readOnly={context.readOnly}
-      canComment={context.canComment ?? false}
-      canWrite={context.canWrite ?? !context.readOnly}
-      mentionContext={mentionContext}
-      mentionLocalRows={mentionLocalRows}
-      getMoreAIContext={getMoreAIContext}
-      onEditorConnected={handleEditorConnected}
-    />
+    <>
+      {!context.readOnly && context.canWrite !== false && !context.templateEditingRowId && (
+        <ApplyTemplate
+          key={documentId}
+          doc={doc}
+          editorRef={editorRef}
+          rowId={rowId}
+          row={row}
+          documentId={documentId}
+          workspaceId={workspaceId}
+        />
+      )}
+      <Editor
+        {...editorContext}
+        fullWidth
+        contentPadding={contentPadding}
+        workspaceId={workspaceId}
+        viewId={documentId}
+        doc={doc}
+        readOnly={context.readOnly}
+        canComment={context.canComment ?? false}
+        canWrite={context.canWrite ?? !context.readOnly}
+        mentionContext={mentionContext}
+        mentionLocalRows={mentionLocalRows}
+        getMoreAIContext={getMoreAIContext}
+        onEditorConnected={handleEditorConnected}
+      />
+    </>
   );
 });
 

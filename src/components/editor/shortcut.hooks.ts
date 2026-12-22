@@ -11,6 +11,7 @@ import { EditorMarkFormat } from '@/application/slate-yjs/types';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { AlignType, BlockType } from '@/application/types';
 import { handleCodeKeyDown } from '@/components/editor/components/blocks/code/code-keyboard';
+import { openLinkPreviewAtCaret } from '@/components/editor/components/leaf/useLinkPreviewPopover';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { toggleInlineEquation } from '@/components/editor/utils/math-equation';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -50,6 +51,12 @@ export function useShortcuts(editor: ReactEditor) {
       const e = event.nativeEvent;
 
       if ((event.target as HTMLElement).closest('[contenteditable="false"]')) return;
+      if (!readOnly && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) && openLinkPreviewAtCaret(editor)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
       if (!readOnly && isHotkey('mod+shift+e', e)) {
         // Keyboard selection can reach the DOM before Slate's selectionchange
         // handler. Use the current browser range for this formatting command.
@@ -66,21 +73,21 @@ export function useShortcuts(editor: ReactEditor) {
       }
 
       if (!readOnly && !e.isComposing) {
-        // A click in a focused editor reaches Slate only after its throttled
-        // selectionchange handler. Code commands must start from that caret.
+        // Native Home/End or a click can move the caret before Slate receives
+        // selectionchange. Navigation and deletion both use Slate's selection.
         const domSelection = window.getSelection();
         const range = domSelection?.rangeCount
           ? ReactEditor.toSlateRange(editor, domSelection, { exactMatch: false, suppressThrow: true })
           : null;
-        const block = range && getBlockEntry(yjsEditor, range.anchor);
 
-        if (
-          range &&
-          block?.[0].type === BlockType.CodeBlock &&
-          block[0] === getBlockEntry(yjsEditor, range.focus)?.[0] &&
-          !(editor.selection && Range.equals(range, editor.selection))
-        ) {
-          editor.select(range);
+        if (range && !(editor.selection && Range.equals(range, editor.selection))) {
+          const block = getBlockEntry(yjsEditor, range.anchor);
+          const inCodeBlock =
+            block?.[0].type === BlockType.CodeBlock && block[0] === getBlockEntry(yjsEditor, range.focus)?.[0];
+
+          if (inCodeBlock || ['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'].includes(e.key)) {
+            editor.select(range);
+          }
         }
       }
 

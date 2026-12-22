@@ -9,6 +9,7 @@ import * as Y from 'yjs';
 
 import {
   anchoredOrder,
+  KEY_END,
   KeyWriter,
   placementAt,
   placementForMove,
@@ -63,6 +64,9 @@ export function readRowPlacements(view: YDatabaseView | undefined): RowPlacement
     const { a: anchor, p: key } = value as { a?: unknown; p?: unknown };
 
     if (typeof anchor !== 'string' || !(key instanceof Uint8Array)) return;
+    // Every written key ends in `KEY_END`, and the keys made between two others rely on it. The
+    // server does not read a key of another form as a placement.
+    if (key[key.length - 1] !== KEY_END) return;
     placements.set(rowId, { anchor: anchor === '' ? null : anchor, key });
   });
 
@@ -86,6 +90,24 @@ function storageViewOf(database: YDatabase | undefined, view: YDatabaseView | un
   if (!database || !databaseId || !isUuid(databaseId)) return undefined;
 
   return database.get(YjsDatabaseKey.views)?.get(storageViewId(databaseId));
+}
+
+/** The view the Database names as its inline view, by its metadata or else by the view's flag. */
+function inlineViewOf(database: YDatabase | undefined): YDatabaseView | undefined {
+  const views = database?.get(YjsDatabaseKey.views);
+  const inlineViewId = database?.get(YjsDatabaseKey.metas)?.get(YjsDatabaseKey.iid);
+  const named = inlineViewId ? views?.get(inlineViewId) : undefined;
+
+  if (named || !views) return named;
+  return Array.from(views.values()).find((view) => view.get(YjsDatabaseKey.is_inline));
+}
+
+/**
+ * The view that lists the rows a view without its own list shows: the storage view. An anchored
+ * view in a Database without one takes them from the inline view, rather than showing no rows.
+ */
+function canonicalViewOf(database: YDatabase | undefined, view: YDatabaseView | undefined): YDatabaseView | undefined {
+  return storageViewOf(database, view) ?? (isAnchoredView(view) ? inlineViewOf(database) : undefined);
 }
 
 /**
@@ -118,7 +140,7 @@ export function storageRowOrders(
   database: YDatabase | undefined,
   view: YDatabaseView | undefined
 ): YDatabaseRowOrders | undefined {
-  return storageViewOf(database, view)?.get(YjsDatabaseKey.row_orders);
+  return canonicalViewOf(database, view)?.get(YjsDatabaseKey.row_orders);
 }
 
 /**
@@ -135,7 +157,7 @@ export function viewMembershipRowOrders(
 
   if (!isAnchoredView(view) && !showsDefaultOrder(database, view)) return own;
 
-  const storage = storageViewOf(database, view);
+  const storage = canonicalViewOf(database, view);
 
   // Without a storage view the view is read as it is stored.
   return storage ? storage.get(YjsDatabaseKey.row_orders) : own;
@@ -145,12 +167,15 @@ export function viewMembershipRowOrders(
  * The canonical rows of the Database a view belongs to: the rows of its storage view, each id
  * once, trashed rows included. `undefined` when the Database has no storage view. A storage view
  * that has no row list yet, as in a Database that never had a row, has no rows.
+ *
+ * A repeated id keeps the place of its first entry and the trash flag of its last one, as the
+ * server reads it.
  */
 export function canonicalRowOrders(
   database: YDatabase | undefined,
   view: YDatabaseView | undefined
 ): RowOrderEntry[] | undefined {
-  const storage = storageViewOf(database, view);
+  const storage = canonicalViewOf(database, view);
 
   if (!storage) return undefined;
 
@@ -158,14 +183,21 @@ export function canonicalRowOrders(
 
   if (!stored) return [];
 
-  // The first entry of an id wins, as it does wherever the storage view's rows are looked up.
-  const seen = new Set<string>();
+  const rows: RowOrderEntry[] = [];
+  const placeOf = new Map<string, number>();
 
-  return (stored.toArray() as RowOrderEntry[]).filter((row) => {
-    if (seen.has(row.id)) return false;
-    seen.add(row.id);
-    return true;
+  (stored.toArray() as RowOrderEntry[]).forEach((row) => {
+    const place = placeOf.get(row.id);
+
+    if (place === undefined) {
+      placeOf.set(row.id, rows.length);
+      rows.push(row);
+    } else if (Boolean(rows[place].is_deleted) !== Boolean(row.is_deleted)) {
+      rows[place] = { ...rows[place], is_deleted: Boolean(row.is_deleted) };
+    }
   });
+
+  return rows;
 }
 
 /**

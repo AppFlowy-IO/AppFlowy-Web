@@ -3,16 +3,10 @@
 /**
  * Golden (characterization) test for published-page responses.
  *
- * The SSR rollout rests on one safety property: with no SSR environment
- * configuration, every published page must be served exactly as it was before
- * SSR existed — same status, same headers, same bytes. Customers published
- * pages under that behaviour, so nothing about it may change until someone
- * explicitly opts in.
- *
- * The golden files under `__golden__/` were recorded from the pre-SSR
- * implementation. Do not regenerate them to make a failing test pass: a diff
- * here means default behaviour changed. Regenerate (`UPDATE_GOLDEN=1`) only for
- * a deliberate, reviewed change to the default response.
+ * The golden files under `__golden__/` record the pre-SSR shell with upstream
+ * diagnostics removed from the four error cases. Without an SSR opt-in the
+ * status, headers and body must match these fixtures. Regenerate them
+ * (`UPDATE_GOLDEN=1`) only for a reviewed change to the default response.
  *
  * The HTML template is a frozen copy (`__golden__/template.html`) of the
  * `index.html` the goldens were recorded with, not the live file. This test

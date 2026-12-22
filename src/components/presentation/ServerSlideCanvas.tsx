@@ -6,12 +6,17 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 
+import { CompositeChart } from './CompositeChart';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
+import { registerSceneTable } from './scene-tables';
+import { savedDeckScene } from './server-scene';
 
 import type { PresentationScope } from './server-contract';
 import type { DeckScene, SceneElement } from './server-scene';
@@ -73,10 +78,7 @@ export function ServerSlideSceneProvider({
 }) {
   const key = `${scope.workspaceId}:${deck.id}:${deck.version}`;
   // A deck read with its scene (loadSavedDeck, runGeneration) only needs its images.
-  const known =
-    deck.scene?.workspaceId === scope.workspaceId && deck.scene.id === deck.id && deck.scene.version === deck.version
-      ? deck.scene.value
-      : undefined;
+  const known = savedDeckScene(deck, scope.workspaceId);
   const images = useMemo(createSceneImages, [key]);
   const [state, setState] = useState<SceneState>(() => ({
     key,
@@ -209,9 +211,169 @@ function SceneImage({
   );
 }
 
-function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'chart' }> }) {
+// Match Cloud render/mod.rs and render/pptx.rs. These are document colors, independent of the app theme.
+const TABLE_SURFACE = '#F3F4F6';
+
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((offset) => {
+    const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+
+  return r * 0.2126 + g * 0.7152 + b * 0.0722;
+}
+
+function tableInk(surface: string, preferred: string) {
+  const bg = luminance(surface) + 0.05;
+  const fg = luminance(preferred) + 0.05;
+
+  if (Math.max(bg, fg) / Math.min(bg, fg) >= 4.5) return preferred;
+
+  return bg / 0.05 >= 1.05 / bg ? '#000000' : '#FFFFFF';
+}
+
+function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 'table' }>; box: CSSProperties }) {
+  const { width, height } = element.bounds;
+  const table = useRef<HTMLTableElement>(null);
+  const header = rgb(element.accent);
+  const ink = tableInk(TABLE_SURFACE, rgb(element.color));
+  const grid = element.layout;
+  const cellStyle = (row: number, column: number): CSSProperties | undefined => {
+    const cell = grid?.cells[row]?.[column];
+
+    if (!grid || !cell) return;
+
+    return {
+      height: grid.heights[row],
+      padding: grid.padding[1] + 'px ' + grid.padding[0] + 'px',
+      boxSizing: 'border-box',
+      fontSize: cell.size,
+      fontWeight: cell.bold ? 700 : 400,
+      color: tableInk(rgb(cell.fill), rgb(cell.color)),
+      background: rgb(cell.fill),
+      textAlign: cell.right ? 'right' : 'left',
+      verticalAlign: 'middle',
+      whiteSpace: 'pre-wrap',
+    };
+  };
+
+  useLayoutEffect(() => {
+    const node = table.current;
+
+    if (node) return registerSceneTable(element, node);
+  }, [element]);
+
+  return (
+    <svg style={box} viewBox={`0 0 ${width} ${height}`}>
+      <foreignObject width={width} height={height}>
+        <table
+          ref={table}
+          style={{
+            width: '100%',
+            height: '100%',
+            transformOrigin: 'top left',
+            tableLayout: 'fixed',
+            borderCollapse: 'collapse',
+            fontFamily: element.font,
+            lineHeight: 1.2,
+            overflowWrap: 'anywhere',
+            textAlign: 'left',
+            color: ink,
+            background: TABLE_SURFACE,
+          }}
+        >
+          {grid && <colgroup>{grid.widths.map((width, col) => <col key={col} style={{ width }} />)}</colgroup>}
+          <thead style={{ background: header, color: tableInk(header, '#FFFFFF') }}>
+            <tr>
+              {element.columns.map((cell, i) => (
+                <th key={i} scope='col' style={cellStyle(0, i) ?? { padding: '4.8px 9.6px', fontWeight: 700, textAlign: 'left' }}>
+                  {cell}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {element.rows.map((row, i) => (
+              <tr key={i}>
+                {row.map((cell, j) => (
+                  <td key={j} style={cellStyle(i + 1, j) ?? { padding: '4.8px 9.6px', border: `1px solid ${header}` }}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </foreignObject>
+    </svg>
+  );
+}
+
+const shapeClips: Partial<Record<Extract<SceneElement, { kind: 'shape' }>['geometry'], string>> = {
+  down_arrow: 'polygon(25% 0,75% 0,75% 60%,100% 60%,50% 100%,0 60%,25% 60%)',
+  up_arrow: 'polygon(25% 100%,75% 100%,75% 40%,100% 40%,50% 0,0 40%,25% 40%)',
+  right_arrow: 'polygon(0 25%,65% 25%,65% 0,100% 50%,65% 100%,65% 75%,0 75%)',
+  left_arrow: 'polygon(100% 25%,35% 25%,35% 0,0 50%,35% 100%,35% 75%,100% 75%)',
+  right_connector: 'polygon(0 33%,85% 33%,85% 0,100% 50%,85% 100%,85% 67%,0 67%)',
+  down_connector: 'polygon(33% 0,67% 0,67% 85%,100% 85%,50% 100%,0 85%,33% 85%)',
+  triangle: 'polygon(0 100%,50% 0,100% 100%)',
+  diamond: 'polygon(50% 0,100% 50%,50% 100%,0 50%)',
+  chevron: 'polygon(0 0,75% 0,100% 50%,75% 100%,0 100%,25% 50%)',
+  hexagon: 'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)',
+};
+
+type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
+
+// Match the server's horizontal chart rows in scene pixels. Keep the number
+// outside the bar so even a zero or a short bar has a readable value.
+function HorizontalBars({ element, max }: { element: ChartElement; max: number }) {
+  const { width, height } = element.bounds;
+  const row = height / Math.max(1, element.items.length);
+  const start = width * 0.4;
+  const end = width * 0.84;
+  const labelStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    height: '100%',
+    fontSize: 16,
+    lineHeight: 1.2,
+    overflowWrap: 'anywhere',
+    color: rgb(element.color),
+  };
+
+  return (
+    <>
+      <line x1={start} x2={start} y1={0} y2={height} stroke={rgb(element.color)} strokeWidth={1} />
+      {element.items.map((item, index) => (
+        <g key={index}>
+          <foreignObject x={0} y={index * row} width={start - 16} height={row}>
+            <div title={item.label} style={{ ...labelStyle, justifyContent: 'flex-end', textAlign: 'right' }}>
+              {item.label}
+            </div>
+          </foreignObject>
+          <rect
+            x={start}
+            y={(index + 0.2) * row}
+            width={(end - start) * (item.value / (max || 1))}
+            height={row * 0.6}
+            fill={rgb(element.accent)}
+          />
+          {element.labels !== false && (
+            <foreignObject x={end + 12} y={index * row} width={width - end - 12} height={row}>
+              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>
+                {item.value} {element.unit}
+              </div>
+            </foreignObject>
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
+
+function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
   const min = Math.min(0, ...element.items.map((item) => item.value));
-  const max = Math.max(0, ...element.items.map((item) => item.value));
   const span = max - min || 1;
   // Use scene pixels so text scales uniformly with the slide, including narrower exhibit columns.
   const { width, height } = element.bounds;
@@ -220,12 +382,7 @@ function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'char
   const column = width / Math.max(1, element.items.length);
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      role='img'
-      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
-      style={{ width: '100%', height: '100%', fontFamily: element.font }}
-    >
+    <>
       <line x1={0} x2={width} y1={baseline} y2={baseline} stroke={rgb(element.color)} strokeWidth={1} />
       {element.items.map((item, index) => {
         const y = (plotHeight * (max - item.value)) / span;
@@ -250,14 +407,35 @@ function NativeChart({ element }: { element: Extract<SceneElement, { kind: 'char
                 }}
               >
                 <div>{item.label}</div>
-                <div style={{ marginTop: 4 }}>
-                  {item.value} {element.unit}
-                </div>
+                {element.labels !== false && (
+                  <div style={{ marginTop: 4 }}>
+                    {item.value} {element.unit}
+                  </div>
+                )}
               </div>
             </foreignObject>
           </g>
         );
       })}
+    </>
+  );
+}
+
+function NativeChart({ element }: { element: ChartElement }) {
+  if (element.format) return <CompositeChart chart={element} format={element.format} />;
+  const max = Math.max(0, ...element.items.map((item) => item.value));
+  const { width, height } = element.bounds;
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      role='img'
+      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
+      style={{ width: '100%', height: '100%', fontFamily: element.font }}
+    >
+      {element.horizontal
+        ? <HorizontalBars element={element} max={max} />
+        : <ColumnBars element={element} max={max} />}
     </svg>
   );
 }
@@ -306,6 +484,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
                 fontSize: `${(element.size / scene.width) * 100}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.25,
+                textAlign: 'left',
                 whiteSpace: 'pre-wrap',
                 overflowWrap: 'anywhere',
                 letterSpacing: 0,
@@ -322,6 +501,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               style={{
                 ...box,
                 background: rgb(element.fill),
+                clipPath: shapeClips[element.geometry],
                 border: `1px solid ${rgb(element.line)}`,
                 borderRadius:
                   element.geometry === 'ellipse' ? '50%' : element.geometry === 'rounded_rectangle' ? '1cqw' : 0,
@@ -337,40 +517,7 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
               <NativeChart element={element} />
             </div>
           );
-        return (
-          <table
-            key={element.id}
-            style={{
-              ...box,
-              borderCollapse: 'collapse',
-              tableLayout: 'fixed',
-              color: rgb(element.color),
-              fontFamily: element.font,
-              fontSize: '1.25cqw',
-            }}
-          >
-            <thead>
-              <tr>
-                {element.columns.map((cell, i) => (
-                  <th key={i} style={{ border: `1px solid ${rgb(element.accent)}`, padding: '.4cqw' }}>
-                    {cell}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {element.rows.map((row, i) => (
-                <tr key={i}>
-                  {row.map((cell, j) => (
-                    <td key={j} style={{ border: `1px solid ${rgb(element.accent)}`, padding: '.4cqw' }}>
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        );
+        return <NativeTable key={element.id} element={element} box={box} />;
       })}
     </div>
   );

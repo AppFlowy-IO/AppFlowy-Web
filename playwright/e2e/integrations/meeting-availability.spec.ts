@@ -28,9 +28,16 @@ for (const enabled of [false, undefined, true]) {
 
     if (enabled) {
       await expect(option).toBeEnabled();
+      // A Calendar action queued for this page used to open the microphone/tab chooser on mount.
+      await page.evaluate(async ({ moduleUrl, viewId }) => {
+        const { requestMeetingStart } = await import(moduleUrl);
+        requestMeetingStart(viewId);
+      }, { moduleUrl: '/src/application/integrations/meeting-start.ts', viewId: path.split('/').pop()! });
       await page.keyboard.press('Enter');
       const upload = block.getByRole('button', { name: 'Transcribe audio file' });
       await expect(upload).toBeEnabled();
+      await expect(block.getByRole('button', { name: 'Microphone only' })).toHaveCount(0);
+      await expect(block.getByRole('button', { name: 'Meeting tab and microphone' })).toHaveCount(0);
       await block.getByRole('textbox').fill('Saved meeting');
       await block.getByRole('textbox').press('Enter');
       server.setServerInfo({ enable_meeting: false });

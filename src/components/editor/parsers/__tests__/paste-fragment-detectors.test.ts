@@ -4,6 +4,10 @@ import { parsePlainTextFragments } from '../paste-fragment-detectors';
 
 describe('paste-fragment-detectors', () => {
   describe('parsePlainTextFragments', () => {
+    it('checks a large plain-text paste without spreading each line into a function call', () => {
+      expect(parsePlainTextFragments('harbor\n'.repeat(130_000))).toBeNull();
+    });
+
     const supportedMermaidStarts = [
       ['sequenceDiagram', 'sequenceDiagram\n    A->>B: Hello'],
       ['sequenceDiagram-v2', 'sequenceDiagram-v2\n    A->>B: Hello'],

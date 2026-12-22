@@ -10,10 +10,35 @@ instead of fetching it again. An inline script in `index.html` applies the
 reader's light or dark theme before the first paint, so the article does not
 flip theme when the app mounts.
 
-**It is off by default.** With no configuration, every published page gets
-byte-for-byte the response it had before this feature existed: head metadata, an
-empty `<div id="root">`, and no robots directives. This is enforced by
-`deploy/publish-golden.test.ts`.
+**It is off by default.** With no configuration, published pages get head metadata, an
+empty `<div id="root">`, and no robots directives. Landing pages carry a public error code,
+reviewed guidance and the requested page address. Upstream responses and exceptions stay
+out of the HTML in both modes. `deploy/publish-golden.test.ts` checks the default responses.
+
+For an indexable document, `serializeInlineDocument` selects the schema-1 envelope, view
+fields and document fields that the browser reads. Published block content and raw editor
+data remain intact. The upstream publication service still owns authorization and the
+visibility of everything inside those blocks.
+
+## Signed-in publishing controls
+
+The Web app requests `POST /api/workspace/{workspace_id}/publish-access` separately from the
+public page data. It batches up to 50 view IDs and uses the returned per-view `can_publish` and
+`can_manage` flags. `can_manage_site` and `has_custom_namespace` control site settings. Never
+inline those decisions in a public page or infer publisher identity from public metadata.
+The server checks every write, validates the namespace and page address, and chooses the
+default address when the user has not specified one.
+
+Deploy Cloud before Web. When `publish-access` is absent, Web uses sharing permissions for
+publishing and checks the private settings read for management. On Cloud 0.18.10 both routes
+are absent. Only a signed-in workspace owner then gets management controls, with settings
+saved through the batch PATCH.
+Both routes must return a plain HTTP 404 or 405 for that fallback. A Cloud denial or a failed
+connection keeps the affected controls disabled.
+
+Cloud 0.22.24 stores the supplied database address literally. Web sends the saved address when
+known, falling back to the previous title-and-ID address. Unless the user chose an address,
+Web also sends `use_default_publish_name: true` so newer servers can select the address.
 
 ## How a page's mode is decided
 

@@ -1,3 +1,4 @@
+import { isChatSourceLayout } from '@/components/ai-chat/rag-scope';
 import { View, ViewLayout } from '@/components/chat/types/request';
 
 export function findView(views: View[], id: string): View | undefined {
@@ -47,6 +48,14 @@ export function filterDocumentViews(views: View[]): View[] {
     }));
 }
 
+/** Show documents and mounted databases in the chat source picker, treating each database as a leaf. */
+export function filterChatSourceViews(views: View[]): View[] {
+  return views.filter((view) => isChatSourceLayout(view.layout)).map((view) => ({
+    ...view,
+    children: view.layout === ViewLayout.Document ? filterChatSourceViews(view.children) : [],
+  }));
+}
+
 export function hasDatabaseViewChild(view: View): boolean {
   return (
     [
@@ -88,7 +97,7 @@ export function searchViews(views: View[], searchValue: string): View[] {
     }, []);
 }
 
-export function searchDatabaseViews(views: View[], searchValue: string): View[] {
+export function searchViewTree(views: View[], searchValue: string): View[] {
   if (!searchValue.trim()) {
     return views;
   }
@@ -98,7 +107,7 @@ export function searchDatabaseViews(views: View[], searchValue: string): View[] 
   return views.reduce<View[]>((acc, view) => {
     const currentMatches = view.name.toLowerCase().includes(searchLower);
 
-    const matchingChildren = view.children.length ? searchDatabaseViews(view.children, searchValue) : [];
+    const matchingChildren = view.children.length ? searchViewTree(view.children, searchValue) : [];
 
     if (currentMatches || matchingChildren.length > 0) {
       acc.push({

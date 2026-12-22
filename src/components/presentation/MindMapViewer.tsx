@@ -101,12 +101,14 @@ export default function MindMapViewer({
   canUsePaidStyles,
   generationPaywall,
   map,
-  origin,
+  origin = 'ai',
   mapStyle,
   onStyleChange,
   canGenerate,
   onGenerate,
   generateLabel,
+  refreshMessage,
+  onRetryRefresh,
   onSlides,
   onSource,
   sourceDetails,
@@ -123,6 +125,8 @@ export default function MindMapViewer({
   canGenerate: boolean;
   onGenerate: () => void;
   generateLabel?: string;
+  refreshMessage?: string;
+  onRetryRefresh?: () => void;
   onSlides: () => void;
   onSource: (id: string) => void;
   sourceDetails?: ReadonlyMap<string, SourceDetails>;
@@ -369,14 +373,7 @@ export default function MindMapViewer({
 
   const menuNode = menu?.nodeId ? index.byId.get(menu.nodeId) : undefined;
 
-  const originLabel =
-    origin === 'ai'
-      ? 'AI mind map'
-      : origin === 'fixture'
-      ? 'Sample map · no AI'
-      : origin === 'imported'
-      ? 'Imported AI response'
-      : 'From page structure';
+  const originLabel = origin === 'imported' ? 'Imported AI response' : 'AI mind map';
 
   const canvas = (
     <div
@@ -579,7 +576,11 @@ export default function MindMapViewer({
           <PresentationPaywall message={generationPaywall} onUpgrade={onUpgrade} />
         </div>
       )}
-      {!selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
+      {refreshMessage ? (
+        <div className='ps-map-hint ps-map-refresh' role='status'>
+          {refreshMessage} {onRetryRefresh && <Action onClick={onRetryRefresh}>Retry update</Action>}
+        </div>
+      ) : !selected && !focused && <span className='ps-map-hint'>Drag to pan · Scroll or +/− to zoom · F to fit</span>}
       <Menu
         open={!!menu}
         onClose={() => setMenu(undefined)}
@@ -656,13 +657,9 @@ export default function MindMapViewer({
           <span className='ps-eyebrow'>A DIFFERENT PERSPECTIVE</span>
           <h1>See how it all connects.</h1>
           <p>
-            {origin === 'ai'
-              ? 'Generated from this document. Explore each theme and its source.'
-              : origin === 'fixture'
-              ? 'Sample output for testing the viewer. No AI model was used.'
-              : origin === 'imported'
+            {origin === 'imported'
               ? 'Imported response · Review each branch against its source.'
-              : 'Explore your page structure, or let AI summarize and organize its ideas.'}
+              : 'Generated from this document. Explore each theme and its source.'}
           </p>
         </div>
         <Action primary disabled={!canGenerate} onClick={onGenerate}>

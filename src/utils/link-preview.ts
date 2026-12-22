@@ -130,28 +130,36 @@ export function buildFallbackLinkPreviewData(url: string): LinkPreviewData {
   }
 }
 
-export async function fetchLinkPreviewData(url: string, signal?: AbortSignal): Promise<LinkPreviewData> {
+export async function fetchLinkPreviewData(url: string, signal?: AbortSignal, refresh = false): Promise<LinkPreviewData> {
   const normalizedUrl = processUrl(url) || url;
   const cacheKey = getLinkPreviewCacheKey(normalizedUrl);
-  const cachedData = getCachedLinkPreviewData(cacheKey);
+  const cached = linkPreviewDataCache.get(cacheKey);
 
-  if (cachedData) return cachedData;
+  if (cached && !refresh && cached.expiresAt > Date.now()) {
+    linkPreviewDataCache.delete(cacheKey);
+    linkPreviewDataCache.set(cacheKey, cached);
+    return cached.data;
+  }
 
-  let request = inFlightLinkPreviewRequests.get(cacheKey);
+  let request = refresh ? undefined : inFlightLinkPreviewRequests.get(cacheKey);
 
   if (!request) {
     const registryVersion = providerRegistryVersion;
+    const fallback = buildFallbackLinkPreviewData(normalizedUrl);
 
-    request = fetchLinkPreviewDataFromProviders(normalizedUrl)
+    request = fetchLinkPreviewDataWithDeadline(normalizedUrl, fallback)
       .then((data) => {
-        if (registryVersion === providerRegistryVersion) {
-          setCachedLinkPreviewData(cacheKey, data);
+        // A temporary provider failure must not replace a previously useful card.
+        const result = cached && data === fallback ? cached.data : data;
+
+        if (registryVersion === providerRegistryVersion && inFlightLinkPreviewRequests.get(cacheKey) === request) {
+          setCachedLinkPreviewData(cacheKey, result);
         }
 
-        return data;
+        return result;
       })
       .finally(() => {
-        inFlightLinkPreviewRequests.delete(cacheKey);
+        if (inFlightLinkPreviewRequests.get(cacheKey) === request) inFlightLinkPreviewRequests.delete(cacheKey);
       });
     inFlightLinkPreviewRequests.set(cacheKey, request);
   }
@@ -159,10 +167,34 @@ export async function fetchLinkPreviewData(url: string, signal?: AbortSignal): P
   return signal ? raceWithAbortSignal(request, signal) : request;
 }
 
-async function fetchLinkPreviewDataFromProviders(normalizedUrl: string): Promise<LinkPreviewData> {
+async function fetchLinkPreviewDataWithDeadline(url: string, fallback: LinkPreviewData): Promise<LinkPreviewData> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      fetchLinkPreviewDataFromProviders(url, fallback, controller.signal),
+      new Promise<LinkPreviewData>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(fallback);
+        }, 10_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLinkPreviewDataFromProviders(
+  normalizedUrl: string,
+  fallbackData: LinkPreviewData,
+  signal: AbortSignal
+): Promise<LinkPreviewData> {
   const context: LinkPreviewProviderContext = {
     normalizedUrl,
-    fallbackData: buildFallbackLinkPreviewData(normalizedUrl),
+    signal,
+    fallbackData,
     parsedUrl: parseUrl(normalizedUrl),
   };
 
@@ -197,21 +229,6 @@ function getProviderGroups(context: LinkPreviewProviderContext): LinkPreviewProv
 
 function getLinkPreviewCacheKey(normalizedUrl: string): string {
   return `${providerRegistryVersion}:${normalizedUrl}`;
-}
-
-function getCachedLinkPreviewData(cacheKey: string): LinkPreviewData | undefined {
-  const entry = linkPreviewDataCache.get(cacheKey);
-
-  if (!entry) return undefined;
-
-  if (entry.expiresAt <= Date.now()) {
-    linkPreviewDataCache.delete(cacheKey);
-    return undefined;
-  }
-
-  linkPreviewDataCache.delete(cacheKey);
-  linkPreviewDataCache.set(cacheKey, entry);
-  return entry.data;
 }
 
 function setCachedLinkPreviewData(cacheKey: string, data: LinkPreviewData) {

@@ -13,6 +13,7 @@ let mockReadOnly = false;
 let mockElementReadOnly = false;
 
 jest.mock('react-i18next', () => ({
+  ...jest.requireActual('react-i18next'),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 

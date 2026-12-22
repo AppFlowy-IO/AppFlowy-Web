@@ -2,15 +2,16 @@ import { waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
 
 import { atomicRead, AtomicCreationOwner } from '@/application/atomic-creation';
+import { FieldType } from '@/application/database-yjs/database.type';
 import { captureDatabaseStorageFence, getCachedProviderDoc, openCollabDBWithProvider, openRowCollabDBWithProvider, publishWithDatabaseStorageFence } from '@/application/db';
 import { Types, View, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
 
-import { readCollabStates, CollabFullSyncBatchResult } from '../collab-api';
+import { collabFullSyncBatch, readCollabStates, CollabFullSyncBatchResult } from '../collab-api';
 import { verifyCreatedPage } from '../created-page-hydration';
 import { prepareDefaultPage } from '../page-default-creation';
 
 jest.mock('@/application/atomic-creation', () => ({ atomicRead: jest.fn() }));
-jest.mock('../collab-api', () => ({ readCollabStates: jest.fn() }));
+jest.mock('../collab-api', () => ({ collabFullSyncBatch: jest.fn(), readCollabStates: jest.fn() }));
 jest.mock('@/application/db', () => ({ captureDatabaseStorageFence: jest.fn(), getCachedProviderDoc: jest.fn(), openCollabDBWithProvider: jest.fn(),
   openRowCollabDBWithProvider: jest.fn(), publishWithDatabaseStorageFence: jest.fn() }));
 jest.mock('@/application/services/js-services/cache', () => ({ getCachedRowDoc: jest.fn() }));
@@ -132,6 +133,67 @@ it.each(['root', 'child', 'text'])('rejects an incomplete current Document %s be
   serve(fixture);
   await expect(verifyCreatedPage(owner, fixture.prepared)).rejects.toThrow();
   expect(openCollabDBWithProvider).not.toHaveBeenCalled();
+});
+
+describe('localized blank Grids', () => {
+  function blankGrid() {
+    const fixture = databasePage();
+    const fields = fixture.database.get('fields') as Y.Map<Y.Map<unknown>>;
+
+    fixture.prepared.gridFieldNames = { name: '名前', type: '種類', done: '完了' };
+    fixture.prepared.request.database.initial_row_ids.forEach((id) => fixture.addRow(id));
+    fields.get('primary')!.set('name', 'Name');
+    fields.get('primary')!.set('ty', FieldType.RichText);
+    fields.set('type', new Y.Map<unknown>([['name', 'Type'], ['ty', FieldType.SingleSelect]]));
+    fields.set('done', new Y.Map<unknown>([['name', 'Done'], ['ty', FieldType.Checkbox]]));
+    serve(fixture);
+    return { ...fixture, fields };
+  }
+
+  it('syncs the creator’s labels once and reuses them on recovery', async () => {
+    const { prepared, remote, fields } = blankGrid();
+
+    jest.mocked(collabFullSyncBatch).mockImplementation(async (_workspace, [item]) => {
+      expect(providers.size).toBe(0);
+      const before = result(remote, Types.Database);
+
+      Y.applyUpdate(remote, item.docState);
+      return [before];
+    });
+    await verifyCreatedPage(owner, prepared);
+    expect(readCollabStates).toHaveBeenCalledTimes(3);
+    expect(Array.from(fields.values(), (field) => field.get('name'))).toEqual(['名前', '種類', '完了']);
+    await verifyCreatedPage(owner, prepared);
+    expect(collabFullSyncBatch).toHaveBeenCalledTimes(1);
+    expect(collabFullSyncBatch).toHaveBeenCalledWith('workspace', [expect.objectContaining({
+      objectId: remote.guid, collabType: Types.Database, databaseRestoreId: '00000000-0000-0000-0000-000000000000',
+    })], expect.objectContaining({ atomicCreationOwner: owner }));
+  });
+
+  it.each(['name', 'rows', 'type', 'writer'])('leaves a changed Grid alone on retry (%s)', async (change) => {
+    const { prepared, fields, addRow, remote } = blankGrid();
+
+    if (change === 'name') fields.get('primary')!.set('name', 'Project title');
+    if (change === 'rows') addRow('extra-row');
+    if (change === 'type') fields.get('type')!.set('ty', FieldType.Number);
+    if (change === 'writer') {
+      const other = doc(remote.guid);
+
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(remote));
+      other.getMap(YjsEditorKey.data_section).set('custom', true);
+      Y.applyUpdate(remote, Y.encodeStateAsUpdate(other));
+    }
+    await verifyCreatedPage(owner, prepared);
+    expect(collabFullSyncBatch).not.toHaveBeenCalled();
+  });
+
+  it('requires proof of the write before publishing a localized Grid', async () => {
+    const { prepared, remote } = blankGrid();
+
+    jest.mocked(collabFullSyncBatch).mockResolvedValue([{ ...result(remote, Types.Database), error: 'write denied' }]);
+    await expect(verifyCreatedPage(owner, prepared)).rejects.toThrow('not acknowledged');
+    expect(openCollabDBWithProvider).not.toHaveBeenCalled();
+  });
 });
 
 it('requires the Form Responses companion in Folder and content', async () => {

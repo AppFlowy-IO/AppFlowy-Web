@@ -3,6 +3,7 @@ import { validate as uuidValidate } from 'uuid';
 import * as Y from 'yjs';
 
 import { releaseRowDocSyncBinding, retainRowDocSyncBinding } from '@/application/database-blob/row-doc-retention';
+import { isRowId } from '@/application/database-yjs/row-id';
 import { initSync, SyncContext } from '@/application/services/js-services/sync-protocol';
 import { Types } from '@/application/types';
 import { messages } from '@/proto/messages';
@@ -167,8 +168,12 @@ export function useSyncContextLifecycle(
 
   const registerSyncContext = useCallback(
     (context: RegisterSyncContext): SyncContext => {
-      if (!uuidValidate(context.doc.guid)) {
-        throw new Error(`Invalid Y.Doc guid: ${context.doc.guid}. It must be a valid UUID v4.`);
+      const validGuid = context.collabType === Types.DatabaseRow
+        ? isRowId(context.doc.guid)
+        : uuidValidate(context.doc.guid);
+
+      if (!validGuid) {
+        throw new Error(`Invalid Y.Doc guid: ${context.doc.guid}`);
       }
 
       // Cancel any pending deferred cleanup for this doc

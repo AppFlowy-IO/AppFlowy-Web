@@ -9,6 +9,7 @@ import {
 import type { KeyboardEventHandler, ReactNode } from 'react';
 
 const mockUpdateCell = jest.fn();
+const mockAddOption = jest.fn(({ id }: { id: string }) => id);
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -30,7 +31,7 @@ jest.mock('@/application/database-yjs', () => ({
 }));
 
 jest.mock('@/application/database-yjs/dispatch', () => ({
-  useAddSelectOption: () => jest.fn(),
+  useAddSelectOption: () => mockAddOption,
   useUpdateCellDispatch: () => mockUpdateCell,
 }));
 
@@ -116,6 +117,31 @@ function dispatchHistoryEvent(target: Element, redo = false) {
 describe('SelectOptionCellMenu history hotkeys', () => {
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('uses a generated ID when a new label contains the cell delimiter', () => {
+    render(
+      <SelectOptionCellMenu
+        fieldId='department'
+        onOpenChange={jest.fn()}
+        open
+        rowId='row-1'
+        selectOptionIds={[]}
+      />
+    );
+    const search = screen.getByTestId('select-option-search');
+
+    fireEvent.change(search, { target: { value: ' Design ' } });
+    expect(screen.queryByText('button.create')).toBeNull();
+    fireEvent.change(search, { target: { value: 'East, West' } });
+    fireEvent.click(screen.getByText('button.create'));
+
+    const [choice, historyGroup] = mockAddOption.mock.calls[0];
+
+    expect(choice).toMatchObject({ name: 'East, West' });
+    expect(choice.id).toBeTruthy();
+    expect(choice.id).not.toContain(',');
+    expect(mockUpdateCell).toHaveBeenCalledWith(choice.id, undefined, { historyGroup });
   });
 
   it.each([

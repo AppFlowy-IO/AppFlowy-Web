@@ -2383,7 +2383,8 @@
     },
     "emptyValue": "Boş",
     "groups": {
-      "count": "{{count}} grup",
+      "count_one": "{{count}} grup",
+      "count_other": "{{count}} grup",
       "hideAll": "Tümünü gizle",
       "hideGroup": "Grubu gizle",
       "noGroups": "Grup yok",

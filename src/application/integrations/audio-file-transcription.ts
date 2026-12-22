@@ -8,6 +8,7 @@ import {
   uploadMeetingAudio,
 } from '@/application/services/js-services/http/meeting-api';
 import { WorkspaceUsageAndLimit } from '@/application/types';
+import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 
 import {
   AudioTranscriptionError,
@@ -18,7 +19,6 @@ import {
 import {
   AudioTranscriptResult,
   convertMeetingTranscript,
-  detectedTranscriptLanguage,
   normalizeTranscriptLanguage,
 } from './transcription-result';
 import { acquireTranscription, hasActiveTranscription, releaseTranscription } from './transcription-session';
@@ -26,11 +26,6 @@ import { isTranscriptionLimitError, transcriptionUsage } from './transcription-u
 
 export type AudioTranscriptionSource = File | { url: string };
 export type AudioTranscriptionStage = 'idle' | 'checking' | 'uploading' | 'analyzing';
-
-interface TranscriptionJob {
-  id: string;
-  language?: string;
-}
 
 function checkCancelled(signal: AbortSignal) {
   if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -59,9 +54,9 @@ function failureWithCode(code: 'uploadFailed' | 'submissionFailed' | 'resultFail
 }
 
 /**
- * Flutter's pre-recorded AssemblyAI flow. A retry resumes a submitted job and
- * reuses an uploaded file. File billing belongs to the server, so this flow
- * must never also call update-used-transcribe-duration.
+ * Each submitted job counts against the workspace allowance. Auto detects the
+ * language and transcribes the file in that same job. Retries resume its ID
+ * and leave duration reporting to the server.
  */
 export class AudioFileTranscription {
   private controller?: AbortController;
@@ -69,7 +64,7 @@ export class AudioFileTranscription {
   private audioUrl?: string;
   private duration = 0;
   private requestedLanguage?: string;
-  private job?: TranscriptionJob;
+  private jobId?: string;
 
   constructor(
     private readonly workspaceId: string,
@@ -81,7 +76,7 @@ export class AudioFileTranscription {
   ) {}
 
   get canRetry() {
-    return Boolean(this.source || this.job);
+    return Boolean(this.source || this.jobId);
   }
 
   async start(source: AudioTranscriptionSource, language?: string) {
@@ -89,7 +84,7 @@ export class AudioFileTranscription {
     this.source = source;
     this.audioUrl = undefined;
     this.duration = 0;
-    this.job = undefined;
+    this.jobId = undefined;
     this.requestedLanguage = normalizeTranscriptLanguage(language);
     return this.run();
   }
@@ -97,7 +92,7 @@ export class AudioFileTranscription {
   /** Reopening a page recovers the persisted job without uploading or billing again. */
   async resume(transcriptId: string) {
     if (hasActiveTranscription()) throw new AudioTranscriptionError('alreadyTranscribing');
-    this.job = { id: transcriptId };
+    this.jobId = transcriptId;
     this.source = undefined;
     this.audioUrl = undefined;
     return this.run();
@@ -114,9 +109,9 @@ export class AudioFileTranscription {
 
   async cancel() {
     this.suspend();
-    const id = this.job?.id;
+    const id = this.jobId;
 
-    this.job = undefined;
+    this.jobId = undefined;
     this.source = undefined;
     this.audioUrl = undefined;
     if (id) await deleteMeetingTranscript(this.workspaceId, id);
@@ -126,7 +121,8 @@ export class AudioFileTranscription {
     const request: MeetingTranscriptRequest = {
       audio_url: audioUrl,
       speaker_labels: true,
-      speech_models: language ? ['universal-3-pro'] : ['universal-3-pro', 'universal-2'],
+      // Auto needs an explicit fallback for languages outside STT 3.7.
+      speech_models: language ? ['assemblyai-stt-3-7'] : ['assemblyai-stt-3-7', 'universal-2'],
       ...(language ? { language_code: language } : { language_detection: true }),
     };
 
@@ -135,7 +131,7 @@ export class AudioFileTranscription {
 
       checkCancelled(signal);
       if (!transcript?.id) throw new AudioTranscriptionError('submissionFailed');
-      this.job = { id: transcript.id, language };
+      this.jobId = transcript.id;
       this.callbacks.onJob(transcript.id);
       return transcript.id;
     } catch (error) {
@@ -153,7 +149,7 @@ export class AudioFileTranscription {
         checkCancelled(signal);
         if (transcript.status === 'error') {
           // A failed job cannot complete by polling. A later retry may submit again.
-          this.job = undefined;
+          this.jobId = undefined;
           this.callbacks.onJob('');
           throw new AudioTranscriptionError('serviceError', transcript.error);
         }
@@ -186,28 +182,35 @@ export class AudioFileTranscription {
 
   private async run(): Promise<AudioTranscriptResult> {
     if (hasActiveTranscription()) throw new AudioTranscriptionError('alreadyTranscribing');
-    if (!this.source && !this.job) throw new AudioTranscriptionError('noAudio');
+    if (!this.source && !this.jobId) throw new AudioTranscriptionError('noAudio');
     const controller = new AbortController();
     const { signal } = controller;
 
     this.controller = controller;
     acquireTranscription(controller, signal);
     try {
-      if (!this.job) {
+      let id = this.jobId;
+
+      if (!id) {
         if (this.source instanceof File && !isSupportedTranscriptionFile(this.source.name))
           throw new AudioTranscriptionError('unsupportedFormat');
         if (this.source && !(this.source instanceof File) && !isDirectMediaUrl(this.source.url))
           throw new AudioTranscriptionError('unsupportedUrl');
         this.callbacks.onStage('checking');
-        const usage = await getMeetingUsage(this.workspaceId, signal);
+        // Usage and limits come from the hosted billing gateway. Self-hosted
+        // servers have no such route; their own limits apply on submission.
+        const usage = getWorkspacePlanPolicy().bypassesPlanLimits
+          ? undefined
+          : await getMeetingUsage(this.workspaceId, signal);
 
         checkCancelled(signal);
-        this.callbacks.onUsage(usage);
-        const allowance = transcriptionUsage(usage);
+        if (usage) this.callbacks.onUsage(usage);
+        const allowance = usage && transcriptionUsage(usage);
 
-        if (allowance.exhausted) throw new AudioTranscriptionError('quotaExceeded');
+        if (allowance?.exhausted) throw new AudioTranscriptionError('quotaExceeded');
         if (this.source instanceof File) {
           if (
+            usage &&
             !usage.single_upload_unlimited &&
             usage.single_upload_limit > 0 &&
             this.source.size > usage.single_upload_limit
@@ -218,7 +221,7 @@ export class AudioFileTranscription {
             checkCancelled(signal);
           }
 
-          if (allowance.remainingSeconds !== undefined && this.duration > allowance.remainingSeconds)
+          if (allowance?.remainingSeconds !== undefined && this.duration > allowance.remainingSeconds)
             throw new AudioTranscriptionError('recordingTooLong');
           if (!this.audioUrl) {
             this.callbacks.onStage('uploading', 0);
@@ -248,30 +251,14 @@ export class AudioFileTranscription {
 
         if (!this.audioUrl) throw new AudioTranscriptionError('noAudio');
         this.callbacks.onStage('analyzing');
-        await this.submit(this.audioUrl, this.duration, this.requestedLanguage, signal);
+        id = await this.submit(this.audioUrl, this.duration, this.requestedLanguage, signal);
       }
 
       this.callbacks.onStage('analyzing');
-      let result = await this.fetchResult(this.job!.id, signal);
-      const detected = detectedTranscriptLanguage(result.language);
-
-      if (this.audioUrl && !this.requestedLanguage && !this.job?.language && detected) {
-        const initial = result;
-
-        try {
-          const id = await this.submit(this.audioUrl, this.duration, detected, signal);
-
-          result = await this.fetchResult(id, signal);
-        } catch {
-          checkCancelled(signal);
-          result = initial;
-          this.job = { id: initial.id, language: detected };
-          this.callbacks.onJob(initial.id);
-        }
-      }
+      const result = await this.fetchResult(id, signal);
 
       if (!result.text.trim() && !result.segments.length) {
-        this.job = undefined;
+        this.jobId = undefined;
         this.callbacks.onJob('');
         throw new AudioTranscriptionError('noTranscript');
       }

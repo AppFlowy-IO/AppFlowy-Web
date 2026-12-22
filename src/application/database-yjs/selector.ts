@@ -16,6 +16,7 @@ import {
 import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
+import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { isUngroupedColumnHidden, resolveBoardColumnVisibility } from '@/application/database-yjs/board-visibility';
@@ -134,9 +135,8 @@ import {
 import { observeRollupCell } from '@/application/database-yjs/rollup/observe';
 import { retainRollupSource } from '@/application/database-yjs/rollup/source-sync';
 import { captureRowDocRevision, hasRowDocRevision, RowDocRevision } from '@/application/database-yjs/row-doc-revision';
-import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { getInlineViewRowOrders, readVisibleRowOrders as readViewRows } from '@/application/database-yjs/row-order-visibility';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
-import { viewRowOrdersJSON } from '@/application/database-yjs/row-placements-doc';
 import { getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
 import { sortBy } from '@/application/database-yjs/sort';
@@ -2430,10 +2430,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const allRowOrders = useMemo(() => {
     void groupingViewRevision;
 
-    const sourceRowOrders = (viewRowOrdersJSON(database, view) as Row[] | undefined) ?? rowOrders;
-
-    return materializeVisibleRowOrders(sourceRowOrders, inlineRowOrders?.toJSON() as Row[] | undefined);
-  }, [database, groupingViewRevision, inlineRowOrders, rowOrders, view]);
+    return readViewRows(database, view, rowOrders);
+  }, [database, groupingViewRevision, rowOrders, view]);
   const groupingRowsSnapshot = useSyncExternalStore(
     groupingRowsStore.subscribe,
     groupingRowsStore.getSnapshot,
@@ -3092,9 +3090,13 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const searchKey = searchQuery ? `:q=${searchQuery}` : '';
   const searchReadsPeople =
     searchQuery !== '' &&
-    getSearchableFields(fields, view).some(({ type }) =>
-      [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type)
-    );
+    getSearchableFields(fields, view).some(({ type, field }) => {
+      if (type !== FieldType.Rollup) return [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type);
+      // A list can contain author IDs before the related database schema loads.
+      const mode = parseRollupTypeOption(field)?.show_as;
+
+      return mode === RollupDisplayMode.OriginalList || mode === RollupDisplayMode.UniqueList;
+    });
   const isHistory = dataSource?.type === 'history';
   const hasAttributionSort =
     sorts?.toArray().some((sort) => {
@@ -3217,10 +3219,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     // result in its first render, before any row doc of its own has loaded.
     const conditionSignature = getConditionSignature(sorts, filters, fields);
     const visibleRowOrders = conditionSignature
-      ? materializeVisibleRowOrders(
-          viewRowOrdersJSON(database, view) as Row[] | undefined,
-          inlineRowOrders?.toJSON() as Row[] | undefined
-        )
+      ? readViewRows(database, view)
       : undefined;
     const conditionStateKey = `${viewId ?? ''}:${conditionSignature}${searchKey}`;
     const derived = visibleRowOrders ? derivedRowOrdersOf(visibleRowOrders, conditionStateKey, rows ?? {}) : null;
@@ -3482,14 +3481,12 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   );
 
   const readVisibleRowOrders = useCallback(() => {
-    // `rowOrders` and `rowPlacements` are dependencies because a view can change mode.
+    // Read again when the view changes mode or one of the lists is replaced.
     void rowOrders;
     void rowPlacements;
+    void inlineRowOrders;
 
-    const rawRowOrders = viewRowOrdersJSON(database, view) as Row[] | undefined;
-    const canonicalRowOrders = inlineRowOrders?.toJSON() as Row[] | undefined;
-
-    return materializeVisibleRowOrders(rawRowOrders, canonicalRowOrders);
+    return readViewRows(database, view);
   }, [database, inlineRowOrders, rowOrders, rowPlacements, view]);
 
   const syncUnconditionedRowOrders = useCallback(() => {
@@ -3597,10 +3594,10 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const searchTextOptions = useMemo<SearchTextOptions>(
     () => ({
       getRelationCellText: relationTextGetter,
-      getRollupCellText: rollupTextGetter,
+      getRollupCellValue: rollupValueGetter,
       getUserName: searchNameGetter,
     }),
-    [relationTextGetter, rollupTextGetter, searchNameGetter]
+    [relationTextGetter, rollupValueGetter, searchNameGetter]
   );
 
   // Changes whenever something the conditions read, other than the row docs,
@@ -5597,6 +5594,7 @@ export function buildIdentifierLabels({
 
       if (label && uid) identifierLabels.set(uid, label);
     });
+    identifierLabels.set(AUTOMATION_ATTRIBUTION.uid, AUTOMATION_ATTRIBUTION.name);
   } else if (fieldType === FieldType.Relation && readRelationLabel) {
     relationIds.forEach((id) => {
       const label = readRelationLabel(id);

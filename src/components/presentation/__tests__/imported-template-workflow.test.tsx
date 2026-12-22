@@ -1,8 +1,10 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
 import { analyzePresentationTemplate, importPresentationTemplate, assessPresentation, reviewPresentationTemplate } from '../presentation-client';
-import { reviewedStyleToStyle, themeToStyle } from '../server-adapter';
+import { AUTOMATIC_STYLE } from '../automatic-style';
+import { reviewedStyleToStyle } from '../server-adapter';
 import SlideGenerationSetup from '../SlideGenerationSetup';
 
 import type { Theme } from '../server-contract';
@@ -22,8 +24,6 @@ jest.mock('../PresentationSettingsDropdown', () => ({
     {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
   </select></label>,
 }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => children,
   TooltipTrigger: ({ children }: { children: React.ReactNode }) => children,
@@ -40,10 +40,9 @@ const saved = reviewedStyleToStyle({
   templateSlides: [{ id: 'slide', title: 'Layout', text: '', textSlots: {}, elements: [] }],
 });
 const pending = reviewedStyleToStyle({ ...saved.serverStyle!, reference: { id: 'draft', version: 1 } }, true);
-const builtin = themeToStyle(theme);
 const selected = jest.fn();
 
-function Setup({ initialStyle = builtin, styles = [saved, pending, builtin], maxTemplateBytes }: {
+function Setup({ initialStyle = AUTOMATIC_STYLE, styles = [saved, pending], maxTemplateBytes }: {
   initialStyle?: PresentationStyle; styles?: PresentationStyle[]; maxTemplateBytes?: number | null;
 }) {
   const [style, setStyle] = React.useState(initialStyle);
@@ -128,7 +127,7 @@ test('selects a saved reviewed template without uploading or reviewing it again'
   expect(generate().disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Remove template' }));
   await settle();
-  expect(selected).toHaveBeenLastCalledWith(builtin);
+  expect(selected).toHaveBeenLastCalledWith(AUTOMATIC_STYLE);
   expect(screen.getByLabelText('Import presentation template')).toBeTruthy();
   expect(generate().disabled).toBe(true);
 });
@@ -143,6 +142,7 @@ test('requires review for a saved unfinished upload and keeps it recoverable aft
   fireEvent.click(screen.getByRole('button', { name: 'Use this template' }));
   await settle();
   expect(screen.getByText('Save unavailable')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry analysis' })).toBeNull();
   expect(selected).not.toHaveBeenCalled();
   const approved = { ...pending, requiresReview: false, reviewed: true, serverVersion: 2,
     serverStyle: { ...pending.serverStyle!, reference: { id: pending.id, version: 2 } } };
@@ -162,22 +162,22 @@ test('restored unreviewed selections cannot generate and can still be reviewed',
   expect(screen.getByRole('button', { name: 'Use this template' })).toBeTruthy();
 });
 
-test('switching from a saved template to a built-in design clears its reference', async () => {
+test('switching from a saved template to automatic design clears its reference', async () => {
   render(<Setup initialStyle={saved} />);
   await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'AppFlowy themes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));
   await settle();
-  expect(selected).toHaveBeenLastCalledWith(builtin);
+  expect(selected).toHaveBeenLastCalledWith(AUTOMATIC_STYLE);
   expect(assessPresentation).not.toHaveBeenCalled();
   fireEvent.click(generate());
   await settle();
-  expect(assessPresentation).toHaveBeenLastCalledWith(expect.objectContaining({ style: builtin }), expect.any(AbortSignal));
+  expect(assessPresentation).toHaveBeenLastCalledWith(expect.objectContaining({ style: AUTOMATIC_STYLE }), expect.any(AbortSignal));
 });
 
 test('older reviewed templates can still be edited without requiring a new AI analysis', async () => {
   const legacy = { ...saved, serverStyle: { ...saved.serverStyle!, analysis: undefined } };
 
-  render(<Setup initialStyle={legacy} styles={[legacy, builtin]} />);
+  render(<Setup initialStyle={legacy} styles={[legacy]} />);
   fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Updated legacy brand' } });
   await settle();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Use this template' }).disabled).toBe(false);
@@ -205,7 +205,7 @@ test('upload analyzes the theme, shows its result and requires review before sel
   expect(generate().disabled).toBe(true);
 });
 
-test('analysis failure retains the upload for retry, and a late result cannot replace another design', async () => {
+test.each(['Analyze theme with AI', 'Retry analysis'])('%s retries the current upload and a late result cannot replace another design', async (action) => {
   const raw = { ...pending, serverStyle: { ...pending.serverStyle!, analysis: undefined } };
 
   jest.mocked(importPresentationTemplate).mockResolvedValueOnce(raw);
@@ -218,8 +218,9 @@ test('analysis failure retains the upload for retry, and a late result cannot re
   let finish!: (value: PresentationStyle) => void;
 
   jest.mocked(analyzePresentationTemplate).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  fireEvent.click(screen.getByRole('button', { name: 'Analyze theme with AI' }));
+  fireEvent.click(screen.getByRole('button', { name: action }));
   await settle();
+  expect(analyzePresentationTemplate).toHaveBeenCalledTimes(2);
   const signal = jest.mocked(analyzePresentationTemplate).mock.calls.at(-1)![2]!;
 
   fireEvent.click(screen.getByRole('button', { name: 'Let AI choose' }));

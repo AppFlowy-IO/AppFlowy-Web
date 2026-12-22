@@ -1,6 +1,7 @@
 import { memo, useState } from 'react';
 
-import { useReadOnly } from '@/application/database-yjs';
+import { useDatabaseContext, useRowMetaSelector } from '@/application/database-yjs';
+import { UIVariant } from '@/application/types';
 import { PublishRowSubDocument } from '@/components/publish/PublishRowSubDocument';
 
 import { DatabaseRowSubDocument } from './DatabaseRowSubDocument';
@@ -15,28 +16,23 @@ interface RowSubDocumentProps {
 }
 
 /**
- * RowSubDocument - A wrapper component that renders the appropriate
- * row sub-document component based on the current mode.
- *
- * - Publish mode (readOnly=true): Uses PublishRowSubDocument (simple, cache-based)
- * - App mode (readOnly=false): Uses DatabaseRowSubDocument (full sync, create, update)
- *
- * Once the editable document is mounted for a row, it stays mounted if access
- * becomes read-only. A permission notification clears the page's capabilities
- * until the server answers, so access can drop and return within a second.
- * Swapping renderers for that window remounted the document: its editor was
- * replaced by a skeleton and the row page scrolled to the top. The editable
- * renderer already follows `readOnly` in place, including a lasting downgrade.
+ * Authenticated readers can sync an authored body even if the view is read-only.
+ * Public snapshots and empty read-only rows use the static reader. Once mounted,
+ * keep the live editor for that row through temporary access or metadata changes.
  */
 export const RowSubDocument = memo(({ rowId, contentPadding, onRegisterPendingMetaFlush }: RowSubDocumentProps) => {
-  const readOnly = useReadOnly();
-  const [editableRowId, setEditableRowId] = useState<string | null>(readOnly ? null : rowId);
+  const context = useDatabaseContext();
+  const meta = useRowMetaSelector(rowId);
+  const canReadLiveBody =
+    context.variant !== UIVariant.Publish && Boolean(context.bindViewSync) && meta?.isEmptyDocument === false;
+  const showLiveDocument = context.readOnly === false || canReadLiveBody;
+  const [liveRowId, setLiveRowId] = useState<string | null>(showLiveDocument ? rowId : null);
 
-  if (!readOnly && editableRowId !== rowId) {
-    setEditableRowId(rowId);
+  if (showLiveDocument && liveRowId !== rowId) {
+    setLiveRowId(rowId);
   }
 
-  if (readOnly && editableRowId !== rowId) {
+  if (!showLiveDocument && liveRowId !== rowId) {
     return <PublishRowSubDocument rowId={rowId} contentPadding={contentPadding} />;
   }
 

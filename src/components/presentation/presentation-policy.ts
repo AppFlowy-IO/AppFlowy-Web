@@ -36,7 +36,6 @@ export function presentationQuotaReason(reason: string): boolean {
   return ['SLIDE_GENERATION_LIMIT', 'PPT_EXPORT_LIMIT', 'CUSTOM_SLIDE_COUNT', 'AI_LIMIT', 'AI_RESPONSE_LIMIT', 'MINDMAP_STYLE', 'COMPANY_STYLE'].includes(reason);
 }
 
-export const CUSTOM_SLIDE_MESSAGE = 'Custom slide counts require Pro, including counts below 12. Choose Auto or 4, 6, 8, or 12 slides, or upgrade to Pro.';
 export const MINDMAP_STYLE_MESSAGE = 'Left-facing, two-sided, top-down, and curved mind-map branches require Pro. Right-facing maps with rounded branches remain available.';
 export const COMPANY_STYLE_MESSAGE = 'Saving or editing a company style requires Pro. You can still upload and use ordinary templates within your plan’s upload allowance.';
 
@@ -44,7 +43,7 @@ export function aiMapUpgradeMessage(status?: PresentationStatus): string | undef
   const ai = status?.aiResponses;
 
   if (ai?.unlimited !== true && ai?.metered !== false && ai?.accountingReady === true && ai.limit !== null && ai.remaining === 0)
-    return 'This workspace has no AI responses left. Upgrade to Pro to generate AI mind maps; saved and page-structure maps remain available.';
+    return 'This workspace has no AI responses left. Upgrade to Pro to generate AI mind maps. You can still open saved maps.';
 }
 
 /** Server allowance is authoritative; the plan fallback supports older Cloud versions. */
@@ -68,22 +67,10 @@ export function templateUploadSizeMessage(maxBytes: number): string {
     : `Choose a PowerPoint template up to ${maxBytes / MIB} MB.`;
 }
 
-interface SlideLimits {
-  remainingSlides?: number | null;
-  maxSlides?: number;
-}
-
-/** Explain a known server limit. Missing capability or quota fields are not admission decisions. */
-export function slideCountLimitMessage(count: number, limits: SlideLimits): string | undefined {
-  if (limits.remainingSlides === 0) return 'This workspace has used its generated-slide allowance. Saved presentations, preview, and presenting remain available.';
-  if (limits.remainingSlides !== undefined && limits.remainingSlides !== null && count > limits.remainingSlides) {
-    return `This workspace has ${limits.remainingSlides} slides remaining. Choose Auto or a smaller available count, or upgrade to Pro.`;
-  }
-
-  if (limits.maxSlides !== undefined && count > limits.maxSlides) {
-    return `Choose at most ${limits.maxSlides} slides per presentation.`;
-  }
-
+// The server fits the inferred deck length to the available allowance.
+export function slideAllowanceMessage(remainingSlides?: number | null): string | undefined {
+  if (remainingSlides === 0)
+    return 'This workspace has used its generated-slide allowance. Saved presentations, preview, and presenting remain available.';
 }
 
 /**

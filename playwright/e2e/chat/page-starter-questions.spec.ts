@@ -1,0 +1,329 @@
+import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+import { ViewLayout } from '../../../src/application/types';
+import { MessageType } from '../../../src/components/chat/types/request';
+import { signInWithPasswordViaUi } from '../../support/auth-flow-helpers';
+import { apiGet, apiHeaders, apiPost } from '../../support/dashboard-shared-helpers';
+import { closedIssue, editFixtureParagraph, meetingDecision, openIssue, putIssueRow, readFixtureFolder, seedPageContextSources, setIssueFilter } from '../../support/page-context-fixture';
+import {
+  createStarterActor as actor, createStarterView as createView, createStarterWorkspace as workspace,
+  expectSharedStarterHistory, getRecordedRequests, idForModel, readRecordedPrompt, sendSharedQuestion, waitForSharedStarterQuestions,
+} from '../../support/page-starter-questions';
+import { shareFixturePage } from '../../support/rooted-page-context';
+import { TestConfig } from '../../support/test-config';
+
+test.use({ trace: 'off', video: 'off' });
+// Remove the CI opt-in when its release image includes Cloud PR #1768.
+test.skip(Boolean(process.env.CI) && !process.env.RUN_PAGE_STARTER_LOCAL && !process.env.APPFLOWY_E2E_MODEL_RECORDER_URL,
+  'The CI release image must support saved chat sources and starter questions.');
+
+const startersPath = (ws: string, chat: string, parent: string) =>
+  `/api/chat/${ws}/${chat}/suggested-questions?page_context_id=${parent}&shared=true`;
+
+async function questions(request: APIRequestContext, token: string, ws: string, chat: string, parent: string, lang = 'en') {
+  const url = new URL(startersPath(ws, chat, parent), TestConfig.apiUrl);
+
+  async function read() {
+    const response = await request.get(url.href, {
+      headers: { ...apiHeaders(token), 'Accept-Language': lang },
+    });
+
+    expect(response.status()).toBe(200);
+    return { response, body: await response.json() };
+  }
+
+  let result = await read();
+
+  if (result.body.code === 1054) {
+    // A just-edited folder can be assembling its projection. Retry only this read-only, retryable response.
+    await expect.poll(async () => {
+      result = await read();
+      return result.body.code;
+    }, { timeout: 15_000, message: result.body.message }).not.toBe(1054);
+  }
+
+  const { response, body } = result;
+
+  expect(body, `Starter questions HTTP ${response.status()}: ${body.message}`).toMatchObject({ code: 0 });
+  expect(body.data.shared).toBe(true);
+  expect(response.headers()['cache-control']).toContain('no-store');
+  expect(Array.isArray(body.data.questions)).toBe(true);
+  return body.data.questions as string[];
+}
+
+test('starter questions follow the current chat parent and its readable children across moves and trash', async ({ request }) => {
+  const owner = await actor(request);
+  const guest = await actor(request);
+  const { id, space } = await workspace(request, owner.token);
+  const create = (parent: string, layout: ViewLayout, name: string, text?: string) =>
+    createView(request, owner.token, id, parent, layout, name, text);
+  const root = await create(space, ViewLayout.Document, 'Dispatch notes', 'Decision: use the copper ferry.');
+  const child = await create(root, ViewLayout.Document, 'Checklist', 'Action: calibrate the cobalt lamp.');
+  const other = await create(space, ViewLayout.Document, 'Other dispatch', 'Decision: survey the amber pier.');
+  const chat = await create(root, ViewLayout.AIChat, 'New dispatch chat');
+  const current = (parent: string, lang?: string) => questions(request, owner.token, id, chat, parent, lang);
+
+  const initial = (await current(root)).join('\n');
+
+  expect(initial).toMatch(/copper ferry/i);
+  expect(initial).toMatch(/cobalt lamp/i);
+  expect(initial).not.toMatch(/amber pier/i);
+  const localized = await current(root, 'zh-CN');
+
+  expect(localized.some((q) => /copper ferry/i.test(q) && /[\u4e00-\u9fff]/u.test(q))).toBe(true);
+
+  const editedAction = 'Action: replace the scarlet antenna.';
+
+  await editFixtureParagraph(request, owner.token, id, child, 'Action: calibrate the cobalt lamp.', editedAction);
+  const edited = (await current(root)).join('\n');
+
+  expect(edited).toMatch(/scarlet antenna/i);
+  expect(edited).not.toMatch(/cobalt lamp/i);
+
+  async function denied(token: string, parent: string) {
+    const response = await request.get(`${TestConfig.apiUrl}${startersPath(id, chat, parent)}`, { headers: apiHeaders(token) });
+    const body = await response.json();
+
+    expect(body.code).not.toBe(0);
+    expect(body.data?.questions).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(/copper ferry|cobalt lamp|scarlet antenna|amber pier/i);
+  }
+
+  await denied(guest.token, root);
+  await denied(owner.token, other);
+  await shareFixturePage(request, owner.token, id, root, guest.email);
+  const visibleBeforeRevocation = await questions(request, guest.token, id, chat, root);
+  const childStarter = visibleBeforeRevocation.find((q) => /scarlet antenna/i.test(q));
+
+  expect(childStarter).toBeTruthy();
+  const revoke = (view: string) => apiPost(request, owner.token, `/api/sharing/workspace/${id}/view/${view}/revoke-access`, {
+    emails: [guest.email],
+  });
+
+  await revoke(child);
+  const restricted = (await questions(request, guest.token, id, chat, root)).join('\n');
+
+  expect(restricted).toMatch(/copper ferry/i);
+  expect(restricted).not.toMatch(/scarlet antenna/i);
+  const ownerPreview = await current(root);
+
+  expect(ownerPreview.join('\n')).not.toMatch(/scarlet antenna/i);
+  const deniedShared = await request.post(`${TestConfig.apiUrl}/api/chat/${id}/${chat}/message/question`, {
+    headers: apiHeaders(owner.token),
+    data: { content: childStarter, message_type: MessageType.User, starter_page_context_id: root },
+  });
+
+  expect((await deniedShared.json()).code).not.toBe(0);
+  const history = await apiGet<{ messages: unknown[] }>(request, guest.token, `/api/chat/${id}/${chat}/message`);
+
+  expect(history.messages).toEqual([]);
+  await revoke(chat);
+  await denied(guest.token, root);
+  await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${child}/move-to-trash`, {});
+  expect((await current(root)).join('\n')).not.toMatch(/cobalt lamp|scarlet antenna/i);
+  await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${chat}/move`, { new_parent_view_id: other });
+  await denied(owner.token, root);
+  expect(await current(other)).toEqual([]);
+  await shareFixturePage(request, owner.token, id, other, guest.email);
+  const moved = (await current(other)).join('\n');
+
+  expect(moved).toMatch(/amber pier/i);
+  expect(moved).not.toMatch(/copper ferry|cobalt lamp/i);
+  const blank = await create(space, ViewLayout.Document, 'Blank');
+  const blankChat = await create(blank, ViewLayout.AIChat, 'New chat');
+
+  expect(await questions(request, owner.token, id, blankChat, blank)).toEqual([]);
+});
+
+test('starters for a space and a mounted database use only content visible in their scope', async ({ request }) => {
+  const { token } = await actor(request);
+  const f = await seedPageContextSources(request, token);
+  const chat = (parent: string) => createView(request, token, f.workspace, parent, ViewLayout.AIChat, 'Start a discussion');
+  const spaceChat = await chat(f.space);
+
+  await setIssueFilter(request, token, f, 'issue-open');
+  const tabChat = await chat(f.mountedTab);
+  const spaceQuestions = await questions(request, token, f.workspace, spaceChat, f.space);
+
+  expect(spaceQuestions.join('\n')).toMatch(/lighthouse/i);
+  const tabQuestions = await questions(request, token, f.workspace, tabChat, f.mountedTab);
+
+  expect(tabQuestions.join('\n')).toContain(openIssue);
+  expect(tabQuestions.join('\n')).not.toContain(closedIssue);
+  await setIssueFilter(request, token, f, 'issue-closed');
+  const afterFilterChange = (await questions(request, token, f.workspace, tabChat, f.mountedTab)).join('\n');
+
+  expect(afterFilterChange).toContain(closedIssue);
+  expect(afterFilterChange).not.toContain(openIssue);
+});
+
+test('selecting a starter feeds both readable children of Page A to the model and renders their cited answer', async ({ page, request }, testInfo) => {
+  test.setTimeout(150_000);
+  const recorder = process.env.APPFLOWY_E2E_MODEL_RECORDER_URL;
+
+  test.skip(!recorder, 'Set APPFLOWY_E2E_MODEL_RECORDER_URL to the model recorder used by local AI.');
+  const recordsUrl = new URL('/requests', recorder);
+
+  expect(['127.0.0.1', 'localhost', '[::1]']).toContain(recordsUrl.hostname);
+  const owner = await actor(request);
+  const f = await seedPageContextSources(request, owner.token);
+  const { workspace: id } = f;
+  const suffix = randomUUID().slice(0, 8);
+  const marker = `Beacon-${suffix}`;
+  const previousFact = `The old harbor radio code was Violet-${suffix}.`;
+  const docFact = `The harbor radio code is ${marker}.`;
+  const visibleRow = `Transfer the cobalt barge ${suffix}`;
+  const hiddenRow = `Hidden maroon cargo ${suffix}`;
+  const parent = await createView(request, owner.token, id, f.space, ViewLayout.Document, 'Page A', 'Review the harbor dispatch.');
+  const child = await createView(request, owner.token, id, parent, ViewLayout.Document, 'Radio briefing', previousFact);
+
+  // Reuse the native grid fixture, move its canonical container under A, then filter the saved primary tab.
+  await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${f.external}/move`, { new_parent_view_id: parent });
+  const updateRow = (key: string, title: string, status: string) => putIssueRow(request, owner.token, id, f.externalDatabase, key, {
+    [f.titleField]: title, [f.statusField]: [status],
+  });
+
+  expect(await updateRow(f.openRowKey, visibleRow, 'issue-open')).toBe(f.openRow);
+  expect(await updateRow(f.closedRowKey, hiddenRow, 'issue-closed')).toBe(f.closedRow);
+  await setIssueFilter(request, owner.token, f, 'issue-open', f.externalTab);
+  const beforeChat = await readFixtureFolder(request, owner.token, id, parent);
+
+  expect(beforeChat.children.map((view) => view.view_id).sort()).toEqual([child, f.external].sort());
+  const chat = await createView(request, owner.token, id, parent, ViewLayout.AIChat, 'Harbor chat');
+
+  await signInWithPasswordViaUi(page, owner.email, owner.password, 0, '/app/trash');
+  const loaded = waitForSharedStarterQuestions(page, id, chat, parent);
+
+  await page.goto(`/app/${id}/${chat}`);
+  const response = await loaded;
+
+  expect(response.status()).toBe(200);
+  const { data } = await response.json();
+
+  expect(data.shared).toBe(true);
+  const question = (data.questions as string[]).find((q) => /harbor dispatch/i.test(q));
+
+  expect(question).toBeTruthy();
+  expect(question).not.toContain(marker);
+  expect(question).not.toContain(visibleRow);
+  const chip = page.getByRole('button', { name: question!, exact: true });
+
+  await expect(chip).toBeVisible();
+  // The answer must resolve current evidence even though the starter was generated before the edit.
+  await editFixtureParagraph(request, owner.token, id, child, previousFact, docFact);
+  const turn = await sendSharedQuestion(page, id, chat, question!, 120_000, parent);
+  const { citations, finalText } = turn;
+
+  expect(citations).toEqual(expect.arrayContaining([
+    expect.objectContaining({ source_kind: 'document', view_id: child, block_id: expect.any(String) }),
+    expect.objectContaining({ source_kind: 'database_row', database_row_id: f.openRow, database_id: f.externalDatabase, view_id: f.externalTab }),
+  ]));
+  const requests = await getRecordedRequests(request, recordsUrl, marker);
+  const prompt = readRecordedPrompt(requests);
+
+  expect(prompt.question).toBe(question);
+  const sources = prompt.evidence.sources;
+
+  expect(sources).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: 'document', page: idForModel(child), text: expect.stringContaining(docFact) }),
+    expect.objectContaining({
+      kind: 'database_row', page: idForModel(f.externalTab), row: idForModel(f.openRow), text: expect.stringContaining(visibleRow),
+    }),
+  ]));
+  expect(JSON.stringify(requests)).not.toContain(previousFact);
+  expect(JSON.stringify(requests)).not.toContain(hiddenRow);
+  expect(JSON.stringify(requests)).not.toContain(meetingDecision);
+
+  expect(finalText).toContain(marker);
+  expect(finalText).toContain(visibleRow);
+  const conversation = page.locator('#messages-scroller');
+  const result = conversation.locator(`[data-message-id="${turn.answerId}"]`);
+
+  await expect(conversation.locator(`[data-message-id="${turn.questionId}"]`).getByText(question!, { exact: true })).toBeVisible();
+  await expect(result).toContainText(marker);
+  await expect(result).toContainText(visibleRow);
+  await expectSharedStarterHistory(request, owner.token, id, chat, question!, turn);
+  const proof = testInfo.outputPath('starter-model-evidence.json');
+
+  await writeFile(proof, JSON.stringify({
+    question, workspace: id, parent, chat, childDocument: child, databaseView: f.externalTab, visibleRow: f.openRow,
+    input: sources,
+    citations, answer: finalText, questionId: turn.questionId, answerId: turn.answerId,
+  }, null, 2));
+  await testInfo.attach('starter-model-evidence', { path: proof, contentType: 'application/json' });
+});
+
+test('stale starter questions cannot reach the model after a child grant is revoked or the chat moves', async ({ request }) => {
+  test.setTimeout(120_000);
+  const recorder = process.env.APPFLOWY_E2E_MODEL_RECORDER_URL;
+
+  test.skip(!recorder, 'Set APPFLOWY_E2E_MODEL_RECORDER_URL to verify model non-invocation.');
+  const recordsUrl = new URL('/requests', recorder);
+
+  expect(['127.0.0.1', 'localhost', '[::1]']).toContain(recordsUrl.hostname);
+  const owner = await actor(request);
+  const guest = await actor(request);
+  const { id, space } = await workspace(request, owner.token);
+  const suffix = randomUUID().slice(0, 8);
+  const parentMarker = `Cedar-${suffix}`;
+  const childMarker = `Violet-${suffix}`;
+  const parent = await createView(request, owner.token, id, space, ViewLayout.Document, 'Dispatch', `Decision: use ${parentMarker} dock.`);
+  const child = await createView(request, owner.token, id, parent, ViewLayout.Document, 'Radio', `Task: calibrate ${childMarker} antenna.`);
+  const chat = await createView(request, owner.token, id, parent, ViewLayout.AIChat, 'Dispatch chat');
+  const other = await createView(request, owner.token, id, space, ViewLayout.Document, 'Other dispatch', 'Inspect tomorrow’s ferry.');
+
+  await shareFixturePage(request, owner.token, id, parent, guest.email);
+  const original = await questions(request, guest.token, id, chat, parent);
+  const forMarker = (marker: string) => {
+    const question = original.find((q) => q.includes(marker));
+
+    expect(question, `Expected a starter quoting ${marker}`).toBeTruthy();
+    return question!;
+  };
+
+  const childStarter = forMarker(childMarker);
+  const parentStarter = forMarker(parentMarker);
+  const assertRejected = async (token: string, query: string) => {
+    const path = `/api/chat/${id}/${chat}`;
+    const response = await request.post(`${TestConfig.apiUrl}${path}/message/question`, {
+      headers: apiHeaders(token),
+      data: { content: query, message_type: MessageType.User, starter_page_context_id: parent },
+    });
+    const failure = await response.json();
+
+    expect(failure.code).not.toBe(0);
+    expect(failure.data?.message_id).toBeUndefined();
+    expect(JSON.stringify(failure)).not.toContain(parentMarker);
+    expect(JSON.stringify(failure)).not.toContain(childMarker);
+    const history = await apiGet<{ messages: unknown[] }>(request, owner.token, path + '/message');
+
+    expect(history.messages).toEqual([]);
+    for (const marker of [parentMarker, childMarker]) {
+      recordsUrl.searchParams.set('marker', marker);
+      const recorded = await request.get(recordsUrl.href);
+
+      expect(recorded.status()).toBe(200);
+      expect((await recorded.json()).requests, `Model received ${marker} from a stale starter`).toEqual([]);
+    }
+  };
+
+  await test.step('revoked child with a still-readable parent and chat', async () => {
+    await apiPost(request, owner.token, `/api/sharing/workspace/${id}/view/${child}/revoke-access`, { emails: [guest.email] });
+    const current = await questions(request, guest.token, id, chat, parent);
+
+    expect(current).toContain(parentStarter);
+    expect(current).not.toContain(childStarter);
+    await assertRejected(guest.token, childStarter);
+  });
+
+  await test.step('old parent after the workspace owner moves the chat', async () => {
+    await apiPost(request, owner.token, `/api/workspace/${id}/page-view/${chat}/move`, { new_parent_view_id: other });
+    expect(await questions(request, owner.token, id, chat, other)).toEqual([]);
+    await assertRejected(owner.token, parentStarter);
+    await shareFixturePage(request, owner.token, id, other, guest.email);
+    expect((await questions(request, owner.token, id, chat, other)).join(' ')).toContain('tomorrow');
+  });
+});

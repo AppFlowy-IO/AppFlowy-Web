@@ -10,7 +10,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 
 import type { ReferenceError } from './usePageReferenceMetadata';
 
-const labels = {
+/** What stands in place of a page that could not be read. It never names the page. */
+export const labels = {
   not_found: 'document.mention.pageNotFound',
   deleted: 'document.mention.pageNotFound',
   in_trash: 'document.mention.pageInTrash',
@@ -19,7 +20,8 @@ const labels = {
   load_failed: 'document.mention.loadFailed',
 } as const;
 
-const descriptions = {
+/** What tells the reader why the page could not be read. */
+export const descriptions = {
   not_found: 'document.mention.pageNotFoundDescription',
   deleted: 'document.mention.pageNotFoundDescription',
   in_trash: 'document.mention.pageInTrashDescription',

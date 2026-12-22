@@ -48,6 +48,27 @@ test.describe('Timeline view', () => {
 
     if (SCREENSHOT_DIR) await page.screenshot({ path: `${SCREENSHOT_DIR}/timeline-month.png`, fullPage: false });
 
+    // At either edge a clipped date could read as a different day.
+    const scroller = view.locator('.appflowy-scroller').first();
+    const today = page.getByTestId('timeline-header-today').locator('span');
+    const start = await scroller.evaluate((el) => el.scrollLeft);
+    const center = await today.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return box.left + box.width / 2;
+    });
+    const table = page.getByTestId('timeline-table-viewport').first();
+    const left = await table.evaluate((el) => el.getBoundingClientRect().right);
+    const right = await scroller.evaluate((el) => el.getBoundingClientRect().left + el.clientWidth);
+
+    const scrollTo = (x: number) => scroller.evaluate((el, offset) => el.scrollTo({ left: offset }), x);
+
+    for (const edge of [left, right]) {
+      await scrollTo(start + center - edge);
+      await expect(today).toHaveCSS('opacity', '0');
+      await scrollTo(start);
+      await expect(today).toHaveCSS('opacity', '1');
+    }
+
     // Drag "Launch" two columns later: the bar moves by exactly two column widths.
     const columnWidth = MONTH_COLUMN_WIDTH;
     const before = await barBox(page, 'Launch');

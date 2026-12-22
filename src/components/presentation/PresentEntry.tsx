@@ -1,10 +1,12 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
-import { useAIEnabled, useAppView, useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
+import { useAIEnabled, useAppView, useCurrentWorkspaceIdOptional, useUserWorkspaceInfoOptional } from '@/components/app/app.hooks';
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
 import { Button } from '@/components/ui/button';
 
+import { markSlidePanelForReload, restoreSlidePanel } from './pending-slides';
 import { presentationAIAccessReason } from './presentation-policy';
 import { loadPresentationDialog, preloadPresentation } from './presentation-preload';
 import PresentationMenu from './PresentationMenu';
@@ -18,10 +20,30 @@ export default function PresentEntry({
   slidesOnly = false,
   ...source
 }: PresentationSourceProps & { slidesOnly?: boolean }) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>();
   const [menuOpen, setMenuOpen] = useState(false);
   const aiEnabled = useAIEnabled();
   const deck = source.deck;
+  const workspaceId = useCurrentWorkspaceIdOptional();
+  const pageId = source.viewId;
+
+  useEffect(() => {
+    if (!workspaceId || !aiEnabled || slidesOnly || deck) return;
+    const scope = { workspaceId, pageId };
+
+    if (!mode && restoreSlidePanel(scope)) {
+      preloadPresentation('slides');
+      setMode('slides');
+    }
+
+    if (mode !== 'slides') return;
+    const remember = () => markSlidePanelForReload(scope);
+
+    window.addEventListener('pagehide', remember);
+    return () => window.removeEventListener('pagehide', remember);
+  }, [aiEnabled, deck, mode, pageId, slidesOnly, workspaceId]);
+
   const trigger = useRef<HTMLButtonElement>(null);
   const permissionViewId = source.permissionViewId ?? source.viewId;
   const permissionView = useAppView(permissionViewId);
@@ -49,7 +71,7 @@ export default function PresentEntry({
       {slidesOnly ? (
         <Button ref={trigger} size='sm' variant={deck ? 'outline' : 'default'} onClick={() => open('slides')}>
           <AIIcon className='h-4 w-4' aria-hidden='true' />
-          {deck ? 'Open preview' : 'Generate AI ppt'}
+          {deck ? t('presentation.openPreview') : t('presentation.slides')}
         </Button>
       ) : (
         <PresentationMenu

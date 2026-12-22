@@ -18,6 +18,22 @@ describe('Flutter transcript conversion and languages', () => {
     ]);
   });
 
+  it.each([true, false])('keeps Japanese spacing and speaker times (paragraphs %s)', (useParagraphs) => {
+    const text = '次はAppFlowy Cloudです。はい。';
+    const words = [
+      word('次は', 'A'), word('AppFlowy', 'A'), word('Cloud', 'A'), word('です。', 'A', 2000, 3000),
+      word('はい', 'B', 3000, 3500), word('。', 'B', 3500, 4000),
+    ];
+    const result = useParagraphs
+      ? convertMeetingTranscript(transcript({ text }), [{ text, words, start: 1000, end: 4000 }])
+      : convertMeetingTranscript(transcript({ text, words }));
+
+    expect(result.segments).toEqual([
+      { text: '次はAppFlowy Cloudです。', speaker: 'A', start: 1, end: 3 },
+      { text: 'はい。', speaker: 'B', start: 3, end: 4 },
+    ]);
+  });
+
   it('uses paragraph text and Unknown when word data is missing', () => {
     expect(convertMeetingTranscript(transcript({ text: '' }), [
       { text: 'Paragraph one', start: 500, end: 2500 }, { text: 'Paragraph two', start: 2500, end: 5500 },
@@ -51,12 +67,13 @@ describe('Flutter transcript conversion and languages', () => {
   it('preserves selected language codes and normalizes detection', () => {
     expect(normalizeTranscriptLanguage(' FR ')).toBe('fr');
     expect(normalizeTranscriptLanguage('zh')).toBe('zh');
+    expect(detectedTranscriptLanguage(' JA ')).toBe('ja');
     expect(detectedTranscriptLanguage(' PT ')).toBe('pt');
     expect(detectedTranscriptLanguage('unknown')).toBeUndefined();
   });
 
   it('exposes Auto as a stable selection alongside Flutter’s supported languages', () => {
-    expect(TRANSCRIPT_LANGUAGES).toEqual(['auto', 'en', 'es', 'fr', 'de', 'it', 'pt']);
+    expect(TRANSCRIPT_LANGUAGES).toEqual(['auto', 'en', 'es', 'fr', 'de', 'it', 'pt', 'ja']);
     expect(transcriptLanguageDisplayCode('auto')).toBe('AUTO');
     expect(transcriptLanguageDisplayCode(undefined)).toBe('AUTO');
     expect(transcriptLanguageDisplayCode('fr')).toBe('FR');

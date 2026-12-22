@@ -13,7 +13,20 @@
  */
 
 import { readDashboardOwner } from './database-yjs/dashboard-owned-views';
-import { View, ViewLayout } from './types';
+import { type LoadViewMeta, View, ViewLayout } from './types';
+
+/** The toolbar and template editor use the owning database name before its tab name. */
+export async function loadDatabaseDisplayView(viewId: string, loadViewMeta: LoadViewMeta) {
+  const current = await loadViewMeta(viewId);
+
+  if (current?.parent_view_id && !isDatabaseContainer(current)) {
+    const parent = await loadViewMeta(current.parent_view_id);
+
+    if (isDatabaseContainer(parent)) return parent;
+  }
+
+  return current;
+}
 
 /**
  * Check whether a view represents a space.

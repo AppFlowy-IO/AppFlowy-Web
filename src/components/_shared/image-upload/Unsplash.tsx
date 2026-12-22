@@ -2,23 +2,23 @@ import { CircularProgress } from '@mui/material';
 import Typography from '@mui/material/Typography';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { createApi } from 'unsplash-js';
 
+import {
+  getUnsplashPhotos,
+  trackUnsplashDownload,
+  UnsplashPhoto,
+} from '@/application/services/js-services/http/unsplash-api';
 import { Input } from '@/components/ui/input';
 
-const unsplash = createApi({
-  accessKey: '1WxD1JpMOUX86lZKKob4Ca0LMZPyO2rUmAgjpWm9Ids',
-});
+const REFERRAL = '?utm_source=appflowy&utm_medium=referral';
 const SEARCH_DEBOUNCE_TIME = 500;
 const COLUMNS = 3;
-
-type Photo = { id: string; thumb: string; full: string; alt: string | null; downloadLocation?: string };
 
 export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => void; onEscape?: () => void }) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photos, setPhotos] = useState<UnsplashPhoto[]>([]);
   const [searchValue, setSearchValue] = useState('');
   const [active, setActive] = useState<number | null>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -31,22 +31,10 @@ export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => voi
         setError(false);
         setLoading(true);
         try {
-          const options = { signal: controller.signal };
-          const result = searchValue
-            ? await unsplash.search.getPhotos({ query: searchValue, perPage: 18, page: 1 }, options)
-            : await unsplash.photos.list({ perPage: 18, page: 1 }, options);
+          const result = await getUnsplashPhotos(searchValue, controller.signal);
 
           if (controller.signal.aborted) return;
-          if (result.errors || !result.response) throw new Error('Unsplash request failed');
-          setPhotos(
-            result.response.results.map((photo) => ({
-              id: photo.id,
-              thumb: photo.urls.thumb,
-              full: photo.urls.full,
-              alt: photo.alt_description,
-              downloadLocation: photo.links?.download_location,
-            }))
-          );
+          setPhotos(result);
           setActive(null);
         } catch {
           if (!controller.signal.aborted) setError(true);
@@ -63,13 +51,10 @@ export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => voi
     };
   }, [searchValue]);
 
-  const select = (photo: Photo) => {
+  const select = (photo: UnsplashPhoto) => {
     // Tracking is best effort and must not delay insertion or depend on the
     // picker remaining mounted after a selection.
-    if (photo.downloadLocation?.startsWith('https://api.unsplash.com/')) {
-      void unsplash.photos.trackDownload({ downloadLocation: photo.downloadLocation }).catch(() => undefined);
-    }
-
+    void trackUnsplashDownload(photo.download_id).catch(() => undefined);
     onDone?.(photo.full);
   };
 
@@ -87,6 +72,7 @@ export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => voi
         variant='default'
         autoFocus
         spellCheck={false}
+        maxLength={128}
         onChange={(event) => setSearchValue(event.target.value)}
         onFocus={() => setActive(null)}
         value={searchValue}
@@ -117,6 +103,7 @@ export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => voi
             className='grid w-full grid-cols-3 gap-2 outline-none'
             onFocus={() => setActive((value) => value ?? 0)}
             onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
               const index = active ?? 0;
               let next = index;
 
@@ -133,23 +120,43 @@ export function Unsplash({ onDone, onEscape }: { onDone?: (value: string) => voi
             }}
           >
             {photos.map((photo, index) => (
-              <div
-                key={photo.id + photo.full}
-                id={`${id}-${index}`}
-                role='option'
-                aria-label={photo.alt || t('document.plugins.image.addAnImageDesktop')}
-                aria-selected={active === index}
-                onPointerMove={() => setActive(index)}
-                onClick={() => select(photo)}
-                className={`relative cursor-pointer rounded pt-[56.25%] ${
-                  active === index ? 'ring-2 ring-border-theme-thick' : ''
-                }`}
-              >
-                <img
-                  src={photo.thumb}
-                  alt={photo.alt ?? ''}
-                  className='absolute left-0 top-0 h-full w-full rounded object-cover transition-opacity hover:opacity-80'
-                />
+              <div key={photo.id + photo.full} className='relative min-w-0'>
+                <div
+                  id={`${id}-${index}`}
+                  role='option'
+                  aria-label={photo.alt || t('document.plugins.image.addAnImageDesktop')}
+                  aria-selected={active === index}
+                  onPointerMove={() => setActive(index)}
+                  onClick={() => select(photo)}
+                  className={`relative cursor-pointer rounded pt-[56.25%] ${
+                    active === index ? 'ring-2 ring-border-theme-thick' : ''
+                  }`}
+                >
+                  <img
+                    src={photo.thumb}
+                    alt={photo.alt ?? ''}
+                    className='absolute left-0 top-0 h-full w-full rounded object-cover transition-opacity hover:opacity-80'
+                  />
+                </div>
+                <div className='flex items-center justify-center gap-1 py-1 text-xs text-text-secondary'>
+                  <a
+                    href={`https://unsplash.com/@${encodeURIComponent(photo.username)}${REFERRAL}`}
+                    rel='noopener noreferrer'
+                    target='_blank'
+                    className='truncate hover:underline'
+                  >
+                    {photo.author}
+                  </a>
+                  <span aria-hidden>·</span>
+                  <a
+                    href={`https://unsplash.com/${REFERRAL}`}
+                    rel='noopener noreferrer'
+                    target='_blank'
+                    className='hover:underline'
+                  >
+                    Unsplash
+                  </a>
+                </div>
               </div>
             ))}
           </div>

@@ -1,5 +1,6 @@
 /** Authenticated Cloud transport. All presentation bodies are explicit allowlisted DTOs. */
 import axios, { type AxiosRequestConfig } from 'axios';
+import i18next from 'i18next';
 
 import { getAxiosInstance } from '@/application/services/js-services/http';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
@@ -38,6 +39,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   VERSION_CONFLICT: 'This item was updated elsewhere. Reload it before saving.',
   STYLE_VERSION_CONFLICT: 'The template was updated elsewhere. Reload it before saving.',
   SESSION_REVISION_CONFLICT: 'Your presentation preferences changed elsewhere. Reload before saving.',
+  SLIDE_EVIDENCE_MISSING: 'An essential figure was missing from the visible slides. Try more slides or specify which figures to keep.',
+  SLIDE_LAYOUT_OVERFLOW: 'The content could not fit legibly. Try more slides or a simpler layout.',
+  SLIDE_EXPORT_MISMATCH: 'PowerPoint did not match the preview. The previous version is unchanged.',
+  SLIDE_EXHIBIT_MISSING: 'A requested chart or table was missing. Check the source labels and units.',
+  SLIDE_CORRECTION_INTERRUPTED: 'The slide review was interrupted. The previous version is unchanged.',
   SLIDE_GENERATION_LIMIT: 'This workspace has no remaining slide allowance for this request.',
   PPT_EXPORT_LIMIT: 'This workspace has used its PowerPoint export allowance.',
   CUSTOM_SLIDE_COUNT: 'A paid plan is required for a custom slide count.',
@@ -79,12 +85,40 @@ const ERROR_MESSAGES: Record<string, string> = {
   TEMPLATE_TOO_LARGE: 'This PowerPoint template is too large. Choose a smaller file.',
 };
 
-/** Readable text for a Cloud reason, or undefined when the reason has none. */
-export function presentationErrorMessage(reason: string): string | undefined {
+type FileOperation = 'template' | 'export' | 'preview';
+
+/** Cloud uses the same file error for template import, preview and PowerPoint export. */
+export function presentationErrorMessage(reason: string, operation: FileOperation = 'preview'): string | undefined {
+  if (reason === 'AI_ACCOUNTING_UNAVAILABLE') {
+    // Resolve on each failure, after the active workspace language has loaded.
+    return i18next.t('presentationErrors.accountingUnavailable') ||
+      'We couldn’t check your AI allowance. Please try again in a few minutes.';
+  }
+
+  if (reason === 'PRESENTATION_FILE_INVALID') {
+    if (operation === 'template') {
+      return i18next.t('presentationErrors.templateInvalid') ||
+        'We couldn’t import this template. Choose a valid .pptx or .potx file.';
+    }
+
+    if (operation === 'export') {
+      return i18next.t('presentationErrors.exportFailed') ||
+        'We couldn’t create the PowerPoint file. Please try exporting again.';
+    }
+
+    return i18next.t('presentationErrors.fileInvalid') ||
+      'We couldn’t display this presentation. Try reopening it.';
+  }
+
+  if (reason === 'VALIDATION_FAILED') {
+    return i18next.t('presentationErrors.validationFailed') ||
+      'The generated content couldn’t be verified. Please try again.';
+  }
+
   return Object.hasOwn(ERROR_MESSAGES, reason) ? ERROR_MESSAGES[reason] : undefined;
 }
 
-function errorFromBody(body: unknown, status: number, retryAfter?: unknown): PresentationAPIError {
+function errorFromBody(body: unknown, status: number, retryAfter?: unknown, operation?: FileOperation): PresentationAPIError {
   const value = body && typeof body === 'object' ? body as Record<string, unknown> : {};
   const reason = typeof value.reason === 'string' ? value.reason
     : typeof value.message === 'string' ? value.message : 'PRESENTATION_REQUEST_FAILED';
@@ -94,8 +128,8 @@ function errorFromBody(body: unknown, status: number, retryAfter?: unknown): Pre
     ? templateUploadSizeMessage(limit) : undefined;
 
   return new PresentationAPIError(
-    sizeMessage ?? presentationErrorMessage(reason) ?? (typeof value.message === 'string' ? value.message : reason),
-    reason, status, value.retryable === true, value.details,
+    sizeMessage ?? presentationErrorMessage(reason, operation) ?? (typeof value.message === 'string' ? value.message : reason),
+    reason, status, value.retryable === true || (value.retryable === undefined && !value.reason && [502, 503, 504].includes(status)), value.details,
     typeof value.code === 'number' ? value.code : undefined,
     delay !== undefined && Number.isFinite(delay) && delay >= 0 ? delay : undefined,
   );
@@ -110,7 +144,7 @@ async function bodyValue(value: unknown): Promise<unknown> {
 }
 
 /** Uses the application's token-refresh and runtime-base client, never a local proxy/mock. */
-export async function presentationRequest<T>(config: AxiosRequestConfig): Promise<T> {
+export async function presentationRequest<T>(config: AxiosRequestConfig, operation?: FileOperation): Promise<T> {
   const client = getAxiosInstance();
 
   if (!client) throw new PresentationAPIError('Sign in before opening presentations.', 'AUTH_REQUIRED', 401);
@@ -123,13 +157,13 @@ export async function presentationRequest<T>(config: AxiosRequestConfig): Promis
     if (config.responseType === 'blob') return response as T;
     const body = response.data;
 
-    if (!body || body.code !== 0) throw errorFromBody(body, response.status, response.headers?.['retry-after']);
+    if (!body || body.code !== 0) throw errorFromBody(body, response.status, response.headers?.['retry-after'], operation);
     return body.data as T;
   } catch (error) {
     if (error instanceof PresentationAPIError || (error instanceof DOMException && error.name === 'AbortError')) throw error;
     if (axios.isCancel(error)) throw new DOMException('The operation was aborted.', 'AbortError');
     if (axios.isAxiosError(error)) {
-      if (error.response) throw errorFromBody(await bodyValue(error.response.data), error.response.status, error.response.headers?.['retry-after']);
+      if (error.response) throw errorFromBody(await bodyValue(error.response.data), error.response.status, error.response.headers?.['retry-after'], operation);
       throw new PresentationAPIError('Could not reach the presentation service. Retry keeps the same operation.', 'TRANSPORT_ERROR', 0, true);
     }
 
@@ -137,14 +171,15 @@ export async function presentationRequest<T>(config: AxiosRequestConfig): Promis
   }
 }
 
-export const getPresentationStatus = (scope: WorkspaceScope, signal?: AbortSignal) =>
-  presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal });
+export const getPresentationStatus = (
+  scope: WorkspaceScope, signal?: AbortSignal, params?: { sourcePageId: string; slideRequestId?: string }
+) => presentationRequest<PresentationStatus>({ url: `${base(scope)}/status`, signal, params });
 export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<SourceEnvelope>({ url: `${base(scope)}/sources`, method: 'POST', data: input, signal });
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<AssessmentResponse>({ url: `${base(scope)}/slides/assess`, method: 'POST', data: input, signal });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/jobs/${segment(id)}`, signal });
 export const cancelJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>
@@ -159,16 +194,14 @@ export const listArtifacts = (scope: WorkspaceScope, kind: 'deck' | 'map' | 'sty
   presentationRequest<ArtifactPage>({ url: `${base(scope)}/artifacts`, params: { kind, after, limit }, signal });
 export const listDecks = (scope: WorkspaceScope, after?: string, limit = 30, signal?: AbortSignal, pageId?: string) =>
   presentationRequest<ArtifactPage>({ url: `${base(scope)}/decks`, params: { after, limit, ...(pageId && { pageId }) }, signal });
-export const listMaps = (scope: WorkspaceScope, after?: string, limit = 30, signal?: AbortSignal) =>
-  presentationRequest<ArtifactPage>({ url: `${base(scope)}/map`, params: { after, limit }, signal });
+export const listMaps = (scope: WorkspaceScope, after?: string, limit = 30, signal?: AbortSignal, pageId?: string) =>
+  presentationRequest<ArtifactPage>({ url: `${base(scope)}/map`, params: { after, limit, ...(pageId && { pageId }) }, signal });
 export const listStyleRecords = (scope: WorkspaceScope, after?: string, limit = 30, signal?: AbortSignal) =>
   presentationRequest<ArtifactPage>({ url: `${base(scope)}/styles`, params: { after, limit }, signal });
 export const getSession = (scope: WorkspaceScope, signal?: AbortSignal) =>
   presentationRequest<StoredSession | null>({ url: `${base(scope)}/session`, signal });
 export const saveSession = (scope: WorkspaceScope, expectedRevision: number, session: PresentationSession, signal?: AbortSignal) =>
   presentationRequest<StoredSession>({ url: `${base(scope)}/session`, method: 'PUT', data: { expectedRevision, session }, signal });
-export const createStructuralMap = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
-  presentationRequest<Artifact<MindMap>>({ url: `${base(scope)}/map/structure`, method: 'POST', data: input, signal });
 export const importMap = (scope: WorkspaceScope, input: Omit<AssessmentInput, 'style'> & { id: string; map: MindMap; sourceMapping: Record<string, string>; style?: MindMapStyle }, signal?: AbortSignal) =>
   presentationRequest<Artifact<MindMap>>({ url: `${base(scope)}/map/import`, method: 'POST', data: input, signal });
 export const editMap = (scope: WorkspaceScope, input: { id: string; expectedVersion: number; map: MindMap; style?: MindMapStyle }, signal?: AbortSignal) =>
@@ -177,7 +210,7 @@ export const importDeck = (scope: WorkspaceScope, input: AssessmentInput & { id:
   presentationRequest<Artifact<ServerSlidePlan>>({ url: `${base(scope)}/decks`, method: 'POST', data: input, signal });
 export async function uploadTemplate(scope: WorkspaceScope, file: File, signal?: AbortSignal): Promise<TemplateCandidate> {
   return presentationRequest({ url: `${base(scope)}/template`, method: 'POST', params: { filename: file.name }, data: file,
-    headers: { 'Content-Type': file.type || 'application/octet-stream' }, signal });
+    headers: { 'Content-Type': file.type || 'application/octet-stream' }, signal }, 'template');
 }
 
 export const reviewStyle = (scope: WorkspaceScope, id: string, expectedVersion: number, style: ReviewedStyle, signal?: AbortSignal, company?: boolean) =>
@@ -195,12 +228,12 @@ export async function getArtifactAsset(scope: WorkspaceScope, id: string, versio
 }
 
 export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, requestId: string, signal?: AbortSignal) =>
-  presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal });
+  presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');
 
 export const findReusableResult = (scope: WorkspaceScope, request: GenerationRequest, signal?: AbortSignal) =>
-  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, signal });
+  presentationRequest<JobStatus | null>({ url: `${base(scope)}/reusable`, method: 'POST', data: request, params: request.task === 'slides' && !request.style ? { compositeSlides: true } : undefined, signal });
 export async function downloadExport(scope: WorkspaceScope, jobId: string, signal?: AbortSignal): Promise<{ blob: Blob; fileName: string }> {
-  const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal });
+  const response = await presentationRequest<{ data: Blob; headers: Record<string, string> }>({ url: `${base(scope)}/exports/${segment(jobId)}/download`, responseType: 'blob', signal }, 'export');
   const fileName = /filename="([^"\r\n]+)"/.exec(response.headers['content-disposition'] || '')?.[1] || 'presentation.pptx';
 
   return { blob: response.data, fileName: fileName.replace(/[/\\]/g, '_') };

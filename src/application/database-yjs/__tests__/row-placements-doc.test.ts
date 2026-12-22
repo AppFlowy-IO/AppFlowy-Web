@@ -347,6 +347,56 @@ describe('what the app reads and writes through the mode-aware helpers', () => {
     // The first entry of an id is the row's place; the repeated entries add nothing.
     expect(ids(viewRowOrderEntries(database, view))).toEqual(anchored.rows);
     expect(ids(viewRowOrdersJSON(database, view))).toEqual(anchored.rows);
+
+    // The last entry of an id is the row's trash flag, in both directions.
+    const flagOf = (id: string) => viewRowOrderEntries(database, view)?.find((row) => row.id === id)?.is_deleted;
+    const [first] = repeated;
+
+    doc.transact(() => stored.push([{ ...first, is_deleted: true }]));
+    expect(flagOf(first.id)).toBe(true);
+    expect(shown(database, view)).toEqual(anchored.shown.filter((id) => id !== first.id));
+    doc.transact(() => stored.push([{ ...first, is_deleted: false }]));
+    expect(flagOf(first.id)).toBe(false);
+    expect(shown(database, view)).toEqual(anchored.shown);
+  });
+
+  it('leaves out a placement whose key does not end the way every written key does', () => {
+    const { doc, database } = open(largest.state);
+    const view = viewOf(database, anchored.id);
+    const placements = view.get(YjsDatabaseKey.row_placements);
+    const before = readRowPlacements(view).size;
+    const unplaced = storage.rows.filter((id) => !placements?.has(id));
+
+    doc.transact(() => {
+      placements?.set(unplaced[unplaced.length - 1], { a: '', p: Uint8Array.from([1, 2]) });
+      placements?.set(unplaced[unplaced.length - 2], { a: '', p: new Uint8Array() });
+    });
+
+    expect(readRowPlacements(view).size).toBe(before);
+    expect(ids(viewRowOrderEntries(database, view))).toEqual(anchored.rows);
+  });
+
+  it('reads the inline view for an anchored view in a Database without a storage view', () => {
+    const { doc, database } = open(largest.state);
+    const view = viewOf(database, anchored.id);
+    const views = database.get(YjsDatabaseKey.views) as unknown as Y.Map<unknown>;
+    const legacyId = '11111111-1111-4111-8111-111111111111';
+    const legacy = new Y.Map<unknown>();
+
+    doc.transact(() => {
+      const orders = new Y.Array<unknown>();
+
+      orders.push(viewOf(database, storage.id).get(YjsDatabaseKey.row_orders).toArray());
+      legacy.set(YjsDatabaseKey.id, legacyId);
+      legacy.set(YjsDatabaseKey.is_inline, true);
+      legacy.set(YjsDatabaseKey.row_orders, orders);
+      views.delete(storage.id);
+      views.set(legacyId, legacy);
+      database.get(YjsDatabaseKey.metas).delete(YjsDatabaseKey.iid);
+    });
+
+    expect(ids(viewRowOrderEntries(database, view))).toEqual(anchored.rows);
+    expect(viewMembershipRowOrders(database, view) === legacy.get(YjsDatabaseKey.row_orders)).toBe(true);
   });
 
   it('reads a storage view without a row list as a Database without rows', () => {

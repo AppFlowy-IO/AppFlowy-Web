@@ -16,22 +16,7 @@ import {
 } from '@/components/chat/types';
 import { AvailableModel } from '@/components/chat/types/ai-model';
 
-import { extractNextJsonObject } from './stream-json-parser';
-
-function getCompletionError(value: unknown): Error | undefined {
-  if (!value || typeof value !== 'object') return;
-  const data = value as Record<string, unknown>;
-
-  // Flutter's CompletionStream handles both provider errors and AppResponse errors.
-  // These may arrive in the body after HTTP 200, including after partial output.
-  if (typeof data.code === 'number' && data.code !== 0) {
-    const message = typeof data.message === 'string' && data.message.trim() ? data.message : 'AI request failed';
-
-    return Object.assign(new Error(message), data, { message });
-  }
-
-  if (typeof data.error === 'string') return new Error(data.error || 'AI request failed');
-}
+import { extractNextJsonObject, getAIStreamError } from './stream-json-parser';
 
 export class WriterRequest {
   private axiosInstance: AxiosInstance = createInitialInstance();
@@ -107,7 +92,7 @@ export class WriterRequest {
 
     if(!response.ok) {
       const data: unknown = await response.json().catch(() => undefined);
-      const error = getCompletionError(data);
+      const error = getAIStreamError(data);
 
       if (error) throw error;
       throw new Error(`HTTP error! status: ${response.status}`);
@@ -125,7 +110,7 @@ export class WriterRequest {
 
       const append = (value: unknown) => {
         assertActive();
-        const error = getCompletionError(value);
+        const error = getAIStreamError(value);
 
         if (error) throw error;
         if (!value || typeof value !== 'object' || Array.isArray(value)) {

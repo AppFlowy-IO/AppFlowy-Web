@@ -112,9 +112,6 @@ function RightMenu() {
           viewId={actionViewId}
           publishViewId={activeViewId}
           hidePublish={hasRowPageRoute}
-          presentationViewId={hasRowPageRoute ? rowPage?.documentId : undefined}
-          presentationTitle={rowPage?.title}
-          presentationIsRow={hasRowPageRoute}
           exportTarget={exportTarget}
         />
       ) : null}

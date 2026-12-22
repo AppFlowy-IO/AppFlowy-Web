@@ -97,7 +97,7 @@ export interface Filter {
   operator?: FilterType.And | FilterType.Or | null;
   /** The actual field column type (RichText, Number, etc.) */
   fieldType?: FieldType;
-  /** Persisted Rollup filter variant used by Desktop to distinguish Number from Text filters. */
+  /** Persisted predicate type of a Rollup or Formula filter. */
   rollupTargetFieldType?: FieldType;
   rollupMetadata?: RollupFilterMetadata;
 }

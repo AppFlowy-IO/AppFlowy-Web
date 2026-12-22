@@ -1,4 +1,13 @@
-import { KeyboardEvent as ReactKeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { createEditor, Descendant, Editor, Transforms } from 'slate';
@@ -46,6 +55,7 @@ import { Leaf } from '@/components/editor/components/leaf/Leaf';
 import { useNotifyPersonMention } from '@/components/editor/components/panels/mention-panel/useNotifyPersonMention';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { TitleAutoFocusContext } from '@/components/view-meta/TitleAutoFocusContext';
 import { cn } from '@/lib/utils';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 import { Log } from '@/utils/log';
@@ -66,6 +76,7 @@ import RichTextCellContext from './RichTextCellContext';
 const isEnterHotkey = createHotkey(HOT_KEY_NAME.ENTER);
 const isRedoHotkey = createHotkey(HOT_KEY_NAME.REDO);
 const isEscapeHotkey = createHotkey(HOT_KEY_NAME.ESCAPE);
+const isSelectAllHotkey = createHotkey(HOT_KEY_NAME.SELECT_ALL);
 const isBoldHotkey = createHotkey(HOT_KEY_NAME.BOLD);
 const isItalicHotkey = createHotkey(HOT_KEY_NAME.ITALIC);
 const isUnderlineHotkey = createHotkey(HOT_KEY_NAME.UNDERLINE);
@@ -225,6 +236,7 @@ function RichTextCellEditorInner({
   crashedRef,
 }: RichTextCellEditorInnerProps) {
   const isTitle = variant === 'title';
+  const autoFocusTitle = useContext(TitleAutoFocusContext);
   const { t } = useTranslation();
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
   const notifyPersonMention = useNotifyPersonMention();
@@ -313,11 +325,20 @@ function RichTextCellEditorInner({
     // Local operations describe the previous value and cannot be replayed
     // against this replacement from database history or another client.
     editor.history = { undos: [], redos: [] };
-    Editor.withoutNormalizing(editor, () => {
-      editor.children = richTextToSlateValue(incoming);
-      Transforms.select(editor, Editor.end(editor, []));
+    // A mounted title may be behind a modal. Replacing children directly
+    // emits only a selection change, leaving Slate's rendered leaves stale.
+    HistoryEditor.withoutSaving(editor, () => {
+      Editor.withoutNormalizing(editor, () => {
+        const hadSelection = !!editor.selection;
+
+        for (let index = editor.children.length - 1; index >= 0; index--) {
+          Transforms.removeNodes(editor, { at: [index] });
+        }
+
+        Transforms.insertNodes(editor, richTextToSlateValue(incoming), { at: [0] });
+        if (hadSelection) Transforms.select(editor, Editor.end(editor, []));
+      });
     });
-    editor.onChange();
     setEmpty(Editor.string(editor, []) === '');
   }, [cellKey, editor, incoming, incomingKey, value]);
 
@@ -664,7 +685,7 @@ function RichTextCellEditorInner({
     // A title can mount after the rest of its row page, and must not pull
     // focus from an editor the user already moved to (e.g. the row document
     // below it).
-    if (isTitle && isEditableElement(document.activeElement)) return;
+    if (isTitle && (!autoFocusTitle || isEditableElement(document.activeElement))) return;
     ReactEditor.focus(editor);
     Transforms.select(editor, Editor.end(editor, []));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -756,6 +777,13 @@ function RichTextCellEditorInner({
 
       // Keep the grid's own shortcuts (arrows, delete row, ...) out of the editor.
       e.stopPropagation();
+
+      // The browser can extend Select All into the surrounding document of an inline grid.
+      if (!e.defaultPrevented && isSelectAllHotkey(event)) {
+        e.preventDefault();
+        Transforms.select(editor, Editor.range(editor, []));
+        return true;
+      }
 
       // With nothing highlighted in the mention / page-link panel (e.g. "+1
       // 555" typed as text), Enter closes it and saves, as without a panel.

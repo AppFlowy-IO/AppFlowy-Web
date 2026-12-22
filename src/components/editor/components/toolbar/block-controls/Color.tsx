@@ -4,7 +4,9 @@ import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
-import { BlockType } from '@/application/types';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+import { BlockData, BlockType } from '@/application/types';
 import { ReactComponent as ChevronRightIcon } from '@/assets/icons/block-menu-chevron-right.svg';
 import { ColorTile, ColorTileIcon } from '@/components/_shared/color-picker';
 import { Origins, Popover } from '@/components/_shared/popover';
@@ -13,6 +15,8 @@ import { useEditorSubscriptionPlan } from '@/components/editor/useEditorSubscrip
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ColorEnum, renderColor } from '@/utils/color';
+
+import { restoreBlockFocus } from './restoreBlockFocus';
 
 const origins: Origins = {
   anchorOrigin: {
@@ -74,18 +78,24 @@ function Color({ node, onSelectColor }: { node: BlockNode; onSelectColor: () => 
 
   const handlePickColor = useCallback(
     (bgColor: string) => {
-      if (bgColor === selectedColor) {
-        CustomEditor.setBlockData(editor, blockId, {
-          bgColor: null,
-        });
-        return;
-      }
+      if (editor.readOnly || !YjsEditor.connected(editor)) return;
+      editor.flushLocalChanges();
+      const current = findSlateEntryByBlockId(editor, blockId)?.[0];
 
+      if (!current || editor.isElementReadOnly(current)) return;
+      const currentColor = (current.data as BlockData)?.bgColor || (hasNonTransparentBg ? ColorEnum.Tint10 : '');
+
+      // A palette choice is one history step, separate from adjacent typing.
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
       CustomEditor.setBlockData(editor, blockId, {
-        bgColor: bgColor || null,
+        bgColor: bgColor === currentColor ? null : bgColor || null,
       });
+      editor.flushLocalChanges();
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+
+      restoreBlockFocus(editor, blockId, 'preserve');
     },
-    [blockId, editor, selectedColor]
+    [blockId, editor, hasNonTransparentBg]
   );
 
   return (

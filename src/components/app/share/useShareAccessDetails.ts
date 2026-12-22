@@ -8,6 +8,8 @@ import {
   normalizeKnownLegacySpaceVisibility,
   ObjectPermission,
   Role,
+  ShareAccessDetails,
+  SpacePermissionResponse,
   SpacePermissionSettings,
   SpaceVisibility,
   WorkspaceGroupViewPermission,
@@ -53,20 +55,15 @@ export interface ShareAccessRefreshResult {
 }
 
 interface DirectGroupSnapshot {
-  viewId: string;
+  scopeKey: string;
   groups: WorkspaceGroupViewPermission[];
   loaded: boolean;
 }
 
-type FullAccessAuthorityContext =
-  | { kind: 'unknown' }
-  | { kind: 'private' }
-  | { kind: 'space'; spaceId: string; publicCanManage: boolean }
-  | { kind: 'public'; canManage: boolean };
-
-interface FullAccessAuthorityResolution {
-  canManage: boolean;
-  acceptsLegacyCreatorSignals: boolean;
+interface ShareAuthority {
+  canShare?: boolean;
+  canManageGroupAccess?: boolean;
+  canManageFullAccess: boolean;
   generalAccessLevel?: AccessLevel | null;
 }
 
@@ -93,34 +90,53 @@ function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
-function resolveFullAccessAuthorityContext({
-  hasAncestry,
-  spaceId,
-  hasPrivateAncestor,
-  workspaceRole,
-}: {
-  hasAncestry: boolean;
-  spaceId?: string;
-  hasPrivateAncestor: boolean;
-  workspaceRole?: Role;
-}): FullAccessAuthorityContext {
-  if (!hasAncestry) return { kind: 'unknown' };
+// Only pre-capability servers need this approximation for the Full Access menu.
+// A failed space lookup (null) cannot establish legacy ownership.
+function legacyCanManageFullAccess(
+  permission: ObjectPermission | null | undefined,
+  space: SpacePermissionResponse | null | undefined,
+  workspaceRole: Role | undefined
+) {
+  if (space === null) return false;
 
-  if (spaceId) {
-    return {
-      kind: 'space',
-      spaceId,
-      publicCanManage: workspaceRole === Role.Owner,
-    };
-  } else if (hasPrivateAncestor) {
-    // Legacy private sections do not expose an owner capability through the
-    // structured-space endpoint. Fail closed rather than inferring ownership.
-    return { kind: 'private' };
+  if (space) {
+    const visibility = normalizeKnownLegacySpaceVisibility(space.permission.visibility);
+
+    if (visibility === SpaceVisibility.Private || visibility === SpaceVisibility.Custom) {
+      return space.can_manage_space === true;
+    }
   }
 
+  return workspaceRole === Role.Owner || permission?.object_creator === true || permission?.ancestor_creator === true;
+}
+
+function resolveShareAuthority(
+  detail: ShareAccessDetails,
+  space: SpacePermissionResponse | null | undefined,
+  workspaceRole: Role | undefined
+): ShareAuthority {
+  const permission = detail.current_user_permission;
+  const capabilities = detail.share_capabilities;
+  const generalAccessLevel = space ? resolveStructuredGeneralAccessLevel(space.permission) : undefined;
+
+  if (capabilities !== undefined) {
+    const canShare = permission?.can_read === true && permission.can_share === true;
+
+    return {
+      canShare,
+      canManageFullAccess: canShare && capabilities?.can_manage_full_access === true,
+      canManageGroupAccess: canShare && capabilities?.can_manage_group_access === true,
+      generalAccessLevel,
+    };
+  }
+
+  const canShare =
+    permission?.can_share === undefined ? undefined : permission.can_read !== false && permission.can_share === true;
+
   return {
-    kind: 'public',
-    canManage: workspaceRole === Role.Owner,
+    canShare,
+    canManageFullAccess: canShare !== false && legacyCanManageFullAccess(permission, space, workspaceRole),
+    generalAccessLevel,
   };
 }
 
@@ -178,31 +194,28 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
   const eventEmitter = useEventEmitter();
   const userWorkspaceInfo = useUserWorkspaceInfo();
   const outline = useAppOutline();
+  // A page can stay open while the active account or workspace changes.
+  const scopeKey = JSON.stringify([currentWorkspaceId, viewId, currentUser?.uid, currentUserEmail]);
   const [people, setPeople] = useState<IPeopleWithAccessType[]>([]);
   const [groups, setGroups] = useState<WorkspaceGroupViewPermission[]>([]);
   const [directGroups, setDirectGroups] = useState<WorkspaceGroupViewPermission[]>([]);
   const [directGroupsLoaded, setDirectGroupsLoaded] = useState(false);
-  const directGroupSnapshotRef = useRef<DirectGroupSnapshot>({ viewId, groups: [], loaded: false });
+  const directGroupSnapshotRef = useRef<DirectGroupSnapshot>({ scopeKey, groups: [], loaded: false });
   const [isLoadingPeople, setIsLoadingPeople] = useState(false);
-  const [hasLoadedPeople, setHasLoadedPeople] = useState(false);
-  const [loadedPeopleViewId, setLoadedPeopleViewId] = useState<string | null>(null);
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const hasCurrentDetails = loadedScope === scopeKey;
   const [currentUserPermission, setCurrentUserPermission] = useState<ObjectPermission | null>(null);
-  const [fullAccessAuthority, setFullAccessAuthority] = useState<{
-    viewId: string;
-    canManage: boolean;
-    generalAccessLevel?: AccessLevel | null;
-  }>({ viewId, canManage: false });
-  const [deniedViewId, setDeniedViewId] = useState<string | null>(null);
+  const [shareAuthority, setShareAuthority] = useState<ShareAuthority>();
   const loadPeopleRequestSeq = useRef(0);
-  const pendingRevocations = useRef<{ viewId: string; emails: Map<string, number> }>({
-    viewId,
+  const pendingRevocations = useRef<{ scopeKey: string; emails: Map<string, number> }>({
+    scopeKey,
     emails: new Map(),
   });
   const pendingGroupUpdates = useRef<{
-    viewId: string;
+    scopeKey: string;
     updates: Map<string, { accessLevel: AccessLevel | null; requestSeq: number }>;
   }>({
-    viewId,
+    scopeKey,
     updates: new Map(),
   });
   const viewAncestry = useMemo(() => findAncestors(outline || [], viewId), [outline, viewId]);
@@ -215,19 +228,10 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
     (view) => (view.is_space === true || view.extra?.is_space === true) && !view.extra?.is_hidden_space
   )?.view_id;
   const hasPrivateAncestor = viewAncestry?.some((view) => view.is_private) ?? false;
-  const fullAccessAuthorityContext = useMemo(
-    () =>
-      resolveFullAccessAuthorityContext({
-        hasAncestry,
-        spaceId,
-        hasPrivateAncestor,
-        workspaceRole: userWorkspaceInfo?.selectedWorkspace?.role,
-      }),
-    [hasAncestry, hasPrivateAncestor, spaceId, userWorkspaceInfo?.selectedWorkspace?.role]
-  );
+  const workspaceRole = userWorkspaceInfo?.selectedWorkspace?.role;
 
-  if (directGroupSnapshotRef.current.viewId !== viewId) {
-    directGroupSnapshotRef.current = { viewId, groups: [], loaded: false };
+  if (directGroupSnapshotRef.current.scopeKey !== scopeKey) {
+    directGroupSnapshotRef.current = { scopeKey, groups: [], loaded: false };
   }
 
   const loadPeople = useCallback(
@@ -237,10 +241,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
       }
 
       const requestSeq = ++loadPeopleRequestSeq.current;
-      // Start independent reads together. Effective access controls what is
-      // displayed, direct grants control which rows may be edited here, and a
-      // governing-space policy identifies the owner tier protected by Full
-      // Access mutations even if the outline projection is stale.
+      // Space settings supply General access and the fallback for older servers.
       let settledDirectGroups: PromiseSettledResult<WorkspaceGroupViewPermission[]> | undefined;
       const directGroupsPromise = Promise.allSettled([AccessService.getSharedGroups(currentWorkspaceId, viewId)]).then(
         ([result]) => {
@@ -248,34 +249,11 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
           return result;
         }
       );
-      const fullAccessAuthorityPromise: Promise<FullAccessAuthorityResolution> =
-        fullAccessAuthorityContext.kind === 'space'
-          ? WorkspaceService.getSpacePermission(currentWorkspaceId, fullAccessAuthorityContext.spaceId)
-              .then((permission) => {
-                const visibility = normalizeKnownLegacySpaceVisibility(permission.permission.visibility);
-                const usesStructuredManagementCapability =
-                  visibility === SpaceVisibility.Private || visibility === SpaceVisibility.Custom;
-
-                return {
-                  canManage: usesStructuredManagementCapability
-                    ? permission.can_manage_space
-                    : fullAccessAuthorityContext.publicCanManage,
-                  acceptsLegacyCreatorSignals: !usesStructuredManagementCapability,
-                  generalAccessLevel: resolveStructuredGeneralAccessLevel(permission.permission),
-                };
-              })
-              .catch((error) =>
-                isUnsupportedRouteError(error)
-                  ? {
-                      canManage: fullAccessAuthorityContext.publicCanManage,
-                      acceptsLegacyCreatorSignals: true,
-                    }
-                  : { canManage: false, acceptsLegacyCreatorSignals: false }
-              )
-          : Promise.resolve({
-              canManage: fullAccessAuthorityContext.kind === 'public' ? fullAccessAuthorityContext.canManage : false,
-              acceptsLegacyCreatorSignals: fullAccessAuthorityContext.kind === 'public',
-            });
+      const spacePermissionPromise = spaceId
+        ? WorkspaceService.getSpacePermission(currentWorkspaceId, spaceId).catch((error) =>
+            isUnsupportedRouteError(error) ? undefined : null
+          )
+        : Promise.resolve(hasAncestry && !hasPrivateAncestor ? undefined : null);
 
       setIsLoadingPeople(true);
 
@@ -283,7 +261,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
         for (let retryIndex = 0; retryIndex <= ACCESS_DETAILS_MAX_TRANSIENT_RETRIES; retryIndex += 1) {
           try {
             const detail = await AccessService.getShareDetail(currentWorkspaceId, viewId, ancestorViewIds, signal);
-            const resolvedFullAccessAuthority = await fullAccessAuthorityPromise;
+            const authority = resolveShareAuthority(detail, await spacePermissionPromise, workspaceRole);
             const publishAccessDetails = (
               directGroupResult: PromiseSettledResult<WorkspaceGroupViewPermission[]> | undefined
             ) => {
@@ -291,7 +269,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
 
               const previousDirectGroupSnapshot = directGroupSnapshotRef.current;
               const canReuseDirectGroupSnapshot =
-                previousDirectGroupSnapshot.viewId === viewId && previousDirectGroupSnapshot.loaded;
+                previousDirectGroupSnapshot.scopeKey === scopeKey && previousDirectGroupSnapshot.loaded;
               const directGroupSnapshot =
                 directGroupResult?.status === 'fulfilled'
                   ? directGroupResult.value
@@ -300,12 +278,12 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
                   : [];
               const hasLoadedDirectGroups = directGroupResult?.status === 'fulfilled';
 
-              if (pendingRevocations.current.viewId !== viewId) {
-                pendingRevocations.current = { viewId, emails: new Map() };
+              if (pendingRevocations.current.scopeKey !== scopeKey) {
+                pendingRevocations.current = { scopeKey, emails: new Map() };
               }
 
-              if (pendingGroupUpdates.current.viewId !== viewId) {
-                pendingGroupUpdates.current = { viewId, updates: new Map() };
+              if (pendingGroupUpdates.current.scopeKey !== scopeKey) {
+                pendingGroupUpdates.current = { scopeKey, updates: new Map() };
               }
 
               const revokedEmails = pendingRevocations.current.emails;
@@ -357,11 +335,11 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
               setPeople(visiblePeople);
               setGroups(visibleGroups);
               if (hasLoadedDirectGroups) {
-                directGroupSnapshotRef.current = { viewId, groups: directGroupSnapshot, loaded: true };
+                directGroupSnapshotRef.current = { scopeKey, groups: directGroupSnapshot, loaded: true };
                 setDirectGroups(directGroupSnapshot);
                 setDirectGroupsLoaded(true);
               } else if (!canReuseDirectGroupSnapshot) {
-                directGroupSnapshotRef.current = { viewId, groups: [], loaded: false };
+                directGroupSnapshotRef.current = { scopeKey, groups: [], loaded: false };
                 setDirectGroups([]);
                 setDirectGroupsLoaded(false);
               } else {
@@ -372,18 +350,8 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
               }
 
               setCurrentUserPermission(currentUserWasRevoked ? null : detail.current_user_permission ?? null);
-              setFullAccessAuthority({
-                viewId,
-                canManage:
-                  resolvedFullAccessAuthority.canManage ||
-                  (resolvedFullAccessAuthority.acceptsLegacyCreatorSignals &&
-                    (detail.current_user_permission?.object_creator === true ||
-                      detail.current_user_permission?.ancestor_creator === true)),
-                generalAccessLevel: resolvedFullAccessAuthority.generalAccessLevel,
-              });
-              setDeniedViewId(currentUserWasRevoked ? viewId : null);
-              setHasLoadedPeople(!currentUserWasRevoked);
-              setLoadedPeopleViewId(viewId);
+              setShareAuthority(currentUserWasRevoked ? undefined : authority);
+              setLoadedScope(scopeKey);
               setIsLoadingPeople(false);
               return {
                 effectiveGroups: visibleGroups,
@@ -408,17 +376,15 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
 
             if (accessDetailsError.code !== undefined && ACCESS_DETAILS_DENIED_CODES.has(accessDetailsError.code)) {
               pendingRevocations.current.emails.clear();
-              pendingGroupUpdates.current = { viewId, updates: new Map() };
+              pendingGroupUpdates.current = { scopeKey, updates: new Map() };
               setPeople([]);
               setGroups([]);
-              directGroupSnapshotRef.current = { viewId, groups: [], loaded: false };
+              directGroupSnapshotRef.current = { scopeKey, groups: [], loaded: false };
               setDirectGroups([]);
               setDirectGroupsLoaded(false);
               setCurrentUserPermission(null);
-              setFullAccessAuthority({ viewId, canManage: false });
-              setDeniedViewId(viewId);
-              setHasLoadedPeople(false);
-              setLoadedPeopleViewId(viewId);
+              setShareAuthority(undefined);
+              setLoadedScope(scopeKey);
               return;
             }
 
@@ -445,7 +411,17 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
         }
       }
     },
-    [ancestorViewIds, currentUserEmail, currentWorkspaceId, fullAccessAuthorityContext, viewId]
+    [
+      ancestorViewIds,
+      currentUserEmail,
+      currentWorkspaceId,
+      hasAncestry,
+      hasPrivateAncestor,
+      scopeKey,
+      spaceId,
+      viewId,
+      workspaceRole,
+    ]
   );
 
   useEffect(() => {
@@ -496,8 +472,8 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
     (email: string) => {
       const normalizedEmail = normalizeEmail(email);
 
-      if (pendingRevocations.current.viewId !== viewId) {
-        pendingRevocations.current = { viewId, emails: new Map() };
+      if (pendingRevocations.current.scopeKey !== scopeKey) {
+        pendingRevocations.current = { scopeKey, emails: new Map() };
       }
 
       pendingRevocations.current.emails.set(normalizedEmail, loadPeopleRequestSeq.current);
@@ -505,17 +481,16 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
 
       if (normalizedEmail === normalizeEmail(currentUserEmail || '')) {
         setCurrentUserPermission(null);
-        setDeniedViewId(viewId);
-        setHasLoadedPeople(false);
+        setShareAuthority(undefined);
       }
     },
-    [currentUserEmail, viewId]
+    [currentUserEmail, scopeKey]
   );
 
   const updateGroupInAccessList = useCallback(
     (groupId: string, accessLevel: AccessLevel | null) => {
-      if (pendingGroupUpdates.current.viewId !== viewId) {
-        pendingGroupUpdates.current = { viewId, updates: new Map() };
+      if (pendingGroupUpdates.current.scopeKey !== scopeKey) {
+        pendingGroupUpdates.current = { scopeKey, updates: new Map() };
       }
 
       pendingGroupUpdates.current.updates.set(groupId, {
@@ -534,7 +509,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
       // The mutation response confirms the direct grant, so retain that
       // snapshot if a subsequent direct-grant refresh fails.
       const currentDirectSnapshot = directGroupSnapshotRef.current;
-      const directSnapshotWasLoaded = currentDirectSnapshot.viewId === viewId && currentDirectSnapshot.loaded;
+      const directSnapshotWasLoaded = currentDirectSnapshot.scopeKey === scopeKey && currentDirectSnapshot.loaded;
       const updatedDirectGroups =
         accessLevel === null
           ? currentDirectSnapshot.groups.filter((group) => group.group_id !== groupId)
@@ -543,31 +518,25 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
             );
 
       directGroupSnapshotRef.current = {
-        viewId,
+        scopeKey,
         groups: updatedDirectGroups,
         loaded: directSnapshotWasLoaded,
       };
       setDirectGroups(updatedDirectGroups);
       setDirectGroupsLoaded(directSnapshotWasLoaded);
     },
-    [viewId]
+    [scopeKey]
   );
 
   const outlineView = useMemo(() => findView(outline || [], viewId), [outline, viewId]);
-  const peopleForCurrentView = useMemo(
-    () => (loadedPeopleViewId === viewId ? people : []),
-    [loadedPeopleViewId, people, viewId]
-  );
-  const groupsForCurrentView = useMemo(
-    () => (loadedPeopleViewId === viewId ? groups : []),
-    [groups, loadedPeopleViewId, viewId]
-  );
+  const peopleForCurrentView = useMemo(() => (hasCurrentDetails ? people : []), [hasCurrentDetails, people]);
+  const groupsForCurrentView = useMemo(() => (hasCurrentDetails ? groups : []), [groups, hasCurrentDetails]);
   const directGroupsForCurrentView = useMemo(
-    () => (loadedPeopleViewId === viewId ? directGroups : []),
-    [directGroups, loadedPeopleViewId, viewId]
+    () => (hasCurrentDetails ? directGroups : []),
+    [directGroups, hasCurrentDetails]
   );
   const editableGroupIds = useMemo(() => {
-    if (!directGroupsLoaded || loadedPeopleViewId !== viewId) return new Set<string>();
+    if (!directGroupsLoaded || !hasCurrentDetails) return new Set<string>();
 
     const effectiveAccessByGroupId = new Map(
       groupsForCurrentView.map((group) => [group.group_id, group.access_level] as const)
@@ -578,17 +547,11 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
         .filter((group) => effectiveAccessByGroupId.get(group.group_id) === group.access_level)
         .map((group) => group.group_id)
     );
-  }, [directGroupsForCurrentView, directGroupsLoaded, groupsForCurrentView, loadedPeopleViewId, viewId]);
-  const currentUserPermissionForCurrentView = loadedPeopleViewId === viewId ? currentUserPermission : null;
-  const accessDetailsDenied = deniedViewId === viewId;
-  const canManageFullAccess =
-    hasLoadedPeople && loadedPeopleViewId === viewId && fullAccessAuthority.viewId === viewId
-      ? fullAccessAuthority.canManage
-      : false;
-  const generalAccessLevel =
-    hasLoadedPeople && loadedPeopleViewId === viewId && fullAccessAuthority.viewId === viewId
-      ? fullAccessAuthority.generalAccessLevel
-      : undefined;
+  }, [directGroupsForCurrentView, directGroupsLoaded, groupsForCurrentView, hasCurrentDetails]);
+  const currentUserPermissionForCurrentView = hasCurrentDetails ? currentUserPermission : null;
+  const authority = hasCurrentDetails ? shareAuthority : undefined;
+  const accessDetailsDenied = hasCurrentDetails && !authority;
+  const canShare = authority ? authority.canShare : false;
   const currentUserAccessLevel = useMemo(() => {
     if (accessDetailsDenied) return undefined;
 
@@ -606,7 +569,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
     peopleForCurrentView,
   ]);
   const sectionType = useMemo(() => {
-    if (!hasLoadedPeople || loadedPeopleViewId !== viewId) {
+    if (!authority) {
       return ShareSectionType.Unknown;
     }
 
@@ -618,8 +581,7 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
       workspaceMemberCount: userWorkspaceInfo?.selectedWorkspace?.memberCount,
     });
   }, [
-    hasLoadedPeople,
-    loadedPeopleViewId,
+    authority,
     outline,
     peopleForCurrentView,
     groupsForCurrentView,
@@ -636,9 +598,11 @@ export function useShareAccessDetails(viewId: string, opened: boolean) {
     removePersonFromAccessList,
     updateGroupInAccessList,
     currentUserAccessLevel,
-    hasFullAccess: currentUserAccessLevel === AccessLevel.FullAccess,
-    canManageFullAccess,
-    generalAccessLevel,
+    hasFullAccess: canShare ?? (currentUserAccessLevel === AccessLevel.FullAccess),
+    canShare,
+    canManageFullAccess: authority?.canManageFullAccess === true,
+    canManageGroupAccess: authority?.canManageGroupAccess,
+    generalAccessLevel: authority?.generalAccessLevel,
     sectionType,
   };
 }

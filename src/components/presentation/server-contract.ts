@@ -21,7 +21,7 @@ export type SourceLocation =
 export interface SourceReference {
   location: SourceLocation;
   evidenceKind: 'original' | 'ocr' | 'transcript' | 'visual_description' | 'web_research';
-  numeric: { value: number; unit: string } | null;
+  numeric: { value: number; unit: string; label?: string } | null;
 }
 export interface ServerSourceBlock {
   id: string; pageId: string; kind: string; text: string; sourceIds: string[];
@@ -70,7 +70,7 @@ export interface SlideAsset {
   kind: 'image' | 'video_poster' | 'video_frame';
   placement: { x: number; y: number; width: number; height: number }; timeMs: number | null;
 }
-export interface ServerSlidePlan extends StoryPlan { schemaVersion: 1 | 2; }
+export interface ServerSlidePlan extends StoryPlan { schemaVersion: 1 | 2 | 3; }
 export interface Theme {
   id: string; name: string; description: string; color: string; background: string; textColor: string;
   font: string; bodyFont: string; footer: string; palette: string[]; guidelines: string;
@@ -81,6 +81,8 @@ export interface ReviewedStyle {
   analysis?: { name: string; description: string; guidelines: string };
 }
 export interface PresentationStatus {
+  /** Owner-only job lookup on slide panel entry. Older servers omit this field. */
+  slideJobId?: string | null;
   schemaVersion: number; promptBundleVersion: string; plan: 'free' | 'paid';
   /** Optional during rollout; older servers expose plan and lifetime usage instead. */
   isPro?: boolean;
@@ -103,9 +105,16 @@ export interface AssessmentResponse {
 }
 export interface GenerationRequest extends AssessmentInput {
   requestId: string; task: 'slides' | 'mindmap'; artifact?: VersionedId | null;
-  storyPlan?: ServerSlidePlan | null; storyPlanSourceRevision?: string | null; targetSlideIds?: string[] | null;
+  targetSlideIds?: string[] | null;
 }
+export const slideStages = ['queued', 'writing', 'retrying', 'resuming', 'correcting', 'reviewing', 'comparing', 'validating'] as const;
+export type SlideStage = (typeof slideStages)[number];
+
 export interface JobStatus {
+  /** Cloud advertises streaming only for pending slide generation. */
+  progressStream?: boolean;
+  /** Local UI projection of an authenticated stage event. */
+  progressStage?: SlideStage;
   id: string; state: 'queued' | 'running' | 'validating' | 'succeeded' | 'failed' | 'canceled';
   kind: 'slides' | 'mindmap' | 'export'; sourceRevision: string; artifactId: string | null;
   resultVersion: number | null; committedUnits: number; errorReason: string | null;
@@ -114,6 +123,8 @@ export interface MindMapStyle { structure: 'right-facing' | 'left-facing' | 'two
 export interface Artifact<T = ServerSlidePlan | MindMap | ReviewedStyle> {
   company?: boolean;
   id: string; workspaceId: string; version: number; content: T; resultHash: string; sourceRevision: string | null;
+  /** Native source versions captured by the AI, also present on its later style edits. */
+  mapContentRevisions?: SourceEnvelope['dependencyRevisions'];
   options?: ServerGenerationOptions | null;
   assessment?: SlideAssessment | null;
   generationJobId: string | null; origin: string | null; createdAt: string; mapStyle: MindMapStyle;

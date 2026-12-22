@@ -3,24 +3,26 @@ import { ArrowLeft, FileText, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ReactComponent as MindMapIcon } from '@/assets/icons/mind_map.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { notify } from '@/components/_shared/notify';
 import { Button } from '@/components/ui/button';
 
 import { aiMapUnavailableReason } from './ai-map-availability';
+import SlideProgressMessage from './SlideProgressMessage';
+import { AUTOMATIC_STYLE } from './automatic-style';
 import {
   comparableEvidence,
-  deckEvidenceOptions,
   evidenceSettings,
-  WEB_RESULTS_EXPIRED_MESSAGE,
-  webResultsExpired,
   type EvidenceSettings,
 } from './deck-evidence';
 import { documentOutline } from './document-outline';
 import DocumentContentProvider from './DocumentContentProvider';
 import { DocumentOutlineContext } from './DocumentOutline';
 import DocumentPresenter, { BlockContent } from './DocumentPresenter';
+import { mindMapNeedsRefresh } from './mindmap-freshness';
 import { resolveMapReferences } from './mindmap-references';
 import MindMapViewer from './MindMapViewer';
+import { DETACH_SLIDE_OBSERVER, pendingSlides } from './pending-slides';
 import {
   createGenerationRunner,
   deckBelongsToPage,
@@ -29,26 +31,25 @@ import {
   editMap,
   exportDeck,
   loadPresentation,
+  resumeSlideGeneration,
   loadSavedMap,
-  loadStructuralMap,
   loadSourceSnapshot,
   uiOptions,
-  themeToStyle,
   saveSession,
   serverOptions,
+  slideSetupHash,
   styleReference,
-  PresentationAPIError,
 } from './presentation-client';
-import { aiMapUpgradeMessage, CUSTOM_SLIDE_MESSAGE, presentationCapabilities, presentationUpgradeRequired, slideCountLimitMessage, templateUploadLimit } from './presentation-policy';
+import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
-import { describeSlideSources, type SourceDetails } from './slide-sources';
-import { APPFLOWY_SLIDE_THEMES } from './slide-themes';
-import SlidesWorkflow, { type PreparedSlideGeneration, type SlidesWorkflowProps } from './SlidesWorkflow';
+import { savedDeckScene } from './server-scene';
+import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
+import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
+import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
 import { citedBy, readableMap, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
-import { hasStoryPlanChanges, prepareStoryPlan } from './story-plan';
 import StyleSettings from './StyleSettings';
 import { Action, Notice } from './ui';
 import { usePresentationStatusRefresh } from './usePresentationStatusRefresh';
@@ -57,7 +58,6 @@ import { regenerationReference } from './workflow-state';
 
 import type {
   Artifact,
-  JobStatus,
   MindMapStyle,
   PresentationScope,
   PresentationSession,
@@ -68,15 +68,15 @@ import type {
 import type {
   DeckAction,
   GenerationOptions,
+  GenerationStage,
   MindMap,
   Mode,
   PageSnapshot,
   PresentationStyle,
+  ReuseStage,
   SavedDeck,
-  Slide,
   SlideAssessment,
   SlidesStage,
-  StoryPlan,
 } from './types';
 import './presentation.css';
 
@@ -87,7 +87,7 @@ interface Props {
   initialMode?: Mode;
   presentMindMap?: boolean;
   onClose?: () => void;
-  onSource?: (id: string, source?: PageSnapshot) => void;
+  onSource?: (id: string, source?: PageSnapshot, saved?: import('./server-scene').SavedCitation) => void;
   canWrite?: boolean;
   onUpgrade?: () => void;
   canManageStyles?: boolean;
@@ -95,11 +95,6 @@ interface Props {
   initialAction?: DeckAction;
   onSetupChange?: (open: boolean) => void;
 }
-
-type StructuralMapState =
-  | { key: string; state: 'loading' }
-  | { key: string; state: 'ready'; artifact: Artifact<MindMap> }
-  | { key: string; state: 'error'; message: string };
 
 const DEFAULT_OPTIONS: GenerationOptions = {
   designMode: 'auto',
@@ -110,8 +105,6 @@ const DEFAULT_OPTIONS: GenerationOptions = {
   layoutPreference: 'auto',
   templateReuse: 'auto',
   audience: '',
-  slideCount: 8,
-  slideCountMode: 'auto',
   instructions: '',
   includeProperties: true,
   allowWebSearch: false,
@@ -152,26 +145,31 @@ export default function PresentationStudio({
   initialAction = 'preview',
   onSetupChange,
 }: Props) {
+  const identity = `${workspaceId}:${userId}:${incoming.pageId}`;
   const [sourceState, setSourceState] = useState<{
+    identity: string;
     input: PageSnapshot;
     snapshot: PageSnapshot;
     /** The settings this studio read the snapshot's evidence under. */
     evidence?: EvidenceSettings;
-  }>({ input: incoming, snapshot: incoming });
+  }>({ identity, input: incoming, snapshot: incoming });
   // A new source prop must hide the previous source's map in this render, before effect cleanup.
-  const snapshot = sourceState.input === incoming ? sourceState.snapshot : incoming;
-  const snapshotEvidence = sourceState.input === incoming ? sourceState.evidence : undefined;
-  const identity = `${workspaceId}:${userId}:${snapshot.pageId}`;
+  const currentSource = sourceState.input === incoming && sourceState.identity === identity;
+  const snapshot = currentSource ? sourceState.snapshot : incoming;
+  const snapshotEvidence = currentSource ? sourceState.evidence : undefined;
   const setSnapshot = useCallback(
     (next: PageSnapshot, read: EvidenceSettings) =>
-      setSourceState({ input: incoming, snapshot: next, evidence: evidenceSettings(read) }),
-    [incoming]
+      setSourceState({ identity, input: incoming, snapshot: next, evidence: evidenceSettings(read) }),
+    [identity, incoming]
   );
   const scope = useMemo<PresentationScope>(
     () => ({ workspaceId, pageId: snapshot.pageId }),
     [workspaceId, snapshot.pageId]
   );
   const [runGeneration] = useState(createGenerationRunner);
+  // Restoring a job must follow the latest selection callbacks without restarting
+  // the status read every time a stage or preference changes.
+  const resumed = useLatest({ openDeck, report });
   const assessmentCache = useRef(new Map<string, SlideAssessment>());
   const [status, setStatus] = useState<PresentationStatus>();
   const refreshStatus = usePresentationStatusRefresh(workspaceId, userId, setStatus);
@@ -179,8 +177,19 @@ export default function PresentationStudio({
   const [mode, setMode] = useState<Mode>(initialMode === 'document' ? 'source' : initialMode);
   const [documentOpen, setDocumentOpen] = useState(initialMode === 'document');
   const [mapPresentationOpen, setMapPresentationOpen] = useState(presentMindMap);
-  const [options, setOptions] = useState<GenerationOptions>(DEFAULT_OPTIONS);
-  const [style, setStyle] = useState<PresentationStyle>(APPFLOWY_SLIDE_THEMES[0]);
+  const [stage, setStage] = useState<SlidesStage>(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
+  const [storedOptions, setOptions] = useState<GenerationOptions>(DEFAULT_OPTIONS);
+  // Use the same design for setup, source assessment and reuse without rewriting saved decks.
+  const options = useMemo<GenerationOptions>(
+    () =>
+      mode === 'slides' && stage === 'setup' &&
+      (storedOptions.designMode === 'theme' ||
+        (storedOptions.designMode === 'auto' && !!storedOptions.layoutPreference && storedOptions.layoutPreference !== 'auto'))
+        ? { ...storedOptions, designMode: 'auto', layoutPreference: 'auto' }
+        : storedOptions,
+    [mode, stage, storedOptions]
+  );
+  const [style, setStyle] = useState<PresentationStyle>(AUTOMATIC_STYLE);
   const preferences = useRef({ options, style });
 
   preferences.current = { options, style };
@@ -193,8 +202,6 @@ export default function PresentationStudio({
   const [savedMapIdentity, setSavedMapIdentity] = useState<string>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [structuralState, setStructuralState] = useState<StructuralMapState>();
-  const [structuralAttempt, setStructuralAttempt] = useState(0);
   const session = useRef<StoredSession | null>();
   // Identity of the payload last loaded or saved, so an unchanged selection is not written again.
   const savedSession = useRef<string>();
@@ -202,43 +209,38 @@ export default function PresentationStudio({
   const sessionQueue = useRef<Promise<void>>(Promise.resolve());
   const preferenceTimer = useRef<number>();
   const pendingPreferences = useRef<Partial<PresentationSession>>({});
-  const [mapChoice, setMapChoice] = useState<{ identity: string; ai: boolean }>();
-  const showAIMap = mapChoice?.identity === identity ? mapChoice.ai : true;
-  const setShowAIMap = useCallback((ai: boolean) => setMapChoice({ identity, ai }), [identity]);
   const defaultMapAttempt = useRef<string>();
-  const [outlineDraft, setOutlineDraft] = useState<{ plan: StoryPlan; baseline: StoryPlan }>();
-  // The page a deck opened from Share was made from, once looked up.
+  // Whether the supplied deck belongs to another page, once looked up.
   const [deckPage, setDeckPage] = useState<{ key: string; other: boolean }>();
-  // When the story editor was opened: web results expire by the clock.
-  const [storyOpenedAt, setStoryOpenedAt] = useState(0);
-  const [stage, setStage] = useState<SlidesStage>(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
   const [notice, setNotice] = useState('');
   const [mapGenerationError, setMapGenerationError] = useState<string>();
   const [upgradeRequired, setUpgradeRequired] = useState(false);
-  const [outlineError, setOutlineError] = useState<SlidesWorkflowProps['outlineError']>();
-  const [busy, setBusy] = useState(false);
-  // Polling reports a new job object each time; only its state is shown, so an unchanged state does not render.
-  const [jobState, setJobState] = useState<JobStatus['state']>();
+  // Keep only the active stage so repeated polls of the same job state don't render again.
+  const [generationStage, setGenerationStage] = useState<GenerationStage>();
+  const busy = generationStage !== undefined;
   const generation = useRef<AbortController>();
   const [sourceNode, setSourceNode] = useState<string>();
   // A cited source that cannot be opened: the page, as it is now, does not have it, or the page
   // has not been read. The reason stays while the dialog closes.
   const [missingSource, setMissingSource] = useState({ open: false, pageRead: true });
-  const structuralKey = JSON.stringify([identity, snapshot.revision, options.includeProperties]);
-  const mapView = JSON.stringify([identity, mode, showAIMap, mapPresentationOpen]);
-  const mapContext = useRef({ key: structuralKey, canWrite, view: mapView });
+  const mapView = JSON.stringify([identity, mode, mapPresentationOpen]);
+  const currentArtifact = loadedIdentity === identity && mapArtifact?.origin !== 'structural' ? mapArtifact : undefined;
+  const mapNeedsRefresh = useMemo(() => mindMapNeedsRefresh(currentArtifact, snapshot), [currentArtifact, snapshot]);
+  const mapOptions = useMemo(
+    () => (mapNeedsRefresh && currentArtifact?.options ? uiOptions(currentArtifact.options) : options),
+    [mapNeedsRefresh, currentArtifact, options]
+  );
+  // A late style save must not replace a newer generated map or steal another view's selection.
+  const context = {
+    view: mapView,
+    artifact: currentArtifact,
+    canWrite,
+    revision: snapshot.revision,
+    includeProperties: options.includeProperties,
+  };
+  const mapContext = useRef(context);
 
-  // Late results must respect the current source, permissions and selected view.
-  mapContext.current = { key: structuralKey, canWrite, view: mapView };
-  const structuralResult = structuralState?.key === structuralKey ? structuralState : undefined;
-  const loadedMapArtifact = loadedIdentity === identity ? mapArtifact : undefined;
-  const savedStructuralArtifact = loadedMapArtifact?.origin === 'structural' ? loadedMapArtifact : undefined;
-  // Readers can open an existing structure; writers derive one for the current source and options.
-  const structuralArtifact = canWrite
-    ? snapshot.serverSource && structuralResult?.state === 'ready' ? structuralResult.artifact : undefined
-    : savedStructuralArtifact;
-  const savedMapArtifact = loadedMapArtifact?.origin !== 'structural' ? loadedMapArtifact : undefined;
-  const currentArtifact = showAIMap ? savedMapArtifact : structuralArtifact;
+  mapContext.current = context;
   const currentMap = currentArtifact?.content;
   const mapReferences = useMemo(
     () => (currentMap ? resolveMapReferences(currentMap, snapshot) : new Map<string, string>()),
@@ -252,49 +254,49 @@ export default function PresentationStudio({
   const sourceChanged =
     !!activeDeck && !!snapshot.serverSource && !sourceMatches && comparableEvidence(snapshotEvidence, activeDeck);
   // Share lists every deck of the workspace, so the deck it opened may come from another page.
-  // Its story is tied to that page: here it could never be saved.
   const sharedDeck = !!activeDeck && activeDeck.id === initialDeck?.id;
   const deckId = activeDeck?.id;
-  const deckKey = `${identity}:${deckId}`;
+  const deckKey = `${identity}:${deckId}:${activeDeck?.version}`;
   const otherPage = sharedDeck && deckPage?.key === deckKey && deckPage.other;
-  // Looked up when it matters: the story editor is open, or the deck's evidence differs from this page's.
-  const pageCheckDue =
-    sharedDeck && canWrite && deckPage?.key !== deckKey && (stage === 'story' || sourceChanged);
-  // Reopened decks load their saved plan before evidence. Editing the draft does not wait
-  // for evidence; saving resolves it again and checks the immutable source revision.
-  // Saving also needs the loaded status, so a deck shown before it arrives is not editable yet.
-  const canEditStory = !!status && canWrite && !busy && !!activeDeck?.version && !sourceChanged && !otherPage;
-  // What the workflow says in place of "the page changed". While the deck's page is being looked
-  // up it says nothing yet. Expired web results are reported in the story editor, which they block.
-  const storyBlock: SlidesWorkflowProps['storyBlock'] = otherPage
-    ? 'other-page'
-    : pageCheckDue
-    ? 'pending'
-    : stage === 'story' && webResultsExpired(activeDeck, storyOpenedAt)
-    ? 'web-results-expired'
-    : undefined;
-  // Plans are compared by serializing them, so do it when the draft changes rather than on every render.
-  const outlineChanged = useMemo(
-    () => !!outlineDraft && hasStoryPlanChanges(outlineDraft.plan, outlineDraft.baseline),
-    [outlineDraft]
+  const [failedSourceKey, setFailedSourceKey] = useState<string>();
+  const savedCitations = savedDeckScene(activeDeck, scope.workspaceId)?.citations;
+  // Saved URLs can open directly. Only page locations need current evidence.
+  const hasPageCitations = useMemo(
+    () => activeDeck?.plan.slides.some((slide) => slideSourceIds(slide).some((id) => !savedCitations?.[id]?.url)),
+    [activeDeck?.plan, savedCitations]
   );
+  // A failed regeneration may have read the row without the properties the saved deck cites.
+  const includeSavedProperties = activeDeck?.options?.includeProperties ?? (incoming.kind === 'row');
+  const missingEvidence = !snapshot.serverSource || (includeSavedProperties && snapshotEvidence?.includeProperties === false);
+  const needsSources = mode === 'slides' && stage === 'preview' && loadedIdentity === identity &&
+    !!activeDeck?.version && hasPageCitations && missingEvidence && !otherPage && !busy;
+  const sourceFailed = needsSources && failedSourceKey === deckKey;
+  const pageCheckDue = sharedDeck && deckPage?.key !== deckKey &&
+    ((canWrite && sourceChanged) || (needsSources && !sourceFailed));
+  const readSources = needsSources && !pageCheckDue && !sourceFailed;
   const canGenerate = !!status && canWrite && !busy && status.remainingSlides > 0;
   const canUseAI = !!status && canWrite && !busy;
   const mapUnavailable = status ? aiMapUnavailableReason(status, canWrite) : undefined;
   const canGenerateMap = canUseAI && !mapUnavailable;
   const compactSetup = mode === 'slides' && stage === 'setup' && loadedIdentity === identity;
+  // Regenerate requests a new version even when the brief and source are unchanged.
+  const checkSlideReuse = compactSetup && !activeDeck && !busy;
+  const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
+  const checkMapReuse = mode === 'mindmap' && savedMapKnown && (!mapPresentationOpen || !currentArtifact || mapNeedsRefresh);
   const reuseInput = {
     scope,
     task: mode === 'mindmap' ? ('mindmap' as const) : ('slides' as const),
     source: snapshot,
-    options,
+    options: mode === 'mindmap' ? mapOptions : options,
     style,
   };
+  // The submitted request already checked the prepared source for a saved deck.
   const reuse = useReusableGeneration(
     reuseInput,
     loadedIdentity === identity &&
       canWrite &&
-      (compactSetup || mode === 'mindmap') &&
+      (checkSlideReuse || checkMapReuse) &&
+      instructionLength(reuseInput.options) <= MAX_INSTRUCTION_CHARACTERS &&
       !style.requiresReview &&
       style.reviewed !== false &&
       (mode !== 'slides' || options.designMode !== 'template' || !!style.serverStyle),
@@ -318,14 +320,15 @@ export default function PresentationStudio({
     setActiveDeck(initialDeck);
     setMapArtifact(undefined);
     setMapGenerationError(undefined);
+    setGenerationStage(undefined);
+    generation.current = undefined;
     defaultMapAttempt.current = undefined;
     setLoadedIdentity(undefined);
     setSavedMapIdentity(undefined);
     setCompanyStyles([]);
-    setStyle(initialDeck?.style ?? APPFLOWY_SLIDE_THEMES[0]);
+    setStyle(initialDeck?.style ?? AUTOMATIC_STYLE);
     setOptions(initialDeck?.options ?? DEFAULT_OPTIONS);
     setStage(initialDeck && initialAction !== 'regenerate' ? 'preview' : 'setup');
-    setOutlineDraft(undefined);
     session.current = undefined;
     savedSession.current = undefined;
     sessionQueue.current = Promise.resolve();
@@ -342,25 +345,33 @@ export default function PresentationStudio({
         if (controller.signal.aborted || scopeEpoch.current !== epoch) return;
         session.current = loaded.session;
         savedSession.current = loaded.session ? sessionIdentity(loaded.session.payload) : undefined;
+        // Saved preferences span the workspace. During recovery only show settings that
+        // match this page's submission, even if the old deck has its own instructions.
+        const pending = initialMode === 'slides' && !initialDeck && pendingSlides(scope, loaded.status.slideJobId);
+        const matches = (options?: GenerationOptions, style?: PresentationStyle) =>
+          !pending || (pending.setupHash && options && slideSetupHash(options, style) === pending.setupHash);
+
         if (selected && !initialDeck) {
           setActiveDeck(selected);
-          setStyle(selected.style);
-          if (selected.options) setOptions(selected.options);
+          if (matches(selected.options, selected.style)) {
+            setStyle(selected.style);
+            if (selected.options) setOptions(selected.options);
+          }
+
           setStage(initialAction === 'regenerate' ? 'setup' : 'preview');
         }
 
-        if (!selected && loaded.session) {
-          setOptions(uiOptions(loaded.session.payload.options));
-          const selected = loaded.styles.find((item) => item.id === loaded.session?.payload.style?.id);
+        if (!selected || pending) {
+          const saved = loaded.session?.payload;
+          const restored = saved && uiOptions(saved.options);
+          const template = saved?.options.design === 'template'
+            ? loaded.styles.find((item) => item.id === saved.style?.id)
+            : undefined;
 
-          if (selected) setStyle(selected);
-        }
-
-        if (!selected && !loaded.session?.payload.style && loaded.status.themes[0]) {
-          // A built-in theme has no style reference; the saved options carry its identity.
-          const themeId = loaded.session?.payload.options.themeId;
-
-          setStyle(themeToStyle(loaded.status.themes.find((theme) => theme.id === themeId) ?? loaded.status.themes[0]));
+          if (matches(restored, template)) {
+            if (restored) setOptions(restored);
+            setStyle(template ?? AUTOMATIC_STYLE);
+          }
         }
 
         setStatus(loaded.status);
@@ -370,6 +381,25 @@ export default function PresentationStudio({
 
         setLoadedIdentity(identity);
         setNotice(loaded.warnings?.join(' ') ?? '');
+
+        if (pending) {
+          const observer = new AbortController();
+
+          generation.current = observer;
+          setStage('setup');
+          setGenerationStage(pending.stage);
+          void resumeSlideGeneration(scope, pending, observer.signal, (job) => {
+            if (!observer.signal.aborted) setGenerationStage(job.progressStage ?? job.state);
+          }).then(({ deck, status }) => {
+            if (observer.signal.aborted) return;
+            setStatus(status);
+            resumed.current.openDeck(deck);
+          }).catch((error: unknown) => {
+            if (!observer.signal.aborted) resumed.current.report(error);
+          }).finally(() => {
+            if (generation.current === observer) setGenerationStage(undefined);
+          });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -380,11 +410,10 @@ export default function PresentationStudio({
     return () => {
       controller.abort();
       window.clearTimeout(preferenceTimer.current);
-      generation.current?.abort();
+      generation.current?.abort(DETACH_SLIDE_OBSERVER);
     };
-  }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt]);
+  }, [scope, userId, initialDeck, initialAction, initialMode, identity, presentMindMap, loadAttempt, resumed]);
 
-  const savedMapKnown = loadedIdentity === identity && savedMapIdentity === identity;
   const savedMapDue =
     (mapPresentationOpen || mode === 'mindmap') && loadedIdentity === identity && !savedMapKnown && !loadFailed;
 
@@ -406,42 +435,6 @@ export default function PresentationStudio({
     return () => controller.abort();
   }, [savedMapDue, scope, identity]);
 
-  // A reopened deck shows its saved plan before its evidence is read. Read it while the story
-  // editor is open, so a page that changed since generation is reported before the user edits
-  // rather than when they save. Saving reads the source again and reports a failure itself.
-  // The page is read under the deck's own evidence settings, whatever the settings panel holds.
-  // A read that would search the web is left to Save: opening the editor never starts a search.
-  const storyRead = deckEvidenceOptions(options, activeDeck);
-  const storyEvidenceDue = stage === 'story' && !sourceMatches && !sourceChanged && !storyRead.allowWebSearch;
-  const storyReadProperties = storyRead.includeProperties;
-  const { pageId: sourcePageId, kind: sourceKind } = snapshot;
-
-  // The read ends with the editor. Answered later, it would change the source under the setup
-  // screen, which cancels a generation the user has started there.
-  useEffect(() => {
-    if (!storyEvidenceDue) return;
-    const controller = new AbortController();
-    const { options, style } = preferences.current;
-    // Due only without a web search, so these are the deck's evidence settings.
-    const read = { ...options, allowWebSearch: false, includeProperties: storyReadProperties };
-
-    void loadSourceSnapshot(workspaceId, sourcePageId, read, controller.signal, style)
-      .then((source) => {
-        // An answer without evidence settles nothing, and taking it would start this read again.
-        if (controller.signal.aborted || !source.serverSource) return;
-        // Evidence that a save or a generation read in the meantime is newer than this one. The
-        // snapshot this read was made for is the one in state, or the prop while state lags behind it.
-        setSourceState((current) =>
-          (current.input === incoming ? current.snapshot : incoming) === snapshot
-            ? { input: incoming, snapshot: { ...source, kind: sourceKind }, evidence: evidenceSettings(read) }
-            : current
-        );
-      })
-      // A failed read stays quiet: saving reads again and reports the failure.
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [storyEvidenceDue, storyReadProperties, identity, workspaceId, sourcePageId, sourceKind, incoming, snapshot]);
-
   useEffect(() => {
     if (!pageCheckDue || !deckId) return;
     const controller = new AbortController();
@@ -450,44 +443,36 @@ export default function PresentationStudio({
       .then((belongs) => {
         if (controller.signal.aborted) return;
         setDeckPage({ key: deckKey, other: !belongs });
-        // A save refused before this answer reported a changed page. The notice now names the reason.
-        if (!belongs) setOutlineError(undefined);
       })
-      // Unknown counts as this page: the story is then checked like any other deck's.
       .catch(() => {
-        if (!controller.signal.aborted) setDeckPage({ key: deckKey, other: false });
+        if (controller.signal.aborted) return;
+        if (needsSources) setFailedSourceKey(deckKey);
+        else setDeckPage({ key: deckKey, other: false });
       });
     return () => controller.abort();
-  }, [pageCheckDue, scope, deckId, deckKey]);
+  }, [pageCheckDue, scope, deckId, deckKey, needsSources]);
 
-  // The saved AI map view never shows the page structure, so it does not request one.
-  const structuralVisible = (mapPresentationOpen || mode === 'mindmap') && !showAIMap;
-  const structuralReady = structuralResult?.state === 'ready';
-  const hasServerSource = !!snapshot.serverSource;
-
+  // Saved excerpts describe the original version. Resolve navigation against the current
+  // page, never repeat a web search or start a slide job to populate the preview.
   useEffect(() => {
-    if (!canWrite || !hasServerSource) {
-      setStructuralState(undefined);
-      return;
-    }
-
-    // A ready map for this source stays while hidden and is shown again without another request.
-    if (!structuralVisible || structuralReady) return;
+    if (!readSources || !activeDeck) return;
     const controller = new AbortController();
+    const read = {
+      allowWebSearch: false,
+      includeProperties: includeSavedProperties,
+    };
 
-    setStructuralState({ key: structuralKey, state: 'loading' });
-    void loadStructuralMap(scope, snapshot, { includeProperties: options.includeProperties }, controller.signal)
-      .then((artifact) => {
-        if (!controller.signal.aborted) setStructuralState({ key: structuralKey, state: 'ready', artifact });
+    void loadSourceSnapshot(scope.workspaceId, scope.pageId, read, controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        if (!page.serverSource) setFailedSourceKey(deckKey);
+        else setSnapshot({ ...page, kind: incoming.kind }, read);
       })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted)
-          setStructuralState({ key: structuralKey, state: 'error', message: error.message });
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedSourceKey(deckKey);
       });
     return () => controller.abort();
-    // structuralKey covers the scope, source revision and options read here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [structuralKey, structuralAttempt, structuralVisible, structuralReady, canWrite, hasServerSource]);
+  }, [readSources, activeDeck, scope, deckKey, incoming.kind, includeSavedProperties, setSnapshot]);
 
   // Merge when dequeued: a preference edit must preserve pointers saved by an earlier operation.
   function persistSession(patch: Partial<PresentationSession>) {
@@ -505,6 +490,9 @@ export default function PresentationStudio({
           ...session.current?.payload,
           ...patch,
         };
+
+        // A restored draft can exceed the current limit. Keep it editable until it fits.
+        if (instructionLength(payload.options) > MAX_INSTRUCTION_CHARACTERS) return;
         const serialized = sessionIdentity(payload);
 
         if (serialized === savedSession.current) return;
@@ -569,17 +557,6 @@ export default function PresentationStudio({
     schedulePreferences({ style: styleReference(next) ?? null, options: serverOptions(preferences.current.options, next) });
   }
 
-  // Stable, and applied to the latest draft, so story cards that did not change skip rendering.
-  const updatePlan = useCallback<SlidesWorkflowProps['onPlan']>(
-    (next) => {
-      if (!busy)
-        setOutlineDraft(
-          (current) => current && { ...current, plan: typeof next === 'function' ? next(current.plan) : next }
-        );
-    },
-    [busy]
-  );
-
   function report(error: unknown) {
     setNotice(error instanceof Error ? error.message : 'Presentation request failed.');
     setUpgradeRequired(presentationUpgradeRequired(error));
@@ -594,7 +571,7 @@ export default function PresentationStudio({
     }
   }
 
-  function openDeck(deck: SavedDeck, review = false) {
+  function openDeck(deck: SavedDeck) {
     const source = snapshot.serverSource && snapshot.revision === deck.sourceRevision ? snapshot : undefined;
 
     setActiveDeck({ ...deck, source });
@@ -602,9 +579,7 @@ export default function PresentationStudio({
     if (deck.version) persistSelection({ id: deck.id, version: deck.version }, undefined, undefined, deck);
     setStyle(deck.style);
     if (deck.options) setOptions(deck.options);
-    setOutlineDraft(review ? { plan: structuredClone(deck.plan), baseline: structuredClone(deck.plan) } : undefined);
-    setOutlineError(undefined);
-    setStage(review ? 'outline' : 'preview');
+    setStage('preview');
     setMode('slides');
   }
 
@@ -614,7 +589,7 @@ export default function PresentationStudio({
     const requestedView = mapContext.current.view;
 
     generation.current = controller;
-    setBusy(true);
+    setGenerationStage('opening');
     setNotice('');
     setMapGenerationError(undefined);
     try {
@@ -622,12 +597,11 @@ export default function PresentationStudio({
 
       if (controller.signal.aborted) return;
       setStatus(result.status);
-      if (result.deck) openDeck(result.deck, !!options.reviewOutline);
+      if (result.deck) openDeck(result.deck);
       else if (result.map) {
         setMapArtifact(result.artifact as Artifact<MindMap>);
         // Keep the result available without undoing a view choice made while it loaded.
         if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
-        setShowAIMap(true);
         setMapPresentationOpen(present);
         persistSelection(
           { id: result.artifact.id, version: result.artifact.version },
@@ -637,83 +611,54 @@ export default function PresentationStudio({
     } catch (error) {
       if (!controller.signal.aborted) {
         report(error);
+        if (reuseInput.task === 'mindmap')
+          setMapGenerationError(error instanceof Error ? error.message : 'Couldn’t open the saved result.');
         reuse.refresh();
       }
     } finally {
-      if (generation.current === controller) setBusy(false);
+      if (generation.current === controller) setGenerationStage(undefined);
     }
   }
 
-  // Settings only collect intent. Source extraction, saved-result reuse and assessment begin
-  // together after Generate, using one fresh source for the entire submitted selection.
-  async function prepareSlides(signal: AbortSignal): Promise<PageSnapshot | null> {
+  // Both actions read fresh sources. Only initial generation can open a matching saved result.
+  async function prepareSlides(signal: AbortSignal, onProgress: (stage: ReuseStage) => void): Promise<PageSnapshot | null> {
+    // A failure from the previous job must not look like a failed retry during assessment.
+    setNotice('');
     const source = {
       ...(await loadSourceSnapshot(workspaceId, snapshot.pageId, options, signal, style)),
       kind: snapshot.kind,
     };
 
     if (signal.aborted) return null;
+    if (!checkSlideReuse) return source;
     const result = await tryOpenReusableGeneration({
       scope, task: 'slides', source, options, style,
-    }, signal);
+    }, signal, onProgress);
 
     if (signal.aborted) return null;
     if (result?.deck) {
       setSnapshot(source, options);
       setStatus(result.status);
-      openDeck(result.deck, !!options.reviewOutline);
+      openDeck(result.deck);
       return null;
     }
 
     return source;
   }
 
-  async function generate(
-    task: 'slides' | 'mindmap',
-    slide?: Slide,
-    editedPlan?: StoryPlan,
-    prepared?: PreparedSlideGeneration
-  ) {
-    // Changing the story or a slide of a saved deck builds on that deck's own evidence, so its
-    // page is read under the deck's evidence settings, whatever the settings panel now holds.
-    const baseline = task === 'slides' && (slide || editedPlan) ? activeDeck : undefined;
-    const options = deckEvidenceOptions(prepared?.options ?? preferences.current.options, baseline);
+  async function generate(task: 'slides' | 'mindmap', prepared?: PreparedSlideGeneration) {
+    const options = task === 'mindmap' ? mapOptions : prepared?.options ?? preferences.current.options;
     const style = prepared?.style ?? preferences.current.style;
 
     if (!canWrite || busy || !status) return;
-    const count = editedPlan?.slides.length ?? (slide ? 1 : options.slideCountMode === 'auto' ? 1 : options.slideCount);
-    const custom = serverOptions(options, style).slideCountMode === 'custom';
     const denial = task === 'mindmap' ? aiMapUpgradeMessage(status)
-      : custom && capabilities?.customSlideCount === false ? CUSTOM_SLIDE_MESSAGE
-      : capabilities?.isPro === false ? slideCountLimitMessage(count, status) : undefined;
+      : capabilities?.isPro === false ? slideAllowanceMessage(status.remainingSlides) : undefined;
 
     if (denial) {
-      if (editedPlan) setOutlineError({ message: denial, code: custom ? 'CUSTOM_SLIDE_COUNT' : 'SLIDE_GENERATION_LIMIT', upgradeRequired: true });
-      else {
-        setNotice(denial);
-        setUpgradeRequired(true);
-      }
+      setNotice(denial);
+      setUpgradeRequired(true);
 
       void refreshStatus();
-      return;
-    }
-
-    if (baseline && sourceChanged) {
-      report(
-        new PresentationAPIError(
-          'Select the original, unchanged source before regenerating this saved presentation.',
-          'SOURCE_REVISION_CONFLICT',
-          409
-        )
-      );
-      return;
-    }
-
-    // Reading the page now would search the web again, and new results cannot match the deck's.
-    if (webResultsExpired(baseline, Date.now())) {
-      if (editedPlan)
-        setOutlineError({ message: WEB_RESULTS_EXPIRED_MESSAGE, code: 'SOURCE_REVISION_CONFLICT', upgradeRequired: false });
-      else report(new PresentationAPIError(WEB_RESULTS_EXPIRED_MESSAGE, 'SOURCE_REVISION_CONFLICT', 409));
       return;
     }
 
@@ -721,12 +666,10 @@ export default function PresentationStudio({
     const requestedView = mapContext.current.view;
 
     generation.current = controller;
-    setBusy(true);
-    setJobState(undefined);
+    setGenerationStage('submitting');
     setNotice('');
     if (task === 'mindmap') setMapGenerationError(undefined);
     setUpgradeRequired(false);
-    setOutlineError(undefined);
     try {
       const sourceSnapshot = {
         ...(prepared?.source ?? await loadSourceSnapshot(workspaceId, snapshot.pageId, options, controller.signal, style)),
@@ -738,15 +681,9 @@ export default function PresentationStudio({
       // starting a paid job instead of the render that initiated the save.
       if (!mapContext.current.canWrite) throw new Error('Editor access is required to generate a presentation.');
       setSnapshot(sourceSnapshot, options);
-      if (baseline && baseline.sourceRevision !== sourceSnapshot.revision)
-        throw new PresentationAPIError(
-          // Web results that expired since the deck was saved change its evidence like an edited page does.
-          baseline.options?.allowWebSearch
-            ? 'The page changed or this presentation’s web results expired. Start a new presentation from the page.'
-            : 'The source changed. Start a new presentation from the updated page.',
-          'SOURCE_REVISION_CONFLICT',
-          409
-        );
+      // A snapshot read using different database-property settings can have a different hash for
+      // the same page. The read above used the saved map's options. Submit only a confirmed change.
+      if (task === 'mindmap' && mapNeedsRefresh && !mindMapNeedsRefresh(currentArtifact, sourceSnapshot)) return;
       const result = await runGeneration(
         {
           scope,
@@ -759,22 +696,22 @@ export default function PresentationStudio({
             activeDeck.sourceRevision === sourceSnapshot.revision && {
               artifact: regenerationReference(activeDeck, sourceSnapshot),
             }),
-          ...(slide && { targetSlideIds: [slide.id] }),
-          ...(editedPlan && { storyPlan: editedPlan, storyPlanSourceRevision: activeDeck!.sourceRevision }),
         },
         controller.signal,
-        (next) => setJobState(next.state)
+        (next) => {
+          // Cancellation can return a final status after another selection has started.
+          if (generation.current === controller && !controller.signal.aborted) setGenerationStage(next.progressStage ?? next.state);
+        }
       );
 
       if (controller.signal.aborted) return;
       setStatus(result.status);
       reuse.refresh();
       if (result.deck) {
-        openDeck(result.deck, !editedPlan && !slide && !!options.reviewOutline);
+        openDeck(result.deck);
       } else if (result.map) {
         setMapArtifact(result.artifact as Artifact<MindMap>);
         if (mapContext.current.view !== requestedView || !mapContext.current.canWrite) return;
-        setShowAIMap(true);
         setMode('mindmap');
         persistSelection(
           { id: result.artifact.id, version: result.artifact.version },
@@ -783,35 +720,13 @@ export default function PresentationStudio({
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (editedPlan)
-          setOutlineError({
-            message: error instanceof Error ? error.message : 'Regeneration failed.',
-            code: error instanceof PresentationAPIError ? error.code : 'REGENERATION_FAILED',
-            upgradeRequired: presentationUpgradeRequired(error),
-          });
-        else {
-          report(error);
-          if (task === 'mindmap')
-            setMapGenerationError(error instanceof Error ? error.message : 'Mind-map generation failed.');
-        }
-
-        if (editedPlan && presentationUpgradeRequired(error)) void refreshStatus();
+        report(error);
+        if (task === 'mindmap')
+          setMapGenerationError(error instanceof Error ? error.message : 'Mind-map generation failed.');
       }
     } finally {
-      if (generation.current === controller) setBusy(false);
+      if (generation.current === controller) setGenerationStage(undefined);
     }
-  }
-
-  async function applyOutline() {
-    if (!outlineDraft || busy) return;
-    if (!outlineChanged) {
-      // Initial outline acceptance opens the already persisted artifact without another AI request.
-      setOutlineDraft(undefined);
-      setStage('preview');
-      return;
-    }
-
-    await generate('slides', undefined, prepareStoryPlan(outlineDraft.plan, outlineDraft.baseline));
   }
 
   // Opening the map is the generation intent. Keep one attempt per opening, so a failed
@@ -825,18 +740,17 @@ export default function PresentationStudio({
 
   useEffect(() => {
     if (
-      !showAIMap || (!mapPresentationOpen && mode !== 'mindmap') || !savedMapKnown ||
-      !status || savedMapArtifact || busy || (mapUnavailable && !reuse.job) || reuse.checking || reuse.error ||
+      (!mapPresentationOpen && mode !== 'mindmap') || !savedMapKnown ||
+      !status || !canWrite || (currentArtifact && !mapNeedsRefresh) || busy || (mapUnavailable && !reuse.job) || reuse.checking || reuse.error ||
       defaultMapAttempt.current === identity
     ) return;
     defaultMapAttempt.current = identity;
     defaultMapAction.current?.();
-  }, [showAIMap, mapPresentationOpen, mode, savedMapKnown, identity, status, savedMapArtifact, busy,
-    mapUnavailable, reuse.checking, reuse.error, reuse.job]);
+  }, [mapPresentationOpen, mode, savedMapKnown, identity, status, currentArtifact, busy,
+    canWrite, mapNeedsRefresh, mapUnavailable, reuse.checking, reuse.error, reuse.job]);
 
   async function saveMap(map: MindMap, mapStyle = currentArtifact?.mapStyle) {
     if (!currentArtifact) throw new Error('Save a source-linked mind map before editing.');
-    const key = structuralKey;
     const updated = await editMap(scope, {
       id: currentArtifact.id,
       expectedVersion: currentArtifact.version,
@@ -844,14 +758,17 @@ export default function PresentationStudio({
       style: mapStyle,
     }).finally(refreshStatus);
 
-    if (mapContext.current.key !== key || !mapContext.current.canWrite) {
+    const latest = mapContext.current;
+
+    if (
+      latest.view !== mapView || latest.artifact !== currentArtifact || !latest.canWrite ||
+      latest.revision !== snapshot.revision || latest.includeProperties !== options.includeProperties
+    ) {
       throw new Error('The source or your access changed. Reopen the map before editing.');
     }
 
-    if (showAIMap) {
-      reuse.refresh();
-      setMapArtifact(updated);
-    } else setStructuralState({ key: structuralKey, state: 'ready', artifact: updated });
+    reuse.refresh();
+    setMapArtifact(updated);
     persistSelection(
       { id: updated.id, version: updated.version },
       { id: updated.id, version: updated.version },
@@ -889,31 +806,24 @@ export default function PresentationStudio({
   }, [presentMindMap, onClose]);
 
   // Saved reads, reuse checks and first generation share the presentation's loading surface.
-  const defaultMapPending = showAIMap && !savedMapArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
+  const defaultMapPending = !currentArtifact && !!status && (!mapUnavailable || !!reuse.job) && !mapGenerationError &&
     !reuse.error && (busy || reuse.checking || defaultMapAttempt.current !== identity);
-  const mapLoading = showAIMap
-    ? !loadFailed && (!savedMapKnown || defaultMapPending)
-    : canWrite && !!snapshot.serverSource && structuralResult?.state !== 'error' && structuralResult?.state !== 'ready';
-  // A presented map that cannot load returns to the page and says why there, rather than
-  // replacing the whole screen with an error.
-  const mapPresentationError =
-    !mapPresentationOpen || currentMap?.nodes.length
-      ? undefined
-      : showAIMap && loadFailed
-      ? 'Couldn’t load your saved mind map. Please try again.'
-      : !showAIMap && structuralResult?.state === 'error'
-      ? `Couldn’t load the mind map. ${structuralResult.message}`
-      : undefined;
+  const mapLoading = !loadFailed && (!savedMapKnown || defaultMapPending);
+  const mapPresentationError = mapPresentationOpen && !currentMap?.nodes.length && loadFailed;
 
+  // A failed saved-map read returns to the page. A generation failure stays open for Retry.
   useEffect(() => {
     if (!mapPresentationError) return;
-    notify.error(mapPresentationError);
+    notify.error('Couldn’t load your saved mind map. Please try again.');
     closeMapPresentation();
   }, [mapPresentationError, closeMapPresentation]);
+
+  const mapUpgrade = canWrite && !reuse.job ? aiMapUpgradeMessage(status) : undefined;
   const mapStatus: {
     message: string;
     title?: string;
     loading?: boolean;
+    upgrade?: boolean;
     retry?: { label: string; run: () => void };
   } = loadFailed
     ? {
@@ -921,33 +831,21 @@ export default function PresentationStudio({
         message: 'Something went wrong while loading it. Please try again.',
         retry: { label: 'Retry', run: () => setLoadAttempt((value) => value + 1) },
       }
-    : showAIMap
-    ? !savedMapKnown
-      ? { message: 'Loading saved mind map…', loading: true }
-      : defaultMapPending
-      ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }
-      : !savedMapArtifact && mapUnavailable
-      ? { message: mapUnavailable }
-      : !savedMapArtifact && mapGenerationError
-      ? { title: 'Couldn’t generate your AI mind map', message: mapGenerationError,
-          retry: { label: 'Retry AI mind map', run: () => void generate('mindmap') } }
-      : { message: currentMap ? 'The saved mind map has no nodes to display.' : 'No saved mind map is selected.' }
-    : !canWrite
+    : !savedMapKnown
+    ? { message: 'Loading saved mind map…', loading: true }
+    : defaultMapPending
+    ? { message: busy ? 'Generating AI mind map…' : 'Checking saved mind maps…', loading: true }
+    : !currentArtifact && mapUnavailable
+    ? { message: mapUpgrade ?? mapUnavailable, upgrade: !!mapUpgrade }
+    : !currentArtifact && mapGenerationError
     ? {
-        message:
-          'Editor access is required to create a map from page structure. You can view an authorized saved mind map.',
+        title: 'Couldn’t generate your AI mind map',
+        message: mapGenerationError,
+        retry: { label: 'Retry AI mind map', run: () => void generate('mindmap') },
       }
-    : !snapshot.serverSource
-    ? { message: 'Reload the source before creating a map from page structure.' }
-    : structuralResult?.state === 'error'
-    ? {
-        title: 'Couldn’t load the page structure map',
-        message: structuralResult.message,
-        retry: { label: 'Retry page structure', run: () => setStructuralAttempt((attempt) => attempt + 1) },
-      }
-    : structuralResult?.state === 'ready'
-    ? { message: 'The source has no content to show as a mind map.' }
-    : { message: 'Loading page structure…', loading: true };
+    : { message: currentMap ? 'The saved mind map has no nodes to display.' : 'No saved mind map is selected.' };
+  // The map's retry screen already explains the failure. Keep other studio notices visible.
+  const noticeInMap = (mapPresentationOpen || mode === 'mindmap') && !currentArtifact && !upgradeRequired && notice === mapStatus.message;
   // A saved map can be older than the page. Its sources are described and numbered by what
   // the page has for them now; one that the page no longer has says so, never a guess.
   const pageSources = useMemo(() => describeSlideSources(snapshot), [snapshot]);
@@ -970,6 +868,19 @@ export default function PresentationStudio({
     () => (currentMap ? readableMap(currentMap, snapshot, pageSources) : undefined),
     [currentMap, snapshot, pageSources]
   );
+  const refreshFailed = !!(mapGenerationError || reuse.error);
+  const refreshMessage = !mapNeedsRefresh ? undefined
+    : refreshFailed ? 'Couldn’t update this mind map. Showing the saved version.'
+    : busy || reuse.checking ? 'Updating mind map…'
+    : mapUnavailable ? 'The page has changed. Showing the saved mind map.'
+    : undefined;
+  const retryMapRefresh = () => {
+    if (reuse.error) {
+      defaultMapAttempt.current = undefined;
+      reuse.refresh();
+    } else defaultMapAction.current?.();
+  };
+
   const mapViewer = currentMap?.nodes.length && shownMap ? (
     <MindMapViewer
       // Another map starts with its own view state; edits keep the artifact ID, so they keep it.
@@ -977,11 +888,13 @@ export default function PresentationStudio({
       map={shownMap}
       sourceDetails={mapSourceDetails}
       sourceIdentities={mapSourceIdentities}
-      origin={showAIMap ? (savedMapArtifact?.origin === 'ai' ? 'ai' : 'imported') : undefined}
+      origin={currentArtifact?.origin === 'ai' || currentArtifact?.mapContentRevisions ? 'ai' : 'imported'}
       onUpgrade={upgrade}
       canUsePaidStyles={capabilities?.mindmapStyles}
       generationPaywall={canWrite && !reuse.job ? (upgradeRequired && notice ? notice : aiMapUpgradeMessage(status)) : undefined}
       canGenerate={!busy && !reuse.checking && !reuse.error && (!!reuse.job || canGenerateMap)}
+      refreshMessage={refreshMessage}
+      onRetryRefresh={mapNeedsRefresh && !busy && !reuse.checking && (canGenerateMap || !!reuse.job) && refreshFailed ? retryMapRefresh : undefined}
       generateLabel={reuse.job ? 'Open mind map' : 'Generate with AI'}
       onGenerate={() => {
         if (reuse.job) void openExisting();
@@ -996,7 +909,7 @@ export default function PresentationStudio({
           : undefined
       }
       onStyleChange={
-        currentArtifact && canWrite
+        currentArtifact && canWrite && !(mapNeedsRefresh && (busy || reuse.checking))
           ? async (next) => {
               const wire: MindMapStyle = { structure: wireStructures[next.structure], branchLine: next.branchLine };
 
@@ -1049,17 +962,13 @@ export default function PresentationStudio({
                 {mapStatus.retry.label}
               </Button>
             )}
+            {mapStatus.upgrade && <Button onClick={upgrade}>Upgrade to Pro</Button>}
             {!mapStatus.retry && !mapStatus.loading && (reuse.job || canGenerateMap) && (
               <Button
                 disabled={busy || reuse.checking || !!reuse.error}
                 onClick={() => (reuse.job ? void openExisting() : void generate('mindmap'))}
               >
                 {reuse.job ? 'Open mind map' : 'Generate AI mind map'}
-              </Button>
-            )}
-            {showAIMap && (canWrite || !!savedStructuralArtifact) && !mapStatus.loading && (
-              <Button variant='outline' onClick={() => setShowAIMap(false)}>
-                Use page structure
               </Button>
             )}
           </>
@@ -1069,9 +978,6 @@ export default function PresentationStudio({
           <Notice>
             {reuse.error} <Action onClick={reuse.refresh}>Try again</Action>
           </Notice>
-        )}
-        {canWrite && !reuse.job && aiMapUpgradeMessage(status) && (
-          <PresentationPaywall message={aiMapUpgradeMessage(status)!} onUpgrade={upgrade} />
         )}
       </PresentationState>
     </section>
@@ -1112,12 +1018,13 @@ export default function PresentationStudio({
           </header>
         )}
         <main className='ps-content'>
-          {notice &&
+          {notice && !noticeInMap &&
             (upgradeRequired ? <PresentationPaywall message={notice} onUpgrade={upgrade} /> : <Notice>{notice}</Notice>)}
           {/* A presented mind map shows its own loading surface; closing it cancels or returns here. */}
           {busy && !compactSetup && !mapPresentationOpen && (
             <Notice>
-              {jobState ? `Presentation ${jobState}…` : 'Preparing your presentation…'}{' '}
+              {mode === 'slides' ? <SlideProgressMessage stage={generationStage} /> :
+                generationStage === 'submitting' ? 'Preparing your presentation…' : `Presentation ${generationStage}…`}{' '}
               <Action
                 onClick={() => {
                   generation.current?.abort();
@@ -1151,11 +1058,12 @@ export default function PresentationStudio({
             mode === 'slides' && (
               <>
                 <SlidesWorkflow
+                  key={identity}
                   scope={scope}
                   snapshot={snapshot}
                   sourceSnapshot={sourceMatches ? snapshot : activeDeck?.source ?? snapshot}
                   activeDeck={activeDeck}
-                  busy={busy}
+                  generationStage={generationStage}
                   reuse={{
                     available: !!reuse.job,
                     checking: reuse.checking,
@@ -1166,41 +1074,29 @@ export default function PresentationStudio({
                   options={options}
                   onOptions={changeOptions}
                   onCancel={busy ? () => generation.current?.abort() : onClose}
-                  styles={[...companyStyles, ...(status?.themes.map(themeToStyle) ?? [])]}
+                  styles={companyStyles}
                   style={style}
                   onStyle={changeStyle}
-                  plan={outlineDraft?.plan ?? plan}
-                  onPlan={updatePlan}
+                  plan={plan}
                   stage={stage}
-                  onStage={(next) => {
-                    if (next === 'story' && (!plan || !canEditStory)) return;
-                    setOutlineError(undefined);
-                    if (next === 'story' && plan) {
-                      setOutlineDraft({ plan: structuredClone(plan), baseline: structuredClone(plan) });
-                      setStoryOpenedAt(Date.now());
-                    } else setOutlineDraft(undefined);
-
-                    setStage(next);
-                  }}
+                  onStage={setStage}
                   onPrepareGeneration={canUseAI ? prepareSlides : undefined}
-                  onGenerate={(slide, prepared) => {
-                    void generate('slides', slide, undefined, prepared);
+                  onGenerate={(prepared) => {
+                    void generate('slides', prepared);
                   }}
                   onSource={(id) => {
-                    // A deck made before the page changed still cites what the page has now. A deck
-                    // opened in the slides window comes without a page read: nothing to open it in.
+                    const saved = savedCitations?.[id];
+
+                    if (saved?.url && onSource) {
+                      onSource(id, undefined, saved);
+                      return;
+                    }
+
+                    // Resolve older citations against the current page before navigating.
                     const current = resolveCitations([id], snapshot).get(id);
 
                     if (current) source(current);
                     else setMissingSource({ open: true, pageRead: !!snapshot.serverSource });
-                  }}
-                  hasOutlineChanges={outlineChanged}
-                  outlineError={outlineError}
-                  onApplyOutline={applyOutline}
-                  onDiscardOutline={() => {
-                    setOutlineDraft(undefined);
-                    setOutlineError(undefined);
-                    setStage(plan ? 'preview' : 'setup');
                   }}
                   exportReady={!!activeDeck?.version && !!status && canWrite}
                   initialAction={initialAction}
@@ -1227,19 +1123,18 @@ export default function PresentationStudio({
                   }
                   promptBundleVersion={status?.promptBundleVersion}
                   assessmentCache={assessmentCache.current}
-                  canEdit={canEditStory}
-                  maxSlides={status?.maxSlides}
                   maxTemplateBytes={templateUploadLimit(status)}
                   remainingSlides={status?.remainingSlides}
                   isPro={capabilities?.isPro}
-                  customSlideCount={capabilities?.customSlideCount}
                   companyStyles={capabilities?.companyStyles}
                   exportAvailable={capabilities?.exportAvailable}
                   maxExportSlides={capabilities?.maxExportSlides}
                   onStatusRefresh={refreshStatus}
                   onUpgrade={onUpgrade ?? (() => setNotice('Open workspace billing to compare plans.'))}
                   sourceChanged={sourceChanged}
-                  storyBlock={storyBlock}
+                  loadingSources={!!needsSources && !sourceFailed}
+                  onRetrySources={sourceFailed ? () => setFailedSourceKey(undefined) : undefined}
+                  sourceStatus={otherPage ? 'other-page' : pageCheckDue ? 'pending' : undefined}
                   origin={activeDeck ? 'Saved presentation' : 'Current page'}
                 />
               </>
@@ -1247,23 +1142,13 @@ export default function PresentationStudio({
           )}
           {mode === 'mindmap' && !mapPresentationOpen && (
             <>
-              <div className='ps-map-mode-bar'>
-                <div className='ps-segmented'>
-                  <button aria-pressed={!showAIMap} onClick={() => setShowAIMap(false)}>
-                    From page structure
-                  </button>
-                  <button aria-pressed={showAIMap} onClick={() => setShowAIMap(true)}>
-                    AI mind map
-                  </button>
-                </div>
-              </div>
-              {currentArtifact && currentArtifact.sourceRevision !== snapshot.revision && (
+              {currentArtifact && (currentArtifact.mapContentRevisions ? mapNeedsRefresh : currentArtifact.sourceRevision !== snapshot.revision) && (
                 <Notice>
                   This map is not based on the page as it is now. Its sources open as long as they are still on
                   this page.
                 </Notice>
               )}
-              {!canGenerateMap && (!showAIMap || !!currentMap) && (
+              {!canGenerateMap && currentMap && (
                 <Notice>
                   {!status
                     ? 'Loading AI access…'

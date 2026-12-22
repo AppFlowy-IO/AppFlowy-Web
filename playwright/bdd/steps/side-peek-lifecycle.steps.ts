@@ -23,6 +23,7 @@ import {
   expectPeekOpen,
   getActiveRowIds,
   peek,
+  peekDocument,
   peekPropertyValue,
   rowIdByTitle,
   splitList,
@@ -347,4 +348,23 @@ When('I open the first row of the inline grid in the peek', async ({ page }) => 
   const active = activeSidePeekPage(page);
 
   await openRowExpandButton(inlineGridRows(inlineGridInPeek(active)).first());
+});
+
+When('I click the center of the add block button in the peek document', async ({ page }) => {
+  const active = activeSidePeekPage(page);
+  const block = peekDocument(active).locator('[data-block-type]').first();
+
+  await block.hover();
+  const add = peek(active).getByTestId('add-block');
+
+  // Playwright may otherwise click the small part of a clipped button that remains visible.
+  const center = await add.evaluate((button) => ({ x: button.clientWidth / 2, y: button.clientHeight / 2 }));
+
+  await add.click({ position: center });
+});
+
+Then('the peek document offers a bulleted list', async ({ page }) => {
+  const panel = activeSidePeekPage(page).getByTestId('slash-panel');
+
+  await expect(panel.getByTestId('slash-menu-bulletedList')).toBeVisible();
 });

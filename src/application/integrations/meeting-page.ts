@@ -61,6 +61,8 @@ export async function createCalendarMeetingPage(
   // Never place meeting attendees or transcripts in a shared space by default.
   const result = await operations.createSpaceWithInitialPage({
     name: spaceName,
+    space_icon: '',
+    space_icon_color: '',
     space_permission: SpacePermission.Private,
     initial_page: page,
   });

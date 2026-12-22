@@ -942,7 +942,8 @@
     },
     "emptyValue": "ባዶ",
     "groups": {
-      "count": "{{count}} ቡድኖች",
+      "count_one": "{{count}} ቡድን",
+      "count_other": "{{count}} ቡድኖች",
       "hideAll": "ሁሉንም ደብቅ",
       "hideGroup": "ቡድኑን ደብቅ",
       "noGroups": "ምንም ቡድን የለም",

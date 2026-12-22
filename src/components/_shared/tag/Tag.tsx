@@ -8,16 +8,18 @@ export interface TagProps {
   textColor?: string;
   label?: string;
   badge?: string;
+  compact?: boolean;
 }
 
-export const Tag: FC<TagProps> = ({ bgColor, textColor, label, badge }) => {
+export const Tag: FC<TagProps> = ({ bgColor, textColor, label, badge, compact }) => {
   const className = useMemo(() => {
     return cn(
       'text-[0.75rem] leading-[1.5] truncate',
       'min-w-[22px] w-fit flex items-center gap-0.5 py-[1px] px-2 max-w-full justify-center, rounded-[6px]',
+      compact && 'px-[3px]',
       badge && 'px-2 gap-1'
     );
-  }, [badge]);
+  }, [badge, compact]);
 
   return (
     <div

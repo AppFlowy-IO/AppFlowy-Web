@@ -128,6 +128,8 @@ export const serverErrorCodes = {
   GuestInviteRequiresAdminApproval: 1131,
   WorkspaceStorageMaintenanceRequired: 1132,
   RowDocumentContentUnavailable: 1133,
+  ImportExpired: 1134,
+  ClientVersionUnsupported: 1135,
   RetryLater: -5,
   RecordDeleted: -4,
   RecordAlreadyExists: -3,

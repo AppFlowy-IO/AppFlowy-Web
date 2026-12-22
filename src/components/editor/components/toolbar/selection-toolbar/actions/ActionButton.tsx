@@ -11,25 +11,29 @@ const ActionButton = forwardRef<
     active?: boolean;
   } & IconButtonProps
 >(({ tooltip, onClick, disabled, children, active, className, ...props }, ref) => {
+  const button = (
+    <IconButton
+      ref={ref}
+      onClick={onClick}
+      size={'small'}
+      style={{
+        color: active ? 'var(--text-action)' : disabled ? 'var(--line-on-toolbar)' : undefined,
+      }}
+      disabled={disabled}
+      aria-label={typeof tooltip === 'string' ? tooltip : undefined}
+      aria-pressed={active}
+      {...props}
+      className={`${
+        className ?? ''
+      } bg-transparent px-1 py-1 text-icon-on-toolbar hover:bg-transparent hover:text-text-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-action`}
+    >
+      {children}
+    </IconButton>
+  );
+
   return (
     <Tooltip disableInteractive={true} placement={'top'} title={tooltip}>
-      <IconButton
-        ref={ref}
-        onClick={onClick}
-        size={'small'}
-        style={{
-          color: active ? 'var(--text-action)' : disabled ? 'var(--line-on-toolbar)' : undefined,
-        }}
-        disabled={disabled}
-        aria-label={typeof tooltip === 'string' ? tooltip : undefined}
-        aria-pressed={active}
-        {...props}
-        className={`${
-          className ?? ''
-        } bg-transparent px-1 py-1 text-icon-on-toolbar hover:bg-transparent hover:text-text-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-action`}
-      >
-        {children}
-      </IconButton>
+      {disabled ? <span className='inline-flex'>{button}</span> : button}
     </Tooltip>
   );
 });

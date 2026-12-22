@@ -697,7 +697,8 @@
     },
     "emptyValue": "Hutsik",
     "groups": {
-      "count": "{{count}} talde",
+      "count_one": "{{count}} talde",
+      "count_other": "{{count}} talde",
       "hideAll": "Ezkutatu guztiak",
       "hideGroup": "Ezkutatu taldea",
       "noGroups": "Talderik ez",

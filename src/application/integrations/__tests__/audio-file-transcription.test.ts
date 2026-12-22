@@ -1,7 +1,8 @@
-import { AudioFileTranscription } from '../audio-file-transcription';
-import { AudioTranscriptionError, readMediaDuration } from '../transcription-media';
 import * as api from '@/application/services/js-services/http/meeting-api';
 import { WorkspaceUsageAndLimit } from '@/application/types';
+
+import { AudioFileTranscription } from '../audio-file-transcription';
+import { AudioTranscriptionError, readMediaDuration } from '../transcription-media';
 
 jest.mock('@/application/services/js-services/http/meeting-api', () => ({
   getMeetingUsage: jest.fn(), uploadMeetingAudio: jest.fn(), submitMeetingTranscript: jest.fn(),
@@ -66,41 +67,48 @@ describe('Flutter pre-recorded transcript parity', () => {
   it.each([undefined, '', 'auto', ' AUTO '])('includes universal-2 and language detection for auto (%s)', async (language) => {
     await session.start(direct, language);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith('workspace', {
-      audio_url: direct.url, speaker_labels: true, speech_models: ['universal-3-pro', 'universal-2'], language_detection: true,
+      audio_url: direct.url, speaker_labels: true, speech_models: ['assemblyai-stt-3-7', 'universal-2'], language_detection: true,
     }, 0, expect.any(AbortSignal));
   });
 
-  it('uses one formal model and one pass for a fixed language', async () => {
-    mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: 'Bonjour', language_code: 'fr' });
-    await session.start(direct, ' FR ');
+  it.each(['ja', 'fr'])('uses STT 3.7 once for a fixed %s recording', async (language) => {
+    mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: 'Transcript', language_code: language });
+    await session.start(direct, ' ' + language.toUpperCase() + ' ');
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith('workspace', {
-      audio_url: direct.url, speaker_labels: true, speech_models: ['universal-3-pro'], language_code: 'fr',
+      audio_url: direct.url, speaker_labels: true, speech_models: ['assemblyai-stt-3-7'], language_code: language,
     }, 0, expect.any(AbortSignal));
   });
 
-  it('submits a second pass with the auto-detected language and uses its result', async () => {
-    mocked.submitMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'queued' }).mockResolvedValueOnce({ id: 'second', status: 'queued' });
-    mocked.getMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'completed', text: 'First pass', language_code: 'es' })
-      .mockResolvedValueOnce({ id: 'second', status: 'completed', text: 'Refined pass', language_code: 'es' });
-    const result = await session.start(direct);
+  it.each(['en', 'es', 'ja'])('persists a single job when Auto detects %s in an upload', async (language) => {
+    duration.mockResolvedValue(30);
+    mocked.getMeetingTranscript.mockResolvedValue({
+      id: 'transcript-1', status: 'completed', text: 'Meeting notes', language_code: language,
+    });
+    const result = await session.start(file(), 'auto');
 
-    expect(mocked.submitMeetingTranscript).toHaveBeenNthCalledWith(2, 'workspace', expect.objectContaining({ language_code: 'es', speech_models: ['universal-3-pro'] }), 0, expect.any(AbortSignal));
-    expect(result).toMatchObject({ id: 'second', text: 'Refined pass', language: 'es' });
-    expect(onJob.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
+    expect(result).toMatchObject({ id: 'transcript-1', text: 'Meeting notes', language });
+    expect(mocked.uploadMeetingAudio).toHaveBeenCalledTimes(1);
+    expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
+    expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith('workspace', expect.objectContaining({
+      language_detection: true, speech_models: ['assemblyai-stt-3-7', 'universal-2'],
+    }), 30, expect.any(AbortSignal));
+    expect(onJob.mock.calls).toEqual([['transcript-1']]);
+    expect(mocked.reportMeetingDuration).not.toHaveBeenCalled();
   });
 
-  it.each(['submit', 'fetch'])('keeps the first pass if language refinement fails during %s', async (stage) => {
-    mocked.getMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'completed', text: 'First pass', language_code: 'en' });
-    if (stage === 'submit') mocked.submitMeetingTranscript.mockResolvedValueOnce({ id: 'first', status: 'queued' }).mockRejectedValueOnce(new Error('Offline'));
-    else mocked.getMeetingTranscript.mockRejectedValueOnce(new Error('Offline'));
-    const result = await session.start(direct);
+  it('keeps the detected language and job when retrying a direct URL after a network failure', async () => {
+    mocked.getMeetingTranscript.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({
+      id: 'transcript-1', status: 'completed', text: '会議の記録', language_code: 'ja',
+    });
+    await expect(session.start(direct)).rejects.toMatchObject({ code: 'resultFailed' });
 
-    expect(result).toMatchObject({ id: 'first', text: 'First pass' });
-    expect(onJob).toHaveBeenLastCalledWith('first');
+    await expect(session.retry()).resolves.toMatchObject({ id: 'transcript-1', language: 'ja', text: '会議の記録' });
+    expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
+    expect(onJob.mock.calls).toEqual([['transcript-1']]);
   });
 
-  it.each([null, '', 'auto', 'zh'])('skips refinement when detection is unavailable or unsupported (%s)', async (language) => {
+  it.each([null, '', 'auto', 'zh'])('keeps a single job when detection is unavailable or unsupported (%s)', async (language) => {
     mocked.getMeetingTranscript.mockResolvedValue({ id: 'transcript-1', status: 'completed', text: 'Text', language_code: language });
     await session.start(direct);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
@@ -231,6 +239,33 @@ describe('Flutter pre-recorded transcript parity', () => {
     mocked.getMeetingUsage.mockResolvedValue(allowance({ ai_transcription_seconds: undefined, ai_transcription_seconds_limit: undefined }));
     await session.start(direct);
     expect(mocked.submitMeetingTranscript).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the hosted-only usage check on self-hosted servers and leaves their limits to submission', async () => {
+    localStorage.setItem('__test_force_self_hosted', 'true');
+    try {
+      mocked.getMeetingUsage.mockRejectedValue(Object.assign(new Error('Not Found'), { code: 404 }));
+      const audio = file();
+      const result = await session.start(audio);
+
+      expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+      expect(onUsage).not.toHaveBeenCalled();
+      expect(mocked.uploadMeetingAudio).toHaveBeenCalledWith(
+        'workspace',
+        audio,
+        expect.any(AbortSignal),
+        expect.any(Function)
+      );
+      expect(mocked.submitMeetingTranscript).toHaveBeenCalledWith(
+        'workspace',
+        expect.anything(),
+        90,
+        expect.any(AbortSignal)
+      );
+      expect(result.text).toBe('Meeting notes');
+    } finally {
+      localStorage.removeItem('__test_force_self_hosted');
+    }
   });
 
   it('does not upload when checking usage fails', async () => {

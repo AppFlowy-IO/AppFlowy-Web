@@ -2,6 +2,7 @@
 import { stringify as uuidStringify } from 'uuid';
 import * as Y from 'yjs';
 
+import { rowIdFromBytes } from '@/application/database-yjs/row-id';
 import { hasRowConditionData, invalidateRowConditionCache } from '@/application/database-yjs/condition-value-cache';
 import { dashboardLoadStats } from '@/application/database-yjs/dashboard-load-stats';
 import { DASHBOARD_LOADING } from '@/application/database-yjs/dashboard-loading';
@@ -663,7 +664,7 @@ function stageProvisionalSeeds(
   let staged = 0;
 
   [...diff.creates, ...diff.updates].forEach((update) => {
-    const rowId = decodeRowId(update.rowId);
+    const rowId = rowIdFromBytes(update.rowId);
 
     // Bounded like the committed lookup: the page stage keeps large walks off the heap.
     if (!rowId || entry.invalidatedRowIds.has(rowId) || provisionalRowDocSeeds.size >= MAX_ROW_DOC_SEEDS_LOOKUP) return;
@@ -681,7 +682,7 @@ function stageProvisionalSeeds(
   });
 
   diff.deletes.forEach((deletion) => {
-    const rowId = decodeRowId(deletion.rowId);
+    const rowId = rowIdFromBytes(deletion.rowId);
 
     if (!rowId) return;
     const rowKey = getRowKey(databaseId, rowId);
@@ -1271,11 +1272,6 @@ function getDocState(state?: database_blob.ICollabDocState | null) {
   };
 }
 
-function decodeRowId(rowIdBytes?: Uint8Array | null) {
-  if (!rowIdBytes || rowIdBytes.length !== 16) return null;
-  return uuidStringify(rowIdBytes);
-}
-
 function applySeedToCachedDoc(rowKey: string, seed: DatabaseRowDocSeed) {
   const cachedDoc = getCachedRowDoc(rowKey);
 
@@ -1310,7 +1306,7 @@ function seedRowDocCacheFromDiff(
   let invalidated = 0;
 
   updates.forEach((update) => {
-    const rowId = decodeRowId(update.rowId);
+    const rowId = rowIdFromBytes(update.rowId);
 
     if (!rowId) return;
     if (options?.invalidatedRowIds?.has(rowId)) {
@@ -1401,7 +1397,7 @@ function seedRowDocCacheFromDiff(
   });
 
   diff.deletes.forEach((del) => {
-    const rowId = decodeRowId(del.rowId);
+    const rowId = rowIdFromBytes(del.rowId);
 
     if (!rowId) return;
     if (options?.invalidatedRowIds?.has(rowId)) {
@@ -1561,7 +1557,7 @@ async function applyRowUpdate(
   update: database_blob.IDatabaseBlobRowUpdate,
   options?: { seedCache?: boolean; invalidatedRowIds?: ReadonlySet<string>; storageFence?: DatabaseStorageFence }
 ) {
-  const rowId = decodeRowId(update.rowId);
+  const rowId = rowIdFromBytes(update.rowId);
 
   if (!rowId) {
     Log.debug('[Database] applyRowUpdate skipped - invalid rowId bytes');
@@ -1660,7 +1656,7 @@ async function applyRowDelete(
   invalidatedRowIds?: ReadonlySet<string>,
   storageFence?: DatabaseStorageFence
 ) {
-  const rowId = decodeRowId(deletion.rowId);
+  const rowId = rowIdFromBytes(deletion.rowId);
 
   if (!rowId) {
     throw new Error('database blob diff contained a delete with an invalid row ID');
@@ -2174,13 +2170,13 @@ export async function prefetchDatabaseBlobDiff(workspaceId: string, databaseId: 
   const seedDiff = (diff: database_blob.DatabaseBlobDiffResponse, source: string) => {
     assertPrefetchCurrent(entry);
     for (const update of [...diff.creates, ...diff.updates]) {
-      const rowId = decodeRowId(update.rowId);
+      const rowId = rowIdFromBytes(update.rowId);
 
       if (rowId) entry.seedRowIds.add(rowId);
     }
 
     for (const deleted of diff.deletes) {
-      const rowId = decodeRowId(deleted.rowId);
+      const rowId = rowIdFromBytes(deleted.rowId);
 
       if (rowId) entry.seedRowIds.delete(rowId);
     }

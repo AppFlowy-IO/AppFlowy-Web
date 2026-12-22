@@ -1,13 +1,15 @@
 // eslint-disable-next-line import/no-unresolved
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
 
 import { getDatabaseIdFromWorkspaceCatalog } from '@/application/services/domains/view';
 import { Types, ViewLayout, type View } from '@/application/types';
 import { useViewActionPermissions } from '@/components/app/view-actions/useViewActionPermissions';
+import { RowTemplateMenuProvider, useRegisterRowTemplate } from '@/components/database/components/template/RowTemplateMenu';
 
 import MoreActions from '../MoreActions';
+
+import type { ReactNode } from 'react';
 
 let mockEnabled = true;
 let mockCanWrite = true;
@@ -159,4 +161,29 @@ test('changing the lookup view discards its old catalog identity and ignores a s
   expect(screen.getByTestId('database-modal')).toBe(modal);
   expect(modal).toHaveTextContent('second-database');
   expect(getDatabaseIdFromWorkspaceCatalog).toHaveBeenCalledTimes(2);
+});
+
+test('the full-page row menu only opens the matching mounted editor', () => {
+  const open = jest.fn();
+
+  function RowEditor() {
+    useRegisterRowTemplate('row', open);
+    return null;
+  }
+
+  const page = (rowId: string, mounted = true) => (
+    <RowTemplateMenuProvider>
+      <MoreActions viewId='container' rowId={rowId} />
+      {mounted && <RowEditor />}
+    </RowTemplateMenuProvider>
+  );
+  const { rerender } = render(page('other'));
+
+  fireEvent.click(screen.getByText('Open menu'));
+  expect(screen.queryByTestId('apply-template')).toBeNull();
+  rerender(page('row'));
+  fireEvent.click(screen.getByTestId('apply-template'));
+  expect(open).toHaveBeenCalledWith(screen.getByTestId('page-more-actions'));
+  rerender(page('row', false));
+  expect(screen.queryByTestId('apply-template')).toBeNull();
 });

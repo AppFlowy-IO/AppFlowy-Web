@@ -18,19 +18,21 @@ const snapshot: PageSnapshot = {
   pageId: 'page', title: 'Product launch', revision: '', kind: 'document',
   blocks: [], properties: [], warnings: [],
 };
-// `?shared=<deck id>` opens that deck the way the Share panel does: it reads the deck, whichever
-// page it was made from, and hands it to the studio. Without it the page restores its own deck.
+// With `?shared=<deck id>` the studio receives the specified workspace deck.
+// Without a supplied deck, it restores the current page's own deck.
 const shared = new URLSearchParams(location.search).get('shared');
 
 function Fixture() {
   const [setup, setSetup] = useState(true);
+  const [open, setOpen] = useState(true);
   const [deck, setDeck] = useState<SavedDeck>();
 
   useEffect(() => {
     if (shared) void loadSavedDeck({ workspaceId: 'workspace', pageId: snapshot.pageId }, shared, 1).then(setDeck);
   }, []);
   if (shared && !deck) return null;
-  return <PresentationShell setup={setup} onClose={() => undefined}>
+  if (!open) return <button onClick={() => setOpen(true)}>Reopen presentation</button>;
+  return <PresentationShell setup={setup} onClose={() => setOpen(false)}>
     <PresentationStudio workspaceId='workspace' userId='actor' snapshot={snapshot}
       canWrite initialDeck={deck} onSetupChange={setSetup} />
   </PresentationShell>;

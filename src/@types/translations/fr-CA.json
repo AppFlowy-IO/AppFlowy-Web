@@ -9,6 +9,16 @@
   "title": "Titre",
   "youCanAlso": "Vous pouvez aussi",
   "and": "et",
+  "chat": {
+    "sources": {
+      "label_one": "{{count}} source trouvée",
+      "label_other": "{{count}} sources trouvées"
+    },
+    "sendUnavailable": "Le clavardage est temporairement indisponible. Réessayez d’envoyer votre message.",
+    "sendSelected": "Envoyer la sélection",
+    "retryAnswer": "Réessayer de répondre",
+    "readingPages": "Lecture des pages pour votre question"
+  },
   "blockActions": {
     "addBelowTooltip": "Cliquez pour ajouter ci-dessous",
     "addAboveCmd": "Alt+clic",
@@ -1345,7 +1355,9 @@
     },
     "emptyValue": "Vide",
     "groups": {
-      "count": "{{count}} groupes",
+      "count_one": "{{count}} groupe",
+      "count_many": "{{count}} groupes",
+      "count_other": "{{count}} groupes",
       "hideAll": "Tout masquer",
       "hideGroup": "Masquer le groupe",
       "noGroups": "Aucun groupe",

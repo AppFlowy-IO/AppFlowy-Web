@@ -2653,7 +2653,7 @@
     },
     "emptyValue": "Trống",
     "groups": {
-      "count": "{{count}} nhóm",
+      "count_other": "{{count}} nhóm",
       "hideAll": "Ẩn tất cả",
       "hideGroup": "Ẩn nhóm",
       "noGroups": "Không có nhóm",

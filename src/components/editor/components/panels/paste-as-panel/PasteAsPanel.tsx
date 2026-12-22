@@ -1,53 +1,36 @@
-import { Button } from '@mui/material';
-import { PopoverOrigin } from '@mui/material/Popover/Popover';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Editor, Range, Transforms } from 'slate';
+import { Editor, Element, Range, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
-import { CustomEditor } from '@/application/slate-yjs/command';
-import { findSlateEntryByBlockId, getBlockEntry } from '@/application/slate-yjs/utils/editor';
-import {
-  AlignType,
-  BlockData,
-  BlockType,
-  LinkPreviewBlockData,
-  LinkPreviewType,
-  Mention,
-  MentionType,
-  VideoBlockData,
-  VideoType,
-} from '@/application/types';
-import { ReactComponent as AtIcon } from '@/assets/icons/at.svg';
-import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
-import { ReactComponent as RefPageIcon } from '@/assets/icons/ref_page.svg';
-import { ReactComponent as VideoIcon } from '@/assets/icons/video.svg';
+import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
+import { Mention, MentionType } from '@/application/types';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import { LinkFormatIcon } from '@/components/editor/components/blocks/link-preview/LinkFormatIcon';
+import { inlineLinkBlock, replaceInlineLinkWithBlock } from '@/components/editor/components/blocks/link-preview/inline-link-block';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { parseAppFlowyPageLink, processUrl } from '@/utils/url';
-import { isValidVideoUrl, videoTypeData } from '@/utils/video-url';
 
 import { PasteAsMenuType } from './constants';
 import { resolveDatabaseRowPageMention } from './databaseRowMention';
 
 import type { PasteAsMenuPayload } from './constants';
 
-const PASTE_AS_PANEL_WIDTH = 260;
+const PASTE_AS_PANEL_WIDTH = 240;
 const PASTE_AS_PANEL_VERTICAL_PADDING = 16;
-const PASTE_AS_PANEL_HEADER_HEIGHT = 24;
-const PASTE_AS_PANEL_OPTION_HEIGHT = 36;
-const PASTE_AS_PANEL_GAP = 4;
+const PASTE_AS_PANEL_HEADER_HEIGHT = 30;
+const PASTE_AS_PANEL_OPTION_HEIGHT = 32;
+
 const PASTE_AS_PANEL_EDGE_OFFSET = 16;
 
 function getPasteAsPanelHeight(optionCount: number) {
   return (
     PASTE_AS_PANEL_VERTICAL_PADDING +
     PASTE_AS_PANEL_HEADER_HEIGHT +
-    optionCount * PASTE_AS_PANEL_OPTION_HEIGHT +
-    optionCount * PASTE_AS_PANEL_GAP
+    optionCount * PASTE_AS_PANEL_OPTION_HEIGHT
   );
 }
 
@@ -67,53 +50,10 @@ export function PasteAsPanel() {
   const { loadView, workspaceId } = useEditorContext();
   const { t } = useTranslation();
   const open = isPanelOpen(PanelType.PasteAs);
-  const [selectedType, setSelectedType] = useState<PasteAsMenuType>(PasteAsMenuType.Mention);
-  const selectedTypeRef = useRef<PasteAsMenuType>(PasteAsMenuType.Mention);
+  const [selectedType, setSelectedType] = useState<PasteAsMenuType>(PasteAsMenuType.Url);
+  const selectedTypeRef = useRef<PasteAsMenuType>(PasteAsMenuType.Url);
   const pasteOperationRef = useRef(0);
   const mountedRef = useRef(true);
-  const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
-
-  const turnIntoBlock = useCallback(
-    (type: BlockType, data: BlockData) => {
-      const block = getBlockEntry(editor);
-
-      if (!block) return;
-
-      const [node] = block;
-      const blockId = node.blockId;
-
-      if (!blockId) return;
-
-      const isEmpty = !CustomEditor.getBlockTextContent(node, 2);
-
-      const newBlockId = isEmpty
-        ? CustomEditor.turnToBlock(editor, blockId, type, data)
-        : CustomEditor.addBelowBlock(editor, blockId, type, data);
-
-      if (newBlockId) {
-        const entry = findSlateEntryByBlockId(editor, newBlockId);
-
-        if (!entry) return;
-
-        ReactEditor.focus(editor);
-        Transforms.select(editor, Editor.start(editor, entry[1]));
-      } else {
-        ReactEditor.focus(editor);
-      }
-    },
-    [editor]
-  );
-
-  const selectPasteRange = useCallback(
-    (payload: PasteAsMenuPayload) => {
-      if (!isValidPasteRange(editor, payload)) return false;
-
-      ReactEditor.focus(editor);
-      Transforms.select(editor, payload.range);
-      return true;
-    },
-    [editor]
-  );
 
   const handleSelect = useCallback(
     async (type: PasteAsMenuType) => {
@@ -122,7 +62,15 @@ export function PasteAsPanel() {
 
       closePanel();
 
-      if (!payload || !selectPasteRange(payload)) return;
+      if (!payload || editor.readOnly || !isValidPasteRange(editor, payload)) return;
+      const block = editor.above<Element>({
+        at: payload.range.anchor,
+        match: (node) => Element.isElement(node) && !!node.blockId,
+      })?.[0];
+
+      if (!block || editor.isElementReadOnly(block)) return;
+      ReactEditor.focus(editor);
+      Transforms.select(editor, payload.range);
 
       if (type === PasteAsMenuType.Url) {
         Transforms.collapse(editor, { edge: 'end' });
@@ -153,7 +101,7 @@ export function PasteAsPanel() {
 
         const pasteRange = pasteRangeRef.unref();
 
-        if (!mountedRef.current || operationId !== pasteOperationRef.current || !pasteRange) return;
+        if (editor.readOnly || !mountedRef.current || operationId !== pasteOperationRef.current || !pasteRange) return;
 
         // Resolution is asynchronous. Confirm the original pasted URL still
         // occupies the tracked range before replacing any user content. Do not
@@ -165,6 +113,17 @@ export function PasteAsPanel() {
           editor.string(pasteRange) !== payload.url
         ) {
           return;
+        }
+
+        const currentBlock = editor.above<Element>({
+          at: pasteRange.anchor,
+          match: (node) => Element.isElement(node) && !!node.blockId,
+        })?.[0];
+
+        if (!currentBlock || currentBlock.blockId !== block.blockId || editor.isElementReadOnly(currentBlock)) return;
+        if (YHistoryEditor.isYHistoryEditor(editor)) {
+          editor.flushLocalChanges();
+          editor.undoManager.stopCapturing();
         }
 
         const shouldSelectMention = Boolean(editor.selection && Range.equals(editor.selection, pasteRange));
@@ -200,58 +159,37 @@ export function PasteAsPanel() {
             }
           }
         });
+        if (YHistoryEditor.isYHistoryEditor(editor)) {
+          editor.flushLocalChanges();
+          editor.undoManager.stopCapturing();
+        }
 
         return;
       }
 
-      Transforms.delete(editor);
+      if (!block.blockId) return;
+      editor.flushLocalChanges();
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
+      const target = inlineLinkBlock(url, type === PasteAsMenuType.Embed ? 'embed' : 'bookmark');
 
-      if (type === PasteAsMenuType.Embed && isValidVideoUrl(url)) {
-        turnIntoBlock(BlockType.VideoBlock, {
-          url,
-          align: AlignType.Center,
-          ...videoTypeData(VideoType.External),
-        } as VideoBlockData);
-        return;
-      }
-
-      turnIntoBlock(BlockType.LinkPreview, {
-        url,
-        preview_type: type === PasteAsMenuType.Embed ? LinkPreviewType.Embed : LinkPreviewType.Bookmark,
-      } as LinkPreviewBlockData);
+      replaceInlineLinkWithBlock(editor, block.blockId, payload.range, target);
+      if (YHistoryEditor.isYHistoryEditor(editor)) editor.undoManager.stopCapturing();
     },
-    [closePanel, editor, getPasteAsPayload, loadView, selectPasteRange, turnIntoBlock, workspaceId]
+    [closePanel, editor, getPasteAsPayload, loadView, workspaceId]
   );
 
   const options = useMemo(
-    () => [
-      {
-        icon: <AtIcon />,
-        label: t('document.plugins.urlPreview.pasteAs.mention', { defaultValue: 'Mention' }),
-        type: PasteAsMenuType.Mention,
-      },
-      {
-        icon: <LinkIcon />,
-        label: t('document.plugins.urlPreview.pasteAs.url', { defaultValue: 'URL' }),
-        type: PasteAsMenuType.Url,
-      },
-      {
-        icon: <RefPageIcon />,
-        label: t('document.plugins.urlPreview.pasteAs.bookmark', { defaultValue: 'Bookmark' }),
-        type: PasteAsMenuType.Bookmark,
-      },
-      {
-        icon: <VideoIcon />,
-        label: t('document.plugins.urlPreview.pasteAs.embed', { defaultValue: 'Embed' }),
-        type: PasteAsMenuType.Embed,
-      },
-    ],
+    () => [PasteAsMenuType.Url, PasteAsMenuType.Mention, PasteAsMenuType.Bookmark, PasteAsMenuType.Embed].map(type => ({
+      type,
+      label: t(`document.plugins.urlPreview.pasteAs.${type}`),
+    })),
     [t]
   );
 
-  useEffect(() => {
-    selectedTypeRef.current = selectedType;
-  }, [selectedType]);
+  const selectOption = (type: PasteAsMenuType) => {
+    selectedTypeRef.current = type;
+    setSelectedType(type);
+  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -262,36 +200,39 @@ export function PasteAsPanel() {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       // Reopening the panel means a newer URL was pasted. Invalidate any row
       // lookup still running for the previous paste operation.
       pasteOperationRef.current += 1;
-      setSelectedType(PasteAsMenuType.Mention);
+      selectOption(PasteAsMenuType.Url);
     }
   }, [open]);
 
-  useEffect(() => {
+  const transformOrigin = useMemo(() => {
     if (!open || !panelPosition) return;
 
-    const origins = calculateOptimalOrigins(
+    return calculateOptimalOrigins(
       panelPosition,
       PASTE_AS_PANEL_WIDTH,
       getPasteAsPanelHeight(options.length),
       undefined,
       PASTE_AS_PANEL_EDGE_OFFSET
-    );
-
-    setTransformOrigin(origins.transformOrigin);
+    ).transformOrigin;
   }, [open, options.length, panelPosition]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const index = options.findIndex((option) => option.type === selectedTypeRef.current);
 
       switch (e.key) {
+        case 'Escape':
+          e.preventDefault();
+          e.stopPropagation();
+          closePanel();
+          break;
         case 'Enter':
           e.preventDefault();
           e.stopPropagation();
@@ -305,7 +246,7 @@ export function PasteAsPanel() {
           const nextIndex =
             e.key === 'ArrowDown' ? (index + 1) % options.length : (index - 1 + options.length) % options.length;
 
-          setSelectedType(options[nextIndex].type);
+          selectOption(options[nextIndex].type);
           break;
         }
 
@@ -320,10 +261,11 @@ export function PasteAsPanel() {
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
-  }, [editor, handleSelect, open, options]);
+  }, [closePanel, editor, handleSelect, open, options]);
 
   return (
     <Popover
+      PaperProps={{ className: 'rounded-xl border border-border-primary bg-surface-primary shadow-md' }}
       adjustOrigins={false}
       anchorPosition={panelPosition}
       anchorReference={'anchorPosition'}
@@ -336,25 +278,23 @@ export function PasteAsPanel() {
       open={open}
       transformOrigin={transformOrigin}
     >
-      <div className={'flex flex-col gap-1 p-2'} style={{ width: PASTE_AS_PANEL_WIDTH }}>
-        <div className={'px-2 py-1 text-xs font-medium text-text-secondary'}>
+      <div className={'flex max-w-[calc(100vw-32px)] flex-col p-2'} style={{ width: PASTE_AS_PANEL_WIDTH }}>
+        <div className={'px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'}>
           {t('document.plugins.urlPreview.pasteAs.title', { defaultValue: 'Paste as' })}
         </div>
         {options.map((option) => (
-          <Button
-            color={'inherit'}
+          <button
+            type='button'
             data-testid={`paste-as-${option.type}`}
             key={option.type}
             onClick={() => void handleSelect(option.type)}
-            onMouseEnter={() => setSelectedType(option.type)}
-            size={'small'}
-            startIcon={option.icon}
-            className={`h-9 justify-start hover:bg-fill-content-hover ${
-              selectedType === option.type ? 'bg-fill-content-hover' : ''
-            }`}
+            aria-current={selectedType === option.type}
+            onMouseMove={() => selectOption(option.type)}
+            className={`flex h-8 shrink-0 items-center gap-2 rounded-lg px-2 text-sm font-normal text-text-primary ${selectedType === option.type ? 'bg-fill-content-hover' : ''}`}
           >
+            <LinkFormatIcon format={option.type} />
             {option.label}
-          </Button>
+          </button>
         ))}
       </div>
     </Popover>

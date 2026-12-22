@@ -11,6 +11,8 @@ import { withYHistory } from '@/application/slate-yjs/plugins/withHistory';
 import { withYjs, YjsEditor } from '@/application/slate-yjs/plugins/withYjs';
 import { ensureValidSelection } from '@/application/slate-yjs/utils/transformSelection';
 import { CollabOrigin, YDoc } from '@/application/types';
+import { useVideoUploadAccount } from '@/components/editor/components/blocks/video/video-upload-ownership';
+import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { notify } from '@/components/_shared/notify';
 import { DockableOutline } from '@/components/editor/components/blocks/outline/DockableOutline';
 import { OutlineNavigationProvider } from '@/components/editor/components/blocks/outline/OutlineNavigation';
@@ -21,7 +23,9 @@ import { useEditorContext } from '@/components/editor/EditorContext';
 import { useEditorPreviewId } from '@/components/editor/EditorPreviewContext';
 import { withPlugins } from '@/components/editor/plugins';
 import { clipboardFormatKey } from '@/components/editor/plugins/withCopy';
+import { withRemoteSelection } from '@/components/editor/plugins/withRemoteSelection';
 import { observeSubpageLifecycle } from '@/components/editor/subpage/subpage-lifecycle';
+import { cancelPendingDatabaseBlocks } from '@/components/editor/utils/loading-database-block';
 import { useInlineCommentEditorRegistration } from '@/components/inline-comment/editor/useInlineCommentEditorRegistration';
 import { useInlineCommentEditorBridgeOptional } from '@/components/inline-comment/InlineCommentContext';
 import { getErrorMessage } from '@/utils/errors';
@@ -94,6 +98,7 @@ function CollaborativeEditor({
   onSelectionChange?: (editor: YjsEditor) => void;
 }) {
   const context = useEditorContext();
+  const uploadAccount = useAuthenticatedUserIdOptional();
   const contextRef = useRef(context);
 
   contextRef.current = context;
@@ -204,12 +209,14 @@ function CollaborativeEditor({
         () => contextRef.current
       ) as YjsEditor;
 
-      retainedEditor.current = next;
+      retainedEditor.current = withRemoteSelection(next);
       return next;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [viewId, doc]
   );
+
+  useVideoUploadAccount(editor, uploadAccount);
 
   const databaseDeletionTracker = useMemo(() => createDatabaseBlockDeletionTracker(
     () => ({
@@ -372,6 +379,7 @@ function CollaborativeEditor({
         clearTimeout(timeoutId);
       }
 
+      cancelPendingDatabaseBlocks(editor);
       stopSubpages();
       pendingDatabaseViewDeletion.clear();
       databaseBlocksRef.current.clear();

@@ -19,15 +19,21 @@ function UpdateNamespace({
   const { t } = useTranslation();
   const [value, setValue] = React.useState(namespace);
   const [loading, setLoading] = React.useState(false);
+  const canSave = value !== '' && value !== namespace && !loading;
 
   const handleOk = async () => {
+    if (!canSave) return;
     setLoading(true);
     try {
       await onUpdateNamespace(value);
-      onClose();
+    } catch {
+      // The caller displays the public error. Keep the draft available for correction.
+      return;
     } finally {
       setLoading(false);
     }
+
+    onClose();
   };
 
   return (
@@ -38,7 +44,7 @@ function UpdateNamespace({
       onClose={onClose}
       okLoading={loading}
       okButtonProps={{
-        disabled: !value || value === namespace || loading,
+        disabled: !canSave,
       }}
       classes={{
         paper: 'max-w-[450px]',

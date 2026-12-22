@@ -806,7 +806,7 @@ export function InviteGuest({
     (readOnly: boolean) => {
       return (
         <InviteInput
-          autoFocus
+          autoFocus={!readOnly}
           readOnly={readOnly}
           inputRef={inputRef}
           inputValue={searchValue}
@@ -847,7 +847,9 @@ export function InviteGuest({
           {canNotInvite ? (
             <Tooltip delayDuration={500}>
               <TooltipTrigger asChild>{renderInviteInput(true)}</TooltipTrigger>
-              <TooltipContent>{t('shareAction.onlyFullAccess')}</TooltipContent>
+              <TooltipContent side='bottom' sideOffset={4}>
+                {t('shareAction.onlyFullAccess')}
+              </TooltipContent>
             </Tooltip>
           ) : (
             renderInviteInput(false)

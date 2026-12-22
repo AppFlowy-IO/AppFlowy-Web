@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createEditor, Transforms } from 'slate';
-import { Slate, withReact } from 'slate-react';
+import { ReactEditor, Slate, withReact } from 'slate-react';
 
+import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { BlockType, YjsEditorKey } from '@/application/types';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { turnCalloutIntoPage } from '@/components/editor/components/blocks/callout/turn-callout-into-page';
 import { BlockNode } from '@/components/editor/editor.type';
@@ -14,6 +16,7 @@ import { useBlockMenuNode } from '../useBlockMenuNode';
 
 import type { ReactNode } from 'react';
 
+jest.mock('@/components/database/components/template/TemplateParentContext', () => ({ useIsTemplateDocument: jest.fn() }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/application/slate-yjs/command', () => ({ CustomEditor: { turnToBlock: jest.fn() } }));
 jest.mock('@/components/_shared/popover', () => ({
@@ -74,6 +77,33 @@ it.each([
   expect(close).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['selected', true],
+  ['removed', false],
+] as const)('restores editor focus after conversion only if the target still exists (%s)', async (id, shouldFocus) => {
+  const { editor, close } = setup();
+  const focus = jest.spyOn(ReactEditor, 'focus').mockImplementation(() => undefined);
+
+  jest.spyOn(ReactEditor, 'blur').mockImplementation(() => undefined);
+  jest.spyOn(YjsEditor, 'connected').mockReturnValue(true);
+  jest.mocked(CustomEditor.turnToBlock).mockReturnValueOnce(id);
+
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'document.plugins.optionAction.turnInto' }));
+    fireEvent.click(screen.getByRole('button', { name: 'document.slashMenu.name.heading1' }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(focus).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+    expect(focus).toHaveBeenCalledTimes(shouldFocus ? 1 : 0);
+    if (shouldFocus) expect(focus).toHaveBeenCalledWith(editor);
+  } finally {
+    jest.restoreAllMocks();
+  }
+});
+
 it('keeps heading levels distinct and does not reset the current block type', () => {
   const node = { ...block(BlockType.HeadingBlock), data: { level: 2 } };
   const { editor } = setup(node);
@@ -82,6 +112,15 @@ it('keeps heading levels distinct and does not reset the current block type', ()
   expect(screen.getByRole('button', { name: 'document.slashMenu.name.heading2' }).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'document.slashMenu.name.heading1' }));
   expect(CustomEditor.turnToBlock).toHaveBeenCalledWith(editor, 'selected', BlockType.HeadingBlock, { level: 1 });
+});
+
+it('omits Page conversion for callouts in a row template draft', () => {
+  jest.mocked(useIsTemplateDocument).mockReturnValueOnce(true);
+  setup(block(BlockType.CalloutBlock), false, { addPage: jest.fn() });
+
+  jest.mocked(useIsTemplateDocument).mockReturnValueOnce(true);
+  fireEvent.click(screen.getByRole('button', { name: 'document.plugins.optionAction.turnInto' }));
+  expect(screen.queryByRole('button', { name: 'editor.page' })).toBeNull();
 });
 
 it('offers Page conversion for callouts only when the host can create pages', () => {

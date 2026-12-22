@@ -210,7 +210,7 @@ describe('workspace search', () => {
             getViewNavigation: mockGetViewNavigation,
             fetchCompleteView: mockFetchCompleteView,
           }
-        : { updateChatSettings: mockUpdateChatSettings }
+        : { initializeChatSettings: mockUpdateChatSettings }
     );
   });
 
@@ -377,6 +377,7 @@ describe('workspace search', () => {
       prev_view_id: 'database-view-id',
     });
     expect(mockUpdateChatSettings).toHaveBeenCalledWith({
+      source_mode: 'selected',
       full_workspace: false,
       rag_ids: ['row-id'],
       metadata: {

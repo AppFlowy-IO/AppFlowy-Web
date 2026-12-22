@@ -1,4 +1,3 @@
-import { getErrorMessage } from '@/utils/errors';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
@@ -10,23 +9,22 @@ import { LOGIN_ACTION } from '@/components/login/const';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
-import { cn } from '@/lib/utils';
+import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
-function EmailLogin({ redirectTo }: { redirectTo: string }) {
+function EmailLogin({ redirectTo, samlEnabled }: { redirectTo: string; samlEnabled: boolean }) {
   const { t } = useTranslation();
-  const [email, setEmail] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string>('');
+  const [email, setEmail] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [requiredProvider, setRequiredProvider] = useState<AuthService.SamlLoginProvider>();
   const [, setSearch] = useSearchParams();
   const submittingRef = useRef(false);
-  const handleSubmitEmail = async (e?: React.MouseEvent<HTMLButtonElement>) => {
-    e?.preventDefault();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const submit = async (method: 'email' | 'password') => {
     if (submittingRef.current) return;
-
-    const isValidEmail = isEmail(email);
-
-    if (!isValidEmail) {
+    if (!isEmail(email)) {
       setError(t('signIn.invalidEmail'));
       return;
     }
@@ -35,62 +33,69 @@ function EmailLogin({ redirectTo }: { redirectTo: string }) {
     submittingRef.current = true;
     setLoading(true);
 
+    const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+    let redirecting = false;
+
     try {
-      await AuthService.signInMagicLink({
-        email,
-        redirectTo,
-      });
+      if (requiredProvider) {
+        await AuthService.signInSaml({ redirectTo, domain, providerId: requiredProvider.id });
+        redirecting = true;
+        return;
+      }
+
+      if (samlEnabled) {
+        // Check on submit, never on each keystroke. Show where the employee
+        // will be sent before switching from an email or password flow to SSO.
+        const options = await AuthService.getSamlLoginOptions(domain);
+
+        if (!inputRef.current) return;
+        if (options.requiredProvider) {
+          setRequiredProvider(options.requiredProvider);
+          return;
+        }
+      }
+
+      if (method === 'email') {
+        await AuthService.signInMagicLink({ email, redirectTo });
+      }
 
       setSearch((prev) => {
         const next = new URLSearchParams(prev);
 
         next.set('email', email);
-        next.set('action', LOGIN_ACTION.CHECK_EMAIL);
+        next.set('action', method === 'email' ? LOGIN_ACTION.CHECK_EMAIL : LOGIN_ACTION.ENTER_PASSWORD);
         return next;
       });
-      // eslint-disable-next-line
-    } catch (e: any) {
-      if (e.code === 429 || e.response?.status === 429) {
+    } catch (error) {
+      const failure = error as { code?: number; response?: { status?: number } };
+
+      if (failure?.code === 429 || failure?.response?.status === 429) {
         toast.error(t('tooManyRequests'));
       } else {
-        toast.error(getErrorMessage(e));
+        toast.error(getErrorMessage(error));
       }
     } finally {
-      submittingRef.current = false;
-      setLoading(false);
+      if (!redirecting) {
+        submittingRef.current = false;
+        setLoading(false);
+      }
     }
-  };
-
-  const handleSubmitPassword = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    const isValidEmail = isEmail(email);
-
-    if (!isValidEmail) {
-      setError(t('signIn.invalidEmail'));
-      return;
-    }
-
-    setSearch((prev) => {
-      const next = new URLSearchParams(prev);
-
-      next.set('email', email);
-      next.set('action', LOGIN_ACTION.ENTER_PASSWORD);
-      return next;
-    });
   };
 
   return (
-    <div className={'flex w-full flex-col items-center justify-center gap-3'}>
-      <div className={'flex flex-col gap-1'}>
+    <div className='flex w-full flex-col items-center justify-center gap-3'>
+      <div className='flex flex-col gap-1'>
         <Input
+          ref={inputRef}
           data-testid='login-email-input'
           autoFocus
-          size={'md'}
+          size='md'
           variant={error ? 'destructive' : 'default'}
-          type={'email'}
-          className={'w-[320px]'}
+          type='email'
+          className='w-[320px]'
           onChange={(e) => {
             setError('');
+            setRequiredProvider(undefined);
             setEmail(e.target.value);
           }}
           value={email}
@@ -98,39 +103,61 @@ function EmailLogin({ redirectTo }: { redirectTo: string }) {
           disabled={loading}
           onKeyDown={(e) => {
             if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
-              void handleSubmitEmail();
+              void submit('email');
             }
           }}
         />
-        {error && <div className={cn('help-text text-xs text-text-error')}>{error}</div>}
+        {error && <div className='help-text text-xs text-text-error'>{error}</div>}
       </div>
 
-      <Button
-        data-testid='login-magic-link-button'
-        onClick={handleSubmitEmail}
-        size={'lg'}
-        className={'w-[320px]'}
-        loading={loading}
-      >
-        {loading ? (
-          <>
-            <Progress />
-            {t('loading')}
-          </>
-        ) : (
-          t('signIn.signInWithEmail')
-        )}
-      </Button>
-      <Button
-        data-testid='login-password-button'
-        variant={'outline'}
-        onClick={handleSubmitPassword}
-        size={'lg'}
-        className={'w-[320px]'}
-        disabled={loading}
-      >
-        {t('signIn.signInWithPassword')}
-      </Button>
+      {requiredProvider ? (
+        <>
+          <p className='w-[320px] text-center text-sm text-text-secondary' role='status'>
+            {t('web.organizationRequiresSso')}
+          </p>
+          <Button
+            data-testid='login-required-sso-button'
+            onClick={() => void submit('email')}
+            size='lg'
+            className='h-auto w-[320px] whitespace-normal break-words'
+            loading={loading}
+          >
+            {t('web.continueWithProvider', {
+              provider: requiredProvider.label,
+              interpolation: { escapeValue: false },
+            })}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            data-testid='login-magic-link-button'
+            onClick={() => void submit('email')}
+            size='lg'
+            className='w-[320px]'
+            loading={loading}
+          >
+            {loading ? (
+              <>
+                <Progress />
+                {t('loading')}
+              </>
+            ) : (
+              t('signIn.signInWithEmail')
+            )}
+          </Button>
+          <Button
+            data-testid='login-password-button'
+            variant='outline'
+            onClick={() => void submit('password')}
+            size='lg'
+            className='w-[320px]'
+            disabled={loading}
+          >
+            {t('signIn.signInWithPassword')}
+          </Button>
+        </>
+      )}
     </div>
   );
 }

@@ -2677,7 +2677,10 @@
     },
     "emptyValue": "Порожньо",
     "groups": {
-      "count": "Груп: {{count}}",
+      "count_one": "Груп: {{count}}",
+      "count_few": "Груп: {{count}}",
+      "count_many": "Груп: {{count}}",
+      "count_other": "Груп: {{count}}",
       "hideAll": "Приховати всі",
       "hideGroup": "Приховати групу",
       "noGroups": "Немає груп",

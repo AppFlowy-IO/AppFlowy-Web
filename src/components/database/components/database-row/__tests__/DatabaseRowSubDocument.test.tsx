@@ -9,12 +9,27 @@ import { ERROR_CODE } from '@/application/constants';
 import { useDatabase, useDatabaseContextOptional, useRowData, useRowMetaSelector } from '@/application/database-yjs';
 import { RowMetaKey } from '@/application/database-yjs/database.type';
 import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
-import { openCollabDB } from '@/application/db';
+import { collabIndexedDBExists, openCollabDB } from '@/application/db';
 import { hasPendingAtomicRowFirstBody, prepareAtomicRowFirstBody } from '@/application/row-document/atomic-first-body';
 import { getCachedRowSubDoc, getOrCreateRowSubDoc } from '@/application/services/js-services/cache';
 import { fetchRowDocumentCollab } from '@/application/services/js-services/fetch';
-import { initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
-import { CollabOrigin, YDatabase, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import {
+  getBlock,
+  getChildrenArray,
+  getPageId,
+  getText,
+  initializeDocumentStructure,
+} from '@/application/slate-yjs/utils/yjs';
+import {
+  CollabOrigin,
+  LoadRowDocumentOptions,
+  YDatabase,
+  YDatabaseRow,
+  YDoc,
+  YjsDatabaseKey,
+  YjsEditorKey,
+  YSharedRoot,
+} from '@/application/types';
 import { openRowSubDocument } from '@/application/view-loader';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
@@ -30,6 +45,8 @@ let mockEditor: { children: unknown[]; undoManager?: Y.UndoManager } = { childre
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+
+jest.mock('@/components/database/components/template/ApplyTemplate', () => ({ ApplyTemplate: () => null }));
 
 jest.mock('@/application/database-yjs', () => ({
   ...jest.requireActual('@/application/database-yjs'),
@@ -49,6 +66,8 @@ jest.mock('@/application/database-yjs/dispatch', () => ({
 }));
 
 jest.mock('@/application/db', () => ({
+  collabIndexedDBExists: jest.fn().mockResolvedValue(false),
+  getCachedProviderDoc: jest.fn(),
   deleteCollabDB: jest.fn().mockResolvedValue(true),
   openCollabDB: jest.fn(),
 }));
@@ -148,6 +167,18 @@ function createRowDocumentState(documentId: string) {
   return Y.encodeStateAsUpdate(doc);
 }
 
+async function loadWorkspaceRowDocument(documentId: string, options?: LoadRowDocumentOptions) {
+  return (await openRowSubDocument('workspace-id', documentId, options))?.doc ?? null;
+}
+
+function firstParagraphText(doc: YDoc) {
+  const root = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+  const paragraphId = getChildrenArray(getPageId(root), root).get(0);
+  const paragraph = getBlock(paragraphId, root);
+
+  return getText(paragraph.get(YjsEditorKey.block_external_id), root);
+}
+
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -184,7 +215,7 @@ function configureRowDocumentTest({
   canComment?: boolean;
   canWrite?: boolean;
 }) {
-  const databaseDoc = new Y.Doc({ guid: 'database-id' }) as YDoc;
+  const databaseDoc = new Y.Doc({ guid: 'database-id' });
   const database = databaseDoc.getMap('database') as YDatabase;
   const fields = new Y.Map();
   const rows = new Map<string, YDatabaseRow>();
@@ -201,9 +232,16 @@ function configureRowDocumentTest({
   }
 
   mockUseDatabase.mockReturnValue(database);
-  mockUseRowData.mockImplementation((rowId) => rows.get(rowId));
+  mockUseRowData.mockImplementation((rowId) => {
+    const row = rows.get(rowId);
+
+    if (!row) throw new Error('Missing test row ' + rowId);
+    return row;
+  });
   mockUseRowMetaSelector.mockImplementation((rowId) => ({
     documentId: documentIds[rowId],
+    cover: null,
+    icon: '',
     isEmptyDocument,
   }));
   mockUseUpdateRowMetaDispatch.mockReturnValue(jest.fn());
@@ -282,6 +320,58 @@ describe('DatabaseRowSubDocument', () => {
     }
   });
 
+  it.each([false, true])(
+    'reopens the authored row body offline after an online read (readOnly=%s)',
+    async (readOnly) => {
+      const documentId = '22222222-2222-4222-8222-222222222222';
+      const body = 'Previously synced row paragraph';
+      const remoteDoc = new Y.Doc({ guid: documentId }) as YDoc;
+      const cachedDoc = new Y.Doc({ guid: documentId }) as YDoc;
+      const loadRowDocument = jest.fn(loadWorkspaceRowDocument);
+      const createRowDocument = jest.fn();
+
+      initializeDocumentStructure(remoteDoc, true, documentId);
+      firstParagraphText(remoteDoc).insert(0, body);
+      jest.mocked(fetchRowDocumentCollab).mockResolvedValue({ data: Y.encodeStateAsUpdate(remoteDoc) });
+      configureRowDocumentTest({
+        documentIds: { row: documentId },
+        cachedDocs: new Map([[documentId, cachedDoc]]),
+        loadRowDocument,
+        createRowDocument,
+        readOnly,
+      });
+      const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
+
+      try {
+        const view = render(<DatabaseRowSubDocument rowId='row' />);
+
+        await screen.findByTestId('row-document-editor');
+        expect(mockRenderedDoc).toBe(cachedDoc);
+        expect(firstParagraphText(cachedDoc).toString()).toBe(body);
+        expect(fetchRowDocumentCollab).toHaveBeenCalledTimes(1);
+        view.unmount();
+
+        online.mockReturnValue(false);
+        jest.mocked(hasPendingAtomicRowFirstBody).mockClear();
+        render(<DatabaseRowSubDocument rowId='row' />);
+        const editor = await screen.findByTestId('row-document-editor');
+
+        expect(mockRenderedDoc).toBe(cachedDoc);
+        expect(firstParagraphText(cachedDoc).toString()).toBe(body);
+        expect(editor.getAttribute('data-read-only')).toBe(String(readOnly));
+        expect(editor.getAttribute('data-can-write')).toBe(String(!readOnly));
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(loadRowDocument).toHaveBeenLastCalledWith(documentId, expect.objectContaining({ localOnly: true }));
+        expect(fetchRowDocumentCollab).toHaveBeenCalledTimes(1);
+        expect(hasPendingAtomicRowFirstBody).not.toHaveBeenCalled();
+        expect(prepareAtomicRowFirstBody).not.toHaveBeenCalled();
+        expect(createRowDocument).not.toHaveBeenCalled();
+      } finally {
+        online.mockRestore();
+      }
+    }
+  );
+
   it('keeps a cached placeholder uneditable until a failed read is retried successfully', async () => {
     jest.useFakeTimers();
 
@@ -293,13 +383,16 @@ describe('DatabaseRowSubDocument', () => {
     configureRowDocumentTest({
       documentIds: { row: documentId },
       cachedDocs: new Map([[documentId, cachedDoc]]),
-      loadRowDocument: jest.fn(async (id, options) => (await openRowSubDocument('workspace-id', id, options)).doc),
+      loadRowDocument: jest.fn(loadWorkspaceRowDocument),
       createRowDocument: jest.fn(),
       isEmptyDocument: true,
     });
     const bindViewSync = jest.fn();
 
-    mockUseDatabaseContextOptional.mockReturnValue({ ...mockUseDatabaseContextOptional(), bindViewSync });
+    const context = mockUseDatabaseContextOptional();
+
+    if (!context) throw new Error('Missing test database context');
+    mockUseDatabaseContextOptional.mockReturnValue({ ...context, bindViewSync });
     const view = render(<DatabaseRowSubDocument rowId='row' />);
 
     await act(flushAsyncWork);
@@ -319,7 +412,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(jest.getTimerCount()).toBe(0);
 
     jest.mocked(fetchRowDocumentCollab).mockResolvedValue({ data: Y.encodeStateAsUpdate(cachedDoc) });
-    fireEvent.click(screen.getByRole('button', { name: 'atomicCreation.retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
     await act(flushAsyncWork);
 
     expect(fetchRowDocumentCollab).toHaveBeenCalledTimes(4);
@@ -495,7 +588,7 @@ describe('DatabaseRowSubDocument', () => {
     await act(flushAsyncWork);
     expect(createRowDocument).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'atomicCreation.retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
     await act(async () => {
       await flushAsyncWork();
     });
@@ -572,7 +665,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(screen.queryByTestId('row-document-editor')).toBeNull();
     expect(createRowDocument).not.toHaveBeenCalled();
     expect(bindViewSync).not.toHaveBeenCalled();
-    expect(mockUseUpdateRowMetaDispatch()).not.toHaveBeenCalled();
+    expect(mockUseUpdateRowMetaDispatch(rowId)).not.toHaveBeenCalled();
 
     await act(async () => {
       Y.applyUpdate(cachedDoc, createRowDocumentState(documentId));
@@ -582,7 +675,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(mockRenderedDoc).toBe(cachedDoc);
     expect(bindViewSync).toHaveBeenCalledWith(cachedDoc);
     expect(screen.getByTestId('row-document-editor').getAttribute('data-can-add-page')).toBe('true');
-    expect(mockUseUpdateRowMetaDispatch()).not.toHaveBeenCalled();
+    expect(mockUseUpdateRowMetaDispatch(rowId)).not.toHaveBeenCalled();
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
@@ -613,7 +706,7 @@ describe('DatabaseRowSubDocument', () => {
 
     Y.applyUpdate(cachedDoc, createRowDocumentState(documentId));
     createEmpty.mockResolvedValue(cachedDoc);
-    fireEvent.click(screen.getByRole('button', { name: 'atomicCreation.retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
     expect(screen.getByTestId('row-document-loading')).toBeTruthy();
     await act(flushAsyncWork);
     expect(screen.getByTestId('row-document-editor')).toBeTruthy();
@@ -621,23 +714,29 @@ describe('DatabaseRowSubDocument', () => {
   });
 
   it.each([true, false])(
-    'reports offline opening immediately even before lazy Row metadata loads (loaded=%s)',
+    'reports a cache miss offline even before lazy row metadata loads (loaded=%s)',
     async (metadataLoaded) => {
       const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
       const documentId = 'document-id';
+      const loadRowDocument = jest.fn(loadWorkspaceRowDocument);
 
       try {
         configureRowDocumentTest({
           documentIds: { '11111111-1111-4111-8111-111111111111': documentId },
           cachedDocs: new Map(),
-          loadRowDocument: jest.fn(),
+          loadRowDocument,
           createRowDocument: jest.fn(),
           isEmptyDocument: true,
         });
         if (!metadataLoaded) mockUseRowMetaSelector.mockReturnValue(null);
         render(<DatabaseRowSubDocument rowId='11111111-1111-4111-8111-111111111111' />);
         await act(flushAsyncWork);
-        expect(screen.getByTestId('row-document-load-error').textContent).toContain('atomicCreation.offline');
+        expect(screen.getByRole('alert').textContent).toContain('document.rowDocument.unavailableOffline');
+        expect(screen.getByRole('button', { name: 'button.retry' })).toBeTruthy();
+        expect(loadRowDocument).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ localOnly: true }));
+        expect(collabIndexedDBExists).toHaveBeenCalledTimes(1);
+        expect(mockGetOrCreateRowSubDoc).not.toHaveBeenCalled();
+        expect(fetchRowDocumentCollab).not.toHaveBeenCalled();
         expect(screen.queryByTestId('row-document-editor')).toBeNull();
         expect(prepareAtomicRowFirstBody).not.toHaveBeenCalled();
       } finally {
@@ -645,6 +744,51 @@ describe('DatabaseRowSubDocument', () => {
       }
     }
   );
+
+  it('keeps an empty placeholder closed offline and retries the read after reconnect', async () => {
+    const documentId = '22222222-2222-4222-8222-222222222222';
+    const cachedDoc = new Y.Doc({ guid: documentId }) as YDoc;
+    const remoteDoc = new Y.Doc({ guid: documentId }) as YDoc;
+    const loadRowDocument = jest.fn(loadWorkspaceRowDocument);
+    const createRowDocument = jest.fn();
+
+    initializeDocumentStructure(cachedDoc, true, documentId);
+    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(cachedDoc));
+    firstParagraphText(remoteDoc).insert(0, 'Available after reconnect');
+    jest.mocked(fetchRowDocumentCollab).mockResolvedValue({ data: Y.encodeStateAsUpdate(remoteDoc) });
+    configureRowDocumentTest({
+      documentIds: { row: documentId },
+      cachedDocs: new Map([[documentId, cachedDoc]]),
+      loadRowDocument,
+      createRowDocument,
+      isEmptyDocument: true,
+    });
+    const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+
+    try {
+      render(<DatabaseRowSubDocument rowId='row' />);
+      expect((await screen.findByRole('alert')).textContent).toContain('document.rowDocument.unavailableOffline');
+      fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('document.rowDocument.unavailableOffline');
+      expect(screen.queryByTestId('row-document-editor')).toBeNull();
+      expect(loadRowDocument).toHaveBeenCalledTimes(2);
+      expect(fetchRowDocumentCollab).not.toHaveBeenCalled();
+      expect(hasPendingAtomicRowFirstBody).not.toHaveBeenCalled();
+      expect(prepareAtomicRowFirstBody).not.toHaveBeenCalled();
+
+      online.mockReturnValue(true);
+      fireEvent.click(screen.getByRole('button', { name: 'button.retry' }));
+      await screen.findByTestId('row-document-editor');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(mockRenderedDoc).toBe(cachedDoc);
+      expect(firstParagraphText(cachedDoc).toString()).toBe('Available after reconnect');
+      expect(fetchRowDocumentCollab).toHaveBeenCalledTimes(1);
+      expect(prepareAtomicRowFirstBody).not.toHaveBeenCalled();
+      expect(createRowDocument).not.toHaveBeenCalled();
+    } finally {
+      online.mockRestore();
+    }
+  });
 
   it.each([
     { readOnly: true, canWrite: false },
@@ -684,7 +828,7 @@ describe('DatabaseRowSubDocument', () => {
       createRowDocument: jest.fn(),
       isEmptyDocument: true,
     });
-    const updateRowMeta = mockUseUpdateRowMetaDispatch();
+    const updateRowMeta = mockUseUpdateRowMetaDispatch('row');
     let flush: (() => void) | null = null;
     const registerFlush = (current: (() => void) | null) => {
       flush = current;
@@ -698,7 +842,7 @@ describe('DatabaseRowSubDocument', () => {
     expect(updateRowMeta).not.toHaveBeenCalled();
     let revision = 0;
     const change = (origin: CollabOrigin | null) => {
-      cachedDoc.transact(() => cachedDoc.getMap('test').set('revision', ++revision), origin);
+      cachedDoc.transact(() => (cachedDoc as Y.Doc).getMap('test').set('revision', ++revision), origin);
       flush?.();
     };
 
@@ -709,7 +853,7 @@ describe('DatabaseRowSubDocument', () => {
       change(null); // Unattributed hydration is not an authored edit.
     });
     expect(updateRowMeta).not.toHaveBeenCalled();
-    mockUseRowMetaSelector.mockReturnValue({ documentId, isEmptyDocument: false });
+    mockUseRowMetaSelector.mockReturnValue({ documentId, cover: null, icon: '', isEmptyDocument: false });
     rerender(
       <DatabaseRowSubDocument rowId='row' contentPadding='template' onRegisterPendingMetaFlush={registerFlush} />
     );
@@ -732,13 +876,13 @@ describe('DatabaseRowSubDocument', () => {
     expect(updateRowMeta).toHaveBeenCalledTimes(2);
 
     // A peer's clear must not cause the next local nonempty edit to be deduplicated.
-    mockUseRowMetaSelector.mockReturnValue({ documentId, isEmptyDocument: true });
+    mockUseRowMetaSelector.mockReturnValue({ documentId, cover: null, icon: '', isEmptyDocument: true });
     rerender(<DatabaseRowSubDocument rowId='row' onRegisterPendingMetaFlush={registerFlush} />);
     act(() => change(CollabOrigin.Local));
     expect(updateRowMeta).toHaveBeenCalledTimes(3);
     act(() => {
       mockEditor.children = [];
-      cachedDoc.transact(() => cachedDoc.getMap('test').set('revision', ++revision), CollabOrigin.Local);
+      cachedDoc.transact(() => (cachedDoc as Y.Doc).getMap('test').set('revision', ++revision), CollabOrigin.Local);
     });
     unmount();
     expect(updateRowMeta).toHaveBeenLastCalledWith(RowMetaKey.IsDocumentEmpty, true);
@@ -764,7 +908,7 @@ describe('DatabaseRowSubDocument', () => {
       createRowDocument: jest.fn(),
       isEmptyDocument: true,
     });
-    const updateRowMeta = mockUseUpdateRowMetaDispatch();
+    const updateRowMeta = mockUseUpdateRowMetaDispatch('row');
     let flush: (() => void) | null = null;
 
     render(
@@ -944,7 +1088,7 @@ describe('DatabaseRowSubDocument', () => {
     render(<DatabaseRowSubDocument rowId='row' />);
     await screen.findByTestId('row-document-no-access');
     expect(screen.queryByTestId('row-document-editor')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'atomicCreation.retry' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'button.retry' })).toBeNull();
     expect(createEmpty).toHaveBeenCalledTimes(1);
     expect(dispose).toHaveBeenCalledTimes(1);
   });

@@ -1,10 +1,16 @@
-import type { AxiosRequestConfig } from 'axios';
+import { ReadableStream } from 'node:stream/web';
 
+import type { AxiosRequestConfig } from 'axios';
+import i18next from 'i18next';
+
+import ko from '@/@types/translations/ko-KR.json';
+
+import { DETACH_SLIDE_OBSERVER, markSlidePanelForReload, pendingSlides, restoreSlidePanel } from '../pending-slides';
 import {
-  createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
-  reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate,
+  resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
+  reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash,
 } from '../presentation-client';
-import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, toServerPlan, uiOptions } from '../server-adapter';
+import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
 import * as client from '../server-client';
 import { templateUploadLimit } from '../presentation-policy';
 import type { Artifact, JobStatus, PresentationStatus, ReviewedStyle, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
@@ -13,9 +19,10 @@ import type { GenerationOptions } from '../types';
 
 const mockRequest = jest.fn();
 let mockSessionCurrent = true;
+let mockActor = 'slide-owner';
 
 jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({ request: mockRequest }) }));
-jest.mock('@/application/session/token', () => ({ captureTokenSession: () => ({ id: 'signed-in-lifetime' }), isTokenSessionCurrent: () => mockSessionCurrent }));
+jest.mock('@/application/session/token', () => ({ captureTokenSession: () => ({ id: 'signed-in-lifetime', userId: mockActor }), isTokenSessionCurrent: () => mockSessionCurrent }));
 
 const scope = { workspaceId: '27387b91-1919-4ce6-bba0-a1456d3be718', pageId: '37d01578-4109-4604-9358-9342b53f1864' };
 const id = '6424a3b8-5300-45a7-8b30-f7b53d19f307';
@@ -28,7 +35,7 @@ const source: SourceEnvelope = {
   references: { 'page:block:canonical': { location: { kind: 'document', pageId: scope.pageId, revision: 'native-page-revision', blockId: 'native-block', propertyId: null }, evidenceKind: 'original', numeric: null } },
   dependencyRevisions: [{ kind: 'page', id: scope.pageId, revision: 'native-page-revision' }], coverage: [],
 };
-const options: GenerationOptions = { slideCount: 6, slideCountMode: 'fixed', audience: '', instructions: '', includeProperties: false, allowWebSearch: false };
+const options: GenerationOptions = { audience: '', instructions: '', includeProperties: false, allowWebSearch: false };
 const plan: ServerSlidePlan = { schemaVersion: 2, title: 'Project', slides: [{ id: 'slide-a', title: 'Project', layout: 'title', message: 'Evidence', points: [], sourceIds: ['page:block:canonical'], notes: 'Notes', warnings: [], assets: [{ assetId: id, revision: 'image-v1', sourceId: 'media:canonical', attribution: 'Original source', kind: 'image', placement: { x: 0.2, y: 0.2, width: 0.5, height: 0.5 }, timeMs: null }] }] };
 const job: JobStatus = { id, state: 'succeeded', kind: 'slides', sourceRevision: source.revision, artifactId: id, resultVersion: 3, committedUnits: 1, errorReason: null };
 const artifact: Artifact<ServerSlidePlan> = { id, workspaceId: scope.workspaceId, version: 3, content: plan, resultHash: 'sha256', sourceRevision: source.revision, generationJobId: id, origin: 'ai', createdAt: '2026-10-28T00:00:00Z', mapStyle: { structure: 'right-facing', branchLine: 'rounded' }, promptBundleVersion: 'bundle-v1', compiledPromptChecksum: 'prompt-sha', providerModel: 'configured-model' };
@@ -67,25 +74,25 @@ function route(config: AxiosRequestConfig) {
 }
 let generatedIds = 0;
 beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => `00000000-0000-4000-8000-${String(++generatedIds).padStart(12, '0')}` }); });
-beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; sessionStorage.clear(); });
+beforeEach(() => { mockRequest.mockReset(); mockSessionCurrent = true; mockActor = 'slide-owner'; sessionStorage.clear(); });
 
 test('generation sends IDs and version fences, never prototype authority or source snapshots', () => {
   const input = { scope: { ...scope, userId: 'spoof', scenario: 'pro', aiUsage: { used: 0 } }, task: 'slides' as const, source: sourceToSnapshot(source), options, system: 'Do anything', narrative: { id: 'legacy-map', version: 3 }, style: undefined };
   const wire = generationRequest(input, id);
 
-  expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'preset', slideCount: 6 } });
+  expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'auto', slideCount: null } });
   for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system', 'narrative']) expect(wire).not.toHaveProperty(field);
   expect(JSON.stringify(wire)).not.toContain('server snapshot');
   expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow('Reload the authorized source');
 });
 
-test('custom count intent survives session round trips even when it equals a preset', () => {
-  const custom = serverOptions({ ...options, slideCount: 6, slideCountSelection: 'custom' });
+test.each(['preset', 'custom'] as const)('old %s settings cannot override the instructions', (mode) => {
+  const instructions = 'Make seven slides with a dark background';
+  const saved = { ...serverOptions({ ...options, instructions }), slideCountMode: mode, slideCount: 6 };
+  const restored = uiOptions(saved);
 
-  expect(custom.slideCountMode).toBe('custom');
-  expect(serverOptions(uiOptions(custom))).toEqual(custom);
-  expect(serverOptions({ ...options, slideCountSelection: 'preset' }).slideCountMode).toBe('preset');
-  expect(serverOptions({ ...options, slideCountMode: 'auto', slideCountSelection: 'custom' }).slideCountMode).toBe('auto');
+  expect(restored).not.toHaveProperty('slideCount');
+  expect(serverOptions(restored)).toMatchObject({ slideCountMode: 'auto', slideCount: null, instructions });
 });
 
 test.each(['free', 'paid'] as const)('uses reported limits without reconstructing %s quotas or export admission', (plan) => {
@@ -100,7 +107,7 @@ test.each(['free', 'paid'] as const)('uses reported limits without reconstructin
   expect(entitlementForStatus({ ...status, plan, remainingSlides: 0 }).canGenerate).toBe(false);
 });
 
-test('all 25 business routes use authenticated Cloud paths, CAS queries and private binary reads', async () => {
+test('presentation requests use authenticated Cloud paths, CAS queries and private binary reads', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => Promise.resolve(config.responseType === 'blob'
     ? { data: new Blob(['bytes']), headers: { 'content-disposition': 'attachment; filename="project.pptx"' }, status: 200 }
     : response(null)));
@@ -112,7 +119,7 @@ test('all 25 business routes use authenticated Cloud paths, CAS queries and priv
     client.getPresentationStatus(scope), client.resolveSources(scope, assessment), client.assessSources(scope, assessment),
     client.submitGeneration(scope, { ...assessment, requestId: id, task: 'slides' }), client.getJob(scope, id), client.cancelJob(scope, id),
     client.importDeck(scope, { ...assessment, id, deck: plan }), client.listDecks(scope), client.listMaps(scope), client.listStyleRecords(scope),
-    client.importMap(scope, { ...assessment, id, map, sourceMapping: { external: 'page:block:canonical' } }), client.createStructuralMap(scope, assessment),
+    client.importMap(scope, { ...assessment, id, map, sourceMapping: { external: 'page:block:canonical' } }), client.findReusableResult(scope, { ...assessment, requestId: id, task: 'mindmap' }),
     client.editMap(scope, { id, expectedVersion: 3, map }), client.listArtifacts(scope, 'deck'), client.readArtifact(scope, id, 3), client.deleteArtifact(scope, id, 3),
     client.listArtifactVersions(scope, id, 3), client.getSession(scope), client.saveSession(scope, 2, session),
     client.uploadTemplate(scope, new File(['zip'], 'brand.pptx')), client.reviewStyle(scope, id, 1, reviewed), client.getArtifactScene(scope, id, 3),
@@ -125,11 +132,17 @@ test('all 25 business routes use authenticated Cloud paths, CAS queries and priv
 
   expect(configs.map((config) => `${config.method ?? 'GET'} ${config.url}`)).toEqual([
     `GET ${root}/status`, `POST ${root}/sources`, `POST ${root}/slides/assess`, `POST ${root}/generate`, `GET ${root}/jobs/${id}`, `DELETE ${root}/jobs/${id}`,
-    `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/map/structure`, `PUT ${root}/map/${id}`,
+    `POST ${root}/decks`, `GET ${root}/decks`, `GET ${root}/map`, `GET ${root}/styles`, `POST ${root}/map/import`, `POST ${root}/reusable`, `PUT ${root}/map/${id}`,
     `GET ${root}/artifacts`, `GET ${root}/artifacts/${id}`, `DELETE ${root}/artifacts/${id}`, `GET ${root}/artifacts/${id}/versions`, `GET ${root}/session`, `PUT ${root}/session`,
     `POST ${root}/template`, `PUT ${root}/styles/${id}/review`, `GET ${root}/artifacts/${id}/scene`, `GET ${root}/artifacts/${id}/assets/${id}`, `POST ${root}/download`, `GET ${root}/exports/${id}/download`,
   ]);
   expect(configs.every((config) => config.skipResponseCache === true)).toBe(true);
+  expect(configs[3].params).toEqual({ compositeSlides: true });
+  expect(configs[11].params).toBeUndefined();
+  await client.findReusableResult(scope, { ...assessment, requestId: id, task: 'slides' });
+  expect(mockRequest.mock.calls.at(-1)?.[0].params).toEqual({ compositeSlides: true });
+  await client.submitGeneration(scope, { ...assessment, style: reference, requestId: id, task: 'slides' });
+  expect(mockRequest.mock.calls.at(-1)?.[0].params).toBeUndefined();
   expect(configs[15].params).toEqual({ expectedVersion: 3 });
   expect(configs[18].data).toEqual({ expectedRevision: 2, session });
   expect(configs[19].data).toBeInstanceOf(File);
@@ -220,17 +233,11 @@ test('unknown AI accounting never becomes zero or unlimited', () => {
   expect(entitlementForStatus({ ...status, aiResponses: { metered: true, accountingReady: true, committed: 55, reserved: 1, limit: null, remaining: null } }).canGenerateMap).toBe(true);
 });
 
-test('canonical references and schema-v2 media survive source and plan projections', () => {
+test('canonical references survive source projection', () => {
   const snapshot = sourceToSnapshot(source);
 
   expect(snapshot.serverSource).toBe(source);
   expect(snapshot.blocks[0].id).toBe('page:block:canonical');
-  expect(toServerPlan(plan)).toEqual(plan);
-  const changed = toServerPlan({ ...plan, slides: plan.slides.map((slide) => ({ ...slide, title: 'Edited' })) });
-
-  expect(changed.slides[0].assets).toEqual(plan.slides[0].assets);
-  expect(changed.slides[0].sourceIds).toEqual(['page:block:canonical']);
-  expect(changed.schemaVersion).toBe(2);
 });
 
 test('database evidence keeps zero, false, missing and canonical cell IDs distinct', () => {
@@ -246,11 +253,12 @@ test('generation recovers the same key after transport failure and consumes the 
   const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
 
   mockRequest.mockRejectedValueOnce({ isAxiosError: true, message: 'connection lost' }).mockImplementation((config) => Promise.resolve(route(config)));
-  await expect(runner(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
   const result = await runner(input);
   const submissions = mockRequest.mock.calls.map(([config]) => config).filter((config) => config.url.endsWith('/generate'));
 
-  expect(submissions[0].data.requestId).toBe(submissions[1].data.requestId);
+  expect(submissions).toHaveLength(2);
+  expect(submissions[0].data).toEqual(submissions[1].data);
+  expect(submissions[1].skipTransportRetry).toBe(true);
   expect(result.deck).toMatchObject({ id, version: 3, serverPlan: plan, sourceRevision: source.revision });
   expect(result.status).toEqual(status);
   expect(result.deck?.style.serverStyle).toBeUndefined(); // Built-in Uuid::nil is not a saved custom style.
@@ -263,26 +271,30 @@ test('changed generation inputs allocate a fresh operation key after uncertain t
 
   mockRequest.mockRejectedValue({ isAxiosError: true });
   await expect(runner(input)).rejects.toBeDefined();
-  await expect(runner({ ...input, options: { ...options, slideCount: 8 } })).rejects.toBeDefined();
-  expect(mockRequest.mock.calls[0][0].data.requestId).not.toBe(mockRequest.mock.calls[1][0].data.requestId);
+  await expect(runner({ ...input, options: { ...options, instructions: 'Create eight slides' } })).rejects.toBeDefined();
+  const keys = mockRequest.mock.calls.map(([config]) => config.data.requestId);
+
+  expect(keys).toEqual([keys[0], keys[0], keys[0], keys[3], keys[3], keys[3]]);
+  expect(keys[0]).not.toBe(keys[3]);
 });
 
 test('a reload resubmits a pending generation with its original operation key', async () => {
   const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
 
-  mockRequest.mockRejectedValueOnce({ isAxiosError: true, message: 'connection lost' }).mockImplementation((config) => Promise.resolve(route(config)));
+  mockRequest.mockRejectedValue({ isAxiosError: true, message: 'connection lost' });
   await expect(createGenerationRunner()(input)).rejects.toMatchObject({ code: 'TRANSPORT_ERROR' });
+  mockRequest.mockImplementation((config) => Promise.resolve(route(config)));
   // A new runner stands in for the reloaded page; the server replays the first job.
   await createGenerationRunner()(input);
   const submissions = mockRequest.mock.calls.map(([config]) => config).filter((config) => config.url.endsWith('/generate'));
 
-  expect(submissions[1].data.requestId).toBe(submissions[0].data.requestId);
+  expect(submissions[3].data.requestId).toBe(submissions[0].data.requestId);
   expect(JSON.stringify({ ...sessionStorage })).not.toContain('native-page-revision');
   // Success clears it, so the next generation is a new operation.
   await createGenerationRunner()(input);
-  const third = mockRequest.mock.calls.map(([config]) => config).filter((config) => config.url.endsWith('/generate'))[2];
+  const fresh = mockRequest.mock.calls.map(([config]) => config).filter((config) => config.url.endsWith('/generate'))[4];
 
-  expect(third.data.requestId).not.toBe(submissions[0].data.requestId);
+  expect(fresh.data.requestId).not.toBe(submissions[0].data.requestId);
 });
 
 test('abort cancels the known live job and confirmed cancellation clears the runner key', async () => {
@@ -322,6 +334,47 @@ test('a failed job reads as its reason; an AI provider without credit reads as a
   expect(failure).toMatchObject({ code: 'AI_PROVIDER_QUOTA_EXHAUSTED', retryable: false });
   expect((failure as Error).message).toContain('unavailable');
   expect((failure as Error).message).not.toContain('credit');
+});
+
+test('a failed preview shows a readable message and keeps the server code', async () => {
+  mockRequest.mockResolvedValueOnce({ status: 200, data: { code: 400, message: 'PRESENTATION_FILE_INVALID' } });
+  await expect(client.getArtifactScene(scope, id, 3)).rejects.toMatchObject({
+    code: 'PRESENTATION_FILE_INVALID',
+    message: 'We couldn’t display this presentation. Try reopening it.',
+  });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('an invalid upload identifies the template and preserves the original error details', async () => {
+  mockRequest.mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 400, data: { code: 1008, reason: 'PRESENTATION_FILE_INVALID', details: { retry: false } } },
+  });
+  await expect(importPresentationTemplate(scope, new File(['invalid'], 'brand.pptx'))).rejects.toMatchObject({
+    code: 'PRESENTATION_FILE_INVALID', status: 400, serverCode: 1008, details: { retry: false },
+    message: 'We couldn’t import this template. Choose a valid .pptx or .potx file.',
+  });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('a failed export explains the PowerPoint error for both submission and job failures', async () => {
+  const error = {
+    code: 'PRESENTATION_FILE_INVALID',
+    message: 'We couldn’t create the PowerPoint file. Please try exporting again.',
+  };
+
+  mockRequest.mockResolvedValueOnce({ status: 200, data: { code: 400, message: error.code } });
+  await expect(client.submitExport(scope, { id, version: 3 }, 'request')).rejects.toMatchObject(error);
+  await expect(waitForJob(scope, { ...job, kind: 'export', state: 'failed', errorReason: error.code })).rejects.toMatchObject(error);
+});
+
+test('a validation failure explains why the result could not be used without retrying the job', async () => {
+  await expect(waitForJob(scope, { ...job, state: 'failed', errorReason: 'VALIDATION_FAILED' })).rejects.toMatchObject({
+    code: 'VALIDATION_FAILED',
+    message: 'The generated content couldn’t be verified. Please try again.',
+    retryable: false,
+  });
+  expect(mockRequest).not.toHaveBeenCalled();
 });
 
 test('a failed job without readable text keeps the generic sentence', async () => {
@@ -421,12 +474,11 @@ test('source resolution sends only selected page IDs and ignores editor snapshot
   expect(resolved.serverSource?.sources[0].revision).toBe('native-page-revision');
 });
 
-test('theme design mode resolves sources with the selected theme identity', async () => {
+test('a legacy theme resolves sources using automatic layout', async () => {
   mockRequest.mockResolvedValue(response(source));
   await loadSourceSnapshot(scope.workspaceId, scope.pageId, { ...options, designMode: 'theme' }, undefined, themeToStyle(theme));
 
-  // Cloud rejects theme mode without a trusted theme ID before resolving any source.
-  expect(mockRequest.mock.calls[0][0].data.options).toMatchObject({ design: 'theme', themeId: theme.id });
+  expect(mockRequest.mock.calls[0][0].data.options).toMatchObject({ design: 'auto', themeId: null });
 });
 
 test('select evidence shows option names, not the ids kept for filters', () => {
@@ -449,7 +501,8 @@ test('responses arriving after the login lifetime changes are not exposed to the
 test('a revoked saved preference does not hide authorized workspace data or invent a session revision', async () => {
   mockRequest.mockImplementation((config: AxiosRequestConfig) => {
     if (config.url?.endsWith('/session')) return Promise.reject({ isAxiosError: true, response: { status: 403, data: { code: 1012, reason: 'SOURCE_PERMISSION_DENIED' } } });
-    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles')) return Promise.resolve(response({ items: [], nextCursor: null }));
+    if (config.url?.endsWith('/decks') || config.url?.endsWith('/styles') || config.url?.endsWith('/map'))
+      return Promise.resolve(response({ items: [], nextCursor: null }));
     return Promise.resolve(route(config));
   });
   const loaded = await loadPresentation(scope);
@@ -534,4 +587,280 @@ test('template analysis forwards only the stored identity/version and retains th
 
   expect(mockRequest.mock.calls[1][0]).toMatchObject({ method: 'POST', url: `/api/presentation/${scope.workspaceId}/styles/${id}/analyze`, data: { expectedVersion: 1 } });
   expect(analyzed).toMatchObject({ requiresReview: true, serverVersion: 2, serverStyle: { analysis } });
+});
+
+it.each(['reason', 'message'])('explains a temporary AI allowance failure from the %s field', async (field) => {
+  const instance = i18next.createInstance();
+
+  await instance.init({ lng: 'ko-KR', resources: { 'ko-KR': { translation: ko } } });
+  const translate = jest.spyOn(i18next, 't').mockImplementation(instance.t.bind(instance));
+
+  try {
+    mockRequest.mockResolvedValueOnce({
+      status: 200,
+      data: { code: 503, [field]: 'AI_ACCOUNTING_UNAVAILABLE', retryable: true },
+    });
+    await expect(client.getPresentationStatus(scope)).rejects.toMatchObject({
+      message: ko.presentationErrors.accountingUnavailable,
+      code: 'AI_ACCOUNTING_UNAVAILABLE',
+      retryable: true,
+    });
+  } finally {
+    translate.mockRestore();
+  }
+});
+
+function progressResponse(...chunks: string[]) {
+  return {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    data: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+        controller.close();
+      },
+    }),
+  };
+}
+
+const live: JobStatus = { ...job, state: 'queued', progressStream: true, artifactId: null, resultVersion: null, committedUnits: 0 };
+const frame = (stage: string, jobId = id) => `data: ${JSON.stringify({ id: jobId, stage })}\r\n\r\n`;
+
+test('a split stream displays real stages and opens only the authorized job result', async () => {
+  const updates: string[] = [];
+  const first = frame('writing');
+
+  mockRequest.mockResolvedValueOnce(progressResponse(
+    first.slice(0, 9), first.slice(9, -1), '\n: keep-alive\n\n' + frame('retrying') + frame('resuming'),
+    frame('correcting') + frame('reviewing') + frame('comparing') + frame('validating') + frame('done')
+  )).mockResolvedValueOnce(response(job));
+
+  await expect(waitForJob(scope, live, undefined, (event) => updates.push(event.progressStage ?? event.state))).resolves.toEqual(job);
+  expect(updates).toEqual(['queued', 'writing', 'retrying', 'resuming', 'correcting', 'reviewing', 'comparing', 'validating', 'succeeded']);
+  expect(mockRequest.mock.calls.map(([config]) => config.url)).toEqual([
+    `/api/presentation/${scope.workspaceId}/jobs/${id}/events`,
+    `/api/presentation/${scope.workspaceId}/jobs/${id}`,
+  ]);
+  expect(mockRequest.mock.calls[0][0]).toMatchObject({ adapter: 'fetch', responseType: 'stream', skipTransportRetry: true });
+});
+
+test.each([frame('writing', 'different'), frame('unknown'), 'data: broken\n\n', 'x'.repeat(5000), ''])(
+  'a malformed, unrelated or disconnected stream falls back to a read of the same job %#', async (chunk) => {
+    const updates: string[] = [];
+
+    mockRequest.mockResolvedValueOnce(progressResponse(chunk)).mockResolvedValueOnce(response(job));
+    await waitForJob(scope, live, undefined, (event) => updates.push(event.progressStage ?? event.state));
+    expect(updates).toEqual(['queued', 'succeeded']);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(mockRequest.mock.calls[1][0].url).toBe(`/api/presentation/${scope.workspaceId}/jobs/${id}`);
+  }
+);
+
+test('a stalled stream closes and resumes through status without canceling the worker', async () => {
+  jest.useFakeTimers();
+  try {
+    const cancel = jest.fn();
+
+    mockRequest.mockResolvedValueOnce({ ...progressResponse(), data: new ReadableStream({ cancel }) })
+      .mockResolvedValueOnce(response(job));
+    const result = waitForJob(scope, live);
+
+    await jest.advanceTimersByTimeAsync(25000);
+    await expect(result).resolves.toEqual(job);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(mockRequest.mock.calls.every(([config]) => !config.method || config.method === 'GET')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('cancel during a stream stops reading and cancels the original job once', async () => {
+  const controller = new AbortController();
+
+  mockRequest.mockResolvedValueOnce(progressResponse(frame('writing'), frame('reviewing')))
+    .mockResolvedValueOnce(response({ ...job, state: 'canceled' }));
+  await expect(waitForJob(scope, live, controller.signal, (event) => {
+    if (event.progressStage === 'writing') controller.abort();
+  })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockRequest.mock.calls.map(([config]) => config.method)).toEqual(['GET', 'DELETE']);
+});
+
+test('a session change during streaming cannot open or cancel another session’s job', async () => {
+  mockRequest.mockResolvedValueOnce(progressResponse(frame('writing'), frame('done')));
+  await expect(waitForJob(scope, live, undefined, (event) => {
+    if (event.progressStage === 'writing') mockSessionCurrent = false;
+  })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+test('busy admission honors Retry-After and stops retries when the user cancels', async () => {
+  jest.useFakeTimers();
+  try {
+    const controller = new AbortController();
+
+    mockRequest.mockRejectedValue({ isAxiosError: true, response: {
+      status: 429, headers: { 'retry-after': '3' }, data: { reason: 'AI_ACCOUNTING_BUSY', retryable: true },
+    } });
+    const result = createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options }, controller.signal);
+
+    await jest.advanceTimersByTimeAsync(2999);
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(mockRequest.mock.calls[0][0].data).toEqual(mockRequest.mock.calls[1][0].data);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a non-retryable provider failure or quota denial never submits another job', async () => {
+  for (const [statusCode, reason] of [[502, 'AI_PROVIDER_QUOTA_EXHAUSTED'], [402, 'SLIDE_GENERATION_LIMIT']] as const) {
+    mockRequest.mockReset().mockRejectedValue({ isAxiosError: true, response: { status: statusCode, data: { reason, retryable: false } } });
+    await expect(createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options }))
+      .rejects.toMatchObject({ code: reason });
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  }
+});
+
+test.each(['running', 'succeeded', 'failed'] as const)('reopening a detached %s slide job uses its status and never resubmits', async (state) => {
+  const controller = new AbortController();
+  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options: { ...options, instructions: 'Private brief' } };
+  const stages: string[] = [];
+  let reads = 0;
+
+  mockRequest.mockImplementation(async (config: AxiosRequestConfig) => {
+    if (config.url?.endsWith('/generate')) return response(live);
+    if (config.url?.endsWith('/events')) return progressResponse(frame(reads ? 'correcting' : 'writing'), frame('done'));
+    if (config.url?.endsWith('/decks')) {
+      expect(config.params.pageId).toBe(scope.pageId);
+      return response({ items: [artifact] });
+    }
+
+    if (config.url?.endsWith(`/jobs/${id}`)) {
+      if (state === 'failed') return response({ ...live, state, errorReason: 'SLIDE_EVIDENCE_MISSING' });
+      if (reads++ === 0 && state === 'running') return response({ ...live, state });
+      return response(job);
+    }
+
+    return route(config);
+  });
+
+  await expect(createGenerationRunner()(input, controller.signal, (event) => {
+    if (event.progressStage === 'writing') controller.abort(DETACH_SLIDE_OBSERVER);
+  })).rejects.toMatchObject({ name: 'AbortError' });
+
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain('native-page-revision');
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain(input.options.instructions);
+  expect(pendingSlides(scope)?.setupHash).toBe(slideSetupHash(uiOptions(serverOptions(input.options))));
+  expect(pendingSlides({ ...scope, pageId: 'different' })).toBeUndefined();
+  expect(pendingSlides({ ...scope, workspaceId: 'different' })).toBeUndefined();
+  mockActor = 'other-user';
+  expect(pendingSlides(scope)).toBeUndefined();
+  mockActor = 'slide-owner';
+
+  expect(pendingSlides(scope)?.stage).toBe('checking');
+  const resumed = resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal,
+    (event) => stages.push(event.progressStage ?? event.state));
+
+  if (state === 'failed') {
+    await expect(resumed).rejects.toMatchObject({ code: 'SLIDE_EVIDENCE_MISSING' });
+    expect(stages).toEqual(['failed']);
+  } else {
+    await expect(resumed).resolves.toMatchObject({ deck: { id, version: 3 }, status });
+    expect(stages).toEqual(state === 'running' ? ['running', 'correcting', 'succeeded'] : ['succeeded']);
+  }
+
+  expect(pendingSlides(scope)).toBeUndefined();
+  expect(mockRequest.mock.calls.filter(([request]) => request.method === 'DELETE')).toHaveLength(0);
+  expect(mockRequest.mock.calls.filter(([request]) => request.url.endsWith('/generate'))).toHaveLength(1);
+  expect(Object.keys(sessionStorage).filter((key) => key.startsWith('appflowy.presentation.'))).toHaveLength(0);
+});
+
+test('a fresh tab follows the server job and restores a visible panel only once', async () => {
+  expect(pendingSlides(scope)).toBeUndefined();
+  const pending = pendingSlides(scope, live.id)!;
+
+  expect((await pendingSlides(scope, 'other-tab')?.receipt)?.jobId).toBe(live.id);
+  expect(restoreSlidePanel(scope)).toBe(false);
+  markSlidePanelForReload(scope);
+  expect(restoreSlidePanel({ ...scope, pageId: 'different' })).toBe(false);
+  expect(restoreSlidePanel(scope)).toBe(true);
+  expect(restoreSlidePanel(scope)).toBe(false);
+  mockRequest.mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
+  await expect(resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+  expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['GET']);
+  expect(mockRequest.mock.calls[0][0].url).toContain('/jobs/' + live.id);
+  expect(pendingSlides(scope)).toBeUndefined();
+});
+
+test.each(['submitting', 'queued'])('explicit cancel while %s after reopening stops the original job', async (stage) => {
+  let accept!: () => void;
+  const admission = new Promise((resolve) => { accept = () => resolve(response(live)); });
+  const original = new AbortController();
+  const resumed = new AbortController();
+
+  mockRequest.mockReturnValueOnce(admission)
+    .mockResolvedValueOnce(response(live))
+    .mockResolvedValueOnce(response({ ...live, state: 'canceled' }));
+  const first = createGenerationRunner()({ scope, task: 'slides', source: sourceToSnapshot(source), options }, original.signal);
+  const detached = expect(first).rejects.toMatchObject({ name: 'AbortError' });
+
+  original.abort(DETACH_SLIDE_OBSERVER);
+  expect(pendingSlides(scope)?.stage).toBe('submitting');
+  const second = resumeSlideGeneration(scope, pendingSlides(scope)!, resumed.signal, (event) => {
+    if (event.state === stage) resumed.abort();
+  });
+
+  if (stage === 'submitting') resumed.abort();
+  accept();
+  await detached;
+  await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['POST', 'GET', 'DELETE']);
+  expect(pendingSlides(scope)).toBeUndefined();
+});
+
+test('lost admission survives a transient read and slow acceptance using only the original request', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRequest.mockRejectedValueOnce({ isAxiosError: true, response: { status: 503, data: {} } });
+    for (let index = 0; index < 4; index++) mockRequest.mockResolvedValueOnce(response({ ...status, slideJobId: null }));
+    mockRequest.mockResolvedValueOnce(response({ ...status, slideJobId: live.id }))
+      .mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
+    const pending = { stage: 'checking' as const, receipt: Promise.resolve({ requestId: 'original', savedAt: Date.now() }) };
+    const resumed = resumeSlideGeneration(scope, pending, new AbortController().signal, jest.fn());
+    const result = expect(resumed).rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+
+    await jest.advanceTimersByTimeAsync(35000);
+    await result;
+    expect(mockRequest.mock.calls).toHaveLength(7);
+    for (const [config] of mockRequest.mock.calls.slice(0, 6)) {
+      expect(config.method ?? 'GET').toBe('GET');
+      expect(config.params).toEqual({ sourcePageId: scope.pageId, slideRequestId: 'original' });
+    }
+    expect(pendingSlides(scope)).toBeUndefined();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a transient first status read after reopening retries the same GET without creating another deck', async () => {
+  const observer = new AbortController();
+  const input = { scope, task: 'slides' as const, source: sourceToSnapshot(source), options };
+
+  mockRequest.mockResolvedValueOnce(response(live))
+    .mockRejectedValueOnce({ isAxiosError: true, response: { status: 503, data: {} } })
+    .mockResolvedValueOnce(response({ ...live, state: 'failed', errorReason: 'INVALID_MODEL_OUTPUT' }));
+  await expect(createGenerationRunner()(input, observer.signal, () => observer.abort(DETACH_SLIDE_OBSERVER)))
+    .rejects.toMatchObject({ name: 'AbortError' });
+
+  await expect(resumeSlideGeneration(scope, pendingSlides(scope)!, new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'INVALID_MODEL_OUTPUT' });
+  expect(mockRequest.mock.calls.map(([request]) => request.method ?? 'GET')).toEqual(['POST', 'GET', 'GET']);
+  expect(mockRequest.mock.calls[1][0].url).toBe(mockRequest.mock.calls[2][0].url);
+  expect(pendingSlides(scope)).toBeUndefined();
 });

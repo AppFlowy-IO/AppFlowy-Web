@@ -233,7 +233,7 @@ test.describe('Row Document Test', () => {
 
     await expect(page.getByTestId('paste-as-panel')).toBeVisible({ timeout: 5000 });
     await page.getByTestId('paste-as-bookmark').click({ force: true });
-    await expect(dialog.locator('.link-preview-block')).toBeVisible({ timeout: 5000 });
+    await expect(dialog.locator('[data-block-type="link_preview"] .bookmark-card')).toBeVisible({ timeout: 5000 });
 
     // When: closing the modal IMMEDIATELY after paste — no debounce window.
     await closeRowDetailWithEscape(page);
@@ -251,7 +251,7 @@ test.describe('Row Document Test', () => {
     }
 
     // Then: the bookmark must still be present in the row document
-    await expect(dialog.locator('.link-preview-block')).toBeVisible({ timeout: 10000 });
+    await expect(dialog.locator('[data-block-type="link_preview"] .bookmark-card')).toBeVisible({ timeout: 10000 });
     await expect(dialog).toContainText(bookmarkUrl);
   });
 

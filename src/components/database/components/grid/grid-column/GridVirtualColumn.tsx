@@ -52,7 +52,10 @@ function GridVirtualColumn({
   const isActiveCell = !notNeedSelected && active && fieldType !== undefined && columnData.fieldId !== undefined;
   const isHoverRow = hovered && !isActiveCell;
 
-  const showActions = Boolean(isHoverRow && columnData.isPrimary && rowData.rowId);
+  const primaryCell = Boolean(columnData.isPrimary && rowData.rowId);
+  const showActions = primaryCell && isHoverRow;
+  // Wrapped rows must keep their height as the pointer moves across the grid.
+  const reserveActionSpace = primaryCell && (isHoverRow || columnData.wrap);
   const rowType = rowData.type;
 
   return (
@@ -85,6 +88,8 @@ function GridVirtualColumn({
       }}
       className={cn(
         'grid-row-cell relative min-h-fit',
+        // The cell already has 8px of padding. Leave 1px on either side of the 26px opener.
+        reserveActionSpace && 'pr-[20px]',
         readOnly ||
           [FieldType.CreatedTime, FieldType.LastEditedTime].includes(fieldType as FieldType) ||
           disableRelationRollupEdit
@@ -109,7 +114,7 @@ function GridVirtualColumn({
       />
 
       {showActions && (
-        <div className={'absolute right-2 top-1/2 z-10 min-w-0 -translate-y-1/2'}>
+        <div className={'absolute right-px top-1/2 z-10 min-w-0 -translate-y-1/2'}>
           <OpenAction rowId={rowData.rowId!} />
         </div>
       )}

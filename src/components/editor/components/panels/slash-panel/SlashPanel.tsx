@@ -1,3 +1,6 @@
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
+import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
+import { autoUpdate } from '@floating-ui/react';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -7,11 +10,10 @@ import { Editor, Element, RangeRef, Transforms } from 'slate';
 import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { isDatabaseBlockType } from '@/application/database-block';
+import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
-import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
-import { applyYDoc } from '@/application/ydoc/apply';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { isEmbedBlockTypes } from '@/application/slate-yjs/command/const';
@@ -43,6 +45,7 @@ import {
   DatabaseViewLayout,
   YjsEditorKey,
 } from '@/application/types';
+import { applyYDoc } from '@/application/ydoc/apply';
 // import { ReactComponent as AIWriterIcon } from '@/assets/slash_menu_icon_ai_writer.svg';
 import { ReactComponent as EmojiIcon } from '@/assets/icons/add_emoji.svg';
 import { ReactComponent as AddPageIcon } from '@/assets/icons/add_to_page.svg';
@@ -50,6 +53,7 @@ import { ReactComponent as AskAIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
 import { ReactComponent as AudioIcon } from '@/assets/icons/audio.svg';
 import { ReactComponent as BoardIcon } from '@/assets/icons/board.svg';
+import { ReactComponent as BookmarkIcon } from '@/assets/icons/bookmark/bookmark.svg';
 import { ReactComponent as BulletedListIcon } from '@/assets/icons/bulleted_list.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as CalloutIcon } from '@/assets/icons/callout.svg';
@@ -57,6 +61,7 @@ import { ReactComponent as ChartIcon } from '@/assets/icons/chart.svg';
 import { ReactComponent as ContinueWritingIcon } from '@/assets/icons/continue_writing.svg';
 import { ReactComponent as DashboardIcon } from '@/assets/icons/dashboard.svg';
 import { ReactComponent as DateIcon } from '@/assets/icons/date.svg';
+import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as DividerIcon } from '@/assets/icons/divider.svg';
 import { ReactComponent as OutlineIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as FeedIcon } from '@/assets/icons/feed.svg';
@@ -69,7 +74,6 @@ import { ReactComponent as Heading2Icon } from '@/assets/icons/h2.svg';
 import { ReactComponent as Heading3Icon } from '@/assets/icons/h3.svg';
 import { ReactComponent as ImageIcon } from '@/assets/icons/image.svg';
 import { ReactComponent as CodeIcon } from '@/assets/icons/inline_code.svg';
-import { ReactComponent as LinkIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as ListIcon } from '@/assets/icons/list.svg';
 import { ReactComponent as NumberedListIcon } from '@/assets/icons/numbered_list.svg';
 import { ReactComponent as DocumentIcon } from '@/assets/icons/page.svg';
@@ -84,25 +88,28 @@ import { ReactComponent as ToggleHeading1Icon } from '@/assets/icons/toggle_h1.s
 import { ReactComponent as ToggleHeading2Icon } from '@/assets/icons/toggle_h2.svg';
 import { ReactComponent as ToggleHeading3Icon } from '@/assets/icons/toggle_h3.svg';
 import { ReactComponent as ChevronRight, ReactComponent as ToggleListIcon } from '@/assets/icons/toggle_list.svg';
-import { ReactComponent as VideoIcon } from '@/assets/icons/video.svg';
+import { ReactComponent as VideoIcon } from '@/assets/icons/video-block/video.svg';
 import { ReactComponent as GoogleIcon } from '@/assets/login/google.svg';
 import { DatabaseViewCreationHint, DatabaseViewProBadge } from '@/components/_shared/DatabaseViewCreationItem';
 import { notify } from '@/components/_shared/notify';
 import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
 import { useAIEnabled } from '@/components/app/app.hooks';
-import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
-import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useAIWriter } from '@/components/chat';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
+import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { DEFAULT_MERMAID_CODE } from '@/components/editor/components/blocks/code/constants';
-import { createDatabaseNodeData } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
-import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
+import {
+  createDatabaseNodeData,
+  createLoadingDatabaseNodeData,
+} from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
 import FormulaPopover from '@/components/editor/components/leaf/formula/FormulaPopover';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
@@ -110,7 +117,9 @@ import { getRangeRect } from '@/components/editor/components/toolbar/selection-t
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { createSubpage } from '@/components/editor/subpage/create-subpage';
 import { captureBlockCreationTarget, captureExistingDatabaseBlock } from '@/components/editor/utils/block-creation-target';
+import { insertDatabaseBlockWithLoading } from '@/components/editor/utils/loading-database-block';
 import { insertInlineEquation } from '@/components/editor/utils/math-equation';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { Button as OutlineButton } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
@@ -246,7 +255,7 @@ export function SlashPanel({
 }: {
   setEmojiPosition: (position: { top: number; left: number }) => void;
 }) {
-  const { isPanelOpen, panelPosition, closePanel, searchText, removeContent, openPanel } = usePanelContext();
+  const { isPanelOpen, panelPosition: origin, closePanel, searchText, removeContent, openPanel } = usePanelContext();
   const {
     addPage,
     openPageModal,
@@ -262,6 +271,8 @@ export function SlashPanel({
     updatePage,
   } = useEditorContext();
   const editorContext = useEditorContext();
+  const parentTemplate = useContext(TemplateParentContext);
+  const templateDraft = parentTemplate?.documentId === documentId ? parentTemplate.draft : undefined;
   const outline = useContext(AppOutlineContext);
   const confirmViewCreation = useAnchoredViewPrompt();
   const creationOwnerRef = useRef({ documentId, workspaceId, outline });
@@ -282,7 +293,8 @@ export function SlashPanel({
   const editor = useSlateStatic() as YjsEditor;
 
   const { t } = useTranslation();
-  const optionsRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
+  const [panelPosition, setPanelPosition] = useState(origin);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
   const selectedOptionRef = useRef<string | null>(null);
@@ -303,9 +315,33 @@ export function SlashPanel({
     return isPanelOpen(PanelType.Slash);
   }, [isPanelOpen]);
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (!menu || !origin) {
+      setPanelPosition(origin);
+      return;
+    }
+
+    // A banner can move the entire line without changing the Slate selection.
+    // Follow the block's displacement so typing more text never moves the menu sideways.
+    const root = ReactEditor.toDOMNode(editor, editor);
+    const block = root.ownerDocument.getSelection()?.anchorNode?.parentElement?.closest('[data-block-type]');
+    const reference = block && root.contains(block) ? block : root;
+    const initial = reference.getBoundingClientRect();
+
+    return autoUpdate(reference, menu, () => {
+      const rect = reference.getBoundingClientRect();
+      const top = origin.top + (rect.top - initial.top);
+      const left = origin.left + (rect.left - initial.left);
+
+      setPanelPosition((prev) => prev?.top === top && prev.left === left ? prev : { top, left });
+    });
+  }, [editor, menu, open, origin]);
+
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
-  // The picker stays open while a linked view is created or copied: one pick at a time.
+  // The picker stays open while a linked view is created: one pick at a time. A linked
+  // dashboard closes it at once, for a loading block in the document.
   const linkingRef = useRef(false);
 
   const getIsInsideAIMeeting = useCallback(() => {
@@ -511,7 +547,8 @@ export function SlashPanel({
 
       try {
         const name = t('document.plugins.database.newDatabase');
-        const response = layout === ViewLayout.Dashboard
+        const response =
+          layout === ViewLayout.Dashboard && !templateDraft
             ? await (() => {
                 if (!loadView || !bindViewSync || !deletePage || !createDatabaseView) {
                   throw new Error('Dashboard creation is not available right now');
@@ -581,6 +618,7 @@ export function SlashPanel({
       }
     },
     [
+      templateDraft,
       addPage,
       bindViewSync,
       createDatabaseView,
@@ -691,6 +729,12 @@ export function SlashPanel({
       }
 
       const { option, dashboard } = selection;
+      let pickerClosed = false;
+      const closePicker = () => {
+        pickerClosed = true;
+        linkingRef.current = false;
+        setLinkedPicker(null);
+      };
 
       linkingRef.current = true;
       try {
@@ -754,63 +798,86 @@ export function SlashPanel({
         const referencedName = prefix ? `${prefix} ${baseName}` : baseName;
         const sourceViewId = option.sourceViewId;
 
+        if (templateDraft) {
+          const slashBlockId = getBlockEntry(editor)?.[0].blockId;
+
+          if (!slashBlockId || !loadView) throw new Error('Linked template source unavailable');
+          const target = captureBlockCreationTarget(editor, slashBlockId);
+          const source = await loadView(sourceViewId);
+
+          target.assertCurrent();
+          const viewId = templateDraft.addLink(
+            source,
+            databaseId,
+            sourceViewId,
+            FOLDER_LAYOUTS.indexOf(linkedPicker.layout),
+            referencedName
+          );
+
+          target.replace((blockId) =>
+            turnInto(blockType, createDatabaseNodeData({ parentId: documentId, viewIds: [viewId], databaseId }), blockId)
+          );
+          return;
+        }
+
         if (linkedPicker.layout === ViewLayout.Dashboard) {
           if (!createDatabaseView) throw new Error('Dashboard creation is unavailable');
           const slashBlockId = getBlockEntry(editor)?.[0].blockId;
 
           if (!slashBlockId) throw new Error('The linked Dashboard insertion block is unavailable');
-          // The block where `/` was typed, even if the cursor moves while a copy is made.
-          const slashBlock = captureBlockCreationTarget(editor, slashBlockId);
+          const layout = linkedPicker.layout;
           // The database starts an empty dashboard. One of its dashboards starts a
           // copy of its widgets and global filters, with its own copies of the views
           // those widgets own, as a duplicated block does.
-          const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(linkedPicker.layout, {
-            requestViewId: documentId,
-            sourceViewId: dashboard?.view_id ?? sourceViewId,
-            duplicate: Boolean(dashboard),
-            payload: {
-              parent_view_id: documentId,
-              database_id: databaseId,
-              name: referencedName,
-              embedded: true,
-            },
-            createDatabaseView,
-            loadView,
-            loadViewMeta,
-            updatePage,
-            bindViewSync,
-            deletePage,
-            scheduleDeferredCleanup,
-          });
+          const createDashboard = async () => {
+            const { response, databaseUpdatePending } = await createLinkedDatabaseViewForLayout(layout, {
+              requestViewId: documentId,
+              sourceViewId: dashboard?.view_id ?? sourceViewId,
+              duplicate: Boolean(dashboard),
+              payload: {
+                parent_view_id: documentId,
+                database_id: databaseId,
+                name: referencedName,
+                embedded: true,
+              },
+              createDatabaseView,
+              loadView,
+              loadViewMeta,
+              updatePage,
+              bindViewSync,
+              deletePage,
+              scheduleDeferredCleanup,
+            });
 
-          if (databaseUpdatePending && response.database_update?.length && loadView) {
-            const databaseDoc = await loadView(response.view_id, false, false, { databaseId });
+            if (databaseUpdatePending && response.database_update?.length && loadView) {
+              const databaseDoc = await loadView(response.view_id, false, false, { databaseId });
 
-            applyYDoc(databaseDoc, new Uint8Array(response.database_update));
-          }
-
-          try {
-            slashBlock.replace((blockId) =>
-              turnInto(
-                blockType,
-                createDatabaseNodeData({ parentId: documentId, viewIds: [response.view_id], databaseId }),
-                blockId
-              )
-            );
-          } catch (error) {
-            // No block shows the new dashboard: remove it rather than leave it behind.
-            try {
-              await deletePage?.(response.view_id);
-            } catch (cleanupError) {
-              Log.warn('[SlashPanel] failed to remove a linked dashboard without a block', {
-                viewId: response.view_id,
-                error: cleanupError,
-              });
+              applyYDoc(databaseDoc, new Uint8Array(response.database_update));
             }
 
-            throw error;
-          }
+            return {
+              data: createDatabaseNodeData({ parentId: documentId, viewIds: [response.view_id], databaseId }),
+              discard: async () => {
+                try {
+                  await deletePage?.(response.view_id);
+                } catch (cleanupError) {
+                  Log.warn('[SlashPanel] failed to remove a linked dashboard without a block', {
+                    viewId: response.view_id,
+                    error: cleanupError,
+                  });
+                }
+              },
+            };
+          };
 
+          // A copy is a request per view the widgets own. The block where `/` was
+          // typed shows a loading block meanwhile, even if the cursor moves.
+          closePicker();
+          await insertDatabaseBlockWithLoading(editor, {
+            targetBlockId: slashBlockId,
+            insertLoading: (blockId) => turnInto(blockType, createLoadingDatabaseNodeData(documentId), blockId),
+            create: createDashboard,
+          });
           return;
         }
 
@@ -861,16 +928,15 @@ export function SlashPanel({
           },
         });
 
-      } catch (e) {
-        const error = e as Error;
-
-        notify.error(error.message);
+      } catch (error) {
+        notifyViewCreationError(error, t, (error as Error).message);
       } finally {
-        linkingRef.current = false;
-        setLinkedPicker(null);
+        // A picker that a loading block took over from may be open again, for another link.
+        if (!pickerClosed) closePicker();
       }
     },
     [
+      templateDraft,
       linkedPicker,
       createDatabaseView,
       deletePage,
@@ -1028,7 +1094,7 @@ export function SlashPanel({
         },
       },
       {
-        label: t('embedVideo'),
+        label: t('web.videoBlock.title'),
         key: 'video',
         icon: <VideoIcon />,
         group: SlashMenuGroupKey.Media,
@@ -1081,7 +1147,7 @@ export function SlashPanel({
       {
         label: t('document.slashMenu.name.bookmark', { defaultValue: 'Web bookmark' }),
         key: 'bookmark',
-        icon: <LinkIcon />,
+        icon: <BookmarkIcon />,
         group: SlashMenuGroupKey.Media,
         keywords: ['bookmark', 'web bookmark', 'link card', 'url card', 'link', 'bm'],
         onClick: () => {
@@ -1132,7 +1198,9 @@ export function SlashPanel({
         keywords: ['divider', 'line', 'separator', 'break', 'horizontal line', 'hr'],
         shortcut: '---',
         onClick: () => {
-          turnInto(BlockType.DividerBlock, {});
+          const dividerId = turnInto(BlockType.DividerBlock, {});
+
+          if (dividerId) CustomEditor.addBelowBlock(editor, dividerId, BlockType.Paragraph, {});
         },
       },
       {
@@ -1742,6 +1810,14 @@ export function SlashPanel({
         },
       },
       {
+        label: t('document.slashMenu.name.breadcrumb'),
+        key: 'breadcrumb',
+        icon: <BreadcrumbIcon />,
+        group: SlashMenuGroupKey.AdvancedBlocks,
+        keywords: ['breadcrumb', 'navigation', 'path', 'hierarchy'],
+        onClick: () => turnInto(BlockType.BreadcrumbBlock, {}),
+      },
+      {
         label: t('document.plugins.mathEquation.inline'),
         key: 'inlineMath', icon: <FormulaIcon />, group: SlashMenuGroupKey.Inline,
         keywords: ['inline', 'math', 'equation', 'formula', 'tex', 'latex'], shortcut: '$...$',
@@ -1899,6 +1975,7 @@ export function SlashPanel({
       searchText,
       isInsideSimpleTableCell,
       isInsideAIMeeting,
+      isTemplateDocument: Boolean(templateDraft),
     });
   }, [
     t,
@@ -1921,6 +1998,7 @@ export function SlashPanel({
     editor,
     getIsInsideAIMeeting,
     getIsInsideSimpleTableCell,
+    templateDraft,
     canCreateDashboard,
   ]);
 
@@ -1949,11 +2027,10 @@ export function SlashPanel({
   useEffect(() => {
     selectedOptionRef.current = selectedOption;
     if (!selectedOption) return;
-    const el = optionsRef.current?.querySelector(`[data-option-key="${selectedOption}"]`) as HTMLButtonElement | null;
+    const el = menu?.querySelector(`[data-option-key="${selectedOption}"]`) as HTMLButtonElement | null;
 
     // Scroll the option into view within the menu only, without affecting parent scroll containers
-    if (el && optionsRef.current) {
-      const menu = optionsRef.current;
+    if (el && menu) {
       const elOffsetTop = el.offsetTop;
       const elHeight = el.offsetHeight;
       const menuScrollTop = menu.scrollTop;
@@ -1968,7 +2045,7 @@ export function SlashPanel({
         menu.scrollTop = elOffsetTop + elHeight - menuHeight;
       }
     }
-  }, [selectedOption]);
+  }, [menu, selectedOption]);
 
   useEffect(() => {
     if (!open) return;
@@ -2084,7 +2161,7 @@ export function SlashPanel({
         onMouseDown={(e) => e.preventDefault()}
       >
         <div
-          ref={optionsRef}
+          ref={setMenu}
           className={
             'appflowy-scroller flex max-h-[400px] w-[320px] flex-col gap-2 overflow-y-auto overflow-x-hidden p-2'
           }

@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { AtomicCreationPendingError } from '@/application/atomic-creation';
 import { ERROR_CODE } from '@/application/constants';
+import { serializeVideoDocumentRequest } from '@/application/slate-yjs/utils/serialize-block-data';
 import {
   AccessLevel,
   CreateDatabaseViewPayload,
@@ -24,6 +25,7 @@ import {
   UpgradeDatabaseContainerResponse,
   ViewIconType,
   View,
+  ViewLayout,
 } from '@/application/types';
 import { assertViewCreationOnline } from '@/application/view-online-policy';
 import { getErrorMessage, isUnsupportedRouteError } from '@/utils/errors';
@@ -31,6 +33,7 @@ import { Log } from '@/utils/log';
 
 import { APIResponse, executeAPIRequest, executeAPIVoidRequest, getAxios } from './core';
 import { createDefaultPage, PageCreationActivation, usesDefaultPageCreation } from './page-default-creation';
+import { executeRetryLaterRequest } from './retry-later';
 import { getView } from './view-api';
 
 function isLosslessLegacyPermission(permission: SpacePermissionSettings): boolean {
@@ -158,18 +161,25 @@ export async function addAppPage(
 
   Log.debug('[addAppPage] request', { url, workspaceId, parentViewId, layout, name, prev_view_id });
 
+  const request = {
+    parent_view_id: parentViewId,
+    layout,
+    name,
+    page_data,
+    // The backend otherwise generates a different document-collab ID from
+    // an explicitly supplied folder-view ID. Keep both identities aligned
+    // so opening the returned view loads the document that was just created.
+    ...(view_id ? { view_id, collab_id: view_id } : {}),
+    prev_view_id,
+  };
+  const videoRequest = serializeVideoDocumentRequest(request);
   const response = await executeAPIRequest<CreatePageResponse>(() =>
-    getAxios()?.post<APIResponse<CreatePageResponse>>(url, {
-      parent_view_id: parentViewId,
-      layout,
-      name,
-      page_data,
-      // The backend otherwise generates a different document-collab ID from
-      // an explicitly supplied folder-view ID. Keep both identities aligned
-      // so opening the returned view loads the document that was just created.
-      ...(view_id ? { view_id, collab_id: view_id } : {}),
-      prev_view_id,
-    })
+    videoRequest === undefined
+      ? getAxios()?.post<APIResponse<CreatePageResponse>>(url, request)
+      : getAxios()?.post<APIResponse<CreatePageResponse>>(url, videoRequest, {
+          headers: { 'Content-Type': 'application/json' },
+          transformRequest: [(body: string) => body],
+        })
   );
 
   if (view_id) assertClientGeneratedId('page', view_id, response.view_id);
@@ -540,21 +550,40 @@ export async function updateSpace(workspaceId: string, payload: UpdateSpacePaylo
   return executeAPIVoidRequest(() => getAxios()?.patch<APIResponse>(url, data));
 }
 
+/**
+ * The server answers a new chart with RetryLater while it is still saving the database's last
+ * change, as when a copied dashboard creates one view after another. Up to 11 s of waiting.
+ */
+const CHART_CREATION_RETRY = { attempts: 10, maxDelayMs: 2_000 };
+
 export async function createDatabaseView(workspaceId: string, viewId: string, payload: CreateDatabaseViewPayload) {
   assertViewCreationOnline(payload.layout);
   const url = `/api/workspace/${workspaceId}/page-view/${viewId}/database-view`;
+  const request = {
+    parent_view_id: payload.parent_view_id,
+    prev_view_id: payload.prev_view_id,
+    database_id: payload.database_id,
+    layout: payload.layout,
+    name: payload.name,
+    embedded: payload.embedded ?? false,
+  };
 
   Log.debug('[createDatabaseView]', { url, workspaceId, viewId, payload });
 
+  if (payload.layout === ViewLayout.Chart) {
+    // The hosted service refuses a new chart that has no id of the client's. The id also makes
+    // a repeat safe, as it names the chart being created. A server that does not need one may
+    // still pick its own, so use the id it returns.
+    const chart = { ...request, view_id: uuidv4() };
+
+    return executeRetryLaterRequest<CreateDatabaseViewResponse>(
+      () => getAxios()?.post<APIResponse<CreateDatabaseViewResponse>>(url, chart),
+      CHART_CREATION_RETRY
+    );
+  }
+
   return executeAPIRequest<CreateDatabaseViewResponse>(() =>
-    getAxios()?.post<APIResponse<CreateDatabaseViewResponse>>(url, {
-      parent_view_id: payload.parent_view_id,
-      prev_view_id: payload.prev_view_id,
-      database_id: payload.database_id,
-      layout: payload.layout,
-      name: payload.name,
-      embedded: payload.embedded ?? false,
-    })
+    getAxios()?.post<APIResponse<CreateDatabaseViewResponse>>(url, request)
   );
 }
 

@@ -17,7 +17,7 @@ import {
   useFieldCellsByRowsSelector,
   useRowOrdersSelector,
 } from '@/application/database-yjs';
-import { CalculationType } from '@/application/database-yjs/database.type';
+import { CalculationType, RollupDisplayMode } from '@/application/database-yjs/database.type';
 import {
   useAddAdvancedFilterAndRebuild,
   useCalculateFieldDispatch,
@@ -716,6 +716,41 @@ describe('useRowOrdersSelector', () => {
     expect(result.current?.map((row) => row.id)).toEqual(['row-new', 'row-a', 'row-b']);
   });
 
+  it('renders Desktop linked views from canonical rows and follows placement edits', async () => {
+    const fixture = createDatabaseFixture();
+    const inline = addInlineView(fixture, fixture.rowOrders.toJSON());
+    const placements = new Y.Map<{ a: string; p: Uint8Array }>();
+
+    fixture.rowOrders.delete(0, fixture.rowOrders.length);
+    fixture.views.get(fixture.viewId).set(YjsDatabaseKey.row_placements, placements);
+    const { result } = renderHook(() => useRowOrdersSelector(), { wrapper: createWrapper(fixture) });
+    const ids = () => result.current?.map((row) => row.id);
+
+    await waitFor(() => expect(ids()).toEqual(['row-c', 'row-a', 'row-b']));
+    act(() => {
+      placements.set('row-a', { a: '', p: new Uint8Array([9, 1]) });
+      placements.set('row-b', { a: '', p: new Uint8Array([5, 1]) });
+    });
+    await waitFor(() => expect(ids()).toEqual(['row-b', 'row-a', 'row-c']));
+
+    act(() => {
+      placements.set('row-b', { a: 'row-a', p: new Uint8Array([1]) });
+      placements.set('row-c', { a: 'missing', p: new Uint8Array([1]) });
+    });
+    await waitFor(() => expect(ids()).toEqual(['row-a', 'row-c', 'row-b']));
+
+    act(() => {
+      fixture.databaseDoc.transact(() => {
+        const first = inline.get(0);
+
+        inline.delete(0);
+        inline.insert(0, [{ ...first, is_deleted: true }]);
+      });
+    });
+    await waitFor(() => expect(ids()).toEqual(['row-a', 'row-b']));
+    expect(fixture.rowOrders.length).toBe(0);
+  });
+
   it('updates linked-view visibility immediately when the inline tombstone changes', async () => {
     const fixture = createDatabaseFixture();
     const inlineRowOrders = addInlineView(fixture, fixture.rowOrders.toJSON());
@@ -755,7 +790,7 @@ describe('useRowOrdersSelector', () => {
   it('reconciles all-view row-order changes once per Yjs transaction', async () => {
     const fixture = createDatabaseFixture();
     const inlineRowOrders = addInlineView(fixture, fixture.rowOrders.toJSON());
-    const materializeSpy = jest.spyOn(rowOrderVisibility, 'materializeVisibleRowOrders');
+    const materializeSpy = jest.spyOn(rowOrderVisibility, 'readVisibleRowOrders');
     const { result } = renderHook(() => useRowOrdersSelector(), {
       wrapper: createWrapper(fixture),
     });
@@ -1264,6 +1299,36 @@ describe('useRowOrdersSelector row search (WP09 §1.2)', () => {
       search.setQuery('');
       await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
       expect(users).toHaveBeenLastCalledWith(false);
+    }
+  );
+
+  it.each([RollupDisplayMode.OriginalList, RollupDisplayMode.UniqueList])(
+    'loads names for an attribution rollup without a direct author field (mode %s)',
+    async (mode) => {
+      const fixture = createDatabaseFixture();
+      const rollup = createRollupField('authors');
+
+      fixture.fields.set('authors', rollup);
+      rollup.get(YjsDatabaseKey.type_option)?.get(String(FieldType.Rollup))?.set(YjsDatabaseKey.show_as, mode);
+      const member = { uid: '101', name: 'Alice' } as MentionablePerson;
+      const users = jest.spyOn(mentionableUsers, 'useMentionableUsersWithAutoFetch').mockReturnValue({
+        users: [],
+        usersByUid: new Map(),
+        loading: false,
+      });
+
+      jest.spyOn(rollupCache, 'readRollupCellSync').mockImplementation(({ rowId }) =>
+        rowId === 'row-a'
+          ? { value: '101, 9007199254740991', list: ['101', '9007199254740991'], targetFieldType: FieldType.CreatedBy }
+          : { value: '' }
+      );
+      const search = renderSearch(fixture, { query: 'Alice, AppFlowy Automation' });
+
+      expect(users).toHaveBeenLastCalledWith(true);
+      await waitFor(() => expect(search.ids()).toEqual([]));
+      users.mockReturnValue({ users: [member], usersByUid: new Map([['101', member]]), loading: false });
+      search.rerender();
+      await waitFor(() => expect(search.ids()).toEqual(['row-a']));
     }
   );
 

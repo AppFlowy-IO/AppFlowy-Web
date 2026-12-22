@@ -63,6 +63,7 @@ import {
   calculatePointFromParentOffset,
   slatePointToRelativePosition,
 } from './positions';
+import { tableRange } from './simple-table-range';
 
 export function ensureBlockText(editor: YjsEditor) {
   const { selection } = editor;
@@ -229,6 +230,27 @@ export function removeRangeWithTxn(editor: YjsEditor, sharedRoot: YSharedRoot, r
   const { startBlock, endBlock, middleBlocks, startRange, endRange } = getAffectedBlocks(editor, range);
   const operations: (() => void)[] = [];
   const isSameBlock = startBlock[0].blockId === endBlock[0].blockId;
+
+  // A range ending at the next paragraph's start excludes its text. Keep its
+  // Y.Text attached so concurrent edits to that paragraph survive the deletion.
+  if (
+    !isSameBlock &&
+    startBlock[0].type === BlockType.Paragraph &&
+    endBlock[0].type === BlockType.Paragraph &&
+    Path.isSibling(startBlock[1], endBlock[1]) &&
+    Editor.isStart(editor, startRange.anchor, startBlock[1]) &&
+    Range.isCollapsed(endRange)
+  ) {
+    Transforms.select(editor, endRange.focus);
+    for (const [block, path] of [startBlock, ...middleBlocks]) {
+      if (Path.isSibling(path, endBlock[1])) {
+        operations.push(() => deleteBlock(sharedRoot, block.blockId as string));
+      }
+    }
+
+    executeOperations(sharedRoot, operations, 'removeRange');
+    return;
+  }
 
   operations.push(() => {
     deleteSlateRangeInBlock(sharedRoot, editor, startBlock[0], startRange);
@@ -626,9 +648,31 @@ export function handleLiftBlockOnBackspaceAndEnterWithTxn(
   return false;
 }
 
-export function handleMergeBlockBackwardWithTxn(editor: YjsEditor, node: Element, point: Point) {
-  const operations: (() => void)[] = [];
+function mergeAtBoundary(
+  editor: YjsEditor,
+  source: Element,
+  target: Element,
+  boundary: Point,
+  operation: 'deleteBlockBackward' | 'deleteBlockForward'
+) {
   const sharedRoot = getSharedRoot(editor);
+
+  // The Yjs transaction appends the source text to the target. Keep the
+  // caret on the left of that insertion as Slate applies the change.
+  const join = Editor.pointRef(editor, boundary, { affinity: 'backward' });
+
+  try {
+    executeOperations(sharedRoot, [() => mergeBlocks(sharedRoot, source, target)], operation);
+  } finally {
+    const caret = join.unref();
+
+    if (caret) Transforms.select(editor, caret);
+  }
+}
+
+export function handleMergeBlockBackwardWithTxn(editor: YjsEditor, node: Element, point: Point) {
+  let target: Element;
+  let boundary: Point;
 
   // Prevent merging across table cell boundaries
   const currentBlockId = (node as Element & { blockId?: string }).blockId;
@@ -682,39 +726,34 @@ export function handleMergeBlockBackwardWithTxn(editor: YjsEditor, node: Element
     }
 
     const [, prevPath] = prevText as NodeEntry<Element>;
-    const prevPoint = Editor.end(editor, prevPath);
 
-    if (!prevPoint) {
+    boundary = Editor.end(editor, prevPath);
+
+    if (!boundary) {
       throw new Error('prevPoint not found');
     }
 
-    const target = editor.above({
-      at: prevPoint,
+    const entry = editor.above({
+      at: boundary,
       match: (n) => !Editor.isEditor(n) && Element.isElement(n) && n.blockId !== undefined,
     });
 
-    if (!target) {
+    if (!entry) {
       throw new Error('target not found');
     }
 
-    const [targetNode] = target as NodeEntry<Element>;
-
-    Transforms.select(editor, prevPoint);
-
-    operations.push(() => {
-      mergeBlocks(sharedRoot, node, targetNode);
-    });
+    target = entry[0] as Element;
   } catch (e) {
     // at the beginning of the document
     console.info('at the beginning of the document');
+    return;
   }
 
-  executeOperations(sharedRoot, operations, 'deleteBlockBackward');
+  mergeAtBoundary(editor, node, target, boundary, 'deleteBlockBackward');
 }
 
 export function handleMergeBlockForwardWithTxn(editor: YjsEditor, node: Element, point: Point) {
-  const operations: (() => void)[] = [];
-  const sharedRoot = getSharedRoot(editor);
+  let source: Element;
 
   // Prevent merging across table cell boundaries
   const currentBlockId = (node as Element & { blockId?: string }).blockId;
@@ -753,26 +792,23 @@ export function handleMergeBlockForwardWithTxn(editor: YjsEditor, node: Element,
       throw new Error('nextPoint not found');
     }
 
-    const source = editor.above({
+    const entry = editor.above({
       at: nextPoint,
       match: (n) => !Editor.isEditor(n) && Element.isElement(n) && n.blockId !== undefined,
     });
 
-    if (!source) {
+    if (!entry) {
       throw new Error('source not found');
     }
 
-    const [sourceNode] = source as NodeEntry<Element>;
-
-    operations.push(() => {
-      mergeBlocks(sharedRoot, sourceNode, node);
-    });
+    source = entry[0] as Element;
   } catch (e) {
     // at the end of the document
     console.info('at the end of the document');
+    return;
   }
 
-  executeOperations(sharedRoot, operations, 'deleteBlockForward');
+  mergeAtBoundary(editor, source, node, point, 'deleteBlockForward');
 }
 
 export function preventIndentNode(editor: YjsEditor, blockId: string) {
@@ -1084,6 +1120,9 @@ export function getSelectionTexts(editor: ReactEditor) {
 
   if (!selection) return [];
 
+  const cells = tableRange(editor);
+
+  if (cells) return cells.flatMap(row => row.flatMap(cell => Array.from(Node.texts(cell.node), ([text]) => text)));
   const texts: Text[] = [];
 
   const isExpanded = Range.isExpanded(selection);

@@ -14,13 +14,14 @@ import { createDatabaseNodeData } from '@/components/editor/components/blocks/da
 import { SimpleTableNode } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
+import { Button } from '@/components/ui/button';
 import { getErrorMessage } from '@/utils/errors';
 
 import { isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 import { replaceSimpleTable, simpleTableCsv, simpleTableTextRows } from './SimpleTable.convert';
 import { resizeSimpleTable } from './SimpleTable.layout';
-import { SimpleTableMenuItem } from './SimpleTableContextMenu';
 import { SimpleTableMenuIcons } from './SimpleTableMenuIcons';
+import { TableAlignmentMenu } from './TableAlignmentMenu';
 
 export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string; onClose: () => void }) {
   const editor = useSlateStatic() as YjsEditor;
@@ -112,54 +113,87 @@ export function SimpleTableBlockControls({ blockId, onClose }: { blockId: string
 
   return (
     <>
-      <Divider className="my-1" />
-      <SimpleTableMenuItem action={{
-        label: label('setToPageWidth'), icon: SimpleTableMenuIcons.setPageWidth,
-        onClick: () => { resizeSimpleTable(editor, blockId, 'page'); onClose(); },
-      }} />
-      <SimpleTableMenuItem action={{
-        label: label('distributeColumnsWidth'), icon: SimpleTableMenuIcons.distribute,
-        onClick: () => { resizeSimpleTable(editor, blockId, 'even'); onClose(); },
-      }} />
-      <Divider className="my-1" />
-      <SimpleTableMenuItem action={{
-        label: label('align'), icon: SimpleTableMenuIcons.align, alignPicker: true,
-        onClick: () => undefined,
-        onSelectAlign: (align: TableAlignType) => {
+      <Divider className='my-2' />
+      <Button
+        variant='ghost'
+        className='justify-start'
+        onClick={() => {
+          resizeSimpleTable(editor, blockId, 'page');
+          onClose();
+          ReactEditor.focus(editor);
+        }}
+      >
+        {SimpleTableMenuIcons.setPageWidth}
+        {label('setToPageWidth')}
+      </Button>
+      <Button
+        variant='ghost'
+        className='justify-start'
+        onClick={() => {
+          resizeSimpleTable(editor, blockId, 'even');
+          onClose();
+          ReactEditor.focus(editor);
+        }}
+      >
+        {SimpleTableMenuIcons.distribute}
+        {label('distributeColumnsWidth')}
+      </Button>
+      <Divider className='my-2' />
+      <TableAlignmentMenu
+        label={label('align')}
+        table={currentTable()}
+        onSelect={(align: TableAlignType) => {
           const table = currentTable();
 
           if (!table) return;
           const rows = table.children.filter(isSimpleTableRowNode);
-          const rowAligns = Object.fromEntries(rows.map((_, index) => [index, align]));
-          const columnAligns = Object.fromEntries((rows[0]?.children.filter(isSimpleTableCellNode) ?? []).map((_, index) => [index, align]));
+          const value = align.toLowerCase();
+          const rowAligns = Object.fromEntries(rows.map((_, index) => [index, value]));
+          const columnAligns = Object.fromEntries(
+            (rows[0]?.children.filter(isSimpleTableCellNode) ?? []).map((_, index) => [index, value])
+          );
 
           CustomEditor.updateTableData(editor, blockId, { row_aligns: rowAligns, column_aligns: columnAligns });
           onClose();
-        },
-      }} />
-      <Divider className="my-1" />
-      <SimpleTableMenuItem action={{
-        label: converting ? 'Converting to database…' : 'Turn into database',
-        icon: SimpleTableMenuIcons.turnInto, disabled: converting || !loadViewMeta,
-        onClick: () => { void convertToDatabase(); },
-      }} />
-      <SimpleTableMenuItem action={{
-        label: 'Convert to text', icon: SimpleTableMenuIcons.convertText, disabled: converting,
-        onClick: () => {
+          ReactEditor.focus(editor);
+        }}
+      />
+      <Divider className='my-2' />
+      <Button
+        variant='ghost'
+        className='justify-start'
+        disabled={converting || !loadViewMeta}
+        onClick={() => void convertToDatabase()}
+      >
+        {SimpleTableMenuIcons.turnInto}
+        {converting ? 'Converting to database…' : 'Turn into database'}
+      </Button>
+      <Button
+        variant='ghost'
+        className='justify-start'
+        disabled={converting}
+        onClick={() => {
           const table = currentTable();
 
           if (!table) return;
-          const content = simpleTableTextRows(table).map((row) => ({
-            type: BlockType.Paragraph, data: {},
-            children: [{ type: YjsEditorKey.text, children: [{ text: row.join('\t') }] }],
-          } as Element));
+          const content = simpleTableTextRows(table).map(
+            (row) =>
+              ({
+                type: BlockType.Paragraph,
+                data: {},
+                children: [{ type: YjsEditorKey.text, children: [{ text: row.join('\t') }] }],
+              } as Element)
+          );
 
           const [firstBlockId] = replaceSimpleTable(editor, blockId, content);
 
           onClose();
           focusReplacementBlock(firstBlockId);
-        },
-      }} />
+        }}
+      >
+        {SimpleTableMenuIcons.convertText}
+        Convert to text
+      </Button>
     </>
   );
 }

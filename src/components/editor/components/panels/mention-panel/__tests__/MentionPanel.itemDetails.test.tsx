@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { ReactNode } from 'react';
+import { type ComponentProps, ReactNode } from 'react';
 import { createEditor, Editor, Transforms } from 'slate';
 import { Editable, Slate, withReact } from 'slate-react';
 
@@ -251,12 +251,12 @@ async function advance(ms: number) {
   });
 }
 
-function renderPanel() {
+function renderPanel(props: ComponentProps<typeof MentionPanel> = {}) {
   const editor = Object.assign(withReact(createEditor()), { flushLocalChanges: jest.fn() });
   const tree = () => (
     <Slate editor={editor} initialValue={[{ type: 'paragraph', children: [{ text: '@' }] }]}>
       <Editable data-testid='editor' />
-      <MentionPanel notifyOnInsert={false} />
+      <MentionPanel notifyOnInsert={false} {...props} />
     </Slate>
   );
   const view = render(tree());
@@ -265,11 +265,15 @@ function renderPanel() {
 }
 
 /** Opens the picker on `query` (the bare `@` when empty) and lets its answers arrive. */
-async function openPanel(search: ReturnType<typeof createSearch>, query = '') {
+async function openPanel(
+  search: ReturnType<typeof createSearch>,
+  query = '',
+  props?: ComponentProps<typeof MentionPanel>
+) {
   mockEditorContext.searchMentions = search;
   mockPanelContext.searchText = '';
 
-  const view = renderPanel();
+  const view = renderPanel(props);
 
   await advance(100);
   if (query) {
@@ -729,6 +733,61 @@ describe('MentionPanel item details (MEN-WEB-13)', () => {
 
       expect(zebra.getAttribute('data-fresh')).toBe('true');
       expect(chipOf(zebra)).toBe('Created just now');
+    });
+  });
+
+  describe('for a host that hides the addresses of people', () => {
+    // Cloud titles a person whose name is blank by their address, and names them by it.
+    const nameless = rosterEntry(2, 'Eva');
+    const namelessItem = personItem(nameless, {
+      title: nameless.email,
+      mention: {
+        type: MentionTargetKind.Person,
+        person_id: nameless.person_id,
+        person_name: nameless.email,
+        page_id: 'doc',
+      },
+    });
+
+    it.each([
+      ['with the item details', true],
+      ['without them', false],
+    ])('lists people by name alone, %s', async (_details, details) => {
+      localStorage.setItem(MENTION_ITEM_DETAILS_OVERRIDE_KEY, String(details));
+      const ada = rosterEntry(1, 'Ada');
+
+      await openPanel(
+        createSearch(() => answerOf(section(MentionSearchSectionKind.People, [personItem(ada), namelessItem]))),
+        '',
+        { hidePersonAddresses: true }
+      );
+
+      expect(row('Ada').textContent).toBe('AdaAda');
+      // A person without a name is no address either.
+      expect(row('Anonymous').textContent).toBe('AnonymousAnonymous');
+      expect(document.body.textContent).not.toContain('@appflowy.io');
+      expect(document.body.innerHTML).not.toContain('@appflowy.io');
+    });
+
+    it('still picks the person, as the menu hands them over', async () => {
+      localStorage.setItem(MENTION_ITEM_DETAILS_OVERRIDE_KEY, 'false');
+      const view = await openPanel(
+        createSearch(() => answerOf(section(MentionSearchSectionKind.People, [namelessItem]))),
+        '',
+        { hidePersonAddresses: true }
+      );
+
+      await act(async () => {
+        Transforms.select(view.editor, Editor.end(view.editor, []));
+      });
+      await act(async () => {
+        fireEvent.click(row('Anonymous'));
+      });
+
+      // Only what the row shows changed. The host decides what to make of a name that is an address.
+      const [, mark] = mockAddMark.mock.calls[0] as [unknown, { value: Record<string, unknown> }];
+
+      expect(mark.value).toMatchObject({ person_id: nameless.person_id, person_name: nameless.email });
     });
   });
 });

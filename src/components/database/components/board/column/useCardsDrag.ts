@@ -22,17 +22,12 @@ type State = { type: StateType.IDLE } | { type: StateType.IS_CARD_OVER };
 const idle: State = { type: StateType.IDLE };
 const isCardOver: State = { type: StateType.IS_CARD_OVER };
 
-export function useCardsDrag(columnId: string, rows: Row[]) {
+export function useCardDropTarget(columnId: string) {
   const { instanceId, registerColumn, sorted } = useBoardDragContext();
   const columnInnerRef = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<State>(idle);
-  const stableItems = useRef(rows);
   const readOnly = useReadOnly();
   const cleanupRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    stableItems.current = rows;
-  }, [rows]);
 
   useEffect(() => {
     if (!columnInnerRef.current || readOnly) {
@@ -63,6 +58,17 @@ export function useCardsDrag(columnId: string, rows: Row[]) {
       cleanupRef.current = null;
     };
   }, [readOnly, columnId, instanceId, registerColumn, sorted]);
+
+  return { columnInnerRef, state };
+}
+
+export function useCardsDrag(columnId: string, rows: Row[]) {
+  const { columnInnerRef, state } = useCardDropTarget(columnId);
+  const stableItems = useRef(rows);
+
+  useEffect(() => {
+    stableItems.current = rows;
+  }, [rows]);
 
   const getCardIndex = useCallback((rowId: string) => {
     return stableItems.current.findIndex((item) => item.id === rowId);

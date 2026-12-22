@@ -15,15 +15,14 @@ jest.mock('@/application/slate-yjs/command', () => ({ CustomEditor: {
 
 const node: SimpleTableNode = { blockId: 'table', type: BlockType.SimpleTableBlock, data: {}, children: [] };
 const frames = new Map<number, FrameRequestCallback>();
-const mutationObservers: { callback: MutationCallback; disconnect: jest.Mock }[] = [];
-const resizeObservers: { callback: ResizeObserverCallback; disconnect: jest.Mock }[] = [];
+const resizeObservers: { callback: ResizeObserverCallback; observe: jest.Mock; disconnect: jest.Mock }[] = [];
 const originalResizeObserver = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
 
 function Harness({ readOnly = false, tableNode = node }: { readOnly?: boolean; tableNode?: SimpleTableNode }) {
   const context: SimpleTableContextValue = {
     tableNode, rowCount: 2, columnCount: 2, cellPositionById: new Map(),
     isHoveringTable: true, hoveringCell: null, readOnly,
-    setHoveringCell: jest.fn(), isMenuOpen: false, setIsMenuOpen: jest.fn(),
+    setHoveringCell: jest.fn(), interaction: null, setInteraction: jest.fn(),
   };
 
   return (
@@ -39,7 +38,6 @@ function Harness({ readOnly = false, tableNode = node }: { readOnly?: boolean; t
 describe('Simple table add-button lifecycle', () => {
   beforeEach(() => {
     frames.clear();
-    mutationObservers.length = 0;
     resizeObservers.length = 0;
     mockEditor.readOnly = false;
     let nextFrame = 0;
@@ -49,12 +47,7 @@ describe('Simple table add-button lifecycle', () => {
       return nextFrame;
     });
     jest.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => { frames.delete(id); });
-    jest.spyOn(window, 'MutationObserver').mockImplementation((callback) => {
-      const observer = { callback, observe: jest.fn(), disconnect: jest.fn(), takeRecords: () => [] };
-
-      mutationObservers.push(observer);
-      return observer;
-    });
+    jest.spyOn(window, 'MutationObserver');
     Object.defineProperty(window, 'ResizeObserver', { configurable: true, writable: true, value: jest.fn((callback) => {
       const observer = { callback, observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn() };
 
@@ -91,23 +84,23 @@ describe('Simple table add-button lifecycle', () => {
   });
 
   it('keeps its observers attached when table data changes without changing the table identity', () => {
-    const { rerender } = render(<Harness />);
+    const { container, rerender } = render(<Harness />);
 
     rerender(<Harness tableNode={{ ...node, data: { enable_header_row: true } }} />);
-    expect(mutationObservers).toHaveLength(1);
+    expect(window.MutationObserver).not.toHaveBeenCalled();
     expect(resizeObservers).toHaveLength(1);
-    expect(mutationObservers[0].disconnect).not.toHaveBeenCalled();
+    expect(resizeObservers[0].observe).toHaveBeenCalledWith(container.querySelector('table'));
+    expect(resizeObservers[0].observe).toHaveBeenCalledWith(container.querySelector('.simple-table-scroll-container'));
     expect(resizeObservers[0].disconnect).not.toHaveBeenCalled();
   });
 
   it('disconnects observers and cancels queued measurements and scrolling when unmounted', () => {
     const { container, unmount } = render(<Harness />);
 
-    act(() => mutationObservers[0].callback([], {} as MutationObserver));
+    act(() => resizeObservers[0].callback([], {} as ResizeObserver));
     fireEvent.click(container.querySelector('.simple-table-add-col-btn')!);
     expect(frames.size).toBe(2);
     unmount();
-    expect(mutationObservers[0].disconnect).toHaveBeenCalledTimes(1);
     expect(resizeObservers[0].disconnect).toHaveBeenCalledTimes(1);
     expect(frames.size).toBe(0);
   });

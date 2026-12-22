@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Element, Node } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
 
+import { WEB_LIVE_MEETINGS_ENABLED } from '@/application/integrations/meeting-start';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { BlockType } from '@/application/types';
@@ -190,6 +191,7 @@ export const AIMeetingBlock = memo(
         meetingEnabled,
       });
 
+      const isEmptyMeeting = !data.transcript_id && !hasSummary && !hasSource;
       const importer = useAIMeetingImport({
         blockId: node.blockId,
         data,
@@ -197,18 +199,14 @@ export const AIMeetingBlock = memo(
         // Flutter's Transcript position once the imported transcript exists.
         transcriptTabIndex: getFlutterTabKeys({ summary: summaryHasBlocks, transcript: true }).indexOf('transcript'),
         hasTranscript,
+        isEmptyMeeting,
         readOnly,
         enabled: regenerate.isAIEnabled && meetingEnabled,
         onFinished: () => {
           void regenerate.handleTranscriptReady();
         },
       });
-      const showWelcome =
-        !importer.busy &&
-        !regenerate.isRegeneratingSummary &&
-        !data.transcript_id &&
-        !hasSummary &&
-        !hasSource;
+      const showWelcome = isEmptyMeeting && !importer.busy && !regenerate.isRegeneratingSummary;
 
       // --- Tabs ---
       const availableTabs = useMemo(() => {
@@ -418,7 +416,7 @@ export const AIMeetingBlock = memo(
               )}
               {!hasSummary && summaryControl}
             </div>
-            {!readOnly && regenerate.isAIEnabled && meetingEnabled && workspaceId && viewId && (
+            {WEB_LIVE_MEETINGS_ENABLED && !readOnly && regenerate.isAIEnabled && meetingEnabled && workspaceId && viewId && (
               <AIMeetingRecording
                 key={`${workspaceId}:${viewId}:${node.blockId}`}
                 workspaceId={workspaceId}
@@ -426,6 +424,7 @@ export const AIMeetingBlock = memo(
                 blockId={node.blockId}
                 transcriptBlockId={(sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId}
                 pendingDuration={data.pending_billing_duration}
+                language={importer.language}
                 hideStartButton
                 onFinished={() => {
                   void regenerate.handleTranscriptReady();

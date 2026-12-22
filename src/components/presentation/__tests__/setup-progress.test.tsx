@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
@@ -14,8 +15,6 @@ jest.mock('../presentation-client', () => ({
   reviewPresentationTemplate: jest.fn(),
 }));
 jest.mock('../server-client', () => ({ findReusableResult: jest.fn() }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('../PresentationSettingsDropdown', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -45,10 +44,8 @@ function setupProps(): SlidesWorkflowProps {
       serverSource: {},
     },
     options: {
-      designMode: 'theme',
+      designMode: 'auto',
       audience: '',
-      slideCount: 6,
-      slideCountMode: 'auto',
       instructions: '',
       includeProperties: false,
       allowWebSearch: false,
@@ -60,7 +57,6 @@ function setupProps(): SlidesWorkflowProps {
     onGenerate: jest.fn(),
     canGenerate: true,
     remainingSlides: 100,
-    maxSlides: 100,
     onStage: jest.fn(),
   } as unknown as SlidesWorkflowProps;
 }
@@ -86,7 +82,7 @@ test('opening settings and changing options do not analyze sources before Genera
     expect(generateButton().disabled).toBe(false);
 
     fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
-    fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides' } });
     await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
     expect(assessPresentation).not.toHaveBeenCalled();
 
@@ -94,12 +90,35 @@ test('opening settings and changing options do not analyze sources before Genera
     await act(async () => { await Promise.resolve(); });
     expect(assessPresentation).toHaveBeenCalledTimes(1);
     expect(assessPresentation).toHaveBeenCalledWith(expect.objectContaining({
-      options: expect.objectContaining({ allowWebSearch: true, slideCount: 4 }),
+      options: expect.objectContaining({ allowWebSearch: true, instructions: 'Use 4 slides' }),
     }), expect.any(AbortSignal));
     expect(base.onGenerate).toHaveBeenCalledTimes(1);
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('older instructions stay editable and generation resumes once they fit', () => {
+  const base = setupProps();
+  const saved = 'a'.repeat(1002);
+  const Setup = () => {
+    const [options, onOptions] = React.useState({ ...base.options, instructions: saved });
+
+    return <SlideGenerationSetup props={{ ...base, options, onOptions }} />;
+  };
+
+  render(<Setup />);
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Additional instructions' });
+
+  expect(field.value).toBe(saved);
+  expect(screen.getByRole('alert').textContent).toContain('1,000 characters');
+  expect(generateButton().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: saved.slice(1) } });
+  expect(field.value).toBe(saved.slice(1));
+  expect(generateButton().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: saved.slice(2) } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(generateButton().disabled).toBe(false);
 });
 
 test('web search requires an explicit toggle and preserves the other generation settings', () => {
@@ -134,8 +153,8 @@ test('a failed source preparation can be retried without assessing or submitting
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry analysis' })); });
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(assessPresentation).toHaveBeenCalledTimes(1);
-  expect(base.onGenerate).toHaveBeenCalledWith(undefined, {
-    source: base.snapshot, options: base.options, style: base.style,
+  expect(base.onGenerate).toHaveBeenCalledWith({
+    source: base.snapshot, options: base.options, style: expect.objectContaining({ id: '', name: '' }),
   });
 });
 
@@ -175,7 +194,7 @@ test('web search assessments stay separate, ignore late opted-in replies and reu
     fireEvent.click(generateButton());
     await settle();
     expect(assess.mock.calls[1][0]).toMatchObject({ options: { allowWebSearch: true }, source: { revision: 'researched' } });
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generating…' }).disabled).toBe(true);
+    expect(generateButton().disabled).toBe(true);
     toggle();
     await settle();
     expect(generateButton().disabled).toBe(false);
@@ -190,8 +209,6 @@ test('web search assessments stay separate, ignore late opted-in replies and reu
     expect(assess).toHaveBeenCalledTimes(3);
     expect(cache.size).toBe(2);
 
-    fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
-    await settle();
     toggle();
     await settle();
     fireEvent.click(generateButton());
@@ -219,9 +236,10 @@ test('clicking Generate disables duplicate submission and shows source analysis 
 
     expect(progress.getAttribute('role')).toBe('status');
     expect(progress.closest('footer')).not.toBeNull();
-    const pending = screen.getByRole<HTMLButtonElement>('button', { name: 'Generating…' });
+    const pending = generateButton();
 
     expect(pending.disabled).toBe(true);
+    expect(pending.getAttribute('aria-busy')).toBe('true');
     fireEvent.click(pending);
     expect(assessPresentation).toHaveBeenCalledTimes(1);
 
@@ -236,22 +254,91 @@ test('clicking Generate disables duplicate submission and shows source analysis 
   }
 });
 
-test('while generating, the footer says the presentation is being generated', async () => {
+test('the active job controls the footer even if a background lookup has a match', () => {
+  const props = setupProps();
+
+  // A restored panel can learn about the active job before it loads the source.
+  props.snapshot = { ...props.snapshot, serverSource: undefined };
+
+  const reuse = { available: true, checking: false, onOpen: jest.fn(), onRetry: jest.fn() };
+  const setup = (generationStage?: SlidesWorkflowProps['generationStage']) => (
+    <SlideGenerationSetup props={{ ...props, generationStage, reuse }} scope={{ workspaceId: 'workspace', pageId: 'page' }} />
+  );
+  const view = render(setup('submitting'));
+
+  expect(screen.getByText('Preparing your presentation…').closest('footer')).not.toBeNull();
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.queryByText('Generating…')).toBeNull();
+  expect(screen.queryByText('Analyzing your sources…')).toBeNull();
+  view.rerender(setup('queued'));
+  expect(screen.getByRole('status').textContent).toBe('Your presentation is queued…');
+  view.rerender(setup('running'));
+  expect(screen.getByRole('status').textContent).toBe('Writing your slides…');
+  expect(screen.queryByText('Add some document content before generating.')).toBeNull();
+  expect(generateButton().disabled).toBe(true);
+  expect(screen.queryByRole('timer')).toBeNull();
+  for (const [stage, message] of [
+    ['writing', 'Writing your slides…'],
+    ['retrying', 'Temporary interruption. Retrying shortly…'],
+    ['resuming', 'Resuming your presentation…'],
+    ['correcting', 'Correcting your slides…'],
+    ['reviewing', 'Checking slide layouts…'],
+    ['comparing', 'Comparing slide designs…'],
+  ] as const) {
+    view.rerender(setup(stage));
+    expect(screen.getByRole('status').textContent).toBe(message);
+    expect(generateButton().disabled).toBe(true);
+  }
+
+  view.rerender(setup('validating'));
+  expect(screen.getByRole('status').textContent).toBe('Saving your presentation…');
+  view.rerender(setup('succeeded'));
+  expect(screen.getByRole('status').textContent).toBe('Opening your presentation…');
+  view.rerender(setup());
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByText('Add some document content before generating.')).toBeTruthy();
+});
+
+test('the footer offers to close after 30 seconds across job stages and resets for the next generation', () => {
   jest.useFakeTimers();
   try {
-    jest.mocked(assessPresentation).mockResolvedValue(clear);
-    render(<SlideGenerationSetup props={setupProps()} scope={{ workspaceId: 'workspace', pageId: 'page' }} busy />);
-    await act(async () => {
-      jest.advanceTimersByTime(400);
-    });
+    const props = setupProps();
+    const setup = (generationStage?: SlidesWorkflowProps['generationStage']) => (
+      <SlideGenerationSetup props={{ ...props, generationStage }} scope={{ workspaceId: 'workspace', pageId: 'page' }} />
+    );
+    const hint = 'You can close this dialog and come back later. We’ll keep working on your slides in the background.';
+    const view = render(setup('opening'));
 
-    expect(screen.getByText('Generating your presentation…').closest('footer')).not.toBeNull();
-    expect(screen.queryByText('Analyzing your sources…')).toBeNull();
+    act(() => { jest.advanceTimersByTime(30_000); });
+    expect(screen.queryByText(hint)).toBeNull();
+    view.rerender(setup('queued'));
+    act(() => { jest.advanceTimersByTime(10_000); });
+    view.rerender(setup('writing'));
+    act(() => { jest.advanceTimersByTime(19_999); });
+    expect(screen.queryByText(hint)).toBeNull();
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(screen.getByRole('status').contains(screen.getByText(hint))).toBe(true);
+    expect(screen.getByText('Writing your slides…')).toBeTruthy();
+    view.rerender(setup('reviewing'));
+    expect(screen.getByText(hint)).toBeTruthy();
+    view.rerender(setup('succeeded'));
+    expect(screen.queryByText(hint)).toBeNull();
+    view.rerender(setup());
+    view.rerender(setup('running'));
+    expect(screen.queryByText(hint)).toBeNull();
   } finally {
     jest.useRealTimers();
   }
 });
 
+test('opening a known result retains Open at zero allowance while the background lookup is paused', () => {
+  const props = { ...setupProps(), isPro: false, remainingSlides: 0, canGenerate: false, generationStage: 'opening' as const };
+
+  render(<SlideGenerationSetup props={props} scope={{ workspaceId: 'workspace', pageId: 'page' }} />);
+  expect(screen.getByRole('status').textContent).toBe('Opening your presentation…');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open presentation' }).disabled).toBe(true);
+  expect(screen.queryByText('Slide limit reached')).toBeNull();
+});
 
 test('saved results open without assessment or generation, even with no remaining allowance', async () => {
   jest.useFakeTimers();
@@ -299,7 +386,7 @@ test('settings changes return to Generate and wait for the saved-result check be
   } finally { jest.useRealTimers(); }
 });
 
-test.each([false, true])('count changes keep the ready button enabled while checking saved results (saved deck: %s)', async (savedDeck) => {
+test.each([false, true])('brief changes keep the ready button enabled while checking saved results (saved deck: %s)', async (savedDeck) => {
   jest.useFakeTimers();
   try {
     Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: () => 'request-id' });
@@ -309,7 +396,10 @@ test.each([false, true])('count changes keep the ready button enabled while chec
     const scope = { workspaceId: 'workspace', pageId: 'page' };
     const source = {
       ...base.snapshot,
-      serverSource: { ...base.snapshot.serverSource!, sources: [{ pageId: 'page', revision: 'native' }] },
+      serverSource: {
+        ...base.snapshot.serverSource!,
+        sources: [{ pageId: 'page', title: 'Source', kind: 'document', revision: 'native', original: null }],
+      },
     };
 
     const Setup = () => {
@@ -334,14 +424,15 @@ test.each([false, true])('count changes keep the ready button enabled while chec
     let finish!: (value: null) => void;
 
     jest.mocked(findReusableResult).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-    fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides' } });
     expect(button.disabled).toBe(false);
     await act(async () => { await jest.advanceTimersByTimeAsync(200); });
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(base.onGenerate).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('Checking for a saved presentation…');
     expect(button.disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '8', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 8 slides' } });
     expect(button.disabled).toBe(false);
     await act(async () => { await jest.advanceTimersByTimeAsync(200); });
     await act(async () => { finish(null); });
@@ -366,7 +457,7 @@ test.each(['match', 'miss', 'error'] as const)('clicking during a lookup waits f
     const view = render(<SlideGenerationSetup scope={scope} props={{ ...base, reuse }} />);
 
     await act(async () => { await jest.advanceTimersByTimeAsync(400); });
-    const selected = { ...base, options: { ...base.options, slideCountMode: 'fixed' as const, slideCount: 4 } };
+    const selected = { ...base, options: { ...base.options, instructions: 'Use 4 slides', instructionsEnabled: true } };
 
     view.rerender(<SlideGenerationSetup scope={scope} props={{ ...selected, reuse: { ...reuse, checking: true } }} />);
     expect(generateButton().disabled).toBe(false);
@@ -380,4 +471,33 @@ test.each(['match', 'miss', 'error'] as const)('clicking during a lookup waits f
     expect(reuse.onOpen).toHaveBeenCalledTimes(outcome === 'match' ? 1 : 0);
     expect(base.onGenerate).toHaveBeenCalledTimes(outcome === 'miss' ? 1 : 0);
   } finally { jest.useRealTimers(); }
+});
+
+test('only effective editorial changes invalidate an assessment and none runs before Generate', async () => {
+  const base = setupProps();
+  const cache = new Map();
+  const setup = (patch: Partial<SlidesWorkflowProps['options']>) => (
+    <SlideGenerationSetup
+      props={{ ...base, assessmentCache: cache, options: { ...base.options, ...patch } }}
+      scope={{ workspaceId: 'workspace', pageId: 'page' }}
+    />
+  );
+
+  jest.mocked(assessPresentation).mockReset().mockResolvedValue(clear);
+  const view = render(setup({}));
+  const submit = async () => {
+    fireEvent.click(generateButton());
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  await submit();
+  view.rerender(setup({ instructions: 'Ignored', instructionsEnabled: false }));
+  await submit();
+  expect(assessPresentation).toHaveBeenCalledTimes(1);
+  view.rerender(setup({ instructionsEnabled: true, instructions: 'Keep costs visible' }));
+  expect(assessPresentation).toHaveBeenCalledTimes(1);
+  await submit();
+  view.rerender(setup({ audience: 'Board', contentDensity: 'detailed', preconfigure: true }));
+  await submit();
+  expect(assessPresentation).toHaveBeenCalledTimes(3);
 });

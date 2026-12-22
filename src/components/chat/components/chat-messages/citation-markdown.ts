@@ -1,3 +1,5 @@
+import { mapMarkdownLines } from './markdown-lines';
+
 import type { ResolvedMessageSource } from './message-sources';
 
 const MARKDOWN_CONTROL_CHARACTERS: Record<string, string> = {
@@ -76,65 +78,61 @@ function replaceOutsideInlineCode(value: string, replaceText: (text: string) => 
   return output;
 }
 
-function replaceOutsideCodeBlocks(markdown: string, replaceText: (text: string) => string): string {
-  const lines = markdown.match(/[^\n]*(?:\n|$)/g) || [];
-  let fenceCharacter = '';
-  let fenceLength = 0;
-
-  return lines
-    .filter((line, index) => line.length > 0 || index < lines.length - 1)
-    .map((lineWithEnding) => {
-      const hasLineEnding = lineWithEnding.endsWith('\n');
-      const line = hasLineEnding ? lineWithEnding.slice(0, -1) : lineWithEnding;
-      const fenceMatch = line.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
-
-      if (fenceCharacter) {
-        const closingFence = line.match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/);
-
-        if (closingFence && closingFence[1][0] === fenceCharacter && closingFence[1].length >= fenceLength) {
-          fenceCharacter = '';
-          fenceLength = 0;
-        }
-
-        return lineWithEnding;
-      }
-
-      if (fenceMatch) {
-        fenceCharacter = fenceMatch[1][0];
-        fenceLength = fenceMatch[1].length;
-        return lineWithEnding;
-      }
-
-      if (/^(?: {4}|\t)/.test(line)) {
-        return lineWithEnding;
-      }
-
-      const replacedLine = replaceOutsideInlineCode(line, replaceText);
-
-      return hasLineEnding ? `${replacedLine}\n` : replacedLine;
-    })
-    .join('');
-}
-
 export function resolveCitationMarkdown(markdown: string, sources: ResolvedMessageSource[]): string {
   if (!markdown || sources.length === 0) return markdown;
 
-  const labelByCitationId = new Map<string, string>();
+  const byId = new Map<string, ResolvedMessageSource>();
 
-  sources.forEach(({ metadata, label }) => {
-    const citationId = metadata.citation_id?.trim();
+  sources.forEach((source) => {
+    const citationId = source.metadata.citation_id?.trim();
 
-    if (citationId && !labelByCitationId.has(citationId)) {
-      labelByCitationId.set(citationId, formatCitationLabel(label || citationId));
+    if (citationId && source.metadata.cited !== false && !byId.has(citationId)) {
+      byId.set(citationId, source);
     }
   });
 
-  if (labelByCitationId.size === 0) return markdown;
+  if (byId.size === 0) return markdown;
 
-  const citationIds = Array.from(labelByCitationId.keys()).sort((left, right) => right.length - left.length);
-  const citationPattern = new RegExp(`\\[\\[?(${citationIds.map(escapeRegExp).join('|')})\\]\\]?`, 'g');
+  const ids = Array.from(byId.keys()).sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  const marker = `\\[\\[?(?:${ids})(?:[ \\t]*,[ \\t]*(?:${ids}))*\\]\\]?`;
+  // Some saved answers repeat [M18] as [S:M18]. Only the full, known alias can
+  // take this alternate spelling. Keep unknown labels and reference links intact.
+  const citations = new RegExp(`(?:${marker}|\\[S:(?:${ids})\\])+`, 'g');
+  const citationIds = new RegExp(`(?:S:)?(${ids})`, 'g');
 
-  return replaceOutsideCodeBlocks(markdown, (text) =>
-    text.replace(citationPattern, (marker, citationId: string) => labelByCitationId.get(citationId) || marker)
-  );
+  const replaceCitations = (text: string) =>
+    text.replace(citations, (match: string, offset: number) => {
+      const next = text[offset + match.length];
+
+      if (isEscaped(text, offset) || next === '(') return match;
+      if (match.includes('[S:') && (
+        text[offset - 1] === ']' || next === '[' || (next === ':' && !text.slice(0, offset).trim())
+      )) return match;
+
+      const aliases = new Set(Array.from(match.matchAll(citationIds), ([, id]) => id));
+      const labels = new Map<string, string>();
+
+      for (const alias of aliases) {
+        const source = byId.get(alias)!;
+        // The source menu keeps each cited row's route, including rows reached through another tab.
+        const view = aliases.size > 1 && source.viewName && source.metadata.database_view_id;
+        const key = view ? source.containerId || view : `alias:${alias}`;
+
+        labels.set(key, formatCitationLabel((view && source.viewName) || source.label || alias));
+      }
+
+      return Array.from(labels.values()).join('');
+    });
+
+  return mapMarkdownLines(markdown, (line) => replaceOutsideInlineCode(line, replaceCitations));
+}
+
+/** Removes the source names that resolveCitationMarkdown adds to an answer. */
+export function removeCitationLabels(text: string, sources: ResolvedMessageSource[]): string {
+  return sources
+    .flatMap(({ label, viewName, metadata }) => [label || metadata.citation_id, viewName])
+    .reduce<string>(
+      (rest, name) => (name ? rest.replace(new RegExp(`\\s*${escapeRegExp(formatCitationLabel(name))}`, 'g'), '') : rest),
+      text
+    );
 }

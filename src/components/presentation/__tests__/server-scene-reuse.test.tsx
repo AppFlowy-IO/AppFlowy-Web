@@ -175,7 +175,7 @@ test('reads the scene itself when the deck carries one for another version or wo
 
 
 test('page restoration uses the scoped catalog, retains saved options and never prepares or assesses sources', async () => {
-  const options = serverOptions({ slideCount: 13, slideCountMode: 'fixed', includeProperties: false });
+  const options = { ...serverOptions({ includeProperties: false }), slideCount: 13, slideCountMode: 'custom' };
 
   mockRequest.mockImplementation(async (config: AxiosRequestConfig) => {
     const reply = (data: unknown) => ({ status: 200, data: { code: 0, data }, headers: {} });
@@ -191,10 +191,11 @@ test('page restoration uses the scoped catalog, retains saved options and never 
     if (config.url?.endsWith('/artifacts/deck')) return reply({ ...artifact, options });
     return route(config);
   });
-  const loaded = await loadPresentation(scope, undefined, true);
+  const loaded = await loadPresentation(scope, undefined, true, false);
 
   expect(loaded.deck?.id).toBe('deck');
-  expect(loaded.deck?.options).toMatchObject({ slideCount: 13, slideCountMode: 'fixed', includeProperties: false });
+  expect(loaded.deck?.options).toMatchObject({ includeProperties: false });
+  expect(serverOptions(loaded.deck?.options)).toMatchObject({ slideCount: null, slideCountMode: 'auto' });
   expect(sceneReads()).toHaveLength(1);
   expect(mockRequest.mock.calls.some(([config]) => config.method === 'POST')).toBe(false);
 });

@@ -3,6 +3,7 @@ import { Children, forwardRef, memo, useCallback, useMemo, useState } from 'reac
 import { useReadOnly } from 'slate-react';
 
 import { BlockType } from '@/application/types';
+import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
 import { useSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.hooks';
 import { SimpleTableActionButtons } from '@/components/editor/components/blocks/simple-table/SimpleTableActionButtons';
 import { SimpleTableActionOverlay } from '@/components/editor/components/blocks/simple-table/SimpleTableActionOverlay';
@@ -13,7 +14,6 @@ import {
 import { EditorElementProps, SimpleTableNode, SimpleTableRowNode } from '@/components/editor/editor.type';
 
 import './simple-table.scss';
-import { DEFAULT_COLUMN_WIDTH } from '@/components/editor/components/blocks/simple-table/const';
 
 import { getSlateNodeType, isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 
@@ -26,7 +26,7 @@ const SimpleTable = memo(
 
       const [isHoveringTable, setIsHoveringTable] = useState(false);
       const [hoveringCell, setHoveringCell] = useState<{ row: number; col: number } | null>(null);
-      const [isMenuOpen, setIsMenuOpen] = useState(false);
+      const [interaction, setInteraction] = useState<SimpleTableContextValue['interaction']>(null);
 
       const rowNodes = useMemo(() => rows.filter(isSimpleTableRowNode), [rows]);
       const renderedRows = useMemo(
@@ -81,7 +81,7 @@ const SimpleTable = memo(
           </colgroup>
         );
       }, [columns]);
-      const { isIntersection } = useSimpleTable(node);
+      const { isIntersection, highlights } = useSimpleTable(node, readOnly);
 
       const className = useMemo(() => {
         const classList = ['simple-table', 'appflowy-scroller'];
@@ -110,14 +110,15 @@ const SimpleTable = memo(
       }, []);
 
       const handleMouseLeave = useCallback(() => {
-        if (isMenuOpen) return; // Don't clear hover state while context menu is open
+        if (interaction) return; // Don't clear hover state while context menu is open
         setIsHoveringTable(false);
         setHoveringCell(null);
-      }, [isMenuOpen]);
+      }, [interaction]);
 
       const contextValue = useMemo<SimpleTableContextValue>(
         () => ({
           tableNode: node,
+          highlights,
           cellPositionById,
           rowCount: rowNodes.length,
           columnCount,
@@ -125,10 +126,10 @@ const SimpleTable = memo(
           hoveringCell,
           readOnly,
           setHoveringCell,
-          isMenuOpen,
-          setIsMenuOpen,
+          interaction,
+          setInteraction,
         }),
-        [node, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, isMenuOpen]
+        [node, highlights, cellPositionById, rowNodes.length, columnCount, isHoveringTable, hoveringCell, readOnly, interaction]
       );
 
       return (

@@ -1,6 +1,7 @@
 import type { CalloutBlockData, Mention, ViewCover } from '@/application/types';
 
-import type { ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
+import type { JobStatus, ReviewedStyle, ServerSlidePlan, SlideAsset, SourceEnvelope } from './server-contract';
+import type { SceneBounds, SceneElement } from './server-scene';
 
 /** Frontend contract for the presentation experiment. Backend enforcement is deliberately separate. */
 export interface SourceBlock {
@@ -68,7 +69,29 @@ export interface PageSnapshot {
 }
 export const LAYOUTS = ['title', 'summary', 'columns', 'timeline', 'gallery', 'kpi', 'comparison', 'closing'] as const;
 export type Layout = (typeof LAYOUTS)[number];
+type DesignColor = 'paper' | 'ink' | 'accent' | 'highlight' | 'tint' | `#${string}`;
+interface DesignLabel {
+  bounds: SceneBounds;
+  font: 'heading' | 'body';
+  size: number;
+  bold: boolean;
+  color: DesignColor;
+}
+
+/** Model-authored positions in plan v3. The saved scene supplies the final fitted geometry. */
+export interface SlideDesign {
+  background: DesignColor;
+  title: DesignLabel;
+  message: DesignLabel | null;
+  points: DesignLabel[];
+  number: DesignLabel | null;
+  table: SceneBounds | null;
+  chart: SceneBounds | null;
+  shapes: { bounds: SceneBounds; shape: Extract<SceneElement, { kind: 'shape' }>['geometry']; fill: DesignColor }[];
+}
+
 export interface Slide {
+  design?: SlideDesign | null;
   assets?: SlideAsset[];
   id: string;
   title: string;
@@ -81,10 +104,34 @@ export interface Slide {
   templateSlideId?: string;
   templateContent?: Record<string, string>;
   table?: { columns: string[]; rows: string[][]; sourceIds: string[] };
-  chart?: { unit: string; items: { label: string; value: number; sourceId: string }[] };
+  essentialSourceIds?: string[];
+  chart?: { unit: string; items: ChartItem[]; format?: ChartFormat };
+}
+export interface ChartItem {
+  label: string;
+  value: number;
+  sourceId: string;
+  calculation?: {
+    operation:
+      | 'add'
+      | 'subtract'
+      | 'percent_of'
+      | 'percent_of_rounded'
+      | 'apply_percent'
+      | 'share_with'
+      | 'multiply_by_count'
+      | 'cost_per_count';
+    sourceId: string;
+    lotCount?: number;
+  }[];
+}
+export interface ChartFormat {
+  kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar' | 'column_line';
+  name: string;
+  series: { name: string; items: ChartItem[] }[];
 }
 export interface StoryPlan {
-  schemaVersion?: 1 | 2;
+  schemaVersion?: 1 | 2 | 3;
   title: string;
   slides: Slide[];
 }
@@ -102,7 +149,7 @@ export interface MindMap {
   warnings: string[];
 }
 /** Provenance is set by the application, never trusted from model-generated JSON. */
-export type MapOrigin = 'ai' | 'imported' | 'fixture';
+export type MapOrigin = 'ai' | 'imported';
 /** An explicitly attached file whose source IDs are not verified document block IDs. */
 export interface MindMapImport {
   fileName: string;
@@ -164,13 +211,16 @@ export const SLIDE_PREFERENCES = ['auto', 'columns', 'timeline', 'gallery', 'com
 export type SlidePreference = (typeof SLIDE_PREFERENCES)[number];
 export type DocumentCondition = 'concise' | 'long' | 'notes' | 'ambiguous';
 export interface SlideAssessment {
+  essentialFigureIds?: string[];
+  chartSourceIds?: string[];
+  requiresTable?: boolean;
   condition: DocumentCondition;
   rationale: string;
   recommendations: Array<{ layout: Exclude<SlidePreference, 'auto'>; reason: string }>;
   question?: string;
   similarTemplate: boolean;
-  recommendedThemeId?: string;
   recommendedSlideCount?: number;
+  exactSlideCount?: boolean;
   templateReason?: string;
 }
 export const SLIDE_TONES = ['auto', 'professional', 'conversational', 'persuasive', 'educational'] as const;
@@ -182,10 +232,6 @@ export interface GenerationOptions {
   contentDensity?: (typeof SLIDE_DENSITIES)[number];
   instructionsEnabled?: boolean;
   audience: string;
-  slideCount: number;
-  slideCountMode?: 'auto' | 'fixed';
-  /** Preserves the selected control even when a custom value equals a preset. */
-  slideCountSelection?: 'preset' | 'custom';
   instructions: string;
   includeProperties: boolean;
   allowWebSearch: boolean;
@@ -195,7 +241,9 @@ export interface GenerationOptions {
   templateReuse?: 'auto' | 'style-only';
 }
 export type Mode = 'slides' | 'mindmap' | 'document' | 'styles' | 'source';
-export type SlidesStage = 'setup' | 'preview' | 'story' | 'outline';
+export type SlidesStage = 'setup' | 'preview';
+export type ReuseStage = 'checking' | 'opening';
+export type GenerationStage = 'submitting' | ReuseStage | JobStatus['state'] | NonNullable<JobStatus['progressStage']>;
 export type DeckAction = 'preview' | 'present' | 'download' | 'regenerate';
 export type Scenario = 'free' | 'consumed' | 'pro' | 'viewer' | 'ai-limit';
 /** Catalog metadata only; opening a deck loads its immutable scene separately. */

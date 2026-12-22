@@ -1,3 +1,4 @@
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import { utf8ByteLength } from 'lib0/string';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
@@ -188,8 +189,20 @@ export class CommittedRowActivationError extends ClientValidationError {
   }
 }
 
-/** The server publishes Row + membership; the client only activates the committed graph. */
+/** Owned previews keep membership private. Linked previews use the live source's authority. */
 export async function createCloudRow(intent: CloudRowCreationIntent): Promise<string> {
+  const preview = templatePreview(intent.databaseDoc);
+
+  if (!preview) return publishCloudRow(intent);
+  if (preview.linked) return publishCloudRow(preview.linkedRowIntent(intent));
+  const id = preview.addRow(intent);
+
+  await intent.registerRow();
+  return id;
+}
+
+/** Cloud publishes the row and membership together. The client activates the committed graph. */
+async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> {
   let destroyed = false;
   let committed = false;
   const onDestroy = () => {

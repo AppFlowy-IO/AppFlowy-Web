@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -30,10 +31,6 @@ on:
         description: Caller correlation ID for the Desktop CI check
         required: false
 
-  # Nightly dashboard coverage over the seeded large database.
-  schedule:
-    - cron: '0 3 * * *'
-
 run-name: ${{ inputs.correlation_id || github.workflow }}
 
 env:
@@ -42,21 +39,22 @@ env:
   # independently published Worker, Search and AI may have different revisions.
   CLOUD_VERSION: latest-amd64
   CLOUD_IMAGE_TAG: ${{ inputs.cloud_version || 'latest-amd64' }}
-  # Public Form APIs and uploads reject plaintext requests at the backend proxy.
-  APPFLOWY_BASE_URL: https://localhost
+  # Some hosted runners already use port 443. Keep HTTPS for Form APIs and uploads.
+  NGINX_TLS_PORT: '8443'
+  APPFLOWY_BASE_URL: https://localhost:8443
   APPFLOWY_ENABLE_RELATION_ROLLUP_EDIT: 'true'
   NODE_VERSION: '24'
   PNPM_VERSION: '10.9.0'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || inputs.correlation_id || github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.correlation_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Playwright 1.58.2 cannot install browsers on Ubuntu 26.04, which
   # ubuntu-latest can select. Keep builds and tests on its supported image.
   callout:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Callout (light and dark)'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -70,6 +68,16 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # Playwright runs apt-get update. A 403 from the runner's Microsoft feed
+      # can block every browser install even though all dependencies come from Ubuntu.
+      - &prepare-browser-apt
+        name: Exclude the unused Microsoft package feed
+        run: |
+          for source in /etc/apt/sources.list.d/microsoft-prod.{list,sources}; do
+            if [[ -f "$source" ]] && grep -Fq 'packages.microsoft.com/ubuntu/' "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test callout editing and appearance
@@ -83,7 +91,7 @@ jobs:
           retention-days: 7
 
   code-block:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Code blocks and Mermaid (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -98,6 +106,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test code-block editing and appearance
@@ -110,8 +119,36 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  block-link:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Copy link to block (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test block-link editing and appearance
+        run: pnpm test:e2e:block-link
+      - name: Upload block-link screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: block-link-browser-results
+          path: test-results/
+          retention-days: 7
+
   pdf:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Embedded PDF (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -126,6 +163,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test pdf editing and appearance
@@ -139,7 +177,7 @@ jobs:
           retention-days: 7
 
   image:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Image blocks (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -154,6 +192,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test image editing and appearance
@@ -166,8 +205,95 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  video:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Video blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test video playback and editing
+        run: pnpm test:e2e:video
+      - name: Upload video screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-browser-results
+          path: test-results/
+          retention-days: 7
+
+  audio:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Audio blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Includes Chromium/system dependencies, two theme suites, and artifacts.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test audio playback, editing and appearance
+        run: pnpm test:e2e:audio
+      - name: Upload audio screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audio-browser-results
+          path: test-results/
+          retention-days: 7
+
+  bookmark:
+    if: github.event.pull_request.draft != true && !inputs.interop_only
+    name: 'Bookmark blocks (light and dark)'
+    runs-on: ubuntu-24.04
+    # Both themes can take over 25 minutes on hosted runners, before artifact upload.
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/action-setup@v2
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test bookmark editing and appearance
+        run: pnpm test:e2e:bookmark
+      - name: Upload bookmark screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookmark-browser-results
+          path: test-results/
+          retention-days: 7
+
   google-drive:
-    if: ${{ !inputs.interop_only }}
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Google Drive embed (light and dark)'
     runs-on: ubuntu-24.04
     # Includes Chromium/system dependencies, two theme suites, and artifacts.
@@ -182,6 +308,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - name: Test Google Drive editing and appearance
@@ -195,10 +322,11 @@ jobs:
           retention-days: 7
 
   connections:
-    if: github.event_name != 'schedule' && !inputs.interop_only
+    if: github.event.pull_request.draft != true && !inputs.interop_only
     name: 'Connections (Chromium, Firefox, WebKit)'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # One worker runs all three browsers after installation and type checking.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -209,6 +337,7 @@ jobs:
           version: ${{ env.PNPM_VERSION }}
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - name: Install test browsers
         run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Typecheck integration tests
@@ -227,6 +356,8 @@ jobs:
 
   # Build once and share artifact with all test jobs
   build:
+    # The remaining suites depend on this build and skip when it skips.
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     name: 'Build'
     outputs:
@@ -309,7 +440,7 @@ jobs:
     name: 'Search overviews (three workspace members)'
     needs: build
     if: >-
-      !inputs.interop_only && github.event_name != 'schedule' &&
+      !inputs.interop_only &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -334,6 +465,7 @@ jobs:
         with:
           version: ${{ env.PNPM_VERSION }}
       - run: pnpm install --frozen-lockfile
+      - *prepare-browser-apt
       - run: pnpm exec playwright install --with-deps chromium
       - run: sudo apt-get update && sudo apt-get install -y redis-tools postgresql-client unzip
       - name: Log in to Docker Hub
@@ -394,7 +526,7 @@ jobs:
   test:
     # Fork PRs cannot access the Docker Hub, private Cloud repository, or AI
     # credentials. Keep the standalone browser jobs above running for forks.
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     needs: build
     env:
@@ -621,6 +753,7 @@ jobs:
             docker image inspect --format 'id={{.Id}} version={{ index .Config.Labels "org.opencontainers.image.version" }} revision={{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image"
           done
 
+      - *prepare-browser-apt
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
@@ -662,7 +795,7 @@ jobs:
           fi
 
           echo "Waiting for backend services..."
-          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf https://localhost/api/health > /dev/null 2>&1; do
+          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf "$APPFLOWY_BASE_URL/api/health" > /dev/null 2>&1; do
             echo "Waiting for backend... ($(date +%T))"
             sleep 5
           done' && echo "Backend is ready" || (
@@ -907,11 +1040,9 @@ jobs:
               -f docker-compose-web-ci.yml -f "$WEB_CI_COMPOSE_OVERRIDE" down || true
           fi
 
-  # The @large-database dashboard scenarios (dashboard-loading, dashboard-large-source):
-  # seeding the employees database takes minutes, so they run nightly and on demand.
+  # Seeding the employees database takes minutes, so run these scenarios on demand.
   dashboard-large-database:
-    name: 'dashboard-large-database (nightly)'
-    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.interop_only
+    if: github.event_name == 'workflow_dispatch' && !inputs.interop_only
     runs-on: ubuntu-24.04
     needs: build
     timeout-minutes: 240
@@ -1015,6 +1146,7 @@ jobs:
             fi
           done
 
+      - *prepare-browser-apt
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
@@ -1054,7 +1186,7 @@ jobs:
             up -d --no-build --pull never
 
           echo "Waiting for backend services..."
-          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf https://localhost/api/health > /dev/null 2>&1; do
+          timeout 180 bash -c 'until curl --cacert nginx/ssl/certificate.crt -sf "$APPFLOWY_BASE_URL/api/health" > /dev/null 2>&1; do
             echo "Waiting for backend... ($(date +%T))"
             sleep 5
           done' && echo "Backend is ready" || (

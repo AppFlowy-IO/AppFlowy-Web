@@ -822,6 +822,18 @@
     },
     "referencedCalendarPrefix": "Vista de"
   },
+  "timeline": {
+    "menuName": "Cronologia"
+  },
+  "list": {
+    "menuName": "Llista"
+  },
+  "gallery": {
+    "menuName": "Galeria"
+  },
+  "feed": {
+    "menuName": "Canal"
+  },
   "errorDialog": {
     "title": "Error d'@:appName",
     "howToFixFallback": "Lamentem les molèsties! Envieu un problema a la nostra pàgina de GitHub que descrigui el vostre error.",
@@ -905,7 +917,9 @@
     },
     "emptyValue": "Buit",
     "groups": {
-      "count": "{{count}} grups",
+      "count_one": "{{count}} grup",
+      "count_many": "{{count}} grups",
+      "count_other": "{{count}} grups",
       "hideAll": "Amaga-ho tot",
       "hideGroup": "Amaga el grup",
       "noGroups": "Cap grup",

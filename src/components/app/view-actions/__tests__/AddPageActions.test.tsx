@@ -70,7 +70,7 @@ jest.mock('@/components/chat/request', () => ({
     mockChatRequest(...args);
     return {
       getView: mockGetView,
-      updateChatSettings: mockUpdateChatSettings,
+      initializeChatSettings: mockUpdateChatSettings,
     };
   },
 }));
@@ -257,6 +257,7 @@ describe('AddPageActions', () => {
 
     await waitFor(() =>
       expect(mockUpdateChatSettings).toHaveBeenCalledWith({
+        source_mode: 'inherited_parent',
         full_workspace: false,
         rag_ids: [],
       })
@@ -271,7 +272,7 @@ describe('AddPageActions', () => {
     expect(mockToView).toHaveBeenCalledWith('chat-id');
   });
 
-  it('uses only direct document child IDs when the parent is a page', async () => {
+  it('inherits direct document and database view IDs when the parent is a page', async () => {
     const nestedDocument = view({ view_id: 'nested-document-id' });
     const directDocument = view({
       view_id: 'direct-document-id',
@@ -294,8 +295,9 @@ describe('AddPageActions', () => {
 
     await waitFor(() =>
       expect(mockUpdateChatSettings).toHaveBeenCalledWith({
+        source_mode: 'inherited_parent',
         full_workspace: false,
-        rag_ids: ['direct-document-id', 'second-direct-document-id'],
+        rag_ids: ['direct-document-id', 'direct-database-id', 'second-direct-document-id'],
       })
     );
 
@@ -303,7 +305,6 @@ describe('AddPageActions', () => {
 
     expect(settings.rag_ids).not.toContain('page-id');
     expect(settings.rag_ids).not.toContain('nested-document-id');
-    expect(settings.rag_ids).not.toContain('direct-database-id');
     expect(mockAddPage).toHaveBeenCalledWith('page-id', {
       layout: ViewLayout.AIChat,
       name: 'menuAppHeader.defaultNewPageName',

@@ -2274,7 +2274,10 @@
     },
     "emptyValue": "Пусто",
     "groups": {
-      "count": "Групп: {{count}}",
+      "count_one": "Групп: {{count}}",
+      "count_few": "Групп: {{count}}",
+      "count_many": "Групп: {{count}}",
+      "count_other": "Групп: {{count}}",
       "hideAll": "Скрыть все",
       "hideGroup": "Скрыть группу",
       "noGroups": "Нет групп",

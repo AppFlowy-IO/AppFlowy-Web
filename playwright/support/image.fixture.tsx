@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import * as Y from 'yjs';
 
 import en from '@/@types/translations/en.json';
-import { ERROR_CODE } from '@/application/constants';
+import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
@@ -15,10 +15,14 @@ import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getDocument, initializeDocumentStructure } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, UIVariant, View, ViewIconType, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
+import { AppOperationsContext, type AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
+import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { Editor } from '@/components/editor';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import AppTheme from '@/components/main/AppTheme';
 import { Toaster } from '@/components/ui/sonner';
+import ViewCoverActions from '@/components/view-meta/ViewCoverActions';
 import { i18nInstance } from '@/i18n/config';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { updateServerInfo } from '@/utils/server-info';
@@ -27,6 +31,7 @@ import '@/styles/global.css';
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 const requestInstance = axios.create({ baseURL: location.origin });
 const query = new URLSearchParams(location.search);
+const targetBlockType = query.get('block-type') || BlockType.ImageBlock;
 
 if (query.has('quota'))
   updateServerInfo(getCloudBaseURL(), {
@@ -79,6 +84,48 @@ const linkPage = (view_id: string, name: string, overrides: Partial<View> = {}):
   is_private: false,
   ...overrides,
 });
+const loadPreviewPage = async (id: string) => {
+  const response = await fetch('/fixtures/page-meta/' + id);
+
+  if (!response.ok) throw new Error('Page unavailable');
+  return linkPage(id, 'Project plan', { extra: await response.json() });
+};
+
+const rowBreadcrumb = query.has('row-breadcrumb') ? {
+  breadcrumbs: [
+    linkPage('demo', 'Dashboard Demo', { extra: { is_space: true, space_icon: 'unknown/demo' } }),
+    linkPage('tasks', 'Tasks', {
+      layout: ViewLayout.Grid,
+      extra: { is_space: false, is_database_container: true },
+      children: query.has('shallow') ? [] : [
+        ...(query.has('board-first') ? [linkPage('board', 'Board', { layout: ViewLayout.Board })] : []),
+        linkPage('grid', 'Grid', { layout: ViewLayout.Grid }),
+      ],
+    }),
+    linkPage('grid', 'Grid', { layout: ViewLayout.Grid }),
+    linkPage('00000000-0000-4000-8000-000000000002', 'Review customer interviews'),
+  ],
+} : null;
+const breadcrumbPages = query.has('space-breadcrumb')
+  ? [
+      linkPage('general', 'General', { extra: { is_space: true, space_icon: 'interface_essential/home-3' } }),
+      linkPage('00000000-0000-4000-8000-000000000002', 'AI trascript publish test'),
+    ]
+  : [
+      linkPage('space', 'Engineering', { is_space: true }),
+      linkPage('planning', 'Quarterly planning'),
+      linkPage('roadmap', 'Product roadmap'),
+      linkPage('launch', 'Launch'),
+      linkPage('00000000-0000-4000-8000-000000000002', 'Release notes'),
+    ];
+const loadBreadcrumbPage = async (id: string) => {
+  const index = breadcrumbPages.findIndex(page => page.view_id === id);
+
+  return index < 0 ? null : { ...breadcrumbPages[index], parent_view_id: breadcrumbPages[index - 1]?.view_id };
+};
+const loadViewMeta = targetBlockType === BlockType.BreadcrumbBlock
+  ? loadBreadcrumbPage
+  : query.has('page-preview') ? loadPreviewPage : undefined;
 const recentLinkPages = [
   linkPage('science', 'CSC - IT Center for Science Ltd'),
   linkPage('weekly', 'Weekly sync', { icon: { ty: ViewIconType.Emoji, value: '⚡' } }),
@@ -97,7 +144,26 @@ const loadLinkViews = async (variant?: UIVariant) =>
         }),
       ];
 
-function Fixture() {
+function PageCover() {
+  const [cover, setCover] = useState('');
+
+  return (
+    <AppNavigationContext.Provider value={{ viewId: 'page' }}>
+      <AppOperationsContext.Provider value={{} as AppOperationsContextType}>
+        <div className='relative h-24' data-testid='page-cover' data-cover={cover}>
+          <ViewCoverActions
+            show
+            coverValue={cover}
+            onRemove={() => setCover('')}
+            onUpdateCover={(value) => setCover(value.value)}
+          />
+        </div>
+      </AppOperationsContext.Provider>
+    </AppNavigationContext.Provider>
+  );
+}
+
+function Fixture({ onNavigate }: { onNavigate?: (id: string) => void } = {}) {
   const [readOnly, setReadOnly] = useState(query.has('read-only'));
   const [snapshot, setSnapshot] = useState('');
   const [ready, setReady] = useState(false);
@@ -107,14 +173,24 @@ function Fixture() {
 
   useEffect(() => {
     const update = (event: Event) => {
-      const node = editor?.children.find((node) => 'type' in node && node.type === BlockType.ImageBlock);
+      const node = editor?.children.find((node) => 'type' in node && node.type === targetBlockType);
 
       if (node && 'blockId' in node && node.blockId)
         CustomEditor.setBlockData(editor, node.blockId, (event as CustomEvent).detail);
     };
 
+    const access = (event: Event) => {
+      const { viewId, allowed } = (event as CustomEvent).detail;
+
+      events.emit(allowed ? APP_EVENTS.VIEW_ACCESS_RESTORED : APP_EVENTS.VIEW_ACCESS_REVOKED, { viewId });
+    };
+
     document.addEventListener('test-image-update', update);
-    return () => document.removeEventListener('test-image-update', update);
+    document.addEventListener('test-page-access', access);
+    return () => {
+      document.removeEventListener('test-image-update', update);
+      document.removeEventListener('test-page-access', access);
+    };
   }, []);
 
   useEffect(() => {
@@ -139,6 +215,7 @@ function Fixture() {
           className='min-h-screen bg-surface-primary text-text-primary'
           style={{ maxWidth: query.has('design') ? 808 : 900, margin: '0 auto', padding: 40 }}
         >
+          {query.has('cover') && <PageCover />}
           {query.has('two-editors') && (
             <div data-testid='background-editor'>
               <Editor
@@ -185,7 +262,7 @@ function Fixture() {
             </button>
             <button
               onClick={() => {
-                const node = editor.children.find((node) => 'type' in node && node.type === BlockType.ImageBlock);
+                const node = editor.children.find((node) => 'type' in node && node.type === targetBlockType);
 
                 if (node && 'blockId' in node)
                   CustomEditor.setBlockData(editor, node.blockId!, { caption: 'collaborator' });
@@ -204,8 +281,10 @@ function Fixture() {
                 viewId='00000000-0000-4000-8000-000000000002'
                 readOnly={readOnly}
                 loadViews={loadLinkViews}
+                mentionContext={rowBreadcrumb ? { row_id: 'row', database_id: 'db', database_view_id: 'grid' } : undefined}
+                loadViewMeta={loadViewMeta}
                 openPageModal={query.has('navigation-only') ? undefined : setOpenedPage}
-                navigateToView={async (id) => setOpenedPage(id)}
+                navigateToView={async (id) => (onNavigate ?? setOpenedPage)(id)}
                 eventEmitter={events}
                 uploadFile={async (file) => {
                   if (query.has('controlled-upload')) {
@@ -230,9 +309,13 @@ function Fixture() {
                     : new URL(`/fixtures/${file.name}`, location.href).href;
                 }}
                 addPage={async (_parent, payload) => {
+                  if (query.has('controlled-page')) await fetch('/fixtures/create-page', { method: 'POST' });
                   setCreatedPage(JSON.stringify(payload));
                   return { view_id: 'image-child-page' };
                 }}
+                deletePage={query.has('controlled-page') ? async (id) => {
+                  await fetch(`/fixtures/delete-page/${id}`, { method: 'DELETE' });
+                } : undefined}
                 onEditorConnected={(value) => {
                   editor = value;
                   setReady(true);
@@ -255,12 +338,44 @@ function Fixture() {
   );
 }
 
+function BreadcrumbPreviewFixture() {
+  const [open, setOpen] = useState(true);
+  const [route, setRoute] = useState('launch');
+
+  return (
+    <AppNavigationContext.Provider value={{
+      viewId: route,
+      openPageModalViewId: open ? '00000000-0000-4000-8000-000000000002' : undefined,
+      closePageModal: () => setOpen(false),
+    }}>
+      <output data-testid='breadcrumb-route'>{route}</output>
+      {open && <div role='dialog'><Fixture onNavigate={setRoute} /></div>}
+    </AppNavigationContext.Provider>
+  );
+}
+
+function AIAvailabilityFixture() {
+  const [aiEnabled, setAIEnabled] = useState(true);
+
+  return (
+    <AuthInternalContext.Provider value={{ isAuthenticated: false, aiEnabled, onChangeWorkspace: async () => undefined }}>
+      <label>
+        <input type='checkbox' checked={aiEnabled} onChange={(event) => setAIEnabled(event.target.checked)} />
+        AI enabled
+      </label>
+      <Fixture />
+    </AuthInternalContext.Provider>
+  );
+}
+
 i18nInstance.addResourceBundle('en', 'translation', en, true, true);
 void i18nInstance.changeLanguage('en').then(() =>
   createRoot(document.getElementById('root')!).render(
     <AppTheme>
       <div className='min-h-screen bg-surface-primary text-text-primary' style={{ minHeight: '100vh' }}>
-        <Fixture />
+        <AppNavigationContext.Provider value={rowBreadcrumb}>
+          {query.has('preview-breadcrumb') ? <BreadcrumbPreviewFixture /> : query.has('ai-setting') ? <AIAvailabilityFixture /> : <Fixture />}
+        </AppNavigationContext.Provider>
         <Toaster />
       </div>
     </AppTheme>

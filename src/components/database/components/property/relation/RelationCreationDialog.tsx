@@ -28,13 +28,10 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
-import CustomIconPopover from 'src/components/_shared/cutsom-icon/CustomIconPopover';
+import { CustomIconPopover } from 'src/components/_shared/cutsom-icon/CustomIconPopover';
 
-import {
-  formatCandidatePath,
-  loadRelationDatabaseCandidates,
-  RelationDatabaseCandidate,
-} from './relationDatabaseCandidates';
+import { RelationDatabaseLabel, useCurrentRelationCandidate } from './RelationDatabaseLabel';
+import { loadRelationDatabaseCandidates, RelationDatabaseCandidate } from './relationDatabaseCandidates';
 
 export type RelationCreationResult = {
   fieldName: string;
@@ -85,16 +82,17 @@ function AFDropdown({
   useEffect(() => {
     if (!open) return;
 
-    const onPointerDown = (event: MouseEvent) => {
+    const onOutsideClick = (event: MouseEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
 
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    // Collapsing the list on mousedown moves controls below it before they receive the click.
+    document.addEventListener('click', onOutsideClick, true);
+    return () => document.removeEventListener('click', onOutsideClick, true);
   }, [open]);
 
   return (
-    <div ref={containerRef} className='relative'>
+    <div ref={containerRef}>
       <button
         type='button'
         data-testid={testId}
@@ -118,10 +116,9 @@ function AFDropdown({
         <div
           role='listbox'
           className={cn(
-            // AFPopover: layer-01 surface, radius m, small shadow, offset
-            // spacing.xs below the trigger, capped at 300px; the list itself
-            // is padded by spacing.m.
-            'absolute left-0 right-0 top-[calc(100%+4px)] z-10 max-h-[300px] overflow-y-auto',
+            // The dialog body scrolls independently of its footer. Keep
+            // the list in flow so it gets space for four rows and padding.
+            'mt-1 max-h-[min(13rem,30vh)] overflow-y-auto',
             'appflowy-scroller rounded-300 bg-surface-layer-01 p-2 shadow-popover'
           )}
         >
@@ -183,7 +180,7 @@ export function RelationCreationDialog({
   onCreate: (result: RelationCreationResult) => void;
 }) {
   const { t } = useTranslation();
-  const { databaseDoc, databasePageId, loadViews, workspaceId } = useDatabaseContext();
+  const { loadViews, workspaceId } = useDatabaseContext();
   const updateIcon = useUpdatePropertyIconDispatch(fieldId);
   const [fieldName, setFieldName] = useState(initialFieldName);
   const [reciprocalFieldName, setReciprocalFieldName] = useState('');
@@ -255,17 +252,7 @@ export function RelationCreationDialog({
     [candidates, selectedDatabaseId]
   );
 
-  const currentCandidate = useMemo(
-    () =>
-      candidates.find(
-        (entry) =>
-          entry.databaseId === databaseDoc.guid ||
-          entry.viewId === databasePageId ||
-          entry.displayView.view_id === databasePageId
-      ),
-    [candidates, databaseDoc.guid, databasePageId]
-  );
-
+  const currentCandidate = useCurrentRelationCandidate(candidates);
   const isSelfRelation = Boolean(selectedCandidate && selectedCandidate.databaseId === currentCandidate?.databaseId);
   const sourceDatabaseName = currentCandidate?.displayView.name || t('grid.relation.thisDatabase');
 
@@ -330,7 +317,7 @@ export function RelationCreationDialog({
       }}
     >
       {/* Desktop separates each section by `spacing.xl` (16px). */}
-      <div className='grid gap-4'>
+      <div className='grid grid-cols-1 gap-4'>
         <div>
           <SectionLabel>{t('board.propertyName')}</SectionLabel>
           {/*
@@ -413,10 +400,6 @@ export function RelationCreationDialog({
               ) : candidates.length === 0 ? (
                 <div className='px-2 py-1.5 text-sm text-text-tertiary'>{t('grid.relation.emptySearchResult')}</div>
               ) : (
-                // `DatabaseMetaItem` lists every database under its own name —
-                // only the trigger relabels the current one as "This database".
-                // Below the name it shows where the database lives, so two
-                // databases with the same name can be told apart.
                 candidates.map((candidate) => (
                   <AFDropdownItem
                     key={candidate.databaseId}
@@ -432,20 +415,7 @@ export function RelationCreationDialog({
                       iconSize={20}
                       view={candidate.displayView}
                     />
-                    <span className='flex min-w-0 flex-1 flex-col'>
-                      <span className='truncate'>
-                        {candidate.displayView.name || t('menuAppHeader.defaultNewPageName')}
-                      </span>
-                      {/* `caption.standard` in `textColorScheme.tertiary`, one line. */}
-                      {candidate.path.length > 0 ? (
-                        <span
-                          data-testid={`relation-database-path-${candidate.databaseId}`}
-                          className='truncate text-xs text-text-tertiary'
-                        >
-                          {formatCandidatePath(candidate.path)}
-                        </span>
-                      ) : null}
-                    </span>
+                    <RelationDatabaseLabel candidate={candidate} current={currentCandidate} />
                   </AFDropdownItem>
                 ))
               )
@@ -510,6 +480,8 @@ export function RelationCreationDialog({
               </div>
               <Input
                 data-testid='relation-reciprocal-name-input'
+                className='w-full min-w-0'
+                title={reciprocalFieldName}
                 value={reciprocalFieldName}
                 placeholder={t('grid.field.newProperty')}
                 onChange={(event) => setReciprocalFieldName(event.target.value)}

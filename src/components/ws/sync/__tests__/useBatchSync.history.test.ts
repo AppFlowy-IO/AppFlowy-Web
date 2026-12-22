@@ -34,6 +34,99 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
+test.each(['explicit', 'background'])('%s HTTP sync pulls the missing edit before it uploads a partial database', async (mode) => {
+  jest.useFakeTimers();
+  const server = new Y.Doc();
+  const tab = new Y.Doc({ guid: 'database' });
+  const author = new Y.Doc();
+  const options = (doc: Y.Doc) => doc.getMap<string>('select');
+
+  options(server).set('content', 'original options');
+  for (const doc of [tab, author]) Y.applyUpdate(doc, Y.encodeStateAsUpdate(server));
+  const edits: Uint8Array[] = [];
+
+  author.on('update', (bytes: Uint8Array) => edits.push(bytes));
+  author.getMap('fields').set('name', 'Renamed column');
+  options(author).set('content', 'edited options');
+  Y.applyUpdate(tab, edits[1], 'remote');
+  tab.getMap('fields').set('description', 'Saved locally');
+  let prerequisiteAvailable = false;
+  const uploads: Uint8Array[] = [];
+
+  jest.mocked(collabFullSyncBatch).mockImplementation(async (_workspace, [item]) => {
+    uploads.push(item.docState);
+    if (item.docState.length) Y.applyUpdate(server, item.docState);
+    if (prerequisiteAvailable) Y.applyUpdate(server, edits[0]);
+    return [{
+      objectId: tab.guid, collabType: Types.Database, serverStateVector: Y.encodeStateVector(server),
+      missingUpdate: Y.encodeStateAsUpdate(server, item.stateVector),
+    }];
+  });
+  const { result, unmount } = renderHook(() => {
+    const refs = useSyncRefs();
+
+    refs.registeredContexts.current.set(tab.guid, { doc: tab, collabType: Types.Database, emit: jest.fn() });
+    return useBatchSync(refs, { workspaceId: 'workspace', wsReadyState: 0 });
+  });
+
+  try {
+    result.current.notifyLocalEdit(tab.guid);
+    await act(async () => {
+      if (mode === 'explicit') await result.current.syncAllToServer('workspace');
+      else await jest.advanceTimersByTimeAsync(5_000);
+    });
+    expect(options(server).get('content')).toBe('original options');
+    expect(uploads).toEqual([new Uint8Array()]);
+    expect(server.getMap('fields').has('description')).toBe(false);
+
+    prerequisiteAvailable = true;
+    await act(async () => {
+      if (mode === 'explicit') await result.current.syncAllToServer('workspace');
+      else await jest.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(uploads[1]).toEqual(new Uint8Array());
+    expect(uploads).toHaveLength(3);
+    expect(options(server).get('content')).toBe('edited options');
+    expect(options(tab).get('content')).toBe('edited options');
+    expect(server.getMap('fields').get('description')).toBe('Saved locally');
+  } finally {
+    unmount();
+    for (const doc of [server, tab, author]) doc.destroy();
+  }
+});
+
+test('a read probe finishing after a database is reopened cannot modify or upload the replacement', async () => {
+  const doc = new Y.Doc({ guid: 'database' });
+  const replacement = new Y.Doc({ guid: doc.guid });
+  const author = new Y.Doc();
+  const edits: Uint8Array[] = [];
+
+  author.on('update', (bytes: Uint8Array) => edits.push(bytes));
+  author.getMap('fields').set('name', 'Original branch');
+  author.getMap('fields').set('description', 'Delayed edit');
+  Y.applyUpdate(doc, edits[1], 'remote');
+  const { result, unmount } = renderHook(() => {
+    const refs = useSyncRefs();
+
+    return { sync: useBatchSync(refs, { workspaceId: 'workspace' }), contexts: refs.registeredContexts.current };
+  });
+  const register = (active: Y.Doc) => result.current.contexts.set(active.guid, { doc: active, collabType: Types.Database, emit: jest.fn() });
+
+  register(doc);
+  jest.mocked(collabFullSyncBatch).mockImplementation(async (_workspace, [item]) => {
+    register(replacement);
+    return [{ objectId: item.objectId, collabType: Types.Database, serverStateVector: Y.encodeStateVector(author), missingUpdate: edits[0] }];
+  });
+  try {
+    await act(async () => result.current.sync.syncAllToServer('workspace'));
+    expect(collabFullSyncBatch).toHaveBeenCalledTimes(1);
+    expect(replacement.getMap('fields').size).toBe(0);
+  } finally {
+    unmount();
+    for (const replica of [doc, replacement, author]) replica.destroy();
+  }
+});
+
 test.each(['background', 'explicit'])('%s sync retains only unacknowledged edits for a bounded retry', async (firstSync) => {
   jest.useFakeTimers();
   const ids = ['accepted', 'deferred', 'busy', 'missing', 'denied'];

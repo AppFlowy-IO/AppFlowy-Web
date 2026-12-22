@@ -68,7 +68,7 @@ for (const width of [1200, 600]) {
         return result;
       })
     );
-    await expect(block('bookmark').locator('.link-preview-card')).toHaveCSS('border-radius', '16px');
+    await expect(block('bookmark').locator('.bookmark-card')).toHaveCSS('border-radius', '12px');
     await expect(block('cell-first')).toHaveCSS('margin-top', '0px');
     await expect(block('bullet-child')).toHaveCSS('margin-left', '26px');
     for (const id of ['toggle', 'toggle-heading']) {

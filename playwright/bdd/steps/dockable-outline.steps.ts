@@ -350,7 +350,20 @@ Then('the dockable outline indicator has keyboard focus', async ({ page }) => {
 });
 
 When('I remember the outline article layout', async ({ page }) => {
-  articleLayouts.set(page, await articleLayout(page));
+  // Typing a new heading can still be scrolling the caret into view.
+  // Capture the baseline only after consecutive samples agree.
+  let previousTop: number | undefined;
+
+  await expect
+    .poll(async () => {
+      const layout = await articleLayout(page);
+      const settled = previousTop === layout.scrollTop;
+
+      previousTop = layout.scrollTop;
+      if (settled) articleLayouts.set(page, layout);
+      return settled;
+    })
+    .toBe(true);
 });
 
 Then('the outline article layout and scroll position are unchanged', async ({ page }) => {
@@ -386,6 +399,17 @@ When('I append outline document heading {string}', async ({ page }, text: string
 
   await editor.locator('.text-element').last().click();
   await page.keyboard.press('ControlOrMeta+End');
+  // Ctrl+End scrolls asynchronously. Reach its target before Enter changes
+  // the editor height and the next step records the pre-hover scroll position.
+  await expect
+    .poll(() =>
+      editor.evaluate((element) => {
+        const scroller = element.closest('.appflowy-scroll-container');
+
+        return element.getBoundingClientRect().bottom - (scroller?.getBoundingClientRect().bottom ?? window.innerHeight);
+      })
+    )
+    .toBeLessThan(1);
   await page.keyboard.press('Enter');
   await page.keyboard.type(`# ${text}`);
   await expect(editor.locator('[data-block-type="heading"]').filter({ hasText: text })).toBeVisible();

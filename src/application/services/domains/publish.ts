@@ -1,4 +1,5 @@
 export {
+  getPublicationAccess as getAccess,
   getPublishNamespace as getNamespace,
   getPublishConfig as getConfig,
   getPublishHomepage as getHomepage,

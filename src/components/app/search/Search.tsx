@@ -115,7 +115,7 @@ export function Search() {
           const initialSettings = buildInitialAIChatSettings({ parent: scopedParent, query, sources });
 
           if (Object.keys(initialSettings).length > 0) {
-            await request.updateChatSettings(initialSettings);
+            await request.initializeChatSettings(initialSettings);
           }
         } catch (error) {
           settingsError = error;

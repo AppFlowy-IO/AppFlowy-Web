@@ -257,6 +257,11 @@ export const ChatSelectors = {
   relatedViewsButton: (page: Page) => page.getByTestId('chat-input-related-views'),
   relatedViewsPopover: (page: Page) => page.getByTestId('chat-related-views-popover'),
   sendButton: (page: Page) => page.getByTestId('chat-input-send'),
+  /**
+   * The message box: a textarea, or an editor with an @ menu where the server allows mentions.
+   * Read what it holds with `chatMessageBoxText` (chat-message-box.ts).
+   */
+  messageBox: (page: Page) => page.getByTestId('chat-input-message'),
 };
 
 export const TEXT_CELL_EDITOR_SELECTOR = 'textarea:visible, [data-testid="rich-text-cell-editor"]:visible';

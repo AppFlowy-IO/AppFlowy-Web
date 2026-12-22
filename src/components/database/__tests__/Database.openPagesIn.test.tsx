@@ -187,6 +187,33 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     expect(screen.queryByTestId('side-peek')).toBeNull();
   });
 
+  it.each([undefined, 'center_peek', 'full_page'])(
+    'opens a new Timeline page in side peek without changing how existing rows open (%s)',
+    async (openPagesIn) => {
+      const { onOpenRowPage } = renderDatabase({ layout: DatabaseViewLayout.Timeline, openPagesIn });
+
+      await openRow('new', { source: 'new_row' });
+      expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('new');
+      expect(onOpenRowPage).not.toHaveBeenCalled();
+
+      await openRow('existing');
+      if (openPagesIn === 'full_page') {
+        expect(onOpenRowPage).toHaveBeenCalledWith('existing');
+      } else {
+        expect(screen.getByTestId('center-peek').getAttribute('data-row-id')).toBe('existing');
+      }
+    }
+  );
+
+  it('keeps new pages full screen on mobile', async () => {
+    window.innerWidth = 390;
+    const { onOpenRowPage } = renderDatabase();
+
+    await openRow('new', { source: 'new_row' });
+    expect(onOpenRowPage).toHaveBeenCalledWith('new');
+    expect(screen.queryByTestId('side-peek')).toBeNull();
+  });
+
   it('keeps an explicit center preference on Grid views', async () => {
     renderDatabase({ openPagesIn: 'center_peek' });
     await openRow('r1');

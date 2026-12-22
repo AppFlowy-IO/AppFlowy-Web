@@ -17,35 +17,29 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 export function Regenerations({ id, sideOffset }: { id: number; sideOffset: number }) {
   const { t } = useTranslation();
-  const { messageIds } = useChatMessagesContext();
-  const { setResponseFormat, getMessageResponseFormat } = useResponseFormatContext();
+  const { getQuestionIdForAnswer, getMessage } = useChatMessagesContext();
+  const { getMessageResponseFormat } = useResponseFormatContext();
 
   const { regenerateAnswer } = useMessagesHandlerContext();
 
-  const [outputContent, setOutputContent] = useState<OutputContent | undefined>(
-    getMessageResponseFormat(id)?.output_content
-  );
-  const [outputLayout, setOutputLayout] = useState<OutputLayout | undefined>(
-    getMessageResponseFormat(id)?.output_layout
-  );
+  const parentQuestionId = getQuestionIdForAnswer(id);
+  const question = parentQuestionId === undefined ? undefined : getMessage(parentQuestionId);
+  const textOnly = Boolean(question?.author.meta?.starter_page_context_id);
+  const savedFormat = parentQuestionId ? getMessageResponseFormat(parentQuestionId) : undefined;
+  const [outputContent, setOutputContent] = useState<OutputContent | undefined>(savedFormat?.output_content);
+  const [outputLayout, setOutputLayout] = useState<OutputLayout | undefined>(savedFormat?.output_layout);
 
   const regenerate = useCallback(() => {
-    const index = messageIds.indexOf(id);
-
-    if (index < 0) {
-      return;
-    }
-
-    const questionId = id - 1;
-
-    void regenerateAnswer(questionId);
-  }, [id, messageIds, regenerateAnswer]);
+    if (parentQuestionId !== undefined) void regenerateAnswer(parentQuestionId);
+  }, [parentQuestionId, regenerateAnswer]);
 
   return (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
+            disabled={parentQuestionId === undefined}
+            aria-label={t('chat.button.tryAgain')}
             onMouseDown={(e) => {
               e.preventDefault();
             }}
@@ -62,11 +56,18 @@ export function Regenerations({ id, sideOffset }: { id: number; sideOffset: numb
           {t('chat.button.tryAgain')}
         </TooltipContent>
       </Tooltip>
-      <Popover modal>
+      <Popover modal onOpenChange={(open) => {
+        if (open) {
+          setOutputContent(textOnly ? OutputContent.TEXT : savedFormat?.output_content ?? OutputContent.TEXT);
+          setOutputLayout(savedFormat?.output_layout);
+        }
+      }}>
         <Tooltip>
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>
               <Button
+                disabled={parentQuestionId === undefined}
+                aria-label={t('chat.button.changeFormat')}
                 onMouseDown={(e) => {
                   e.preventDefault();
                 }}
@@ -90,11 +91,12 @@ export function Regenerations({ id, sideOffset }: { id: number; sideOffset: numb
           className='flex !min-w-[0px] items-center gap-1 !rounded-[8px] border border-border-primary p-0.5'
         >
           <FormatGroup
+            textOnly={textOnly}
             outputContent={outputContent}
             outputLayout={outputLayout}
             setOutputContent={(content) => {
               setOutputContent(content);
-              setOutputLayout(OutputLayout.Paragraph);
+              setOutputLayout((previous) => previous ?? OutputLayout.Flex);
             }}
             setOutputLayout={setOutputLayout}
           />
@@ -103,17 +105,17 @@ export function Regenerations({ id, sideOffset }: { id: number; sideOffset: numb
               <Button
                 variant={'link'}
                 size={'icon'}
+                aria-label={t('chat.button.regenerateWithNewFormat')}
                 disabled={outputContent === undefined || outputLayout === undefined}
                 onClick={() => {
-                  if (outputContent === undefined || outputLayout === undefined) {
+                  if (parentQuestionId === undefined || outputContent === undefined || outputLayout === undefined) {
                     return;
                   }
 
-                  setResponseFormat({
+                  void regenerateAnswer(parentQuestionId, {
                     output_content: outputContent,
                     output_layout: outputLayout,
                   });
-                  void regenerate();
                 }}
                 className='p-0 text-fill-theme-thick'
               >

@@ -61,11 +61,17 @@ function fixture(data: AIMeetingBlockData = {}, initialOptions = {}) {
   const transcriptBlockId = getChildrenArray(meeting.get(YjsEditorKey.block_children), sharedRoot).toArray()[2];
   const onFinished = jest.fn();
   const props = { readOnly: false, enabled: true, hasTranscript: false, ...initialOptions };
-  const hook = renderHook((options = props) => useAIMeetingImport({
-    blockId, data: dataStringTOJson(meeting.get(YjsEditorKey.block_data)), transcriptBlockId, onFinished, ...options,
-  }), { initialProps: props });
+  const readData = () => dataStringTOJson(meeting.get(YjsEditorKey.block_data)) as AIMeetingBlockData;
+  const hook = renderHook((options = props) => {
+    const current = readData();
 
-  return { ...hook, doc, blockId, onFinished, meeting, transcriptBlockId, readData: () => dataStringTOJson(meeting.get(YjsEditorKey.block_data)) as AIMeetingBlockData };
+    return useAIMeetingImport({
+      blockId, data: current, transcriptBlockId, onFinished, ...options,
+      isEmptyMeeting: !current.transcript_id && !options.hasTranscript,
+    });
+  }, { initialProps: props });
+
+  return { ...hook, doc, blockId, onFinished, meeting, transcriptBlockId, readData };
 }
 
 beforeEach(() => {
@@ -271,6 +277,7 @@ describe('Flutter import state and editor integration', () => {
 
     await waitFor(() => expect(onFinished).toHaveBeenCalledTimes(1));
     expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1);
+    expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
     expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
     expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
   });
@@ -280,6 +287,30 @@ describe('Flutter import state and editor integration', () => {
 
     await waitFor(() => expect(result.current.stage).toBe('idle'));
     expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+  });
+
+  it('drops an obsolete usage error when a collaborator adds a transcript', async () => {
+    mocked.getMeetingUsage.mockRejectedValueOnce(new Error('Offline'));
+    const { result, rerender } = fixture();
+
+    await waitFor(() => expect(result.current.errorCode).toBe('usageFailed'));
+    rerender({ readOnly: false, enabled: true, hasTranscript: true });
+    expect(result.current.error).toBeUndefined();
+    expect(mocked.getMeetingUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels an outstanding check when the audio picker is replaced by a meeting', async () => {
+    let rejectUsage!: (error: Error) => void;
+
+    mocked.getMeetingUsage.mockReturnValueOnce(new Promise((_, reject) => { rejectUsage = reject; }));
+    const { result, rerender } = fixture();
+    const signal = mocked.getMeetingUsage.mock.calls[0][1];
+
+    rerender({ readOnly: false, enabled: true, hasTranscript: true });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { rejectUsage(new Error('Offline')); });
+    expect(result.current.error).toBeUndefined();
   });
 
   it.each(['plain', 'speaker'])('preserves a collaborator’s %s transcript edits and paragraph IDs when a resumed result arrives late', async (format) => {
@@ -585,12 +616,13 @@ describe('Flutter quota messages and promotion eligibility', () => {
     expect(result.current.showPromotion).toBe(false);
   });
 
-  it('uses administrator guidance on self-hosted servers', async () => {
+  it('skips hosted usage on self-hosted servers and still reports their own quota errors', () => {
     mockHosted = false;
-    mocked.getMeetingUsage.mockResolvedValue(usage(1000));
     const { result } = fixture();
 
-    await waitFor(() => expect(result.current.quotaExceeded).toBe(true));
+    expect(mocked.getMeetingUsage).not.toHaveBeenCalled();
+    act(() => { result.current.reportError(new AudioTranscriptionError('quotaExceeded')); });
+    expect(result.current.quotaExceeded).toBe(true);
     expect(result.current.message).toContain('Contact your administrator');
     expect(result.current.showPromotion).toBe(false);
     expect(mockSubscriptions).not.toHaveBeenCalled();

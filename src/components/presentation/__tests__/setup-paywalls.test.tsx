@@ -1,29 +1,28 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
 import { assessPresentation } from '../presentation-client';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
+import { AUTOMATIC_STYLE } from '../automatic-style';
 import SlideGenerationSetup from '../SlideGenerationSetup';
 
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 import type { GenerationOptions } from '../types';
 
 jest.mock('../presentation-client', () => ({ assessPresentation: jest.fn() }));
-jest.mock('../SlideThemePicker', () => ({ __esModule: true, default: () => null }));
-jest.mock('../SlideCountDropdown', () => ({ __esModule: true, default: () => null }));
 
 const upgrade = jest.fn();
 const generate = jest.fn();
 const openCached = jest.fn();
 const prepare = jest.fn();
 
-function Setup({ remaining = 4, custom = false, cached = false, prepareSource = false, isPro = false }: { remaining?: number; custom?: boolean; cached?: boolean; prepareSource?: boolean; isPro?: boolean }) {
-  const [options, setOptions] = useState<GenerationOptions>({ designMode: 'auto', slideCountMode: 'fixed', slideCountSelection: custom ? 'custom' : 'preset', slideCount: custom ? 4 : 8,
+function Setup({ remaining = 4, cached = false, prepareSource = false, isPro = false }: { remaining?: number; cached?: boolean; prepareSource?: boolean; isPro?: boolean }) {
+  const [options, setOptions] = useState<GenerationOptions>({ designMode: 'auto',
     audience: '', instructions: 'Keep this instruction', allowWebSearch: false, includeProperties: false });
   const props = {
     snapshot: { pageId: 'page', revision: 'revision', title: 'Source', blocks: [], properties: [], serverSource: {} },
-    options, onOptions: setOptions, style: APPFLOWY_SLIDE_THEMES[0], styles: APPFLOWY_SLIDE_THEMES, onStyle: jest.fn(),
-    canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining, maxSlides: remaining, isPro, customSlideCount: false,
+    options, onOptions: setOptions, style: AUTOMATIC_STYLE, styles: [], onStyle: jest.fn(),
+    canGenerate: remaining > 0, canAssess: remaining > 0, remainingSlides: remaining, isPro,
     onUpgrade: upgrade, onGenerate: generate,
     onPrepareGeneration: prepareSource ? prepare : undefined,
     reuse: { available: cached, checking: false, onOpen: openCached },
@@ -42,28 +41,15 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-test('eight requested with four left offers smaller count and Upgrade without losing settings', async () => {
+test('a positive allowance leaves the requested length to the server', async () => {
   render(<Setup />);
   await settle();
-  expect(screen.getByText(/4 slides remaining.*Auto or a smaller/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Generate presentation' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Upgrade workspace' }));
-  expect(upgrade).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('status', { name: 'Saved instructions' }).textContent).toBe('Keep this instruction');
-  fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
-  await settle();
+  expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Upgrade workspace' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Generate presentation' }));
   await settle();
   expect(generate).toHaveBeenCalledTimes(1);
-});
-
-test('restored Custom4 on Free is gated before assessment or generation', async () => {
-  render(<Setup custom />);
-  await settle();
-  expect(screen.getByText(/Custom slide counts require Pro/)).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Upgrade workspace' }).disabled).toBe(false);
-  expect(assessPresentation).not.toHaveBeenCalled();
-  expect(generate).not.toHaveBeenCalled();
+  expect(screen.getByRole('status', { name: 'Saved instructions' }).textContent).toBe('Keep this instruction');
 });
 
 test('zero slides does not gate opening a reusable result or spend another generation', async () => {

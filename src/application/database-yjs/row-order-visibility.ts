@@ -1,4 +1,5 @@
-import { YDatabase, YDatabaseRowOrders, YjsDatabaseKey } from '@/application/types';
+import { isAnchoredView, RowOrderEntry, viewRowOrdersJSON } from '@/application/database-yjs/row-placements-doc';
+import { YDatabase, YDatabaseRowOrders, YDatabaseView, YjsDatabaseKey } from '@/application/types';
 
 export interface RowOrderVisibilityEntry {
   id: string;
@@ -80,4 +81,23 @@ export function materializeVisibleRowOrders<T extends RowOrderVisibilityEntry>(
   });
 
   return visibleRows;
+}
+
+/**
+ * The rows a view shows, in its order: its own list, the canonical rows in placement order when
+ * it is anchored, or the default order when it has no rows of its own (`row-placements-doc.ts`).
+ * `fallback` stands in for a view that has no list to read yet.
+ */
+export function readVisibleRowOrders(
+  database: YDatabase | undefined,
+  view: YDatabaseView | undefined,
+  fallback?: RowOrderEntry[]
+): RowOrderEntry[] | undefined {
+  const inline = getInlineViewRowOrders(database);
+  const canonical = inline?.toJSON() as RowOrderEntry[] | undefined;
+  // The inline view shows the canonical list itself, so that list is serialized once.
+  const showsInlineList = Boolean(canonical?.length) && !isAnchoredView(view) && view?.get(YjsDatabaseKey.row_orders) === inline;
+  const rows = showsInlineList ? canonical : viewRowOrdersJSON(database, view);
+
+  return materializeVisibleRowOrders(rows ?? fallback, canonical);
 }

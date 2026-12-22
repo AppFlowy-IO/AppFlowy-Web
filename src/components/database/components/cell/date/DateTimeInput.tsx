@@ -1,10 +1,12 @@
 import { format, isValid, parse, setHours, setMinutes, setSeconds } from 'date-fns';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { baseInputStyles, inputVariants } from '@/components/ui/search-input';
 import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import { Log } from '@/utils/log';
+
+export type DateTimeInputChange = (date: Date, source: 'date' | 'time') => void;
 
 function DateTimeInput({
   date,
@@ -15,7 +17,7 @@ function DateTimeInput({
   autoFocus,
 }: {
   date?: Date;
-  onDateChange?: (date?: Date) => void;
+  onDateChange?: DateTimeInputChange;
   includeTime?: boolean;
   dateFormat: string;
   timeFormat: string;
@@ -78,7 +80,7 @@ function DateTimeInput({
     }
   }, [date, includeTime, replacedDateFormat, replacedTimeFormat]);
 
-  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDateChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value;
 
     setDateValue(inputValue);
@@ -99,13 +101,13 @@ function DateTimeInput({
       // Set all three at once: setting the month first on a 31st rolls over to the next month.
       newDate.setFullYear(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate());
 
-      onDateChange?.(newDate);
+      onDateChange?.(newDate, 'date');
     } catch (error) {
       Log.debug(error);
     }
   };
 
-  const handleTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleTimeChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value;
 
     setTimeValue(inputValue);
@@ -151,7 +153,7 @@ function DateTimeInput({
         }
       }
 
-      onDateChange?.(updatedDate);
+      onDateChange?.(updatedDate, 'time');
     } catch (error) {
       Log.debug(error);
     }

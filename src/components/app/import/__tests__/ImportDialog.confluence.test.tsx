@@ -27,7 +27,7 @@ jest.mock('@/components/app/import/import-service', () => ({
   importConfluenceZipToView: jest.fn(),
   importNotionZipToView: jest.fn(),
   importCsvFilesAsDatabases: jest.fn(),
-  populateDocumentWithMarkdown: jest.fn(),
+  populateDocumentWithTextFile: jest.fn(),
   stripFileExtension: (name: string) => name,
 }));
 

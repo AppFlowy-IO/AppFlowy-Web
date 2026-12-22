@@ -70,6 +70,7 @@
     word-break: normal;
   }
   pre.code-block-source.is-wrapped {
+    overflow-x: hidden;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

@@ -1,9 +1,9 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { setActiveRowPage } from '@/application/row-document/row-page-state';
 import { CoverType, type ViewCover } from '@/application/types';
-import AppShareButton from '@/components/app/share/ShareButton';
 
 // Compile the real lazy chunks before timed interactions; cold coverage transforms
 // otherwise consume the first test's UI deadline on CI.
@@ -12,12 +12,11 @@ import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
 import { serverOptions, sourceToSnapshot } from '../server-adapter';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
 
 import { cellId } from './fixtures/database-source';
 import { blockCitation, editedPageSource, mediaCitation } from './fixtures/edited-page-source';
 
-import type { Artifact, SourceEnvelope, StoredSession, Theme } from '../server-contract';
+import type { Artifact, SourceEnvelope, StoredSession } from '../server-contract';
 import type { MindMap } from '../types';
 
 mockResizeObserver();
@@ -31,7 +30,6 @@ let mockSavedMap: Artifact<MindMap> | undefined;
 let mockSession: StoredSession | null = null;
 // The page as the server reads it now, for a test that needs more than the default document.
 let mockPage: SourceEnvelope | undefined;
-const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
 
 function mockSource(pageId = 'document'): SourceEnvelope {
   return {
@@ -61,17 +59,16 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
 
   if (config.url.endsWith('/sources')) data = mockPage ?? mockSource(config.data?.sources?.[0].pageId ?? 'document');
   else if (config.url.endsWith('/status')) data = { schemaVersion: 1, promptBundleVersion: 'bundle', plan: 'free',
-    usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [mockTheme], slideSchemas: [1, 2], maxSlides: 100,
+    usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 }, remainingSlides: 12, themes: [], slideSchemas: [1, 2], maxSlides: 100,
     aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 } };
   else if (config.url.endsWith('/session')) data = config.method === 'PUT'
     ? { workspaceId: 'workspace', actorId: mockUserId, revision: (mockSession?.revision ?? 0) + 1, payload: config.data?.session, updatedAt: '2026-10-28T00:00:00Z' } : mockSession;
+  else if (config.url.endsWith('/map')) data = { items: mockSavedMap ? [mockSavedMap] : [], nextCursor: null };
   else if (config.url.endsWith('/decks') || config.url.endsWith('/styles')) data = { items: [], nextCursor: null };
   else if (config.url.endsWith('/artifacts/saved-map')) data = mockSavedMap;
-  else if (config.url.endsWith('/map/structure')) data = { id: 'structural-map', workspaceId: 'workspace', version: 1, sourceRevision: 'server-envelope-document', origin: 'structural',
-    content: { schemaVersion: 1, nodes: [{ id: 'root', parentId: null, label: 'Live document', summary: '', sourceIds: ['canonical:page'] }], warnings: [] }, mapStyle: { structure: 'right-facing', branchLine: 'rounded' } };
   else if (config.url.endsWith('/reusable')) data = null;
   else if (config.url.endsWith('/slides/assess')) data = { sourceRevision: 'server-envelope-document', promptBundleVersion: 'bundle', coverage: [],
-    assessment: { condition: 'concise', rationale: 'Source evidence', recommendations: [{ layout: 'summary', reason: 'Summary' }], question: null, recommendedThemeId: mockTheme.id, recommendedSlideCount: 4, similarTemplate: false, templateReason: '' } };
+    assessment: { condition: 'concise', rationale: 'Source evidence', recommendations: [{ layout: 'summary', reason: 'Summary' }], question: null, recommendedSlideCount: 4, similarTemplate: false, templateReason: '' } };
   else throw new Error(`Unexpected presentation request ${config.method ?? 'GET'} ${config.url}`);
   return Promise.resolve({ status: 200, data: { code: 0, data, message: 'OK' }, headers: {} });
 }
@@ -124,18 +121,19 @@ jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
 jest.mock('../usePresentationAccess', () => ({
   usePresentationAccess: () => ({ isPro: false, canManageStyles: false, onUpgrade: mockUpgrade }),
 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@/components/app/publish-manage', () => ({ PublishManage: () => null }));
-jest.mock('@/components/app/share/ShareTabs', () => ({
-  __esModule: true,
-  default: ({ onPresentationRequest }: { onPresentationRequest: () => void }) => (
-    <button onClick={() => onPresentationRequest()}>Create shared deck</button>
-  ),
-}));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
 
+function openPresentMenu() {
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Present' }), { key: 'Enter' });
+}
+
+async function presentMindMap() {
+  openPresentMenu();
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
+}
+
 beforeAll(() => {
-  global.structuredClone = (value) => JSON.parse(JSON.stringify(value));
+  global.structuredClone = <T,>(value: T) => JSON.parse(JSON.stringify(value));
 });
 beforeEach(() => {
   jest.clearAllMocks();
@@ -155,7 +153,7 @@ beforeEach(() => {
 it('hides AI presentation actions when server AI is disabled and keeps document presentation available', async () => {
   mockAIEnabled = false;
   render(<PresentEntry viewId='document' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   const documentItem = await screen.findByRole('menuitem', { name: 'Present document' });
 
   expect(screen.queryByRole('menuitem', { name: 'Present AI mind map' })).toBeNull();
@@ -176,7 +174,7 @@ it('updates AI menu visibility when the server capability changes', async () => 
   mockAIEnabled = false;
   const view = render(<PresentEntry viewId='document' />);
 
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   await screen.findByRole('menuitem', { name: 'Present document' });
   expect(screen.queryByRole('menuitem', { name: 'Generate AI ppt' })).toBeNull();
   mockAIEnabled = true;
@@ -196,11 +194,10 @@ it('opens compact AI ppt settings on the authorized page and closes back to the 
   expect(screen.queryByLabelText('Test scenario')).toBeNull();
   expect(screen.queryByText('Q3 Product Review')).toBeNull();
   expect(screen.getByText('Live document')).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Custom', exact: true }), { key: 'Enter' });
+  expect(screen.queryByText('Number of slides')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'Additional instructions' })).toBeTruthy();
   expect(mockUpgrade).not.toHaveBeenCalled();
-  expect(await screen.findByText(/Custom slide counts require Pro/)).toBeTruthy();
-  expect(screen.queryByRole('menuitemradio', { name: '5', exact: true })).toBeNull();
-  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: 'Close generation settings' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Create presentation settings' })).toBeNull());
 });
@@ -216,13 +213,37 @@ it('does not load source data after access is denied', async () => {
 
 it('opens Present document from the page menu and exits directly back to the page', async () => {
   render(<PresentEntry viewId='document' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present document' }));
   expect(await screen.findByLabelText('Slide 1 of 2')).toBeTruthy();
   expect(screen.queryByRole('navigation', { name: 'Page presentation tools' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Exit presentation' }));
   await waitFor(() => expect(screen.queryByLabelText('Slide 1 of 2')).toBeNull());
-  expect(await screen.findByRole('button', { name: 'Present', exact: true })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Present' })).toBeTruthy();
+});
+
+it.each([
+  [{ metered: true, accountingReady: true, limit: 30, remaining: 0 }, /no AI responses left/, true],
+  [{ metered: true, accountingReady: false, retryable: true }, /AI usage can't be checked/, false],
+] as const)('offers no alternate generation when AI is unavailable (%j)', async (aiResponses, reason, upgrade) => {
+  mockRequest.mockImplementation(async (config) => {
+    const response = await mockWire(config);
+
+    if (config.url.endsWith('/status')) Object.assign(response.data.data as object, { aiResponses });
+    return response;
+  });
+  render(<PresentEntry viewId='document' />);
+  await presentMindMap();
+  const state = await screen.findByRole('region', { name: 'Mind map availability' });
+
+  expect(screen.getAllByText(reason)).toHaveLength(1);
+  expect(state.textContent).not.toMatch(/page[- ]structure/i);
+  expect(!!screen.queryByRole('button', { name: 'Upgrade to Pro' })).toBe(upgrade);
+  expect(screen.queryByRole('button', { name: /generate|retry/i })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull();
+  fireEvent.click(screen.getByText('Back to page'));
+  await waitFor(() => expect(screen.queryByLabelText('Mind map availability')).toBeNull());
+  expect(mockRequest.mock.calls.some(([config]) => /\/(generate|map\/structure)$/.test(config.url))).toBe(false);
 });
 
 it('opens Present AI mind map directly in the enlarged view and closes back to the page', async () => {
@@ -230,8 +251,7 @@ it('opens Present AI mind map directly in the enlarged view and closes back to t
     { id: 'root', parentId: null, label: 'Saved topic', summary: '', sourceIds: ['canonical:page'] },
   ], warnings: [] });
   render(<PresentEntry viewId='document' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
+  await presentMindMap();
   const canvas = await screen.findByRole('region', { name: 'Interactive mind map' });
 
   expect(canvas.classList.contains('ps-map-expanded')).toBe(true);
@@ -239,11 +259,10 @@ it('opens Present AI mind map directly in the enlarged view and closes back to t
   expect(screen.queryByRole('button', { name: 'Generate with AI' })).toBeNull();
   fireEvent.keyDown(canvas, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
+  await presentMindMap();
   fireEvent.click(await screen.findByRole('button', { name: 'Close enlarged mind map' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
-  expect(screen.getByRole('button', { name: 'Present', exact: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Present' })).toBeTruthy();
 });
 
 it('opens the server-saved mind map with canonical source numbers and native source navigation', async () => {
@@ -253,11 +272,10 @@ it('opens the server-saved mind map with canonical source numbers and native sou
     { id: 'second', parentId: 'root', label: 'Second topic', summary: 'Second finding', sourceIds: ['canonical:body'] },
   ] });
   render(<PresentEntry viewId='document' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'First topic', exact: true }));
+  await presentMindMap();
+  fireEvent.click(await screen.findByRole('button', { name: 'First topic' }));
   expect(screen.getByLabelText('Open source 3: Live document · Real page heading').textContent).toBe('3');
-  fireEvent.click(screen.getByRole('button', { name: 'Second topic', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Second topic' }));
   const source = screen.getByLabelText('Open source 3: Live document · Real page heading');
 
   expect(source.textContent).toBe('3');
@@ -265,6 +283,80 @@ it('opens the server-saved mind map with canonical source numbers and native sou
   expect(mockToView).toHaveBeenCalledWith('document', 'body-live');
   expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/presentation/workspace/artifacts/saved-map', params: { version: 2 } }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
+});
+
+it('restores each page’s map and generates once when its synced content changes', async () => {
+  let roadmap = mockSource('roadmap');
+  const interviews = mockSource('interviews');
+  const maps = new Map<string, { pageId: string; artifact: Artifact<MindMap> }>();
+  const generated: string[] = [];
+
+  function recordMap(page: SourceEnvelope, id: string, label: string) {
+    const content: MindMap = { schemaVersion: 1, warnings: [], nodes: [
+      { id: 'root', parentId: null, label, summary: '', sourceIds: ['canonical:page'] },
+    ] };
+    const record = { ...mockSavedMap!, id, version: 1, origin: 'ai', options: serverOptions(),
+      createdAt: new Date(1_800_000_000_000 + maps.size * 1_000).toISOString(), content, sourceRevision: page.revision };
+
+    maps.set(id, { pageId: page.sources[0].pageId, artifact: record });
+    return record;
+  }
+
+  savedMap({ schemaVersion: 1, nodes: [], warnings: [] });
+  const first = recordMap(roadmap, 'map-roadmap', 'June launch');
+
+  mockSession!.payload.narrative = { id: first.id, version: first.version };
+  mockRequest.mockImplementation((config) => {
+    const path = config.url as string;
+    const reply = (data: unknown) => Promise.resolve({ status: 200, data: { code: 0, data }, headers: {} });
+    const page = config.data?.sources?.[0].pageId === 'interviews' ? interviews : roadmap;
+
+    if (path.endsWith('/sources')) return reply(page);
+    if (path.endsWith('/map')) {
+      const items = Array.from(maps.values()).filter(({ pageId }) => pageId === config.params?.pageId)
+        .map(({ artifact }) => ({ id: artifact.id, version: artifact.version, origin: artifact.origin, createdAt: artifact.createdAt, kind: 'map' }));
+
+      return reply({ items, nextCursor: null });
+    }
+
+    if (path.includes('/artifacts/')) return reply(maps.get(path.split('/').pop()!)!.artifact);
+    if (path.endsWith('/generate')) {
+      expect(config.data.task).toBe('mindmap');
+      expect(config.data.sources).toEqual([{ pageId: page.sources[0].pageId, expectedRevision: page.sources[0].revision }]);
+      generated.push(page.sources[0].pageId);
+      const record = recordMap(page, 'generated-' + generated.length, page.blocks[1].text);
+
+      return reply({ id: 'job-' + generated.length, state: 'succeeded', kind: 'mindmap', artifactId: record.id, resultVersion: 1 });
+    }
+
+    if (path.endsWith('/session') && config.method === 'PUT') {
+      mockSession = { ...mockSession!, payload: config.data.session, revision: mockSession!.revision + 1 };
+      return reply(mockSession);
+    }
+
+    return mockWire(config);
+  });
+
+  const open = async (pageId: string, label: string) => {
+    const entry = render(<PresentEntry viewId={pageId} />);
+
+    await presentMindMap();
+    await screen.findByRole('button', { name: label }, { timeout: 3_000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Close enlarged mind map' }));
+    entry.unmount();
+  };
+
+  interviews.blocks[1].text = 'Customer interviews';
+  await open('roadmap', 'June launch');
+  await open('interviews', 'Customer interviews');
+  expect(generated).toEqual(['interviews']);
+  await open('roadmap', 'June launch');
+  roadmap = { ...roadmap, revision: 'edited-roadmap', sources: [{ ...roadmap.sources[0], revision: 'native-roadmap-2' }],
+    blocks: [roadmap.blocks[0], { ...roadmap.blocks[1], text: 'September launch' }] };
+  await open('roadmap', 'September launch');
+  await open('interviews', 'Customer interviews');
+  await open('roadmap', 'September launch');
+  expect(generated).toEqual(['interviews', 'roadmap']);
 });
 
 it('opens slide settings from a mind map without the narrative notice', async () => {
@@ -293,9 +385,8 @@ it('opens the sources of a map made before the page was edited where the page ha
     { id: 'older', parentId: null, label: 'Older map', summary: '', sourceIds: [cellId, blockCitation('body', 'earlier'), mediaCitation] },
   ], warnings: [] }, 'envelope-earlier');
   render(<PresentEntry viewId='page' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  await presentMindMap();
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map' }));
   // Each source is named by what the page has for it now: the row, the block and the image.
   expect(screen.getByLabelText('Open source 1: LLM Experiments · v4 Hard examples › Passing answers')).toBeTruthy();
   expect(screen.getByLabelText('Open source 3: Lab · Iteration process')).toBeTruthy();
@@ -312,9 +403,8 @@ it('says that a source is gone when the page no longer has it, and never shows i
     { id: 'older', parentId: null, label: 'Older map', summary: '', sourceIds: [removed, 'canonical:other-page'] },
   ], warnings: [] }, 'envelope-earlier');
   render(<PresentEntry viewId='page' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  await presentMindMap();
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map' }));
   expect(screen.getByLabelText('Open source 2: Source unavailable')).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Open source 1: Source unavailable'));
   const message = 'This source was not found in this page as it is now, so it cannot be opened from here.';
@@ -322,7 +412,7 @@ it('says that a source is gone when the page no longer has it, and never shows i
   expect(await screen.findByText(message)).toBeTruthy();
   expect(document.body.textContent).not.toContain(removed);
   expect(mockToView).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Close', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByText(message)).toBeNull());
   expect(await screen.findByRole('region', { name: 'Interactive mind map' })).toBeTruthy();
 });
@@ -337,7 +427,7 @@ it('says on the page that a saved map is older, and passes each source on as the
   ], warnings: [] }, 'envelope-earlier');
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={page} initialMode='mindmap' canWrite onSource={onSource} />);
   expect(await screen.findByText(/^This map is not based on the page as it is now\./)).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map' }));
   fireEvent.click(screen.getByLabelText(/^Open source 1:/));
   expect(onSource).toHaveBeenLastCalledWith(cellId, page);
   // The code block has other lines now, so its citation is the block.
@@ -354,7 +444,7 @@ it('shows the notes and summaries of a saved map with names where the model wrot
   ], warnings: [`Figures are examples (see ${blockCitation('body', 'earlier')} and ${blockCitation('removed', 'earlier')}).`] }, 'envelope-earlier');
   render(<PresentationStudio workspaceId='workspace' userId='user' snapshot={sourceToSnapshot(editedPageSource)} initialMode='mindmap' canWrite />);
   expect(await screen.findByText('Figures are examples (see “Iteration process” and [source unavailable]).')).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Older map', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Older map' }));
   expect(screen.getByText('Rows such as “v4 Hard examples › Passing answers”.')).toBeTruthy();
   expect(document.body.textContent).not.toContain(':rev:');
   expect(document.body.textContent).not.toContain(cellId);
@@ -365,9 +455,8 @@ it('navigates an imported map only through its server-validated canonical refere
     { id: 'article', parentId: null, label: 'Imported AI article', summary: '', sourceIds: ['canonical:body'] },
   ], warnings: [] });
   render(<PresentEntry viewId='document' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Present AI mind map' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Imported AI article', exact: true }));
+  await presentMindMap();
+  fireEvent.click(await screen.findByRole('button', { name: 'Imported AI article' }));
   fireEvent.click(screen.getByLabelText('Open source 1: Live document · Real page heading'));
   expect(mockToView).toHaveBeenCalledWith('document', 'body-live');
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Interactive mind map' })).toBeNull());
@@ -376,7 +465,7 @@ it('navigates an imported map only through its server-validated canonical refere
 it('includes the source page cover on the title slide even when permissions come from another view', async () => {
   mockCover = { type: CoverType.BuildInImage, value: '3', offset: 0.6 };
   render(<PresentEntry viewId='document' permissionViewId='permission-view' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present document' }));
   const slide = await screen.findByLabelText('Slide 1 of 2');
   const image = slide.querySelector('.ps-doc-cover img') as HTMLImageElement;
@@ -393,7 +482,7 @@ it('keeps an open presentation when an outline refresh rebuilds an unchanged cov
   mockCover = { type: CoverType.BuildInImage, value: '3', offset: 0.6 };
   const { rerender } = render(<PresentEntry viewId='document' permissionViewId='permission-view' />);
 
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present document' }));
   await screen.findByLabelText('Slide 1 of 2');
   fireEvent.click(screen.getByRole('button', { name: 'Next slide' }));
@@ -428,7 +517,7 @@ it('resolves an empty row through the server without creating a client document'
   );
   expect(mockLoadView).not.toHaveBeenCalled();
   expect(mockLoadRowDocument).not.toHaveBeenCalled();
-  expect(screen.getByLabelText('Include database properties').checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>('Include database properties').checked).toBe(true);
 });
 
 it('retains viewer presentation access while disabling source-based generation', async () => {
@@ -436,22 +525,12 @@ it('retains viewer presentation access while disabling source-based generation',
   render(<PresentEntry viewId='document' slidesOnly />);
   fireEvent.click(screen.getByRole('button', { name: 'Generate AI ppt' }));
   await screen.findByRole('region', { name: 'Create presentation settings' });
-  expect(screen.getByRole('button', { name: 'Generate presentation' }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Generate presentation' }).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Close generation settings' }));
   render(<PresentEntry viewId='document' />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present document' }));
   expect(await screen.findByLabelText('Slide 1 of 2')).toBeTruthy();
-});
-
-it('opens presentation outside the Share popover and restores accessible page controls on exit', async () => {
-  render(<AppShareButton viewId='document' />);
-  fireEvent.click(screen.getByTestId('share-button'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Create shared deck' }));
-  await screen.findByRole('region', { name: 'Create presentation settings' });
-  expect(screen.queryByRole('button', { name: 'Create shared deck' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Close generation settings' }));
-  expect(await screen.findByRole('button', { name: 'shareAction.buttonText' })).toBeTruthy();
 });
 
 
@@ -459,7 +538,7 @@ it('presents an empty row locally with typed missing properties and never create
   setActiveRowPage({ rowId: 'row', documentId: 'row-document', title: 'Live project', hasDocument: false, source: null,
     getProperties: () => [{ id: 'property:budget', name: 'Budget', type: 'Number', value: null }] });
   render(<PresentEntry viewId='row-document' permissionViewId='database-view' isRow />);
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+  openPresentMenu();
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Present document' }));
   expect(await screen.findByRole('heading', { name: 'Live project' })).toBeTruthy();
   expect(screen.getAllByText('Not provided').length).toBeGreaterThan(0);
@@ -508,7 +587,7 @@ beforeAll(() => { Object.defineProperty(crypto, 'randomUUID', { configurable: tr
 describe('AI options without permission', () => {
   async function openMenu() {
     render(<PresentEntry viewId='document' />);
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
+    openPresentMenu();
     return screen.findByRole('menuitem', { name: 'Present AI mind map' });
   }
 

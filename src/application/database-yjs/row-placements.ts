@@ -59,7 +59,7 @@ interface RowLike {
 }
 
 /** The last byte of every key, so that no key ends in zero and a key always fits below it. */
-const KEY_END = 1;
+export const KEY_END = 1;
 
 export function compareBytes(left: Uint8Array, right: Uint8Array): number {
   const shared = Math.min(left.length, right.length);

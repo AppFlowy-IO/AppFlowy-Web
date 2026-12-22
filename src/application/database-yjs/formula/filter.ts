@@ -45,6 +45,27 @@ export function formulaPredicateFieldType(field: YDatabaseField, fields?: YDatab
   return predicateFieldTypeForResult(formulaResultTypeOfField(field, fields));
 }
 
+// Formula filters share the persisted predicate slot with Rollups. Condition
+// codes overlap across predicates (for example, > and Contains are both 2).
+export function savedFormulaPredicateType(value: unknown): FieldType | undefined {
+  // Yrs writes the predicate as Any::BigInt, which Yjs exposes as a bigint.
+  if (typeof value !== 'number' && typeof value !== 'bigint' && (typeof value !== 'string' || !value.trim())) {
+    return undefined;
+  }
+
+  const type = Number(value);
+
+  switch (type) {
+    case FieldType.Number:
+    case FieldType.DateTime:
+    case FieldType.Checkbox:
+    case FieldType.RichText:
+      return type;
+    default:
+      return undefined;
+  }
+}
+
 export function predicateFieldTypeForResult(resultType: FormulaType): FieldType {
   switch (resultType) {
     case 'number':

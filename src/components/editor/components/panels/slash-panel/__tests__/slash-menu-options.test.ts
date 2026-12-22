@@ -28,6 +28,14 @@ describe('slash-menu-options', () => {
   });
 
   describe('filterSlashMenuOptions', () => {
+    it('keeps page references and databases available in a row template without offering Subpage', () => {
+      const options = ['document', 'linkedDoc', 'grid'].map((key) => option({ key }));
+      const draft = filterSlashMenuOptions(options, { isTemplateDocument: true });
+
+      expect(draft.map((item) => item.key)).toEqual(['linkedDoc', 'grid']);
+      expect(filterSlashMenuOptions(options, { isTemplateDocument: false })).toEqual(options);
+    });
+
     it('keeps subpages outside simple table cells', () => {
       const options = [option({ key: 'document', label: 'Subpage' }), option({ key: 'text' })];
 

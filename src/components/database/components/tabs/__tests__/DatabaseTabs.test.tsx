@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 
 import { useDatabase, useDatabaseContext } from '@/application/database-yjs';
 import { DatabaseContextState } from '@/application/database-yjs/context';
+import { DashboardWidgetCopyError } from '@/application/database-yjs/dashboard-copy-error';
 import { useDuplicateDatabaseView, useUpdateDatabaseView } from '@/application/database-yjs/dispatch';
 import { DatabaseViewLayout, UIVariant, View, ViewLayout, YDatabase, YDatabaseView, YDatabaseViews, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { DatabaseTabs } from '@/components/database/components/tabs/DatabaseTabs';
@@ -331,6 +332,56 @@ describe('DatabaseTabs', () => {
     await waitFor(() => expect(onAfterViewAddedToDatabase).toHaveBeenCalledTimes(1));
   });
 
+  it('names the widget that stopped a dashboard from being duplicated', async () => {
+    const refusal = { code: 1008, message: "This request isn't valid.", diagnosticMessage: 'A stable view_id is required' };
+    const duplicateView = jest.fn().mockRejectedValue(new DashboardWidgetCopyError('Chart', refusal));
+    const onBeforeViewAddedToDatabase = jest.fn();
+    const onAfterViewAddedToDatabase = jest.fn();
+    const sourceYjsView = {
+      get: jest.fn((key: YjsDatabaseKey) => {
+        if (key === YjsDatabaseKey.name) return 'Team dashboard';
+        if (key === YjsDatabaseKey.layout) return DatabaseViewLayout.Dashboard;
+        return undefined;
+      }),
+    };
+    const views = new Map([[databaseView.view_id, sourceYjsView]]);
+    const context = {
+      workspaceId: 'workspace',
+      canWrite: true,
+      isDocumentBlock: true,
+      loadViewMeta: jest.fn(async () => databaseContainer),
+      readOnly: false,
+      showActions: true,
+    } as unknown as DatabaseContextState;
+    const props = {
+      databasePageId: databaseView.view_id,
+      selectedViewId: databaseView.view_id,
+      viewIds: [databaseView.view_id],
+      onBeforeViewAddedToDatabase,
+      onAfterViewAddedToDatabase,
+    };
+
+    (useDatabase as jest.Mock).mockReturnValue({ get: () => views });
+    (useDuplicateDatabaseView as jest.Mock).mockReturnValue(duplicateView);
+    (useDatabaseContext as jest.Mock).mockReturnValue(context);
+
+    render(<DatabaseTabs {...props} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate view' }));
+
+    await waitFor(() => expect(duplicateView).toHaveBeenCalledWith(databaseView.view_id, 'Team dashboard (Copy)'));
+    expect(toast.error).toHaveBeenCalledWith(
+      'error.widgetCopyFailed',
+      expect.objectContaining({
+        description: 'error.requestRefused',
+        action: expect.objectContaining({ label: 'error.copyDetails' }),
+      })
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(onBeforeViewAddedToDatabase).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onAfterViewAddedToDatabase).toHaveBeenCalledTimes(1));
+  });
+
   it('renders the database container name for an embedded database', async () => {
     const loadViewMeta = jest.fn(async (viewId: string) => {
       if (viewId === databaseView.view_id) return databaseView;
@@ -529,13 +580,17 @@ describe('DatabaseTabs', () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: initialWidth });
     });
 
-    it('renders the view pill instead of the tabs, and keeps the actions', () => {
+    it.each([
+      { isDocumentBlock: false, tabStructureReadOnly: false },
+      { isDocumentBlock: true, tabStructureReadOnly: true },
+    ])('shows the view pill and row actions with tabStructureReadOnly=$tabStructureReadOnly', ({ isDocumentBlock, tabStructureReadOnly }) => {
       (useDatabaseContext as jest.Mock).mockReturnValue({
         createDatabaseView: jest.fn(),
-        isDocumentBlock: false,
+        isDocumentBlock,
         loadViewMeta: jest.fn(async () => databaseContainer),
         readOnly: false,
         showActions: true,
+        tabStructureReadOnly,
       } as unknown as DatabaseContextState);
 
       render(
@@ -552,7 +607,7 @@ describe('DatabaseTabs', () => {
       expect(screen.queryByTestId('database-view-tabs')).toBeNull();
       expect(pill.getAttribute('data-view-ids')).toBe('view-a,view-b');
       expect(pill.getAttribute('data-selected')).toBe('view-b');
-      expect(pill.getAttribute('data-can-add')).toBe('true');
+      expect(pill.getAttribute('data-can-add')).toBe(String(!tabStructureReadOnly));
       expect(screen.getByTestId('database-actions-mock')).toBeTruthy();
     });
 

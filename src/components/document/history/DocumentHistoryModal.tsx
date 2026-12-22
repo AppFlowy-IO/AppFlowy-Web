@@ -4,6 +4,8 @@ import * as Y from 'yjs';
 
 import { CollabVersionRecord } from '@/application/collab-version.type';
 import { Types, ViewIcon } from '@/application/types';
+import { isSameUserUid } from '@/application/user-uid';
+import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import ComponentLoading from '@/components/_shared/progress/ComponentLoading';
 import { VersionHistoryDialog, VersionHistoryEmptyState } from '@/components/_shared/version-history';
 import {
@@ -19,6 +21,8 @@ import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan'
 import { Editor } from '@/components/editor';
 import { EditorContextState } from '@/components/editor/EditorContext';
 import { useCurrentUser } from '@/components/main/app.hooks';
+import { Button } from '@/components/ui/button';
+import { getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { VersionList } from './DocumentHistoryVersionList';
@@ -35,9 +39,16 @@ type PreviewEditorProps = Pick<
   | 'loadDatabaseRelations'
 >;
 
+type VersionPreview = { viewId: string; versionId: string } & (
+  | { doc: Y.Doc; error?: never }
+  | { doc?: never; error: string }
+);
+
 type VersionPreviewBodyProps = {
   loading: boolean;
+  emptyMessage?: string;
   error: string | null;
+  onRetry?: () => void;
   activeDoc: Y.Doc | null;
   workspaceId?: string;
   viewId: string;
@@ -45,22 +56,33 @@ type VersionPreviewBodyProps = {
 
 const VersionPreviewBody = memo(function VersionPreviewBody({
   loading,
+  emptyMessage,
   error,
+  onRetry,
   activeDoc,
   workspaceId,
   viewId,
   ...editorProps
 }: VersionPreviewBodyProps) {
+  const { t } = useTranslation();
+
   if (loading) {
     return <ComponentLoading />;
   }
 
   if (error) {
-    return <VersionHistoryEmptyState>{error}</VersionHistoryEmptyState>;
+    return (
+      <VersionHistoryEmptyState role='alert'>
+        <div className='flex flex-col items-center gap-3'>
+          {error}
+          {onRetry && <Button variant='outline' size='sm' onClick={onRetry}>{t('button.retry')}</Button>}
+        </div>
+      </VersionHistoryEmptyState>
+    );
   }
 
   if (!activeDoc) {
-    return null;
+    return emptyMessage ? <VersionHistoryEmptyState role='status'>{emptyMessage}</VersionHistoryEmptyState> : null;
   }
 
   return (
@@ -103,13 +125,15 @@ export function DocumentHistoryModal({
   const { isPro } = useSubscriptionPlan(getSubscriptions);
   const { t } = useTranslation();
   const [versions, setVersions] = useState<CollabVersionRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(open);
   const [error, setError] = useState<string | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [dateFilter, setDateFilter] = useState<'all' | 'last7Days' | 'last30Days' | 'last60Days'>('all');
   const [onlyShowMine, setOnlyShowMine] = useState(false);
   const previewYDocRef = useRef<Map<string, Y.Doc>>(new Map());
-  const [activeDoc, setActiveDoc] = useState<Y.Doc | null>(null);
+  const [preview, setPreview] = useState<VersionPreview | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [restoreTarget, setRestoreTarget] = useState<VersionPreview | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
   const selectedVersionIdRef = useRef(selectedVersionId);
   const activeViewIdRef = useRef(viewId);
@@ -123,7 +147,7 @@ export function DocumentHistoryModal({
     let filtered = [...versions];
 
     if (onlyShowMine && currentUser) {
-      filtered = filtered.filter((version) => version.editors.some((editor) => editor.toString() === currentUser.uid));
+      filtered = filtered.filter((version) => version.editors.some((editor) => isSameUserUid(editor, currentUser.uid)));
     }
 
     const now = new Date();
@@ -175,7 +199,7 @@ export function DocumentHistoryModal({
         return [];
       }
 
-      setError(error instanceof Error ? error.message : String(error));
+      setError(getErrorMessage(error));
       return [];
     } finally {
       if (activeViewIdRef.current === requestViewId) {
@@ -216,16 +240,18 @@ export function DocumentHistoryModal({
 
       onOpenChange(false);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-
       Log.error('Failed to restore document version', err);
-      setError(message);
+      setError(getErrorMessage(err));
     } finally {
       setIsRestoring(false);
     }
   }, [viewId, revertCollabVersion, refreshVersions, onOpenChange]);
 
   const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const retryPreview = useCallback(() => {
+    setPreview(null);
+    setPreviewAttempt((attempt) => attempt + 1);
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -250,45 +276,40 @@ export function DocumentHistoryModal({
   }, [visibleVersions]);
 
   useEffect(() => {
-    if (!open) {
-      setActiveDoc(null);
-      clearPreviewDocs();
-      return;
-    }
-
-    if (!selectedVersionId || !viewId || !previewCollabVersion) {
-      setActiveDoc(null);
+    if (!open || !selectedVersionId || !viewId || !previewCollabVersion) {
+      setPreview(null);
       return;
     }
 
     let cancelled = false;
-    const previewVersionId = selectedVersionId;
-    const cachedDoc = previewYDocRef.current.get(previewVersionId);
+    const selection = { viewId, versionId: selectedVersionId };
+    const cachedDoc = previewYDocRef.current.get(selectedVersionId);
 
     if (cachedDoc) {
-      setActiveDoc(cachedDoc);
+      setPreview({ ...selection, doc: cachedDoc });
       return;
     }
 
+    setPreview(null);
     void (async () => {
       try {
-        const doc = await previewCollabVersion(viewId, previewVersionId, Types.Document);
-
-        if (!doc) {
-          return;
-        }
+        const doc = await previewCollabVersion(viewId, selectedVersionId, Types.Document);
 
         if (cancelled) {
-          doc.destroy();
+          doc?.destroy();
           return;
         }
 
-        previewYDocRef.current.set(previewVersionId, doc);
-        setActiveDoc(doc);
+        if (!doc) {
+          throw new Error('Document history preview returned no document');
+        }
+
+        previewYDocRef.current.set(selectedVersionId, doc);
+        setPreview({ ...selection, doc });
       } catch (error) {
         if (!cancelled) {
           Log.warn('Failed to preview document version', error);
-          setActiveDoc(null);
+          setPreview({ ...selection, error: getErrorMessage(error) });
         }
       }
     })();
@@ -296,14 +317,15 @@ export function DocumentHistoryModal({
     return () => {
       cancelled = true;
     };
-  }, [open, previewCollabVersion, selectedVersionId, viewId, clearPreviewDocs]);
+  }, [open, previewCollabVersion, selectedVersionId, viewId, previewAttempt]);
 
   useEffect(() => {
     setVersions([]);
     setSelectedVersionId('');
     setError(null);
     setLoading(open);
-    setActiveDoc(null);
+    setRestoreTarget(null);
+    setPreview(null);
     clearPreviewDocs();
   }, [viewId, open, clearPreviewDocs]);
 
@@ -312,6 +334,18 @@ export function DocumentHistoryModal({
       clearPreviewDocs();
     };
   }, [clearPreviewDocs]);
+
+  // Never show or restore the previous selection while the next preview is loading.
+  const hasSelection = visibleVersions.some((version) => version.versionId === selectedVersionId);
+  const currentPreview =
+    hasSelection && preview?.viewId === viewId && preview.versionId === selectedVersionId ? preview : null;
+  const canRestore = open && !!currentPreview?.doc && !loading && !isRestoring && !!revertCollabVersion;
+  // A confirmation belongs to the exact preview the user inspected, even when a new page has the same version ID.
+  const confirming = canRestore && restoreTarget === currentPreview;
+  const previewLoading = Boolean(visibleVersions.length && previewCollabVersion && !currentPreview);
+  const emptyMessage = visibleVersions.length
+    ? undefined
+    : t(versions.length ? 'versionHistory.noMatches' : 'versionHistory.noVersions');
 
   return (
     <VersionHistoryDialog
@@ -328,7 +362,7 @@ export function DocumentHistoryModal({
           onlyShowMine={onlyShowMine}
           onDateFilterChange={setDateFilter}
           onOnlyShowMineChange={setOnlyShowMine}
-          onRestoreClicked={handleRestore}
+          onRestoreClicked={canRestore ? () => setRestoreTarget(currentPreview) : undefined}
           isRestoring={isRestoring}
           onClose={handleClose}
           isPro={isPro}
@@ -336,9 +370,11 @@ export function DocumentHistoryModal({
       }
     >
       <VersionPreviewBody
-        loading={loading}
-        error={error}
-        activeDoc={activeDoc}
+        loading={loading || (!error && previewLoading)}
+        emptyMessage={emptyMessage}
+        error={error ?? currentPreview?.error ?? null}
+        onRetry={!error && currentPreview?.error ? retryPreview : undefined}
+        activeDoc={currentPreview?.doc ?? null}
         workspaceId={workspaceId}
         viewId={viewId}
         loadView={loadView}
@@ -349,6 +385,23 @@ export function DocumentHistoryModal({
         getMentionUser={getMentionUser}
         getViewIdFromDatabaseId={getViewIdFromDatabaseId}
         loadDatabaseRelations={loadDatabaseRelations}
+      />
+      <ConfirmModal
+        open={confirming}
+        title={t('versionHistory.confirmRestoreTitle', 'Restore to this version?')}
+        description={t(
+          'versionHistory.confirmRestoreDescription',
+          'The contents of the page excluding database and linked content will be restored.'
+        )}
+        confirmText={t('versionHistory.restore')}
+        confirmTestId='version-history-confirm-restore'
+        onClose={() => setRestoreTarget(null)}
+        onConfirm={() => {
+          setRestoreTarget(null);
+          if (confirming) {
+            void handleRestore();
+          }
+        }}
       />
     </VersionHistoryDialog>
   );

@@ -19,6 +19,9 @@ export async function setDesktopReminderHistory(page: Page, state: 'fresh' | 'up
   }, { key, state });
 }
 
+/** Shared disposable-account password for local integration fixtures. */
+export const DEFAULT_LOCAL_FIXTURE_PASSWORD = 'AppFlowy!@123';
+
 /**
  * E2E test utility for authentication with GoTrue admin
  * Migrated from: cypress/support/auth-utils.ts

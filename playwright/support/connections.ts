@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 import { expect, type Page, type Request } from '@playwright/test';
 
+import { mockEmojiStylesheet } from './emoji-stylesheet';
 import { fixtureHTML, test as base } from './integrations-server';
 
 import type { IntegrationConnection, IntegrationProvider } from '../../src/application/integrations/types';
@@ -64,12 +65,14 @@ export const test = base.extend<{ connectionApp: ConnectionApp }>({
 
     // Fail closed: a missing mock must never contact Google or a developer's Cloud.
     await context.route('**/*', async (route) => {
-      const url = new URL(route.request().url());
+      const request = route.request();
+      const url = new URL(request.url());
 
       if (url.origin === appOrigin && !url.pathname.startsWith('/api/')) return route.continue();
-      unexpectedRequests.push(`${route.request().method()} ${url.origin}${url.pathname}`);
+      unexpectedRequests.push(`${request.method()} ${url.origin}${url.pathname}`);
       await route.abort('blockedbyclient');
     });
+    await mockEmojiStylesheet(context);
     await context.route(`${appOrigin}/connections-fixture`, (route) =>
       route.fulfill({
         contentType: 'text/html',

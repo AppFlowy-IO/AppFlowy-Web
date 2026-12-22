@@ -63,16 +63,19 @@ async function expectRowEmptyFlag(page: Page, rowId: string, isEmpty: boolean): 
     await expect(rowIcon(page, rowId)).toBeVisible();
   }
 
-  // The body and Row metadata are separate collabs. A saved body does not
-  // mean the Row update has left the persistent outbox yet.
-  const drained = await page.evaluate(async () => {
-    const flush = (window as Window & { __TEST_FLUSH_ALL_SYNC__?: () => Promise<boolean> }).__TEST_FLUSH_ALL_SYNC__;
+  // The body and row metadata are separate collabs. A burst of keystrokes can
+  // outlast a single five-second outbox drain even after Cloud has the text.
+  const drain = () =>
+    page.evaluate(async () => {
+      const flush = (window as Window & { __TEST_FLUSH_ALL_SYNC__?: () => Promise<boolean> }).__TEST_FLUSH_ALL_SYNC__;
 
-    if (!flush) throw new Error('The app sync drain is unavailable');
-    return flush();
-  });
+      if (!flush) throw new Error('The app sync drain is unavailable');
+      return flush();
+    });
 
-  expect(drained, 'deliver pending row metadata before checking its server snapshot').toBe(true);
+  await expect
+    .poll(drain, { timeout: 30_000, message: 'deliver pending row metadata before checking its server snapshot' })
+    .toBe(true);
   await expect.poll(() => readRowEmptyFlag(page, rowId)).toBe(isEmpty);
 }
 
@@ -289,16 +292,6 @@ test('opening an untouched row waits for the server document; body content alone
 
 test('a fresh atomic row opens its page without a preliminary Row full-sync', async ({ page, request }) => {
   await createGrid(page, request);
-  const before = new Set(await DatabaseGridSelectors.dataRows(page).evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute('data-testid'))
-  ));
-
-  await DatabaseGridSelectors.newRowButton(page).click();
-  await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(before.size + 1);
-  const created = (await DatabaseGridSelectors.dataRows(page).evaluateAll((rows) =>
-    rows.map((row) => row.getAttribute('data-testid'))
-  )).find((id) => !before.has(id));
-  const rowId = created!.replace('grid-row-', '');
   const commands = collectCreationCommands(page);
   const replyCodes = collectCreationReplyCodes(page);
 
@@ -310,8 +303,14 @@ test('a fresh atomic row opens its page without a preliminary Row full-sync', as
   const protocol = loadSync(new URL('../../../src/proto/collab.proto', import.meta.url).pathname);
   const requestType = protocol.lookupType('collab.CollabBatchSyncRequest');
   let rowSyncRequests = 0;
+  let rowId = '';
   let documentId = '';
 
+  // The peek starts loading its body as soon as the row command succeeds.
+  await page.route('**/v2/database/*/row/default', async (route) => {
+    rowId = route.request().postDataJSON().row_id;
+    await route.continue();
+  });
   await page.route('**/collab/full-sync/batch{,?**}', async (route) => {
     const body = route.request().postDataBuffer();
     const batch = body ? requestType.decode(body) as unknown as collab.CollabBatchSyncRequest : undefined;
@@ -341,7 +340,10 @@ test('a fresh atomic row opens its page without a preliminary Row full-sync', as
     await route.fulfill({ response });
   });
   try {
-    await openRowDetailByRowId(page, rowId);
+    await DatabaseGridSelectors.newRowButton(page).click();
+    await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(4);
+    await expect(DatabaseGridSelectors.rowById(page, rowId)).toBeVisible();
+    await expect(RowDetailSelectors.titleInput(page)).toBeFocused();
     await expect.poll(() => documentId).not.toBe('');
     expect(rowSyncRequests).toBe(0);
     await expect(page.getByTestId('row-document-loading')).toBeVisible();
@@ -380,6 +382,8 @@ test('new ordinary rows can open an atomic empty page immediately after normal s
       )
     );
 
+    const completion = waitForRowBodyCompletion(page);
+
     await DatabaseGridSelectors.newRowButton(page).click();
     await expect(DatabaseGridSelectors.dataRows(page)).toHaveCount(before.size + 1);
     const created = (
@@ -388,9 +392,7 @@ test('new ordinary rows can open an atomic empty page immediately after normal s
       )
     ).find((id) => !before.has(id));
     const rowId = created!.replace('grid-row-', '');
-    const completion = waitForRowBodyCompletion(page);
 
-    await openRowDetailByRowId(page, rowId);
     await completion;
     const editor = editorForRow(page);
     const text = `Body for newly synchronized row ${index}`;
@@ -406,6 +408,47 @@ test('new ordinary rows can open an atomic empty page immediately after normal s
   }
 
   commands.forEach(expectDefaultSchema);
+});
+
+test('a populated row page reopens from its persistent cache while offline', async ({ page, request }) => {
+  const rowId = await createGrid(page, request);
+  const editor = editorForRow(page);
+  const text = 'Operations body for Lantern shift.';
+
+  await openRowDetailByRowId(page, rowId);
+  await expect(editor).toBeVisible();
+  await RowDetailSelectors.titleInput(page).fill('Lantern shift');
+  await editor.fill(text);
+  await expect(editor).toContainText(text);
+  await expectRowEmptyFlag(page, rowId, false);
+  await closeRowDetailWithEscape(page);
+
+  const gridUrl = page.url();
+  const rowUrl = new URL(gridUrl);
+
+  rowUrl.searchParams.set('r', rowId);
+  await page.goto(rowUrl.href);
+  await expect(page.getByTestId('editor-content').getByText(text, { exact: true })).toBeVisible();
+  // Return from the full-page row with a fresh grid mount, dropping its in-memory document.
+  await page.goto(gridUrl);
+  await expect(rowIcon(page, rowId)).toBeVisible();
+  const commands = collectCreationCommands(page);
+
+  await page.context().setOffline(true);
+  try {
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    await openRowDetailByRowId(page, rowId);
+    await expect(RowDetailSelectors.modal(page)).toHaveAttribute('data-peek-mode', 'side');
+    await expect(editor).toContainText(text);
+    await expect(page.getByTestId('row-document-load-error')).toHaveCount(0);
+    await closeRowDetailWithEscape(page);
+  } finally {
+    await page.context().setOffline(false);
+  }
+
+  await openRowDetailByRowId(page, rowId);
+  await expect(editor).toContainText(text);
+  expect(commands, 'reopening the same populated body must not request atomic creation').toHaveLength(0);
 });
 
 test('a new row page opened offline shows an inline error without an editor and opens only after reconnect', async ({

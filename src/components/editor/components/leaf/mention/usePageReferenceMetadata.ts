@@ -9,9 +9,13 @@ import type { EditorContextState } from '@/components/editor/EditorContext';
 
 export type ReferenceError = 'not_found' | 'in_trash' | 'deleted' | 'denied' | 'unauthorized' | 'load_failed';
 type Metadata = { pageId: string; view: View | null; error: ReferenceError | null; loading: boolean };
-type Options = Pick<EditorContextState, 'loadViewMeta' | 'eventEmitter' | 'onPageMentionNameResolved'> & { pageId: string };
+type Options = Pick<EditorContextState, 'loadViewMeta' | 'eventEmitter' | 'onPageMentionNameResolved'> & {
+  pageId: string;
+  metadataOnly?: boolean;
+};
 
-function referenceError(error: unknown): ReferenceError {
+/** Why a page reference could not be read, from what its lookup threw. */
+export function referenceError(error: unknown): ReferenceError {
   if (error instanceof ViewMetadataError) return error.reason;
   if (isPermissionDeniedError(error)) return 'denied';
 
@@ -28,7 +32,13 @@ function referenceError(error: unknown): ReferenceError {
 }
 
 /** Keep reference failures recoverable without allowing stale lookups to replace live metadata. */
-export function usePageReferenceMetadata({ pageId, loadViewMeta, eventEmitter, onPageMentionNameResolved }: Options) {
+export function usePageReferenceMetadata({
+  pageId,
+  loadViewMeta,
+  eventEmitter,
+  onPageMentionNameResolved,
+  metadataOnly,
+}: Options) {
   const [metadata, setMetadata] = useState<Metadata | null>(null);
   const [accessRevision, setAccessRevision] = useState(0);
   const requestVersion = useRef(0);
@@ -38,6 +48,7 @@ export function usePageReferenceMetadata({ pageId, loadViewMeta, eventEmitter, o
     onPageMentionNameResolved?.(pageId, view?.name);
   }, [onPageMentionNameResolved, pageId]);
   const load = useCallback(async (authoritative = false) => {
+    if (!pageId) return;
     const version = ++requestVersion.current;
     const requireAuthoritative = authoritative || accessFencedPageId.current === pageId;
 
@@ -49,12 +60,18 @@ export function usePageReferenceMetadata({ pageId, loadViewMeta, eventEmitter, o
     }));
     try {
       if (!loadViewMeta) throw new Error('Page metadata lookup is unavailable');
-      const view = requireAuthoritative
-        ? await loadViewMeta(pageId, undefined, { authoritative: true })
+      const view = metadataOnly || requireAuthoritative
+        ? await loadViewMeta(pageId, undefined, {
+            authoritative: requireAuthoritative,
+            ...(metadataOnly && { metadataOnly }),
+          })
         : await loadViewMeta(pageId);
 
       if (requestVersion.current === version) {
         if (requireAuthoritative && view) accessFencedPageId.current = null;
+        // Let a card retry a protected image after an explicit access check,
+        // including when the resolver returned the same cover URL.
+        if (metadataOnly && requireAuthoritative && view) setAccessRevision((revision) => revision + 1);
         acceptView(view);
       }
     } catch (error) {
@@ -63,9 +80,10 @@ export function usePageReferenceMetadata({ pageId, loadViewMeta, eventEmitter, o
         onPageMentionNameResolved?.(pageId, undefined);
       }
     }
-  }, [acceptView, loadViewMeta, onPageMentionNameResolved, pageId]);
+  }, [acceptView, loadViewMeta, metadataOnly, onPageMentionNameResolved, pageId]);
 
   useEffect(() => {
+    if (!pageId) return;
     let scheduledRecheck: object | undefined;
     const recheckAccess = () => {
       if (scheduledRecheck) return;

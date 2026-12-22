@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
@@ -9,9 +10,8 @@ import '../DocumentPresenter';
 import '../PresentationDialog';
 import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
-import { cachedSavedDecks, forgetSavedDecks, listCachedSavedDecks } from '../saved-deck-cache';
 import { artifactToDeck } from '../server-adapter';
-import { APPFLOWY_SLIDE_THEMES } from '../slide-themes';
+import { AUTOMATIC_STYLE } from '../automatic-style';
 
 import type { Artifact, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
 import type { DeckScene } from '../server-scene';
@@ -26,7 +26,7 @@ const mockOperations = { loadView: mockLoadView, loadRowDocument: jest.fn(), toV
 const mockAccess = jest.fn((_enabled?: boolean) => ({ isPro: false, canManageStyles: false, onUpgrade: jest.fn() }));
 let mockName = 'Live document';
 let mockCover: ViewCover | undefined;
-const mockTheme = APPFLOWY_SLIDE_THEMES[0] as Theme;
+const mockTheme = AUTOMATIC_STYLE as Theme;
 const mockContent = {
   type: 'page',
   children: [
@@ -87,7 +87,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
       plan: 'free',
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
       remainingSlides: 12,
-      themes: [mockTheme],
+      themes: [],
       slideSchemas: [1, 2],
       maxSlides: 100,
       aiResponses: { metered: true, accountingReady: true, committed: 0, reserved: 0, limit: 30, remaining: 30 },
@@ -97,7 +97,7 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
       method === 'PUT'
         ? { workspaceId: 'workspace', actorId: 'user', revision: 1, payload: {}, updatedAt: '2026-10-28T00:00:00Z' }
         : null;
-  else if (config.url.endsWith('/decks') || config.url.endsWith('/styles')) data = { items: [], nextCursor: null };
+  else if (config.url.endsWith('/decks') || config.url.endsWith('/styles') || config.url.endsWith('/map')) data = { items: [], nextCursor: null };
   else if (config.url.endsWith('/reusable')) data = null;
   else if (config.url.endsWith('/slides/assess'))
     data = {
@@ -109,7 +109,6 @@ function mockWire(config: { url: string; method?: string; data?: { sources?: Arr
         rationale: 'Source evidence',
         recommendations: [{ layout: 'summary', reason: 'Summary' }],
         question: null,
-        recommendedThemeId: mockTheme.id,
         recommendedSlideCount: 4,
         similarTemplate: false,
         templateReason: '',
@@ -153,7 +152,6 @@ jest.mock('@/components/app/view-actions/useViewActionPermissions', () => ({
 }));
 jest.mock('../usePresentationAccess', () => ({ usePresentationAccess: (enabled?: boolean) => mockAccess(enabled) }));
 jest.mock('@/application/slate-yjs/utils/convert', () => ({ yDocToSlateContent: () => mockContent }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 function presentDocument() {
   fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
@@ -187,7 +185,6 @@ beforeEach(() => {
   mockCover = undefined;
   setActiveRowPage(null);
   mockRequest.mockImplementation(mockWire);
-  forgetSavedDecks('workspace', 'user');
 });
 
 test('a rename keeps an open AI Slides studio and its running generation', async () => {
@@ -209,7 +206,8 @@ test('a rename keeps an open AI Slides studio and its running generation', async
   await flush();
 
   expect(screen.getByRole('region', { name: 'Create presentation settings' })).toBe(setup);
-  expect(screen.getByRole('button', { name: 'Generating…' })).toBeTruthy();
+  expect(generate.getAttribute('aria-busy')).toBe('true');
+  expect((generate as HTMLButtonElement).disabled).toBe(true);
   expect(requests('DELETE', '/jobs/job')).toBe(0);
   expect(requests('POST', '/sources')).toBe(reads.sources);
   expect(requests('GET', '/status')).toBe(reads.status);
@@ -240,26 +238,28 @@ test('AI Slides prepares and analyzes sources only after Generate, then submits 
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
   fireEvent.click(screen.getByRole('switch', { name: 'Allow web search' }));
-  fireEvent.click(screen.getByRole('button', { name: '4', exact: true }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Additional instructions' }), { target: { value: 'Use 4 slides and a navy background' } });
   await flush();
   expect(requests('POST', '/sources')).toBe(0);
   expect(requests('POST', '/slides/assess')).toBe(0);
 
   fireEvent.click(generate);
   await waitFor(() => expect(requests('POST', '/sources')).toBe(1));
-  expect(screen.getByText('Analyzing your sources…')).toBeTruthy();
+  expect(screen.getByText('Reading your sources…')).toBeTruthy();
   expect(generate.disabled).toBe(true);
   expect(requests('POST', '/slides/assess')).toBe(0);
   await act(async () => finishSource());
   await waitFor(() => expect(requests('POST', '/slides/assess')).toBe(1));
+  expect(screen.getByText('Analyzing your sources…')).toBeTruthy();
   expect(requests('POST', '/generate')).toBe(0);
   await act(async () => finishAssessment());
   await waitFor(() => expect(requests('POST', '/generate')).toBe(1));
+  expect((await screen.findByText('Writing your slides…')).closest('footer')).not.toBeNull();
   expect(requests('POST', '/sources')).toBe(1);
   expect(requests('POST', '/slides/assess')).toBe(1);
   const submitted = mockRequest.mock.calls.find(([config]) => config.url.endsWith('/generate'))![0].data;
 
-  expect(submitted.options).toMatchObject({ allowWebSearch: true, slideCount: 4 });
+  expect(submitted.options).toMatchObject({ allowWebSearch: true, instructions: 'Use 4 slides and a navy background', slideCountMode: 'auto', slideCount: null });
   expect(submitted.sources).toEqual([{ pageId: 'document', expectedRevision: 'native-document' }]);
   unmount();
 });
@@ -452,20 +452,4 @@ test('a cover change shows on the open title slide without reloading the documen
   expect(screen.getByLabelText('Slide 1 of 2')).toBe(slide);
   expect(slide.querySelector('.ps-doc-cover img')?.getAttribute('src')).toBe('/covers/m_cover_image_3.png');
   expect(mockLoadView).toHaveBeenCalledTimes(loads);
-});
-
-test('closing an AI dialog drops the cached deck catalog; closing a document presentation keeps it', async () => {
-  await listCachedSavedDecks({ workspaceId: 'workspace', pageId: 'document' }, 'user');
-  render(<PresentEntry viewId='document' />);
-
-  await presentDocument();
-  fireEvent.click(await screen.findByRole('button', { name: 'Exit presentation' }));
-  await waitFor(() => expect(screen.queryByLabelText('Slide 1 of 2')).toBeNull());
-  expect(cachedSavedDecks('workspace', 'user')).toEqual([]);
-
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Present', exact: true }), { key: 'Enter' });
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Generate AI ppt' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Close generation settings' }, { timeout: 5000 }));
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Create presentation settings' })).toBeNull());
-  expect(cachedSavedDecks('workspace', 'user')).toBeUndefined();
 });

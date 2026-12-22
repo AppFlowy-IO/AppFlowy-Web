@@ -51,7 +51,7 @@ export function GalleryNewPageTile({
 
 export function GalleryNewRow({ cardSize }: { cardSize: GalleryCardSize }) {
   const createRow = useNewRowDispatch();
-  const create = useCallback(() => createRow({ openAfterCreate: false, tailing: true }), [createRow]);
+  const create = useCallback(() => createRow({ openAfterCreate: true, tailing: true }), [createRow]);
 
   return <GalleryNewPageTile cardSize={cardSize} onCreate={create} />;
 }

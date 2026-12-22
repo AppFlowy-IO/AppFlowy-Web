@@ -1,8 +1,9 @@
+import './init-presentation-i18n';
 import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 
-import SlidesWorkflow from '../SlidesWorkflow';
 import { PresentationAPIError } from '../presentation-client';
+import SlidesWorkflow from '../SlidesWorkflow';
 
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
 
@@ -28,15 +29,6 @@ jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   TooltipContent: () => null,
-}));
-jest.mock('../ui', () => ({
-  Action: ({
-    children,
-    primary: _primary,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean }) => <button {...props}>{children}</button>,
-  Notice: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SourceLinks: () => null,
 }));
 
 function props(download: jest.Mock, id = 'deck-one'): SlidesWorkflowProps {
@@ -77,25 +69,19 @@ function props(download: jest.Mock, id = 'deck-one'): SlidesWorkflowProps {
 
   return {
     snapshot: source,
-    options: { audience: '', slideCount: 4, instructions: '', includeProperties: false, allowWebSearch: false },
+    options: { audience: '', instructions: '', includeProperties: false, allowWebSearch: false },
     onOptions: jest.fn(),
     styles: [style],
     style,
     onStyle: jest.fn(),
     plan,
-    onPlan: jest.fn(),
     stage: 'preview',
     onStage: jest.fn(),
     onGenerate: jest.fn(),
     onSource: jest.fn(),
-    onApplyOutline: jest.fn(),
-    hasOutlineChanges: false,
-    onDiscardOutline: jest.fn(),
-    decks: [],
-    onOpenDeck: jest.fn(),
     onStyles: jest.fn(),
     canGenerate: true,
-    canEdit: true,
+    canRegenerate: true,
     onUpgrade: jest.fn(),
     sourceChanged: false,
     origin: 'Saved',
@@ -117,6 +103,35 @@ test('keeps speaker notes and export controls without the technical source-versi
   expect(screen.getByText('Sources & speaker notes')).toBeTruthy();
   expect(screen.getByText('Export PPTX')).toBeTruthy();
   expect(screen.queryByText(/Source version |Preview and editable PowerPoint use the same slide layouts/)).toBeNull();
+});
+
+test('saved page links wait for the current page while saved web links open immediately', () => {
+  const input = props(jest.fn());
+  const deck = input.activeDeck!;
+  const citations = {
+    page: { documentTitle: 'Report', excerpt: 'Original wording' },
+    web: { documentTitle: 'Web', excerpt: 'External report', url: 'https://example.com' },
+  };
+  const scene = {
+    id: deck.id, version: deck.version, workspaceId: 'workspace', value: { citations, slides: [] },
+  } as unknown as typeof deck.scene;
+  const plan = { ...deck.plan, slides: [{ ...deck.plan.slides[0], sourceIds: ['page', 'web'] }] };
+  const preview = (loadingSources: boolean) => (
+    <SlidesWorkflow {...input} activeDeck={{ ...deck, scene, plan }} plan={plan} loadingSources={loadingSources} />
+  );
+  const { rerender } = render(preview(true));
+
+  fireEvent.click(screen.getByText('Sources & speaker notes'));
+  const page = screen.getByLabelText('Open source 1');
+
+  fireEvent.click(page);
+  expect(input.onSource).not.toHaveBeenCalled();
+  expect(page.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(screen.getByLabelText('Open source 2'));
+  expect(input.onSource).toHaveBeenCalledWith('web');
+  rerender(preview(false));
+  fireEvent.click(screen.getByLabelText('Open source 1'));
+  expect(input.onSource).toHaveBeenLastCalledWith('page');
 });
 
 test('uncertain export retries retain identity but switching artifact starts a new request', async () => {
@@ -184,7 +199,21 @@ test('export exhaustion offers Upgrade while leaving preview and editing availab
   expect(input.onUpgrade).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText('Back to preview'));
   expect(screen.getByText('Export PPTX')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Edit story plan' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Edit story plan' })).toBeNull();
+});
+
+test('the export warning follows the workspace cap before and after clicking download', () => {
+  const download = jest.fn();
+  const input = { ...props(download), isPro: false, exportAvailable: true, maxExportSlides: 1 };
+  const first = input.plan!.slides[0];
+
+  input.plan = { ...input.plan!, slides: [first, { ...first, id: 'second' }] };
+  render(<SlidesWorkflow {...input} />);
+  fireEvent.click(screen.getByText('Export PPTX'));
+  expect(screen.getByText(/at most 1 slide\./)).toBeTruthy();
+  fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
+  expect(screen.getByText(/at most 1 slide\./)).toBeTruthy();
+  expect(download).not.toHaveBeenCalled();
 });
 
 test('zero generated slides remaining does not block the first export', async () => {
@@ -228,7 +257,7 @@ test.each(['Exit presentation', 'Previous slide', 'Next slide', 'Enter fullscree
 
     fireEvent.keyDown(presenter, { key: 'ArrowRight' });
     expect(presenter.textContent).toContain('2 / 3');
-    const button = screen.getAllByRole('button', { name, exact: true }).at(-1)!;
+    const button = screen.getAllByRole('button', { name }).at(-1)!;
     const event = createEvent.keyDown(button, { key: ' ', code: 'Space', cancelable: true });
 
     button.focus();

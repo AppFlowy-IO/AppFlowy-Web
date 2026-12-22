@@ -19,7 +19,8 @@ jest.mock('@/application/compatibility/client-version', () => ({
 }));
 const NEWER_CLIENT = inc(WEB_CLIENT_VERSION, 'patch')!;
 const NEWEST_CLIENT = inc(NEWER_CLIENT, 'patch')!;
-const REQUIRED_SERVER = policy.rows[policy.rows.length - 1].min_server;
+// Later rows of the policy are for later clients.
+const REQUIRED_SERVER = policy.rows.find((row) => row.client_from === WEB_CLIENT_VERSION)!.min_server;
 
 beforeAll(async () => {
   await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });

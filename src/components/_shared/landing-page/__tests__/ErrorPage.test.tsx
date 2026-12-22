@@ -14,7 +14,7 @@ jest.mock('../LandingPage', () => ({
   ),
 }));
 
-it('keeps diagnostics hidden until the user copies support details', async () => {
+it('keeps diagnostics out of both the page and copied support details', async () => {
   const writeText = jest.fn().mockResolvedValue(undefined);
 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -31,7 +31,8 @@ it('keeps diagnostics hidden until the user copies support details', async () =>
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
   const copied = writeText.mock.calls[0][0];
 
-  expect(copied).toContain('SQLSTATE: private export diagnostic');
+  expect(copied).not.toContain('SQLSTATE: private export diagnostic');
+  expect(copied).toContain('HTTP: 400');
   expect(copied).toContain('1073');
   expect(copied).toContain('Reference: export-123');
 });

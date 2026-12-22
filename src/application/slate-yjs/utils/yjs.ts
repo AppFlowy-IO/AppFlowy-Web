@@ -26,6 +26,8 @@ import {
 } from '@/application/types';
 import { Log } from '@/utils/log';
 
+import { serializeBlockData, sharedVideoBlock } from './serialize-block-data';
+
 const RUST_NANOID_SAFE_ALPHABET = '_-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const DEFAULT_ID_LEN = 10;
 // UUID namespace OID (same as Rust's Uuid::NAMESPACE_OID)
@@ -147,9 +149,11 @@ export function ensureBlockInYjs(
   // Create the block in Y.js
   block = new Y.Map() as YBlock;
   block.set(YjsEditorKey.block_id, blockId);
-  block.set(YjsEditorKey.block_type, blockType);
+  const shared = blockType === BlockType.VideoBlock ? sharedVideoBlock(blockData) : { type: blockType, data: blockData };
+
+  block.set(YjsEditorKey.block_type, shared.type);
   block.set(YjsEditorKey.block_children, blockId);
-  block.set(YjsEditorKey.block_data, JSON.stringify(blockData));
+  block.set(YjsEditorKey.block_data, serializeBlockData(blockType, shared.data));
 
   if (parentId) {
     block.set(YjsEditorKey.block_parent, parentId);
@@ -217,9 +221,11 @@ export function createBlock(
   const id = generateBlockId();
 
   block.set(YjsEditorKey.block_id, id);
-  block.set(YjsEditorKey.block_type, ty);
+  const shared = ty === BlockType.VideoBlock ? sharedVideoBlock(data) : { type: ty, data };
+
+  block.set(YjsEditorKey.block_type, shared.type);
   block.set(YjsEditorKey.block_children, id);
-  block.set(YjsEditorKey.block_data, JSON.stringify(data));
+  block.set(YjsEditorKey.block_data, serializeBlockData(ty, shared.data));
 
   const document = getDocument(sharedRoot);
   const blocks = document.get(YjsEditorKey.blocks) as YBlocks;
@@ -426,7 +432,7 @@ export function getBlockIndex(blockId: string, sharedRoot: YSharedRoot) {
   return parentChildren.toArray().findIndex((id) => id === blockId);
 }
 
-export function compatibleDataDeltaToYText(sharedRoot: YSharedRoot, ops: Op[], blockId: string) {
+export function compatibleDataDeltaToYText(sharedRoot: YSharedRoot, ops: Op[], blockId: string, textId = blockId) {
   const yText = new Y.Text();
 
   executeOperations(
@@ -442,15 +448,15 @@ export function compatibleDataDeltaToYText(sharedRoot: YSharedRoot, ops: Op[], b
           // Just add the yText to textMap without updating block
           const textMap = getTextMap(sharedRoot);
 
-          textMap.set(blockId, yText);
+          textMap.set(textId, yText);
           return;
         }
 
-        block.set(YjsEditorKey.block_external_id, blockId);
+        block.set(YjsEditorKey.block_external_id, textId);
         block.set(YjsEditorKey.block_external_type, YjsEditorKey.text);
         const textMap = getTextMap(sharedRoot);
 
-        textMap.set(blockId, yText);
+        textMap.set(textId, yText);
       },
     ],
     'compatibleDataDeltaToYText'
@@ -744,7 +750,7 @@ export function turnToBlock<T extends BlockData>(
   if (canTurnToBlockInPlace(type, sourceChildren)) {
     ensureTextForBlock(sharedRoot, sourceBlock);
     sourceBlock.set(YjsEditorKey.block_type, type);
-    sourceBlock.set(YjsEditorKey.block_data, JSON.stringify(data));
+    sourceBlock.set(YjsEditorKey.block_data, serializeBlockData(type, data));
     extendNextSiblingsToToggleHeading(sharedRoot, sourceBlock);
     return sourceBlock.get(YjsEditorKey.block_id);
   }

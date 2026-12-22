@@ -9,8 +9,6 @@ import type { SimpleTableNode } from '@/components/editor/editor.type';
 import { replaceSimpleTable } from '../SimpleTable.convert';
 import { SimpleTableBlockControls } from '../SimpleTableBlockControls';
 
-import type { MenuAction } from '../SimpleTableContextMenu';
-
 let mockTable: SimpleTableNode | null;
 const mockEditor = { readOnly: false };
 const mockContext = {
@@ -33,13 +31,6 @@ jest.mock('@/components/app/import/import-service', () => ({ importCsvAsDatabase
 jest.mock('../SimpleTable.convert', () => ({
   ...jest.requireActual('../SimpleTable.convert'), replaceSimpleTable: jest.fn(() => ['replacement']),
 }));
-jest.mock('../SimpleTableContextMenu', () => ({
-  SimpleTableMenuItem: ({ action }: { action: MenuAction }) => (
-    <button disabled={action.disabled} onClick={() => action.alignPicker
-      ? action.onSelectAlign?.(TableAlignType.Center) : action.onClick()}>{action.label}</button>
-  ),
-}));
-
 function makeTable(text: string, rowCount = 1, columnCount = 1): SimpleTableNode {
   return {
     blockId: 'table', type: BlockType.SimpleTableBlock, data: {},
@@ -125,13 +116,25 @@ describe('Simple table block controls', () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it('aligns the current rows and columns after their dimensions change', () => {
+  it('shows no table-wide selection for mixed alignment', async () => {
+    mockTable = makeTable('Mixed', 2, 2);
+    mockTable.data.column_aligns = { 0: TableAlignType.Right };
+    render(<SimpleTableBlockControls blockId="table" onClose={jest.fn()} />);
+    fireEvent.click(screen.getByText('document.plugins.simpleTable.moreActions.align'));
+    const options = await screen.findAllByRole('menuitemradio');
+
+    expect(options).toHaveLength(3);
+    for (const option of options) expect(option.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('aligns the current rows and columns after their dimensions change', async () => {
     render(<SimpleTableBlockControls blockId="table" onClose={jest.fn()} />);
     mockTable = makeTable('Current', 2, 3);
     fireEvent.click(screen.getByText('document.plugins.simpleTable.moreActions.align'));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'document.plugins.googleDrive.alignCenter' }));
     expect(CustomEditor.updateTableData).toHaveBeenCalledWith(mockEditor, 'table', {
-      row_aligns: { 0: TableAlignType.Center, 1: TableAlignType.Center },
-      column_aligns: { 0: TableAlignType.Center, 1: TableAlignType.Center, 2: TableAlignType.Center },
+      row_aligns: { 0: 'center', 1: 'center' },
+      column_aligns: { 0: 'center', 1: 'center', 2: 'center' },
     });
   });
 });

@@ -1,6 +1,5 @@
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import dayjs from 'dayjs';
-import i18next from 'i18next';
 
 import { errorCodeNumber, ErrorSource, readErrorIdentity, TransportFailure } from '@/application/errors/error-message';
 import { AFCloudConfig } from '@/application/services/services.type';
@@ -38,7 +37,9 @@ let activeEtagStore: Map<string, string> | null = null;
 let activeResponseStore: Map<string, unknown> | null = null;
 
 function requestUrlForLog(url: string | undefined): string | undefined {
-  return url?.replace(/\/api\/user\/verify\/[^/?#]+/g, '/api/user/verify/[redacted]').replace(/\/public-form\/[^/?#]+/g, '/public-form/[redacted]');
+  return url?.split(/[?#]/, 1)[0]
+    .replace(/\/api\/user\/verify\/[^/]+/g, '/api/user/verify/[redacted]')
+    .replace(/\/public-form\/[^/]+/g, '/public-form/[redacted]');
 }
 
 /**
@@ -142,7 +143,7 @@ export interface APIResponse<T = unknown> {
 export interface APIError {
   code: number;
   message: string;
-  /** Untouched diagnostics for recovery and explicit support copying only. */
+  /** Untouched diagnostics for legacy recovery checks only. */
   diagnosticMessage?: string;
   sourceDomain?: ErrorSource;
   errorCode?: string;
@@ -156,7 +157,7 @@ export interface APIError {
 }
 
 export interface ExecuteAPIRequestOptions {
-  /** Omit response bodies and full Axios responses when they may contain credentials or secrets. */
+  /** Omit successful response data from development logs. Errors never log bodies. */
   suppressResponseDataLogging?: boolean;
 }
 
@@ -293,22 +294,13 @@ export async function executeAPIRequest<TResponseData = unknown>(
     Log.debug('[executeAPIRequest]', {
       method,
       url: requestUrl,
-      ...(options.suppressResponseDataLogging ? {} : { response_data: response.data?.data, response_message: response.data?.message }),
-      response_code: response.data?.code,
+      ...(!options.suppressResponseDataLogging && response.data?.code === 0 ? { response_data: response.data.data } : {}),
+      response_code: errorCodeNumber(response.data?.code),
     });
 
     if (!response.data) {
-      console.error(
-        '[executeAPIRequest] No response data received',
-        options.suppressResponseDataLogging
-          ? {
-              method,
-              url: requestUrl,
-              status: response.status,
-              statusText: response.statusText,
-            }
-          : response
-      );
+      // Even without a response body, Axios carries the original request and its headers.
+      console.error('[executeAPIRequest] No response data received', { method, status: response.status });
       return Promise.reject(presentAPIError({
         code: -1,
         message: 'No response data received',
@@ -536,10 +528,9 @@ export function initAPIService(config: AFCloudConfig) {
 
           access_token = newToken?.access_token || '';
         } catch (e) {
-          console.warn('[initAPIService][request] refresh token failed', {
-            url: requestUrlForLog(config.url),
-            message: (e as Error)?.message,
-          });
+          const { code, httpStatus } = readErrorIdentity(e);
+
+          console.warn('[initAPIService][request] refresh token failed', { code, httpStatus });
           if (isAuthRefreshFailure(e)) invalidTokenForSession(session);
           throw e;
         }
@@ -639,9 +630,6 @@ export function initAPIService(config: AFCloudConfig) {
   // Request: attach stored ETag as If-None-Match
   axiosInstance.interceptors.request.use((config) => {
     applyErrorCapability(config, configuredBaseURL, baseURL);
-    const locale = i18next.language || i18next.resolvedLanguage;
-
-    if (locale) config.headers.set('Accept-Language', locale.replace(/_/g, '-'));
     const cacheKey = getEtagCacheKey(config);
 
     if (cacheKey) {

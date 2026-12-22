@@ -19,7 +19,12 @@ import { renderLlmsTxt } from './llms-txt';
 import { logger } from './logger';
 import { type PublishErrorPayload } from './publish-error';
 import { resolveViewHrefs } from './publish-links';
-import { collectLinkedViewIds, extractPageDescription, serializePublishedPage } from './publish-serializer';
+import {
+  collectLinkedViewIds,
+  extractPageDescription,
+  serializeInlineDocument,
+  serializePublishedPage,
+} from './publish-serializer';
 import { type RequestContext } from './server';
 import { readSsrSettings, type SsrSettings } from './ssr-config';
 
@@ -222,7 +227,6 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
           message: "The page you're looking for doesn't exist or has been unpublished.",
           namespace,
           publishName,
-          response: data,
         };
       }
     } else {
@@ -243,7 +247,6 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
           code: 'NO_DEFAULT_PAGE',
           message: "This workspace doesn't have a default published page. Please check the URL or contact the workspace owner.",
           namespace,
-          response: data,
         };
       }
     }
@@ -261,7 +264,6 @@ const publishRoute = async ({ req, url, hostname }: RequestContext) => {
       message: 'Unable to load this page. Please check your internet connection and try again.',
       namespace,
       publishName,
-      detail: error instanceof Error ? error.message : String(error),
     };
   }
 
@@ -408,12 +410,13 @@ const buildSsrBody = async (
     // Inlining lets the client skip its own fetch, but the snapshot also carries
     // the raw block data, roughly doubling large pages. Past the limit, keep the
     // server-rendered body and let the client fetch the snapshot as it does today.
-    const snapshotJson = JSON.stringify(result.snapshot);
-    const inlineSize = Buffer.byteLength(snapshotJson, 'utf8');
+    const snapshotJson = serializeInlineDocument(result.snapshot);
 
     return {
       bodyHtml: serialized.html,
-      snapshotJson: inlineSize <= settings.maxInlineBytes ? snapshotJson : undefined,
+      snapshotJson: snapshotJson && Buffer.byteLength(snapshotJson, 'utf8') <= settings.maxInlineBytes
+        ? snapshotJson
+        : undefined,
       description: extractPageDescription(result.snapshot),
     };
   } catch {

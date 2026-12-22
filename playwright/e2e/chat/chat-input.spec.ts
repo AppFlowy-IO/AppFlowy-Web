@@ -9,6 +9,7 @@ import {
 } from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
+import { expectChatMessageBoxText } from '../../support/chat-message-box';
 import { expandSpace } from '../../support/page/flows';
 
 /**
@@ -151,43 +152,44 @@ test.describe('Chat Input Tests', () => {
       });
     });
 
-    const textarea = page.locator('textarea').first();
+    // The plain input, or the editor with an @ menu where the server allows mentions.
+    const messageBox = ChatSelectors.messageBox(page);
 
-    // Test 1: Check textarea exists and is ready
-    await expect(textarea).toBeVisible();
+    // Test 1: Check the message box exists and is ready
+    await expect(messageBox).toBeVisible();
 
     // Test 2: Keyboard interactions
-    await expect(textarea).toBeEnabled();
-    await textarea.fill('');
-    await textarea.fill('First line');
-    await expect(textarea).toHaveValue(/First line/);
+    await expect(messageBox).toBeEnabled();
+    await messageBox.fill('');
+    await messageBox.fill('First line');
+    await expectChatMessageBoxText(page, /First line/);
 
     await page.waitForTimeout(500);
 
-    await textarea.press('Shift+Enter');
-    await textarea.type('Second line');
-    await expect(textarea).toHaveValue(/First line\nSecond line/);
+    await messageBox.press('Shift+Enter');
+    await messageBox.type('Second line');
+    await expectChatMessageBoxText(page, /First line\nSecond line/);
 
-    // Test 3: Textarea auto-resize
-    const initialBox = await textarea.boundingBox();
+    // Test 3: The message box grows with its lines
+    const initialBox = await messageBox.boundingBox();
     const initialHeight = initialBox?.height ?? 0;
-    await textarea.fill('');
-    await textarea.fill('Line 1');
-    await textarea.press('Shift+Enter');
-    await textarea.type('Line 2');
-    await textarea.press('Shift+Enter');
-    await textarea.type('Line 3');
-    await textarea.press('Shift+Enter');
-    await textarea.type('Line 4');
+    await messageBox.fill('');
+    await messageBox.fill('Line 1');
+    await messageBox.press('Shift+Enter');
+    await messageBox.type('Line 2');
+    await messageBox.press('Shift+Enter');
+    await messageBox.type('Line 3');
+    await messageBox.press('Shift+Enter');
+    await messageBox.type('Line 4');
 
     await page.waitForTimeout(500);
 
-    const newBox = await textarea.boundingBox();
+    const newBox = await messageBox.boundingBox();
     const newHeight = newBox?.height ?? 0;
     expect(newHeight).toBeGreaterThanOrEqual(initialHeight);
 
     // Test 4: Button states
-    await textarea.fill('');
+    await messageBox.fill('');
     await page.waitForTimeout(500);
 
     const sendButton = ChatSelectors.sendButton(page);
@@ -195,14 +197,14 @@ test.describe('Chat Input Tests', () => {
     const isDisabled = await sendButton.isDisabled();
     expect(isDisabled).toBe(true);
 
-    await textarea.fill('Test message');
+    await messageBox.fill('Test message');
     await page.waitForTimeout(500);
 
     const isDisabledAfterType = await sendButton.isDisabled();
     expect(isDisabledAfterType).toBe(false);
 
     // Test 5: Message sending
-    await textarea.fill('Hello world');
+    await messageBox.fill('Hello world');
     await page.waitForTimeout(500);
 
     const questionPromise = page.waitForRequest('**/api/chat/**/message/question{,?**}');
@@ -210,27 +212,50 @@ test.describe('Chat Input Tests', () => {
     await questionPromise;
 
     await page.waitForTimeout(2000);
-    await expect(textarea).toBeVisible();
-    await expect(textarea).toHaveValue('');
+    await expect(messageBox).toBeVisible();
+    await expectChatMessageBoxText(page, '');
 
     // Test 6: Special characters
     await page.waitForTimeout(1000);
     const specialMessage = 'Test with special: @#$%';
-    await expect(textarea).toBeEnabled();
-    await textarea.fill(specialMessage);
+    await expect(messageBox).toBeEnabled();
+    await messageBox.fill(specialMessage);
     await page.waitForTimeout(500);
-    await expect(textarea).toHaveValue(specialMessage);
+    await expectChatMessageBoxText(page, specialMessage);
 
     // Test 7: Enter sends message
-    await textarea.fill('');
+    await messageBox.fill('');
     await page.waitForTimeout(500);
 
     const questionPromise2 = page.waitForRequest('**/api/chat/**/message/question{,?**}');
-    await textarea.fill('Quick test');
-    await textarea.press('Enter');
+    await messageBox.fill('Quick test');
+    await messageBox.press('Enter');
     await questionPromise2;
 
     await page.waitForTimeout(2000);
-    await expect(textarea).toHaveValue('');
+    await expectChatMessageBoxText(page, '');
+
+    // Test 8: Typing on after sending starts the next question
+    let saveQuestion = () => {};
+    const saving = new Promise<void>((resolve) => {
+      saveQuestion = resolve;
+    });
+
+    await page.route('**/api/chat/**/message/question{,?**}', async (route) => {
+      await saving;
+      await route.fallback();
+    });
+    await expect(sendButton).toBeVisible();
+    await messageBox.fill('When does the harbor open?');
+    await messageBox.press('Enter');
+    await messageBox.pressSequentially('And when does it close?');
+    await expectChatMessageBoxText(page, 'And when does it close?');
+
+    const questionSaved = page.waitForResponse('**/api/chat/**/message/question{,?**}');
+
+    saveQuestion();
+    await questionSaved;
+    await page.waitForTimeout(2000);
+    await expectChatMessageBoxText(page, 'And when does it close?');
   });
 });

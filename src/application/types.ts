@@ -46,6 +46,7 @@ export enum BlockType {
   /// Cross-client document block for an embedded/linked Feed database view.
   /// Matches `DatabaseBlockKeys.feedType` on Desktop.
   FeedBlock = 'feed',
+  BreadcrumbBlock = 'document_breadcrumb',
   OutlineBlock = 'outline',
   TableBlock = 'table',
   TableCell = 'table/cell',
@@ -130,8 +131,13 @@ export enum LinkPreviewType {
 }
 
 export interface LinkPreviewBlockData extends BlockData {
+  width_factor?: number;
+  height_factor?: number;
   url?: string;
   preview_type?: LinkPreviewType;
+  caption?: string;
+  link_name?: string;
+  is_page_link?: boolean;
 }
 
 export enum FieldURLType {
@@ -140,6 +146,7 @@ export enum FieldURLType {
 }
 
 export interface FileBlockData extends BlockData {
+  upload_error?: boolean;
   name?: string;
   uploaded_at?: number;
   url?: string;
@@ -191,6 +198,16 @@ export interface VideoBlockData extends BlockData {
   video_type?: VideoType;
   url_type?: DesktopVideoUrlType;
   name?: string;
+  caption?: string;
+  size_factor?: number;
+  file_size?: number;
+  uploaded_at?: number;
+  uploaded_by?: string;
+  duration_in_second?: number;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
+  retry_local_url?: string;
+  pending_upload_id?: string;
 }
 
 export enum AudioUrlType {
@@ -200,6 +217,10 @@ export enum AudioUrlType {
 }
 
 export interface AudioBlockData extends BlockData {
+  caption?: string;
+  thumbnail?: string;
+  upload_error?: boolean;
+  upload_error_code?: number | null;
   url?: string;
   url_type?: AudioUrlType | string;
   name?: string;
@@ -302,14 +323,17 @@ export enum TableAlignType {
   Right = 'Right',
 }
 
+// Older Web versions wrote the menu labels. Flutter stores lowercase keys.
+type StoredTableAlign = TableAlignType | Lowercase<TableAlignType>;
+
 export interface SimpleTableData extends BlockData {
   column_widths?: Record<string, number>;
   enable_header_row?: boolean;
   row_colors?: Record<string, string>;
   enable_header_column?: boolean;
-  column_aligns?: Record<string, TableAlignType>;
+  column_aligns?: Record<string, StoredTableAlign>;
   column_colors?: Record<string, string>;
-  row_aligns?: Record<string, TableAlignType>;
+  row_aligns?: Record<string, StoredTableAlign>;
 }
 
 export interface TableCellBlockData extends BlockData {
@@ -327,6 +351,8 @@ export interface DatabaseNodeData extends BlockData {
   parent_id?: ViewId;
   database_id?: string;
   is_database_duplicate_placeholder?: boolean;
+  /** The block's view is still being made. Desktop writes and reads the same key. */
+  is_loading?: boolean;
 }
 
 export interface SubpageNodeData extends BlockData {
@@ -359,6 +385,8 @@ export interface Mention {
 
   // external link
   url?: string;
+  link_name?: string;
+  is_page_link?: boolean;
   type: MentionType;
 
   // mention person
@@ -884,6 +912,8 @@ export enum YjsDatabaseKey {
  * - `view_id` is the UI routing identity.
  */
 export interface YDoc extends Y.Doc {
+  /** Private draft with a single writer. Never set on a document that can sync, even when offline. */
+  isIsolatedDraft?: true;
   /** Committed database branch captured before generating local updates. */
   databaseRestoreId?: string;
   /**
@@ -1378,7 +1408,7 @@ export interface YDatabaseFilter extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.type | YjsDatabaseKey.condition | YjsDatabaseKey.content | YjsDatabaseKey.filter_type): string;
 
-  get(key: YjsDatabaseKey.rollup_target_type): number | string | undefined;
+  get(key: YjsDatabaseKey.rollup_target_type): number | bigint | string | undefined;
 
   get(key: YjsDatabaseKey.rollup_meta): unknown;
 
@@ -1639,6 +1669,8 @@ export type LoadView = (
 ) => Promise<YDoc>;
 
 export interface LoadRowDocumentOptions {
+  /** Read only a hydrated local row body. A cache miss returns null without making a request. */
+  localOnly?: boolean;
   maxAttempts?: number;
   /** Require a successful server fetch instead of falling back to local cached content. */
   requireServerFetch?: boolean;
@@ -2187,7 +2219,6 @@ export interface View {
   last_viewed_at?: string;
   created_at?: string;
   database_relations?: DatabaseRelations;
-  publisher_email?: string;
   publish_name?: string;
   publish_timestamp?: string;
   parent_view_id?: string;
@@ -2969,7 +3000,12 @@ export interface ShareAccessDetails {
     type: string;
     page_id?: string;
   };
-  current_user_permission?: ObjectPermission | null;
+  current_user_permission?: (ObjectPermission & Partial<Pick<CollabObjectPermission, 'can_read' | 'can_share'>>) | null;
+  /** Additional page controls returned by newer Cloud access-details responses. */
+  share_capabilities?: {
+    can_manage_full_access: boolean;
+    can_manage_group_access: boolean;
+  };
   shared_with: IPeopleWithAccessType[];
   groups?: WorkspaceGroupViewPermission[];
 }

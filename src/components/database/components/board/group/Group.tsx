@@ -40,7 +40,7 @@ export interface GroupProps {
 }
 
 export const Group = ({ groupId }: GroupProps) => {
-  const { columns, groupResult, fieldId, groupRowsReady, notFound, groupingRows } = useRowsByGroup(groupId);
+  const { columns, allColumns, groupResult, fieldId, groupRowsReady, notFound, groupingRows } = useRowsByGroup(groupId);
   const searchQuery = useDatabaseSearchQuery();
 
   if (notFound) return <BoardNoGroup fieldId={fieldId} />;
@@ -60,6 +60,7 @@ export const Group = ({ groupId }: GroupProps) => {
     <HydratedGroup
       groupId={groupId}
       columns={columns}
+      allColumns={allColumns}
       groupResult={groupResult}
       groupingRows={groupingRows}
       fieldId={fieldId}
@@ -79,13 +80,22 @@ function countGroupRows(groupResult: Map<string, Row[]>) {
 
 interface HydratedGroupProps extends GroupProps {
   columns: GroupColumn[];
+  allColumns: GroupColumn[];
   groupResult: Map<string, Row[]>;
   groupingRows: Record<RowId, YDoc>;
   fieldId: string;
   groupRowsReady: boolean;
 }
 
-const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, groupRowsReady }: HydratedGroupProps) => {
+const HydratedGroup = ({
+  groupId,
+  columns,
+  allColumns,
+  groupResult,
+  groupingRows,
+  fieldId,
+  groupRowsReady,
+}: HydratedGroupProps) => {
   const context = useDatabaseContext();
   // Sorts order the cards inside each column (WP09 §1.4), so drag places by the sort.
   const sorted = useSortsSelector().length > 0;
@@ -136,7 +146,7 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
     [createCard]
   );
 
-  const { contextValue, scrollableRef: ref } = useColumnsDrag(groupId, columns, getCards, fieldId, sorted);
+  const { contextValue, scrollableRef: ref } = useColumnsDrag(groupId, columns, getCards, fieldId, sorted, allColumns);
 
   const bottomScrollbarRef = useRef<HTMLDivElement>(null);
   const [isHover, setIsHover] = useState(false);
@@ -148,7 +158,8 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
   }, []);
   const [totalSize, setTotalSize] = useState<number>(0);
   const innerRef = useRef<HTMLDivElement | null>(null);
-  const stickyHeaderRef = useRef<HTMLDivElement>(null);
+  // The portal can mount or replace its header after the board has already rendered.
+  const [stickyHeader, setStickyHeader] = useState<HTMLDivElement | null>(null);
 
   const handleRefCallback = useCallback(
     (el: HTMLDivElement | null) => {
@@ -170,7 +181,7 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
     const bottomScrollbar = bottomScrollbarRef.current;
 
     setTotalSize(e.currentTarget.scrollWidth);
-    stickyHeaderRef.current?.scroll({
+    stickyHeader?.scroll({
       left: scrollLeft,
       behavior: 'auto',
     });
@@ -181,7 +192,7 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
       left: scrollLeft,
       behavior: 'auto',
     });
-  }, []);
+  }, [stickyHeader]);
 
   const handleScrollLeft = useCallback(
     (scrollLeft: number) => {
@@ -213,66 +224,29 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
     return cleanup;
   }, [verticalScrollContainer, readOnly, contextValue.instanceId]);
 
-  // Compute initial sticky-header visibility before first paint to prevent
-  // either a flash of duplicate headers (not scrolled) or a missing header
-  // (already scrolled past threshold, e.g. scroll restoration).
   useLayoutEffect(() => {
-    const stickyHeader = stickyHeaderRef.current;
-
     if (!stickyHeader) return;
+    if (scroller) stickyHeader.scrollLeft = scroller.scrollLeft;
 
-    const inner = innerRef.current;
-    const columnsEl = ref.current;
+    const updateVisibility = () => {
+      const inner = innerRef.current;
+      const visible =
+        inner &&
+        scroller &&
+        inner.getBoundingClientRect().top <= 48 &&
+        scroller.getBoundingClientRect().bottom - PADDING_END >= 48;
 
-    if (inner && columnsEl) {
-      const scrollMarginTop = inner.getBoundingClientRect().top ?? 0;
-      const bottom = columnsEl.getBoundingClientRect().bottom ?? 0;
-
-      if (scrollMarginTop <= 48 && bottom - PADDING_END >= 48) {
-        stickyHeader.style.opacity = '1';
-        stickyHeader.style.pointerEvents = 'auto';
-        return;
-      }
-    }
-
-    stickyHeader.style.opacity = '0';
-    stickyHeader.style.pointerEvents = 'none';
-    // fieldId gates whether the full JSX (including the portal sticky header) renders.
-    // Re-run when it transitions from null to ensure we set opacity before first paint.
-  }, [ref, fieldId]);
-
-  // Sticky header scroll listener
-  useEffect(() => {
-    const inner = innerRef.current;
-    const columnsEl = ref.current;
-
-    if (!verticalScrollContainer || !inner || !columnsEl) return;
-
-    const stickyHeader = stickyHeaderRef.current;
-
-    if (!stickyHeader) return;
-
-    const onScroll = () => {
-      const scrollMarginTop = inner.getBoundingClientRect().top ?? 0;
-      const bottom = columnsEl.getBoundingClientRect().bottom ?? 0;
-
-      if (scrollMarginTop <= 48 && bottom - PADDING_END >= 48) {
-        stickyHeader.style.opacity = '1';
-        stickyHeader.style.pointerEvents = 'auto';
-      } else {
-        stickyHeader.style.opacity = '0';
-        stickyHeader.style.pointerEvents = 'none';
-      }
+      stickyHeader.style.opacity = visible ? '1' : '0';
+      stickyHeader.style.pointerEvents = visible ? 'auto' : 'none';
     };
 
-    onScroll();
-    const scrollListenerOptions: AddEventListenerOptions = { passive: true };
+    updateVisibility();
+    if (!verticalScrollContainer) return;
 
-    verticalScrollContainer.addEventListener('scroll', onScroll, scrollListenerOptions);
-    return () => {
-      verticalScrollContainer.removeEventListener('scroll', onScroll, scrollListenerOptions);
-    };
-  }, [ref, verticalScrollContainer]);
+    verticalScrollContainer.addEventListener('scroll', updateVisibility, { passive: true });
+
+    return () => verticalScrollContainer.removeEventListener('scroll', updateVisibility);
+  }, [stickyHeader, scroller, verticalScrollContainer, fieldId]);
 
   if (readOnly && columns.length === 0) return null;
 
@@ -311,7 +285,7 @@ const HydratedGroup = ({ groupId, columns, groupResult, groupingRows, fieldId, g
               <GroupStickyHeader
                 groupId={groupId}
                 addCardBefore={addCardBefore}
-                ref={stickyHeaderRef}
+                ref={setStickyHeader}
                 groupResult={groupResult}
                 columns={columns}
                 fieldId={fieldId}

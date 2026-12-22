@@ -19,6 +19,7 @@ import {
   useUpdateDatabaseLayout,
   useUpdateRelationDatabaseId,
   useUpdateRowMetaDispatch,
+  useUpdateSelectOption,
 } from '@/application/database-yjs/dispatch';
 import { useDeleteGroupColumnDispatch as useDeleteGroupColumnDispatchModule } from '@/application/database-yjs/dispatch/group';
 import { useUpdateRelationTypeOption } from '@/application/database-yjs/dispatch/relation';
@@ -28,6 +29,8 @@ import {
 } from '@/application/database-yjs/dispatch/row';
 import { RelationLimit } from '@/application/database-yjs/fields/relation/relation.type';
 import { createRelationField } from '@/application/database-yjs/fields/relation/utils';
+import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
+import { SelectOptionColor } from '@/application/database-yjs/fields/select-option/select_option.type';
 import { FORM_DECIDED_SENTINEL, FORM_INCLUDED, FORM_ORDER } from '@/application/database-yjs/form-questions';
 import {
   createDatabaseHistoryGroup,
@@ -553,6 +556,46 @@ describe('database history production dispatch policies', () => {
     void act(() => history.redo());
     expect(getCellData(rowDoc)).toBe('finish');
     expect(fixture.rowOrders.toJSON().map(({ id }) => id)).toEqual([rowId, secondRowId]);
+  });
+
+  it('rejects duplicate names and IDs without creating phantom board columns or undo entries', () => {
+    const screen = { id: 'screen', name: 'Screen', color: SelectOptionColor.OptionColor1 };
+    const interview = { ...screen, id: 'interview', name: 'Interview' };
+    const selectField = createSelectField(fieldId, [screen, interview]);
+    const fixture = createFixture([[fieldId, selectField]]);
+    const columns = addSelectGroup(fixture.view, [screen.id, interview.id]);
+    const history = getOrCreateDatabaseHistoryManager(fixture.databaseDoc);
+    const hook = renderHook(() => ({ add: useAddSelectOption(fieldId), update: useUpdateSelectOption(fieldId) }), {
+      wrapper: createWrapper(fixture.databaseDoc),
+    });
+
+    act(() => {
+      hook.result.current.update(interview.id, { name: ' Screen ' });
+      hook.result.current.update(interview.id, { name: '   ' });
+      hook.result.current.add({ ...screen, id: 'duplicate', name: ' Screen' });
+      hook.result.current.add({ ...screen, name: 'New option' });
+      hook.result.current.add({ ...screen, id: 'blank', name: ' ' });
+    });
+
+    expect(parseSelectOptionTypeOptions(selectField).options).toEqual([screen, interview]);
+    expect(columns.toJSON().map(({ id }) => id)).toEqual(['screen', 'interview']);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('preserves the latest option name and color when editing them independently', () => {
+    const screen = { id: 'screen', name: 'Screen', color: SelectOptionColor.OptionColor1 };
+    const selectField = createSelectField(fieldId, [screen]);
+    const fixture = createFixture([[fieldId, selectField]]);
+    const hook = renderHook(() => useUpdateSelectOption(fieldId), { wrapper: createWrapper(fixture.databaseDoc) });
+
+    act(() => {
+      hook.result.current(screen.id, { name: 'Interview' });
+      hook.result.current(screen.id, { color: SelectOptionColor.OptionColor2 });
+    });
+
+    expect(parseSelectOptionTypeOptions(selectField).options).toEqual([
+      { ...screen, name: 'Interview', color: SelectOptionColor.OptionColor2 },
+    ]);
   });
 
   it('groups select option catalog and board-column creation into one action', () => {

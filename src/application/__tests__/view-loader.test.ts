@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 
 import {
   captureDatabaseStorageFence,
+  collabIndexedDBExists,
   deleteCollabDB,
   getCachedProviderDoc,
   openCollabDB,
@@ -12,13 +13,16 @@ import { getOrCreateRowSubDoc } from '@/application/services/js-services/cache';
 import { invalidateViewCache } from '@/application/services/js-services/cached-api';
 import { fetchDatabaseCollab, fetchPageCollab, fetchRowDocumentCollab } from '@/application/services/js-services/fetch';
 import { enqueueOutboxUpdate } from '@/application/sync-outbox';
-import { Types, ViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { BlockType, Types, ViewLayout, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { getDatabaseIdFromDoc, openRowSubDocument, openView } from '@/application/view-loader';
+import { getLoadedDocumentVersion } from '@/application/view-loader/loaded-document-version';
 
 jest.mock('@/application/db', () => ({
+  collabIndexedDBExists: jest.fn(),
   openCollabDB: jest.fn(),
   openCollabDBWithProvider: jest.fn(),
   deleteCollabDB: jest.fn(),
+  getCachedCollabProvider: jest.fn(),
   captureDatabaseStorageFence: jest.fn(),
   getCachedProviderDoc: jest.fn(),
 }));
@@ -28,6 +32,7 @@ jest.mock('@/application/services/js-services/cached-api', () => ({
 }));
 
 jest.mock('@/application/services/js-services/cache', () => ({
+  getCachedRowSubDoc: jest.fn(),
   getOrCreateRowSubDoc: jest.fn(),
   hasCollabCache: jest.fn((doc: YDoc) => {
     const root = doc.getMap(YjsEditorKey.data_section);
@@ -393,7 +398,7 @@ describe('view-loader shared database fetches', () => {
     jest.clearAllMocks();
     mockFetchDatabaseCollab.mockReset();
     mockFetchPageCollab.mockReset();
-    mockDeleteCollabDB.mockResolvedValue(undefined);
+    mockDeleteCollabDB.mockResolvedValue(true);
   });
 
   it('downloads a database once for views of it opened together on a cold cache', async () => {
@@ -536,9 +541,9 @@ describe('view-loader shared database fetches', () => {
 
     // Access is per database on this client, as for a cached database: the
     // download of view A holds view B, so B is never asked for separately.
-    mockFetchDatabaseCollab.mockReturnValueOnce(response.promise).mockImplementation(async () => {
-      throw { code: 1012, message: 'user is not allowed to access this view' };
-    });
+    mockFetchDatabaseCollab
+      .mockReturnValueOnce(response.promise)
+      .mockRejectedValue({ code: 1012, message: 'user is not allowed to access this view' });
 
     const first = openView(workspaceId, viewA, ViewLayout.Grid, { databaseId });
     const second = openView(workspaceId, viewB, ViewLayout.Grid, { databaseId });
@@ -578,7 +583,7 @@ describe('view-loader permission error cache eviction', () => {
     jest.clearAllMocks();
     mockFetchDatabaseCollab.mockReset();
     mockFetchPageCollab.mockReset();
-    mockDeleteCollabDB.mockResolvedValue(undefined);
+    mockDeleteCollabDB.mockResolvedValue(true);
   });
 
   it('evicts the collab and view caches instead of retrying when the fetch is denied', async () => {
@@ -633,7 +638,7 @@ describe('view-loader row document retry policy', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    mockDeleteCollabDB.mockResolvedValue(undefined);
+    mockDeleteCollabDB.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -658,7 +663,7 @@ describe('view-loader row document retry policy', () => {
       rowDocumentSource,
     });
 
-    expect(result.doc.getMap(YjsEditorKey.data_section).has(YjsEditorKey.document)).toBe(true);
+    expect(result?.doc.getMap(YjsEditorKey.data_section).has(YjsEditorKey.document)).toBe(true);
     expect(mockFetchRowDocumentCollab).toHaveBeenCalledWith('workspace-id', documentId, rowDocumentSource);
     expect(mockFetchPageCollab).not.toHaveBeenCalled();
   });
@@ -724,14 +729,14 @@ describe('view-loader row document retry policy', () => {
 
     const result = await openRowSubDocument('workspace-id', documentId, { requireServerFetch: true });
 
-    expect(result.fromCache).toBe(false);
+    expect(result?.fromCache).toBe(false);
     expect(body.get('server-version')).toBe('fresh');
     expect(mockFetchRowDocumentCollab).toHaveBeenCalledTimes(1);
     doc.destroy();
     serverDoc.destroy();
   });
 
-  it('opens a cached paragraph with authored text without fetching', async () => {
+  it.each([false, true])('opens a cached paragraph with authored text without fetching (local only=%s)', async (localOnly) => {
     const documentId = '00000000-0000-4000-8000-000000000008';
     const doc = createDocumentDoc(documentId);
     const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document) as Y.Map<unknown>;
@@ -744,13 +749,60 @@ describe('view-loader row document retry policy', () => {
     body.set(YjsEditorKey.meta, meta);
     meta.set(YjsEditorKey.text_map, textMap);
     textMap.set('paragraph', new Y.Text('Existing content'));
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
     mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
     mockFetchRowDocumentCollab.mockRejectedValue(new Error('network unavailable'));
 
-    const result = await openRowSubDocument('workspace-id', documentId);
+    const result = await openRowSubDocument('workspace-id', documentId, { localOnly });
 
-    expect(result.doc).toBe(doc);
-    expect(result.fromCache).toBe(true);
+    expect(result?.doc).toBe(doc);
+    expect(result?.fromCache).toBe(true);
+    expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
+    doc.destroy();
+  });
+
+  it('skips provider allocation for a row document never cached on this device', async () => {
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(false);
+
+    await expect(openRowSubDocument('workspace-id', 'unvisited', { localOnly: true })).resolves.toBeNull();
+
+    expect(mockGetOrCreateRowSubDoc).not.toHaveBeenCalled();
+    expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
+  });
+
+  it('returns a cache miss without fetching or evicting an offline row shell', async () => {
+    const doc = createDocumentDoc('offline-row');
+
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
+    mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
+
+    await expect(openRowSubDocument('workspace-id', doc.guid, { localOnly: true })).resolves.toBeNull();
+
+    expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
+    expect(mockDeleteCollabDB).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+    doc.destroy();
+  });
+
+  it('recognizes an authored non-text block in a minimal offline row body', async () => {
+    const doc = createDocumentDoc('offline-divider');
+    const body = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document) as Y.Map<unknown>;
+    const blocks = new Y.Map<Y.Map<unknown>>();
+
+    body.set(YjsEditorKey.blocks, blocks);
+    for (const type of [BlockType.Page, BlockType.DividerBlock]) {
+      const block = new Y.Map();
+
+      blocks.set(type, block);
+      block.set(YjsEditorKey.block_type, type);
+    }
+
+    jest.mocked(collabIndexedDBExists).mockResolvedValue(true);
+    mockGetOrCreateRowSubDoc.mockResolvedValue(doc);
+
+    const result = await openRowSubDocument('workspace-id', doc.guid, { localOnly: true });
+
+    expect(result?.doc).toBe(doc);
     expect(mockFetchRowDocumentCollab).not.toHaveBeenCalled();
     doc.destroy();
   });
@@ -789,6 +841,60 @@ describe('view-loader row document retry policy', () => {
     expect(mockFetchRowDocumentCollab).toHaveBeenCalledTimes(1);
     expect(mockDeleteCollabDB).toHaveBeenCalledWith(documentId, { destroyDoc: true });
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('loaded document version', () => {
+  const page = { data: new Uint8Array([0, 0]), rows: {}, owner: undefined, lastEditor: undefined };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('keeps the page version local to the loaded doc and clears it on a legacy response', async () => {
+    const doc = createEmptyDoc('page');
+    const replacement = createEmptyDoc('page');
+
+    doc.version = 'sync-version';
+    mockOpenCollabDB.mockResolvedValue(doc);
+    mockFetchPageCollab.mockResolvedValueOnce({ ...page, collabVersion: 'http-version' }).mockResolvedValueOnce(page);
+
+    const loaded = await openView('workspace', 'page', ViewLayout.Document);
+
+    expect(getLoadedDocumentVersion(loaded.doc, 'workspace', 'page')).toBe('http-version');
+    expect(getLoadedDocumentVersion(doc, 'other-workspace', 'page')).toBeUndefined();
+    expect(getLoadedDocumentVersion(doc, 'workspace', 'other-page')).toBeUndefined();
+    expect(getLoadedDocumentVersion(replacement, 'workspace', 'page')).toBeUndefined();
+    expect(doc.version).toBe('sync-version');
+
+    await openView('workspace', 'page', ViewLayout.Document, { forceFetch: true });
+    expect(getLoadedDocumentVersion(doc, 'workspace', 'page')).toBeUndefined();
+    expect(doc.version).toBe('sync-version');
+    doc.destroy();
+    replacement.destroy();
+  });
+
+  it('keeps the last applied version when new page bytes cannot be applied', async () => {
+    const doc = createEmptyDoc('page');
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    jest.useFakeTimers();
+    try {
+      mockOpenCollabDB.mockResolvedValue(doc);
+      mockFetchPageCollab
+        .mockResolvedValueOnce({ ...page, collabVersion: 'good' })
+        .mockResolvedValue({ ...page, collabVersion: 'broken', data: new Uint8Array([1]) });
+
+      await openView('workspace', 'page', ViewLayout.Document);
+      const load = openView('workspace', 'page', ViewLayout.Document, { forceFetch: true });
+      const rejection = expect(load).rejects.toThrow();
+
+      await jest.runAllTimersAsync();
+      await rejection;
+      expect(getLoadedDocumentVersion(doc, 'workspace', 'page')).toBe('good');
+    } finally {
+      error.mockRestore();
+      jest.useRealTimers();
+      doc.destroy();
+    }
   });
 });
 

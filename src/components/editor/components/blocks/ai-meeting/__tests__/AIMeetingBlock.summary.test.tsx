@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 
 import translations from '@/@types/translations/en.json';
 import { getSubscriptionLink } from '@/application/services/domains/billing';
+import { getMeetingUsage } from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { CustomEditor } from '@/application/slate-yjs/command';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
@@ -30,7 +31,11 @@ const mockT = (key: string, options?: Record<string, unknown>) => {
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('slate-react', () => ({ useReadOnly: () => mockReadOnly, useSlateStatic: () => mockEditor }));
 jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
-jest.mock('@/components/app/hooks/useServerInfo', () => ({ useIsOfficialHosted: () => true, useServerInfoState: () => ({ info: { enable_meeting: true } }) }));
+jest.mock('@/components/app/hooks/useServerInfo', () => ({
+  useIsOfficialHosted: () => true,
+  useServerHostingMode: () => 'cloud',
+  useServerInfoState: () => ({ info: { enable_meeting: true } }),
+}));
 jest.mock('@/application/services/domains/billing', () => ({ getSubscriptionLink: jest.fn() }));
 jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: 'workspace', viewId: 'view' }) }));
 jest.mock('@/components/chat/request/writer-request', () => ({ WriterRequest: jest.fn().mockImplementation(() => ({ fetchAIAssistant: mockFetch })) }));
@@ -38,15 +43,13 @@ jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn(), su
 jest.mock('../AIMeetingRecording', () => ({ AIMeetingRecording: () => null }));
 jest.mock('../AIMeetingMoreMenu', () => ({ AIMeetingMoreMenu: () => null }));
 jest.mock('../useAIMeetingClipboard', () => ({ useAIMeetingClipboard: () => ({ handleCopy: jest.fn() }) }));
-jest.mock('../useAIMeetingImport', () => ({
-  useAIMeetingImport: () => ({ available: !mockReadOnly, busy: false, stage: 'idle', language: 'en', setLanguage: jest.fn() }),
-}));
+jest.mock('@/application/services/js-services/http/meeting-api', () => ({ getMeetingUsage: jest.fn() }));
 jest.mock('../ai-meeting.summary-regenerate', () => ({
   ...jest.requireActual('../ai-meeting.summary-regenerate'),
   fetchSummaryRegenerateTemplateConfig: jest.fn(async () => null),
 }));
 
-function renderMeeting(missingSummary = false) {
+function renderMeeting(missingSummary = false, transcriptJobId = 'job') {
   const doc = new Y.Doc();
 
   docs.push(doc);
@@ -62,7 +65,7 @@ function renderMeeting(missingSummary = false) {
   const [summaryId, , transcriptId] = getChildrenArray(meeting.get(YjsEditorKey.block_children), sharedRoot).toArray();
 
   applyAudioTranscript(mockEditor, blockId, transcriptId, {
-    id: 'job', text: 'Fix the search shortcut.', segments: [{ speaker: 'A', start: 403, end: 410, text: 'Fix the search shortcut.' }],
+    id: transcriptJobId, text: 'Fix the search shortcut.', segments: [{ speaker: 'A', start: 403, end: 410, text: 'Fix the search shortcut.' }],
   });
   if (missingSummary) deleteBlock(sharedRoot, summaryId);
   const subscribe = (onChange: () => void) => {
@@ -93,6 +96,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockReadOnly = false;
   mockFetch.mockReset();
+  jest.mocked(getMeetingUsage).mockReset();
   jest.spyOn(CustomEditor, 'setBlockData').mockImplementation((editor, blockId, updates) => {
     updateMeetingData(editor, blockId, updates as Partial<AIMeetingBlockData>);
   });
@@ -105,6 +109,21 @@ afterEach(() => {
 });
 
 describe('AI transcript summary UI with the real generation hook and Yjs document', () => {
+  it.each(['job', ''])('regenerates a saved summary without checking minutes (transcript ID %p)', async (id) => {
+    jest.mocked(getMeetingUsage).mockRejectedValueOnce(new Error('Usage endpoint unavailable'));
+    const { summaryId } = renderMeeting(false, id);
+
+    act(() => { replaceBlockChildrenWithMarkdown({ editor: mockEditor, blockId: summaryId, markdown: 'Old summary.' }); });
+    mockFetch.mockImplementation(async (_payload, callback) => {
+      callback('New summary.', '');
+      return { streamPromise: Promise.resolve() };
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    expect(await screen.findByText('New summary.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(getMeetingUsage).not.toHaveBeenCalled();
+  });
+
   it('repairs a missing Summary, generates from the transcript, then displays and persists the cited result', async () => {
     const { container, sharedRoot, blockId, transcriptId } = renderMeeting(true);
     const transcriptBefore = traverseBlock(transcriptId, sharedRoot)!;

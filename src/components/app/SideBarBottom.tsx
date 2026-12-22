@@ -20,7 +20,7 @@ function SideBarBottom() {
             <IconButton
               size={'small'}
               onClick={() => {
-                window.open(`${window.location.origin}/templates`, '_blank');
+                window.open('https://appflowy.com/templates', '_blank', 'noopener,noreferrer');
               }}
             >
               <TemplateIcon />

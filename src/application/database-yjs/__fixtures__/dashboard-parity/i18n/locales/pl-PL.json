@@ -65,7 +65,12 @@
   "chart.emptyState.title": "Brak danych do wyświetlenia",
   "chart.emptyValue": "Pusty",
   "chart.groupBy": "Grupuj według",
-  "chart.groups.count": "Grupy: {count}",
+  "chart.groups.count": {
+    "one": "Grupy: {count}",
+    "few": "Grupy: {count}",
+    "many": "Grupy: {count}",
+    "other": "Grupy: {count}"
+  },
   "chart.groups.hideAll": "Ukryj wszystkie",
   "chart.groups.hideGroup": "Ukryj grupę",
   "chart.groups.noGroups": "Brak grup",

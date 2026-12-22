@@ -1,8 +1,7 @@
 import { render, screen } from '@testing-library/react';
-import { Suspense } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 
-import { FormOrPublishedRoute } from '../App';
+import App from '../App';
 
 jest.mock('@/styles/app.scss', () => ({}));
 
@@ -14,23 +13,28 @@ jest.mock('@/pages/FormPage', () => ({
     mockFormApiNotFound ? notFoundFallback : <div data-testid='public-form-route' />,
 }));
 
-jest.mock('@/components/main/MainAppRoutes', () => ({
-  __esModule: true,
-  default: () => <div data-testid='published-page-route' />,
-}));
+jest.mock('@/components/main/MainAppRoutes', () => {
+  function PublishedRoute() {
+    const { namespace, publishName } = useParams();
+
+    return <div data-testid='published-page-route'>{namespace}/{publishName}</div>;
+  }
+
+  return {
+    __esModule: true,
+    default: () => (
+      <Routes>
+        <Route path='/:namespace/:publishName' element={<PublishedRoute />} />
+        <Route path='/' element={<Navigate to='/app' replace />} />
+        <Route path='/app' element={<div>App home</div>} />
+      </Routes>
+    ),
+  };
+});
 
 function renderRoute(path: string) {
-  return render(
-    <MemoryRouter
-      initialEntries={[path]}
-    >
-      <Suspense fallback={<div>Loading</div>}>
-        <Routes>
-          <Route path='/form/:token' element={<FormOrPublishedRoute />} />
-        </Routes>
-      </Suspense>
-    </MemoryRouter>
-  );
+  window.history.replaceState({}, '', path);
+  return render(<App />);
 }
 
 describe('Form route compatibility', () => {
@@ -41,7 +45,7 @@ describe('Form route compatibility', () => {
   it('keeps ordinary slugs in the existing form publish namespace', async () => {
     renderRoute('/form/existing-published-page');
 
-    expect(await screen.findByTestId('published-page-route')).toBeTruthy();
+    expect((await screen.findByTestId('published-page-route')).textContent).toBe('form/existing-published-page');
     expect(screen.queryByTestId('public-form-route')).toBeNull();
   });
 
@@ -57,7 +61,10 @@ describe('Form route compatibility', () => {
 
     renderRoute('/form/c6c31f9b-c334-4e3a-be20-79f661d4ad87');
 
-    expect(await screen.findByTestId('published-page-route')).toBeTruthy();
+    expect((await screen.findByTestId('published-page-route')).textContent).toBe(
+      'form/c6c31f9b-c334-4e3a-be20-79f661d4ad87'
+    );
+    expect(window.location.pathname).toBe('/form/c6c31f9b-c334-4e3a-be20-79f661d4ad87');
     expect(screen.queryByTestId('public-form-route')).toBeNull();
   });
 });

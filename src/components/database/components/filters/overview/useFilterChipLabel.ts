@@ -381,8 +381,16 @@ function buildChipLabel(
           };
     }
 
-    case FieldType.Formula:
-      return buildChipLabel(filter, field, dateFormat, t, formulaPredicateType);
+    case FieldType.Formula: {
+      const savedType = filter.rollupTargetFieldType ?? formulaPredicateType;
+      const label = buildChipLabel(filter, field, dateFormat, t, savedType);
+
+      if (savedType === formulaPredicateType) return label;
+
+      const paused = t('grid.formula.filterPaused', { defaultValue: 'Paused' });
+
+      return { description: label.hasContent ? `${paused} · ${label.description}` : paused, hasContent: true };
+    }
 
     case FieldType.Media:
       return {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
 import SpaceItem from '@/components/chat/components/view/space-item';
-import { hasDatabaseViewChild, searchDatabaseViews } from '@/components/chat/lib/views';
+import { hasDatabaseViewChild, searchViewTree } from '@/components/chat/lib/views';
 import { useViewLoader } from '@/components/chat/provider/view-loader-provider';
 import { View } from '@/components/chat/types';
 
@@ -48,7 +48,7 @@ export function SpaceList({
     const spaces = folder.children.filter((view) => view.extra?.is_space);
     const filteredViews = filterDatabaseViews(spaces);
 
-    return searchDatabaseViews(filteredViews, searchValue);
+    return searchViewTree(filteredViews, searchValue);
   }, [filterDatabaseViews, folder, searchValue]);
 
   if (viewsLoading) {

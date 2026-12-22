@@ -1,0 +1,76 @@
+name: Cancel CI of merged PRs
+
+# A pull request's CI keeps running after the pull request is merged, and its
+# result no longer gates anything. Cancel every queued or running workflow run
+# the pull request started. The push to main that the merge creates is a
+# different event and runs as usual.
+#
+# pull_request_target gives fork pull requests a token that can cancel runs.
+# This workflow never checks out or runs the pull request's code, and reads
+# the head branch from the event payload instead of interpolating it into the
+# script.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cancel:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Cancel the pull request's queued and running CI
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            // The list request returns pull_request runs of the head branch.
+            // Runs lose their pull_requests link once the pull request is
+            // merged, and forks can use the same branch name, so keep the runs
+            // of the head repository. A deleted fork leaves no head
+            // repository; fall back to the head commit.
+            const headRepo = pr.head.repo?.full_name ?? null;
+            const belongsToPr = (run) =>
+              headRepo ? run.head_repository?.full_name === headRepo : run.head_sha === pr.head.sha;
+
+            const runs = new Map();
+            for (const status of ['requested', 'waiting', 'pending', 'queued', 'in_progress']) {
+              const listed = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+                owner,
+                repo,
+                event: 'pull_request',
+                branch: pr.head.ref,
+                status,
+                per_page: 100,
+              });
+              for (const run of listed) {
+                if (belongsToPr(run)) runs.set(run.id, run);
+              }
+            }
+
+            if (runs.size === 0) {
+              core.info(`#${pr.number} has no queued or running CI.`);
+              return;
+            }
+
+            const failed = [];
+            for (const run of runs.values()) {
+              try {
+                await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
+                core.info(`Cancelled ${run.name}: ${run.html_url}`);
+              } catch (error) {
+                if (error.status === 409) {
+                  core.info(`${run.name} had already finished: ${run.html_url}`);
+                } else {
+                  failed.push(run);
+                  core.warning(`Could not cancel ${run.name} (${run.html_url}): ${error.message}`);
+                }
+              }
+            }
+            if (failed.length > 0) {
+              core.setFailed(`Could not cancel ${failed.length} of ${runs.size} runs of #${pr.number}.`);
+            }

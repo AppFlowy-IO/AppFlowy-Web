@@ -144,7 +144,48 @@ test('rejects unsupported image formats without hiding the rest of the deck', as
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-test('narrow charts keep label proportions and wrap each complete label inside its own column', async () => {
+test('horizontal charts keep the six category rows and zero values in source order', async () => {
+  const items = ['Delivery', 'Installation', 'Initial inventory'].flatMap((cost, index) =>
+    ['Purchase', 'Operating lease'].map((option, n) => ({
+      label: cost + ' paid at signing · ' + option,
+      value: (2 * index + n) * 100,
+      sourceId: cost + option,
+    }))
+  );
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal: true, labels: true,
+        bounds: { x: 64, y: 280, width: 1152, height: 290 },
+        unit: 'USD', items, font: 'Arial', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const charts = await screen.findAllByRole('img', { name: /Initial inventory/ });
+
+  expect(charts).toHaveLength(2);
+  for (const chart of charts) {
+    const rows = chart.querySelectorAll('g');
+
+    expect(rows).toHaveLength(6);
+    rows.forEach((row, index) => {
+      const [label, value] = row.querySelectorAll('foreignObject');
+      const bar = row.querySelector('rect')!;
+
+      expect(label.textContent).toBe(items[index].label);
+      expect(value.textContent).toBe(items[index].value + ' USD');
+      expect(Number(bar.getAttribute('width'))).toBeCloseTo(1152 * 0.44 * index / 5);
+      expect(Number(label.getAttribute('y'))).toBeCloseTo(290 * index / 6);
+      expect(Number(label.getAttribute('height'))).toBeCloseTo(290 / 6);
+    });
+  }
+});
+
+test.each([undefined, true, false])('narrow charts wrap each complete label in its column (labels %s)', async (labels) => {
   const items = ['v1 Baseline', 'v2 Clear instructions', 'v3 Retrieval', 'v4 Hard examples', 'v5 Compact context'].map(
     (label, index) => ({ label, value: 62 + index, sourceId: `source-${index}` })
   );
@@ -158,6 +199,7 @@ test('narrow charts keep label proportions and wrap each complete label inside i
           {
             id: 'chart',
             kind: 'chart',
+            labels,
             bounds: { x: 64, y: 280, width: 704, height: 330 },
             unit: 'answers',
             items,
@@ -172,6 +214,8 @@ test('narrow charts keep label proportions and wrap each complete label inside i
   render(<Preview />);
   const charts = await screen.findAllByRole('img', { name: /v2 Clear instructions/ });
 
+  const numbersVisible = labels !== false;
+
   for (const chart of charts) {
     expect(chart.getAttribute('viewBox')).toBe('0 0 704 330');
     expect(chart.getAttribute('preserveAspectRatio')).not.toBe('none');
@@ -180,7 +224,7 @@ test('narrow charts keep label proportions and wrap each complete label inside i
     expect(labels).toHaveLength(items.length);
     labels.forEach((label, index) => {
       expect(label.textContent).toContain(items[index].label);
-      expect(label.textContent).toContain(`${items[index].value} answers`);
+      expect(label.textContent?.includes(`${items[index].value} answers`)).toBe(numbersVisible);
       expect((label.firstElementChild as HTMLElement).style.overflowWrap).toBe('anywhere');
       if (index + 1 < labels.length) {
         expect(Number(label.getAttribute('x')) + Number(label.getAttribute('width'))).toBeLessThan(
@@ -189,4 +233,200 @@ test('narrow charts keep label proportions and wrap each complete label inside i
       }
     });
   }
+});
+
+test.each([
+  ['4AAFF5', 'rgb(0, 0, 0)'],
+  ['112233', 'rgb(255, 255, 255)'],
+])('keeps table headers readable on %s in both preview sizes', async (accent, headerInk) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [
+      {
+        ...scene.slides[0],
+        background: '112233',
+        elements: [
+          {
+            kind: 'table',
+            id: 'metrics',
+            bounds: { x: 64, y: 280, width: 1152, height: 330 },
+            columns: ['Measure', 'Target'],
+            rows: [['Delivery', '95%']],
+            font: 'Arial',
+            color: 'FFFFFF',
+            accent,
+          },
+        ],
+      },
+    ],
+  });
+  render(<Preview />);
+  const headers = await screen.findAllByRole('columnheader', { name: 'Target' });
+
+  expect(headers).toHaveLength(2);
+  for (const header of headers) {
+    expect(header.closest('thead')?.style.color).toBe(headerInk);
+    expect(header.closest('table')?.style.color).toBe('rgb(0, 0, 0)');
+  }
+
+  expect(screen.getAllByRole('cell', { name: '95%' })).toHaveLength(2);
+});
+
+test('legacy tables share a font fit and a single font listener across preview sizes', async () => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        kind: 'table', id: 'metrics', bounds: { x: 64, y: 280, width: 1152, height: 330 },
+        columns: ['Measure', 'Target'], rows: [['Delivery', '95%']],
+        font: 'Arial', color: 'FFFFFF', accent: '112233',
+      }],
+    }],
+  });
+  const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  const fonts = new EventTarget();
+  const listen = jest.spyOn(fonts, 'addEventListener');
+  const height = jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(440);
+
+  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+  try {
+    const { unmount } = render(<Preview />);
+    const values = await screen.findAllByText('95%');
+    const tables = values.map((value) => value.closest('table')!);
+
+    expect(tables).toHaveLength(2);
+    expect(listen).toHaveBeenCalledTimes(1);
+    expect(height.mock.calls.length).toBeLessThanOrEqual(5);
+    for (const table of tables) {
+      expect(table.style.fontSize).toBe('12px');
+      expect(table.style.transform).toBe('scale(0.75)');
+    }
+
+    height.mockClear().mockImplementation(() => parseInt(tables[0].style.fontSize, 10) <= 17 ? 330 : 360);
+    await act(async () => { fonts.dispatchEvent(new Event('loadingdone')); });
+    expect(height.mock.calls.length).toBeLessThanOrEqual(5);
+    for (const table of tables) {
+      expect(table.style.fontSize).toBe('17px');
+      expect(table.style.transform).toBe('');
+    }
+
+    unmount();
+    height.mockClear();
+    await act(async () => { fonts.dispatchEvent(new Event('loadingdone')); });
+    expect(height).not.toHaveBeenCalled();
+  } finally {
+    height.mockRestore();
+    if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+  }
+});
+
+test.each([290, 340])('fits a server grid measuring %i px at full size and in thumbnails', async (measured) => {
+  const cell = { size: 19, bold: false, color: '111827', fill: 'F3F4F6', right: false };
+  const focus = { ...cell, size: 22, bold: true, right: true, fill: '164E63', color: 'FFFFFF' };
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        kind: 'table', id: 'table', bounds: { x: 64, y: 280, width: 1152, height: 290 },
+        columns: ['Market', 'Readiness'], rows: [['Singapore', '82/100']],
+        font: 'Arial', color: '111827', accent: '164E63',
+        layout: { widths: [740, 412], heights: [90, 200], padding: [10, 5], cells: [[cell, focus], [cell, focus]] },
+      }],
+    }],
+  });
+  const height = jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(measured);
+
+  try {
+    render(<Preview />);
+    const values = await screen.findAllByText('82/100');
+
+    expect(values).toHaveLength(2);
+    expect(height).toHaveBeenCalledTimes(1);
+    for (const value of values) {
+      expect(value.style).toMatchObject({ fontSize: '22px', textAlign: 'right', padding: '5px 10px', height: '200px' });
+      expect(value.closest('table')?.style.transform).toBe(measured > 290 ? 'scale(' + 290 / measured + ')' : '');
+      expect(value.closest('table')?.querySelector('col')?.style.width).toBe('740px');
+    }
+  } finally {
+    height.mockRestore();
+  }
+});
+
+test.each(['line', 'doughnut', 'bar', 'stacked_bar', 'column', 'column_line'] as const)(
+  'previews the editable %s chart on both canvases', async (kind) => {
+    const items = ['East', 'West'].map((label, i) => ({ label, sourceId: label, value: i + 2 }));
+    const series = kind === 'doughnut' ? [] : [{ name: 'Renewals', items: items.map((v) => ({ ...v, value: v.value * 2 })) }];
+
+    jest.mocked(getArtifactScene).mockResolvedValue({
+      ...scene,
+      slides: [{
+        ...scene.slides[0],
+        elements: [{
+          id: 'chart', kind: 'chart', format: { kind, name: 'Trials', series },
+          palette: ['454D85', '863961', 'DCB73C', '176284', 'AA88CA', '424242'],
+          bounds: { x: 64, y: 180, width: 534, height: 370 },
+          unit: 'USD', items, font: 'Arial', color: '243B53', accent: '35C9C8',
+        }, {
+          kind: 'table', id: 'counts', bounds: { x: 626, y: 180, width: 590, height: 370 },
+          columns: ['Region', 'Quotes'], rows: [['East', '12'], ['West', '15']],
+          font: 'Arial', color: '243B53', accent: '35C9C8',
+        }],
+      }],
+    });
+    render(<Preview />);
+    const charts = await screen.findAllByRole('img', { name: /Trials.*East 2.*West 3/ });
+
+    expect(charts).toHaveLength(2);
+    expect(screen.getAllByRole('columnheader', { name: 'Quotes' })).toHaveLength(2);
+    for (const chart of charts) {
+      expect(chart.getAttribute('viewBox')).toBe('0 0 534 370');
+      expect(chart.textContent).toContain('West');
+      expect(chart.querySelector('[stroke="#863961"],[fill="#863961"]')).not.toBeNull();
+      expect(chart.innerHTML).not.toContain('#CE722A');
+      if (kind === 'doughnut') expect(chart.querySelectorAll('circle')).toHaveLength(2);
+      else expect(chart.textContent).toContain('Renewals');
+      if (kind === 'line') expect(chart.querySelectorAll('polyline')).toHaveLength(2);
+      if (kind === 'column_line') {
+        expect(chart.querySelectorAll('polyline')).toHaveLength(1);
+        expect(chart.querySelector('polyline')?.getAttribute('stroke')).toBe('#863961');
+        expect(chart.querySelectorAll('rect')).toHaveLength(3);
+      }
+    }
+  }
+);
+
+test('draws negative columns below zero and a constant line above the same baseline', async () => {
+  const items = ['East', 'West'].map((label, i) => ({
+    label, sourceId: label, value: i === 0 ? -63 : 32,
+    calculation: [{ operation: 'subtract' as const, sourceId: 'cost-' + i }],
+  }));
+  const line = items.map(() => ({ label: 'Floor', sourceId: 'limit', value: 12 }));
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'cash', kind: 'chart', format: { kind: 'column_line', name: 'Cash', series: [{ name: 'Floor', items: line }] },
+        palette: ['454D85', '863961', 'DCB73C', '176284', 'AA88CA', '424242'],
+        bounds: { x: 50, y: 180, width: 580, height: 370 },
+        unit: 'USD', items, font: 'Arial', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const [chart] = await screen.findAllByRole('img', { name: /Cash.*East -63.*West 32/ });
+  const zero = Number(chart.querySelector('line[stroke="#243B53"]')?.getAttribute('y1'));
+  const [negative, positive] = chart.querySelectorAll('rect[y][fill="#454D85"]');
+  const points = chart.querySelector('polyline')?.getAttribute('points')?.split(' ').map((s) => Number(s.split(',')[1]));
+
+  expect(Number(negative.getAttribute('y'))).toBe(zero);
+  expect(Number(negative.getAttribute('height'))).toBeGreaterThan(0);
+  expect(Number(positive.getAttribute('y'))).toBeLessThan(zero);
+  expect(points?.[0]).toBe(points?.[1]);
+  expect(points?.[0]).toBeLessThan(zero);
 });

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { View } from '@/application/types';
+import { LoadViewMeta, View } from '@/application/types';
 import { Log } from '@/utils/log';
 
 interface UseViewMetaProps {
   viewId: string;
-  loadViewMeta?: (viewId: string, callback?: (meta: View | null) => void) => Promise<View | null>;
+  loadViewMeta?: LoadViewMeta;
+  includeChildren?: boolean;
   /**
    * If true, meta loading errors won't set notFound state.
    * Used for embedded databases where block data is sufficient.
@@ -31,24 +32,27 @@ interface UseViewMetaResult {
 export function useViewMeta({
   viewId,
   loadViewMeta: loadViewMetaFn,
+  includeChildren = false,
   ignoreMetaErrors = false,
   onNotFound,
 }: UseViewMetaProps): UseViewMetaResult {
-  const [databaseName, setDatabaseName] = useState<string>('');
-  const [loadedViewMeta, setLoadedViewMeta] = useState<{ viewId: string; view: View } | null>(null);
+  const [loaded, setLoaded] = useState<{ reader: LoadViewMeta; view: View } | null>(null);
   const onNotFoundRef = useRef(onNotFound);
-  const activeViewIdRef = useRef(viewId);
 
   onNotFoundRef.current = onNotFound;
-  activeViewIdRef.current = viewId;
 
   const loadWithRetry = useCallback(
-    async (id: string, callback?: (meta: View | null) => void, retries = 3): Promise<View | null> => {
+    async (id: string, callback?: (meta: View | null) => void): Promise<View | null> => {
       if (!loadViewMetaFn) return null;
+
+      const retries = 3;
 
       for (let attempt = 1; attempt <= retries; attempt++) {
         try {
-          const result = await loadViewMetaFn(id, callback);
+          // The outline may hold only a child hint. Legacy blocks need the direct Folder response.
+          const result = includeChildren && id === viewId
+            ? await loadViewMetaFn(id, callback, { authoritative: true, metadataOnly: false })
+            : await loadViewMetaFn(id, callback);
 
           if (result) return result;
         } catch (error) {
@@ -62,8 +66,11 @@ export function useViewMeta({
 
       return null;
     },
-    [loadViewMetaFn]
+    [loadViewMetaFn, includeChildren, viewId]
   );
+  const currentReader = useRef(loadWithRetry);
+
+  currentReader.current = loadWithRetry;
 
   const loadViewMeta = useCallback(
     async (id: string, callback?: (meta: View | null) => void): Promise<View | null> => {
@@ -71,9 +78,8 @@ export function useViewMeta({
         const meta = await loadWithRetry(id, callback);
 
         if (meta) {
-          if (id === activeViewIdRef.current) {
-            setDatabaseName(meta.name ?? '');
-            setLoadedViewMeta({ viewId: id, view: meta });
+          if (id === viewId && currentReader.current === loadWithRetry && (!includeChildren || meta.view_id === id)) {
+            setLoaded({ reader: loadWithRetry, view: meta });
           }
 
           return meta;
@@ -96,21 +102,28 @@ export function useViewMeta({
         throw error;
       }
     },
-    [loadWithRetry, ignoreMetaErrors]
+    [loadWithRetry, ignoreMetaErrors, viewId, includeChildren]
   );
 
   // Initial load
   useEffect(() => {
     if (!viewId) return;
 
-    void loadViewMeta(viewId).catch((error) => {
+    const reload = () => void loadViewMeta(viewId).catch((error) => {
       console.error('[useViewMeta] Initial load failed', { viewId, error });
     });
-  }, [viewId, loadViewMeta]);
+
+    reload();
+    if (!includeChildren) return;
+    window.addEventListener('online', reload);
+    return () => window.removeEventListener('online', reload);
+  }, [viewId, loadViewMeta, includeChildren]);
+
+  const viewMeta = loaded?.reader === loadWithRetry ? loaded.view : null;
 
   return {
-    databaseName,
+    databaseName: viewMeta?.name ?? '',
     loadViewMeta,
-    viewMeta: loadedViewMeta?.viewId === viewId ? loadedViewMeta.view : null,
+    viewMeta,
   };
 }

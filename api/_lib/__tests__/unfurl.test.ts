@@ -118,3 +118,9 @@ it('rejects invalid preview URLs before transport and keeps responses private', 
   expect(result.headers.get('Cache-Control')).toBe('private, no-store');
   expect(mockRequest).not.toHaveBeenCalled();
 });
+
+// Flutter imdb_parser_test.dart; deterministic transport keeps CI independent of IMDb.
+it('extracts the IMDb title, site, description and image', async () => {
+  respondWith(upstream('<head><meta property="og:title" content="Guardians of the Galaxy Vol. 2"><meta property="og:site_name" content="IMDb"><meta property="og:description" content="The Guardians continue their adventures."><meta property="og:image" content="https://images.example.com/guardians.jpg"></head>'));
+  await expect(unfurl('https://www.imdb.com/title/tt3896198/')).resolves.toMatchObject({ title: 'Guardians of the Galaxy Vol. 2', siteName: 'IMDb', description: 'The Guardians continue their adventures.', image: { url: 'https://images.example.com/guardians.jpg' } });
+});

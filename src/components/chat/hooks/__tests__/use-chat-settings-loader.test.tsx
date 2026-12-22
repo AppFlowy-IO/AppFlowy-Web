@@ -51,6 +51,21 @@ describe('useChatSettingsLoader', () => {
     jest.clearAllMocks();
   });
 
+  it('reads the acknowledged source selection inside the same queued submission before repaint', async () => {
+    chatContext = { chatId: 'chat', requestInstance: request(jest.fn().mockResolvedValue({
+      ...settings('Chat'), source_mode: 'workspace',
+    })) };
+    const { result } = renderHook(() => useChatSettingsLoader());
+
+    await act(async () => {
+      await result.current.fetchChatSettings();
+      await result.current.persistChatSettings({ source_mode: 'selected', rag_ids: ['picked'] });
+      expect(result.current.readCurrentSettings()).toMatchObject({ source_mode: 'selected', rag_ids: ['picked'] });
+      await result.current.persistChatSettings({ source_mode: 'workspace', rag_ids: [] });
+      expect(result.current.readCurrentSettings()).toMatchObject({ source_mode: 'workspace', rag_ids: [] });
+    });
+  });
+
   it('ignores a stale settings response after switching chats', async () => {
     const chatA = deferred<ChatSettings>();
     const chatB = deferred<ChatSettings>();
@@ -149,12 +164,14 @@ describe('useChatSettingsLoader', () => {
     await act(async () => Promise.resolve());
 
     expect(requestInstance.updateChatSettings).toHaveBeenCalledTimes(1);
+    expect(result.current.chatSettings?.rag_ids).toEqual([]);
 
     await act(async () => {
       firstWrite.resolve(undefined);
       await Promise.all([first, second]);
     });
 
+    expect(result.current.chatSettings?.rag_ids).toEqual(['second']);
     expect(requestInstance.updateChatSettings.mock.calls).toEqual([
       [{ rag_ids: ['first'] }],
       [{ rag_ids: ['second'] }],
@@ -186,6 +203,24 @@ describe('useChatSettingsLoader', () => {
 
     expect(writes.map((write) => write.status)).toEqual(['rejected', 'fulfilled']);
     await expect(result.current.waitForPendingChatSettings()).resolves.toBe(false);
+    await expect(result.current.waitForPendingChatSettings()).resolves.toBe(true);
+  });
+
+  it.each([true, false])('holds a send if saving the web-search choice %s fails', async (enabled) => {
+    const saved = { ...settings('Web search chat'), web_search_enabled: !enabled };
+    const requestInstance = request(jest.fn().mockResolvedValue(saved));
+
+    requestInstance.updateChatSettings.mockRejectedValueOnce(new Error('web setting write failed'));
+    chatContext = { chatId: 'web-search-chat', requestInstance };
+    const { result } = renderHook(() => useChatSettingsLoader());
+
+    await act(async () => {
+      await result.current.fetchChatSettings();
+      await result.current.updateChatSettings({ web_search_enabled: enabled });
+    });
+
+    await expect(result.current.waitForPendingChatSettings()).resolves.toBe(false);
+    expect(result.current.chatSettings?.web_search_enabled).toBe(!enabled);
     await expect(result.current.waitForPendingChatSettings()).resolves.toBe(true);
   });
 
@@ -225,7 +260,10 @@ describe('useChatSettingsLoader', () => {
     expect(result.current.chatSettings?.name).toBe('After Write');
   });
 
-  it('keeps submission blocked when a critical write and rollback read both fail', async () => {
+  it.each([
+    { rag_ids: ['uncertain-source'] },
+    { source_mode: 'none' as const },
+  ])('keeps submission blocked when a critical write %j and rollback read both fail', async (patch) => {
     const getChatSettings = jest
       .fn()
       .mockResolvedValueOnce(settings('Before Unknown Write'))
@@ -239,7 +277,7 @@ describe('useChatSettingsLoader', () => {
 
     await act(async () => {
       await result.current.fetchChatSettings();
-      await expect(result.current.persistChatSettings({ rag_ids: ['uncertain-source'] })).rejects.toThrow(
+      await expect(result.current.persistChatSettings(patch)).rejects.toThrow(
         'source response lost'
       );
     });

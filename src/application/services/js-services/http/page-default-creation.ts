@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -10,6 +11,7 @@ import {
   findPendingAtomicCreation,
   CreateDefaultDatabasePageRequest,
   CreateDefaultDocumentPageRequest,
+  GridFieldNames,
   parseAtomicCreationRequest,
   recoverAtomicCreation,
   runAtomicCreation,
@@ -51,7 +53,7 @@ export function prepareDefaultPage(
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 ):
   | { kind: 'document'; request: CreateDefaultDocumentPageRequest; selectedViewId: string }
-  | { kind: 'database'; request: CreateDefaultDatabasePageRequest; selectedViewId: string } {
+  | { kind: 'database'; request: CreateDefaultDatabasePageRequest; selectedViewId: string; gridFieldNames?: GridFieldNames } {
   if (!usesDefaultPageCreation(payload)) throw new Error('This page requires an authored creation request');
   const previousIndex = payload.prev_view_id
     ? parent.children.findIndex((child) => child.view_id === payload.prev_view_id)
@@ -84,9 +86,16 @@ export function prepareDefaultPage(
   const embedded = parent.view_id !== workspaceId && parent.layout === ViewLayout.Document && !isSpaceView(parent);
   const primaryViewId = newId();
   const withoutInitialRows = [ViewLayout.Calendar, ViewLayout.Timeline, ViewLayout.Form].includes(payload.layout);
+  const localizeGrid = payload.layout === ViewLayout.Grid && i18next.isInitialized;
+  const names = localizeGrid && {
+    name: i18next.t('grid.defaultFields.name', { defaultValue: 'Name' }),
+    type: i18next.t('grid.defaultFields.type', { defaultValue: 'Type' }),
+    done: i18next.t('grid.defaultFields.done', { defaultValue: 'Done' }),
+  };
 
   return {
     kind: 'database',
+    ...(names && (names.name !== 'Name' || names.type !== 'Type' || names.done !== 'Done') && { gridFieldNames: names }),
     selectedViewId: embedded || payload.layout === ViewLayout.Form ? primaryViewId : viewId,
     request: {
       ...common,
@@ -94,7 +103,7 @@ export function prepareDefaultPage(
       database: {
         database_id: newId(),
         view_id: primaryViewId,
-        name: layout.name,
+        name: localizeGrid ? i18next.t('grid.menuName', { defaultValue: layout.name }) : layout.name,
         layout: layout.layout,
         embedded,
         responses_view_id: payload.layout === ViewLayout.Form ? newId() : null,
@@ -148,7 +157,8 @@ export async function createDefaultPage(
 
   return prepared.kind === 'document'
     ? runAtomicCreation({ owner, kind: 'document', request: prepared.request, logicalTarget: prepared.selectedViewId, hydrate })
-    : runAtomicCreation({ owner, kind: 'database', request: prepared.request, logicalTarget: prepared.selectedViewId, hydrate });
+    : runAtomicCreation({ owner, kind: 'database', request: prepared.request, logicalTarget: prepared.selectedViewId,
+      gridFieldNames: prepared.gridFieldNames, hydrate });
 }
 
 /** Explicit recovery uses the saved command, including its chosen IDs, placement and timezone. */
@@ -182,7 +192,9 @@ export async function recoverDefaultPage(
       throw new Error('Saved database selection differs');
     }
 
-    return recoverAtomicCreation({ owner, record: databaseRecord, hydrate: () => hydrate({ kind: 'database', request, selectedViewId: record.logicalTarget }) });
+    return recoverAtomicCreation({ owner, record: databaseRecord, hydrate: () => hydrate({
+      kind: 'database', request, selectedViewId: record.logicalTarget, gridFieldNames: databaseRecord.gridFieldNames,
+    }) });
   }
 
   throw new Error('This creation must be recovered from its source database');

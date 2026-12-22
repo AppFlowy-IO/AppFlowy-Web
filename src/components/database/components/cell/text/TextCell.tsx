@@ -88,6 +88,7 @@ export function TextCell({
 
   const plainTextEditor = editing ? (
     <TextCellEditing
+      templateStyle={cellType === FieldType.RichText && templateEditingRowId === rowId}
       ref={focusToEnd}
       defaultValue={value}
       placeholder={placeholder}
@@ -126,7 +127,9 @@ export function TextCell({
             {richText ? (
               <RichTextCellContent rowId={rowId} delta={richText} text={value} wrap={wrap} />
             ) : (
-              <>{value || placeholder || ''}</>
+              <div className={wrap ? undefined : 'truncate'} title={!wrap && value ? value : undefined}>
+                {value || placeholder || ''}
+              </div>
             )}
             {requiresNewerClient && !readOnly && isHovering ? (
               <span

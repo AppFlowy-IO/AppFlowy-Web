@@ -236,9 +236,11 @@ export default function MindMapNodePopover({
             <X size={16} />
           </Action>
         </div>
-        <div className='ps-node-detail-content'>
-          <p>{node.summary || 'This node follows the source page structure.'}</p>
-        </div>
+        {node.summary && (
+          <div className='ps-node-detail-content'>
+            <p>{node.summary}</p>
+          </div>
+        )}
         <div className='ps-node-detail-footer'>
           <div className='ps-node-sources' role='group' aria-label='Sources'>
             {uniqueNumberedSources(node.sourceIds, sourceNumbers).map((id) => {

@@ -5,9 +5,9 @@ This feature provides **Present document**, **Present AI mind map**, and **AI Sl
 The **Present** button is enabled in page and modal headers by `PRESENTATION_ENTRY_ENABLED` in [`feature-flags.ts`](./feature-flags.ts). The entry requires server info to confirm official AppFlowy Cloud hosting.
 
 AI presentation actions also follow the server's `ai_enabled` capability through `useAIEnabled`.
-When AI is disabled, including self-hosted servers without a configured model, the AI mind-map and
-slide menu items, direct AI generation button, and **Share → AI Slides** tab are hidden. The AI
-catalog panel does not mount or load in that state. Document presentation does not require AI.
+With AI enabled, **Present → Generate AI ppt** opens the current page’s saved deck or its creation
+settings. When the server disables AI, the AI mind-map and slide actions are hidden. Document
+presentation remains available.
 
 ## Run locally
 
@@ -18,8 +18,7 @@ pnpm dev --host 127.0.0.1 --port 5182 --strictPort
 
 Use the app's normal server configuration and sign in at `/app`. The configured Cloud deployment must provide the presentation endpoints. This worktree does not start a model provider, mock backend, Cloud proxy, or unauthenticated presentation lab.
 
-- **Share → AI Slides** lists up to 30 authorized workspace presentations. Catalog cards read titles and slide counts with at most four artifact reads in flight; slide scenes load only for the deck opened by Preview, Present or Download. A failed artifact stays local to its card. This is a workspace catalog, not a current-page list. Successful metadata lists are reused for a minute per user; Retry, or closing an AI presentation dialog, lists it again.
-- Presentation style management and prompt administration remain implemented without an entry in the Settings dialog. The server checks administrator access; normal generation never sends a system prompt or provider configuration from the browser.
+Presentation style management and prompt administration remain implemented without an entry in the Settings dialog. The server checks administrator access. Normal generation never sends a system prompt or provider configuration from the browser.
 
 ## Server integration
 
@@ -29,65 +28,98 @@ All business calls are under `/api/presentation/{workspace_id}`:
 
 | Operation | Server contract |
 | --- | --- |
-| Access, themes, reservations, remaining quota | `GET /status` |
+| Access, reservations, remaining quota | `GET /status` |
 | Resolve current evidence and assess slides | `POST /sources`, `POST /slides/assess` |
 | Find an unchanged saved result | `POST /reusable` |
 | Generate, poll, cancel | `POST /generate`, `GET /jobs/{id}`, `DELETE /jobs/{id}` |
 | Read saved decks, maps, styles and versions | Catalog and `/artifacts/{id}` routes |
 | Persist selected artifact/options | `GET /session`, revision-checked `PUT /session` |
-| Deterministic map, map edits and explicit imports | `/map/structure`, `/map/{id}`, `/map/import` |
+| Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download` |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
 
-Before assessment, the studio checks for a successful result with the same source and generation
-settings. A match shows **Open presentation** or **Open mind map**, skips assessment and opens the
-saved artifact without a new generation request. Any generation-setting change removes the match
-immediately; late network replies cannot restore Open for obsolete inputs. Open revalidates, and a
-miss never silently submits paid generation. AI Slides first opens the saved deck for the current
-page, without preparing sources or assessing them. Regenerate opens settings; a page with no deck
-opens settings directly. Share-provided decks render immediately from their existing plan/scene.
+AI Slides opens the current page’s saved deck in preview. **Regenerate** opens its settings.
+**Regenerate presentation** skips both the background and submission-time saved-result checks,
+even with unchanged settings. It reads the current source and sends the saved deck ID and version
+when the source revision still matches. **Back to presentation** returns to the saved preview.
+
+Pages without a saved deck open settings directly. Initial slide generation and mind maps check
+for a successful result with the same source and settings before assessment. A match offers
+**Open presentation** or **Open mind map** without a new generation request. Changing the
+settings clears the match immediately. Open revalidates the match and never starts a paid job.
+
 Loading, preview and settings share one dialog with fixed viewport-bounded dimensions. The footer
-stays at the bottom while the settings body scrolls; its progress line has reserved space.
+stays at the bottom while the settings body scrolls. Its single status follows the active request
+through source preparation, saved-deck lookup, and either opening a match or assessing the brief
+and submitting a job. After submission, `waitForJob` reports the current stage to
+`PresentationStudio`. The disabled button keeps its action label.
+Web retries a transient slide submission at most twice with the same request body and ID in the
+same signed-in session. A pending slide job advertising `progressStream` also supplies SSE at
+`GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
+correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
+seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
+Older servers use polling throughout. Closing the slides panel, pressing Escape or navigating
+away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
+same page in the same tab follows the original submission, including when the first POST is
+still pending. The panel shows preparation until the server grants a job ID. It checks status
+again on reopen and displays progress, the completed version, or the terminal error.
+Only a worker recovery event shows “Resuming your presentation”.
+A 24-hour session storage record contains the job ID, request ID, request and settings hashes
+and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+While reconnecting, Web restores the saved deck or workspace settings only when they match
+the submission's settings hash. If neither matches, the instructions stay blank. A reload can
+restore the job once the server has returned its ID. Opening a specific shared deck takes
+precedence over restoring the page job.
 Opening settings and editing options perform no source preparation or AI assessment. **Generate**
 first prepares current evidence with the selected options, checks for an unchanged saved result,
 and then assesses the source before submitting generation. A matching result opens without an
 assessment or generation request. The same prepared source and selected design pass into generation,
 avoiding a second preparation read. Analysis shows progress after the click; an ambiguous source
 asks for a purpose, and answering it waits for another Generate click before reassessing.
-When the selected request exceeds the allowance, an existing match still opens for free;
-otherwise, the primary action offers workspace upgrade before assessment or generation.
+An existing match opens even with zero slides remaining. When the allowance is exhausted,
+the primary action for a new deck offers a workspace upgrade.
 Source preparation remains unavailable until status loads or when edit access is missing.
 Completed assessments survive panel visits in a bounded studio cache and saved jobs. Reuse requires
-matching source revisions, extraction options, purpose, reviewed template and prompt bundle.
-Changing settings or leaving the panel cancels the submitted analysis and ignores late replies.
-Existing background saved-result lookups never start assessment; an explicit click waits for their
-result before opening or analyzing the selected source.
+matching source revisions, extraction options, purpose, audience, tone, density, enabled
+instructions, template reuse, reviewed template and prompt bundle. Web sends Auto with a null
+slide count for every new generation, including when reopening older preset or custom sessions.
+Additional instructions can specify the number of slides and, for automatic designs, the colors,
+layout and artwork. The existing assessment infers the length and design from the brief and
+source. An imported template keeps its approved design.
+During source preparation, lookup and assessment, editing settings cancels the request and
+discards late replies. An explicit click waits for any background lookup for the selected source.
+Once a job starts or a deck opens, settings stay locked until the operation finishes or is canceled.
+Background lookups pause during the job to avoid checking the same source twice.
 
 Session writes are scheduled by preference edits and merge only those fields into the latest saved
 payload. Opening a studio does not clear deck/narrative references or another mode's map style.
 
-Mind maps open in AI mode by default. An authorized saved AI/imported map is reused; otherwise,
-edit access and known AI availability allow one automatic generation for that opening. A saved
-page-structure map does not satisfy the AI request. Failed generation waits for an explicit retry,
-and quota or accounting failures never silently replace AI with a structural map. **From page
-structure** remains an explicit free choice. Source preparation, durable idempotency and Gateway
-settlement use the existing AI generation workflow. Late AI results remain available without
-overriding a later view choice or its session selection. Readers can explicitly open an authorized
-saved structural map without creating a new artifact.
+**Present AI mind map** checks the current page’s map catalog. It restores the selected version
+if it belongs to this page, then falls back to the latest eligible map from the page. It skips
+legacy page-structure maps, including ones with style edits, without deleting them. On its first open
+or after a synced source edit, Web looks for a matching AI result. An editor with AI allowance
+can generate once for that opening. The saved map stays visible while it updates and on failure.
+Retry starts another attempt. Imported maps keep their contents. Cloud’s `mapContentRevisions`
+lets Web check research-backed and manually styled AI maps without treating changed settings or
+expired research as an edit. On earlier Cloud versions Web checks the full source revision for AI
+maps generated without web search.
 
-Slide setup checks saved results as part of the existing load/generation flow. The primary action
-is **Open presentation** for a match, **Generate presentation** for an allowed new selection, or
-**Upgrade workspace** for a known plan/slide restriction. It never asks users to run a separate
-saved-presentation search. A known limit has one explanatory prompt; changing to an available
-slide count restores Generate, and an existing match stays usable at zero allowance. Upgrade
+All new mind maps use AI. If usage cannot be checked or the workspace has no AI responses
+left, Web explains why generation is unavailable. If the model fails, the user can retry
+or return to the page. Late AI results remain available without overriding a later view
+choice or its session selection.
+
+Slide setup offers **Generate presentation** for a new selection, **Open presentation** for a
+matching initial request, or **Regenerate presentation** when editing a saved deck’s settings.
+A known plan or slide limit replaces generation with **Upgrade workspace** and one prompt. Upgrade
 uses the existing workspace-owner/member billing flow and preserves the settings draft.
 Request errors apply only to the settings and plan access that produced them, so changing to an
 allowed design or receiving updated plan access restores the appropriate primary action.
 
-The server owns slide/export quotas, AI accounting, source permissions and deployment policy. The UI uses returned maximum and remaining slide counts. Preset/custom choices retain their explicit request mode. Proactive controls explain known restrictions; the API remains authoritative for admission. Unknown or unavailable AI accounting does not become an unlimited allowance. Error reason, retryability, quota details and retry delay survive transport decoding.
+The server owns slide/export quotas, AI accounting, source permissions and deployment policy. Web checks for an exhausted allowance. Cloud bounds the inferred slide count. Unknown or unavailable AI accounting does not become an unlimited allowance. Error reason, retryability, quota details and retry delay survive transport decoding.
 
 ### Paywall and status integration
 
@@ -95,16 +127,17 @@ The server owns slide/export quotas, AI accounting, source permissions and deplo
 `exportAvailable`, `maxExportSlides`, and `capabilities.{customSlideCount,mindmapStyles,companyStyles}`.
 They are optional in the Web DTO for rollout compatibility. Explicit values win; older responses
 fall back to `plan` and existing export usage. `maxSlides` is the current request budget (including
-zero), separate from the immutable deck's export-size limit. The Free allowance counts **12
-generated slides per workspace**, not 12 decks; its single export is independent of generation.
+zero), separate from the immutable deck's export-size limit. Gateway supplies the remaining
+lifetime Free slides per workspace and the maximum size of its single export. The two limits
+default to 12 independently. Display the returned values even when the generation balance is zero.
 
-Free Custom is gated even for four slides. A request above the remaining slide allowance offers
-Auto/smaller presets and Upgrade while retaining settings. Known shared-AI exhaustion offers
+With a positive slide allowance, Cloud handles the requested length in the brief. At zero,
+Free workspaces can upgrade while retaining their settings. Known shared-AI exhaustion offers
 Upgrade for a new AI mind map; unknown, unmetered and unlimited accounting never manufacture an
 exhaustion claim. Explicit `aiResponses.unlimited: true` overrides stale finite/zero counters.
 Left-facing, two-sided, top-down and curved map edits are paid. After downgrade,
 the viewer uses right-facing/rounded rendering without rewriting saved map content or preferences.
-Saved opening, previews, presenting, outline editing and ordinary template uploads remain usable
+Saved opening, previews, presenting and ordinary template uploads remain usable
 at zero generated slides. An unused export still works then; retrying an existing export receipt
 does not consume a second export.
 
@@ -117,6 +150,24 @@ fullscreen first, preserves the page/query/draft, and opens `action=change_plan`
 members receive the workspace-owner instruction. Comparison benefits use the Billing catalog,
 including server labels/values when new keys have no client translation.
 
+For new automatic slide requests Web sends `?compositeSlides=true` to both `/generate` and
+`/reusable`. Older Cloud installations can ignore this capability. Plan v3 supports a native
+table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
+draws up to four series inside the supplied scene bounds. In a column_line chart the
+last series is the line, including a repeated threshold. Columns and the line share the same
+scale and zero baseline. Render the server-verified value and cite every calculation operand.
+Keep `slideSourceIds` in the same first-use order as Cloud's `Slide::evidence_ids`. Include
+text references, required figures, table references, every series and calculation operand,
+and source assets. Distinct source IDs can have identical values. Use the saved excerpt for
+historical evidence even when the current page contains newer wording.
+The server can review the exported slides visually before publishing. The browser displays
+the approved frames and never triggers that review on preview or export.
+New automatic scenes provide the six
+model-selected series colors in `palette`. Preserve those colors as supplied. Only older
+scenes use the historical chart colors. The server resolves the model's per-slide
+`design` into scene elements for both Web and editable PowerPoint export. Template requests and mind maps omit the query. Keep the scene reader installed
+when disabling new generation so saved presentations remain viewable.
+
 [`ServerSlideCanvas.tsx`](./ServerSlideCanvas.tsx) renders the saved server scene used by native PowerPoint export. All thumbnails share one scene load and deduplicated, bounded private image reads; a deck read with its scene reuses that scene and fetches only its images. Slides render before their images, and an image that cannot be shown is marked unavailable without hiding the deck. Images use authenticated Blob requests with workspace, artifact version and asset revision. Object URLs are revoked on replacement/unmount. Source changes or permission failures do not fall back to fixture generation.
 
 Each asset revision publishes only to its own mounted image copies, so image arrivals and failures
@@ -125,7 +176,10 @@ Space activation on buttons and ignore handled events, modified keys and other d
 
 ## Editing and compatibility
 
-Story-plan editing preserves the saved artifact version and source revision. Accepting an unchanged initial outline opens the already-generated artifact. Applying a changed outline regenerates through Cloud. Map text and appearance edits use expected-version checks; rejected writes retain the accepted content. The root map label remains the approved source title. Structural maps also come from Cloud: loading, failure and retry states never synthesize a replacement map in the browser.
+Generation and regeneration open the finished preview directly. Editing the brief does not trigger an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
+
+Cloud can return `PRESENTATION_FILE_INVALID` during template upload, preview or PowerPoint export.
+Web keeps the error code and displays a localized recovery suggestion for the operation that failed.
 
 Reopening an imported-template deck restores its exact immutable style version, including layouts,
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new
@@ -168,8 +222,8 @@ Mocked HTTP contract tests do not prove a deployed provider's output quality or 
 
 | Requirement | Web regression coverage |
 | --- | --- |
-| Free Custom4 intercepted before model work; settings preserved | `server-controls`, `setup-paywalls`, `PresentEntry` |
-| 8 requested / 4 remaining: smaller preset plus Upgrade | `setup-paywalls` |
+| Positive allowance lets Cloud determine the slide count from the brief | `setup-paywalls`, `document-only-ppt` |
+| At zero allowance, Upgrade preserves the settings draft | `setup-paywalls`, `limits` |
 | Zero slides: saved Open, edit and preview stay available | `setup-paywalls`, `workflow-server`, `download-workflow`, existing `generation-reuse` suites |
 | Export exhaustion independent of generation; first export after zero slides; receipt retry | `presentation-paywall-policy`, `download-workflow`, `server-client` |
 | Shared AI exhausted / unknown / unlimited / unmetered | `ai-map-availability`, `presentation-paywall-policy`, `usePresentationAccess` |
@@ -205,7 +259,6 @@ late probes, quota-independent opening, mounted-resource reuse and live restore/
 The setup toggle sends `allowWebSearch` with the existing source/generation options. Cloud
 retrieves bounded external snippets through appflowy-ai only when it is enabled; the helper
 explains that page titles and headings become search queries. Toggle changes invalidate the
-source/assessment identity, while layout/theme/count changes keep their existing assessment
-reuse behavior. External citation tooltips show the source hostname and snippet; citation
+source and assessment. Editing the brief also invalidates the assessment. External citation tooltips show the source hostname and snippet; citation
 navigation uses the validated web URL. Saved decks open directly as before. Cloud reuses web
 evidence for one hour while its provider configuration and native dependencies remain current.

@@ -24,9 +24,10 @@ import {
 } from '@/application/types';
 import { isPermissionDeniedError } from '@/application/utils/error-utils';
 import { BreadcrumbSource } from '@/components/_shared/breadcrumb/BreadcrumbSource';
-import { findAncestors, findView } from '@/components/_shared/outline/utils';
+import { findBreadcrumbPath } from '@/components/_shared/breadcrumb/findBreadcrumbPath';
+import { findParentView, findView } from '@/components/_shared/outline/utils';
 import { AppEventEmitterContext } from '@/components/app/contexts/AppEventEmitterContext';
-import { AppNavigationContext, AppNavigationContextType } from '@/components/app/contexts/AppNavigationContext';
+import { AppNavigationContext, AppNavigationContextType, PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import {
   AppOutlineContext,
@@ -198,7 +199,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
 
   // UI state
   const [rendered, setRendered] = useState(false);
-  const [openModalViewId, setOpenModalViewId] = useState<string | undefined>(undefined);
+  const [pagePreview, setPagePreview] = useState<{ viewId: string; options?: PagePreviewOptions }>();
+  const openModalViewId = pagePreview?.viewId;
   const [openModalEffectiveViewId, setOpenModalEffectiveViewId] = useState<string | undefined>(undefined);
   const openModalViewIdRef = useRef(openModalViewId);
   const wordCountRef = useRef<Record<string, TextCount>>({});
@@ -632,7 +634,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
             // ViewModal owns its loaded Y.Doc and does not consume the route's
             // no-access state, so close it to stop rendering revoked content.
             if (activeViewId === openModalViewId || activeViewId === openModalEffectiveViewId) {
-              setOpenModalViewId(undefined);
+              setPagePreview(undefined);
             }
           }
         } else if (result.verdict === 'allowed' && !cancelled && activeViewId === viewId) {
@@ -729,7 +731,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       setObjectPermissions((current) => omitObjectPermissions(current, [revokedViewId]));
 
       if (revokedViewId === openModalViewId || revokedViewId === openModalEffectiveViewId) {
-        setOpenModalViewId(undefined);
+        setPagePreview(undefined);
       }
 
       revalidateActiveViews({ excludedViewId: revokedViewId });
@@ -805,8 +807,32 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   // Calculate breadcrumbs based on current view
   const originalCrumbs = useMemo(() => {
     if (!outline || !breadcrumbViewId) return NO_BREADCRUMB_ANCESTORS;
-    return findAncestors(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
+    return findBreadcrumbPath(outline, breadcrumbViewId) || NO_BREADCRUMB_ANCESTORS;
   }, [outline, breadcrumbViewId]);
+
+  // Reconnecting can update the active page without delivering the sidebar
+  // notification. Only refresh lists still showing the unavailable page.
+  const outdatedOutline = viewNoAccess && originalCrumbs.length > 0;
+  const outdatedFavorites = viewNoAccess && favoriteViews?.some((view) => view.view_id === viewId);
+  // A shallow root refresh preserves lazy-loaded children. Refresh their actual
+  // sidebar parent too, since row and tab breadcrumbs can follow a different path.
+  const parentId = useMemo(() => {
+    if (outdatedOutline && outline && viewId) return findParentView(outline, viewId)?.view_id;
+  }, [outdatedOutline, outline, viewId]);
+  const outdatedParentId = parentId && loadedViewIds.has(parentId) ? parentId : undefined;
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedOutline) void loadOutline(currentWorkspaceId, false);
+  }, [currentWorkspaceId, loadOutline, outdatedOutline]);
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedParentId) void loadViewChildren(outdatedParentId);
+  }, [currentWorkspaceId, loadViewChildren, outdatedParentId]);
+
+  useEffect(() => {
+    if (currentWorkspaceId && outdatedFavorites) void loadFavoriteViews();
+  }, [currentWorkspaceId, loadFavoriteViews, outdatedFavorites]);
+
   const outlineRoot = originalCrumbs[0];
   const outlineRootParentId = outlineRoot && BreadcrumbSource.fromView(outlineRoot, UIVariant.App).parentViewId;
   // Navigation responses can start at a detached view. A nonempty outline
@@ -819,7 +845,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const [fallbackCrumbs, setFallbackCrumbs] = useState<View[]>([]);
 
   useEffect(() => {
-    if (!breadcrumbViewId) {
+    if (viewNoAccess || !breadcrumbViewId) {
       setFallbackCrumbs([]);
       return;
     }
@@ -867,7 +893,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
+  }, [viewNoAccess, breadcrumbViewId, originalCrumbs, hasCompleteOutlinePath, currentWorkspaceId, stableOutlineRef]);
 
   const sourceCrumbs = !hasCompleteOutlinePath && fallbackCrumbs[fallbackCrumbs.length - 1]?.view_id === breadcrumbViewId
     ? fallbackCrumbs
@@ -883,12 +909,13 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, []);
 
   const breadcrumbs = useMemo(() => {
+    if (viewNoAccess) return NO_BREADCRUMB_ANCESTORS;
     if (!appendedCrumb) return sourceCrumbs;
     const index = sourceCrumbs.findIndex((v) => v.view_id === appendedCrumb.view_id);
 
     if (index === -1) return [...sourceCrumbs, appendedCrumb];
     return [...sourceCrumbs.slice(0, index), appendedCrumb];
-  }, [sourceCrumbs, appendedCrumb]);
+  }, [sourceCrumbs, appendedCrumb, viewNoAccess]);
 
   // Load view metadata — with server fallback for lazy-loaded outline
   const loadViewMeta = useCallback(
@@ -973,15 +1000,20 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     setOpenModalEffectiveViewId(effectiveViewId);
   }, []);
 
-  const openPageModal = useCallback((viewId: string) => {
-    setOpenModalEffectiveViewId(undefined);
-    setOpenModalViewId(viewId);
+  const openPageModal = useCallback((viewId: string, options?: PagePreviewOptions) => {
+    // Opening the view that is already open keeps its mounted child and that child's permission.
+    if (openModalViewIdRef.current !== viewId) setOpenModalEffectiveViewId(undefined);
+    setPagePreview({ viewId, options });
   }, []);
 
   const closePageModal = useCallback(() => {
     setOpenModalEffectiveViewId(undefined);
-    setOpenModalViewId(undefined);
+    setPagePreview(undefined);
   }, []);
+
+  useEffect(() => {
+    setPagePreview((current) => current?.options?.placement === 'side' ? undefined : current);
+  }, [currentWorkspaceId, viewId]);
 
   // Refresh outline
   const refreshOutline = useCallback(async () => {
@@ -1020,7 +1052,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
     loadRowDocument,
     createRowDocument,
     duplicateRowDocument,
-  } = useDatabaseOperations(enhancedLoadView, createRow, syncContext.syncAllToServer);
+  } = useDatabaseOperations(enhancedLoadView, createRow, syncContext.syncAllToServer, loadViewMeta);
 
   // ── Focused context values ──────────────────────────────────────────────────
   // Each useMemo has only its own deps, so unrelated changes don't propagate.
@@ -1038,6 +1070,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       objectPermissions,
       viewHasBeenDeleted,
       openPageModalViewId: openModalViewId,
+      pagePreviewOptions: pagePreview?.options,
       setOpenPageModalEffectiveViewId,
       openPageModal,
       closePageModal,
@@ -1053,6 +1086,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
       objectPermissions,
       viewHasBeenDeleted,
       openModalViewId,
+      pagePreview?.options,
       setOpenPageModalEffectiveViewId,
       openPageModal,
       closePageModal,
@@ -1221,7 +1255,8 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
                   <AppContextConsumer
                     requestAccessError={requestAccessError}
                     openModalViewId={openModalViewId}
-                    setOpenModalViewId={setOpenModalViewId}
+                    previewOptions={pagePreview?.options}
+                    closeModal={closePageModal}
                   >
                     {children}
                   </AppContextConsumer>

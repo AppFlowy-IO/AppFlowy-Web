@@ -1,6 +1,6 @@
 import { Button, Divider } from '@mui/material';
 import { PopoverProps } from '@mui/material/Popover';
-import { useCallback, useContext, useMemo, useRef } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Path, Transforms } from 'slate';
 import { ReactEditor, useSlateSelector, useSlateStatic } from 'slate-react';
@@ -23,26 +23,33 @@ import { ReactComponent as CopyLinkIcon } from '@/assets/icons/link.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
+import { AudioBlockMenu } from '@/components/editor/components/blocks/audio/AudioBlockMenu';
 import { CodeMenu } from '@/components/editor/components/blocks/code/CodeMenu';
 import {
   createDatabaseDuplicatePlaceholderData,
   createDatabaseNodeData,
 } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
+import { DividerTurnInto } from '@/components/editor/components/blocks/divider/DividerTurnInto';
 import { GoogleDriveBlockMenu } from '@/components/editor/components/blocks/google-drive/GoogleDriveBlockMenu';
 import { hasUnfinishedImageUpload } from '@/components/editor/components/blocks/image/image-duplication';
 import { ImageBlockMenu } from '@/components/editor/components/blocks/image/ImageBlockMenu';
+import { imageMenuPaper, ImageMenuRow } from '@/components/editor/components/blocks/image/ImageIcons';
+import { BookmarkMenu } from '@/components/editor/components/blocks/link-preview/BookmarkMenu';
 import { MathEquationMenu } from '@/components/editor/components/blocks/math-equation/MathEquationMenu';
 import { PDFBlockMenu } from '@/components/editor/components/blocks/pdf/PDFBlockMenu';
 import { deleteBlocksWithSimpleTable } from '@/components/editor/components/blocks/simple-table/SimpleTable.convert';
 import { scrollSimpleTableFromMenu } from '@/components/editor/components/blocks/simple-table/SimpleTable.scroll';
 import { SimpleTableBlockControls } from '@/components/editor/components/blocks/simple-table/SimpleTableBlockControls';
-import { SimpleTableMenuIcons } from '@/components/editor/components/blocks/simple-table/SimpleTableMenuIcons';
+import { VideoBlockMenu } from '@/components/editor/components/blocks/video/VideoBlockMenu';
 import CalloutTextColor from '@/components/editor/components/toolbar/block-controls/CalloutTextColor';
 import {
   OutlineCollapseControl,
   OutlineDepthControl,
 } from '@/components/editor/components/toolbar/block-controls/OutlineControls';
 import {
+  AudioBlockNode,
+  LinkPreviewNode,
+  VideoBlockNode,
   ImageBlockNode,
   GoogleDriveBlockNode,
   PDFNode,
@@ -57,7 +64,8 @@ import {
   captureBlockCreationTarget,
   captureExistingDatabaseBlock,
 } from '@/components/editor/utils/block-creation-target';
-import { copyTextToClipboard } from '@/utils/copy';
+import { copyBlockLink } from '@/components/editor/utils/copy-block-link';
+import { notifyViewCreationError } from '@/components/error/notify-view-creation-error';
 import { getErrorMessage } from '@/utils/errors';
 
 import { BlockTurnInto } from './BlockTurnInto';
@@ -230,6 +238,15 @@ const simpleTextBlockTypes = new Set<BlockType>([
   BlockType.ToggleListBlock,
 ]);
 
+// Flutter's block-action headers for media that still use the shared menu.
+// Dedicated media menus supply their own titles; text/structural blocks keep
+// their existing actions and header conventions.
+const blockMenuTitles: Partial<Record<BlockType, { key: string; fallback: string }>> = {
+  [BlockType.Paragraph]: { key: 'chat.input.button.paragraph', fallback: 'Paragraph' },
+  [BlockType.CalloutBlock]: { key: 'document.slashMenu.name.callout', fallback: 'Callout' },
+  [BlockType.FileBlock]: { key: 'document.slashMenu.name.file', fallback: 'File' },
+};
+
 const popoverProps: Partial<PopoverProps> = {
   transformOrigin: {
     vertical: 'center',
@@ -271,7 +288,9 @@ function ControlsMenu({
   open,
   onClose,
   anchorEl,
+  divider,
 }: {
+  divider?: { id: string; fitsLeft: boolean };
   open: boolean;
   onClose: () => void;
   anchorEl: HTMLElement | null;
@@ -298,6 +317,30 @@ function ControlsMenu({
   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
   const selectedBlockId = selectedBlockIds?.[0];
   const node = useBlockMenuNode(selectedBlockId);
+  // Never transfer an open menu to a replacement block.
+  const dividerChanged = divider && (
+    !onlySingleBlockSelected || node?.blockId !== divider.id || node.type !== BlockType.DividerBlock ||
+    editor.readOnly || editor.isElementReadOnly(node)
+  );
+  const [bookmark] = useState(() =>
+    onlySingleBlockSelected && node?.type === BlockType.LinkPreview
+      ? { id: node.blockId, url: (node as LinkPreviewNode).data.url }
+      : undefined
+  );
+  const bookmarkChanged = bookmark && (
+    !onlySingleBlockSelected ||
+    node?.blockId !== bookmark.id ||
+    node.type !== BlockType.LinkPreview ||
+    (node as LinkPreviewNode).data.url !== bookmark.url ||
+    editor.isElementReadOnly(node)
+  );
+
+  const closeStaleMenu = Boolean(bookmarkChanged || dividerChanged);
+
+  useEffect(() => {
+    if (closeStaleMenu) onClose();
+  }, [closeStaleMenu, onClose]);
+
   const duplicateBlocked = useSlateSelector(
     useCallback(
       (current) =>
@@ -311,8 +354,10 @@ function ControlsMenu({
   );
   const isSimpleTable = onlySingleBlockSelected && node?.type === BlockType.SimpleTableBlock;
   const isSimpleTextBlock = !!node && simpleTextBlockTypes.has(node.type);
+  const isPageBlock = node?.type === BlockType.SubpageBlock || node?.type === BlockType.LinkedPageBlock;
   const isCallout = node?.type === BlockType.CalloutBlock;
   const hasTextBlockMenu = isSimpleTextBlock || isCallout;
+  const menuTitle = onlySingleBlockSelected && node ? blockMenuTitles[node.type] : undefined;
 
   const { t } = useTranslation();
   const duplicateCopySuffix = useMemo(() => ` (${t('menuAppHeader.pageNameSuffix')})`, [t]);
@@ -680,7 +725,7 @@ function ControlsMenu({
       {
         key: 'delete',
         content: t('button.delete'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.deleteRow : <DeleteIcon />,
+        icon: <DeleteIcon />,
         onClick: () => {
           const blockIds = selectedBlockIds ?? [];
 
@@ -696,22 +741,17 @@ function ControlsMenu({
       {
         key: 'duplicate',
         content: t('button.duplicate'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.duplicate : <DuplicateIcon />,
+        icon: <DuplicateIcon />,
         onClick: duplicateSelectedBlocks,
       },
       onlySingleBlockSelected && {
         key: 'copyLinkToBlock',
         content: t('document.plugins.optionAction.copyLinkToBlock'),
-        icon: isSimpleTable ? SimpleTableMenuIcons.copyLink : <CopyLinkIcon />,
+        icon: <CopyLinkIcon />,
         onClick: async () => {
           const blockId = selectedBlockIds?.[0];
 
-          const url = new URL(window.location.href);
-
-          url.searchParams.set('blockId', blockId);
-
-          await copyTextToClipboard(url.toString());
-          notify.success(t('shareAction.copyLinkToBlockSuccess'));
+          await copyBlockLink(editorContext.workspaceId, editorContext.viewId, blockId);
         },
       },
     ].filter(Boolean) as {
@@ -720,7 +760,9 @@ function ControlsMenu({
       icon: JSX.Element;
       onClick: () => void | Promise<void>;
     }[];
-  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, isSimpleTable]);
+  }, [t, duplicateSelectedBlocks, selectedBlockIds, onlySingleBlockSelected, editor, editorContext.workspaceId, editorContext.viewId]);
+
+  if (closeStaleMenu) return null;
 
   if (open && onlySingleBlockSelected && node?.type === BlockType.CodeBlock && anchorEl) {
     return (
@@ -734,10 +776,39 @@ function ControlsMenu({
     );
   }
 
+  if (onlySingleBlockSelected && node?.type === BlockType.AudioBlock && anchorEl && open) {
+    return <AudioBlockMenu node={node as AudioBlockNode} anchorEl={anchorEl} onClose={onClose}
+      anchorOrigin={popoverProps.anchorOrigin} transformOrigin={popoverProps.transformOrigin} />;
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.LinkPreview && anchorEl && open) {
+    return (
+      <BookmarkMenu
+        node={node as LinkPreviewNode}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        anchorOrigin={popoverProps.anchorOrigin}
+        transformOrigin={popoverProps.transformOrigin}
+      />
+    );
+  }
+
   if (onlySingleBlockSelected && node?.type === BlockType.ImageBlock && anchorEl && open) {
     return (
       <ImageBlockMenu
         node={node as ImageBlockNode}
+        anchorEl={anchorEl}
+        onClose={onClose}
+        anchorOrigin={popoverProps.anchorOrigin}
+        transformOrigin={popoverProps.transformOrigin}
+      />
+    );
+  }
+
+  if (onlySingleBlockSelected && node?.type === BlockType.VideoBlock && anchorEl && open) {
+    return (
+      <VideoBlockMenu
+        node={node as VideoBlockNode}
         anchorEl={anchorEl}
         onClose={onClose}
         anchorOrigin={popoverProps.anchorOrigin}
@@ -782,6 +853,41 @@ function ControlsMenu({
     );
   }
 
+  if (divider && node && anchorEl) {
+    return (
+      <Popover
+        {...popoverProps}
+        open={open}
+        onClose={onClose}
+        anchorEl={anchorEl}
+        anchorOrigin={{ vertical: -4, horizontal: divider.fitsLeft ? -32 : 32 }}
+        transformOrigin={{ vertical: 'top', horizontal: divider.fitsLeft ? 'right' : 'left' }}
+        PaperProps={imageMenuPaper}
+      >
+        <div data-testid='controls-menu' className='w-[240px] max-w-[calc(100vw-32px)] p-2'>
+          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
+            {t('document.slashMenu.name.divider')}
+          </div>
+          {options.map(({ key, content, onClick }) => (
+            <ImageMenuRow
+              key={key}
+              data-testid={key}
+              icon={key === 'delete' ? 'delete' : key === 'duplicate' ? 'duplicate' : 'link'}
+              danger={key === 'delete'}
+              onClick={() => {
+                onClose();
+                void Promise.resolve(onClick()).catch((error) => notify.error(getErrorMessage(error)));
+              }}
+            >
+              {content}
+            </ImageMenuRow>
+          ))}
+          <DividerTurnInto blockId={node.blockId} onClose={onClose} />
+        </div>
+      </Popover>
+    );
+  }
+
   return (
     <Popover
       anchorEl={anchorEl}
@@ -806,19 +912,20 @@ function ControlsMenu({
           : undefined
       }
       {...popoverProps}
-      PaperProps={
-        hasTextBlockMenu ? { ...popoverProps?.PaperProps, className: 'text-block-menu-paper' } : popoverProps?.PaperProps
-      }
+      PaperProps={{
+        ...popoverProps.PaperProps,
+        className: `block-controls-menu-paper${hasTextBlockMenu ? ' text-block-menu-paper' : ''}`,
+      }}
     >
       <div
         data-testid='controls-menu'
-        className={`flex flex-col p-2 ${hasTextBlockMenu ? 'text-block-menu w-[238px]' : 'w-[240px]'} ${
+        className={`block-controls-menu flex w-[238px] flex-col p-2 ${hasTextBlockMenu ? 'text-block-menu' : ''} ${
           isSimpleTable ? 'simple-table-block-menu' : ''
         } ${isCallout ? 'callout-block-menu' : ''}`}
       >
-        {isCallout && (
-          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] text-text-tertiary'>
-            {t('document.slashMenu.name.callout')}
+        {menuTitle && (
+          <div className='px-2 py-1.5 text-xs font-medium leading-[18px] tracking-[0.1px] text-text-tertiary'>
+            {t(menuTitle.key, { defaultValue: menuTitle.fallback })}
           </div>
         )}
         {options.map((option) => {
@@ -830,14 +937,18 @@ function ControlsMenu({
               startIcon={option.icon}
               size={'small'}
               color={'inherit'}
-              className={`justify-start ${isSimpleTable && option.key === 'delete' ? 'simple-table-menu-delete' : ''}`}
+              className='justify-start'
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
                 onClose();
                 Promise.resolve(option.onClick()).catch((error) => {
                   if (error instanceof DatabaseCopyCancelled) return;
-                  notify.error(getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage')));
+                  notifyViewCreationError(
+                    error,
+                    t,
+                    getErrorMessage(error, t('document.plugins.subPage.errors.failedDuplicatePage'))
+                  );
                 });
               }}
             >
@@ -852,7 +963,7 @@ function ControlsMenu({
           <SimpleTableBlockControls key={selectedBlockId} blockId={selectedBlockId} onClose={onClose} />
         ) : null}
 
-        {isSimpleTextBlock && node && (
+        {(isSimpleTextBlock || (isPageBlock && onlySingleBlockSelected)) && node && (
           <>
             <Divider className='my-2' />
             <Color node={node} onSelectColor={onClose} />

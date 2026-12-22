@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import type { SourceEnvelope } from '../../../src/components/presentation/server-contract';
+import type { MindMap } from '../../../src/components/presentation/types';
+
 const title = 'LLM Iteration Lab';
 const paragraph = 'Each change is measured against the baseline before the next one starts.';
 const imageHolder = 'Accuracy by version';
@@ -23,7 +26,7 @@ const theme = {
 };
 const mapStyle = { structure: 'right-facing', branchLine: 'rounded' };
 
-interface OlderMap { map: unknown; removed: string; paragraph: string; imageHolder: string }
+interface OlderMap { map: MindMap; envelope: SourceEnvelope; removed: string; paragraph: string; imageHolder: string }
 const olderMap = (page: Page) => page.evaluate(() => (window as unknown as { olderMap: OlderMap }).olderMap);
 
 /**
@@ -32,7 +35,7 @@ const olderMap = (page: Page) => page.evaluate(() => (window as unknown as { old
  * builds both from the blocks of the real editor. `view` is how its button opens the map:
  * presented, or in the studio's page view.
  */
-async function openEditedPage(page: Page, view: 'present' | 'page' = 'present') {
+async function openEditedPage(page: Page, view: 'present' | 'page' = 'present', remaining = 0, origin = 'ai') {
   const errors: string[] = [];
 
   page.on('pageerror', (error) => errors.push(error.message));
@@ -46,9 +49,13 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present') 
       schemaVersion: 1, promptBundleVersion: 'test', plan: 'paid', isPro: true,
       usage: { freeSlides: 0, reservedSlides: 0, freeExports: 0, reservedExports: 0 },
       remainingSlides: 100, maxSlides: 30, themes: [theme], slideSchemas: [1],
-      aiResponses: { accountingReady: true, remaining: 20 },
+      aiResponses: { accountingReady: true, limit: 20, remaining },
     });
     if (path.endsWith('/styles') || path.endsWith('/decks')) return reply({ items: [], nextCursor: null });
+    if (path.endsWith('/map')) {
+      expect(new URL(request.url()).searchParams.get('pageId')).toBe('older-map-page');
+      return reply({ items: [{ id: 'saved-map', kind: 'map', version: 2, origin }], nextCursor: null });
+    }
     if (path.endsWith('/session')) return reply({
       workspaceId: 'workspace', actorId: 'actor', revision: 1,
       payload: request.method() === 'PUT' ? request.postDataJSON().session : {
@@ -56,7 +63,7 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present') 
       },
     });
     if (path.endsWith('/artifacts/saved-map')) return reply({
-      id: 'saved-map', workspaceId: 'workspace', version: 2, origin: 'ai', createdAt: '2026-10-30T00:00:00Z',
+      id: 'saved-map', workspaceId: 'workspace', version: 2, origin, createdAt: '2026-10-30T00:00:00Z',
       // Not the revision of the page read: the page has been edited since.
       sourceRevision: 'envelope-earlier', options, mapStyle, content: (await olderMap(page)).map,
     });
@@ -79,6 +86,71 @@ async function openEditedPage(page: Page, view: 'present' | 'page' = 'present') 
   await expect(page.getByRole('button', { name: 'Open mind map', exact: true })).toBeVisible({ timeout: 60_000 });
   return errors;
 }
+
+test('a legacy structural map is skipped and a failed AI request offers only an AI retry', async ({ page }) => {
+  const errors = await openEditedPage(page, 'present', 2, 'structural');
+  const { envelope, map } = await olderMap(page);
+  const attempts: string[] = [];
+  const unexpected: string[] = [];
+
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/map/structure') || path.endsWith('/artifacts/saved-map')) unexpected.push(path);
+  });
+  await page.route('**/sources', (route) => route.fulfill({ json: { code: 0, data: envelope } }));
+  await page.route('**/generate', (route) => {
+    attempts.push(route.request().postDataJSON().task);
+    const data = attempts.length === 1
+      ? { id: 'first', kind: 'mindmap', state: 'failed', errorReason: 'AI_EXECUTION_UNAVAILABLE' }
+      : { id: 'retry', kind: 'mindmap', state: 'succeeded', artifactId: 'new-map', resultVersion: 1 };
+    return route.fulfill({ json: { code: 0, data } });
+  });
+  await page.route('**/artifacts/new-map*', (route) => route.fulfill({ json: { code: 0, data: {
+    id: 'new-map', version: 1, origin: 'ai', sourceRevision: envelope.revision, options, mapStyle, content: map,
+  } } }));
+
+  await page.getByRole('button', { name: 'Open mind map', exact: true }).click();
+  const state = page.getByRole('region', { name: 'Mind map availability' });
+  await expect(state).toContainText('The AI service is unavailable');
+  await expect(page.getByText(/The AI service is unavailable/)).toHaveCount(1);
+  await expect(state).not.toContainText(/page[- ]structure/i);
+  await expect(page.getByRole('region', { name: 'Interactive mind map' })).toHaveCount(0);
+  expect(attempts).toEqual(['mindmap']);
+  await state.getByRole('button', { name: 'Retry AI mind map' }).click();
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  expect(attempts).toEqual(['mindmap', 'mindmap']);
+  expect(unexpected).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a failed update keeps the fullscreen map open and Retry shows the new map', async ({ page }) => {
+  const errors = await openEditedPage(page, 'present', 2);
+  const { map, envelope } = await olderMap(page);
+  const updated = { ...map, nodes: map.nodes.map((node) => node.parentId === null ? { ...node, label: 'Updated study' } : node) };
+  let attempts = 0;
+  await page.route('**/sources', (route) => route.fulfill({ json: { code: 0, data: envelope } }));
+  await page.route('**/generate', (route) => {
+    expect(route.request().postDataJSON().sources).toEqual([{ pageId: 'older-map-page', expectedRevision: 'current' }]);
+    attempts++;
+    const data = attempts === 1
+      ? { id: 'job-1', kind: 'mindmap', state: 'failed', errorReason: 'GENERATION_FAILED' }
+      : { id: 'job-2', kind: 'mindmap', state: 'succeeded', artifactId: 'updated-map', resultVersion: 1 };
+    return route.fulfill({ json: { code: 0, data } });
+  });
+  await page.route('**/artifacts/updated-map*', (route) => route.fulfill({ json: { code: 0, data: {
+    id: 'updated-map', version: 1, origin: 'ai', sourceRevision: envelope.revision, options, mapStyle, content: updated,
+  } } }));
+  await page.getByRole('button', { name: 'Open mind map', exact: true }).click();
+  const error = page.getByRole('status').filter({ hasText: 'Showing the saved version' });
+  await expect(error).toBeVisible();
+  await expect(page.getByRole('button', { name: title, exact: true })).toBeVisible();
+  expect(attempts).toBe(1);
+  await error.getByRole('button', { name: 'Retry update' }).click();
+  await expect(page.getByRole('button', { name: 'Updated study', exact: true })).toBeVisible();
+  await expect(error).toHaveCount(0);
+  expect(attempts).toBe(2);
+  expect(errors).toEqual([]);
+});
 
 for (const dark of [false, true]) {
   test(`a map made before the page was edited names and opens the sources the page still has (dark=${dark})`, async ({ page }) => {

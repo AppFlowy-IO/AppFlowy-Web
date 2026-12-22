@@ -3,9 +3,16 @@ import { expect } from '@playwright/test';
 import { mockGooglePicker, pickDriveFile } from '../../support/google-picker';
 import { fixtureHTML, test } from '../../support/integrations-server';
 
+declare global {
+  interface Window {
+    recordTestCalendarNotification(action: 'show' | 'close', title: string, tag: string): Promise<void>;
+  }
+}
+
 test.use({ launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } });
 
-test('connected Drive browsing and Calendar reminders lead to private, transcribed notes', async ({
+// Exercise the Calendar and recording components directly while the Web application keeps live meetings off.
+test('a dismissed reminder survives reload and a rescheduled meeting creates private, transcribed notes', async ({
   page,
   integrationsURL,
   context,
@@ -16,7 +23,7 @@ test('connected Drive browsing and Calendar reminders lead to private, transcrib
     id: 'planning',
     summary: 'Product planning',
     hangoutLink: 'https://meet.google.com/abc-defg-hij',
-    start: { dateTime: new Date(Date.now() + 60_000).toISOString() },
+    start: { dateTime: '' },
     end: { dateTime: new Date(Date.now() + 60 * 60_000).toISOString() },
     attendees: [{ email: 'alice@example.com', displayName: 'Alice' }],
   };
@@ -52,7 +59,10 @@ test('connected Drive browsing and Calendar reminders lead to private, transcrib
         data = {
           data: { id: 'private-file', name: 'Private roadmap', mimeType: 'application/vnd.google-apps.document' },
         };
-      else data = { data: endpoint.endsWith('/planning') ? event : { items: [event] } };
+      else {
+        event.start.dateTime ||= new Date(Date.now() + 60_000).toISOString();
+        data = { data: endpoint.endsWith('/planning') ? event : { items: [event] } };
+      }
     } else if (path.endsWith('/token')) data = { access_token: 'test-google-token' };
     else if (path.endsWith('/streaming-token')) data = { token: 'test-ephemeral-token', expires_in_seconds: 60 };
     else if (path.endsWith('/update-used-transcribe-duration')) data = { remaining_duration: 3600 };
@@ -98,8 +108,13 @@ test('connected Drive browsing and Calendar reminders lead to private, transcrib
   // This file's launch options give it a worker of its own, and so a Vite
   // server that compiles the app from nothing: allow for that first load.
   const chooseWorkAccount = page.getByRole('button', { name: 'Choose from work@example.com' });
+  const reminder = page.getByText('Your meeting is starting soon', { exact: true });
 
   await expect(chooseWorkAccount).toBeVisible({ timeout: 60_000 });
+  await expect(reminder).toBeVisible();
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(reminder).toHaveCount(0);
+  await page.reload();
   await chooseWorkAccount.click();
   await pickDriveFile(page);
   await expect(page.getByTestId('selected-file')).toHaveText('Private roadmap · work@example.com');
@@ -108,7 +123,10 @@ test('connected Drive browsing and Calendar reminders lead to private, transcrib
       (request) => request.connection_id === 'drive-work' && request.endpoint === '/drive/v3/files/private-file'
     )
   ).toBe(true);
-  await expect(page.getByText('Your meeting is starting soon')).toBeVisible();
+  await expect(reminder).toHaveCount(0);
+  event.start.dateTime = new Date(Date.now() + 75_000).toISOString();
+  await page.reload();
+  await expect(reminder).toBeVisible();
   const popup = page.waitForEvent('popup');
 
   await page.getByRole('button', { name: 'Start transcribing', exact: true }).click();
@@ -132,4 +150,78 @@ test('connected Drive browsing and Calendar reminders lead to private, transcrib
   await expect(page.getByRole('button', { name: 'Start transcribing', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('connected-features.png'), fullPage: true });
   expect(errors).toEqual([]);
+});
+
+test('a meeting cancelled after the reminder closes its notification and reserved Meet window', async ({
+  page,
+  context,
+  integrationsURL,
+}) => {
+  const notices: { action: string; title: string; tag: string }[] = [];
+  await page.exposeFunction('recordTestCalendarNotification', (action: string, title: string, tag: string) => {
+    notices.push({ action, title, tag });
+  });
+  await page.addInitScript(() => {
+    // Record the granted notification's lifecycle inside this browser context.
+    Object.defineProperty(window, 'Notification', {
+      value: class {
+        static permission = 'granted';
+        constructor(private title: string, private options: NotificationOptions) {
+          void window.recordTestCalendarNotification('show', title, options.tag ?? '');
+        }
+        close() {
+          void window.recordTestCalendarNotification('close', this.title, this.options.tag ?? '');
+        }
+      },
+    });
+  });
+  let cancelled = false;
+  let eventReads = 0;
+  let startTime = '';
+  const meetNavigations: string[] = [];
+  await context.route('https://meet.google.com/**', (route) => {
+    meetNavigations.push(route.request().url());
+    return route.fulfill({ body: 'Test meeting' });
+  });
+  await page.route('**/api/server-info{,?**}', (route) =>
+    route.fulfill({ json: { code: 0, data: { connections: ['google-calendar'], enable_meeting: true } } })
+  );
+  await page.route('**/api/integrations/connections{,?**}', (route) =>
+    route.fulfill({ json: { code: 0, data: { connections: [{ id: 'calendar', provider: 'google-calendar', status: 'active' }] } } })
+  );
+  await page.route('**/api/integrations/proxy', (route) => {
+    // A cold Vite server may take a minute to reach its first calendar read.
+    startTime ||= new Date(Date.now() + 60_000).toISOString();
+    const { endpoint } = route.request().postDataJSON() as { endpoint: string };
+    const single = endpoint.endsWith('/planning');
+    if (single) eventReads++;
+    const event = {
+      id: 'planning',
+      summary: 'Product planning',
+      hangoutLink: 'https://meet.google.com/abc-defg-hij',
+      start: { dateTime: startTime },
+      status: cancelled ? 'cancelled' : 'confirmed',
+    };
+    return route.fulfill({ json: { code: 0, data: { data: single ? event : { items: [event] } } } });
+  });
+  await page.route('**/integrations-fixture', (route) =>
+    route.fulfill({ contentType: 'text/html', body: fixtureHTML('integrations') })
+  );
+  await page.goto(new URL('/integrations-fixture', integrationsURL).href);
+  const start = page.getByRole('button', { name: 'Start transcribing', exact: true });
+  await expect(start).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => notices.map((notice) => notice.action)).toEqual(['show']);
+  expect(notices[0].title).toBe('Your meeting is starting soon');
+  expect(notices[0].tag).toBeTruthy();
+
+  cancelled = true;
+  const popup = page.waitForEvent('popup');
+  await start.click();
+  const meetWindow = await popup;
+  await expect.poll(() => meetWindow.isClosed()).toBe(true);
+  await expect(start).toHaveCount(0);
+  await expect.poll(() => notices).toEqual([notices[0], { ...notices[0], action: 'close' }]);
+  expect(eventReads).toBe(2);
+  expect(meetNavigations).toEqual([]);
+  await expect(page.getByTestId('document-content')).toHaveCount(0);
 });

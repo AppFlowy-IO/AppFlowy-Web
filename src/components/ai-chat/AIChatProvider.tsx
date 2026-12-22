@@ -1,8 +1,9 @@
 import { EditorData } from '@appflowyinc/editor';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import AIChatDrawer from '@/components/ai-chat/AIChatDrawer';
 import { useAIEnabled, useAppViewId } from '@/components/app/app.hooks';
+import { AppNavigationContext } from '@/components/app/contexts/AppNavigationContext';
 
 const DEFAULT_WIDTH = 600;
 
@@ -45,6 +46,8 @@ export function AIChatProvider({
 }) {
   const chatId = useAppViewId();
   const enabled = useAIEnabled();
+  // The drawer and a source opened from an answer share the right side of the window.
+  const closeSourcePanel = useContext(AppNavigationContext)?.closePageModal;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [openViewId, setOpenViewId] = useState<string | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -82,6 +85,7 @@ export function AIChatProvider({
 
   const handleOpenView = useCallback((viewId: string, data?: EditorData) => {
     if (!enabled) return;
+    closeSourcePanel?.();
     setDrawerOpen(true);
     setOpenViewId(viewId);
 
@@ -93,7 +97,7 @@ export function AIChatProvider({
         return newMap;
       });
     }
-  }, [enabled]);
+  }, [closeSourcePanel, enabled]);
 
   const handleCloseView = useCallback(() => {
     setOpenViewId(null);
@@ -114,8 +118,9 @@ export function AIChatProvider({
 
   const handleSetDrawerOpen = useCallback((open: boolean) => {
     if (!enabled && open) return;
+    if (open) closeSourcePanel?.();
     setDrawerOpen(open);
-  }, [enabled]);
+  }, [closeSourcePanel, enabled]);
 
   const contextValue = useMemo(() => ({
     chatId,

@@ -9,7 +9,7 @@ import { ColumnActionTrigger, RowActionTrigger } from '../SimpleTableContextMenu
 
 const mockEditor = {};
 
-jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor }));
+jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor, ReactEditor: { focus: jest.fn() } }));
 jest.mock('@/application/slate-yjs/command', () => ({
   CustomEditor: { updateTableData: jest.fn() },
 }));
@@ -17,9 +17,8 @@ jest.mock('@/application/slate-yjs/command', () => ({
 const mockUpdateTableData = jest.mocked(CustomEditor.updateTableData);
 
 function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableData = {}, readOnly = false) {
-  const setIsMenuOpen = jest.fn();
-
   function Harness() {
+    const [interaction, setInteraction] = useState<SimpleTableContextValue['interaction']>(null);
     const [data, setData] = useState(initialData);
 
     mockUpdateTableData.mockImplementation((_, __, updates) => {
@@ -35,8 +34,8 @@ function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableD
       hoveringCell: null,
       readOnly,
       setHoveringCell: jest.fn(),
-      isMenuOpen: false,
-      setIsMenuOpen,
+      interaction,
+      setInteraction,
     };
 
     return (
@@ -57,7 +56,7 @@ function renderMenu(type: 'row' | 'column', index = 0, initialData: SimpleTableD
     fireEvent.click(trigger);
   }
 
-  return { ...result, trigger, openMenu, setIsMenuOpen };
+  return { ...result, trigger, openMenu };
 }
 
 describe('Simple table header menus', () => {
@@ -67,28 +66,27 @@ describe('Simple table header menus', () => {
     { type: 'row' as const, label: 'Header row', flag: 'enable_header_row' },
     { type: 'column' as const, label: 'Header column', flag: 'enable_header_column' },
   ])('toggles $label from its label and switch, and retains its state when reopened', async ({ type, label, flag }) => {
-    const { openMenu, setIsMenuOpen } = renderMenu(type);
+    const { openMenu } = renderMenu(type);
 
     openMenu();
-    const control = screen.getByRole<HTMLInputElement>('switch', { name: label });
+    const control = screen.getByRole<HTMLButtonElement>('switch', { name: label });
 
-    expect(control.checked).toBe(false);
+    expect(control.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByText(label));
     expect(mockUpdateTableData).toHaveBeenLastCalledWith(mockEditor, 'table', { [flag]: true });
-    expect(control.checked).toBe(true);
+    expect(control.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('switch', { name: label })).toBe(control);
-    expect(setIsMenuOpen).not.toHaveBeenCalledWith(false);
 
     fireEvent.keyDown(control, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('switch', { name: label })).toBeNull());
     openMenu();
 
-    const reopenedControl = screen.getByRole<HTMLInputElement>('switch', { name: label });
+    const reopenedControl = screen.getByRole<HTMLButtonElement>('switch', { name: label });
 
-    expect(reopenedControl.checked).toBe(true);
+    expect(reopenedControl.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(reopenedControl);
     expect(mockUpdateTableData).toHaveBeenLastCalledWith(mockEditor, 'table', { [flag]: false });
-    expect(reopenedControl.checked).toBe(false);
+    expect(reopenedControl.getAttribute('aria-checked')).toBe('false');
     expect(mockUpdateTableData).toHaveBeenCalledTimes(2);
   });
 
