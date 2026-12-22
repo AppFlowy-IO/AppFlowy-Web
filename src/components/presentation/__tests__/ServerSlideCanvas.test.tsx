@@ -297,6 +297,8 @@ test.each([
     // jsdom has no layout. The number takes 6.6 em in this font, the widest of the usual ones.
     expect(6.6 * size).toBeLessThanOrEqual(Number(number.closest('foreignObject')!.getAttribute('width')));
     expect(number.style.whiteSpace).toBe('nowrap');
+    // Below a column it may use the gap, when a browser draws it a little wider than measured.
+    expect(number.closest('foreignObject')!.style.overflow).toBe(horizontal ? '' : 'visible');
     // PowerPoint draws the usual figures of a font, and a canvas measures only those.
     expect(number.closest('[style*="font-variant"]')).toBeNull();
   }

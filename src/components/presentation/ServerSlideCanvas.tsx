@@ -413,7 +413,9 @@ function ColumnBars({ element, max, widest, print }: BarsProps) {
               height={Math.max(1, Math.abs(y - baseline))}
               fill={rgb(element.accent)}
             />
-            <foreignObject x={index * column + 4} y={plotHeight + 8} width={column - 8} height={height - plotHeight - 8}>
+            {/* Browsers that round letters to whole pixels can draw a number wider than measured. It may use the gap. */}
+            <foreignObject x={index * column + 4} y={plotHeight + 8} width={column - 8} height={height - plotHeight - 8}
+              style={{ overflow: 'visible' }}>
               <div
                 style={{
                   fontSize: 16,

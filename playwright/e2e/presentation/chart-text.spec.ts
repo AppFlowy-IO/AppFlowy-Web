@@ -1,11 +1,11 @@
 import { expect, Page, test } from '@playwright/test';
 
-/** Opens the charts, all in one font if it is given, on a page in this language. */
-async function open(page: Page, { font = '', lang = 'en' } = {}) {
+/** Opens the charts, all in one font if it is given, on a page in this language and with this style. */
+async function open(page: Page, { font = '', lang = 'en', style = '' } = {}) {
   await page.route('**/presentation-chart-fixture*', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: `<html lang="${lang}"><body><div id="root"></div><script type="module">
+      body: `<html lang="${lang}"><head><style>${style}</style></head><body><div id="root"></div><script type="module">
       import RefreshRuntime from '/@react-refresh';
       RefreshRuntime.injectIntoGlobalHook(window);
       window.$RefreshReg$ = () => {};
@@ -27,7 +27,8 @@ const faults = (page: Page) =>
       const report = (fault: string, text: string) =>
         found.push(`${chart.getAttribute('data-chart')}: ${fault} ${text}`);
       // A foreignObject and the chart itself clip their text without a sign of it.
-      const clipOf = (element: Element) => (element.closest('foreignObject') ?? chart).getBoundingClientRect();
+      const clipOf = (element: Element) =>
+        (element.closest('foreignObject:not([style*="overflow: visible"]), svg') ?? chart).getBoundingClientRect();
       const walker = document.createTreeWalker(chart, NodeFilter.SHOW_TEXT);
 
       while (walker.nextNode()) {
@@ -117,3 +118,9 @@ for (const { font, lang } of [
     await open(page, { font, lang });
     expect(await faults(page)).toEqual([]);
   });
+
+test('a number below a column is not cut when it is a little wider than measured', async ({ page }) => {
+  // The canvas does not see this spacing. Some browsers round small letters to whole pixels, which is as much.
+  await open(page, { style: '[data-chart="plain"] div:nth-child(2) > span { letter-spacing: 0.4px }' });
+  expect(await faults(page)).toEqual([]);
+});
