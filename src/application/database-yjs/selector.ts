@@ -135,7 +135,7 @@ import {
 import { observeRollupCell } from '@/application/database-yjs/rollup/observe';
 import { retainRollupSource } from '@/application/database-yjs/rollup/source-sync';
 import { captureRowDocRevision, hasRowDocRevision, RowDocRevision } from '@/application/database-yjs/row-doc-revision';
-import { getInlineViewRowOrders, materializeVisibleRowOrders } from '@/application/database-yjs/row-order-visibility';
+import { getInlineViewRowOrders, getRowPlacements, readVisibleRowOrders as readViewRows } from '@/application/database-yjs/row-order-visibility';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
@@ -2053,6 +2053,7 @@ const DATABASE_GROUPING_VIEW_KEYS = new Set<string>([
   YjsDatabaseKey.groups,
   YjsDatabaseKey.layout_settings,
   YjsDatabaseKey.row_orders,
+  YjsDatabaseKey.row_placements,
   YjsDatabaseKey.sorts,
 ]);
 
@@ -2429,9 +2430,7 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const allRowOrders = useMemo(() => {
     void groupingViewRevision;
 
-    const sourceRowOrders = (rawRowOrders?.toJSON() as Row[] | undefined) ?? rowOrders;
-
-    return materializeVisibleRowOrders(sourceRowOrders, inlineRowOrders?.toJSON() as Row[] | undefined);
+    return readViewRows(rawRowOrders, inlineRowOrders, rowOrders);
   }, [groupingViewRevision, inlineRowOrders, rawRowOrders, rowOrders]);
   const groupingRowsSnapshot = useSyncExternalStore(
     groupingRowsStore.subscribe,
@@ -3217,10 +3216,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     // result in its first render, before any row doc of its own has loaded.
     const conditionSignature = getConditionSignature(sorts, filters, fields);
     const visibleRowOrders = conditionSignature
-      ? materializeVisibleRowOrders(
-          rowOrders?.toJSON() as Row[] | undefined,
-          inlineRowOrders?.toJSON() as Row[] | undefined
-        )
+      ? readViewRows(rowOrders, inlineRowOrders)
       : undefined;
     const conditionStateKey = `${viewId ?? ''}:${conditionSignature}${searchKey}`;
     const derived = visibleRowOrders ? derivedRowOrdersOf(visibleRowOrders, conditionStateKey, rows ?? {}) : null;
@@ -3482,10 +3478,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   );
 
   const readVisibleRowOrders = useCallback(() => {
-    const rawRowOrders = rowOrders?.toJSON() as Row[] | undefined;
-    const canonicalRowOrders = inlineRowOrders?.toJSON() as Row[] | undefined;
-
-    return materializeVisibleRowOrders(rawRowOrders, canonicalRowOrders);
+    return readViewRows(rowOrders, inlineRowOrders);
   }, [inlineRowOrders, rowOrders]);
 
   const syncUnconditionedRowOrders = useCallback(() => {
@@ -3921,6 +3914,9 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       }
     };
 
+    const placements = getRowPlacements(rowOrders);
+
+    placements?.observeDeep(handleRowOrdersChange);
     rowOrders?.observeDeep(handleRowOrdersChange);
     if (inlineRowOrders !== rowOrders) {
       inlineRowOrders?.observeDeep(handleRowOrdersChange);
@@ -4039,6 +4035,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     });
 
     return () => {
+      placements?.unobserveDeep(handleRowOrdersChange);
       rowOrders?.unobserveDeep(handleRowOrdersChange);
       if (inlineRowOrders !== rowOrders) {
         inlineRowOrders?.unobserveDeep(handleRowOrdersChange);
