@@ -174,6 +174,24 @@ test('numbers stand at their bars while they are readable there, and else beside
 });
 
 test.each([
+  { kind: 'column', rows: [[420000, 455000, 470000, 512000, 530000, 545000]], width: 380, height: 290 },
+  { kind: 'bar', rows: [1, 2, 3, 4].map((n) => [n * 121500000, n * 98000000, n * 84100000]), width: 405, height: 214 },
+] as const)('a $kind chart does not list numbers that would be smaller in the list', ({ kind, rows, width, height }) => {
+  const { svg } = draw(kind, { unit: '$', rows: rows.map((row) => [...row]), width, height });
+  const sizes = [...svg.querySelectorAll('text')].map((number) => Number(number.getAttribute('font-size')));
+
+  expect(sizes).toHaveLength(rows.flat().length);
+  expect(Math.min(...sizes)).toBeGreaterThan(11.5);
+});
+
+test('a line chart lists wide numbers, which its line could cross', () => {
+  const { svg, texts } = draw('line', { unit: '$', rows: [[420000, 955000, 470000, 912000, 130000, 545000]], width: 380, height: 290 });
+
+  expect(svg.querySelectorAll('text')).toHaveLength(0);
+  expect(texts).toContain('$955,000');
+});
+
+test.each([
   { names: ['Paid', 'Trial', 'Free'], width: 427, height: 243 },
   { names: ['Paid', 'Trial', 'Free'], width: 405, height: 214 },
   { names: ['New customers', 'Renewals', 'Upgrades', 'Partners'], width: 405, height: 214 },

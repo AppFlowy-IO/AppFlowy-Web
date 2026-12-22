@@ -109,15 +109,20 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const room = legend ? columnWidth : widthPerCategory;
   const labelled = kind === 'bar' || kind === 'column' || (kind === 'line' && !legend);
   const markSize = Math.min(TEXT, kind === 'bar' ? barHeight * 1.1 : (room - 4) / widest);
-  const atMark = labelled && markSize >= SMALLEST_NUMBER;
-  const barSpace = width * 0.57 - (atMark ? widest * markSize + 10 : 0);
-  const count = atMark ? 0 : numbers[0].length;
-  const fill = (j: number) => count > 1 ? palette[j] : undefined;
+  const measured = series.length - Number(threshold);
+  const fill = (j: number) => measured > 1 ? palette[j] : undefined;
   // A color key and a gap take 1.25 em beside each listed number. A single one is bold.
-  const listed = count > 1 ? widest + 1.25 : widest * 1.15;
+  const listed = measured > 1 ? widest + 1.25 : widest * 1.15;
   // The numbers listed for a bar follow its name on one line, or on two when that is larger.
-  const listSize = (rows: number) =>
-    Math.min(rowHeight / (rows + 1) / 1.15, (width * 0.42 - 18) / (Math.ceil(count / rows) * listed));
+  const listSize = (rows: number) => horizontal
+    ? Math.min(rowHeight / (rows + 1) / 1.15, (width * 0.42 - 18) / (Math.ceil(measured / rows) * listed))
+    : (widthPerCategory - 4) / listed;
+  // A small number stays at its bar or column when the list would show it even smaller. A line chart
+  // lists it, because the line often runs through numbers that wide.
+  const atMark = labelled && (markSize >= SMALLEST_NUMBER ||
+    (kind !== 'line' && markSize >= Math.max(listSize(1), listSize(2))));
+  const barSpace = width * 0.57 - (atMark ? widest * markSize + 10 : 0);
+  const count = atMark ? 0 : measured;
   const listRows = count && (listSize(2) > listSize(1) ? 2 : 1);
   const rowLine = Math.min(LINE, rowHeight / (listRows + 1));
 
@@ -254,7 +259,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
             fontSize: axisLine / 1.15, lineHeight: axisLine + 'px' }}>
             {labels.map((label, i) => <Name key={i} name={label} lines={(axis - 6) / axisLine - count} align='center' />)}
             {numbers[0].slice(0, count).map((_, j) => (
-              <div key={j} style={{ display: 'contents', fontSize: Math.min(axisLine / 1.15, (widthPerCategory - 4) / listed) }}>
+              <div key={j} style={{ display: 'contents', fontSize: Math.min(axisLine / 1.15, listSize(1)) }}>
                 {numbers.map((row, i) => <ListedNumber key={i} text={row[j]} fill={fill(j)} />)}
               </div>
             ))}
