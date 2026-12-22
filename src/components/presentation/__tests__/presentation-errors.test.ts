@@ -26,3 +26,9 @@ test('a model that cannot be used now is worth another try', () => {
   // Cloud also sends this code for a short outage, before a job exists.
   expect(presentationErrorMessage('AI_MODEL_UNAVAILABLE')).toMatch(/not available right now\. Please try again\.$/);
 });
+
+test.each(['SLIDE_REVIEW_BLOCKED', 'SLIDE_CORRECTION_INTERRUPTED', 'SLIDE_EXPORT_MISMATCH'])(
+  '%s can end the first deck of a page, which has no previous version', (reason) => {
+    expect(presentationErrorMessage(reason)).not.toMatch(/previous/);
+    expect(presentationErrorMessage(reason)).toMatch(/Please try again\.$/);
+  });
