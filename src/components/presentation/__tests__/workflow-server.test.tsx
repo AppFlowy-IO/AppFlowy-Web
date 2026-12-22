@@ -468,9 +468,9 @@ test('workspace switch clears saved content while new authority is loading', asy
 
 test('reopened artifact can bind an exact server source hash but foreign or local snapshots cannot', () => {
   expect(regenerationReference({ ...deck, source: undefined }, source)).toEqual({ id: deck.id, version: 1 });
-  expect(() => regenerationReference(deck, { ...source, revision: 'other' })).toThrow('original');
-  expect(() => regenerationReference(deck, { ...source, serverSource: undefined })).toThrow('original');
-  expect(() => regenerationReference({ ...deck, version: undefined }, source)).toThrow('original');
+  expect(() => regenerationReference(deck, { ...source, revision: 'other' })).toThrow('Refresh it before continuing');
+  expect(() => regenerationReference(deck, { ...source, serverSource: undefined })).toThrow('Refresh it before continuing');
+  expect(() => regenerationReference({ ...deck, version: undefined }, source)).toThrow('Refresh it before continuing');
 });
 
 test('a late previous-actor response cannot restore private content or stale allowance', async () => {

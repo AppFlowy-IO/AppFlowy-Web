@@ -19,6 +19,7 @@ import { countCodePoints, truncateCodePoints } from '@/utils/code-points';
 
 import { slideSubmissionTime } from './pending-slides';
 import { analyzePresentationTemplate, assessPresentation, importPresentationTemplate, reviewPresentationTemplate } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, slideAllowanceMessage, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationSettingsDropdown from './PresentationSettingsDropdown';
 import { serverOptions } from './server-adapter';
@@ -164,7 +165,7 @@ export default function SlideGenerationSetup({
       await work(controller.signal);
     } catch (error) {
       if (!controller.signal.aborted) {
-        setNotice(error instanceof Error ? error.message : 'Unable to load the template.', presentationUpgradeRequired(error), 'template');
+        setNotice(error instanceof Error ? error.message : presentationMessage('general'), presentationUpgradeRequired(error), 'template');
       }
     } finally {
       if (templateRequest.current === controller) {
@@ -306,7 +307,7 @@ export default function SlideGenerationSetup({
       if (!source || controller.signal.aborted) return;
       // Opening an existing result is free. A miss must still respect AI admission before assessment.
       if (!canGenerateSelection) {
-        setNotice(allowancePaywall ?? 'New slides are unavailable right now. Please try again shortly.', !!allowancePaywall, 'sources');
+        setNotice(allowancePaywall ?? presentationMessage('unavailable'), !!allowancePaywall, 'sources');
         return;
       }
 
@@ -339,7 +340,7 @@ export default function SlideGenerationSetup({
     } catch (error) {
       if (!controller.signal.aborted) {
         setAssessed(undefined);
-        setNotice(error instanceof Error ? error.message : 'Unable to analyze the sources.', presentationUpgradeRequired(error), 'sources');
+        setNotice(error instanceof Error ? error.message : presentationMessage('general'), presentationUpgradeRequired(error), 'sources');
         if (presentationUpgradeRequired(error)) void props.onStatusRefresh?.();
       }
     } finally {

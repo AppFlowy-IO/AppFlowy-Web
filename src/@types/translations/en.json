@@ -5676,7 +5676,12 @@
     "general": "Something went wrong. Refresh the page and try again.",
     "canceled": "This was canceled before it finished.",
     "slidesFailed": "We couldn’t create the presentation. Please try again.",
-    "mapFailed": "We couldn’t create the mind map. Please try again."
+    "mapFailed": "We couldn’t create the mind map. Please try again.",
+    "resultOutdated": "The source or settings changed. Generate a new result.",
+    "controlsUnavailable": "Some presentation controls are unavailable. Close and reopen to try again.",
+    "pageAccess": "You no longer have access to this source page.",
+    "pageLoading": "The source is still loading. Close this preview and try again.",
+    "editorNeeded": "You need editor access to this page to generate or download presentations."
   },
   "userError": {
     "ACTION_PROBLEM": "Something went wrong. Contact support if this keeps happening.",

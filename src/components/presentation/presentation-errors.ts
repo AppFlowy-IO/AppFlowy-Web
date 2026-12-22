@@ -15,6 +15,7 @@ export const PRESENTATION_MESSAGES = {
   preferencesChanged: 'Your presentation preferences changed elsewhere. Reload before saving.',
   settingsUnavailable: 'We couldn’t load your presentation settings. You can continue, but changes to settings won’t be saved.',
   requestReused: 'This request was already used with other settings. Please start again.',
+  resultOutdated: 'The source or settings changed. Generate a new result.',
 
   // The result did not pass a check.
   figureMissing: 'An essential figure was missing from the visible slides. Try more slides or specify which figures to keep.',
@@ -50,9 +51,13 @@ export const PRESENTATION_MESSAGES = {
   aiInterrupted: 'The connection to the AI service was interrupted. Please try again.',
   attemptsExhausted: 'The presentation could not be generated after several attempts. Try again later.',
   offline: 'We couldn’t connect to AppFlowy. Check your internet connection and try again.',
+  controlsUnavailable: 'Some presentation controls are unavailable. Close and reopen to try again.',
 
   // Sources, files and access.
   signIn: 'Sign in again to continue.',
+  pageAccess: 'You no longer have access to this source page.',
+  pageLoading: 'The source is still loading. Close this preview and try again.',
+  editorNeeded: 'You need editor access to this page to generate or download presentations.',
   sourceAccess: 'You no longer have permission to read one of the sources.',
   sourceMissing: 'This page or one of its sources is no longer available. Refresh and try again.',
   sourceEmpty: 'This page has no content to present. Add some text or database rows, then try again.',

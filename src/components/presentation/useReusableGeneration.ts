@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { presentationMessage } from './presentation-errors';
 import { generationRequest, type GenerateInput } from './server-adapter';
 import { findReusableResult } from './server-client';
 
@@ -25,7 +26,7 @@ export function useReusableGeneration(input: GenerateInput, enabled: boolean, us
             setResult({
               key,
               job: null,
-              error: error instanceof Error ? error.message : 'Unable to check saved results.',
+              error: error instanceof Error ? error.message : presentationMessage('general'),
             });
         });
     }, 200);

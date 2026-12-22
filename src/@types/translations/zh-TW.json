@@ -2374,7 +2374,12 @@
     "general": "發生問題。請重新整理頁面後再試一次。",
     "canceled": "此操作在完成前已取消。",
     "slidesFailed": "無法建立簡報。請再試一次。",
-    "mapFailed": "無法建立心智圖。請再試一次。"
+    "mapFailed": "無法建立心智圖。請再試一次。",
+    "resultOutdated": "來源或設定已變更。請重新產生。",
+    "controlsUnavailable": "部分功能暫時無法使用。請關閉後重新開啟。",
+    "pageAccess": "你已無法存取此來源頁面。",
+    "pageLoading": "來源仍在載入。請關閉此預覽後再試一次。",
+    "editorNeeded": "產生或下載簡報需要此頁面的編輯權限。"
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "無法找到該內容。",

@@ -7,12 +7,12 @@ import ko from '@/@types/translations/ko-KR.json';
 
 import { DETACH_SLIDE_OBSERVER, markSlidePanelForReload, pendingSlides, restoreSlidePanel } from '../pending-slides';
 import {
-  resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSourceSnapshot, openReusableGeneration,
+  resumeSlideGeneration, createGenerationRunner, exportDeck, importPresentationTemplate, loadPresentation, loadSavedDeck, loadSourceSnapshot, openReusableGeneration,
   reviewPresentationStyle, waitForJob, listStyles, analyzePresentationTemplate, slideSetupHash,
 } from '../presentation-client';
-import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, themeToStyle, uiOptions } from '../server-adapter';
+import { entitlementForStatus, generationRequest, serverOptions, sourceToSnapshot, styleReference, themeToStyle, uiOptions } from '../server-adapter';
 import * as client from '../server-client';
-import { presentationErrorMessage } from '../presentation-errors';
+import { PRESENTATION_MESSAGES, presentationErrorMessage } from '../presentation-errors';
 import { templateUploadLimit } from '../presentation-policy';
 import type { Artifact, JobStatus, PresentationStatus, ReviewedStyle, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
 import type { DeckScene } from '../server-scene';
@@ -84,7 +84,7 @@ test('generation sends IDs and version fences, never prototype authority or sour
   expect(wire).toMatchObject({ requestId: id, task: 'slides', sources: [{ pageId: scope.pageId, expectedRevision: 'native-page-revision' }], options: { design: 'auto', slideCountMode: 'auto', slideCount: null } });
   for (const field of ['scope', 'userId', 'scenario', 'aiUsage', 'source', 'system', 'narrative']) expect(wire).not.toHaveProperty(field);
   expect(JSON.stringify(wire)).not.toContain('server snapshot');
-  expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow('Reload the authorized source');
+  expect(() => generationRequest({ ...input, source: { ...input.source, serverSource: undefined } }, id)).toThrow(PRESENTATION_MESSAGES.general);
 });
 
 test.each(['preset', 'custom'] as const)('old %s settings cannot override the instructions', (mode) => {
@@ -691,6 +691,27 @@ test('a stale Open never silently generates a new paid result', async () => {
     .rejects.toMatchObject({ code: 'SOURCE_REVISION_CONFLICT' });
   expect(mockRequest).toHaveBeenCalledTimes(1);
   expect(mockRequest.mock.calls[0][0].url).toContain('/reusable');
+});
+
+test.each<[string, keyof typeof PRESENTATION_MESSAGES, () => unknown]>([
+  ['a saved item without slides', 'fileInvalid', () => {
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => config.url?.endsWith('/scene') ? response(scene) : response({ ...artifact, content: {} }));
+    return loadSavedDeck(scope, id);
+  }],
+  ['a saved result that no longer matches', 'resultOutdated', () => {
+    mockRequest.mockResolvedValue(response(null));
+    return openReusableGeneration({ scope, task: 'slides', source: sourceToSnapshot(source), options });
+  }],
+  ['a finished job without a result', 'slidesFailed', () => {
+    mockRequest.mockResolvedValue(response({ ...job, artifactId: null }));
+    return openReusableGeneration({ scope, task: 'slides', source: sourceToSnapshot(source), options });
+  }],
+  ['a submission that never became a job', 'slidesFailed', () =>
+    resumeSlideGeneration(scope, { stage: 'submitting', receipt: Promise.resolve({ savedAt: 0 }) }, new AbortController().signal, jest.fn())],
+  ['a template that Cloud does not have', 'templateInvalid', () => reviewPresentationStyle(scope, themeToStyle(theme))],
+  ['a template that nobody has reviewed', 'templateNotReviewed', () => styleReference({ ...themeToStyle(theme), requiresReview: true })],
+])('the reader gets a sentence for %s', async (_failure, message, run) => {
+  await expect((async () => run())()).rejects.toThrow(PRESENTATION_MESSAGES[message]);
 });
 
 

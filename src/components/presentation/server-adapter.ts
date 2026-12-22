@@ -1,4 +1,5 @@
 /** Presentation UI projections. The original evidence and immutable plan are retained verbatim. */
+import { presentationMessage } from './presentation-errors';
 import { presentationCapabilities } from './presentation-policy';
 import { PresentationAPIError } from './server-client';
 
@@ -59,7 +60,7 @@ export function uiOptions(options: ServerGenerationOptions): GenerationOptions {
 }
 
 export function styleReference(style?: PresentationStyle): VersionedId | undefined {
-  if (style?.requiresReview || style?.reviewed === false) throw new PresentationAPIError('Review and save this template before using it.', 'TEMPLATE_REVIEW_REQUIRED', 400);
+  if (style?.requiresReview || style?.reviewed === false) throw new PresentationAPIError(presentationMessage('templateNotReviewed'), 'TEMPLATE_REVIEW_REQUIRED', 400);
   return style?.serverStyle?.reference;
 }
 
@@ -77,7 +78,7 @@ export function reviewedStyleToStyle(style: ReviewedStyle, requiresReview = fals
 }
 
 export function sourceSelections(source: PageSnapshot): SourceSelection[] {
-  if (!source.serverSource) throw new PresentationAPIError('Reload the authorized source before generating.', 'SOURCE_NOT_RESOLVED', 409);
+  if (!source.serverSource) throw new PresentationAPIError(presentationMessage('general'), 'SOURCE_NOT_RESOLVED', 409);
   return source.serverSource.sources.map(({ pageId, revision }) => ({ pageId, expectedRevision: revision }));
 }
 

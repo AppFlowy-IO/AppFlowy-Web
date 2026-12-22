@@ -2830,7 +2830,12 @@
     "general": "出了点问题。请刷新页面后重试。",
     "canceled": "此操作在完成前已取消。",
     "slidesFailed": "无法创建演示文稿。请重试。",
-    "mapFailed": "无法创建思维导图。请重试。"
+    "mapFailed": "无法创建思维导图。请重试。",
+    "resultOutdated": "来源或设置已更改。请重新生成。",
+    "controlsUnavailable": "部分功能暂时不可用。请关闭后重新打开。",
+    "pageAccess": "你已无法访问此来源页面。",
+    "pageLoading": "来源仍在加载。请关闭此预览后重试。",
+    "editorNeeded": "生成或下载演示文稿需要此页面的编辑权限。"
   },
   "userError": {
     "CONTENT_UNAVAILABLE": "无法找到该内容。",

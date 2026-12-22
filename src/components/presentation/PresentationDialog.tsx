@@ -10,6 +10,7 @@ import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 
 import { loadSourceSnapshot } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { loadDocumentPresenter, loadPresentationStudio } from './presentation-preload';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationShell from './PresentationShell';
@@ -102,7 +103,7 @@ export default function PresentationDialog({
 
   const readSource = useCallback(
     async (signal?: AbortSignal): Promise<SourceRead> => {
-      if (!sourceReadable) throw new Error('You no longer have access to this source page.');
+      if (!sourceReadable) throw new Error(presentationMessage('pageAccess'));
       if (mode === 'slides') {
         // Open the scene immediately. The studio resolves citations once it knows the saved deck.
         return {
@@ -120,7 +121,7 @@ export default function PresentationDialog({
       }
 
       if (mode !== 'document') {
-        if (!workspaceId) throw new Error('Select a workspace before opening presentations.');
+        if (!workspaceId) throw new Error(presentationMessage('general'));
         // A row map may cite its properties. Read their current native revisions for the freshness check.
         const resolved = await loadSourceSnapshot(workspaceId, viewId, isRow ? { includeProperties: true } : undefined, signal);
 
@@ -141,10 +142,10 @@ export default function PresentationDialog({
             })
           : await readers.loadView(viewId, false, false);
 
-      if (!doc) throw new Error('The document snapshot is not available.');
+      if (!doc) throw new Error(presentationMessage('sourceMissing'));
       const content = yDocToSlateContent(doc);
 
-      if (!content) throw new Error('The source is still loading. Close this preview and try again.');
+      if (!content) throw new Error(presentationMessage('pageLoading'));
       return { kind: 'document', content, rowTitle: row?.title, properties: row?.getProperties?.() };
     },
     // Reader callbacks can change as background database rows load. Only the selected source
@@ -165,7 +166,7 @@ export default function PresentationDialog({
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
         setReadResult(undefined);
-        setError(e instanceof Error ? e.message : 'Unable to load the source.');
+        setError(e instanceof Error ? e.message : presentationMessage('general'));
       });
     return () => {
       controller.abort();
@@ -177,7 +178,7 @@ export default function PresentationDialog({
   }
 
   const failure =
-    error || (hasLoadedViewActionPermissions && !canRead ? 'You no longer have access to this source page.' : '');
+    error || (hasLoadedViewActionPermissions && !canRead ? presentationMessage('pageAccess') : '');
   // Mind maps and documents present full screen; a source that cannot open returns to the page
   // and says why there. The slides window is a dialog, so it shows the error in place.
   const fullScreenFailure = mode !== 'slides' && !!failure;

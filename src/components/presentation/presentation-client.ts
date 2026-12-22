@@ -47,7 +47,7 @@ export async function loadSavedDeck(scope: PresentationScope, id: string, versio
   const scene = version === undefined ? undefined : sceneRead(scope, id, version, signal);
   const artifact = await readArtifact<ServerSlidePlan>(scope, id, version, signal);
 
-  if (!Array.isArray(artifact.content.slides)) throw new PresentationAPIError('This artifact is not a presentation.', 'ARTIFACT_KIND_MISMATCH', 400);
+  if (!Array.isArray(artifact.content.slides)) throw new PresentationAPIError(presentationMessage('fileInvalid'), 'ARTIFACT_KIND_MISMATCH', 400);
   const deck = artifactToDeck(artifact, await (scene ?? getArtifactScene(scope, artifact.id, artifact.version, signal)));
 
   return restoreDeckStyle(scope, deck, undefined, signal);
@@ -86,7 +86,7 @@ export async function listSavedDecks(scope: PresentationScope, signal?: AbortSig
         const artifact = await readArtifact<ServerSlidePlan>(scope, item.id, item.version, signal);
 
         if (!Array.isArray(artifact.content.slides))
-          throw new PresentationAPIError('This artifact is not a presentation.', 'ARTIFACT_KIND_MISMATCH', 400);
+          throw new PresentationAPIError(presentationMessage('fileInvalid'), 'ARTIFACT_KIND_MISMATCH', 400);
         decks[index] = {
           id: artifact.id, version: artifact.version, createdAt: artifact.createdAt,
           title: artifact.content.title, slideCount: artifact.content.slides.length,
@@ -96,7 +96,7 @@ export async function listSavedDecks(scope: PresentationScope, signal?: AbortSig
         // One unavailable artifact must not hide the other authorized catalog entries.
         decks[index] = {
           id: item.id, version: item.version, createdAt: item.createdAt,
-          error: error instanceof Error ? error.message : 'Unable to load this presentation.',
+          error: error instanceof Error ? error.message : presentationMessage('fileInvalid'),
         };
       }
     }
@@ -255,7 +255,7 @@ export async function loadSavedMap(scope: PresentationScope, saved: VersionedId 
   const record = await readArtifact(scope, map.id, version, signal);
 
   if (!isMapArtifact(record))
-    throw new PresentationAPIError('This artifact is not a mind map.', 'ARTIFACT_KIND_MISMATCH', 400);
+    throw new PresentationAPIError(presentationMessage('general'), 'ARTIFACT_KIND_MISMATCH', 400);
   return record;
 }
 
@@ -300,14 +300,14 @@ export async function importPresentationTemplate(scope: Pick<PresentationScope, 
 }
 
 export async function reviewPresentationStyle(scope: Pick<PresentationScope, 'workspaceId'>, style: PresentationStyle, signal?: AbortSignal, company?: boolean): Promise<PresentationStyle> {
-  if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError('Upload a template before reviewing it.', 'TEMPLATE_NOT_SAVED', 400);
+  if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError(presentationMessage('templateInvalid'), 'TEMPLATE_NOT_SAVED', 400);
   const record = await reviewStyle(scope, style.id, style.serverVersion, style.serverStyle, signal, company);
 
   return reviewedStyleToStyle(record.content, false, style.compatibilityWarnings, record.company ?? style.company);
 }
 
 export async function analyzePresentationTemplate(scope: Pick<PresentationScope, 'workspaceId'>, style: PresentationStyle, signal?: AbortSignal): Promise<PresentationStyle> {
-  if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError('Upload a template before analyzing it.', 'TEMPLATE_NOT_SAVED', 400);
+  if (!style.serverStyle || !style.serverVersion) throw new PresentationAPIError(presentationMessage('templateInvalid'), 'TEMPLATE_NOT_SAVED', 400);
   const record = await analyzeTemplate(scope, style.id, style.serverVersion, signal);
 
   return reviewedStyleToStyle(record.content, record.origin !== 'reviewed_style', style.compatibilityWarnings, record.company ?? style.company);
@@ -512,7 +512,7 @@ export async function resumeSlideGeneration(
     if (!jobId) forgetSubmission(scope, requestId);
   }
 
-  if (!jobId) throw new PresentationAPIError('No submitted presentation was found. Try generating again.', 'JOB_NOT_FOUND', 404);
+  if (!jobId) throw new PresentationAPIError(jobFailedMessage('slides'), 'JOB_NOT_FOUND', 404);
   const acceptedId = jobId;
   const done = () => {
     if (!isTokenSessionCurrent(session)) return;
@@ -528,7 +528,7 @@ export async function resumeSlideGeneration(
     if (signal.reason === DETACH_SLIDE_OBSERVER || !isTokenSessionCurrent(session)) throw abortError();
     try {
       initial = await getJob(scope, jobId);
-      if (initial.id !== jobId || initial.kind !== 'slides') throw new PresentationAPIError('Invalid slide job.', 'INVALID_JOB_RESULT', 404);
+      if (initial.id !== jobId || initial.kind !== 'slides') throw new PresentationAPIError(jobFailedMessage('slides'), 'INVALID_JOB_RESULT', 404);
       break;
     } catch (error) {
       if (!(error instanceof PresentationAPIError)) throw error;
@@ -546,7 +546,7 @@ export async function resumeSlideGeneration(
 
   if (!job.artifactId || !job.resultVersion || !(await deckBelongsToPage(scope, job.artifactId, signal))) {
     done();
-    throw new PresentationAPIError('The presentation is unavailable on this page.', 'INVALID_JOB_RESULT', 404);
+    throw new PresentationAPIError(presentationMessage('fileInvalid'), 'INVALID_JOB_RESULT', 404);
   }
 
   const [deck, status] = await Promise.all([
@@ -562,7 +562,7 @@ export async function resumeSlideGeneration(
 export async function openReusableGeneration(input: GenerateInput, signal?: AbortSignal): Promise<GenerationResult> {
   const result = await tryOpenReusableGeneration(input, signal);
 
-  if (!result) throw new PresentationAPIError('The source or settings changed. Generate a new result.', 'SOURCE_REVISION_CONFLICT', 409);
+  if (!result) throw new PresentationAPIError(presentationMessage('resultOutdated'), 'SOURCE_REVISION_CONFLICT', 409);
   return result;
 }
 
@@ -583,7 +583,7 @@ export async function tryOpenReusableGeneration(
 
 async function loadGenerationResult(input: GenerateInput, job: JobStatus, signal?: AbortSignal): Promise<GenerationResult> {
 
-  if (!job.artifactId || !job.resultVersion) throw new PresentationAPIError('The job has no saved result.', 'INVALID_JOB_RESULT', 502);
+  if (!job.artifactId || !job.resultVersion) throw new PresentationAPIError(jobFailedMessage(job.kind), 'INVALID_JOB_RESULT', 502);
   const deckScene = job.kind === 'slides' ? sceneRead(input.scope, job.artifactId, job.resultVersion, signal) : undefined;
   const [artifact, status] = await Promise.all([
     readArtifact<ServerSlidePlan | MindMap>(input.scope, job.artifactId, job.resultVersion, signal), getPresentationStatus(input.scope, signal),

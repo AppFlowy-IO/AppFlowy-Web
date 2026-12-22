@@ -41,6 +41,7 @@ import {
   slideSetupHash,
   styleReference,
 } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { aiMapUpgradeMessage, presentationCapabilities, presentationUpgradeRequired, slideAllowanceMessage, templateUploadLimit } from './presentation-policy';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationPaywall from './PresentationPaywall';
@@ -413,7 +414,7 @@ export default function PresentationStudio({
       .catch(() => {
         if (!controller.signal.aborted) {
           setLoadFailed(true);
-          if (initialDeck) setNotice('Some presentation controls are unavailable. Close and reopen to try again.');
+          if (initialDeck) setNotice(presentationMessage('controlsUnavailable'));
         }
       });
     return () => {
@@ -567,7 +568,7 @@ export default function PresentationStudio({
   }
 
   function report(error: unknown) {
-    setNotice(error instanceof Error ? error.message : 'Presentation request failed.');
+    setNotice(error instanceof Error ? error.message : presentationMessage('general'));
     setUpgradeRequired(presentationUpgradeRequired(error));
     if (presentationUpgradeRequired(error)) void refreshStatus();
   }
@@ -622,7 +623,7 @@ export default function PresentationStudio({
       if (!controller.signal.aborted) {
         report(error);
         if (reuseInput.task === 'mindmap')
-          setMapGenerationError(error instanceof Error ? error.message : 'Couldn’t open the saved result.');
+          setMapGenerationError(error instanceof Error ? error.message : presentationMessage('general'));
         reuse.refresh();
       }
     } finally {
@@ -689,7 +690,7 @@ export default function PresentationStudio({
       if (controller.signal.aborted) return;
       // Source loading may outlive editor access. Read current permissions before
       // starting a paid job instead of the render that initiated the save.
-      if (!mapContext.current.canWrite) throw new Error('Editor access is required to generate a presentation.');
+      if (!mapContext.current.canWrite) throw new Error(presentationMessage('editorNeeded'));
       setSnapshot(sourceSnapshot, options);
       // A snapshot read using different database-property settings can have a different hash for
       // the same page. The read above used the saved map's options. Submit only a confirmed change.
@@ -1117,7 +1118,7 @@ export default function PresentationStudio({
                   initialAction={initialAction}
                   onDownload={async (requestId, signal, onJob) => {
                     if (!canWrite || !activeDeck?.version)
-                      throw new Error('Editor access to a saved presentation is required for downloading.');
+                      throw new Error(presentationMessage('editorNeeded'));
                     const result = await exportDeck(
                       scope,
                       { id: activeDeck.id, version: activeDeck.version },
