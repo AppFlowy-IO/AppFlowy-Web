@@ -340,8 +340,9 @@ function HorizontalBars({ element, max, widest, print }: BarsProps) {
   const { width, height } = element.bounds;
   const row = height / Math.max(1, element.items.length);
   const start = width * 0.4;
-  // A long number takes its room from the bars.
-  const end = Math.min(width * 0.84, width - 12 - 16 * widest);
+  // A long number takes its room from the bars, and so does a word of the unit, up to 8 em.
+  const word = Math.max(...unitWord(element.unit).split(' ').map(textWidth));
+  const end = Math.min(width * 0.84, width - 12 - 16 * Math.max(widest, Math.min(word, 8)));
   // Lines have empty edges, so a name may be a few pixels higher than its row.
   const lines = row / 19.2 + 0.2;
   const labelStyle: CSSProperties = {

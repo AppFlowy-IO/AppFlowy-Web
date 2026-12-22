@@ -300,6 +300,31 @@ test.each([
   }
 });
 
+test.each([
+  { unit: 'customers', em: 5.4 },
+  // A longer word breaks, because the bars need the rest of the width.
+  { unit: 'Kundenzufriedenheitsindex', em: 8 },
+])('the word "$unit" has $em em beside a bar', async ({ unit, em }) => {
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', horizontal: true, unit, bounds: { x: 64, y: 280, width: 480, height: 300 },
+        items: [125, 126, 127].map((value) => ({ label: 'R' + value, value: value * 100, sourceId: 'source-' + value })),
+        font: 'Courier New', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const numbers = await screen.findAllByText('12,500');
+
+  expect(numbers).toHaveLength(2);
+  for (const number of numbers) {
+    expect(Number(number.closest('foreignObject')!.getAttribute('width'))).toBeCloseTo(em * 16);
+  }
+});
+
 /** jsdom does not know this property, and keeps it only by the name that React uses. */
 const linesOf = (name: HTMLElement) => Number((name.style as CSSProperties).WebkitLineClamp);
 
