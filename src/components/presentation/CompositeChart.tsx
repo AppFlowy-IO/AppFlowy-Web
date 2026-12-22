@@ -27,7 +27,7 @@ const ALIGNED = {
 } as const;
 
 /** Whole lines of a name, then an ellipsis. The tooltip has the complete name. */
-function Name({ name, lines, align = 'left' }: { name: string; lines: number; align?: keyof typeof ALIGNED }) {
+export function Name({ name, lines, align = 'left' }: { name: string; lines: number; align?: keyof typeof ALIGNED }) {
   return (
     <div title={name} style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: Math.max(1, Math.floor(lines + 0.01)),
       overflow: 'hidden', overflowWrap: 'anywhere', minWidth: 0, ...ALIGNED[align] }}>{name}</div>

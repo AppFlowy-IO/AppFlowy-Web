@@ -15,7 +15,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { chartNumbers, textWidth, unitWord } from './chart-text';
-import { CompositeChart } from './CompositeChart';
+import { CompositeChart, Name } from './CompositeChart';
 import { slideFontFamily } from './font-family';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
 import { presentationMessage } from './presentation-errors';
@@ -391,6 +391,8 @@ function ColumnBars({ element, max, widest, print }: BarsProps) {
   const plotHeight = height * 0.74;
   const baseline = (plotHeight * max) / span;
   const column = width / Math.max(1, element.items.length);
+  // The server reserves the lines by an average width. A name that needs more leaves one for the number.
+  const lines = (height - plotHeight - (element.labels === false ? 8 : 31.2)) / 19.2;
 
   return (
     <>
@@ -417,7 +419,7 @@ function ColumnBars({ element, max, widest, print }: BarsProps) {
                   color: rgb(element.color),
                 }}
               >
-                <div>{item.label}</div>
+                <Name name={item.label} lines={lines} />
                 {element.labels !== false && (
                   <div style={{ marginTop: 4, fontSize: Math.min(16, (column - 8) / widest) }}>{print(item.value)}</div>
                 )}

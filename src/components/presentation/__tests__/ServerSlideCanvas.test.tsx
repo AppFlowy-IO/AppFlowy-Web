@@ -6,6 +6,7 @@ import ServerSlideCanvas, { ServerSlideSceneProvider } from '../ServerSlideCanva
 
 import type { DeckScene } from '../server-scene';
 import type { SavedDeck } from '../types';
+import type { CSSProperties } from 'react';
 
 jest.mock('../presentation-client', () => ({ getArtifactScene: jest.fn(), getArtifactAsset: jest.fn() }));
 const scope = { workspaceId: 'workspace', pageId: 'page' };
@@ -296,6 +297,37 @@ test.each([
     // jsdom has no layout. The number takes 6.6 em in this font, the widest of the usual ones.
     expect(6.6 * size).toBeLessThanOrEqual(Number(number.closest('foreignObject')!.getAttribute('width')));
     expect(number.style.whiteSpace).toBe('nowrap');
+  }
+});
+
+/** jsdom does not know this property, and keeps it only by the name that React uses. */
+const linesOf = (name: HTMLElement) => Number((name.style as CSSProperties).WebkitLineClamp);
+
+test('a long name leaves a line for the number of its column', async () => {
+  const label = 'Security review took longer than the procurement window allowed';
+
+  jest.mocked(getArtifactScene).mockResolvedValue({
+    ...scene,
+    slides: [{
+      ...scene.slides[0],
+      elements: [{
+        id: 'chart', kind: 'chart', unit: '$', bounds: { x: 64, y: 280, width: 480, height: 345 },
+        items: [label, 'Other'].map((name, index) => ({ label: name, value: 125 + index, sourceId: name })),
+        font: 'Courier New', color: '243B53', accent: '35C9C8',
+      }],
+    }],
+  });
+  render(<Preview />);
+  const names = await screen.findAllByTitle(label);
+
+  expect(names).toHaveLength(2);
+  for (const name of names) {
+    const lines = linesOf(name);
+
+    expect(name.textContent).toBe(label);
+    expect(lines).toBeGreaterThan(0);
+    // The lines of the name, a gap of 4 px and the number.
+    expect((lines + 1) * 19.2 + 4).toBeLessThanOrEqual(Number(name.closest('foreignObject')!.getAttribute('height')));
   }
 });
 
