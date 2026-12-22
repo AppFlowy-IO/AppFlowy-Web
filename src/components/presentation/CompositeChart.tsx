@@ -89,9 +89,9 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const title = chartHeading(format, chart.unit);
   // A unit can be a full source-column heading. Let it wrap inside the
   // allocated chart frame before reserving space for the plot and legend.
-  const titleLines = Math.min(3, textLines(title, (width - 12) / 18.7));
+  const titleLines = Math.min(3, textLines(title, (width - 12) / 18.7, chart.font));
   const titleHeight = titleLines && titleLines * 23 + (legend ? 1 : 13);
-  const widestName = Math.max(...names.map((s) => textWidth(s) * TEXT + 30));
+  const widestName = Math.max(...names.map((s) => textWidth(s, chart.font) * TEXT + 28));
   // Names that do not fit side by side take more rows, down to one name in each.
   const legendRows = Math.ceil(series.length / Math.max(1, Math.floor(width / widestName)));
   const legendColumns = Math.ceil(series.length / legendRows);
@@ -105,14 +105,14 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
 
   // The exported chart writes a number at its bar, column or point, except where a second line
   // could cross it. There, and where it does not fit its bar or column, it is listed with its category.
-  const widest = Math.max(...numbers.flat().map(textWidth));
+  const widest = Math.max(...numbers.flat().map((number) => textWidth(number, chart.font)));
   const room = legend ? columnWidth : widthPerCategory;
   const labelled = kind === 'bar' || kind === 'column' || (kind === 'line' && !legend);
   const markSize = Math.min(TEXT, kind === 'bar' ? barHeight * 1.1 : (room - 4) / widest);
   const measured = series.length - Number(threshold);
   const fill = (j: number) => measured > 1 ? palette[j] : undefined;
   // A color key and a gap take 1.25 em beside each listed number. A single one is bold.
-  const listed = measured > 1 ? widest + 1.25 : widest * 1.15;
+  const listed = measured > 1 ? widest + 1.25 : Math.max(...numbers.flat().map((number) => textWidth(number, chart.font, 600)));
   // The numbers listed for a bar follow its name on one line, or on two when that is larger.
   const listSize = (rows: number) => horizontal
     ? Math.min(rowHeight / (rows + 1) / 1.15, (width * 0.42 - 18) / (Math.ceil(measured / rows) * listed))

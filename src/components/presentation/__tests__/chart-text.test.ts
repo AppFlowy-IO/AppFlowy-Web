@@ -85,18 +85,57 @@ describe('threshold', () => {
   });
 });
 
-// Measured in Chromium, in em, in the widest of Arial, Georgia, Verdana and Courier New.
-test.each([
-  ['$1,250,000,000', 8.4],
-  ['-$90,000', 4.8],
-  ['45.5%', 3.35],
-  ['100%', 2.98],
-  ['$12.5M', 3.75],
-  ['Average revenue per account 2025', 19.2],
-  // On a Mac a Chinese character is a little wider than it is high.
-  ['每个账户的平均收入（二〇二二年）', 16.31],
-])('the estimated width has room for %s', (text, measured) => {
-  expect(textWidth(text)).toBeGreaterThanOrEqual(measured);
+describe('width of a text', () => {
+  // Measured in Chromium, in em, in the widest of Arial, Georgia, Verdana and Courier New.
+  test.each([
+    ['$1,250,000,000', 8.4],
+    ['-$90,000', 4.8],
+    ['45.5%', 3.35],
+    ['100%', 2.98],
+    ['$12.5M', 3.75],
+    ['Average revenue per account 2025', 19.2],
+    // On a Mac a Chinese character is a little wider than it is high.
+    ['每个账户的平均收入（二〇二二年）', 16.31],
+  ])('the estimate without a canvas has room for %s', (text, measured) => {
+    expect(textWidth(text, 'Arial')).toBeGreaterThanOrEqual(measured);
+  });
+
+  test('a browser measures it in the font and the weight of the chart', () => {
+    const measured: string[] = [];
+    let font = 'the font before';
+    const context = {
+      save: jest.fn(),
+      restore: () => { font = 'the font before'; },
+      set font(value: string) { font = value; },
+      // Every character is half as wide as it is high.
+      measureText: (text: string) => ({ width: measured.push(font) && text.length * 8 }),
+    };
+    const getContext = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+
+    Object.defineProperty(window, 'CanvasRenderingContext2D', { configurable: true, value: class {} });
+    try {
+      jest.isolateModules(() => {
+        const browser = jest.requireActual<typeof import('../chart-text')>('../chart-text');
+
+        expect(browser.textWidth('$1,250', 'Source Serif 4')).toBeCloseTo(3 * 1.02);
+        expect(browser.textWidth('收入', 'Arial', 600)).toBeCloseTo(1.02);
+      });
+      expect(measured).toEqual(['400 16px "Source Serif 4", serif', '600 16px "Arial", sans-serif']);
+      // Safari keeps a font that stays set, also when the language of the page changes.
+      expect(font).toBe('the font before');
+
+      const [canvas] = getContext.mock.contexts as HTMLCanvasElement[];
+
+      expect(getContext).toHaveBeenCalledTimes(1);
+      // Only inside of the page does it have the language of the page.
+      expect(document.body.contains(canvas)).toBe(true);
+      expect(canvas.style.display).toBe('none');
+      canvas.remove();
+    } finally {
+      getContext.mockRestore();
+      Reflect.deleteProperty(window, 'CanvasRenderingContext2D');
+    }
+  });
 });
 
 // The estimate gives a letter 0.6 em, a digit 0.65 em and a Chinese character 1.03 em.
@@ -111,5 +150,5 @@ test.each([
   // No line begins with a comma, so "区" goes down with it.
   ['华北地区，华东区', 4.2, 3],
 ])('%p takes lines of %p em: %p', (text, width, lines) => {
-  expect(textLines(text, width)).toBe(lines);
+  expect(textLines(text, width, 'Arial')).toBe(lines);
 });

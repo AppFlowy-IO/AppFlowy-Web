@@ -1,13 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, Page, test } from '@playwright/test';
 
-test('a chart shows all of its numbers and names', async ({ page }, testInfo) => {
-  const errors: string[] = [];
-
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.route('**/presentation-chart-fixture', (route) =>
+/** Opens the charts, all in one font if it is given, on a page in this language. */
+async function open(page: Page, { font = '', lang = 'en' } = {}) {
+  await page.route('**/presentation-chart-fixture*', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: `<html><body><div id="root"></div><script type="module">
+      body: `<html lang="${lang}"><body><div id="root"></div><script type="module">
       import RefreshRuntime from '/@react-refresh';
       RefreshRuntime.injectIntoGlobalHook(window);
       window.$RefreshReg$ = () => {};
@@ -17,11 +15,13 @@ test('a chart shows all of its numbers and names', async ({ page }, testInfo) =>
     </script></body></html>`,
     })
   );
-  await page.goto('/presentation-chart-fixture');
+  await page.goto('/presentation-chart-fixture' + (font && '?font=' + font));
   await expect(page.locator('[data-chart] svg')).toHaveCount(32);
-  await page.screenshot({ path: testInfo.outputPath('charts.png'), fullPage: true });
+}
 
-  const faults = await page.evaluate(() =>
+/** Numbers that are broken or cut, and names without a whole line. */
+const faults = (page: Page) =>
+  page.evaluate(() =>
     [...document.querySelectorAll('[data-chart]')].flatMap((chart) => {
       const found: string[] = [];
       const report = (fault: string, text: string) =>
@@ -71,7 +71,20 @@ test('a chart shows all of its numbers and names', async ({ page }, testInfo) =>
     })
   );
 
-  expect(faults).toEqual([]);
+/** Sizes of all texts in a chart, in pixels. */
+const sizes = (page: Page, chart: string) =>
+  page
+    .locator(`[data-chart="${chart}"]`)
+    .locator('text, span')
+    .evaluateAll((all) => all.map((e) => parseFloat(getComputedStyle(e).fontSize)));
+
+test('a chart shows all of its numbers and names', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+
+  page.on('pageerror', (error) => errors.push(error.message));
+  await open(page);
+  await page.screenshot({ path: testInfo.outputPath('charts.png'), fullPage: true });
+  expect(await faults(page)).toEqual([]);
 
   // A name that needs more room than its box ends with an ellipsis and keeps its tooltip.
   const name = page.locator('[data-chart="bar-1-480"] [title^="Security review"]');
@@ -79,11 +92,28 @@ test('a chart shows all of its numbers and names', async ({ page }, testInfo) =>
   await expect(name).toHaveCSS('overflow', 'hidden');
   expect(await name.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   // Beside such thin bars the numbers would be too small to read.
-  const sizes = await page
-    .locator('[data-chart="bar-4-480"]')
-    .locator('text, span')
-    .evaluateAll((all) => all.map((e) => parseFloat(getComputedStyle(e).fontSize)));
-
-  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+  expect(Math.min(...(await sizes(page, 'bar-4-480')))).toBeGreaterThanOrEqual(12);
   expect(errors).toEqual([]);
 });
+
+test('the texts of a chart take only the room that they need in Arial', async ({ page }) => {
+  await open(page);
+  const rows = await page
+    .locator('[data-chart="column-4-405"] svg > g[transform]')
+    .evaluateAll((keys) => new Set(keys.map((key) => key.getAttribute('transform')?.split(' ')[1])).size);
+
+  // The four names fit side by side, and "$1,080,000" and its key fill their column.
+  expect(rows).toBe(1);
+  expect(Math.min(...(await sizes(page, 'column-4-405')))).toBeGreaterThan(9.5);
+});
+
+for (const { font, lang } of [
+  { font: 'Verdana', lang: 'en' },
+  { font: 'Courier New', lang: 'en' },
+  // No computer has this font. The language of the page chooses the one that stands in for it.
+  { font: 'Missing Serif', lang: 'ko-KR' },
+])
+  test(`charts in ${font} on a page in ${lang} show all of their numbers`, async ({ page }) => {
+    await open(page, { font, lang });
+    expect(await faults(page)).toEqual([]);
+  });

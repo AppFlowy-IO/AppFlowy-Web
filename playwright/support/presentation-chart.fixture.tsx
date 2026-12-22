@@ -11,6 +11,9 @@ import '@/components/presentation/presentation.css';
 
 type Chart = Extract<SceneElement, { kind: 'chart' }>;
 
+/** One font for all charts, instead of the usual fonts of slides. */
+const font = new URLSearchParams(window.location.search).get('font');
+
 const regions = [
   'Northern region',
   'Southern region',
@@ -73,7 +76,7 @@ function charts() {
         unit: shares ? '%' : '$',
         items,
         format,
-        font: 'Arial',
+        font: font ?? 'Arial',
         color: '243B53',
         accent: '454D85',
       };
@@ -95,6 +98,7 @@ const plain = [
 const elements = plain.map(
   ({ first, height, labels = [...regions.slice(0, 4), 'Other'], ...chart }, index): SceneElement => ({
     ...chart,
+    ...(font && { font }),
     id: 'plain-' + index,
     kind: 'chart',
     bounds: { x: (index % 2) * 640, y: Math.floor(index / 2) * 360, width: 480, height },

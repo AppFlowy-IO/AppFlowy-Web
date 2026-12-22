@@ -2,6 +2,8 @@
  * The names and numbers of a chart, by the rules of the exported chart (Cloud
  * `render/pptx/chart.rs`), so that the preview and PowerPoint say the same.
  */
+import { slideFontFamily } from './font-family';
+
 import type { ChartFormat, ChartItem } from './types';
 
 /** Percentages, multiples and currencies stand in every number. Any other unit is a word. */
@@ -97,21 +99,49 @@ export function thresholdName(name: string, number: string) {
 /** Widths in em that differ from most characters. East Asian characters are square, or 2% wider on a Mac. */
 const WIDTHS: [RegExp, number][] = [[/[\u2E80-\uFFEF]/, 1.03], [/[%M]/, 1.08], [/\d/, 0.65], [/[.,]/, 0.45]];
 
-/** Width in em, estimated for the wider of the fonts that slides use, such as Verdana and Courier. */
-export function textWidth(text: string) {
-  return Array.from(text).reduce((width, char) => width + (WIDTHS.find(([chars]) => chars.test(char))?.[1] ?? 0.6), 0);
+/** Undefined before the first text, and null where there is no canvas (jsdom). */
+let canvas: CanvasRenderingContext2D | null | undefined;
+
+/** Inside of the page, because its language chooses the font where the one of the slide is missing. */
+function hiddenCanvas() {
+  if (typeof CanvasRenderingContext2D === 'undefined') return null;
+  const element = document.createElement('canvas');
+
+  element.style.display = 'none';
+  document.body.append(element);
+  return element.getContext('2d');
+}
+
+/** Width in em, with 2% to spare, because the layout can need a little more than the canvas says. */
+export function textWidth(text: string, font: string, weight = 400) {
+  if (canvas === undefined) canvas = hiddenCanvas();
+  if (!canvas) {
+    // Estimated for the wider of the fonts that slides use, such as Verdana and Courier.
+    const width = Array.from(text).reduce((sum, char) => sum + (WIDTHS.find(([chars]) => chars.test(char))?.[1] ?? 0.6), 0);
+
+    return weight > 400 ? width * 1.15 : width;
+  }
+
+  // Safari keeps a font that stays set, also when the language of the page changes.
+  canvas.save();
+  // The usual size in a chart. Some fonts set small text wider.
+  canvas.font = `${weight} 16px ${slideFontFamily(font)}`;
+  const { width } = canvas.measureText(text);
+
+  canvas.restore();
+  return (width / 16) * 1.02;
 }
 
 /**
  * Lines that a text takes when each has room for `width` em. As in a browser, it wraps between
  * words and between East Asian characters, but not before a comma or another mark.
  */
-export function textLines(text: string, width: number) {
+export function textLines(text: string, width: number, font: string) {
   let lines = 0;
   let room = 0;
 
   for (const word of text.match(/[\u2E80-\uFFEF]\p{P}*\s*|[^\s\u2E80-\uFFEF]+\s*/gu) ?? []) {
-    const size = textWidth(word);
+    const size = textWidth(word, font);
 
     if (size > room) {
       // A word longer than a line breaks inside.
