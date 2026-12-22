@@ -1,5 +1,5 @@
-import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import i18next from 'i18next';
 
 import { mockResizeObserver } from '@/__mocks__/resizeObserver';
 import { setActiveRowPage } from '@/application/row-document/row-page-state';
@@ -12,6 +12,8 @@ import PresentationStudio from '../PresentationStudio';
 import PresentEntry from '../PresentEntry';
 import { artifactToDeck } from '../server-adapter';
 import { AUTOMATIC_STYLE } from '../automatic-style';
+
+import { MARKED_LANGUAGE, untranslated } from './marked-language';
 
 import type { Artifact, ServerSlidePlan, SourceEnvelope, Theme } from '../server-contract';
 import type { DeckScene } from '../server-scene';
@@ -177,7 +179,8 @@ beforeAll(() => {
     value: () => '00000000-0000-4000-8000-000000000001',
   });
 });
-beforeEach(() => {
+beforeEach(async () => {
+  await i18next.changeLanguage('en');
   jest.clearAllMocks();
   mockPermissions = allowed;
   mockOperations.loadView = mockLoadView;
@@ -410,6 +413,36 @@ test('PPT loading and settings stay in the same large dialog without an intermed
   expect(screen.getByRole('dialog', { name: 'Create presentation' })).toBe(dialog);
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(dialog.classList.contains('ps-ppt-preview-popover')).toBe(true);
+});
+
+test('the dialog has its texts from the locale files while it loads, after a failure, in the settings and without access', async () => {
+  let failLookup: (() => void) | undefined;
+
+  mockName = '頁';
+  mockRequest.mockImplementation((config) =>
+    config.url.endsWith('/decks') && !failLookup
+      ? new Promise((_resolve, reject) => {
+          failLookup = () => reject(new Error());
+        })
+      : mockWire(config)
+  );
+  await i18next.changeLanguage(MARKED_LANGUAGE);
+  const { rerender } = render(<PresentEntry viewId='document' slidesOnly />);
+
+  fireEvent.click(screen.getByRole('button', { name: /Generate AI ppt/ }));
+  await screen.findByText(/Loading saved presentation/);
+  expect(untranslated()).toEqual([]);
+  await waitFor(() => expect(failLookup).toBeDefined());
+  await act(async () => failLookup?.());
+  await screen.findByRole('alert');
+  expect(untranslated()).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+  await screen.findByRole('region', { name: /settings/ });
+  expect(untranslated()).toEqual([]);
+  mockPermissions = { canRead: false, canWrite: false, hasLoadedViewActionPermissions: true };
+  rerender(<PresentEntry viewId='document' slidesOnly />);
+  await screen.findByRole('alert');
+  expect(untranslated()).toEqual([]);
 });
 
 test('a rename keeps a document presentation on its slide and shows the new title', async () => {

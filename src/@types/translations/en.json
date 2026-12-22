@@ -6103,7 +6103,14 @@
       "imageUnavailable": "Image unavailable",
       "exit": "Exit presentation",
       "backToPreview": "Back to preview",
-      "keys": "← → to navigate · Esc to exit"
+      "keys": "← → to navigate · Esc to exit",
+      "opening": "Loading presentation…",
+      "loading": "Loading saved presentation…",
+      "openFailed": "Couldn’t open the presentation",
+      "loadFailed": "Couldn’t load your presentation",
+      "loadFailedHint": "Something went wrong while loading your saved presentation. Please try again.",
+      "backToPage": "Back to page",
+      "comparePlans": "Open workspace billing to compare plans."
     },
     "download": {
       "done": "PowerPoint downloaded. You can continue viewing and presenting this deck.",
@@ -6150,7 +6157,11 @@
         "audio": "Audio",
         "pdf": "PDF",
         "file": "File"
-      }
+      },
+      "notOnPage": "This source was not found in this page as it is now, so it cannot be opened from here.",
+      "cannotOpen": "This source cannot be opened from here.",
+      "notFoundNow": "Not found in this page as it is now.",
+      "contentUnavailable": "Source content is unavailable."
     },
     "fullscreen": {
       "enter": "Enter fullscreen",
@@ -6158,6 +6169,12 @@
       "unavailable": "Fullscreen is unavailable here. Open AppFlowy in a browser tab with fullscreen allowed.",
       "enterFailed": "Couldn’t enter fullscreen. Check your browser’s fullscreen permission and try again.",
       "exitFailed": "Couldn’t exit fullscreen. Check your browser’s fullscreen permission and try again."
+    },
+    "window": {
+      "preview": "Presentation preview",
+      "presentation": "AI presentation",
+      "closeSetup": "Close generation settings",
+      "closePreview": "Close presentation preview"
     }
   }
 }

@@ -1,4 +1,5 @@
 import Dialog from '@mui/material/Dialog';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,8 @@ export default function PresentationShell({
   paperClassName?: string;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
+
   return (
     <Dialog
       open
@@ -30,7 +33,7 @@ export default function PresentationShell({
       PaperProps={
         setup || preview
           ? {
-              'aria-label': setup ? 'Create presentation' : 'Presentation preview',
+              'aria-label': t(setup ? 'presentation.create' : 'presentation.window.preview'),
               className: 'ps-ppt-preview-popover',
               style: {
                 margin: 16,
@@ -42,7 +45,7 @@ export default function PresentationShell({
                 borderRadius: 16,
               },
             }
-          : { 'aria-label': 'AI presentation', className: paperClassName }
+          : { 'aria-label': t('presentation.window.presentation'), className: paperClassName }
       }
       BackdropProps={setup || preview ? { style: { background: 'var(--surface-overlay)' } } : undefined}
     >
@@ -50,7 +53,7 @@ export default function PresentationShell({
         <Button
           variant='ghost'
           size='icon'
-          aria-label={setup ? 'Close generation settings' : 'Close presentation preview'}
+          aria-label={t(setup ? 'presentation.window.closeSetup' : 'presentation.window.closePreview')}
           onClick={onClose}
           className='ps-ppt-preview-close'
         >

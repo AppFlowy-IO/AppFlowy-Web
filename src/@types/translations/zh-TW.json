@@ -2501,7 +2501,14 @@
       "imageUnavailable": "圖片無法使用",
       "exit": "結束放映",
       "backToPreview": "返回預覽",
-      "keys": "← → 切換 · Esc 結束"
+      "keys": "← → 切換 · Esc 結束",
+      "opening": "正在載入簡報…",
+      "loading": "正在載入已儲存的簡報…",
+      "openFailed": "無法開啟簡報",
+      "loadFailed": "無法載入你的簡報",
+      "loadFailedHint": "載入已儲存的簡報時發生問題。請再試一次。",
+      "backToPage": "返回頁面",
+      "comparePlans": "請開啟工作區的帳單設定來比較方案。"
     },
     "download": {
       "done": "PowerPoint 已下載。你可以繼續檢視和放映此簡報。",
@@ -2548,7 +2555,11 @@
         "audio": "音訊",
         "pdf": "PDF",
         "file": "檔案"
-      }
+      },
+      "notOnPage": "在目前的頁面中找不到此來源，因此無法從此處開啟。",
+      "cannotOpen": "無法從此處開啟此來源。",
+      "notFoundNow": "目前的頁面中找不到此來源。",
+      "contentUnavailable": "來源內容無法使用。"
     },
     "fullscreen": {
       "enter": "進入全螢幕",
@@ -2556,6 +2567,12 @@
       "unavailable": "此處無法使用全螢幕。請在允許全螢幕的瀏覽器分頁中開啟 AppFlowy。",
       "enterFailed": "無法進入全螢幕。請檢查瀏覽器的全螢幕權限後再試一次。",
       "exitFailed": "無法結束全螢幕。請檢查瀏覽器的全螢幕權限後再試一次。"
+    },
+    "window": {
+      "preview": "簡報預覽",
+      "presentation": "AI 簡報",
+      "closeSetup": "關閉產生設定",
+      "closePreview": "關閉簡報預覽"
     }
   },
   "inlineComment": {

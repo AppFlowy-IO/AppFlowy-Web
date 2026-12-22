@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { getActiveRowPage } from '@/application/row-document/row-page-state';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
@@ -51,6 +52,7 @@ export default function PresentationDialog({
   onClose,
   anchorEl,
 }: PresentationSourceProps & { mode: Mode; onClose: () => void; anchorEl?: HTMLElement | null }) {
+  const { t } = useTranslation();
   const view = useAppView(permissionViewId);
   const sourceView = useAppView(viewId);
   const rawCover = sourceView?.extra?.cover;
@@ -68,23 +70,24 @@ export default function PresentationDialog({
   const [readResult, setReadResult] = useState<{ identity: string; value: SourceRead }>();
   const read = readResult?.identity === identity ? readResult.value : undefined;
   const name = sourceView?.name;
-  const sourceTitle = useRef(title || name || 'Untitled');
+  const untitled = t('menuAppHeader.defaultNewPageName');
+  const sourceTitle = useRef(title || name || untitled);
 
-  sourceTitle.current = title || name || 'Untitled';
+  sourceTitle.current = title || name || untitled;
   const snapshot = useMemo(
     () =>
       read?.kind === 'document'
         ? snapshotFromSlate(
             viewId,
             // An empty row takes its title from the row, never from a view name.
-            title || read.rowTitle || (read.content && name) || 'Untitled',
+            title || read.rowTitle || (read.content && name) || untitled,
             read.content,
             isRow,
             read.properties,
             cover
           )
         : read?.snapshot,
-    [read, viewId, title, name, isRow, cover]
+    [read, viewId, title, name, untitled, isRow, cover]
   );
   const [error, setError] = useState('');
   const [setupPopover, setSetupPopover] = useState(false);
@@ -260,7 +263,7 @@ export default function PresentationDialog({
             mode === 'mindmap' ? (
               <MindMapLoading onClose={close} />
             ) : (
-              <PresentationLoading message='Loading presentation…' />
+              <PresentationLoading message={t('presentation.deck.opening')} />
             )
           }
         >
@@ -288,18 +291,18 @@ export default function PresentationDialog({
       ) : failure && !fullScreenFailure ? (
         <PresentationState
           variant='error'
-          title='Couldn’t open the presentation'
+          title={t('presentation.deck.openFailed')}
           message={failure}
           actions={
             <Button variant='outline' onClick={close}>
-              Back to page
+              {t('presentation.deck.backToPage')}
             </Button>
           }
         />
       ) : mode === 'mindmap' ? (
         <MindMapLoading onClose={close} />
       ) : (
-        <PresentationLoading message='Loading presentation…' onClose={mode === 'slides' ? undefined : close} />
+        <PresentationLoading message={t('presentation.deck.opening')} onClose={mode === 'slides' ? undefined : close} />
       )}
     </PresentationShell>
   );

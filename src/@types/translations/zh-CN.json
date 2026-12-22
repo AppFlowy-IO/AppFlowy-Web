@@ -2957,7 +2957,14 @@
       "imageUnavailable": "图片不可用",
       "exit": "退出演示",
       "backToPreview": "返回预览",
-      "keys": "← → 切换 · Esc 退出"
+      "keys": "← → 切换 · Esc 退出",
+      "opening": "正在加载演示文稿…",
+      "loading": "正在加载已保存的演示文稿…",
+      "openFailed": "无法打开演示文稿",
+      "loadFailed": "无法加载你的演示文稿",
+      "loadFailedHint": "加载已保存的演示文稿时出了点问题。请重试。",
+      "backToPage": "返回页面",
+      "comparePlans": "请打开工作区的账单设置来比较套餐。"
     },
     "download": {
       "done": "PowerPoint 已下载。你可以继续查看和演示此演示文稿。",
@@ -3004,7 +3011,11 @@
         "audio": "音频",
         "pdf": "PDF",
         "file": "文件"
-      }
+      },
+      "notOnPage": "在当前页面中找不到此来源，因此无法从此处打开。",
+      "cannotOpen": "无法从此处打开此来源。",
+      "notFoundNow": "当前页面中找不到此来源。",
+      "contentUnavailable": "来源内容不可用。"
     },
     "fullscreen": {
       "enter": "进入全屏",
@@ -3012,6 +3023,12 @@
       "unavailable": "此处无法使用全屏。请在允许全屏的浏览器标签页中打开 AppFlowy。",
       "enterFailed": "无法进入全屏。请检查浏览器的全屏权限后重试。",
       "exitFailed": "无法退出全屏。请检查浏览器的全屏权限后重试。"
+    },
+    "window": {
+      "preview": "演示文稿预览",
+      "presentation": "AI 演示文稿",
+      "closeSetup": "关闭生成设置",
+      "closePreview": "关闭演示文稿预览"
     }
   },
   "inlineComment": {

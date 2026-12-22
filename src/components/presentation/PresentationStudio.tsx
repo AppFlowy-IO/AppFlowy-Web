@@ -47,7 +47,7 @@ import PresentationLoading, { MindMapLoading, PresentationState } from './Presen
 import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
 import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
-import { describeSlideSources, slideSourceIds, type SourceDetails } from './slide-sources';
+import { describeSlideSources, slideSourceIds } from './slide-sources';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
 import { citedBy, readableMap, resolveCitations } from './source-citations';
@@ -110,12 +110,6 @@ const DEFAULT_OPTIONS: GenerationOptions = {
   instructions: '',
   includeProperties: true,
   allowWebSearch: false,
-};
-
-/** What a cited source says when the page, as it is now, does not have it. */
-const MISSING_SOURCE: SourceDetails = {
-  documentTitle: 'Source unavailable',
-  excerpt: 'Not found in this page as it is now.',
 };
 
 /** Key order is not part of a session payload's identity. */
@@ -308,7 +302,7 @@ export default function PresentationStudio({
     userId
   );
   const plan = activeDeck?.plan;
-  const upgrade = onUpgrade ?? (() => setNotice('Open workspace billing to compare plans.'));
+  const upgrade = onUpgrade ?? (() => setNotice(t('presentation.deck.comparePlans')));
 
   // Before paint, so the dialog never shows a frame of the full-size preview inside the setup popover.
   useLayoutEffect(() => {
@@ -865,11 +859,12 @@ export default function PresentationStudio({
 
     if (!snapshot.serverSource) return details;
     for (const id of currentMap?.nodes.flatMap((node) => node.sourceIds) ?? []) {
-      if (!details.has(id)) details.set(id, MISSING_SOURCE);
+      if (!details.has(id))
+        details.set(id, { documentTitle: t('presentation.source.missing'), excerpt: t('presentation.source.notFoundNow') });
     }
 
     return details;
-  }, [snapshot, pageSources, mapReferences, currentMap]);
+  }, [snapshot, pageSources, mapReferences, currentMap, t]);
   const mapSourceIdentities = useMemo(
     () => citedBy(sourceIdentities(snapshot), mapReferences),
     [snapshot, mapReferences]
@@ -1046,7 +1041,7 @@ export default function PresentationStudio({
                   generation.current?.abort();
                 }}
               >
-                Cancel
+                {t('button.cancel')}
               </Action>
             </Notice>
           )}
@@ -1054,21 +1049,21 @@ export default function PresentationStudio({
             loadFailed ? (
               <PresentationState
                 variant='error'
-                title='Couldn’t load your presentation'
-                message='Something went wrong while loading your saved presentation. Please try again.'
+                title={t('presentation.deck.loadFailed')}
+                message={t('presentation.deck.loadFailedHint')}
                 actions={
                   <>
                     {onClose && (
                       <Button variant='outline' onClick={onClose}>
-                        Back to page
+                        {t('presentation.deck.backToPage')}
                       </Button>
                     )}
-                    <Button onClick={() => setLoadAttempt((value) => value + 1)}>Retry</Button>
+                    <Button onClick={() => setLoadAttempt((value) => value + 1)}>{t('button.retry')}</Button>
                   </>
                 }
               />
             ) : (
-              <PresentationLoading message='Loading saved presentation…' />
+              <PresentationLoading message={t('presentation.deck.loading')} />
             )
           ) : (
             mode === 'slides' && (
@@ -1146,7 +1141,7 @@ export default function PresentationStudio({
                   exportAvailable={capabilities?.exportAvailable}
                   maxExportSlides={capabilities?.maxExportSlides}
                   onStatusRefresh={refreshStatus}
-                  onUpgrade={onUpgrade ?? (() => setNotice('Open workspace billing to compare plans.'))}
+                  onUpgrade={upgrade}
                   sourceChanged={sourceChanged}
                   loadingSources={!!needsSources && !sourceFailed}
                   onRetrySources={sourceFailed ? () => setFailedSourceKey(undefined) : undefined}
@@ -1242,8 +1237,8 @@ export default function PresentationStudio({
         <div className='ps-root ps-source-dialog'>
           <h2>{snapshot.title}</h2>
           <code>{sourceNode}</code>
-          <p>{String(selectedSource ?? 'Source content is unavailable.')}</p>
-          <Action onClick={() => setSourceNode(undefined)}>Back to preview</Action>
+          <p>{String(selectedSource ?? t('presentation.source.contentUnavailable'))}</p>
+          <Action onClick={() => setSourceNode(undefined)}>{t('presentation.deck.backToPreview')}</Action>
         </div>
       </Dialog>
       <Dialog
@@ -1253,15 +1248,11 @@ export default function PresentationStudio({
         fullWidth
       >
         <div className='ps-root ps-source-dialog'>
-          <h2>{MISSING_SOURCE.documentTitle}</h2>
-          <p>
-            {missingSource.pageRead
-              ? 'This source was not found in this page as it is now, so it cannot be opened from here.'
-              : 'This source cannot be opened from here.'}
-          </p>
+          <h2>{t('presentation.source.missing')}</h2>
+          <p>{t(missingSource.pageRead ? 'presentation.source.notOnPage' : 'presentation.source.cannotOpen')}</p>
           <Action onClick={() => setMissingSource((current) => ({ ...current, open: false }))}>
             <X size={14} />
-            Close
+            {t('button.close')}
           </Action>
         </div>
       </Dialog>

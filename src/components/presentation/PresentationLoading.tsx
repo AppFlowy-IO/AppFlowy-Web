@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { Children } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as ErrorIcon } from '@/assets/icons/error.svg';
 import { Button } from '@/components/ui/button';
@@ -14,13 +15,15 @@ const spinner =
 
 /** Fills a presentation surface while its content loads, so opening it shows nothing else first. */
 export default function PresentationLoading({ message, onClose }: { message: string; onClose?: () => void }) {
+  const { t } = useTranslation();
+
   return (
     <div className='flex h-full flex-col items-center justify-center gap-4'>
       <p role='status' className='flex items-center gap-2 text-sm text-text-primary'>
         <span aria-hidden='true' className={spinner} />
         {message}
       </p>
-      {onClose && <Button onClick={onClose}>Back to page</Button>}
+      {onClose && <Button onClick={onClose}>{t('presentation.deck.backToPage')}</Button>}
     </div>
   );
 }

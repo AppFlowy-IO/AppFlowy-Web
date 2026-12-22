@@ -3944,7 +3944,14 @@
       "imageUnavailable": "이미지를 표시할 수 없음",
       "exit": "발표 종료",
       "backToPreview": "미리보기로 돌아가기",
-      "keys": "← → 이동 · Esc 종료"
+      "keys": "← → 이동 · Esc 종료",
+      "opening": "프레젠테이션을 불러오는 중…",
+      "loading": "저장된 프레젠테이션을 불러오는 중…",
+      "openFailed": "프레젠테이션을 열 수 없음",
+      "loadFailed": "프레젠테이션을 불러올 수 없음",
+      "loadFailedHint": "저장된 프레젠테이션을 불러오는 중 문제가 발생했습니다. 다시 시도해 주세요.",
+      "backToPage": "페이지로 돌아가기",
+      "comparePlans": "플랜을 비교하려면 워크스페이스 결제 설정을 여세요."
     },
     "download": {
       "done": "PowerPoint를 다운로드했습니다. 이 프레젠테이션을 계속 보거나 발표할 수 있습니다.",
@@ -3991,7 +3998,11 @@
         "audio": "오디오",
         "pdf": "PDF",
         "file": "파일"
-      }
+      },
+      "notOnPage": "이 소스는 현재 페이지에서 찾을 수 없어 여기에서 열 수 없습니다.",
+      "cannotOpen": "이 소스는 여기에서 열 수 없습니다.",
+      "notFoundNow": "현재 페이지에서 찾을 수 없습니다.",
+      "contentUnavailable": "소스 내용을 표시할 수 없습니다."
     },
     "fullscreen": {
       "enter": "전체 화면으로 보기",
@@ -3999,6 +4010,12 @@
       "unavailable": "여기서는 전체 화면을 사용할 수 없습니다. 전체 화면이 허용된 브라우저 탭에서 AppFlowy를 여세요.",
       "enterFailed": "전체 화면으로 전환할 수 없습니다. 브라우저의 전체 화면 권한을 확인하고 다시 시도해 주세요.",
       "exitFailed": "전체 화면을 종료할 수 없습니다. 브라우저의 전체 화면 권한을 확인하고 다시 시도해 주세요."
+    },
+    "window": {
+      "preview": "프레젠테이션 미리보기",
+      "presentation": "AI 프레젠테이션",
+      "closeSetup": "생성 설정 닫기",
+      "closePreview": "미리보기 닫기"
     }
   },
   "inlineComment": {
