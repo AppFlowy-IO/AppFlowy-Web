@@ -229,6 +229,27 @@ test('Escape does not reach the presentation while a deletion runs, or after it 
   expect(errors).toEqual([]);
 });
 
+test('a double click in the menu neither answers nor closes the question that opens there', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const { errors, button, rows, dots, question } = await openPreview(page);
+
+  await button.click();
+  await expect(rows).toHaveCount(30);
+  // Playwright scrolls the list for a click while the list still opens. This waits until it is open.
+  await dots(LATEST).scrollIntoViewIfNeeded();
+  // The second click is beside the question for the first entry, and on its button "Delete" for the last one.
+  for (let version = LATEST; version > LATEST - 4; version--) {
+    await dots(version).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).dblclick({ delay: 40 });
+    await expect(question).toContainText(titleOf(version));
+    await expect(question).not.toHaveAttribute('aria-busy', 'true');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dots(version)).toBeFocused();
+  }
+
+  expect(errors).toEqual([]);
+});
+
 test('a deletion in a narrow window leaves the list where it is', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   const { errors, button, list, rows, dots, question } = await openPreview(page);

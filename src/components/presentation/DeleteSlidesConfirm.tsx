@@ -9,6 +9,9 @@ import { Progress } from '@/components/ui/progress';
 
 import { deletionProblem } from './slide-history';
 
+/** After this time, a click is not the second one of a double click any more. */
+const DOUBLE_CLICK_MS = 500;
+
 interface Props {
   title: string;
   date: string;
@@ -26,6 +29,15 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState('');
   const button = useRef<HTMLButtonElement>(null);
+  const [clickable, setClickable] = useState(false);
+
+  useEffect(() => {
+    // The pointer is still where the menu was, and "Delete" can open right below it. After a double click in the menu,
+    // the second click must not answer or close this question.
+    const timer = window.setTimeout(() => setClickable(true), DOUBLE_CLICK_MS);
+
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     // The disabled button loses the focus. The dialog behind this question would take it, and close with the next Escape.
@@ -53,6 +65,10 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
         overlayClassName='z-[1500]'
         closeLabel={t('button.close')}
         aria-busy={deleting}
+        style={clickable ? undefined : { pointerEvents: 'none' }}
+        onPointerDownOutside={(event) => {
+          if (!clickable) event.preventDefault();
+        }}
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>

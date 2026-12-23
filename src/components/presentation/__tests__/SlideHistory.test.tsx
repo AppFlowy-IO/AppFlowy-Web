@@ -972,6 +972,34 @@ describe('a deletion', () => {
     await settle();
   });
 
+  test('is neither answered nor called off by the second click of a double click in the menu', async () => {
+    const takesClicks = () => question()!.style.pointerEvents !== 'none';
+    const pressBeside = () => fireEvent.pointerDown(document.querySelector('[data-slot=dialog-overlay]')!);
+    const pass = (time: number) => act(() => { jest.advanceTimersByTime(time); });
+
+    await open();
+    await openList();
+    await openMenu('A shorter plan');
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(items()[1]);
+      pass(499);
+      expect(takesClicks()).toBe(false);
+      pressBeside();
+      expect(question()).toBeTruthy();
+      pass(1);
+      expect(takesClicks()).toBe(true);
+      pressBeside();
+      expect(question()).toBeNull();
+      expect(list()).toBeTruthy();
+      pass(1);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    expect(deletions()).toEqual([]);
+  });
+
   test('keeps the keyboard in the question while it runs and after a failure', async () => {
     let fail: (reason: unknown) => void = () => undefined;
 
