@@ -75,7 +75,7 @@ export async function deleteSlides(scope: PresentationScope, version: VersionedI
 /** Why slides could not be deleted. For a template or a source, the server's codes mean something else. */
 export function deletionProblem(error: unknown): string {
   if (error instanceof PresentationAPIError && error.code === 'ARTIFACT_IN_USE') return presentationMessage('slidesInUse');
-  if (error instanceof PresentationAPIError && error.status === 403) return presentationMessage('slidesNotYours');
+  if (error instanceof PresentationAPIError && error.status === 403) return presentationMessage('slidesAccess');
   return error instanceof Error ? error.message : presentationMessage('general');
 }
 

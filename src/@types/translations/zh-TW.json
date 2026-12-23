@@ -2364,7 +2364,7 @@
     "aiNotLicensed": "此伺服器未提供 AI 功能。",
     "itemInUse": "已儲存的簡報仍在使用此項目。請先刪除這些簡報。",
     "slidesInUse": "正在根據此版本產生新的投影片，或正在下載此版本。請幾分鐘後再試一次。",
-    "slidesNotYours": "只有建立這些投影片的成員或工作區擁有者才能刪除它們。",
+    "slidesAccess": "你已沒有刪除這些投影片的權限。請聯絡工作區擁有者刪除。",
     "templateTooLarge": "此 PowerPoint 範本過大。請選擇較小的檔案。",
     "templateTooComplex": "此範本過於複雜。請選擇投影片和物件較少的範本。",
     "templateUploadSlow": "上傳時間過長。請檢查網路連線後再試一次。",

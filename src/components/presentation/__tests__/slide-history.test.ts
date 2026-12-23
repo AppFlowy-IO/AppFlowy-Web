@@ -171,7 +171,7 @@ describe('a deletion', () => {
 
   test.each([
     ['the version is in use', refusal(409, 'ARTIFACT_IN_USE'), /^New slides are being made from this version, or it is being downloaded/],
-    ['the member may not do it any more', refusal(403, 'SOURCE_ACCESS_DENIED'), /^Only the member who made these slides or a workspace owner/],
+    ['the member may not do it any more', refusal(403, 'SOURCE_ACCESS_DENIED'), /^You no longer have permission to delete these slides/],
     // A server without the route does not say that the version is gone.
     ['the server does not know the route', refusal(404), /^We couldn't find this content/],
     ['the server is busy', refusal(503, 'POOL_EXHAUSTED'), /^Something went wrong/],
