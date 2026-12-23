@@ -11,9 +11,9 @@ jest.mock('@/components/_shared/cutsom-icon', () => ({ CustomIconPopover: () => 
 jest.mock('@/components/_shared/view-icon/PageIcon', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/view-meta/AddIconCover', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/view-meta/ViewCover', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/components/editor/EditorContext', () => ({ EditorContextProvider: ({ children }: any) => children }));
+jest.mock('@/components/editor/EditorContext', () => ({ EditorContextProvider: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('@/components/editor/components/leaf/mention/MentionLeaf', () => ({
-  MentionLeaf: ({ mention, children }: any) => (
+  MentionLeaf: ({ mention, children }: { mention?: { date?: string }; children: React.ReactNode }) => (
     <span data-testid={mention ? 'mention' : undefined} data-date={mention?.date}>
       {children}
     </span>
@@ -23,6 +23,7 @@ jest.mock('@/components/editor/components/panels/mention-panel/MentionPanel', ()
   MentionPanel: ({ include }: { include: string[] }) => {
     mockEditor = jest.requireActual('slate-react').useSlateStatic();
     const { activePanel } = jest.requireActual('@/components/editor/components/panels/Panels.hooks').usePanelContext();
+
     return activePanel === 'mention' ? <div data-testid='mention-choices'>{include.join(',')}</div> : null;
   },
 }));
@@ -45,6 +46,7 @@ const props = {
   extra: { database_id: 'records', title_rich_text: stored },
   updatePage,
 };
+
 function heading(options: Partial<ViewMetaProps> = {}, canWrite = true) {
   const context = { workspaceId: 'workspace', canWrite } as ViewComponentProps;
 
@@ -133,4 +135,69 @@ it('drops a pending draft on permission loss without sending a rename', async ()
   await screen.findByText('Launch');
   expect(document.querySelector('[contenteditable=true]')).toBeNull();
   expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('keeps an unfinished search private across debounce, blur and unmount', async () => {
+  const updatePageName = jest.fn().mockResolvedValue(undefined);
+  const { unmount } = render(heading({ name: 'Launch ', extra: null, updatePageName }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText('@');
+  });
+  await screen.findByTestId('mention-choices');
+  await act(async () => { mockEditor!.insertText('TestQuery'); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 750)); });
+  expect(screen.queryByTestId('mention-choices')).toBeTruthy();
+  fireEvent.blur(title);
+  unmount();
+  expect(updatePageName).not.toHaveBeenCalled();
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('opens the mention picker after an amount in a plain heading', async () => {
+  render(heading({ name: 'Budget $500 ', extra: null }));
+  await screen.findByTestId('page-title-input');
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText('@');
+  });
+  expect(await screen.findByTestId('mention-choices')).toBeTruthy();
+});
+
+it('submits a queued rename once after an earlier request fails during navigation', async () => {
+  let rejectFirst!: (error: Error) => void;
+  const updatePageName = jest.fn().mockReturnValueOnce(new Promise((_, reject) => { rejectFirst = reject; }));
+  const { unmount } = render(heading({ name: 'Launch', extra: null, updatePageName }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText(' notes');
+  });
+  fireEvent.blur(title);
+  await waitFor(() => expect(updatePageName).toHaveBeenCalledTimes(1));
+  await act(async () => { mockEditor!.insertText(' v2'); });
+  unmount();
+  await act(async () => { rejectFirst(new Error('offline')); });
+  expect(updatePageName.mock.calls).toEqual([['database', 'Launch notes'], ['database', 'Launch notes v2']]);
+});
+
+it('copies permission-safe page and person labels after reopening a heading', async () => {
+  const text = 'Launch @Person @Page';
+  const delta = [
+    { insert: 'Launch ' },
+    { insert: '@', attributes: { mention: { type: 'person', person_id: 'hidden-person-id' } } },
+    { insert: ' ' },
+    { insert: '@', attributes: { mention: { type: 'page', page_id: 'hidden-page-id' } } },
+  ];
+
+  render(heading({ name: text, extra: { ...props.extra, title_rich_text: JSON.stringify({ v: 1, text, delta }) } }));
+  await screen.findByTestId('page-title-input');
+  await act(async () => { Transforms.select(mockEditor!, Editor.range(mockEditor!, [])); });
+  const setData = jest.fn();
+
+  mockEditor!.setFragmentData({ setData } as unknown as DataTransfer);
+  expect(setData).toHaveBeenLastCalledWith('text/plain', 'Launch @grid.field.personFieldName @editor.page');
 });

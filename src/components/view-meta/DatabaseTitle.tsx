@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createEditor, Editor, Transforms } from 'slate';
 import { HistoryEditor, withHistory } from 'slate-history';
@@ -59,9 +59,17 @@ function TitleInput({
   autoFocus,
   onFocus,
   flush,
-}: Pick<TitleProps, 'viewId' | 'readOnly' | 'autoFocus' | 'onFocus'> & { flush: () => void }) {
+  onSearchChange,
+}: Pick<TitleProps, 'viewId' | 'readOnly' | 'autoFocus' | 'onFocus'> & {
+  flush: () => void;
+  onSearchChange: (active: boolean) => void;
+}) {
   const { t } = useTranslation();
   const { activePanel } = usePanelContext();
+
+  useLayoutEffect(() => {
+    onSearchChange(activePanel === PanelType.Mention);
+  }, [activePanel, onSearchChange]);
 
   return (
     <>
@@ -96,8 +104,16 @@ export default function DatabaseTitle(props: TitleProps) {
   const { t } = useTranslation();
   const incoming = useMemo(() => readDatabaseTitle(name, extra?.title_rich_text), [name, extra?.title_rich_text]);
   const readOnly = props.readOnly || incoming.newer;
+  const current = useRef({ ...props, readOnly, t });
   const [editor] = useState(() => {
-    const value = withRichTextCell(withReact(withHistory(createEditor())), { singleLine: true, inlineMarkdown: false });
+    const value = withRichTextCell(withReact(withHistory(createEditor())), {
+      singleLine: true,
+      inlineMarkdown: false,
+      plainTextOf: (delta) => encodeDatabaseTitle(delta, {
+        page: current.current.t('editor.page'),
+        person: current.current.t('grid.field.personFieldName'),
+      }).name,
+    });
 
     // The title only accepts plain clipboard text. Other editors can put
     // equations, links and unrelated formatting in an AppFlowy fragment.
@@ -108,7 +124,7 @@ export default function DatabaseTitle(props: TitleProps) {
     return Object.assign(value, { flushLocalChanges: () => undefined });
   });
   const [initial] = useState(() => richTextToSlateValue(incoming.delta));
-  const current = useRef({ ...props, readOnly, t });
+  const searching = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const dirty = useRef(false);
   const pending = useRef<string[]>([]);
@@ -121,7 +137,7 @@ export default function DatabaseTitle(props: TitleProps) {
   // sidebar or a different client invalidates stale formatting on read.
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
-    if (saving.current || !dirty.current) return;
+    if (searching.current || saving.current || !dirty.current) return;
     const { updatePage, updatePageName, viewId, readOnly, extra, icon, t } = current.current;
 
     if (readOnly || !updatePage) return;
@@ -148,15 +164,31 @@ export default function DatabaseTitle(props: TitleProps) {
       }
     } catch {
       pending.current = pending.current.filter((item) => item !== key);
-      dirty.current = true;
       notify.error(t('grid.row.textSaveFailed'));
-      return;
+      // A newer draft may already have blurred or unmounted. Only that
+      // draft gets an immediate attempt. Otherwise wait for the next edit.
+      if (!dirty.current) {
+        dirty.current = true;
+        return;
+      }
     } finally {
       saving.current = false;
     }
 
     if (dirty.current) void flush();
   }, [editor]);
+
+  const scheduleSave = useCallback(() => {
+    clearTimeout(timer.current);
+    if (dirty.current && !searching.current) timer.current = setTimeout(() => void flush(), 650);
+  }, [flush]);
+
+  // The picker inserts its search into Slate temporarily. The shared
+  // outline must never receive the query during debounce, blur or unmount.
+  const onSearchChange = useCallback((active: boolean) => {
+    searching.current = active;
+    scheduleSave();
+  }, [scheduleSave]);
 
   useEffect(
     () => () => {
@@ -213,17 +245,17 @@ export default function DatabaseTitle(props: TitleProps) {
           dirty.current =
             richTextDeltaKey(slateValueToRichText(nodes)) !== richTextDeltaKey(incoming.delta) ||
             pending.current.length > 0;
-          clearTimeout(timer.current);
-          if (dirty.current) timer.current = setTimeout(() => void flush(), 650);
+          scheduleSave();
         }}
       >
-        <PanelProvider editor={editor} triggers={triggers} triggerAtWordStart>
+        <PanelProvider editor={editor} triggers={triggers} triggerAtWordStart inlineEquations={false}>
           <TitleInput
             viewId={viewId}
             readOnly={readOnly}
             autoFocus={props.autoFocus}
             onFocus={props.onFocus}
             flush={flush}
+            onSearchChange={onSearchChange}
           />
         </PanelProvider>
       </Slate>
