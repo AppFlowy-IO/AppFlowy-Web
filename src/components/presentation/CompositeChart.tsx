@@ -1,4 +1,4 @@
-import { chartCategories, chartHeading, chartNumbers, isThreshold, textLines, textWidth, thresholdName } from './chart-text';
+import { axisNumbers, chartCategories, chartHeading, chartNumbers, isThreshold, textLines, textWidth, thresholdName } from './chart-text';
 import { slideFontFamily } from './font-family';
 
 import type { SceneElement } from './server-scene';
@@ -62,6 +62,7 @@ function ringPart(center: { x: number; y: number }, outer: number, inner: number
 /** Editable V6 charts use the plot and data allocated by the server. */
 export function CompositeChart({ chart, format }: { chart: Chart; format: ChartFormat }) {
   const { width, height } = chart.bounds;
+  const valueAxis = chart.value_axis;
   const { kind, name } = format;
   const series = [{ name, items: chart.items }, ...format.series];
   // Only historical scenes lack the six series colors selected for this deck.
@@ -82,8 +83,8 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const names = series.map((s, i) => threshold && i === last ? thresholdName(s.name, print(s.items[0].value)) : s.name);
   const numbers = values.map((row) => row.slice(0, threshold ? last : undefined).map(print));
   const scale = stacked ? sums : values.flat();
-  const min = Math.min(0, ...scale);
-  const max = Math.max(0, ...scale);
+  const min = valueAxis?.from ?? Math.min(0, ...scale);
+  const max = valueAxis?.to ?? Math.max(0, ...scale);
   const span = max - min || 1;
   const n = labels.length;
   const title = chartHeading(format, chart.unit);
@@ -100,11 +101,15 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const plot = height - header;
   const rowHeight = plot / n;
   const barHeight = rowHeight * 0.68 / (stacked ? 1 : series.length);
-  const widthPerCategory = width / n;
+  // The numbers of the axis start where the title does, and the plot follows them.
+  const steps = valueAxis ? axisNumbers(valueAxis) : [];
+  const left = valueAxis ? 6 + Math.max(...steps.map((step) => textWidth(print(step), chart.font))) * TEXT + 8 : 0;
+  const widthPerCategory = (width - left) / n;
   const columnWidth = widthPerCategory * 0.7 / (series.length - Number(combo));
 
   // The exported chart writes a number at its bar, column or point, except where a second line
-  // could cross it. There, and where it does not fit its bar or column, it is listed with its category.
+  // could cross it. There, and where it does not fit its bar or column, it is listed with its
+  // category, unless the chart has an axis to read it from.
   const widest = Math.max(...numbers.flat().map((number) => textWidth(number, chart.font)));
   const room = legend ? columnWidth : widthPerCategory;
   const labelled = kind === 'bar' || kind === 'column' || (kind === 'line' && !legend);
@@ -122,7 +127,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const atMark = labelled && (markSize >= SMALLEST_NUMBER ||
     (kind !== 'line' && markSize >= Math.max(listSize(1), listSize(2))));
   const barSpace = width * 0.57 - (atMark ? widest * markSize + 10 : 0);
-  const count = atMark ? 0 : measured;
+  const count = atMark || valueAxis ? 0 : measured;
   const listRows = count && (listSize(2) > listSize(1) ? 2 : 1);
   const rowLine = Math.min(LINE, rowHeight / (listRows + 1));
 
@@ -134,7 +139,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const axisLine = Math.min(LINE, (axis - 6) / (count + 1));
   const bottom = header + plot - axis;
   const below = atMark && min < 0 ? LINE : 0;
-  const x = (i: number) => widthPerCategory * (i + 0.5);
+  const x = (i: number) => left + widthPerCategory * (i + 0.5);
   // The last series shares the exact zero baseline and value scale of the columns.
   const y = (v: number) => bottom - below - (Math.max(0, plot - axis - below - 26) * (v - min)) / span;
   const baseline = y(0);
@@ -180,6 +185,15 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
         </g>
       ))}
       {(min < 0 || combo) && <line x1={0} x2={width} y1={baseline} y2={baseline} stroke={ink} />}
+      {steps.map((step, i) => (
+        <g key={i}>
+          {/* A grid would run through the numbers at the points. The line where the axis starts stays. */}
+          {(i === 0 || !atMark) && (
+            <line x1={left} x2={width} y1={y(step)} y2={y(step)} stroke={ink} strokeOpacity={i === 0 ? 0.35 : 0.15} />
+          )}
+          <text x={left - 8} y={y(step)} dy='0.35em' textAnchor='end'>{print(step)}</text>
+        </g>
+      ))}
       {kind === 'line' && lines}
       {labels.map((label, i) => {
         const row = header + rowHeight * i;
@@ -254,7 +268,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
       })}
       {combo && lines}
       {vertical && (
-        <foreignObject x={0} y={bottom + 6} width={width} height={axis - 6}>
+        <foreignObject x={left} y={bottom + 6} width={width - left} height={axis - 6}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(' + n + ', minmax(0, 1fr))', textAlign: 'center', color: ink,
             fontSize: axisLine / 1.15, lineHeight: axisLine + 'px' }}>
             {labels.map((label, i) => <Name key={i} name={label} lines={(axis - 6) / axisLine - count} align='center' />)}

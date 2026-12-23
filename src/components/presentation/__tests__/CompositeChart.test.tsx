@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 
 import { CompositeChart } from '../CompositeChart';
 
-import type { SceneElement } from '../server-scene';
+import type { ChartAxis, SceneElement } from '../server-scene';
 import type { ChartFormat, ChartItem } from '../types';
 
 type Chart = Extract<SceneElement, { kind: 'chart' }>;
@@ -11,8 +11,9 @@ const point = (label: string, value: number, sourceId = label + value): ChartIte
 
 function draw(kind: ChartFormat['kind'], options: {
   unit?: string; names?: string[]; categories?: string[]; rows: number[][]; limit?: [string, number]; width?: number; height?: number;
+  axis?: ChartAxis;
 }) {
-  const { unit = '', names = ['Won', 'Lost', 'Open', 'Paused'], rows, limit, width = 480, height = 300 } = options;
+  const { unit = '', names = ['Won', 'Lost', 'Open', 'Paused'], rows, limit, width = 480, height = 300, axis } = options;
   const categories = options.categories ?? rows[0].map((_, index) => 'Q' + (index + 1));
   const [items, ...more] = rows.map((row) => row.map((value, index) => point(categories[index], value)));
   const series = more.map((values, index) => ({ name: names[index + 1], items: values }));
@@ -21,7 +22,7 @@ function draw(kind: ChartFormat['kind'], options: {
   const format: ChartFormat = { kind, name: names[0], series };
   const chart: Chart = {
     id: 'chart', kind: 'chart', format, unit, items, bounds: { x: 0, y: 0, width, height }, font: 'Arial', color: '243B53',
-    accent: '454D85', palette: ['454D85', 'B4532A', '2F7D77', '7A5BB5', 'A8466D', '5B7BA6'],
+    accent: '454D85', palette: ['454D85', 'B4532A', '2F7D77', '7A5BB5', 'A8466D', '5B7BA6'], value_axis: axis,
   };
   const { container } = render(<CompositeChart chart={chart} format={format} />);
   const svg = container.querySelector('svg')!;
@@ -197,6 +198,40 @@ test('a line chart lists wide numbers, which its line could cross', () => {
 
   expect(svg.querySelectorAll('text')).toHaveLength(0);
   expect(texts).toContain('$955,000');
+});
+
+describe('a line chart with a value axis', () => {
+  const place = (node: Element, attribute: string) => Number(node.getAttribute(attribute));
+
+  test('starts where the scene says and has a number at every step', () => {
+    const { svg } = draw('line', { unit: '%', rows: [[62, 66, 71, 74]], axis: { from: 55, to: 75, step: 5 } });
+    const numbers = [...svg.querySelectorAll('text[text-anchor="end"]')];
+    const [start, end] = [numbers[0], numbers[4]].map((number) => place(number, 'y'));
+    const points = [...svg.querySelectorAll('circle')].map((point) => place(point, 'cy'));
+    const lines = [...svg.querySelectorAll('line')];
+
+    expect(numbers.map((number) => number.textContent)).toEqual(['55%', '60%', '65%', '70%', '75%']);
+    [62, 66, 71, 74].forEach((value, index) => expect(points[index]).toBeCloseTo(start + ((value - 55) / 20) * (end - start)));
+    // The points have their numbers, so there is no grid.
+    expect(svg.textContent).toContain('62%');
+    expect(lines.map((line) => place(line, 'y1'))).toEqual([start]);
+    // The names stand below the plot and not below the numbers of the axis.
+    expect(place(svg.querySelector('[title="Q1"]')!.closest('foreignObject')!, 'x')).toBe(place(lines[0], 'x1'));
+    expect(place(lines[0], 'x1')).toBeGreaterThan(place(numbers[0], 'x'));
+  });
+
+  test.each([
+    { rows: [[62, 66, 71, 74], [58, 63, 64, 69]], axis: { from: 50, to: 75, step: 5 }, numbers: ['50', '55', '60', '65', '70', '75'] },
+    // These are too wide for their points.
+    { rows: [[2620000, 2650000, 2710000, 2640000, 2690000, 2740000]], axis: { from: 2500000, to: 2800000, step: 100000 },
+      numbers: ['2,500,000', '2,600,000', '2,700,000', '2,800,000'] },
+  ])('has a grid instead of a list when its points have no numbers: $numbers', ({ rows, axis, numbers }) => {
+    const { svg } = draw('line', { rows, axis, width: 380 });
+
+    expect([...svg.querySelectorAll('text')].map((text) => text.textContent)).toEqual(numbers);
+    expect(svg.querySelectorAll('line')).toHaveLength(numbers.length);
+    expect(svg.querySelector('[title="Q1"]')!.closest('foreignObject')!.textContent).toMatch(/^(Q\d)+$/);
+  });
 });
 
 test.each([

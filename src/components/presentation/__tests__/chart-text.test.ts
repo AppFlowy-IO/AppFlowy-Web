@@ -1,4 +1,4 @@
-import { chartCategories, chartHeading, chartNumbers, isThreshold, textLines, textWidth } from '../chart-text';
+import { axisNumbers, chartCategories, chartHeading, chartNumbers, isThreshold, textLines, textWidth } from '../chart-text';
 
 import type { ChartFormat, ChartItem } from '../types';
 
@@ -37,6 +37,11 @@ describe('numbers of a chart', () => {
     // One share among the numbers is enough.
     expect(values.map(chartNumbers('%', shares))).toEqual(expected);
     expect(values.map(chartNumbers('%', [item('Q1', values[0]), shares[1]]))).toEqual(expected);
+  });
+
+  test('those of an axis have no noise of a calculation', () => {
+    expect(axisNumbers({ from: 0.55, to: 0.75, step: 0.05 })).toEqual([0.55, 0.6, 0.65, 0.7, 0.75]);
+    expect(axisNumbers({ from: 1100000, to: 1300000, step: 100000 })).toEqual([1100000, 1200000, 1300000]);
   });
 });
 

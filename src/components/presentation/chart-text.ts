@@ -4,6 +4,7 @@
  */
 import { slideFontFamily } from './font-family';
 
+import type { ChartAxis } from './server-scene';
 import type { ChartFormat, ChartItem } from './types';
 
 /** Percentages, multiples and currencies stand in every number. Any other unit is a word. */
@@ -50,6 +51,11 @@ export function chartNumbers(unit: string, items: ChartItem[]) {
   const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: places ?? 0, maximumFractionDigits: places ?? 20 });
 
   return (value: number) => (value < 0 ? '-' : '') + prefix + number.format(Math.abs(value)) + suffix;
+}
+
+/** The numbers of a value axis from its start, without the noise of floating point: 0.55 + 0.05 is 0.6000000000000001. */
+export function axisNumbers({ from, to, step }: ChartAxis) {
+  return Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => Number((from + i * step).toPrecision(12)));
 }
 
 /**
