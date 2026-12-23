@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const theme = {
   id: 'paper', name: 'Paper', description: '', color: '#112233', background: '#FFFFFF',
@@ -14,11 +14,12 @@ const titleOf = (version: number) => (version === LATEST ? 'Open the harbour caf
 /** A page with one deck that was generated many times. Everything is answered here; no live AI or user data. */
 async function openPreview(page: Page) {
   const errors: string[] = [];
+  let versions = Array.from({ length: LATEST }, (_, index) => LATEST - index);
 
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/presentation/**', async (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
-    const version = Number(searchParams.get('version')) || LATEST;
+    const version = Number(searchParams.get('version')) || versions[0];
     const createdAt = new Date(Date.UTC(2026, 11, 23) - (LATEST - version) * 3_600_000).toISOString();
     const reply = (data: unknown) => route.fulfill({ json: { code: 0, data } });
     const slides = ['Why now', 'Who does what'].map((title, index) => ({
@@ -26,16 +27,20 @@ async function openPreview(page: Page) {
     }));
 
     if (pathname.endsWith('/slides/history')) {
-      const start = Number(searchParams.get('after') ?? 0);
-      const end = Math.min(LATEST, start + Number(searchParams.get('limit')));
+      const after = Number(searchParams.get('after') ?? LATEST + 1);
+      const read = versions.filter((number) => number < after).slice(0, Number(searchParams.get('limit')));
 
       return reply({
-        items: Array.from({ length: end - start }, (_, index) => LATEST - start - index).map((number) => ({
-          id: 'deck', version: number, latest: number === LATEST, title: titleOf(number), slideCount: 2, pageIds: ['page'],
-          createdAt: new Date(Date.UTC(2026, 11, 23) - (LATEST - number) * 3_600_000).toISOString(), edit: false, own: true,
+        items: read.map((number) => ({
+          id: 'deck', version: number, latest: number === versions[0], title: titleOf(number), slideCount: 2, pageIds: ['page'],
+          createdAt: new Date(Date.UTC(2026, 11, 23) - (LATEST - number) * 3_600_000).toISOString(), edit: false, own: true, canDelete: true,
         })),
-        nextCursor: end < LATEST ? String(end) : null,
+        nextCursor: read.at(-1) === versions.at(-1) ? null : String(read.at(-1)),
       });
+    }
+    if (route.request().method() === 'DELETE') {
+      versions = versions.filter((number) => !pathname.endsWith(`/artifacts/deck/versions/${number}`));
+      return reply({ deleted: true });
     }
     if (pathname.endsWith('/status')) return reply({
       schemaVersion: 1, promptBundleVersion: 'test', plan: 'paid', isPro: true,
@@ -82,6 +87,8 @@ async function openPreview(page: Page) {
     list,
     button: page.getByRole('button', { name: 'History', exact: true }),
     rows: list.locator('.ps-history-row > button:first-child'),
+    dots: (version: number) => list.getByRole('button', { name: `More · ${titleOf(version)} · ` }),
+    question: page.getByRole('dialog', { name: 'Delete these slides?' }),
   };
 }
 
@@ -146,5 +153,80 @@ test('the list reads on while it scrolls, and nothing leaves a narrow window', a
     expect(x).toBeGreaterThanOrEqual(0);
     expect(x + width).toBeLessThanOrEqual(360);
   }
+  expect(errors).toEqual([]);
+});
+
+test('the keyboard deletes one version after the other, and Escape closes one layer at a time', async ({ page }) => {
+  const { errors, button, list, rows, dots, question } = await openPreview(page);
+  // A layer that opened a moment ago can miss the first Escape. A person presses it again.
+  const escape = (layer: Locator) => expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(layer).toHaveCount(0, { timeout: 1_000 });
+  }).toPass();
+  const askToDelete = async () => {
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Download' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(question.getByRole('button', { name: 'Cancel' })).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  };
+
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(30);
+  await page.keyboard.press('Tab');
+  await expect(dots(LATEST)).toBeFocused();
+  for (const version of [LATEST, LATEST - 1]) {
+    await askToDelete();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(question).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: titleOf(version - 1), level: 2 })).toBeVisible();
+    await expect(rows.first()).toContainText('Latest');
+    await expect(dots(version - 1)).toBeFocused();
+  }
+
+  await askToDelete();
+  await escape(question);
+  await expect(dots(LATEST - 2)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Download' })).toBeFocused();
+  await escape(page.getByRole('menu'));
+  await expect(dots(LATEST - 2)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Reopen presentation' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a deletion in a narrow window leaves the list where it is', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  const { errors, button, list, rows, dots, question } = await openPreview(page);
+  const version = LATEST - 15;
+
+  await button.click();
+  await expect(rows).toHaveCount(30);
+  await dots(version).scrollIntoViewIfNeeded();
+  const top = await list.evaluate((element) => element.scrollTop);
+
+  expect(top).toBeGreaterThan(0);
+  await dots(version).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  const box = (await question.boundingBox())!;
+
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  await question.getByRole('button', { name: 'Delete' }).click();
+  await expect(question).toHaveCount(0);
+  await expect(rows).toHaveCount(29);
+  await expect(dots(version)).toHaveCount(0);
+  await expect(dots(version - 1)).toBeFocused();
+  expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
+  // The version on the screen is another one, so it stays.
+  await expect(page.getByRole('heading', { name: titleOf(LATEST), level: 2 })).toBeVisible();
   expect(errors).toEqual([]);
 });
