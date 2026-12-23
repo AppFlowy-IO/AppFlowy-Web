@@ -64,6 +64,7 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
         className='ps-delete-slides z-[1500] overflow-y-auto'
         overlayClassName='z-[1500]'
         closeLabel={t('button.close')}
+        showCloseButton={!deleting}
         aria-busy={deleting}
         style={clickable ? undefined : { pointerEvents: 'none' }}
         onPointerDownOutside={(event) => {

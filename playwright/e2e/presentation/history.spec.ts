@@ -223,10 +223,15 @@ test('Escape does not reach the presentation while a deletion runs, or after it 
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await question.getByRole('button', { name: 'Delete' }).click();
   await expect(question).toBeFocused();
+  // Nothing can close the question now, so nothing looks as if it could.
+  await expect(question.getByRole('button', { name: 'Close' })).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await expect(question).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(question).toHaveAttribute('aria-busy', 'true');
   refuse();
   await expect(question.getByRole('alert')).toContainText('New slides are being made from this version');
+  await expect(question.getByRole('button', { name: 'Close' })).toBeVisible();
   await expect(question.getByRole('button', { name: 'Delete' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(question).toHaveCount(0);
