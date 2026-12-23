@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 
 import { DatabaseContextState } from '@/application/database-yjs';
 import { publishedDatabasePayload } from '@/application/publish-snapshot/__fixtures__/published-page-snapshots';
@@ -140,6 +140,13 @@ describe('DatabaseContent', () => {
     expect(queryByTestId('database')).toBeTruthy();
     rerender(<DatabaseContent {...props} access={{ settled: false, canRead: false }} />);
     expect(queryByTestId('database')).toBeNull();
+    const retryPermission = jest.fn();
+
+    rerender(<DatabaseContent {...props} access={{ settled: false, canRead: false, retryPermission }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/Could not check access/)).toBeTruthy();
+    fireEvent.click(getByText('Retry'));
+    expect(retryPermission).toHaveBeenCalledTimes(1);
     rerender(<DatabaseContent {...props} access={{ settled: true, canRead: false }} />);
     expect(queryByTestId('database')).toBeNull();
     expect(getByText(/permission to view/)).toBeTruthy();

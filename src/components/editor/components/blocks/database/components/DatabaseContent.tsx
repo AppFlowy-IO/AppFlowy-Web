@@ -88,7 +88,8 @@ export const DatabaseContent = ({
   // A permission change can arrive while a valid local doc is still in
   // memory. Unmount its rows, previews and editors immediately on denial.
   const denied = noAccess || (access?.settled && access.canRead === false);
-  const canRender = !denied && access?.settled !== false;
+  const retryPermission = !denied && !isPublishVariant ? access?.retryPermission : undefined;
+  const canRender = !denied && !retryPermission && access?.settled !== false;
 
   if (canRender && selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
     const initialRowMap = isPublishVariant ? getPublishedDatabaseRenderRowMap(doc) : undefined;
@@ -149,6 +150,17 @@ export const DatabaseContent = ({
         return t('error.generalError');
     }
   };
+
+  if (retryPermission) {
+    return (
+      <div role='alert' className='flex items-center justify-center gap-2 py-10 text-text-secondary'>
+        {t('document.inlineDatabase.permissionCheckFailed', 'Could not check access to this database.')}
+        <button type='button' className='underline' onClick={retryPermission}>
+          {t('button.retry', 'Retry')}
+        </button>
+      </div>
+    );
+  }
 
   const showError = notFound || denied || deletionStatus === 'inTrash' || deletionStatus === 'deleted';
 
