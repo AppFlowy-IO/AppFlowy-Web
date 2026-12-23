@@ -63,10 +63,10 @@ The three dots of an entry open a menu. **Download** opens the dialog of **Expor
 version without showing it.
 
 The list costs nothing until it opens. Once the deck is on the screen, one question for two entries
-tells whether there is anything earlier, and nothing waits for the answer. With one result, or on an
-older server that answers 404, the button stays hidden. The list reads 30 entries at a time while it
-scrolls, and starts again from the top when its cursor has expired. A deck from Share has no
-**History**, because it can come from another page.
+tells whether there is a history, and nothing waits for the answer. On an older server that answers
+404 the button stays hidden. The list reads 30 entries at a time while it scrolls, and starts again
+from the top when its cursor has expired. A deck from Share has no **History**, because it can come
+from another page.
 
 The session selects the deck that opens. Opening a deck saves it there and moves the session's
 `updatedAt`. Saved settings do not move that date. A deck of the signed-in member that is newer

@@ -1,6 +1,6 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import { findEarlierSlides, readSlideHistory, type SlideHistoryRows } from '../slide-history';
+import { findSlideHistory, readSlideHistory, type SlideHistoryRows } from '../slide-history';
 
 import type { SlideHistoryEntry } from '../server-contract';
 
@@ -40,39 +40,45 @@ const range = (from: number, to: number) => Array.from({ length: from - to + 1 }
 
 beforeEach(() => mockRequest.mockReset());
 
-describe('the first entries of a page with more than one result', () => {
-  test('two entries of this page are enough to tell', async () => {
+describe('the first entries of a page', () => {
+  test('are the newest two', async () => {
     serve(40);
-    expect(await findEarlierSlides(scope, signal)).toEqual([expect.objectContaining({ version: 40 }), expect.objectContaining({ version: 39 })]);
+    expect(await findSlideHistory(scope, signal)).toEqual([expect.objectContaining({ version: 40 }), expect.objectContaining({ version: 39 })]);
     expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
       url: '/api/presentation/workspace/slides/history', params: { pageId: 'page', after: undefined, limit: 2 }, signal,
     }));
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
 
-  test.each([0, 1])('with %i results there is nothing earlier', async (total) => {
-    serve(total);
-    expect(await findEarlierSlides(scope, signal)).toBeUndefined();
-    expect(mockRequest).toHaveBeenCalledTimes(1);
+  test('can be a single one', async () => {
+    serve(1);
+    expect(await findSlideHistory(scope, signal)).toEqual([expect.objectContaining({ version: 1 })]);
+    serve(0);
+    expect(await findSlideHistory(scope, signal)).toBeUndefined();
+    expect(mockRequest).toHaveBeenCalledTimes(2);
   });
 
   test('entries that the member cannot read count neither as a result nor as the end', async () => {
     serve(5, [0, 1, 2]);
-    expect(await findEarlierSlides(scope, signal)).toHaveLength(2);
+    expect(await findSlideHistory(scope, signal)).toHaveLength(2);
     expect(requests()).toEqual([
       { pageId: 'page', after: undefined, limit: 2 },
       { pageId: 'page', after: 'cursor2', limit: 100 },
     ]);
-    serve(5, [0, 2, 3, 4]);
-    expect(await findEarlierSlides(scope, signal)).toBeUndefined();
+    // One that the member can read is enough.
+    serve(5, [0]);
+    expect(await findSlideHistory(scope, signal)).toHaveLength(1);
+    expect(requests()).toHaveLength(1);
+    serve(5, range(4, 0));
+    expect(await findSlideHistory(scope, signal)).toBeUndefined();
   });
 
   test('a server without the route has no history, while any other failure leaves it open', async () => {
     mockRequest.mockRejectedValue(refusal(404));
-    expect(await findEarlierSlides(scope, signal)).toBeUndefined();
+    expect(await findSlideHistory(scope, signal)).toBeUndefined();
     for (const failure of [refusal(503), refusal(500, 'STORE_FAILED'), { isAxiosError: true }]) {
       mockRequest.mockRejectedValue(failure);
-      expect(await findEarlierSlides(scope, signal)).toEqual([]);
+      expect(await findSlideHistory(scope, signal)).toEqual([]);
     }
   });
 
@@ -83,7 +89,7 @@ describe('the first entries of a page with more than one result', () => {
       closed.abort();
       throw refusal(404);
     });
-    await expect(findEarlierSlides(scope, closed.signal)).rejects.toThrow();
+    await expect(findSlideHistory(scope, closed.signal)).rejects.toThrow();
   });
 });
 

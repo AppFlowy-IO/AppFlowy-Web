@@ -17,10 +17,10 @@ export interface SlideHistoryRows {
 }
 
 /**
- * The first entries of a page that has more than one result, else undefined. Two entries are enough to tell, so the
- * whole list waits until somebody opens it. After a failure nobody knows, and the list itself can try again.
+ * The first two entries, or undefined for a page without a result. They are enough to tell, so the whole list waits
+ * until somebody opens it. After a failure nobody knows, and the list itself can try again.
  */
-export async function findEarlierSlides(scope: PresentationScope, signal: AbortSignal): Promise<SlideHistoryEntry[] | undefined> {
+export async function findSlideHistory(scope: PresentationScope, signal: AbortSignal): Promise<SlideHistoryEntry[] | undefined> {
   const entries: SlideHistoryEntry[] = [];
   let after: string | undefined;
 
@@ -31,14 +31,14 @@ export async function findEarlierSlides(scope: PresentationScope, signal: AbortS
 
       entries.push(...page.items);
       after = page.nextCursor ?? undefined;
-    } while (entries.length < 2 && after);
+    } while (!entries.length && after);
   } catch (error) {
     if (signal.aborted) throw error;
     // A server without a history answers 404.
     return error instanceof PresentationAPIError && error.status === 404 ? undefined : entries;
   }
 
-  return entries.length > 1 ? entries : undefined;
+  return entries.length ? entries : undefined;
 }
 
 /** The known rows with the next ones, or the first rows if none are known. */

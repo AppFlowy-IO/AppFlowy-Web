@@ -27,7 +27,7 @@ import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
 import { isSameVersion, type Version } from './slide-history';
-import SlideHistory, { EarlierVersion, useEarlierSlides, useVersionDate, type SlideHistoryActions } from './SlideHistory';
+import SlideHistory, { EarlierVersion, useSlideHistory, useVersionDate, type SlideHistoryActions } from './SlideHistory';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
 import {
@@ -198,7 +198,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       element.scrollTop = element.scrollLeft = 0;
     });
   }, [activeDeck?.id, activeDeck?.version]);
-  const earlierSlides = useEarlierSlides(scope, stage === 'preview' ? history?.pageDeck : undefined);
+  const knownHistory = useSlideHistory(scope, stage === 'preview' ? history?.pageDeck : undefined);
   const selectedIndex = Math.min(index, Math.max(0, (plan?.slides.length ?? 1) - 1));
   const slide = plan?.slides[selectedIndex];
   const sceneSlide = scene?.slides.find((item) => item.id === slide?.id);
@@ -326,11 +326,11 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               </p>
             </div>
             <div className='ps-preview-actions' role='group' aria-label={t('presentation.deck.actions')}>
-              {history && scope && activeDeck && earlierSlides && (
+              {history && scope && activeDeck && knownHistory && (
                 <SlideHistory
                   {...history}
                   scope={scope}
-                  entries={earlierSlides}
+                  entries={knownHistory}
                   shown={activeDeck}
                   onDownload={exportReady ? openDownload : undefined}
                 />

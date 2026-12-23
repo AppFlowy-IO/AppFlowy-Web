@@ -211,10 +211,11 @@ test('a deck that was opened from Share, perhaps of another page, has no history
 });
 
 describe('the button', () => {
-  test('is hidden while the page has one result only', async () => {
+  test('stands there for a single result too, which has a menu as well', async () => {
     results = [results[0]];
     await open();
-    expect(history()).toBeNull();
+    await openList();
+    expect(rows()).toEqual(['Open in May Latest 3 slides · Dec 23, 2:05 PM']);
   });
 
   test('is hidden when the server does not know the route', async () => {

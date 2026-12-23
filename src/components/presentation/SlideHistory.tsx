@@ -14,7 +14,7 @@ import { useAppLocale } from '@/i18n/useAppLocale';
 import { loadSavedDeck, PresentationAPIError } from './presentation-client';
 import { spinner } from './PresentationLoading';
 import {
-  findEarlierSlides, isSameVersion, readSlideHistory, versionKey, type SlideHistoryRows, type Version,
+  findSlideHistory, isSameVersion, readSlideHistory, versionKey, type SlideHistoryRows, type Version,
 } from './slide-history';
 
 import type { PresentationScope, SlideHistoryEntry } from './server-contract';
@@ -44,10 +44,10 @@ const inlineLink = 'p-0 text-[length:inherit] leading-[inherit]';
 const isLater = (a: Pick<SavedDeck, 'createdAt'>, b: Pick<SavedDeck, 'createdAt'>) => Date.parse(a.createdAt) > Date.parse(b.createdAt);
 
 /**
- * The newest entries of a page that has something earlier to show. It asks once for each deck that the page opens with,
- * after that deck is on the screen, and nothing waits for the answer.
+ * The newest entries of a page that has a history. It asks once for each deck that the page opens with, after that deck
+ * is on the screen, and nothing waits for the answer.
  */
-export function useEarlierSlides(scope?: PresentationScope, pageDeck?: Version): SlideHistoryEntry[] | undefined {
+export function useSlideHistory(scope?: PresentationScope, pageDeck?: Version): SlideHistoryEntry[] | undefined {
   const [known, setKnown] = useState<{ key: string; entries?: SlideHistoryEntry[] }>();
   const key = scope && pageDeck && [scope.workspaceId, scope.pageId, versionKey(pageDeck)].join(':');
   const due = !!key && known?.key !== key;
@@ -56,11 +56,11 @@ export function useEarlierSlides(scope?: PresentationScope, pageDeck?: Version):
     if (!due || !scope) return;
     const controller = new AbortController();
 
-    findEarlierSlides(scope, controller.signal).then((entries) => setKnown({ key, entries })).catch(() => undefined);
+    findSlideHistory(scope, controller.signal).then((entries) => setKnown({ key, entries })).catch(() => undefined);
     return () => controller.abort();
   }, [due, key, scope]);
 
-  // The rows from before another deck are out of date. That there are several stays true.
+  // The rows from before another deck are out of date. That there are some stays true.
   return due && known?.entries ? [] : known?.entries;
 }
 
