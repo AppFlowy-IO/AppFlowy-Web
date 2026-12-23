@@ -1,4 +1,4 @@
-import { t as translate } from 'i18next';
+import { getFixedT, type TFunction } from 'i18next';
 
 import { cellText } from './server-adapter';
 import { numberSourceIds } from './source-numbering';
@@ -20,6 +20,7 @@ export interface SlideSourceReference extends SourceDetails {
   number: number;
 }
 
+const translate: TFunction = getFixedT(null, 'translation');
 const excerptLimit = 320;
 const excerpt = (text: string) =>
   text.length > excerptLimit ? `${text.slice(0, excerptLimit).trimEnd()}…` : text;

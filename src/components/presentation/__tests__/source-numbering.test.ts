@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { indexMap } from '../mindmap-layout';
 import { numberSlideSources } from '../slide-sources';
 import { numberSourceIds, sourceIdentities, uniqueNumberedSources } from '../source-numbering';
