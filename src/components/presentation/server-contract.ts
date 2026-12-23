@@ -150,6 +150,8 @@ export interface SlideHistoryEntry extends VersionedId {
   own: boolean;
   /** This member's own vote. An older server does not send it. */
   rating?: DeckFeedback['rating'];
+  /** This member made it, or owns the workspace. An older server does not send it, and cannot delete one version. */
+  canDelete?: boolean;
 }
 export interface SlideHistoryPage { items: SlideHistoryEntry[]; nextCursor: string | null; }
 export interface PresentationSession {

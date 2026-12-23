@@ -167,6 +167,9 @@ export const saveDeckFeedback = (scope: WorkspaceScope, id: string, { version, r
 
 export const listSlideHistory = (scope: PresentationScope, after?: string, limit = 30, signal?: AbortSignal) =>
   presentationRequest<SlideHistoryPage>({ url: `${base(scope)}/slides/history`, params: { pageId: scope.pageId, after, limit }, signal });
+/** Deletes one version of a deck for everybody. The version before it becomes the current one, if it was that. */
+export const deleteDeckVersion = (scope: WorkspaceScope, { id, version }: VersionedId) =>
+  presentationRequest<{ deleted: true }>({ url: `${base(scope)}/artifacts/${segment(id)}/versions/${version}`, method: 'DELETE' });
 
 export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, requestId: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');

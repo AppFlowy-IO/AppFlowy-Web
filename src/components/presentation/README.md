@@ -39,6 +39,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
 | List every result of a page, also the replaced versions | `GET /slides/history`, newest first, paged by `nextCursor` |
+| Delete one result for everybody | `DELETE /artifacts/{id}/versions/{version}` |
 | Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download`; the browser names the file after the deck |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.

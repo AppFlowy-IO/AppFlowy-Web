@@ -1,6 +1,8 @@
 import type { AxiosRequestConfig } from 'axios';
 
-import { findSlideHistory, readSlideHistory, type SlideHistoryRows } from '../slide-history';
+import {
+  deleteSlides, deletionProblem, findSlideHistory, readSlideHistory, withoutDeleted, type SlideHistoryRows,
+} from '../slide-history';
 
 import type { SlideHistoryEntry } from '../server-contract';
 
@@ -148,5 +150,64 @@ describe('the rows of the list', () => {
     mockRequest.mockRejectedValue(refusal(503));
     await expect(readSlideHistory(scope, signal, rows)).rejects.toMatchObject({ status: 503 });
     await expect(readSlideHistory(scope, signal)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe('a deletion', () => {
+  const version = { id: 'deck/1', version: 3 };
+
+  test('names the version', async () => {
+    mockRequest.mockResolvedValue({ status: 200, headers: {}, data: { code: 0, data: { deleted: true } } });
+    await deleteSlides(scope, version);
+    expect(mockRequest.mock.calls).toEqual([[expect.objectContaining({
+      method: 'DELETE', url: '/api/presentation/workspace/artifacts/deck%2F1/versions/3',
+    })]]);
+  });
+
+  test('is done when somebody else has deleted the version before', async () => {
+    mockRequest.mockRejectedValue(refusal(404, 'RESOURCE_NOT_FOUND'));
+    await expect(deleteSlides(scope, version)).resolves.toBeUndefined();
+  });
+
+  test.each([
+    ['the version is in use', refusal(409, 'ARTIFACT_IN_USE'), /^New slides are being made from this version, or it is being downloaded/],
+    ['the member may not do it any more', refusal(403, 'SOURCE_ACCESS_DENIED'), /^Only the member who made these slides or a workspace owner/],
+    // A server without the route does not say that the version is gone.
+    ['the server does not know the route', refusal(404), /^We couldn't find this content/],
+    ['the server is busy', refusal(503, 'POOL_EXHAUSTED'), /^Something went wrong/],
+    ['there is no connection', { isAxiosError: true }, /^We couldn’t connect to AppFlowy/],
+  ])('fails with a reason when %s', async (_, failure, reason) => {
+    mockRequest.mockRejectedValue(failure);
+    const error = await deleteSlides(scope, version).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(deletionProblem(error)).toMatch(reason);
+  });
+});
+
+describe('the rows without the deleted versions', () => {
+  const entry = (id: string, version: number, latest = false) => ({ id, version, latest }) as SlideHistoryEntry;
+  const left = (rows: SlideHistoryEntry[], ...deleted: SlideHistoryEntry[]) =>
+    withoutDeleted(rows, deleted).map(({ id, version, latest }) => `${id}${version}${latest ? ' latest' : ''}`);
+  const rows = [entry('a', 5, true), entry('b', 2, true), entry('a', 4), entry('b', 1), entry('a', 2)];
+
+  test('are the same rows after any other deletion', () => {
+    expect(withoutDeleted(rows, [])).toBe(rows);
+    expect(left(rows, entry('a', 4))).toEqual(['a5 latest', 'b2 latest', 'b1', 'a2']);
+    // The latest version can be one that the member cannot read. The server does not list it then.
+    expect(left([entry('a', 4), entry('a', 2)], entry('a', 4))).toEqual(['a2']);
+  });
+
+  test('name the version before the latest one as the latest of its deck', () => {
+    expect(left(rows, entry('a', 5, true))).toEqual(['b2 latest', 'a4 latest', 'b1', 'a2']);
+    expect(left(rows, entry('b', 2, true), entry('b', 1, true))).toEqual(['a5 latest', 'a4', 'a2']);
+    // One after the other, whichever goes first.
+    expect(left(rows, entry('a', 5, true), entry('a', 4, true))).toEqual(['b2 latest', 'b1', 'a2 latest']);
+    expect(left(rows, entry('a', 4), entry('a', 5, true))).toEqual(['b2 latest', 'b1', 'a2 latest']);
+  });
+
+  test('stay as the server sends them after the deletion', () => {
+    // Somebody has made version 6 meanwhile, which this member cannot read.
+    expect(left([entry('a', 4), entry('a', 2)], entry('a', 5, true))).toEqual(['a4', 'a2']);
   });
 });

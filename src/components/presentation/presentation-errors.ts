@@ -74,6 +74,8 @@ export const PRESENTATION_MESSAGES = {
   aiModelUnavailable: 'The AI model for this request is not available right now. Please try again.',
   aiNotLicensed: 'AI features are not available on this server.',
   itemInUse: 'Saved presentations still use this item. Delete them before deleting it.',
+  slidesInUse: 'New slides are being made from this version, or it is being downloaded. Please try again in a few minutes.',
+  slidesNotYours: 'Only the member who made these slides or a workspace owner can delete them.',
   templateTooLarge: 'This PowerPoint template is too large. Choose a smaller file.',
   templateTooComplex: 'This template is too complex. Choose one with fewer slides and objects.',
   templateInvalid: 'We couldn’t import this template. Choose a valid .pptx or .potx file.',
