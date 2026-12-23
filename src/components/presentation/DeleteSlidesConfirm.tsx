@@ -61,7 +61,7 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
       <DialogContent
         size='sm'
         container={container}
-        className='ps-delete-slides z-[1500]'
+        className='ps-delete-slides z-[1500] overflow-y-auto'
         overlayClassName='z-[1500]'
         closeLabel={t('button.close')}
         aria-busy={deleting}

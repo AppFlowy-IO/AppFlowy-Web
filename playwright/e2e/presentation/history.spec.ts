@@ -9,7 +9,13 @@ const options = {
   tone: 'auto', contentDensity: 'auto', reviewOutline: false, includeProperties: false, templateReuse: 'auto',
 };
 const LATEST = 45;
-const titleOf = (version: number) => (version === LATEST ? 'Open the harbour café in May' : `Harbour café, draft ${version}`);
+/** Its title is as long as the server allows. */
+const LONG = LATEST - 2;
+const titleOf = (version: number) => {
+  if (version === LONG) return 'A plan for the new café at the harbour, '.repeat(10).slice(0, 399);
+  return version === LATEST ? 'Open the harbour café in May' : `Harbour café, draft ${version}`;
+};
+const IN_USE = { status: 409, json: { code: 1008, message: 'In use', reason: 'ARTIFACT_IN_USE', retryable: false } };
 
 /** A page with one deck that was generated many times. Everything is answered here; no live AI or user data. */
 async function openPreview(page: Page) {
@@ -210,7 +216,7 @@ test('Escape does not reach the presentation while a deletion runs, or after it 
 
   await page.route('**/artifacts/deck/versions/*', async (route) => {
     await refused;
-    await route.fulfill({ status: 409, json: { code: 1008, message: 'In use', reason: 'ARTIFACT_IN_USE', retryable: false } });
+    await route.fulfill(IN_USE);
   });
   await button.click();
   await dots(LATEST).click();
@@ -245,6 +251,31 @@ test('a double click in the menu neither answers nor closes the question that op
     await expect(question).not.toHaveAttribute('aria-busy', 'true');
     await question.getByRole('button', { name: 'Cancel' }).click();
     await expect(dots(version)).toBeFocused();
+  }
+
+  expect(errors).toEqual([]);
+});
+
+test('the question about a very long title scrolls in a low window', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  const { errors, button, dots, question } = await openPreview(page);
+
+  await page.route('**/artifacts/deck/versions/*', (route) => route.fulfill(IN_USE));
+  await button.click();
+  await dots(LONG).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await question.getByRole('button', { name: 'Delete' }).click();
+  await expect(question.getByRole('alert')).toBeVisible();
+  const box = (await question.boundingBox())!;
+
+  for (const name of ['Close', 'Delete', 'Cancel']) {
+    const answer = question.getByRole('button', { name });
+
+    await answer.scrollIntoViewIfNeeded();
+    const { y, height } = (await answer.boundingBox())!;
+
+    expect(y).toBeGreaterThanOrEqual(box.y);
+    expect(y + height).toBeLessThanOrEqual(box.y + box.height);
   }
 
   expect(errors).toEqual([]);
