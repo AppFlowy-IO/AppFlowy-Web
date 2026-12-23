@@ -2198,6 +2198,10 @@
   border: 0;
 }
 
+/* The list of the other results gives the focus back to its button, which has to show it. */
+#body .ps-preview-heading button:focus-visible {
+  @apply outline outline-2 outline-offset-2 outline-border-theme-thick;
+}
 /* The rows in the list of the other results of a page. */
 #body .ps-history li > button {
   @apply grid w-full items-center gap-x-2 rounded-300 px-2 py-1.5 text-left hover:bg-fill-content-hover;
