@@ -32,9 +32,10 @@ const mockData = {
   emptyEvents: [{ rowId: 'pending', title: 'Unscheduled task', allDay: true }],
 };
 let mockReadOnly = true;
+let mockCalendarWrite = false;
 
 jest.mock('@/application/database-yjs', () => ({
-  useDatabaseContext: () => ({ navigateToRow: mockOpen, onRendered: mockRendered, canWrite: !mockReadOnly }),
+  useDatabaseContext: () => ({ navigateToRow: mockOpen, onRendered: mockRendered, canWrite: !mockReadOnly || mockCalendarWrite, canEditMobileCalendar: mockCalendarWrite }),
   useCalendarEventsSelector: () => mockData,
   useCalendarLayoutSetting: () => ({ fieldId: 'due', firstDayOfWeek: 1 }),
   useCreateCalendarEvent: () => mockCreate,
@@ -56,6 +57,7 @@ beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 18, 12));
   jest.clearAllMocks();
   mockReadOnly = true;
+  mockCalendarWrite = false;
   mockData.loading = false;
   mockData.failed = false;
 });
@@ -63,6 +65,13 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 const tap = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+
+it('offers event actions while the surrounding editor stays read-only on mobile', () => {
+  mockCalendarWrite = true;
+  render(<Calendar />);
+  expect(screen.getByRole('button', { name: 'Add event' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+});
 
 it('browses a crowded day, a three-day range and an undated row without write controls', () => {
   render(<Calendar />);

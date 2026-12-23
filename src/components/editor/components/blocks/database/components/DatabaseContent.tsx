@@ -46,6 +46,7 @@ interface DatabaseContentProps {
   permissionSource?: DatabaseRowPeekSource['permissionSource'];
   databaseReadOnly: boolean;
   databaseCanWrite: boolean;
+  canEditMobileCalendar?: boolean;
   databaseCanShare: boolean;
   fixedHeight?: number;
   onRendered?: () => void;
@@ -79,6 +80,7 @@ export const DatabaseContent = ({
   permissionSource,
   databaseReadOnly,
   databaseCanWrite,
+  canEditMobileCalendar,
   databaseCanShare,
   fixedHeight = EMBEDDED_DATABASE_FIXED_HEIGHT,
   onRendered,
@@ -107,6 +109,7 @@ export const DatabaseContent = ({
           embeddedPermissionSource={permissionSource}
           readOnly={databaseReadOnly}
           canWrite={databaseCanWrite}
+          canEditMobileCalendar={databaseCanWrite && canEditMobileCalendar}
           canShare={databaseCanShare}
           workspaceId={workspaceId}
           doc={doc}

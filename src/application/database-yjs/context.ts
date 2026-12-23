@@ -59,6 +59,8 @@ export interface DatabaseContextState {
   canComment?: boolean;
   /** Canonical server write permission, independent from database UI state. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server permission to change sharing and public Form access. */
   canShare?: boolean;
   databaseDoc: YDoc;

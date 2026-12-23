@@ -412,6 +412,13 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
               }}
               databaseReadOnly={databasePermissions.readOnly}
               databaseCanWrite={databasePermissions.canWrite}
+              canEditMobileCalendar={
+                context.canEditMobileCalendar &&
+                !!viewMeta &&
+                !viewMeta.is_locked &&
+                !viewMeta.children?.find((view) => view.view_id === selectedViewId)?.is_locked &&
+                !editor.isElementReadOnly(node as unknown as Element)
+              }
               databaseCanShare={databasePermissions.canShare}
               // EditorContextState shares common fields with DatabaseContextState but not all
               // The missing fields (databaseDoc, databasePageId, activeViewId, rowMap) are

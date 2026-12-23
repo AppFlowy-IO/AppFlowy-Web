@@ -24,13 +24,15 @@ const fullDate = (date: Dayjs) => date.toDate().toLocaleDateString(undefined, { 
 
 export function MobileCalendar() {
   const { t } = useTranslation();
-  const { navigateToRow, canWrite, onRendered } = useDatabaseContext();
+  const { navigateToRow, canWrite, canEditMobileCalendar, onRendered } = useDatabaseContext();
   const readOnly = useReadOnly();
   const setting = useCalendarLayoutSetting();
   const fieldId = setting?.fieldId ?? '';
   const { field } = useFieldSelector(fieldId);
   const editable =
-    !readOnly && canWrite !== false && !!field && Number(field.get(YjsDatabaseKey.type)) === FieldType.DateTime;
+    ((!readOnly && canWrite !== false) || (canEditMobileCalendar && canWrite)) &&
+    !!field &&
+    Number(field.get(YjsDatabaseKey.type)) === FieldType.DateTime;
   const { events, emptyEvents, loading, failed, retry } = useCalendarEventsSelector();
   const [selected, select] = useState(() => dayjs().startOf('day'));
   const month = selected.format('YYYY-MM');

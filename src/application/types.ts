@@ -2560,6 +2560,8 @@ export interface ViewComponentProps {
   canComment?: boolean;
   /** Canonical server write permission, independent from locks/mobile UI. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission. Never infer this from editability. */
   canShare?: boolean;
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;

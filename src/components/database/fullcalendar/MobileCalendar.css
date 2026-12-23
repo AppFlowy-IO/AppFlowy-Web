@@ -1,5 +1,7 @@
 .mobile-calendar {
   width: 100%;
+  min-height: 0;
+  overflow-y: auto;
   max-width: 44rem;
   margin-inline: auto;
   white-space: normal;

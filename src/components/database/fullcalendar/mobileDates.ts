@@ -41,13 +41,25 @@ export function moveCalendarEvent(event: CalendarEvent, fieldId: string, date: D
   // local start and end times when the clocks change.
   const start = event.start ? dayjs(event.start) : date.startOf('day');
   const days = date.startOf('day').diff(start.startOf('day'), 'day');
-  const shift = (value: Dayjs) => dateToUnixTimestamp(value.add(days, 'day').toDate());
+  const nextStart = start.add(days, 'day');
+  const end = event.isRange && event.end ? dayjs(event.end) : undefined;
+  let nextEnd = end?.add(days, 'day');
+
+  // A time inside the spring gap rolls forward, possibly past the other
+  // endpoint. Keep the original elapsed duration when a wall time is missing.
+  const clock = 'HH:mm:ss';
+
+  if (end && nextEnd && !event.allDay && (
+    nextStart.format(clock) !== start.format(clock) || nextEnd.format(clock) !== end.format(clock)
+  )) {
+    nextEnd = nextStart.add(end.diff(start), 'ms');
+  }
 
   return {
     rowId: event.rowId,
     fieldId,
-    startTimestamp: shift(start),
-    endTimestamp: event.isRange && event.end ? shift(dayjs(event.end)) : undefined,
+    startTimestamp: dateToUnixTimestamp(nextStart.toDate()),
+    endTimestamp: nextEnd ? dateToUnixTimestamp(nextEnd.toDate()) : undefined,
     isAllDay: event.allDay,
   };
 }
