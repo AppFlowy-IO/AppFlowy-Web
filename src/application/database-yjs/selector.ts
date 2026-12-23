@@ -4794,6 +4794,12 @@ export function useDateFieldEventsSelector(fieldId: string) {
   // waited for (`failedRowIds`, bumping the version to count again).
   const failedRowIdsRef = useRef(new Set<string>());
   const [failedRowsVersion, setFailedRowsVersion] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+  const retry = useCallback(() => {
+    failedRowIdsRef.current.clear();
+    setFailedRowsVersion((version) => version + 1);
+    setRetryCount((count) => count + 1);
+  }, []);
   const pendingRows = useMemo(() => {
     void failedRowsVersion;
     if (!rowOrders || !ensureRow) return 0;
@@ -4823,6 +4829,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
       return;
     }
 
+    let active = true;
     const failedRowIds = failedRowIdsRef.current;
     const observerEvent = () => {
       const newEvents: CalendarEvent[] = [];
@@ -4831,28 +4838,20 @@ export function useDateFieldEventsSelector(fieldId: string) {
       rowOrders?.forEach((row) => {
         const doc = rows?.[row.id];
 
-        // If row document isn't loaded yet, trigger loading and add to emptyEvents
-        // The event will move to the correct position once the document loads
+        // A row whose date has not arrived is not an unscheduled event.
         if (!doc) {
-          if (ensureRow) {
-            const promise = ensureRow(row.id);
+          if (ensureRow && !failedRowIds.has(row.id)) {
+            const markFailed = () => {
+              if (!active || failedRowIds.has(row.id)) return;
+              failedRowIds.add(row.id);
+              setFailedRowsVersion((version) => version + 1);
+            };
 
-            if (promise) {
-              promise.catch((error: unknown) => {
-                console.error('[useCalendarEventsSelector] Failed to ensure row doc:', error);
-                if (failedRowIds.has(row.id)) return;
-                failedRowIds.add(row.id);
-                setFailedRowsVersion((version) => version + 1);
-              });
-            }
+            void ensureRow(row.id)?.then((loaded) => {
+              if (!loaded) markFailed();
+            }, markFailed);
           }
 
-          emptyEvents.push({
-            id: `${row.id}`,
-            title: '',
-            allDay: true,
-            rowId: row.id,
-          });
           return;
         }
 
@@ -4939,6 +4938,7 @@ export function useDateFieldEventsSelector(fieldId: string) {
     });
 
     return () => {
+      active = false;
       rowObserver.cancel();
       rowOrders?.forEach((row) => {
         const rowDoc = rows?.[row.id];
@@ -4947,14 +4947,16 @@ export function useDateFieldEventsSelector(fieldId: string) {
         rowDoc.getMap(YjsEditorKey.data_section).unobserveDeep(rowObserver);
       });
     };
-  }, [field, fieldClock, rowOrders, rows, fieldId, primaryFieldId, primaryField, primaryFieldClock, ensureRow, isHistory]);
+  }, [field, fieldClock, rowOrders, rows, fieldId, primaryFieldId, primaryField, primaryFieldClock, ensureRow, isHistory, retryCount]);
 
   // The view's rows are still being read, some of their documents have not
   // arrived, or the events have not been read from the rows on hand yet: the
   // month is not the result yet. Never a frame of an empty month in between.
   const eventsStale = rowOrders !== undefined && (eventsReadFrom?.rowOrders !== rowOrders || eventsReadFrom.rows !== rows);
 
-  return { events, emptyEvents, loading: rowOrders === undefined || pendingRows > 0 || eventsStale };
+  const failed = !!rowOrders?.some(({ id }) => !rows?.[id] && failedRowIdsRef.current.has(id));
+
+  return { events, emptyEvents, failed, retry, loading: rowOrders === undefined || pendingRows > 0 || eventsStale };
 }
 
 export function useCalendarLayoutSetting() {

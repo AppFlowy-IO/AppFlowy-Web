@@ -214,6 +214,25 @@ describe('field-schema-aware selectors', () => {
     });
   });
 
+  it('retries a failed calendar read without showing a phantom undated row', async () => {
+    const { contextValue, rowDoc, wrapper } = createCalendarFixture({ rowDocLoaded: false });
+
+    contextValue.ensureRow.mockRejectedValueOnce(new Error('offline'));
+    const { result, rerender } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.emptyEvents).toEqual([]);
+    expect(result.current.loading).toBe(false);
+    act(() => result.current.retry());
+    expect(result.current.loading).toBe(true);
+    expect(contextValue.ensureRow).toHaveBeenCalledTimes(2);
+    contextValue.rowMap = { [rowId]: rowDoc };
+    rerender();
+    await waitFor(() => expect(result.current.events).toHaveLength(1));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.emptyEvents).toEqual([]);
+  });
+
   it('recomputes lazy calendar values and clears stale events for an incompatible target type', async () => {
     const { calendarField, wrapper } = createCalendarFixture();
     const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
