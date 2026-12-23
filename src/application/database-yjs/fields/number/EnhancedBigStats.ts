@@ -1,6 +1,6 @@
 import Big from 'big.js';
 
-import { currencyFormaterMap } from './format';
+import { formatDecimal } from './format';
 import { NumberFormat } from './number.type';
 import { parseNumberInput } from './parse';
 
@@ -41,42 +41,23 @@ export class EnhancedBigStats {
    * @returns Formatted string representation
    */
   static formatValue (numberValue: string | Big | number, format: NumberFormat = NumberFormat.Num): string {
-    // Convert input to string for processing
-    const valueStr = numberValue.toString();
-
-    // Use the formatter from the map
-    const formatter = currencyFormaterMap[format];
-
-    if (!formatter) {
-      return valueStr;
-    }
-
     try {
-      // Check if the value is an integer (no decimal point or all zeros after decimal)
-      const isInteger = !valueStr.includes('.') ||
-        new Big(valueStr).mod(1).eq(0);
+      return formatDecimal(new Big(numberValue).toFixed(), format);
+    } catch {
+      return numberValue.toString();
+    }
+  }
 
-      if (isInteger) {
-        try {
-          // For integers, try to use BigInt for maximum precision
-          // Remove any decimal part that is all zeros
-          const cleanedInt = valueStr.includes('.')
-            ? valueStr.slice(0, valueStr.indexOf('.'))
-            : valueStr;
+  /** A calculated value may carry more precision than an editable cell. */
+  static formatCalculation (value: string | undefined, format?: NumberFormat): string {
+    if (!value) return '0';
+    try {
+      const decimal = new Big(value);
 
-          return formatter(BigInt(cleanedInt));
-        } catch (e) {
-          // If BigInt conversion fails (e.g., too large), fall back to Number
-          console.warn('BigInt conversion failed, falling back to Number:', e);
-        }
-      }
-
-      // Check if the number is within safe JavaScript number range
-      return formatter(parseFloat(valueStr));
-    } catch (error) {
-      console.error('Error in formatValue:', error);
-      // Return original string in case of error
-      return valueStr;
+      if (Math.abs(decimal.e) > 1000) return '0';
+      return formatDecimal(decimal.round(2).toFixed(), format ?? NumberFormat.Num);
+    } catch {
+      return '0';
     }
   }
 

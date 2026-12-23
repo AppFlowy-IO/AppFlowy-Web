@@ -42,3 +42,38 @@ describe('number input and stored decimal parity', () => {
     expect(stats.sum().toFixed()).toBe('1233567.64');
   });
 });
+
+describe('formatted values and calculated decimals', () => {
+  it.each([
+    ['€1.234', '1234'],
+    ['€-1.234', '-1234'],
+    ['1.234 €', '1234'],
+    ['CA$1,234.5', '1234.5'],
+    ['1 234 RUB', '1234'],
+    ['₹12,34,567', '1234567'],
+  ])('preserves the amount in %s', (value, expected) => {
+    expect(EnhancedBigStats.parse(value)).toBe(expected);
+  });
+
+  it('displays a repeating average without validating it as an edit', () => {
+    const average = new EnhancedBigStats(['1000000000', '1000000000', '1000000001']).average().toString();
+
+    expect(EnhancedBigStats.formatCalculation(average)).toBe('1000000000.33');
+    expect(EnhancedBigStats.parse(average)).toBeNull();
+  });
+
+  it('keeps fractional currency above the safe integer limit', () => {
+    expect(EnhancedBigStats.parse('9007199254740993.01', NumberFormat.USD)).toBe('$9,007,199,254,740,993.01');
+  });
+});
+
+it.each(Object.values(NumberFormat).filter((f): f is NumberFormat => typeof f === 'number' && f !== NumberFormat.Percent))(
+  'can re-enter formatted amounts for number format %i',
+  (format) => {
+    for (const amount of ['1234', '-1234567.89']) {
+      const displayed = EnhancedBigStats.formatValue(amount, format);
+
+      expect([displayed, EnhancedBigStats.parse(displayed)]).toEqual([displayed, amount]);
+    }
+  }
+);

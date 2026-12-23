@@ -1,3 +1,5 @@
+import Big from 'big.js';
+
 import { NumberFormat } from './number.type';
 
 const commonProps = {
@@ -371,3 +373,59 @@ export const currencyFormaterMap: Record<NumberFormat, (n: bigint | number) => s
       currencyDisplay: 'code',
     }).format(n),
 };
+
+// Intl accepts decimal strings without a lossy trip through a JS number.
+// The TypeScript library used by Web still declares only number and bigint.
+export function formatDecimal(value: string, format: NumberFormat) {
+  if (format === NumberFormat.Num) return value;
+  if (format === NumberFormat.Percent) {
+    const percent = new Big(value).times(100).toFixed();
+    const decimal = new Intl.NumberFormat('en-US', { ...commonProps, style: 'decimal' });
+
+    return (decimal.format as (value: string | number) => string)(percent) + '%';
+  }
+
+  const formatter = currencyFormaterMap[format] as (value: string | number | bigint) => string;
+
+  return formatter ? formatter(value) : value;
+}
+
+const normalizeCurrency = (s: string) => s.replace(/−/g, '-').replace(/[\u200e\u200f\u061c]/g, '').replace(/\s/g, ' ').trim();
+
+let currencySeparators: Map<string, string> | undefined;
+
+// Derive the supported symbols and decimal separators from the display
+// functions, including code affixes and Indian lakh grouping.
+export function parseCurrencyDisplay(input: string): string | undefined {
+  const text = normalizeCurrency(input);
+  const parts = /^([^\d]*)(\d[\d., '’]*\d|\d)([^\d]*)$/u.exec(text);
+
+  if (!parts) return;
+  const [, prefix, digits, suffix] = parts;
+  const affix = (prefix + suffix).replace(/[+-]/, '').trim();
+
+  if (!affix || /[+-]/.test(suffix) || /[+-]/.test(affix) || (prefix.trim().length && suffix.trim().length && !/^[+-]$/.test(prefix))) return;
+
+  if (!currencySeparators) {
+    currencySeparators = new Map();
+    for (const [key, formatter] of Object.entries(currencyFormaterMap)) {
+      if (Number(key) === NumberFormat.Num || Number(key) === NumberFormat.Percent) continue;
+      const sample = normalizeCurrency(formatter(1234567.89));
+      const symbol = sample.replace(/1.*9/, '').trim();
+
+      currencySeparators.set(symbol, sample.charAt(sample.indexOf('89') - 1));
+    }
+  }
+
+  const separator = currencySeparators.get(affix);
+
+  if (!separator) return;
+  const sign = text.includes('-') ? '-' : '';
+
+  if (separator === ',' && /^\d{1,3}(?:\.\d{3})+$/.test(digits)) return sign + digits.replace(/\./g, '');
+  if (separator === ',' && /^\d+,\d+$/.test(digits)) return sign + digits.replace(',', '.');
+  if (affix === '₹' && /^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d+)?$/.test(digits)) return sign + digits.replace(/,/g, '');
+  if (/^\d{1,3}(?:['’]\d{3})+(?:\.\d+)?$/.test(digits)) return sign + digits.replace(/['’]/g, '');
+
+  return sign + digits;
+}

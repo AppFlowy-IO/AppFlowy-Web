@@ -5,7 +5,7 @@ import { YDatabaseField } from '@/application/types';
 
 import { getTypeOptions } from '../type_option';
 
-import { currencyFormaterMap } from './format';
+import { formatDecimal, parseCurrencyDisplay } from './format';
 import { NumberFormat } from './number.type';
 
 const RUST_DECIMAL_MAX_COEFFICIENT = 79_228_162_514_264_337_593_543_950_335n;
@@ -29,7 +29,11 @@ export function parseNumberTypeOptions(field: YDatabaseField, fieldType?: FieldT
 
 // Only remove separators that form a complete group. A single dot always
 // denotes a decimal in stored values, even when the view displays euros.
-function decimalCandidate(text: string): string | null {
+function decimalCandidate(input: string): string | null {
+  // A currency marker disambiguates a grouped integer such as €1.234.
+  // Unmarked stored decimals remain locale-independent.
+  const text = /[^0-9.,+eE\s-]/u.test(input) ? parseCurrencyDisplay(input) ?? input : input;
+
   const match = /^([+-]?)(\p{Sc}?)\s*([+-]?)([\d., \u00a0\u202f]+?)([eE][+-]?\d+)?\s*(\p{Sc}?)$/u.exec(text.trim());
 
   if (!match) return null;
@@ -111,13 +115,5 @@ export function stringifyDesktopNumberValue(input: string | number, format: Numb
 
   if (!value || format === NumberFormat.Num) return value;
 
-  const formatter = currencyFormaterMap[format];
-
-  if (!formatter) return value;
-
-  try {
-    return formatter(value.includes('.') ? Number(value) : BigInt(value));
-  } catch {
-    return value;
-  }
+  return formatDecimal(value, format);
 }
