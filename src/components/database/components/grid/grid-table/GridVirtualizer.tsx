@@ -10,6 +10,7 @@ import GridNewRow from '@/components/database/components/grid/grid-row/GridNewRo
 import GridVirtualRow from '@/components/database/components/grid/grid-row/GridVirtualRow';
 import GridStickyHeader from '@/components/database/components/grid/grid-table/GridStickyHeader';
 import { useGridDnd } from '@/components/database/components/grid/grid-table/useGridDnd';
+import { useGridKeyboardNavigation } from '@/components/database/components/grid/grid-table/useGridKeyboardNavigation';
 import { PADDING_INLINE, useGridVirtualizer } from '@/components/database/components/grid/grid-table/useGridVirtualizer';
 import { useStableVirtualItems } from '@/components/database/components/grid/grid-table/useStableVirtualItems';
 import { RowsLoadingRow } from '@/components/database/components/loading/RowsLoadingRow';
@@ -52,6 +53,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
       columns,
     });
 
+  const onKeyDownCapture = useGridKeyboardNavigation(data, columns, virtualizer, columnVirtualizer);
   const rowItems = virtualizer.getVirtualItems();
   // Rows take the column items as a prop: a sideways scroll that renders the
   // same columns keeps every row's render.
@@ -153,6 +155,7 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
           ref={parentRef}
+          onKeyDownCapture={onKeyDownCapture}
           data-parity-id='dash-widget-grid-scrollbar'
           className={cn(
             'appflowy-custom-scroller appflowy-hidden-horizontal-scrollbar',

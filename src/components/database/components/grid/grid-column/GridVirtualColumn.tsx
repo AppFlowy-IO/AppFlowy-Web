@@ -57,9 +57,13 @@ function GridVirtualColumn({
   // Wrapped rows must keep their height as the pointer moves across the grid.
   const reserveActionSpace = primaryCell && (isHoverRow || columnData.wrap);
   const rowType = rowData.type;
+  const navigable = rowType === RenderRowType.Row && columnData.type === GridColumnType.Field;
 
   return (
     <div
+      tabIndex={navigable ? -1 : undefined}
+      data-grid-row={navigable ? rowIndex : undefined}
+      data-grid-column={navigable ? column.index : undefined}
       data-column-id={columnData.fieldId}
       data-row-key={rowKey}
       data-parity-id={
@@ -88,6 +92,7 @@ function GridVirtualColumn({
       }}
       className={cn(
         'grid-row-cell relative min-h-fit',
+        navigable && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
         // The cell already has 8px of padding. Leave 1px on either side of the 26px opener.
         reserveActionSpace && 'pr-[20px]',
         readOnly ||
