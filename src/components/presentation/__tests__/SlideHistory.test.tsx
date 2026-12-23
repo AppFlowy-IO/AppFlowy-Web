@@ -972,6 +972,20 @@ describe('a deletion', () => {
     await settle();
   });
 
+  test('keeps the keyboard in the question while it runs and after a failure', async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+
+    await open();
+    await openList();
+    await choose('A shorter plan', 'Delete');
+    instead = (path) => (path.includes('/versions/') ? new Promise((_, reject) => { fail = reject; }) : undefined);
+    fireEvent.click(answer('Delete'));
+    // The disabled button cannot have the focus. Without it the next Escape would close the dialog behind the question.
+    expect(document.activeElement).toBe(question());
+    await act(async () => fail(refusal(409, 'ARTIFACT_IN_USE')));
+    expect(document.activeElement).toBe(answer('Delete'));
+  });
+
   test('of slides that somebody else has deleted meanwhile is done as well', async () => {
     await open();
     await openList();

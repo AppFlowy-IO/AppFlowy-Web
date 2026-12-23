@@ -203,6 +203,32 @@ test('the keyboard deletes one version after the other, and Escape closes one la
   expect(errors).toEqual([]);
 });
 
+test('Escape does not reach the presentation while a deletion runs, or after it failed', async ({ page }) => {
+  const { errors, button, list, dots, question } = await openPreview(page);
+  let refuse: () => void = () => undefined;
+  const refused = new Promise<void>((resolve) => { refuse = resolve; });
+
+  await page.route('**/artifacts/deck/versions/*', async (route) => {
+    await refused;
+    await route.fulfill({ status: 409, json: { code: 1008, message: 'In use', reason: 'ARTIFACT_IN_USE', retryable: false } });
+  });
+  await button.click();
+  await dots(LATEST).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await question.getByRole('button', { name: 'Delete' }).click();
+  await expect(question).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveAttribute('aria-busy', 'true');
+  refuse();
+  await expect(question.getByRole('alert')).toContainText('New slides are being made from this version');
+  await expect(question.getByRole('button', { name: 'Delete' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await expect(list).toBeVisible();
+  await expect(dots(LATEST)).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test('a deletion in a narrow window leaves the list where it is', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   const { errors, button, list, rows, dots, question } = await openPreview(page);

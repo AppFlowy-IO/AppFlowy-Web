@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,13 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState('');
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    // The disabled button loses the focus. The dialog behind this question would take it, and close with the next Escape.
+    if (deleting) button.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
+    else if (problem) button.current?.focus();
+  }, [deleting, problem]);
 
   async function confirm() {
     setDeleting(true);
@@ -57,7 +64,7 @@ export default function DeleteSlidesConfirm({ title, date, container, onDelete, 
         {problem && <p role='alert' className='text-sm text-text-error'>{problem}</p>}
         <DialogFooter>
           <Button variant='outline' disabled={deleting} onClick={onClose}>{t('button.cancel')}</Button>
-          <Button variant='destructive' loading={deleting} onClick={() => void confirm()}>
+          <Button ref={button} variant='destructive' loading={deleting} onClick={() => void confirm()}>
             {deleting && <Progress variant='inherit' />}
             {t('button.delete')}
           </Button>
