@@ -53,7 +53,7 @@ async function openSavedDeck(page: Page, failFirstRead = false, sourceWarnings: 
       remainingSlides: 100, maxSlides: 30, themes: [theme], slideSchemas: [1],
       aiResponses: { accountingReady: true, remaining: 20 },
     });
-    if (path.endsWith('/styles')) return reply({ items: [], nextCursor: null });
+    if (path.endsWith('/styles') || path.endsWith('/slides/history')) return reply({ items: [], nextCursor: null });
     if (path.endsWith('/decks')) {
       return reply({ items: [{ ...reference(), kind: 'deck', createdAt }], nextCursor: null });
     }
