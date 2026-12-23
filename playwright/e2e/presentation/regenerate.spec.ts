@@ -317,6 +317,16 @@ for (const width of [1440, 390]) {
 
     expect(notice.x).toBe(slides.x);
     expect(deck.x + deck.width - notice.x - notice.width).toBe(slides.x - deck.x);
+
+    // The one about a finished export stands below the slides.
+    const below = await page.locator('.ps-deck-preview').evaluate((preview) => {
+      const copy = preview.querySelector('.ps-notice')!.cloneNode(true) as HTMLElement;
+
+      preview.after(copy);
+      return { x: copy.getBoundingClientRect().x, width: copy.getBoundingClientRect().width };
+    });
+
+    expect(below).toEqual({ x: notice.x, width: notice.width });
   });
 
   test(`a table shows no lines between its cells in the slide and the thumbnails at ${width}px`, async ({ page }) => {
