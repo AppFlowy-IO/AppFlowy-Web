@@ -607,6 +607,20 @@ test('the last of two clicks decides, and a closed list opens nothing', async ()
   expect(title()).toBe('A shorter plan');
 });
 
+test('a double click reads a version only once', async () => {
+  let answer: (value?: unknown) => void;
+
+  await open();
+  await openList();
+  instead = (path, { version }) => (path === '/artifacts/deck' && version === 1 ? new Promise((resolve) => { answer = resolve; }) : undefined);
+  forget();
+  fireEvent.click(row('First ideas'));
+  fireEvent.click(row('First ideas'));
+  await act(async () => answer());
+  expect(title()).toBe('First ideas');
+  expect(requests('/artifacts/deck')).toHaveLength(1);
+});
+
 test('the arrows move over the rows, and Escape closes the list but not the presentation', async () => {
   await open();
   await openList();

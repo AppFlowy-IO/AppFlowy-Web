@@ -185,6 +185,10 @@ function SlideHistoryList({
   useEffect(() => () => opening.current?.abort(), []);
 
   async function show(entry: SlideHistoryEntry) {
+    const key = versionKey(entry);
+
+    // The second click of a double click.
+    if (clicked?.key === key && clicked.state === 'loading') return;
     opening.current?.abort();
     if (isSameVersion(entry, shown)) return onClose();
     // Another tab can have replaced the deck of the page, or made a later one. That is what the page opens with now.
@@ -197,7 +201,6 @@ function SlideHistoryList({
     }
 
     const controller = new AbortController();
-    const key = versionKey(entry);
 
     opening.current = controller;
     setClicked({ key, state: 'loading' });
