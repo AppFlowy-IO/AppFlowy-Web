@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { createEditor, Editor, Transforms } from 'slate';
 import { HistoryEditor, withHistory } from 'slate-history';
-import { Editable, RenderLeafProps, Slate, withReact } from 'slate-react';
+import { Editable, ReactEditor, RenderLeafProps, Slate, useSlateStatic, withReact } from 'slate-react';
 
 import { richTextDeltaKey } from '@/application/database-yjs/fields/text/rich-text';
 import { Mention, MentionTargetKind, MentionType, ViewComponentProps, ViewMetaProps } from '@/application/types';
@@ -66,6 +66,14 @@ function TitleInput({
 }) {
   const { t } = useTranslation();
   const { activePanel } = usePanelContext();
+  const editor = useSlateStatic();
+
+  useEffect(() => {
+    // The title loads lazily. A cell editor or restore dialog may already own the cursor.
+    if (autoFocus && !readOnly && document.activeElement === document.body) {
+      ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
+    }
+  }, [autoFocus, editor, readOnly]);
 
   useLayoutEffect(() => {
     onSearchChange(activePanel === PanelType.Mention);
@@ -78,7 +86,6 @@ function TitleInput({
         data-testid='page-title-input'
         className='relative min-w-0 flex-1 whitespace-pre-wrap break-words outline-none'
         placeholder={t('menuAppHeader.defaultNewPageName')}
-        autoFocus={autoFocus && !readOnly}
         onFocus={onFocus}
         readOnly={readOnly}
         renderLeaf={renderLeaf}

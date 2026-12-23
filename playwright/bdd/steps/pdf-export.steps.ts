@@ -405,12 +405,14 @@ When('I clear the database page title', async ({ page }) => {
 
   await expect(title).toHaveText('New Database', { timeout: 15_000 });
   await title.click();
-  await title.fill('');
+  await title.press('ControlOrMeta+a');
+  await title.press('Backspace');
   await title.press('Escape');
-  await (await updateName).response();
-  // The emptied title shows its "Untitled" placeholder.
-  await expect(title).toHaveText('');
-  await expect(title).toHaveAttribute('data-placeholder', 'Untitled');
+  const saved = await (await updateName).response();
+
+  expect(saved?.ok()).toBe(true);
+  // The visible placeholder is a separate Slate node, not part of the saved name.
+  await expect(title.locator('[data-slate-placeholder]')).toHaveText('Untitled');
   await caption(page, 'The database page title is cleared, so the page shows as "Untitled"');
 });
 

@@ -150,6 +150,13 @@ describe('DatabaseContent', () => {
     rerender(<DatabaseContent {...props} access={{ settled: true, canRead: false }} />);
     expect(queryByTestId('database')).toBeNull();
     expect(getByText(/permission to view/)).toBeTruthy();
+    // The permissions endpoint also fails when the source no longer exists.
+    rerender(<DatabaseContent {...props} notFound deletionStatus='deleted' access={{ settled: true, canRead: false }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/permanently deleted/)).toBeTruthy();
+    rerender(<DatabaseContent {...props} notFound deletionStatus='inTrash' access={{ settled: false, retryPermission }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/in Trash/)).toBeTruthy();
     rerender(<DatabaseContent {...props} noAccess />);
     expect(queryByTestId('database')).toBeNull();
     expect(getByText(/permission to view/)).toBeTruthy();

@@ -5,10 +5,10 @@
  * Migrated from: cypress/e2e/embeded/database/linked-database-plus-button.cy.ts
  */
 import { test, expect } from '@playwright/test';
-import { AddPageSelectors, EditorSelectors, ModalSelectors, SlashCommandSelectors } from '../../../support/selectors';
+import { AddPageSelectors, ModalSelectors } from '../../../support/selectors';
 import { generateRandomEmail } from '../../../support/test-config';
 import { signInAndWaitForApp } from '../../../support/auth-flow-helpers';
-import { getSlashMenuItemName } from '../../../support/i18n-constants';
+import { selectLinkedGridInEmptyDocument } from '../../../support/database-ui-helpers';
 
 test.describe('Embedded Database - Plus Button View Creation', () => {
   test.beforeEach(async ({ page }) => {
@@ -62,15 +62,7 @@ test.describe('Embedded Database - Plus Button View Creation', () => {
       await page.waitForTimeout(3000);
     }
 
-    await expect(EditorSelectors.firstEditor(page)).toBeVisible({ timeout: 15000 });
-
-    // Insert linked database via slash menu
-    await EditorSelectors.firstEditor(page).click({ force: true });
-    await page.keyboard.type('/');
-    await page.waitForTimeout(500);
-
-    await expect(SlashCommandSelectors.slashPanel(page)).toBeVisible();
-    await SlashCommandSelectors.slashMenuItem(page, getSlashMenuItemName('linkedGrid')).first().click({ force: true });
+    await selectLinkedGridInEmptyDocument(page);
     await page.waitForTimeout(1000);
 
     // Select database

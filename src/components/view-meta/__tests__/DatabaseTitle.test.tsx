@@ -47,11 +47,11 @@ const props = {
   updatePage,
 };
 
-function heading(options: Partial<ViewMetaProps> = {}, canWrite = true) {
+function heading(options: Partial<ViewMetaProps> = {}, canWrite = true, autoFocus = false) {
   const context = { workspaceId: 'workspace', canWrite } as ViewComponentProps;
 
   return (
-    <TitleAutoFocusContext.Provider value={false}>
+    <TitleAutoFocusContext.Provider value={autoFocus}>
       <ViewMetaPreview {...props} {...options} databaseTitleContext={context} />
     </TitleAutoFocusContext.Provider>
   );
@@ -60,6 +60,27 @@ function heading(options: Partial<ViewMetaProps> = {}, canWrite = true) {
 beforeEach(() => {
   updatePage.mockClear();
   mockEditor = undefined;
+});
+
+it('focuses the database title when opening a page with no active editor', async () => {
+  render(heading({}, true, true));
+  const title = await screen.findByTestId('page-title-input', {}, { timeout: 6000 });
+
+  await waitFor(() => expect(document.activeElement).toBe(title));
+});
+
+it.each(['input', 'button'])('leaves focus on the %s selected before the title loads', async (tag) => {
+  const target = document.createElement(tag);
+
+  document.body.append(target);
+  try {
+    target.focus();
+    render(heading({}, true, true));
+    await screen.findByTestId('page-title-input', {}, { timeout: 6000 });
+    expect(document.activeElement).toBe(target);
+  } finally {
+    target.remove();
+  }
 });
 
 it('renders a stored date even when the viewer cannot edit', async () => {

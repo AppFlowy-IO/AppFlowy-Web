@@ -90,7 +90,10 @@ export const DatabaseContent = ({
   // A permission change can arrive while a valid local doc is still in
   // memory. Unmount its rows, previews and editors immediately on denial.
   const denied = noAccess || (access?.settled && access.canRead === false);
-  const retryPermission = !denied && !isPublishVariant ? access?.retryPermission : undefined;
+  // A deleted source also fails its permission lookup. Once the view probe
+  // confirms deletion, keep its explanation without ever mounting the rows.
+  const removed = deletionStatus === 'inTrash' || deletionStatus === 'deleted';
+  const retryPermission = !denied && !isPublishVariant && !removed ? access?.retryPermission : undefined;
   const canRender = !denied && !retryPermission && access?.settled !== false;
 
   if (canRender && selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
@@ -142,15 +145,15 @@ export const DatabaseContent = ({
   const getNotFoundMessage = () => {
     if (isPublishVariant) return t('publish.hasNotBeenPublished');
 
-    if (denied) return t('document.inlineDatabase.noAccess', "You don't have permission to view this database");
-
     switch (deletionStatus) {
       case 'inTrash':
         return t('document.inlineDatabase.viewInTrash', 'This referenced database is in Trash');
       case 'deleted':
         return t('document.inlineDatabase.viewDeleted', 'This referenced database was permanently deleted');
       default:
-        return t('error.generalError');
+        return denied
+          ? t('document.inlineDatabase.noAccess', "You don't have permission to view this database")
+          : t('error.generalError');
     }
   };
 
@@ -165,7 +168,7 @@ export const DatabaseContent = ({
     );
   }
 
-  const showError = notFound || denied || deletionStatus === 'inTrash' || deletionStatus === 'deleted';
+  const showError = notFound || denied || removed;
 
   return (
     <div
