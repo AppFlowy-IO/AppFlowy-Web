@@ -146,3 +146,28 @@ it('lists the readable company styles beside a notice about the others', async (
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(listStyles).toHaveBeenCalledTimes(2));
 });
+
+it('keeps the style editor mounted while retrying an incomplete catalog', async () => {
+  const styles = [{ name: 'Readable style' } as PresentationStyle];
+  let finish!: () => void;
+
+  jest.mocked(listStyles)
+    .mockResolvedValueOnce({ styles, unreadable: true })
+    .mockRejectedValueOnce(new Error('Catalog unavailable'))
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ styles: [...styles, { name: 'Recovered' } as PresentationStyle], unreadable: false });
+    }));
+  render(<PresentationSettingsPanel />, { wrapper });
+  const editor = await screen.findByTestId('styles');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('Catalog unavailable');
+  expect(screen.getByTestId('styles')).toBe(editor);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(screen.getByTestId('styles')).toBe(editor);
+  expect(screen.getByText('Loading company styles…')).toBeTruthy();
+  await act(async () => finish());
+  expect(screen.getByTestId('styles')).toBe(editor);
+  expect(editor.textContent).toBe('Readable style, Recovered');
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});

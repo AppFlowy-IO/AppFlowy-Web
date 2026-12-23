@@ -22,7 +22,7 @@ export default function PresentationSettingsPanel() {
   const user = useCurrentUserOptional();
   const userId = user?.uid;
   const identity = `${workspaceId}:${userId}`;
-  const [result, setResult] = useState<{ identity: string; styles?: PresentationStyle[]; error?: string }>();
+  const [result, setResult] = useState<{ identity: string; attempt: number; styles?: PresentationStyle[]; error?: string }>();
   const [attempt, setAttempt] = useState(0);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminIdentity, setAdminIdentity] = useState(identity);
@@ -33,36 +33,41 @@ export default function PresentationSettingsPanel() {
   const currentStatus = updatedStatus?.identity === identity ? updatedStatus.status : status;
   const capabilities = presentationCapabilities(currentStatus);
 
-  // Close prompt administration for another workspace or user before it renders for them. Retrying
-  // the style request leaves it open, so its unsaved text and test inputs survive.
+  // Retrying the catalog keeps both editors mounted. Only a change of workspace or user clears drafts.
   if (adminIdentity !== identity) {
     setAdminIdentity(identity);
     setAdminOpen(false);
+    setResult(undefined);
   }
 
   useEffect(() => {
     const controller = new AbortController();
 
-    setResult(undefined);
     if (workspaceId && userId !== undefined)
       void listStyles({ workspaceId }, controller.signal)
         .then(({ styles, unreadable }) => {
           if (controller.signal.aborted) return;
-          setResult({ identity, styles, error: unreadable ? presentationMessage('templatesUnreadable') : undefined });
+          setResult({ identity, attempt, styles, error: unreadable ? presentationMessage('templatesUnreadable') : undefined });
         })
         .catch((error: unknown) => {
-          if (!controller.signal.aborted)
-            setResult({ identity, error: error instanceof Error ? error.message : 'Unable to load company styles.' });
+          if (controller.signal.aborted) return;
+          setResult((previous) => ({
+            identity,
+            attempt,
+            styles: previous?.identity === identity ? previous.styles : undefined,
+            error: error instanceof Error ? error.message : 'Unable to load company styles.',
+          }));
         });
     return () => controller.abort();
   }, [workspaceId, identity, attempt, userId]);
 
   const current = result?.identity === identity ? result : undefined;
+  const loading = current?.attempt !== attempt;
 
   return (
     <div className='ps-root h-full overflow-auto'>
-      {!current && <Notice>Loading company styles…</Notice>}
-      {current?.error && (
+      {loading && <Notice>Loading company styles…</Notice>}
+      {!loading && current?.error && (
         <Notice>
           {current.error}
           <Action onClick={() => setAttempt((value) => value + 1)}>Try again</Action>
@@ -87,8 +92,8 @@ export default function PresentationSettingsPanel() {
           isPro={capabilities?.isPro}
           onUpgrade={onUpgrade}
           onStatusRefresh={refreshStatus}
-          editable={canManageStyles}
-          onChange={(styles) => setResult({ ...current, identity, styles })}
+          editable={canManageStyles && !loading}
+          onChange={(styles) => setResult((previous) => previous?.identity === identity ? { ...previous, styles } : previous)}
         />
       )}
       {workspaceId && user && (
