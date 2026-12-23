@@ -37,6 +37,52 @@ describe('FormBody typed-answer validation', () => {
     expect((await questionInput('text')).value).toBe('');
   });
 
+  it('forgets rejected answers when a branch closes and keeps unrelated errors', async () => {
+    const details: PublicQuestion = {
+      ...question('url', true),
+      show_when: { mode: 'all', conditions: [{ question_id: 'checkbox', operator: 'checked' }] },
+    };
+
+    render(<FormBody token='preview' schema={schemaFor(question('checkbox'), details, question('text', true))} previewMode />);
+    const toggle = screen.getByRole('checkbox');
+
+    fireEvent.click(toggle);
+    fireEvent.change(await questionInput('url'), { target: { value: 'bad url' } });
+    fireEvent.click(screen.getByTestId('public-form-submit'));
+    expect(screen.getByText(/Enter a valid URL/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('2 answers');
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect((await questionInput('url')).value).toBe('');
+    expect(screen.queryByText(/Enter a valid URL/)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('1 answer');
+  });
+
+  it('announces just the newly revealed questions in a nested branch', () => {
+    const skills: PublicQuestion = {
+      ...question('checkbox'),
+      id: 'skills',
+      label: 'Programming',
+      show_when: { mode: 'all', conditions: [{ question_id: 'checkbox', operator: 'checked' }] },
+    };
+    const details: PublicQuestion = {
+      ...question('text'),
+      label: 'Repository',
+      show_when: { mode: 'all', conditions: [{ question_id: 'skills', operator: 'checked' }] },
+    };
+
+    render(<FormBody token='preview' schema={schemaFor(question('checkbox'), skills, details)} previewMode />);
+    const toggle = screen.getByRole('checkbox');
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('status').textContent).toBe('Programming');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    expect(screen.getByRole('status').textContent).toBe('Repository');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.queryByTestId('public-form-question-text')).toBeNull();
+  });
+
   it('omits hidden answers from published submissions', async () => {
     const submit = jest.spyOn(formApi, 'submitPublicForm').mockResolvedValueOnce({
       kind: 'submitted', submission_id: 'fixture', status: 'accepted',
