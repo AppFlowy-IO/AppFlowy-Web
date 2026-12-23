@@ -1,12 +1,23 @@
-import { getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
+import { getServerInfo } from '@/application/services/js-services/http/auth-api';
+import { coordinateMeeting, getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
 
 import { MeetingTranscription } from '../meeting-transcription';
 
+jest.mock('@/application/services/js-services/http/auth-api', () => ({ getServerInfo: jest.fn() }));
 jest.mock('@/application/services/js-services/http/meeting-api', () => ({
+  coordinateMeeting: jest.fn(),
   getMeetingStreamingToken: jest.fn(),
   reportMeetingDuration: jest.fn(),
 }));
-const api = jest.mocked({ getMeetingStreamingToken, reportMeetingDuration });
+jest.mock('@/utils/server-info', () => ({
+  getServerInfoSnapshot: () =>
+    mockUnavailable
+      ? { status: 'unavailable' }
+      : { status: 'available', info: { enable_meeting: true, enable_meeting_coordination: mockCoordinate } },
+}));
+let mockCoordinate: boolean | undefined;
+let mockUnavailable = false;
+const api = jest.mocked({ coordinateMeeting, getMeetingStreamingToken, reportMeetingDuration });
 const flush = async () => {
   for (let index = 0; index < 20; index++) await Promise.resolve();
 };
@@ -113,6 +124,232 @@ describe('browser meeting transcription resource lifecycle', () => {
     jest.useRealTimers();
   });
 
+  describe('coordination with Desktop', () => {
+    beforeEach(() => {
+      mockCoordinate = true;
+      jest.mocked(getServerInfo).mockReset().mockResolvedValue({
+        enable_page_history: false, enable_meeting: true, enable_meeting_coordination: false,
+      });
+      api.coordinateMeeting.mockReset().mockResolvedValue({ status: 'granted', ttl_seconds: 90 });
+    });
+    afterEach(() => {
+      mockCoordinate = undefined;
+      mockUnavailable = false;
+    });
+
+    it('denies a competing start before requesting the mic, token or streaming any audio', async () => {
+      api.coordinateMeeting.mockResolvedValueOnce({ status: 'busy', client: 'desktop' });
+      await expect(session.start('meeting')).rejects.toMatchObject({ code: 'desktopRecording' });
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(api.getMeetingStreamingToken).not.toHaveBeenCalled();
+      expect(display.audio.stop).toHaveBeenCalled();
+      expect(display.video.stop).toHaveBeenCalled();
+      expect(api.coordinateMeeting).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([404, 503])('does not bypass an advertised coordinator after HTTP %i', async (httpStatus) => {
+      api.coordinateMeeting.mockRejectedValueOnce({ httpStatus });
+      await expect(session.start('microphone')).rejects.toMatchObject({ code: 'coordinationFailed' });
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(api.getMeetingStreamingToken).not.toHaveBeenCalled();
+    });
+
+    it('observes activation during display selection before asking for the microphone', async () => {
+      mockCoordinate = false;
+      getDisplayMedia.mockImplementationOnce(async () => {
+        mockCoordinate = true;
+        return display;
+      });
+      api.coordinateMeeting.mockResolvedValueOnce({ status: 'busy', client: 'desktop' });
+      await expect(session.start('meeting')).rejects.toMatchObject({ code: 'desktopRecording' });
+      expect(display.audio.stop).toHaveBeenCalled();
+      expect(getUserMedia).not.toHaveBeenCalled();
+    });
+
+    it('checks a cached off before starting and honors a newly active Desktop lease', async () => {
+      mockCoordinate = false;
+      jest.mocked(getServerInfo).mockResolvedValueOnce({
+        enable_page_history: false, enable_meeting: true, enable_meeting_coordination: true,
+      });
+      api.coordinateMeeting.mockResolvedValueOnce({ status: 'busy', client: 'desktop' });
+      await expect(session.start('microphone')).rejects.toMatchObject({ code: 'desktopRecording' });
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(api.getMeetingStreamingToken).not.toHaveBeenCalled();
+    });
+
+    it('cancels a delayed capability check before microphone permission', async () => {
+      mockCoordinate = false;
+      let confirm!: () => void;
+
+      jest.mocked(getServerInfo).mockReturnValueOnce(
+        new Promise((resolve) => {
+          confirm = () => resolve({ enable_page_history: false, enable_meeting: true, enable_meeting_coordination: false });
+        })
+      );
+      const result = expect(session.start('microphone')).rejects.toMatchObject({ name: 'AbortError' });
+
+      await session.stop();
+      confirm();
+      await result;
+      expect(getUserMedia).not.toHaveBeenCalled();
+    });
+
+    it('stops an uncoordinated start when the cache updates during microphone selection', async () => {
+      mockCoordinate = false;
+      getUserMedia.mockImplementationOnce(async () => {
+        mockCoordinate = true;
+        return microphone;
+      });
+      await expect(session.start('microphone')).rejects.toMatchObject({ code: 'coordinationFailed' });
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(api.getMeetingStreamingToken).not.toHaveBeenCalled();
+    });
+
+    it('checks again after the microphone prompt even if the cached flag is still off', async () => {
+      mockCoordinate = false;
+      getUserMedia.mockImplementationOnce(async () => {
+        jest.mocked(getServerInfo).mockResolvedValueOnce({
+          enable_page_history: false, enable_meeting: true, enable_meeting_coordination: true,
+        });
+        return microphone;
+      });
+      await expect(session.start('microphone')).rejects.toMatchObject({ code: 'coordinationFailed' });
+      expect(getServerInfo).toHaveBeenCalledTimes(2);
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(api.getMeetingStreamingToken).not.toHaveBeenCalled();
+    });
+
+    it.each(['display', 'microphone'])('does not treat a failed refresh during the %s prompt as a legacy server', async (prompt) => {
+      mockCoordinate = false;
+      (prompt === 'display' ? getDisplayMedia : getUserMedia).mockImplementationOnce(async () => {
+        mockUnavailable = true;
+        return prompt === 'display' ? display : microphone;
+      });
+      await expect(session.start('meeting')).rejects.toMatchObject({ code: 'coordinationFailed' });
+      expect(api.getMeetingStreamingToken).not.toHaveBeenCalled();
+      expect(display.video.stop).toHaveBeenCalled();
+      if (prompt === 'display') expect(getUserMedia).not.toHaveBeenCalled();
+      else expect(microphone.audio.stop).toHaveBeenCalled();
+    });
+
+    it('keeps the legacy path for a confirmed meeting server that omits the flag', async () => {
+      mockCoordinate = undefined;
+      await session.start('microphone');
+      expect(getServerInfo).not.toHaveBeenCalled();
+      expect(api.coordinateMeeting).not.toHaveBeenCalled();
+      expect(api.getMeetingStreamingToken).toHaveBeenCalledWith('workspace', expect.any(AbortSignal), undefined);
+    });
+
+    it('does not request a new uncoordinated token on resume after activation', async () => {
+      mockCoordinate = false;
+      await session.start('microphone');
+      session.pause();
+      FakeSocket.last.close();
+      jest.mocked(getServerInfo).mockResolvedValueOnce({
+        enable_page_history: false, enable_meeting: true, enable_meeting_coordination: true,
+      });
+      await session.resume();
+      expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'coordinationFailed' }), true);
+      expect(api.getMeetingStreamingToken).toHaveBeenCalledTimes(1);
+      expect(microphone.audio).toHaveProperty('enabled', false);
+    });
+
+    it('renews and releases an active session even when discovery switches to off', async () => {
+      await session.start('microphone');
+      mockCoordinate = false;
+      await jest.advanceTimersByTimeAsync(25_000);
+      expect(microphone.audio.stop).not.toHaveBeenCalled();
+      await session.stop();
+      expect(api.coordinateMeeting.mock.calls.map((call) => call[2].action)).toEqual(['acquire', 'renew', 'release']);
+    });
+
+    it('uses one session across a paused renewal, reconnect and stop', async () => {
+      await session.start('microphone');
+      const id = api.coordinateMeeting.mock.calls[0][1];
+
+      expect(api.coordinateMeeting.mock.invocationCallOrder[0]).toBeLessThan(getUserMedia.mock.invocationCallOrder[0]);
+      session.pause();
+      FakeSocket.last.close();
+      await jest.advanceTimersByTimeAsync(25_000);
+      expect(api.coordinateMeeting).toHaveBeenLastCalledWith('workspace', id, { action: 'renew' });
+      await session.resume();
+      expect(api.getMeetingStreamingToken.mock.calls.map((call) => call[2])).toEqual([id, id]);
+      await session.stop();
+      await jest.advanceTimersByTimeAsync(100_000);
+      expect(api.coordinateMeeting.mock.calls.map((call) => call[2].action)).toEqual(['acquire', 'renew', 'release']);
+      expect(api.coordinateMeeting).toHaveBeenLastCalledWith('workspace', id, { action: 'release' });
+    });
+
+    it('retries a transient renewal and stops on explicit loss', async () => {
+      await session.start('microphone');
+      api.coordinateMeeting.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ status: 'lost' });
+      await jest.advanceTimersByTimeAsync(25_000);
+      expect(microphone.audio.stop).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(5000);
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'leaseLost' }));
+    });
+
+    it('stops immediately on permission denial instead of retrying while the lease runs down', async () => {
+      await session.start('microphone');
+      api.coordinateMeeting.mockRejectedValueOnce({httpStatus:403});
+      await jest.advanceTimersByTimeAsync(25_000);
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({code:'leaseLost'}));
+    });
+
+    it('expires even when a renewal never returns', async () => {
+      await session.start('microphone');
+      api.coordinateMeeting.mockReturnValueOnce(new Promise(() => undefined));
+      await jest.advanceTimersByTimeAsync(85_000);
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'leaseLost' }));
+    });
+
+    it('drops the first frame after a suspended tab wakes past its deadline', async () => {
+      await session.start('microphone');
+      jest.setSystemTime(Date.now() + 100_000);
+      processorPort.onmessage?.({ data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>);
+      expect(FakeSocket.last.send.mock.calls.every(([item]) => typeof item === 'string')).toBe(true);
+      expect(microphone.audio.stop).toHaveBeenCalled();
+    });
+
+    it('returns a late grant after cancellation without opening the mic', async () => {
+      let grant!: () => void;
+      api.coordinateMeeting.mockReturnValueOnce(
+        new Promise((resolve) => {
+          grant = () => resolve({ status: 'granted', ttl_seconds: 90 });
+        })
+      );
+      const starting = session.start('microphone');
+      await session.stop();
+      grant();
+      await expect(starting).rejects.toMatchObject({ name: 'AbortError' });
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(api.coordinateMeeting).toHaveBeenLastCalledWith('workspace', api.coordinateMeeting.mock.calls[0][1], {
+        action: 'release',
+      });
+    });
+
+    it('fails closed and tries to return an unconfirmed grant on transport failure', async () => {
+      api.coordinateMeeting.mockRejectedValueOnce(new Error('offline'));
+      await expect(session.start('microphone')).rejects.toMatchObject({ code: 'coordinationFailed' });
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(api.coordinateMeeting).toHaveBeenLastCalledWith('workspace', api.coordinateMeeting.mock.calls[0][1], {
+        action: 'release',
+      });
+    });
+
+    it('returns the grant when token issuance fails', async () => {
+      api.getMeetingStreamingToken.mockRejectedValueOnce(new Error('denied'));
+      await expect(session.start('microphone')).rejects.toThrow('denied');
+      expect(api.coordinateMeeting).toHaveBeenLastCalledWith('workspace', api.coordinateMeeting.mock.calls[0][1], {
+        action: 'release',
+      });
+      expect(microphone.audio.stop).toHaveBeenCalled();
+    });
+  });
+
   it('captures only on start, streams final turns once and retains partial speech when stopped', async () => {
     expect(getUserMedia).not.toHaveBeenCalled();
     await session.start('meeting');
@@ -150,6 +387,21 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(query.get('speech_model')).toBe('assemblyai-stt-3-7-realtime');
     expect(query.get('language_detection')).toBe('true');
     expect(query.get('language_codes')).toBe(expected);
+  });
+
+  it.each([true, false])('respects the speaker-label setting (%s) and parses turn timing', async (enabled) => {
+    await session.start('microphone', 0, 'ko', enabled);
+    const socket = FakeSocket.last;
+
+    expect(new URL(socket.url).searchParams.get('speaker_labels')).toBe(String(enabled));
+    socket.message({
+      type: 'Turn', transcript: 'Release next week.', speaker_label: 'B', turn_order: 3, end_of_turn: true,
+      language_code: 'ko-KR', words: [{ start: 200 }, { end: 3500 }],
+    });
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('Release next week.', 3, {
+      speaker: enabled ? 'B' : undefined, language: 'ko', start: 0.2, end: 3.5,
+    });
+    await session.stop();
   });
 
   it('rejects a shared source without audio and releases every track', async () => {
@@ -199,6 +451,59 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(disconnect).toHaveBeenCalled();
   });
 
+  it('pauses both inputs, excludes paused usage and sends no audio to the provider or backup', async () => {
+    const onAudio = jest.fn();
+
+    session = new MeetingTranscription('workspace', { ...callbacks, onAudio });
+    await session.start('meeting');
+    const socket = FakeSocket.last;
+    const frame = { data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>;
+
+    processorPort.onmessage?.(frame);
+    jest.setSystemTime(Date.now() + 10_000);
+    session.pause();
+    session.pause();
+    await flush();
+    expect(microphone.audio).toHaveProperty('enabled', false);
+    expect(display.audio).toHaveProperty('enabled', false);
+    processorPort.onmessage?.(frame);
+    jest.setSystemTime(Date.now() + 90_000);
+    expect(session.elapsedMs).toBe(10_000);
+    expect(socket.send).toHaveBeenCalledTimes(1);
+    expect(onAudio).toHaveBeenCalledTimes(1);
+    await session.resume();
+    expect(microphone.audio).toHaveProperty('enabled', true);
+    expect(display.audio).toHaveProperty('enabled', true);
+    processorPort.onmessage?.(frame);
+    expect(onAudio).toHaveBeenCalledTimes(2);
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    jest.setSystemTime(Date.now() + 4_000);
+    await session.stop();
+    expect(api.reportMeetingDuration.mock.calls.map((args) => args[1])).toEqual([10, 4]);
+    expect(callbacks.onState.mock.calls.flat()).toEqual(['starting', 'recording', 'paused', 'resuming', 'recording', 'stopping', 'idle']);
+  });
+
+  it('reconnects an expired paused stream without colliding with previous turn IDs or timestamps', async () => {
+    await session.start('microphone');
+    const original = FakeSocket.last;
+
+    processorPort.onmessage?.({ data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>);
+    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true });
+    session.pause();
+    original.close();
+    expect(microphone.audio.stop).not.toHaveBeenCalled();
+    await session.resume();
+    expect(FakeSocket.last).not.toBe(original);
+    expect(api.getMeetingStreamingToken).toHaveBeenCalledTimes(2);
+    FakeSocket.last.message({ type: 'Turn', turn_order: 0, transcript: 'Two', end_of_turn: true, speaker_label: 'A', words: [{ start: 300, end: 900 }] });
+    expect(callbacks.onTranscript.mock.calls[1]).toEqual(['Two', 1, expect.objectContaining({ start: 0.4, end: 1 })]);
+    expect(callbacks.onError).not.toHaveBeenCalled();
+    session.pause();
+    jest.setSystemTime(Date.now() + 5_000);
+    await session.stop();
+    expect(api.reportMeetingDuration).not.toHaveBeenCalled();
+  });
+
   it('accepts the finalized last turn after preserving partial speech during stop', async () => {
     await session.start('microphone');
     const socket = FakeSocket.last;
@@ -217,6 +522,35 @@ describe('browser meeting transcription resource lifecycle', () => {
     ]);
   });
 
+  it('treats an unsolicited provider termination as an interruption and preserves partial speech', async () => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'Almost done' });
+    socket.message({ type: 'Termination' });
+    await session.stop();
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('Almost done', 0);
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+    expect(microphone.audio.stop).toHaveBeenCalled();
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
+  it.each(['timeout', 'disconnect', 'closing'])('keeps recovery available after %s during finalization', async (failure) => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.send.mockImplementation(() => undefined);
+    if (failure === 'closing') socket.readyState = 2;
+    const stopping = session.stop();
+
+    if (failure === 'disconnect') socket.close();
+    else await jest.advanceTimersByTimeAsync(2000);
+
+    await stopping;
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
   it('releases late microphone permission results after cancellation', async () => {
     let resolve!: (value: unknown) => void;
 
@@ -229,6 +563,8 @@ describe('browser meeting transcription resource lifecycle', () => {
     const started = session.start('microphone');
     const result = expect(started).rejects.toMatchObject({ name: 'AbortError' });
 
+    await flush();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
     await session.stop();
     resolve(microphone);
     await result;

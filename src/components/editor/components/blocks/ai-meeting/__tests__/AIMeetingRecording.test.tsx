@@ -18,6 +18,10 @@ jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useServerHostingMode: () => mockHosted ? 'cloud' : 'self-hosted',
   useServerInfoState: () => ({ status: 'available' }),
 }));
+jest.mock('@/utils/server-info', () => ({
+  ...jest.requireActual('@/utils/server-info'),
+  getServerInfoSnapshot: () => ({ status: 'available', info: { enable_meeting: true } }),
+}));
 
 jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
@@ -109,13 +113,14 @@ describe('AI meeting recording attempts', () => {
     await (MeetingTranscription as unknown as { activeSession?: MeetingTranscription }).activeSession?.stop();
   });
 
-  function mount() {
+  function mount(pendingDuration = 0) {
     return render(
       <AIMeetingRecording
         workspaceId={`workspace-${workspaceSequence}`}
         viewId='page'
         blockId='meeting'
         transcriptBlockId='transcript'
+        pendingDuration={pendingDuration}
         onFinished={jest.fn()}
       />
     );
@@ -131,7 +136,7 @@ describe('AI meeting recording attempts', () => {
 
   async function stop() {
     await act(async () => {
-      fireEvent.click(screen.getByText('document.aiMeeting.stopTranscribing'));
+      fireEvent.click(screen.getByRole('button', { name: 'document.aiMeeting.stopTranscribing' }));
       await flush();
     });
   }
@@ -155,7 +160,7 @@ describe('AI meeting recording attempts', () => {
       jest.mocked(reportMeetingDuration).mockResolvedValueOnce({ remaining_duration: 0 });
     }
 
-    mount();
+    mount(source === 'local' ? 15 : 0);
     expect(mockGetSubscriptions).not.toHaveBeenCalled();
     await start();
     await waitFor(() => expect(mockGetSubscriptions).toHaveBeenCalledTimes(1));
@@ -221,6 +226,32 @@ describe('AI meeting recording attempts', () => {
     expect(microphone.audio.stop).toHaveBeenCalled();
   });
 
+  it('releases the microphone when another client starts while the permission prompt is open', async () => {
+    let resolvePermission!: (input: ReturnType<typeof stream>) => void;
+
+    getUserMedia.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePermission = resolve;
+        })
+    );
+    mount();
+    await start();
+    mockMeetingData = { recording_state: 'recording', transcription_type: 'realtime', title: 'Other device' };
+    await act(async () => {
+      resolvePermission(microphone);
+      await flush();
+    });
+
+    expect(microphone.audio.stop).toHaveBeenCalled();
+    expect(mockMeetingData).toEqual({
+      recording_state: 'recording',
+      transcription_type: 'realtime',
+      title: 'Other device',
+    });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('ignores late quota callbacks from a cancelled startup', async () => {
     let resolveFirst!: (value: { remaining_duration: number }) => void;
 
@@ -230,7 +261,7 @@ describe('AI meeting recording attempts', () => {
           resolveFirst = resolve;
         })
     );
-    mount();
+    mount(15);
     await start();
     await stop();
     microphone = stream();

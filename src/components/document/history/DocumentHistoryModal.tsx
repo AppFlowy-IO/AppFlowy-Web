@@ -91,6 +91,7 @@ const VersionPreviewBody = memo(function VersionPreviewBody({
         workspaceId={workspaceId || ''}
         viewId={viewId}
         readOnly
+        preview
         doc={activeDoc}
         fullWidth
         {...editorProps}

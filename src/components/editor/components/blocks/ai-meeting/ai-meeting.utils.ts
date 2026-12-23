@@ -87,6 +87,11 @@ export const buildTranscriptCopyText = (node: SlateNode, resolveSpeakerName: (sp
       );
 
       lines.push(transcript ? `${speakerName}: ${transcript}` : `${speakerName}:`);
+    } else {
+      // Live turns can be plain paragraphs until a speaker is identified.
+      const text = stripTranscriptReferences(CustomEditor.getBlockTextContent(child).trim());
+
+      if (text) lines.push(text);
     }
   });
 

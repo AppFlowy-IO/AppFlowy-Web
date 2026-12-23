@@ -73,7 +73,7 @@ describe('Flutter transcript conversion and languages', () => {
   });
 
   it('exposes Auto as a stable selection alongside Flutter’s supported languages', () => {
-    expect(TRANSCRIPT_LANGUAGES).toEqual(['auto', 'en', 'es', 'fr', 'de', 'it', 'pt', 'ja']);
+    expect(TRANSCRIPT_LANGUAGES).toEqual(['auto', 'en', 'es', 'fr', 'de', 'it', 'pt', 'zh', 'yue', 'ja', 'ko']);
     expect(transcriptLanguageDisplayCode('auto')).toBe('AUTO');
     expect(transcriptLanguageDisplayCode(undefined)).toBe('AUTO');
     expect(transcriptLanguageDisplayCode('fr')).toBe('FR');

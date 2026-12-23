@@ -254,9 +254,12 @@ export interface AIMeetingBlockData extends BlockData {
   date?: string | number;
   audio_file_path?: string;
   recording_state?: string;
+  web_recording_id?: string;
   summary_template?: string;
   summary_detail?: string;
   summary_language?: string;
+  summary_language_explicit?: boolean;
+  speaker_labels?: boolean;
   transcript_id?: string;
   transcript_language?: string;
   transcription_type?: string;
@@ -2204,6 +2207,8 @@ export interface View {
   has_children?: boolean;
   /** Authoritative space marker returned by newer folder-view APIs. */
   is_space?: boolean;
+  /** Creator UID. Legacy cached JSON may contain a rounded number. */
+  created_by?: string | number | null;
   is_published: boolean;
   is_private: boolean;
   /** Whether this view is currently in the user's favorites. Synced via the folder. */
@@ -2851,6 +2856,7 @@ export enum SettingMenuItem {
   MEMBERS = 'MEMBERS',
   MANAGE_DATA = 'MANAGE_DATA',
   CONNECTIONS = 'CONNECTIONS',
+  MEETING_NOTES = 'MEETING_NOTES',
   /** Connect and manage AI apps through the AppFlowy MCP server. */
   AI_APPS = 'AI_APPS',
   SITES = 'SITES',

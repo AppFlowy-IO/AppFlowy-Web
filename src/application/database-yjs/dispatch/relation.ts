@@ -7,7 +7,7 @@ import * as Y from 'yjs';
 import { AttributionUid, resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { getStoredCellFieldType, setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { useDatabase, useDatabaseContext, useRowMap, useSharedRoot } from '@/application/database-yjs/context';
-import { CommittedRowActivationError, createCloudRow } from '@/application/database-yjs/creation/create-row';
+import { type CloudRowCreationIntent, CommittedRowActivationError, createCloudRow } from '@/application/database-yjs/creation/create-row';
 import { waitForDatabaseHydration } from '@/application/database-yjs/database.hydration';
 import { FieldType, FieldVisibility } from '@/application/database-yjs/database.type';
 import { normalizeRelationTypeOption, parseRelationTypeOption } from '@/application/database-yjs/fields/relation/parse';
@@ -30,6 +30,7 @@ import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/c
 import { initialDatabaseRow } from '@/application/database-yjs/row';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { getRowKey } from '@/application/database-yjs/row_meta';
+import { applyTemplateCellsToRow } from '@/application/database-yjs/template/cell';
 import {
   FieldId,
   LoadViewMeta,
@@ -1182,6 +1183,8 @@ export async function createRowInRelatedDatabase(args: {
   relatedDatabaseDoc: YDoc;
   primaryFieldId: FieldId;
   primaryText: string;
+  /** Publish a caller-provided initial body atomically with the titled row. */
+  initialDocument?: (rowId: string) => Pick<CloudRowCreationIntent, 'template' | 'documentState'>;
   createRow?: (rowKey: string) => Promise<YDoc>;
   bindViewSync?: (doc: YDoc) => unknown;
   actorUid?: AttributionUid;
@@ -1237,6 +1240,8 @@ export async function createRowInRelatedDatabase(args: {
   let committed = false;
 
   try {
+    const initial = args.initialDocument?.(rowId);
+
     rowDoc.transact(() => {
       initialDatabaseRow(rowId, databaseId, rowDoc, args.actorUid);
       const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as Y.Map<unknown>;
@@ -1247,6 +1252,8 @@ export async function createRowInRelatedDatabase(args: {
       const cells = row.get(YjsDatabaseKey.cells);
 
       if (!cells) return;
+
+      if (initial?.template) applyTemplateCellsToRow(row, relatedDatabase, initial.template.defaultCells);
 
       const primaryCell = new Y.Map() as YDatabaseCell;
       const now = String(dayjs().unix());
@@ -1268,6 +1275,7 @@ export async function createRowInRelatedDatabase(args: {
       position: { kind: 'end' },
       assertCurrent: args.assertCurrent,
       registerRow: () => args.createRow!(rowKey),
+      ...initial,
     });
     committed = true;
     args.assertCurrent();

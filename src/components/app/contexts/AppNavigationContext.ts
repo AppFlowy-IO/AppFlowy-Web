@@ -65,3 +65,7 @@ export interface AppNavigationContextType {
 }
 
 export const AppNavigationContext = createContext<AppNavigationContextType | null>(null);
+
+// A cached page (including its nested row documents) renders read-only while
+// its host checks access. That temporary state is not an access revocation.
+export const ViewPermissionPendingContext = createContext(false);

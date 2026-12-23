@@ -1,71 +1,111 @@
 import { CalendarEvent } from '@/application/integrations/google-calendar';
-import { BlockType, CreatePagePayload, SpacePermission, ViewLayout } from '@/application/types';
+import { AccessLevel, SpacePermission } from '@/application/types';
+import { canonicalizeUserUid } from '@/application/user-uid';
+import { throwIfAborted } from '@/application/utils/shared-request';
 import { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
-export function calendarMeetingPage(event: CalendarEvent, title: string, attendeesLabel: string): CreatePagePayload {
-  const paragraph = (text = '') => ({ type: BlockType.Paragraph, data: { delta: [{ insert: text }] }, children: [] });
+import { loadMeetingDestination, meetingFilingView, sameMeetingDestination } from './meeting-filing';
+import { calendarAttendees, calendarMeetingPage, createCalendarMeetingPage } from './meeting-page-payload';
 
-  return {
-    layout: ViewLayout.Document,
-    name: title,
-    page_data: {
-      type: 'page',
-      children: [
-        {
-          type: BlockType.AIMeetingBlock,
-          data: {
-            title,
-            date: new Date(event.start).toISOString(),
-            recording_state: 'idle',
-            created_at: new Date().toISOString(),
-            // Like Flutter's MeetingPageCreator: open on the attendee notes, not the welcome screen.
-            show_notes_directly: true,
-            meeting_source: 'google_calendar',
-            meeting_app_name: 'Google Meet',
-            scheduled_start_time: new Date(event.start).toISOString(),
-            ...(event.end ? { scheduled_end_time: new Date(event.end).toISOString() } : {}),
-          },
-          children: [
-            // Childless like Flutter's: its Summary tab appears once a summary is written.
-            { type: BlockType.AIMeetingSummaryBlock, children: [] },
-            {
-              type: BlockType.AIMeetingNotesBlock,
-              children: [
-                ...(event.attendees.length
-                  ? [
-                      paragraph(attendeesLabel),
-                      ...event.attendees.map((person) =>
-                        paragraph(person.displayName ? `${person.displayName} (${person.email})` : person.email)
-                      ),
-                    ]
-                  : []),
-                paragraph(),
-              ],
-            },
-            { type: BlockType.AIMeetingTranscriptionBlock, children: [] },
-          ],
-        },
-      ],
-    },
-  };
+export { calendarMeetingPage, createCalendarMeetingPage };
+
+async function ownedPrivateSpace(
+  operations: AppOperationsContextType,
+  workspaceId: string,
+  creatorUid: string | null | undefined
+) {
+  const owner = canonicalizeUserUid(creatorUid);
+
+  if (!owner || !operations.addPage) return;
+  // Shared private spaces also appear in the outline. Refresh the root so a
+  // space made public since the reminder appeared cannot receive the note.
+  const root = await operations.loadViewMeta(workspaceId, undefined, { authoritative: true });
+
+  if (root?.view_id !== workspaceId) throw new Error('Meeting workspace changed');
+  return root.children.find(
+    (view) =>
+      view.is_private === true &&
+      (view.is_space ?? view.extra?.is_space) === true &&
+      (view.extra?.space_permission === undefined || view.extra.space_permission === SpacePermission.Private) &&
+      !view.is_published &&
+      !view.is_locked &&
+      (!view.workspace_id || view.workspace_id === workspaceId) &&
+      (view.access_level === undefined || view.access_level >= AccessLevel.ReadAndWrite) &&
+      canonicalizeUserUid(view.created_by) === owner
+  )?.view_id;
 }
 
-export async function createCalendarMeetingPage(
-  operations: Pick<AppOperationsContextType, 'addPage' | 'createSpaceWithInitialPage'>,
-  privateSpaceId: string | undefined,
-  page: CreatePagePayload,
-  spaceName: string
-) {
-  if (privateSpaceId && operations.addPage) return operations.addPage(privateSpaceId, page);
-  if (!operations.createSpaceWithInitialPage) throw new Error('Meeting page creation is unavailable');
-  // Never place meeting attendees or transcripts in a shared space by default.
-  const result = await operations.createSpaceWithInitialPage({
-    name: spaceName,
-    space_icon: '',
-    space_icon_color: '',
-    space_permission: SpacePermission.Private,
-    initial_page: page,
-  });
+export async function fileCalendarMeeting(
+  operations: AppOperationsContextType,
+  event: CalendarEvent,
+  creatorUid: string | null | undefined,
+  page: ReturnType<typeof calendarMeetingPage>,
+  spaceName: string,
+  signal: AbortSignal,
+  beforeCreate?: () => void,
+  refreshCoordination?: () => Promise<void>
+): Promise<{ viewId: string; documentId: string; rowId?: string }> {
+  const destination = await loadMeetingDestination(event, signal);
 
-  return result.page;
+  if (destination.kind === 'privateSpace') {
+    const privateSpaceId = await ownedPrivateSpace(operations, event.workspaceId, creatorUid);
+
+    throwIfAborted(signal);
+    await refreshCoordination?.();
+    // Even when the lookup found no usable parent, a mandatory filing rule
+    // may have been added while the workspace was loading.
+    if (creatorUid && operations.addPage && !sameMeetingDestination(destination, await loadMeetingDestination(event, signal))) {
+      throw new Error('Meeting destination changed');
+    }
+
+    throwIfAborted(signal);
+    const created = await createCalendarMeetingPage(operations, privateSpaceId, page, spaceName, beforeCreate);
+
+    return { viewId: created.view_id, documentId: created.view_id };
+  }
+
+  const metadata = await operations.loadViewMeta(destination.id, undefined, { authoritative: true });
+
+  throwIfAborted(signal);
+  const view = await meetingFilingView(event.workspaceId, metadata, destination);
+
+  throwIfAborted(signal);
+  if (!view) {
+    throw new Error('Meeting destination is no longer available');
+  }
+
+  let createRow;
+
+  if (destination.kind === 'database') {
+    const { prepareMeetingRow } = await import('./meeting-row');
+
+    createRow = await prepareMeetingRow(
+      operations,
+      event.workspaceId,
+      view,
+      destination.databaseId,
+      page,
+      calendarAttendees(event),
+      signal
+    );
+  }
+
+  // Access checks and loading the database can take time. Recheck workspace
+  // policy and personal filing rules before writing attendees into a shared location.
+  await refreshCoordination?.();
+  if (!sameMeetingDestination(destination, await loadMeetingDestination(event, signal))) {
+    throw new Error('Meeting destination changed');
+  }
+
+  throwIfAborted(signal);
+  if (createRow) {
+    beforeCreate?.();
+    return createRow();
+  }
+
+  if (!operations.addPage) throw new Error('Meeting page creation is unavailable');
+  beforeCreate?.();
+  const created = await operations.addPage(view.view_id, page);
+
+  return { viewId: created.view_id, documentId: created.view_id };
 }

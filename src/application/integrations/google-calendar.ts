@@ -1,11 +1,15 @@
-import { v5 as uuidv5 } from 'uuid';
+import { v4 as uuid, v5 as uuidv5 } from 'uuid';
 
 import { listConnections, queryIntegration } from '@/application/services/domains/integration';
+import { coordinateMeeting } from '@/application/services/js-services/http/meeting-api';
+
+import { shouldCoordinateMeeting } from './meeting-coordination';
 
 export interface CalendarEvent {
   id: string;
   workspaceId: string;
   connectionId: string;
+  seriesId?: string;
   summary: string;
   start: number;
   end?: number;
@@ -13,7 +17,16 @@ export interface CalendarEvent {
   attendees: { email: string; displayName?: string }[];
 }
 
+export interface MeetingSeries {
+  connectionId: string;
+  seriesId: string;
+  title: string;
+  account?: string;
+  start: number;
+}
+
 interface GoogleEvent {
+  recurringEventId?: string;
   id?: string;
   status?: string;
   summary?: string;
@@ -26,6 +39,7 @@ interface GoogleEvent {
 export const CALENDAR_REMINDER_LEAD_MS = 90_000;
 const POLL_INTERVAL = 10 * 60_000;
 const LOOK_AHEAD = 30 * 60_000;
+const SERIES_LOOK_AHEAD = 30 * 24 * 60 * 60_000;
 const EVENTS_ENDPOINT = '/calendar/v3/calendars/primary/events';
 const DISMISSAL_PREFIX = 'af-calendar-dismissal:';
 
@@ -55,6 +69,7 @@ export function parseCalendarEvent(
     id: raw.id,
     workspaceId,
     connectionId,
+    ...(raw.recurringEventId ? { seriesId: raw.recurringEventId } : {}),
     summary: raw.summary || '',
     start,
     end: end !== undefined && Number.isFinite(end) ? end : undefined,
@@ -69,7 +84,15 @@ export function parseCalendarEvent(
 
 export function calendarReminderKey(event: CalendarEvent) {
   // Keep Meet links out of browser storage and system notification tags.
-  return uuidv5(`${event.meetUrl}|${event.start}`, uuidv5.URL);
+  const code = new URL(event.meetUrl).pathname.split('/').find(Boolean)?.toLowerCase();
+  const link = code ? `https://meet.google.com/${code}` : event.meetUrl;
+
+  return uuidv5(`${link}|${event.start}`, uuidv5.URL);
+}
+
+// Match Desktop's late reminder window, bounded by the event's actual end.
+export function reminderWindowEnd(event: CalendarEvent) {
+  return Math.min(event.start + 10 * 60_000, event.end ?? Infinity);
 }
 
 function hasSavedDismissal(storageKey: string): boolean {
@@ -92,13 +115,33 @@ export async function fetchCalendarEvent(event: CalendarEvent, signal?: AbortSig
   return parseCalendarEvent(raw, event.workspaceId, event.connectionId);
 }
 
-async function upcomingEvents(workspaceId: string, connectionId: string, signal: AbortSignal) {
+function checkCalendarRequest(signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+}
+
+async function calendarConnections(workspaceId: string, signal: AbortSignal) {
+  checkCalendarRequest(signal);
+  const connections = await listConnections(workspaceId, signal);
+
+  checkCalendarRequest(signal);
+  return connections.filter((connection) => connection.provider === 'google-calendar');
+}
+
+async function upcomingEvents(
+  workspaceId: string,
+  connectionId: string,
+  signal: AbortSignal,
+  start = Date.now(),
+  lookAhead = LOOK_AHEAD
+) {
   const events: CalendarEvent[] = [];
-  const timeMin = new Date().toISOString();
-  const timeMax = new Date(Date.now() + LOOK_AHEAD).toISOString();
+  const timeMin = new Date(start).toISOString();
+  const timeMax = new Date(start + lookAhead).toISOString();
+  const seenTokens = new Set<string>();
   let pageToken: string | undefined;
 
   do {
+    checkCalendarRequest(signal);
     const result = await queryIntegration<{ items?: GoogleEvent[]; nextPageToken?: string }>(
       workspaceId,
       connectionId,
@@ -114,6 +157,11 @@ async function upcomingEvents(workspaceId: string, connectionId: string, signal:
       signal
     );
 
+    checkCalendarRequest(signal);
+    if (!result || 'error' in result || (result.items !== undefined && !Array.isArray(result.items))) {
+      throw new Error('Invalid calendar response');
+    }
+
     for (const item of result.items ?? []) {
       const event = parseCalendarEvent(item, workspaceId, connectionId);
 
@@ -121,19 +169,65 @@ async function upcomingEvents(workspaceId: string, connectionId: string, signal:
     }
 
     pageToken = result.nextPageToken;
-  } while (pageToken && !signal.aborted);
+    if (pageToken) {
+      if (typeof pageToken !== 'string' || seenTokens.has(pageToken)) throw new Error('Invalid calendar page token');
+      seenTokens.add(pageToken);
+    }
+  } while (pageToken);
 
   return events;
 }
 
+/** Fetch the longer filing-rule window only when the user asks to choose a series. */
+export async function loadMeetingSeries(workspaceId: string, signal: AbortSignal): Promise<MeetingSeries[]> {
+  try {
+    const connections = await calendarConnections(workspaceId, signal);
+    const start = Date.now();
+    const series = new Map<string, MeetingSeries>();
+
+    for (const connection of connections) {
+      const events = await upcomingEvents(workspaceId, connection.id, signal, start, SERIES_LOOK_AHEAD);
+
+      for (const event of events) {
+        const { connectionId, seriesId } = event;
+
+        if (typeof seriesId !== 'string' || !seriesId.trim()) continue;
+        if (event.start < start || event.start >= start + SERIES_LOOK_AHEAD) continue;
+
+        // The same invitation in two connected accounts can have distinct filing rules.
+        const key = JSON.stringify([connectionId, seriesId]);
+        const previous = series.get(key);
+
+        if (previous && previous.start <= event.start) continue;
+        series.set(key, {
+          connectionId,
+          seriesId,
+          title: event.summary.trim(),
+          account: connection.account_identifier?.trim() || undefined,
+          start: event.start,
+        });
+      }
+    }
+
+    checkCalendarRequest(signal);
+    return Array.from(series.values());
+  } catch {
+    checkCalendarRequest(signal);
+    // Provider errors may contain private calendar or account details.
+    throw new Error('Unable to load recurring meetings');
+  }
+}
+
 /** Own all timers/requests in one workspace lifetime, independent of React renders. */
 export class CalendarReminders {
+  private readonly sessionId = uuid();
   private readonly lifetime = new AbortController();
   private request?: AbortController;
   private pollTimer?: ReturnType<typeof setInterval>;
   private reminders = new Map<string, { event: CalendarEvent; timer: ReturnType<typeof setTimeout> }>();
   private pending = new Map<string, CalendarEvent>();
   private dismissalExpiries = new Map<string, number>();
+  private available = true;
   private lastPoll = 0;
   private connectionsVersion = 0;
   private readonly dismissalPrefix: string;
@@ -160,6 +254,20 @@ export class CalendarReminders {
 
     this.pollTimer = setInterval(() => void this.refresh(), POLL_INTERVAL);
     void this.refresh();
+  }
+
+  // Keep the owner session and any visible grants while server discovery retries.
+  setAvailable(available: boolean) {
+    if (this.available === available || this.lifetime.signal.aborted) return;
+    this.available = available;
+    if (available) {
+      if (this.pollTimer) void this.refresh();
+      return;
+    }
+
+    this.connectionsVersion++;
+    this.request?.abort();
+    this.clearScheduled();
   }
 
   focus() {
@@ -189,7 +297,7 @@ export class CalendarReminders {
   }
 
   async refresh() {
-    if (this.lifetime.signal.aborted) return;
+    if (!this.available || this.lifetime.signal.aborted) return;
     this.request?.abort();
     const request = new AbortController();
 
@@ -206,9 +314,7 @@ export class CalendarReminders {
     }
 
     try {
-      const connections = (await listConnections(this.workspaceId, request.signal)).filter(
-        (connection) => connection.provider === 'google-calendar'
-      );
+      const connections = await calendarConnections(this.workspaceId, request.signal);
       const responses = await Promise.allSettled(
         connections.map((connection) => upcomingEvents(this.workspaceId, connection.id, request.signal))
       );
@@ -224,6 +330,7 @@ export class CalendarReminders {
         }
 
         response.value.forEach((event) => {
+          if (reminderWindowEnd(event) < Date.now()) return;
           const key = calendarReminderKey(event);
           const existing = desired.get(key);
 
@@ -261,7 +368,7 @@ export class CalendarReminders {
     if (
       this.dismissalExpiries.has(this.dismissalPrefix + key) ||
       this.pending.has(key) ||
-      event.start < Date.now() ||
+      reminderWindowEnd(event) < Date.now() ||
       this.lifetime.signal.aborted
     )
       return;
@@ -289,7 +396,12 @@ export class CalendarReminders {
     try {
       const event = await fetchCalendarEvent(scheduled.event, this.lifetime.signal);
 
-      if (!event || this.lifetime.signal.aborted || version !== this.connectionsVersion || event.start < Date.now())
+      if (
+        !event ||
+        this.lifetime.signal.aborted ||
+        version !== this.connectionsVersion ||
+        reminderWindowEnd(event) < Date.now()
+      )
         return;
       if (event.start - CALENDAR_REMINDER_LEAD_MS > Date.now()) {
         this.schedule(event);
@@ -297,13 +409,40 @@ export class CalendarReminders {
       }
 
       const currentKey = calendarReminderKey(event);
-
-      if (
-        this.dismissalExpiries.has(this.dismissalPrefix + currentKey) ||
+      const stale = () =>
+        this.lifetime.signal.aborted ||
+        version !== this.connectionsVersion ||
+        reminderWindowEnd(event) < Date.now() ||
         this.pending.has(currentKey) ||
-        hasSavedDismissal(this.dismissalPrefix + currentKey)
-      ) {
-        return;
+        this.dismissalExpiries.has(this.dismissalPrefix + currentKey) ||
+        hasSavedDismissal(this.dismissalPrefix + currentKey);
+
+      if (stale()) return;
+      const coordinate = await shouldCoordinateMeeting(this.lifetime.signal);
+
+      if (stale()) return;
+      if (coordinate) {
+        const decision = await coordinateMeeting(
+          this.workspaceId,
+          this.sessionId,
+          { action: 'remind', occurrence_id: currentKey },
+          this.lifetime.signal
+        );
+
+        if (stale()) return;
+
+        if (decision.status !== 'granted') {
+          // Desktop may have closed after its last heartbeat. Retry only within the reminder window.
+          const wait = decision.status === 'busy' && decision.ttl_seconds ? decision.ttl_seconds * 1000 : 0;
+
+          if (wait > 0 && Date.now() + wait < reminderWindowEnd(event) && !this.reminders.has(currentKey)) {
+            const timer = setTimeout(() => void this.show(currentKey), wait);
+
+            this.reminders.set(currentKey, { event, timer });
+          }
+
+          return;
+        }
       }
 
       this.pending.set(currentKey, event);
@@ -313,9 +452,13 @@ export class CalendarReminders {
     }
   }
 
-  private clearReminders() {
+  private clearScheduled() {
     this.reminders.forEach(({ timer }) => clearTimeout(timer));
     this.reminders.clear();
+  }
+
+  private clearReminders() {
+    this.clearScheduled();
     this.pending.forEach((_, key) => this.onDismiss(key));
     this.pending.clear();
   }

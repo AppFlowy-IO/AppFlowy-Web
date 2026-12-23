@@ -26,6 +26,7 @@ import {
 import { cn } from '@/lib/utils';
 
 import { MeetingActionHint } from './MeetingActionHint';
+
 import type { SummaryDetailOption, SummaryLanguageOption, SummaryTemplateOption, SummaryTemplateSection } from './ai-meeting.summary-regenerate';
 
 interface RegenerateMenuProps {
@@ -105,7 +106,7 @@ export const RegenerateMenu = memo(({
             ) : (
               <ActionIcon aria-hidden className='h-5 w-5 [&_[stroke]]:stroke-current' />
             )}
-            <span>{t(isRegenerating ? 'document.aiMeeting.regenerate.generating' : isInitialGeneration ? 'document.aiMeeting.generateSummary' : 'document.aiMeeting.regenerate.regenerate')}</span>
+            <span className={isInitialGeneration ? undefined : 'ai-meeting-regenerate-label'}>{t(isRegenerating ? 'document.aiMeeting.regenerate.generating' : isInitialGeneration ? 'document.aiMeeting.generateSummary' : 'document.aiMeeting.regenerate.regenerate')}</span>
           </Button>
           <DropdownMenuTrigger asChild>
             <Button

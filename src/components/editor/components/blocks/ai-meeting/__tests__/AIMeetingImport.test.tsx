@@ -119,18 +119,18 @@ describe('Flutter welcome actions and Figma banners', () => {
 
     render(<AIMeetingTranscriptLanguage value='en' disabled={false} onChange={onChange} />);
     expect(screen.getByText('EN')).toBeTruthy();
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Auto', 'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese', 'Japanese']);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Auto', 'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese', 'Mandarin', 'Cantonese', 'Japanese', 'Korean']);
     fireEvent.change(screen.getByRole('combobox', { name: 'Transcript language' }), { target: { value: 'ja' } });
     expect(onChange).toHaveBeenCalledWith('ja');
   });
 
   it('keeps unsupported saved language codes readable without selecting a different language', () => {
-    render(<AIMeetingTranscriptLanguage value='zh' disabled onChange={jest.fn()} />);
+    render(<AIMeetingTranscriptLanguage value='nl' disabled onChange={jest.fn()} />);
     const select = screen.getByRole('combobox');
 
-    expect(select.value).toBe('zh');
+    expect(select.value).toBe('nl');
     expect(select.disabled).toBe(true);
-    expect(screen.getAllByText('ZH')).toHaveLength(2);
+    expect(screen.getAllByText('NL')).toHaveLength(2);
   });
 });
 

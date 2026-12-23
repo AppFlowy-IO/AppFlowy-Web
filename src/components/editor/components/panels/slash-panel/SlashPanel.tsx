@@ -1,5 +1,3 @@
-import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
-import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { autoUpdate } from '@floating-ui/react';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
@@ -11,6 +9,7 @@ import { ReactEditor, useSlateStatic } from 'slate-react';
 
 import { isDatabaseBlockType } from '@/application/database-block';
 import { createLinkedDefaultDatabaseView } from '@/application/database-yjs/creation/create-linked-default-view';
+import { FOLDER_LAYOUTS } from '@/application/database-yjs/creation/row-template-graph-data';
 import { createDatabaseDashboardPageViaGrid } from '@/application/database-yjs/dashboard-page';
 import { createLinkedDatabaseViewForLayout } from '@/application/database-yjs/linked-view-creation';
 import { getWorkspaceDatabaseCatalog } from '@/application/services/domains/view';
@@ -51,9 +50,11 @@ import { ReactComponent as EmojiIcon } from '@/assets/icons/add_emoji.svg';
 import { ReactComponent as AddPageIcon } from '@/assets/icons/add_to_page.svg';
 import { ReactComponent as AskAIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
+import { ReactComponent as MeetingNotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as AudioIcon } from '@/assets/icons/audio.svg';
 import { ReactComponent as BoardIcon } from '@/assets/icons/board.svg';
 import { ReactComponent as BookmarkIcon } from '@/assets/icons/bookmark/bookmark.svg';
+import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as BulletedListIcon } from '@/assets/icons/bulleted_list.svg';
 import { ReactComponent as CalendarIcon } from '@/assets/icons/calendar.svg';
 import { ReactComponent as CalloutIcon } from '@/assets/icons/callout.svg';
@@ -61,7 +62,6 @@ import { ReactComponent as ChartIcon } from '@/assets/icons/chart.svg';
 import { ReactComponent as ContinueWritingIcon } from '@/assets/icons/continue_writing.svg';
 import { ReactComponent as DashboardIcon } from '@/assets/icons/dashboard.svg';
 import { ReactComponent as DateIcon } from '@/assets/icons/date.svg';
-import { ReactComponent as BreadcrumbIcon } from '@/assets/icons/breadcrumbs.svg';
 import { ReactComponent as DividerIcon } from '@/assets/icons/divider.svg';
 import { ReactComponent as OutlineIcon } from '@/assets/icons/doc.svg';
 import { ReactComponent as FeedIcon } from '@/assets/icons/feed.svg';
@@ -101,6 +101,7 @@ import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewC
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { useAIWriter } from '@/components/chat';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
+import { TemplateParentContext } from '@/components/database/components/template/TemplateParentContext';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
@@ -977,6 +978,26 @@ export function SlashPanel({
     const allOptions: SlashMenuOption[] = [
       ...(aiEnabled
         ? [
+            {
+              label: t('document.aiMeeting.noteCommand'),
+              key: 'aiMeetingNote',
+              disabledReason: meetingEnabled ? undefined : t('document.aiMeeting.transcriptionUnavailable'),
+              icon: <MeetingNotesIcon />,
+              group: SlashMenuGroupKey.AppFlowyAI,
+              keywords: ['ai', 'meeting', 'note', 'record', 'minutes'],
+              onClick: () => {
+                const now = new Date().toISOString();
+
+                turnInto(BlockType.AIMeetingBlock, {
+                  title: '',
+                  // Template instances get a row-specific date and recording ID on creation.
+                  ...(!templateDraft && { date: now, created_at: now }),
+                  show_notes_directly: true,
+                  recording_state: 'idle',
+                  transcription_type: 'none',
+                } as AIMeetingBlockData);
+              },
+            },
             {
               label: t('document.aiMeeting.import.title'),
               key: 'aiTranscript',
@@ -2177,7 +2198,7 @@ export function SlashPanel({
                   return (
                     <DatabaseViewCreationHint
                       key={option.key}
-                      enabled={option.key === 'aiTranscript' || isLimitedDatabaseViewLayout(option.creationLayout)}
+                      enabled={option.key === 'aiTranscript' || option.key === 'aiMeetingNote' || isLimitedDatabaseViewLayout(option.creationLayout)}
                       reason={option.disabledReason ?? action.reason}
                     >
                       <Button

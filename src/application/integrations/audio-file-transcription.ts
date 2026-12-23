@@ -69,6 +69,8 @@ export class AudioFileTranscription {
   constructor(
     private readonly workspaceId: string,
     private readonly callbacks: {
+      speakerLabels?: boolean;
+      ownsTarget?: () => boolean;
       onStage: (stage: AudioTranscriptionStage, progress?: number) => void;
       onUsage: (usage: WorkspaceUsageAndLimit) => void;
       onJob: (id: string) => void;
@@ -77,6 +79,10 @@ export class AudioFileTranscription {
 
   get canRetry() {
     return Boolean(this.source || this.jobId);
+  }
+
+  ownsTarget() {
+    return this.callbacks.ownsTarget?.() ?? true;
   }
 
   async start(source: AudioTranscriptionSource, language?: string) {
@@ -120,7 +126,7 @@ export class AudioFileTranscription {
   private async submit(audioUrl: string, duration: number, language: string | undefined, signal: AbortSignal) {
     const request: MeetingTranscriptRequest = {
       audio_url: audioUrl,
-      speaker_labels: true,
+      speaker_labels: this.callbacks.speakerLabels ?? true,
       // Auto needs an explicit fallback for languages outside STT 3.7.
       speech_models: language ? ['assemblyai-stt-3-7'] : ['assemblyai-stt-3-7', 'universal-2'],
       ...(language ? { language_code: language } : { language_detection: true }),
@@ -250,6 +256,9 @@ export class AudioFileTranscription {
         }
 
         if (!this.audioUrl) throw new AudioTranscriptionError('noAudio');
+        // Uploading can outlive the original meeting source. Recheck before
+        // submitting a billable job for a document another client took over.
+        if (!this.ownsTarget()) throw new DOMException('Meeting changed', 'AbortError');
         this.callbacks.onStage('analyzing');
         id = await this.submit(this.audioUrl, this.duration, this.requestedLanguage, signal);
       }

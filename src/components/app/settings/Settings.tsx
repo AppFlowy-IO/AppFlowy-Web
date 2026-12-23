@@ -1,8 +1,12 @@
 import Dialog from '@mui/material/Dialog';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
+import {
+  isMeetingSettingsUnsupported,
+  subscribeMeetingSettingsSupport,
+} from '@/application/integrations/meeting-settings';
 import { getMcpServerStatus } from '@/application/services/domains/mcp';
 import { Role, SettingMenuItem } from '@/application/types';
 import { useCurrentWorkspaceId, useIsOfficialHosted, useUserWorkspaceInfo } from '@/components/app/app.hooks';
@@ -16,8 +20,10 @@ import SettingMenu from '@/components/app/settings/SettingMenu';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { useMcpConfiguration } from '@/components/mcp/useMcpConfiguration';
 import { Progress } from '@/components/ui/progress';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { canManageWorkspaceBilling } from '@/utils/subscription';
 
+const MeetingNotesPanel = lazy(() => import('@/components/app/settings/MeetingNotesPanel'));
 const ConnectionsPanel = lazy(() =>
   import('@/components/app/settings/ConnectionsPanel').then((module) => ({ default: module.ConnectionsPanel }))
 );
@@ -52,6 +58,24 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
     () => userWorkspaceInfo?.workspaces.find((workspace) => workspace.id === workspaceId),
     [userWorkspaceInfo?.workspaces, workspaceId]
   );
+  const settingsUnsupported = useSyncExternalStore(subscribeMeetingSettingsSupport, isMeetingSettingsUnsupported);
+  const meetingScope = JSON.stringify([getCloudBaseURL(), workspaceId, userWorkspaceInfo?.userId]);
+  const [editingScope, setEditingScope] = useState<string>();
+  const checkingMeetings = serverInfo.status === 'loading' || serverInfo.status === 'unavailable';
+  const editingMeetings = open && selectedItem === SettingMenuItem.MEETING_NOTES;
+  const showMeetings =
+    !settingsUnsupported &&
+    (currentWorkspace?.role === Role.Owner || currentWorkspace?.role === Role.Member) &&
+    (checkingMeetings
+      ? editingMeetings && editingScope === meetingScope
+      : serverInfo.info?.enable_meeting === true && serverInfo.info.ai_enabled !== false);
+
+  // Never open settings from an unknown capability, but keep an existing draft
+  // mounted for this server, account and workspace during transient failures.
+  useEffect(() => {
+    setEditingScope(editingMeetings && showMeetings ? meetingScope : undefined);
+  }, [editingMeetings, showMeetings, meetingScope]);
+
   // Billing exists only on the official cloud, and only the owner can change a workspace's plan.
   const showBilling = canManageWorkspaceBilling(currentWorkspace, currentUser?.uid, isOfficialHosted);
   const mcpBaseUrl = mcpConfiguration.status === 'configured' ? mcpConfiguration.baseUrl : undefined;
@@ -64,6 +88,12 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
     workspaceId,
     open && hasMcpEndpoint && mcpStatus === 'enabled' && currentWorkspace?.role === Role.Owner
   );
+
+  useEffect(() => {
+    if (selectedItem === SettingMenuItem.MEETING_NOTES && !showMeetings && !checkingMeetings) {
+      setSelectedItem(SettingMenuItem.ACCOUNT);
+    }
+  }, [selectedItem, checkingMeetings, showMeetings]);
 
   useEffect(() => {
     if (!showBilling && (selectedItem === SettingMenuItem.PLAN || selectedItem === SettingMenuItem.BILLING)) {
@@ -119,6 +149,7 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
         selectedItem={selectedItem}
         showBilling={showBilling}
         showAiApps={showAiApps}
+        showMeetings={showMeetings}
         aiAppsPendingRequests={aiAppsPendingRequests}
       />
       <div className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'>
@@ -126,6 +157,11 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
         {selectedItem === SettingMenuItem.PROFILE && <ProfilePanel />}
         {selectedItem === SettingMenuItem.MEMBERS && <MembersPanel />}
         {selectedItem === SettingMenuItem.MANAGE_DATA && <ManageDataPanel onImport={handleImport} />}
+        {editingMeetings && showMeetings && workspaceId && (
+          <Suspense fallback={<Progress variant='primary' />}>
+            <MeetingNotesPanel key={meetingScope} workspaceId={workspaceId} paused={checkingMeetings} />
+          </Suspense>
+        )}
         {open && selectedItem === SettingMenuItem.CONNECTIONS && workspaceId && (
           <Suspense
             fallback={

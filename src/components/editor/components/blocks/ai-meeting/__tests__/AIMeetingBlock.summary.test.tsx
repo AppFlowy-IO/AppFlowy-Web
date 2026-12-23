@@ -30,7 +30,7 @@ const mockT = (key: string, options?: Record<string, unknown>) => {
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('slate-react', () => ({ useReadOnly: () => mockReadOnly, useSlateStatic: () => mockEditor }));
-jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
+jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true, useCurrentWorkspaceIdOptional: () => undefined }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useIsOfficialHosted: () => true,
   useServerHostingMode: () => 'cloud',

@@ -1,8 +1,14 @@
 import { useServerInfoState } from './useServerInfo';
 
-/** Meetings require an explicit server opt-in as well as server-backed AI. */
-export function useMeetingEnabled(): boolean {
-  const { info } = useServerInfoState();
+/** A failed refresh cannot confirm that the server disabled a live session. */
+export function useMeetingAvailability(): boolean | undefined {
+  const { info, status } = useServerInfoState();
 
+  if (status === 'loading' || status === 'unavailable') return undefined;
   return info?.enable_meeting === true && info.ai_enabled !== false;
+}
+
+/** New meeting actions require a confirmed server opt-in and server-backed AI. */
+export function useMeetingEnabled(): boolean {
+  return useMeetingAvailability() === true;
 }

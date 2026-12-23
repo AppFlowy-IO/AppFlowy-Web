@@ -64,6 +64,7 @@ export function AIMeetingWelcome({
   uploadDisabled = false,
   disabledReason,
   onPasteUrl,
+  onNewMeeting,
   onUpload,
 }: {
   disabled: boolean;
@@ -72,6 +73,7 @@ export function AIMeetingWelcome({
   uploadDisabled?: boolean;
   disabledReason?: string;
   onPasteUrl: () => void;
+  onNewMeeting?: () => void;
   onUpload: () => void;
 }) {
   const { t } = useTranslation();
@@ -79,6 +81,11 @@ export function AIMeetingWelcome({
   return (
     <div className='ai-meeting-welcome flex flex-col items-center gap-4 px-4 py-5 text-center' contentEditable={false}>
       <p className='text-base font-semibold leading-[22px]'>{t('document.aiMeeting.import.welcome')}</p>
+      {onNewMeeting && (
+        <Button type='button' disabled={disabled} onClick={onNewMeeting}>
+          {t('document.aiMeeting.import.newMeeting')}
+        </Button>
+      )}
       {!disabled && (
         <label className='flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary'>
           {t('document.aiMeeting.import.language')}
@@ -284,9 +291,10 @@ export function AIMeetingUpgradeBanner({ onDismiss }: { onDismiss: () => void })
   );
 }
 
-export function AIMeetingImportActions({ state, showWelcome, disabledReason }: {
+export function AIMeetingImportActions({ state, showWelcome, disabledReason, onNewMeeting }: {
   state: AIMeetingImportState;
   showWelcome: boolean;
+  onNewMeeting?: () => void;
   disabledReason?: string;
 }) {
   const { t } = useTranslation();
@@ -322,6 +330,7 @@ export function AIMeetingImportActions({ state, showWelcome, disabledReason }: {
       />
       {showWelcome && (
         <AIMeetingWelcome
+          onNewMeeting={onNewMeeting}
           disabled={!state.available || state.busy || Boolean(disabledReason)}
           language={state.language}
           onLanguageChange={state.setLanguage}

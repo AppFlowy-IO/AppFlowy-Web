@@ -5,26 +5,36 @@ import { Slate, withReact } from 'slate-react';
 
 import { calendarMeetingPage } from '@/application/integrations/meeting-page';
 import { initAPIService } from '@/application/services/js-services/http/core';
+import { getView } from '@/application/services/js-services/http/view-api';
 import { withYjs } from '@/application/slate-yjs';
 import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYjsEditor';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
-import { BlockType, CollabOrigin, CreatePagePayload, YjsEditorKey } from '@/application/types';
+import { BlockType, CollabOrigin, CreatePagePayload, ViewLayout, YjsEditorKey } from '@/application/types';
 import { AppOperationsContext, AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 import { AppOutlineContext } from '@/components/app/contexts/AppOutlineContext';
 import { AuthInternalContext } from '@/components/app/contexts/AuthInternalContext';
 import { useServerInfo } from '@/components/app/hooks/useServerInfo';
 import { GoogleCalendarIntegration } from '@/components/app/integrations/GoogleCalendarIntegration';
+import MeetingNotesPanel from '@/components/app/settings/MeetingNotesPanel';
 import { AIMeetingRecording } from '@/components/editor/components/blocks/ai-meeting/AIMeetingRecording';
 import { GoogleDriveBrowser } from '@/components/editor/components/blocks/google-drive/GoogleDriveBrowser';
 import { EditorContextProvider } from '@/components/editor/EditorContext';
-import '@/i18n/config';
+import { AFConfigContext } from '@/components/main/app.hooks';
+import { i18nInstance } from '@/i18n/config';
 import '@/styles/global.css';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 
 const workspace = { id: 'workspace', name: 'Test workspace', createdAt: '', databaseStorageId: '', icon: '', memberCount: 1 };
+const workspaceContext = {
+  currentWorkspaceId: workspace.id,
+  userWorkspaceInfo: { userId: 'test-user', selectedWorkspace: workspace, workspaces: [workspace] },
+  isAuthenticated: true,
+  aiEnabled: true,
+  onChangeWorkspace: async () => undefined,
+};
 
 type PageNode = { type: string; data?: { delta?: { insert: string }[] }; children?: PageNode[] };
 function toSlate(node: PageNode): Element {
@@ -88,16 +98,29 @@ function Recording({ payload }: { payload: CreatePagePayload }) {
   );
 }
 
+function RecordingFixture({ payload }: { payload: CreatePagePayload }) {
+  const { info } = useServerInfo(true, getCloudBaseURL());
+
+  return info?.enable_meeting ? <Recording payload={payload} /> : null;
+}
+
 function Fixture() {
   // Like the app's auth layer: Calendar meetings follow the server's `enable_meeting` opt-in.
   useServerInfo(true, getCloudBaseURL());
   const [selected, setSelected] = useState('');
   const [payload, setPayload] = useState<CreatePagePayload>();
   const [privateSpace, setPrivateSpace] = useState<number>();
-  const [opened, setOpened] = useState(false);
+  const [parent, setParent] = useState<string>();
+  const [opened, setOpened] = useState<{ viewId: string; rowId?: string }>();
   const operations = useMemo(
     () =>
       ({
+        loadViewMeta: (viewId: string) => getView(workspace.id, viewId),
+        addPage: async (parentId: string, value: CreatePagePayload) => {
+          setParent(parentId);
+          setPayload(value);
+          return { view_id: 'meeting-page' };
+        },
         createSpaceWithInitialPage: async (
           value: Parameters<NonNullable<AppOperationsContextType['createSpaceWithInitialPage']>>[0]
         ) => {
@@ -105,23 +128,15 @@ function Fixture() {
           setPrivateSpace(value.space_permission);
           return { space: { view_id: 'private-space' }, page: { view_id: 'meeting-page' } };
         },
-        toView: async () => {
-          setOpened(true);
+        toView: async (viewId: string, rowId?: string) => {
+          setOpened({ viewId, rowId });
         },
       } as unknown as AppOperationsContextType),
     []
   );
 
   return (
-    <AuthInternalContext.Provider
-      value={{
-        currentWorkspaceId: workspace.id,
-        userWorkspaceInfo: { userId: 'test-user', selectedWorkspace: workspace, workspaces: [workspace] },
-        isAuthenticated: true,
-        aiEnabled: true,
-        onChangeWorkspace: async () => undefined,
-      }}
-    >
+    <AuthInternalContext.Provider value={workspaceContext}>
       <AppOutlineContext.Provider value={{ outline: [] }}>
         <AppOperationsContext.Provider value={operations}>
           <main className='mx-auto max-w-3xl p-8'>
@@ -131,11 +146,14 @@ function Fixture() {
               onSelect={(file, email) => setSelected(`${file.name} · ${email}`)}
             />
             <output data-testid='selected-file'>{selected}</output>
+            <button onClick={() => void i18nInstance.changeLanguage('ja-JP')}>日本語</button>
             <GoogleCalendarIntegration />
+            {opened && !payload && <output data-testid='existing-meeting'>{[opened.viewId,opened.rowId].join('/')}</output>}
             {opened && payload && (
               <section className='mt-8'>
                 <Recording payload={payload} />
                 <output data-testid='space-permission'>{privateSpace}</output>
+                <output data-testid='meeting-parent'>{parent}</output>
               </section>
             )}
           </main>
@@ -147,7 +165,31 @@ function Fixture() {
 
 const root = createRoot(document.getElementById('root')!);
 
-if (location.pathname === '/meeting-recording-fixture') {
+if (location.pathname === '/meeting-preferences-fixture') {
+  root.render(
+    <AFConfigContext.Provider value={{
+      authenticatedUserId: 'test-user', isAuthenticated: true, openLoginModal: () => undefined, updateCurrentUser: async () => undefined,
+    }}>
+      <AuthInternalContext.Provider value={workspaceContext}>
+      <AppOutlineContext.Provider value={{ outline: [{
+        view_id: 'database-container', layout: ViewLayout.Grid, name: 'Product meetings',
+        extra: { is_database_container: true, is_space: false }, icon: null, is_private: false, is_published: false,
+        children: [{
+          view_id: 'database-view', parent_view_id: 'database-container', layout: ViewLayout.Grid, name: 'Grid',
+          extra: { database_id: 'database', is_space: false }, children: [], icon: null, is_private: false, is_published: false,
+        }],
+      }, {
+        view_id: 'long-destination', layout: ViewLayout.Document, name: 'Planning' + 'a'.repeat(240),
+        extra: { is_space: false }, children: [], icon: null, is_private: false, is_published: false,
+      }] }}>
+        <section className='mx-auto max-w-3xl bg-surface-primary'>
+          <MeetingNotesPanel workspaceId='workspace' />
+        </section>
+      </AppOutlineContext.Provider>
+      </AuthInternalContext.Provider>
+    </AFConfigContext.Provider>
+  );
+} else if (location.pathname === '/meeting-recording-fixture') {
   const event = {
     id: 'meeting',
     workspaceId: workspace.id,
@@ -158,7 +200,16 @@ if (location.pathname === '/meeting-recording-fixture') {
     attendees: [],
   };
 
-  root.render(<Recording payload={calendarMeetingPage(event, event.summary, 'Attendees')} />);
+  root.render(<RecordingFixture payload={calendarMeetingPage(event, event.summary, 'Attendees')} />);
 } else {
-  root.render(<Fixture />);
+  const uid = '626259007224418304';
+
+  root.render(
+    <AFConfigContext.Provider value={{
+      authenticatedUserId: 'test-user', isAuthenticated: true, openLoginModal: () => undefined, updateCurrentUser: async () => undefined,
+      currentUser: { uuid: 'test-user', uid, attributionUid: uid, latestWorkspaceId: workspace.id, avatar: null, name: null, email: null },
+    }}>
+      <Fixture />
+    </AFConfigContext.Provider>
+  );
 }

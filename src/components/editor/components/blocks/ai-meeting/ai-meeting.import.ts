@@ -1,8 +1,8 @@
-import { Element } from 'slate';
+import { Element, Node } from 'slate';
 
 import { AudioTranscriptResult, detectedTranscriptLanguage } from '@/application/integrations/transcription-result';
 import { YjsEditor } from '@/application/slate-yjs';
-import { slateContentInsertToYData } from '@/application/slate-yjs/utils/convert';
+import { slateContentInsertToYData, traverseBlock } from '@/application/slate-yjs/utils/convert';
 import {
   assertDocExists,
   createBlock,
@@ -13,6 +13,34 @@ import {
   updateBlockParent,
 } from '@/application/slate-yjs/utils/yjs';
 import { AIMeetingBlockData, BlockType, YjsEditorKey } from '@/application/types';
+
+import { getSummaryLanguageCode } from './ai-meeting.summary-regenerate';
+
+export function isLiveMeeting(data?: AIMeetingBlockData) {
+  return data?.recording_state === 'recording' || data?.recording_state === 'paused';
+}
+
+export function readMeetingData(editor: YjsEditor, blockId: string): AIMeetingBlockData | undefined {
+  const block = getBlock(blockId, editor.sharedRoot);
+
+  return block ? dataStringTOJson(block.get(YjsEditorKey.block_data)) as AIMeetingBlockData : undefined;
+}
+
+export function isMeetingTranscript(editor: YjsEditor, blockId: string, transcriptId: string) {
+  const target = getBlock(transcriptId, editor.sharedRoot);
+
+  return target?.get(YjsEditorKey.block_parent) === blockId &&
+    target.get(YjsEditorKey.block_type) === BlockType.AIMeetingTranscriptionBlock;
+}
+
+// A peer can finish in Yjs before Slate updates hasTranscript. A completed
+// live recording can have neither a provider ID nor a saved audio path.
+export function hasEmptyTranscript(editor: YjsEditor, blockId: string, transcriptId: string) {
+  if (!isMeetingTranscript(editor, blockId, transcriptId)) return false;
+  const transcript = traverseBlock(transcriptId, editor.sharedRoot);
+
+  return !!transcript && !Node.string(transcript).trim();
+}
 
 export function updateMeetingData(editor: YjsEditor, blockId: string, data: Partial<AIMeetingBlockData>) {
   const block = getBlock(blockId, editor.sharedRoot);
@@ -82,17 +110,23 @@ export function applyAudioTranscript(
     data: {},
     children: [{ type: YjsEditorKey.text, children: [{ text }] }],
   });
+  const currentData = readMeetingData(editor, blockId);
+
+  if (!currentData || isLiveMeeting(currentData)) return false;
   const nodes = result.segments.length
-    ? result.segments.map((segment) => ({
-        type: BlockType.AIMeetingSpeakerBlock,
-        data: { speaker_id: segment.speaker, timestamp: segment.start, end_timestamp: segment.end },
-        children: [paragraph(segment.text)],
-      }))
+    ? result.segments.map((segment) => {
+        // Caption segments have no speaker but keep their timestamps for links.
+        if (currentData.speaker_labels === false && segment.speaker) return paragraph(segment.text);
+        return {
+          type: BlockType.AIMeetingSpeakerBlock,
+          data: { speaker_id: segment.speaker, timestamp: segment.start, end_timestamp: segment.end },
+          children: [paragraph(segment.text)],
+        };
+      })
     : result.text
         .split(/\n\s*\n/)
         .filter(Boolean)
         .map(paragraph);
-  const currentData = dataStringTOJson(meeting.get(YjsEditorKey.block_data)) as AIMeetingBlockData;
   const language = detectedTranscriptLanguage(result.language);
   const doc = assertDocExists(editor.sharedRoot);
 
@@ -102,7 +136,7 @@ export function applyAudioTranscript(
     updateMeetingData(editor, blockId, {
       transcript_id: result.id,
       ...(language ? { transcript_language: language } : {}),
-      ...(!currentData.summary_language && language ? { summary_language: language } : {}),
+      ...(!currentData.summary_language && language ? { summary_language: getSummaryLanguageCode(language), summary_language_explicit: false } : {}),
       recording_state: 'recorded',
       show_notes_directly: false,
       last_modified: new Date().toISOString(),

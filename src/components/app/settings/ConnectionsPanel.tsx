@@ -14,6 +14,7 @@ import { ReactComponent as GoogleDriveIcon } from '@/assets/icons/google_drive.s
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
+import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
 import { CalendarNotifications } from '@/components/app/settings/connections/CalendarNotifications';
 import { useConnections } from '@/components/app/settings/connections/useConnections';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ const providers = {
 } as const;
 
 export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
+  const meetingEnabled = useMeetingEnabled();
   const { t } = useTranslation();
   const {
     connections,
@@ -69,7 +71,7 @@ export function ConnectionsPanel({ workspaceId }: { workspaceId: string }) {
         <p className='mt-1 text-sm text-text-secondary'>{t('settings.connections.description')}</p>
       </div>
       <div className='appflowy-scroller flex-1 overflow-y-auto px-8 py-6'>
-        {WEB_LIVE_MEETINGS_ENABLED && connections.some((connection) => connection.provider === 'google-calendar') && (
+        {WEB_LIVE_MEETINGS_ENABLED && meetingEnabled && connections.some((connection) => connection.provider === 'google-calendar') && (
           <CalendarNotifications />
         )}
         <div className='flex items-center justify-between gap-3'>
