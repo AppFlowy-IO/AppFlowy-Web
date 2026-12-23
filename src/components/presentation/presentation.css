@@ -1870,6 +1870,10 @@
 .ps-deck-preview .ps-muted {
   color: var(--text-secondary);
 }
+/* The side margins of the slides below. */
+.ps-deck-preview > .ps-notice {
+  margin-inline: 24px;
+}
 .ps-feedback {
   position: relative;
   display: grid;
@@ -1920,6 +1924,9 @@
   .ps-preview-layout {
     padding: 16px;
     gap: 16px;
+  }
+  .ps-deck-preview > .ps-notice {
+    margin-inline: 16px;
   }
   .ps-feedback {
     display: flex;

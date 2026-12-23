@@ -19,7 +19,7 @@ const originalPlan: ServerSlidePlan = {
   })),
 };
 
-async function openSavedDeck(page: Page, failFirstRead = false) {
+async function openSavedDeck(page: Page, failFirstRead = false, sourceWarnings: string[] = []) {
   const savedPlan = originalPlan;
   const createdAt = '2026-12-04T00:00:00Z';
   const deckOptions = options;
@@ -62,7 +62,7 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
     });
     if (path.endsWith('/artifacts/saved-deck/scene')) return reply({
       schemaVersion: 1, width: 1280, height: 720, title: savedPlan.title, theme,
-      style: { id: '00000000-0000-0000-0000-000000000000', version: 1 }, warnings: [],
+      style: { id: '00000000-0000-0000-0000-000000000000', version: 1 }, warnings: [], sourceWarnings,
       slides: savedPlan.slides.map((slide) => ({
         id: slide.id, layout: slide.layout, background: 'FFFFFF', notes: '', sourceIds: [], warnings: [],
         elements: [{ id: 'title', kind: 'text', text: slide.title,
@@ -288,5 +288,16 @@ for (const width of [1440, 390]) {
     await expect(bad).toBeFocused();
     await expect(good).toHaveAttribute('aria-pressed', 'true');
     expect(calls.errors).toEqual([]);
+  });
+
+  test(`a notice has the side margins of the slides at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openSavedDeck(page, false, ['One picture could not be read.']);
+    const deck = (await page.locator('.ps-deck-preview').boundingBox())!;
+    const slides = (await page.getByRole('navigation', { name: 'Slides' }).boundingBox())!;
+    const notice = (await page.locator('.ps-notice').boundingBox())!;
+
+    expect(notice.x).toBe(slides.x);
+    expect(deck.x + deck.width - notice.x - notice.width).toBe(slides.x - deck.x);
   });
 }
