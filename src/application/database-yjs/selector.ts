@@ -17,8 +17,8 @@ import { AbstractType, Map as YMap, type Transaction, type YEvent } from 'yjs';
 
 import { subscribeRowDocRelease } from '@/application/database-blob/row-doc-retention';
 import { AUTOMATION_ATTRIBUTION } from '@/application/database-yjs/attribution';
-import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/application/database-yjs/board-default-group';
+import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { isUngroupedColumnHidden, resolveBoardColumnVisibility } from '@/application/database-yjs/board-visibility';
 import { createCalendarLayoutStore } from '@/application/database-yjs/calendar-layout';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
@@ -135,7 +135,7 @@ import {
 import { observeRollupCell } from '@/application/database-yjs/rollup/observe';
 import { retainRollupSource } from '@/application/database-yjs/rollup/source-sync';
 import { captureRowDocRevision, hasRowDocRevision, RowDocRevision } from '@/application/database-yjs/row-doc-revision';
-import { getInlineViewRowOrders, getRowPlacements, readVisibleRowOrders as readViewRows } from '@/application/database-yjs/row-order-visibility';
+import { getInlineViewRowOrders, readVisibleRowOrders as readViewRows } from '@/application/database-yjs/row-order-visibility';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { subscribeSharedYjsDeep } from '@/application/database-yjs/shared-yjs-observer';
@@ -2430,8 +2430,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
   const allRowOrders = useMemo(() => {
     void groupingViewRevision;
 
-    return readViewRows(rawRowOrders, inlineRowOrders, rowOrders);
-  }, [groupingViewRevision, inlineRowOrders, rawRowOrders, rowOrders]);
+    return readViewRows(database, view, rowOrders);
+  }, [database, groupingViewRevision, rowOrders, view]);
   const groupingRowsSnapshot = useSyncExternalStore(
     groupingRowsStore.subscribe,
     groupingRowsStore.getSnapshot,
@@ -3056,6 +3056,9 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   const rows = useRowMap();
   const view = useDatabaseView();
   const rowOrders = view?.get(YjsDatabaseKey.row_orders);
+  // An anchored view lists no rows of its own: its rows are the storage view's, ordered by the
+  // placements stored here (`row-placements.ts`).
+  const rowPlacements = view?.get(YjsDatabaseKey.row_placements);
   const viewId = useDatabaseViewId();
   const sorts = view?.get(YjsDatabaseKey.sorts);
   const fields = useDatabaseFields();
@@ -3216,7 +3219,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     // result in its first render, before any row doc of its own has loaded.
     const conditionSignature = getConditionSignature(sorts, filters, fields);
     const visibleRowOrders = conditionSignature
-      ? readViewRows(rowOrders, inlineRowOrders)
+      ? readViewRows(database, view)
       : undefined;
     const conditionStateKey = `${viewId ?? ''}:${conditionSignature}${searchKey}`;
     const derived = visibleRowOrders ? derivedRowOrdersOf(visibleRowOrders, conditionStateKey, rows ?? {}) : null;
@@ -3478,8 +3481,13 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   );
 
   const readVisibleRowOrders = useCallback(() => {
-    return readViewRows(rowOrders, inlineRowOrders);
-  }, [inlineRowOrders, rowOrders]);
+    // Read again when the view changes mode or one of the lists is replaced.
+    void rowOrders;
+    void rowPlacements;
+    void inlineRowOrders;
+
+    return readViewRows(database, view);
+  }, [database, inlineRowOrders, rowOrders, rowPlacements, view]);
 
   const syncUnconditionedRowOrders = useCallback(() => {
     const originalRowOrders = readVisibleRowOrders();
@@ -3914,10 +3922,11 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
       }
     };
 
-    const placements = getRowPlacements(rowOrders);
+    // The view counts as anchored whatever is stored here, and only a map can be observed.
+    const placements = rowPlacements instanceof YMap ? rowPlacements : undefined;
 
-    placements?.observeDeep(handleRowOrdersChange);
     rowOrders?.observeDeep(handleRowOrdersChange);
+    placements?.observeDeep(handleRowOrdersChange);
     if (inlineRowOrders !== rowOrders) {
       inlineRowOrders?.observeDeep(handleRowOrdersChange);
     }
@@ -4035,8 +4044,8 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     });
 
     return () => {
-      placements?.unobserveDeep(handleRowOrdersChange);
       rowOrders?.unobserveDeep(handleRowOrdersChange);
+      placements?.unobserveDeep(handleRowOrdersChange);
       if (inlineRowOrders !== rowOrders) {
         inlineRowOrders?.unobserveDeep(handleRowOrdersChange);
       }
@@ -4052,6 +4061,7 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
     onConditionsChange,
     refreshConditions,
     rowOrders,
+    rowPlacements,
     inlineRowOrders,
     fields,
     filters,

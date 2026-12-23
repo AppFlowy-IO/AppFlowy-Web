@@ -1,4 +1,3 @@
-import isEqual from 'lodash-es/isEqual';
 import { Children, forwardRef, memo, useCallback, useMemo, useState } from 'react';
 import { useReadOnly } from 'slate-react';
 
@@ -17,6 +16,7 @@ import './simple-table.scss';
 
 import { getSlateNodeType, isSimpleTableCellNode, isSimpleTableRowNode } from './simple-table.utils';
 
+// Slate updates children when toolbar highlights change, even when the table node is unchanged.
 const SimpleTable = memo(
   forwardRef<HTMLDivElement, EditorElementProps<SimpleTableNode>>(
     ({ node, children, className: classNameProp, ...attributes }, ref) => {
@@ -155,8 +155,7 @@ const SimpleTable = memo(
         </div>
       );
     }
-  ),
-  (prevProps, nextProps) => isEqual(prevProps.node, nextProps.node)
+  )
 );
 
 export default SimpleTable;

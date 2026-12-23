@@ -7,6 +7,7 @@ import {
   importNotionZipToView,
 } from '@/components/app/import/import-service';
 import ImportDialog from '@/components/app/import/ImportDialog';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 const toView = jest.fn();
 const addPage = jest.fn();
@@ -91,6 +92,23 @@ describe('ImportDialog — multiple CSV files', () => {
     renderDialog();
 
     expect((screen.getByTestId('import-csv-input')).multiple).toBe(true);
+  });
+
+  it.each(['CSV batch', 'Notion archive'])('starts the %s import only after Continue', async (format) => {
+    render(<ImportDialog open parentViewId={PARENT_VIEW_ID} onOpenChange={jest.fn()} />, { wrapper: FreshDesktopReminder });
+    const pick = format === 'CSV batch' ? () => pickCsvFiles(['one.csv', 'two.csv']) : pickNotionFile;
+    const write = format === 'CSV batch' ? importCsv : importNotion;
+
+    importNotion.mockResolvedValue(undefined);
+    pick();
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(write).not.toHaveBeenCalled();
+    pick();
+    const button = await desktopReminderButton('continue');
+
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
   });
 
   it('forwards every selected file to the batch import and opens the first new grid', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -12,6 +12,8 @@ import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreat
 import { ViewIcon } from '@/components/_shared/view-icon';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
+import { runAfterFeaturePrompt } from '@/components/feature-prompts/FeaturePromptProvider';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
@@ -49,6 +51,7 @@ export function useAddDatabaseViewMenu({
 }: AddViewButtonProps) {
   const { t } = useTranslation();
   const onAddView = useAddDatabaseView();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const [addLoading, setAddLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const { getSubscriptions, workspaceId } = useDatabaseContext();
@@ -71,13 +74,23 @@ export function useAddDatabaseViewMenu({
     completionCallbacksRef.current = { onAfterAddView, onViewAdded };
   }, [onAfterAddView, onViewAdded]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
       actionScopeRevisionRef.current += 1;
-    },
-    []
-  );
+    };
+  }, []);
+
+  const openMenu = useCallback((anchor?: Element | null, onOpened?: () => void) => {
+    const revision = actionScopeRevisionRef.current;
+
+    runAfterFeaturePrompt(confirmViewCreation(anchor), () => {
+      if (!mountedRef.current || revision !== actionScopeRevisionRef.current) return;
+      setMenuOpen(true);
+      onOpened?.();
+    });
+  }, [confirmViewCreation]);
 
   // Only a database target change invalidates an accepted click. View creation
   // itself updates the tab callbacks while the request is in flight, so using
@@ -200,6 +213,7 @@ export function useAddDatabaseViewMenu({
   return {
     addLoading,
     menuOpen,
+    openMenu,
     setMenuOpen,
     options,
     addView: handleAddView,
@@ -211,17 +225,20 @@ export function useAddDatabaseViewMenu({
 
 export function AddViewButton({ databasePageId, onBeforeAddView, onAfterAddView, onViewAdded }: AddViewButtonProps) {
   const { t } = useTranslation();
-  const { addLoading, menuOpen, setMenuOpen, options, addView, getAction, checkoutLayout, upgradeView } = useAddDatabaseViewMenu({
+  const { addLoading, menuOpen, openMenu, setMenuOpen, options, addView, getAction, checkoutLayout, upgradeView } = useAddDatabaseViewMenu({
     databasePageId,
     onBeforeAddView,
     onAfterAddView,
     onViewAdded,
   });
 
+  const trigger = useRef<HTMLButtonElement>(null);
+
   return (
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+    <DropdownMenu open={menuOpen} onOpenChange={(open) => open ? openMenu(trigger.current) : setMenuOpen(false)}>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           aria-label={t('grid.settings.addView', { defaultValue: 'Add view' })}
           data-testid='add-view-button'
           size={'icon'}

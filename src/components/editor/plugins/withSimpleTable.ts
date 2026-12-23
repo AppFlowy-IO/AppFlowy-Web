@@ -1,4 +1,4 @@
-import { Editor, Location, Node, Range, Text, Transforms } from 'slate';
+import { Editor, Element, Location, Node, Range, Text, Transforms } from 'slate';
 import { ReactEditor } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
@@ -6,6 +6,45 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import { tableRange } from '@/application/slate-yjs/utils/simple-table-range';
+import { BlockType } from '@/application/types';
+import { APPFLOWY_FRAGMENT_MIME, APPFLOWY_HTML_FRAGMENT_ATTR } from '@/components/editor/clipboard/appflowy-fragment';
+import { stripInlineCommentIds } from '@/components/editor/clipboard/inline-comment-metadata';
+import { isSimpleTableCellNode, isSimpleTableRowNode } from '@/components/editor/components/blocks/simple-table/simple-table.utils';
+
+const CELL_MARK_TAGS = [
+  ['bold', 'strong'], ['italic', 'em'], ['underline', 'u'], ['strikethrough', 's'], ['code', 'code'],
+] as const;
+
+// Other applications and pastes into existing grids consume the HTML fallback.
+// Serialize the selected leaves only, without toolbar DOM or comment metadata.
+function appendCellContent(parent: HTMLElement, node: Node) {
+  if (Element.isElement(node) && node.type !== BlockType.EquationBlock) {
+    for (const child of node.children) appendCellContent(parent, child);
+    return;
+  }
+
+  let target = parent;
+
+  if (Text.isText(node)) {
+    if (node.href && /^(https?:|mailto:|tel:)/i.test(node.href)) {
+      const link = document.createElement('a');
+
+      link.href = node.href;
+      target.append(link);
+      target = link;
+    }
+
+    for (const [mark, tag] of CELL_MARK_TAGS) {
+      if (!node[mark]) continue;
+      const wrapper = document.createElement(tag);
+
+      target.append(wrapper);
+      target = wrapper;
+    }
+  }
+
+  target.append(CustomEditor.getBlockTextContent(node));
+}
 
 /** Never send a multi-cell range to Slate's linear deletion (which merges the endpoints). */
 export const withSimpleTable = (editor: ReactEditor) => {
@@ -108,19 +147,37 @@ export const withSimpleTable = (editor: ReactEditor) => {
     if (!rows) return setFragmentData(data, origin);
     // Slate's native HTML fragment also includes the intervening, unselected cells.
     const table = document.createElement('table');
+    const source = Node.get(editor, rows[0][0].path.slice(0, -2));
+
+    if (Element.isElement(source) && source.type === BlockType.SimpleTableBlock) {
+      const allRows = source.children.filter(isSimpleTableRowNode);
+
+      // Only attach the source block when every cell was selected. A Slate
+      // fragment derived from the linear DOM range can leak unselected cells.
+      if (allRows.length === rows.length && allRows.every((row, i) =>
+        row.children.filter(isSimpleTableCellNode).length === rows[i].length
+      )) {
+        const encoded = window.btoa(encodeURIComponent(JSON.stringify(stripInlineCommentIds([source]))));
+
+        data.setData(APPFLOWY_FRAGMENT_MIME, encoded);
+        table.setAttribute(APPFLOWY_HTML_FRAGMENT_ATTR, encoded);
+      }
+    }
+
     const text = rows
       .map((row) => {
         const tr = table.insertRow();
 
         return row
           .map(({ node }) => {
-            const value = node.children
-              .filter((child) => !Text.isText(child) && child.type !== 'text')
-              .map((child) => CustomEditor.getBlockTextContent(child))
-              .join('\n');
+            const cell = tr.insertCell();
+            const blocks = node.children.filter((child) => !Text.isText(child) && child.type !== 'text');
 
-            tr.insertCell().textContent = value;
-            return value;
+            blocks.forEach((block, index) => {
+              if (index) cell.append('\n');
+              appendCellContent(cell, block);
+            });
+            return cell.textContent;
           })
           .join('\t');
       })

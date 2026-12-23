@@ -13,7 +13,6 @@ import publicBuildSettings from './src/config/public-build-settings.json';
 
 const resourcesPath = path.resolve(__dirname, '../resources');
 const isTest = process.env.NODE_ENV === 'test' || process.env.COVERAGE === 'true';
-const webClientVersion = process.env.APPFLOWY_WEB_VERSION || compatibilityPolicy.reviewed_through_client_version;
 
 // Namespace redirect plugin for dev mode - mirrors deploy/server.ts behavior
 function namespaceRedirectPlugin(baseURL = 'http://localhost:8000') {
@@ -200,6 +199,7 @@ async function localDevProxyConfig() {
 export default defineConfig(async ({ command, mode }) => {
   // Vite evaluates this config before loading .env files into the app environment.
   const env = loadEnv(mode, process.cwd(), ['APPFLOWY_', 'PORT']);
+  const webClientVersion = env.APPFLOWY_WEB_VERSION || compatibilityPolicy.source_build_version;
   // Only the listed settings enter the browser. New names win even when intentionally empty.
   const browserConfig = Object.fromEntries(
     Object.entries(publicBuildSettings).map(([key, publicName]) => [key, env[publicName] ?? env[key]])

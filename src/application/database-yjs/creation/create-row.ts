@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
 import { assertAtomicCreationAvailable, captureAtomicCreationOwner } from '@/application/atomic-creation/owner';
+import { DatabaseCopyCancelled } from '@/application/database-block';
+import { viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { getMetaJSON } from '@/application/database-yjs/row_meta';
 import type { DatabaseRowTemplate } from '@/application/database-yjs/template';
 import {
@@ -16,7 +18,7 @@ import { ClientValidationError } from '@/application/errors/client-validation-er
 import { createRow as openCachedRow } from '@/application/services/js-services/cache';
 import { postDefaultRowCreation } from '@/application/services/js-services/http/atomic-row-creation-api';
 import { readCollabStates } from '@/application/services/js-services/http/collab-api';
-import { CollabOrigin, Types, YDatabase, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { CollabOrigin, Types, YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { applyYDoc } from '@/application/ydoc/apply';
 
 import { decodeBase64Bytes, decodeCreatedRowCollab, encodeCreationCollab } from './encoded-collab';
@@ -42,6 +44,7 @@ export interface CloudRowCreationIntent extends PreparedRowIntent {
   rowKey: string;
   assertCurrent(): void;
   registerRow(): Promise<YDoc>;
+  confirmDatabaseViewCreation?: () => boolean | Promise<boolean>;
   template?: DatabaseRowTemplate;
   documentState?: Uint8Array;
   /** A template editor source owns a complete graph without visible row membership. */
@@ -145,7 +148,11 @@ function assertMembership(doc: Y.Doc, databaseId: string, viewId: string, rowId:
   const database = doc.getMap('data').get('database');
   const views = database instanceof Y.Map ? database.get('views') : undefined;
   const view = views instanceof Y.Map ? views.get(viewId) : undefined;
-  const orders = view instanceof Y.Map ? view.get('row_orders') : undefined;
+  // An anchored view lists no rows of its own: a row is its member once the storage view lists it.
+  const orders =
+    view instanceof Y.Map
+      ? viewMembershipRowOrders(database as YDatabase, view as unknown as YDatabaseView)
+      : undefined;
 
   if (
     doc.store.pendingDs ||
@@ -207,7 +214,7 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
   const restoreId = databaseDoc.databaseRestoreId ?? ORIGINAL_DATABASE_RESTORE_ID;
   let fence: Awaited<ReturnType<typeof captureDatabaseStorageFence>> | undefined;
   const controller = new AbortController();
-  const deadline = Date.now() + 30_000;
+  let deadline = Date.now() + 30_000;
   const owner = captureAtomicCreationOwner(workspaceId, () => {
     assertNotAborted(controller.signal);
     intent.assertCurrent();
@@ -219,7 +226,8 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
     )
       throw new Error('Row creation owner changed');
   });
-  const timeout = setTimeout(() => controller.abort(new Error('Row creation timed out')), 30_000);
+  const abortOnTimeout = () => controller.abort(new Error('Row creation timed out'));
+  let timeout = setTimeout(abortOnTimeout, 30_000);
 
   databaseDoc.on('destroy', onDestroy);
   try {
@@ -237,10 +245,8 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
       if (
         id === sourceViewId ||
         !anchor ||
-        view
-          .get(YjsDatabaseKey.row_orders)
-          .toArray()
-          .some((row) => row.id === anchor && !row.is_deleted)
+        // An anchored view holds every row of the Database, so it holds the anchor too.
+        (viewMembershipRowOrders(database, view)?.toArray() ?? []).some((row) => row.id === anchor && !row.is_deleted)
       )
         positionViewIds.push(id);
     });
@@ -276,6 +282,22 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
             },
           }
         : undefined;
+
+    if (
+      intent.confirmDatabaseViewCreation &&
+      graph?.kind === 'compound' &&
+      graph.manifest.views.some((view) => view.content.kind === 'database_view')
+    ) {
+      // Preparing the manifest only reads sources. Pause the network deadline while the user decides.
+      owner.assertCurrent();
+      const remaining = deadline - Date.now();
+
+      clearTimeout(timeout);
+      if (!(await intent.confirmDatabaseViewCreation())) throw new DatabaseCopyCancelled();
+      owner.assertCurrent();
+      deadline = Date.now() + remaining;
+      timeout = setTimeout(abortOnTimeout, remaining);
+    }
 
     fence = await captureDatabaseStorageFence(databaseId, { required: true });
     const capturedFence = fence;

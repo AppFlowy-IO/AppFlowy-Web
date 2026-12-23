@@ -137,7 +137,7 @@ export function MobileDatabaseViewPill({
     onAfterAddView: onAfterViewAdded,
     onViewAdded: handleViewAdded,
   });
-  const { setMenuOpen } = addMenu;
+  const { openMenu, setMenuOpen } = addMenu;
 
   // The shared checkout flow closes its layout menu only after checkout opens.
   useEffect(() => {
@@ -148,11 +148,14 @@ export function MobileDatabaseViewPill({
   }, [screen, addMenu.menuOpen]);
   const showScreen = useCallback(
     (next: SheetScreen) => {
-      setScreen(next);
-      // The layout list runs the plan checks while it shows (Timeline, Dashboard).
-      setMenuOpen(next === 'layouts');
+      if (next === 'layouts') {
+        openMenu(document.activeElement, () => setScreen('layouts'));
+      } else {
+        setScreen(next);
+        setMenuOpen(false);
+      }
     },
-    [setMenuOpen]
+    [openMenu, setMenuOpen]
   );
   const handleOpenChange = useCallback(
     (next: boolean) => {

@@ -103,6 +103,7 @@ import { useAIWriter } from '@/components/chat';
 import { SearchInput } from '@/components/chat/components/ui/search-input';
 import { usePopoverContext } from '@/components/editor/components/block-popover/BlockPopoverContext';
 import { initializeMeetingSections } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DEFAULT_CALLOUT_DATA } from '@/components/editor/components/blocks/callout/callout.utils';
 import { DEFAULT_MERMAID_CODE } from '@/components/editor/components/blocks/code/constants';
 import {
@@ -273,6 +274,7 @@ export function SlashPanel({
   const parentTemplate = useContext(TemplateParentContext);
   const templateDraft = parentTemplate?.documentId === documentId ? parentTemplate.draft : undefined;
   const outline = useContext(AppOutlineContext);
+  const confirmViewCreation = useAnchoredViewPrompt();
   const creationOwnerRef = useRef({ documentId, workspaceId, outline });
 
   creationOwnerRef.current = { documentId, workspaceId, outline };
@@ -432,13 +434,31 @@ export function SlashPanel({
   );
 
   const executeOption = useCallback(
-    (option: SlashMenuOption) => {
+    async (option: SlashMenuOption, anchor?: HTMLElement) => {
       // Decide before removing slash text or flushing changes, including keyboard selection.
       if (option.disabledReason || !checkCreationRef.current(option.creationLayout, closePanel)) return;
+      if (option.group === SlashMenuGroupKey.Database) {
+        const decision = confirmViewCreation(anchor);
+
+        if (typeof decision === 'boolean') {
+          if (!decision) return;
+        } else {
+          // The dialog takes focus. Keep the slash insertion point through remote edits.
+          const selection = editor.selection && Editor.rangeRef(editor, editor.selection);
+          const root = editor.sharedRoot;
+          const allowed = await decision;
+          const range = selection?.unref();
+
+          if (!allowed || !range || root !== editor.sharedRoot || editor.readOnly || !YjsEditor.connected(editor)) return;
+          if (!checkCreationRef.current(option.creationLayout, closePanel)) return;
+          Transforms.select(editor, range);
+        }
+      }
+
       handleSelectOption(option.key);
       option.onClick?.();
     },
-    [closePanel, handleSelectOption]
+    [closePanel, confirmViewCreation, editor, handleSelectOption]
   );
 
   const turnInto = useCallback(
@@ -2051,7 +2071,7 @@ export function SlashPanel({
 
           const item = orderedOptions.find((option) => option.key === selectedOptionRef.current) ?? orderedOptions[0];
 
-          executeOption(item);
+          void executeOption(item);
 
           break;
         }
@@ -2167,7 +2187,7 @@ export function SlashPanel({
                         data-testid={`slash-menu-${option.key}`}
                         data-option-key={option.key}
                         aria-disabled={disabled}
-                        onClick={() => executeOption(option)}
+                        onClick={(event) => void executeOption(option, event.currentTarget)}
                         className={`w-full scroll-m-2 justify-start hover:bg-fill-content-hover ${
                           selectedOption === option.key ? 'bg-fill-content-hover' : ''
                         } ${disabled ? 'opacity-50' : ''}`}

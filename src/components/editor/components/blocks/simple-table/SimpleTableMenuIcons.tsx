@@ -13,6 +13,8 @@ import setPageWidth from '@/assets/icons/simple-table/set-page-width.svg?url';
 import submenuArrow from '@/assets/icons/simple-table/submenu-arrow.svg?url';
 import turnInto from '@/assets/icons/simple-table/turn-into.svg?url';
 import header from '@/assets/icons/table_header.svg?url';
+import { ReactComponent as TextColor } from '@/assets/icons/text_color.svg';
+import { ReactComponent as TextHighlight } from '@/assets/icons/text_highlight.svg';
 
 import { SimpleTableFigmaIcon } from './SimpleTableFigmaIcon';
 
@@ -46,7 +48,9 @@ function Icon({ name, className = '' }: { name: keyof typeof assets; className?:
 // Static elements and masks stay stable while the table's hover context changes.
 export const SimpleTableMenuIcons = {
   align: <Icon name="align" />,
-  clearContents: <Icon name="clearContents" />,
+  textColor: <TextColor aria-hidden='true' className='h-5 w-5 text-icon-primary' />,
+  cellBackground: <TextHighlight aria-hidden='true' className='h-5 w-5 text-icon-primary' />,
+  clearContents: <Icon name="clearContents" className="clear-contents" />,
   color: <span className="simple-table-menu-color-icon" aria-hidden="true" />,
   deleteColumn: <Icon name="deleteColumn" />,
   deleteRow: <Icon name="deleteRow" />,

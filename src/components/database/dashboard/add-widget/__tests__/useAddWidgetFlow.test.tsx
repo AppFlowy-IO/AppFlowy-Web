@@ -1,5 +1,5 @@
-import { act, renderHook } from '@testing-library/react';
-import { type ReactNode, useMemo } from 'react';
+import { act, fireEvent, renderHook } from '@testing-library/react';
+import { Fragment, type ReactNode, useMemo } from 'react';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
@@ -15,6 +15,7 @@ import { createOwnedDatabaseView, deleteOwnedDatabaseView } from '@/application/
 import { DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { DatabaseViewLayout, YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 import { DashboardProvider, useDashboardContext } from '../../DashboardContext';
 import { selectPendingAdd, withPendingWidget } from '../../DashboardGrid';
@@ -103,7 +104,7 @@ function addCreatedView(
 function renderFlow(
   doc: YDoc,
   database: YDatabase,
-  access = { readOnly: false },
+  access: { readOnly?: boolean; withReminder?: boolean } = {},
   flowOverrides: Partial<UseAddWidgetFlowOptions> = {}
 ) {
   const selectWidget = jest.fn();
@@ -112,7 +113,8 @@ function renderFlow(
   const deletePage = jest.fn().mockResolvedValue(undefined);
 
   function Wrapper({ children }: { children: ReactNode }) {
-    const readOnly = access.readOnly;
+    const readOnly = access.readOnly ?? false;
+    const Reminder = access.withReminder ? FreshDesktopReminder : Fragment;
     const value = useMemo<DatabaseContextState>(
       () => ({
         readOnly,
@@ -129,7 +131,7 @@ function renderFlow(
 
     return (
       <DatabaseContext.Provider value={value}>
-        <DashboardProvider>{children}</DashboardProvider>
+        <Reminder><DashboardProvider>{children}</DashboardProvider></Reminder>
       </DatabaseContext.Provider>
     );
   }
@@ -192,10 +194,62 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('useAddWidgetFlow', () => {
+  it('keeps the dashboard unchanged when Add widget is cancelled', async () => {
+    const { doc, database } = createDoc([]);
+    const { result } = renderFlow(doc, database, { withReminder: true });
+
+    act(() => result.current.startAddWidget({ type: 'new_row' }));
+    fireEvent.click(await desktopReminderButton('cancel'));
+    await settle();
+    expect(result.current.api.flow.getState().kind).toBe('idle');
+    expect(createMock).not.toHaveBeenCalled();
+    expect(stored(database)).toEqual([]);
+  });
+
+  it.each([
+    ['hosted Chart', 'cancel'], ['hosted Chart', 'continue'],
+    ['another database', 'cancel'], ['another database', 'continue'],
+  ] as const)('waits for %s replacement confirmation (%s) before creating a second view', async (target, choice) => {
+    mockPlan = 'free';
+    const { doc, database, views } = createDoc([]);
+    const { result } = renderFlow(doc, database, { withReminder: true });
+
+    createMock.mockImplementation(async (_deps, params) => {
+      const id = params.layout === DatabaseViewLayout.Grid ? 'first' : 'replacement';
+
+      if (params.databaseId === DATABASE_ID) addCreatedView(doc, views, id, params.layout, params.baseName);
+      return id;
+    });
+    act(() => result.current.startAddWidget({ type: 'new_row' }));
+    const initial = await desktopReminderButton('continue');
+
+    expect(createMock).not.toHaveBeenCalled();
+    fireEvent.click(initial);
+    await settle();
+    expect(stored(database)[0].widgets[0].viewId).toBe('first');
+    expect(result.current.api.flow.getState()).toMatchObject({ kind: 'open', viewId: 'first' });
+    act(() => {
+      if (target === 'hosted Chart') {
+        result.current.bindFlowView({ viewId: 'first', switchLayout: jest.fn() });
+        result.current.api.flow.dispatch({ type: 'pick_layout', layout: DatabaseViewLayout.Chart });
+      } else {
+        result.current.api.createInDatabase('other-db', 'other-anchor', DatabaseViewLayout.Board);
+      }
+    });
+    const button = await desktopReminderButton(choice);
+
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(stored(database)[0].widgets[0].viewId).toBe('first');
+    fireEvent.click(button);
+    await settle();
+    expect(createMock).toHaveBeenCalledTimes(choice === 'cancel' ? 1 : 2);
+    expect(stored(database)[0].widgets[0].viewId).toBe(choice === 'cancel' ? 'first' : 'replacement');
+  });
+
   it.each(['pro', 'free'])('adds an existing view offline on %s without creating an owned view', async (plan) => {
     mockPlan = plan;
     const { doc, database } = createDoc([]);
-    const { result, selectWidget } = renderFlow(doc, database);
+    const { result, selectWidget } = renderFlow(doc, database, { withReminder: true });
     const writes = jest.fn();
 
     doc.on('update', writes);

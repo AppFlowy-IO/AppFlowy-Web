@@ -18,38 +18,16 @@ export function parseHTMLTable(node: HastElement): ParsedBlock | null {
 
   const rows: ParsedBlock[] = [];
 
-  // Find tbody or process table children directly
-  const tbody = node.children.find((child) => {
-    return child.type === 'element' && (child).tagName === 'tbody';
-  }) as HastElement | undefined;
+  // Clipboard HTML can contain multiple row groups, including a footer.
+  for (const child of node.children) {
+    if (child.type !== 'element') continue;
+    if (child.tagName === 'tr') {
+      const row = parseHTMLTableRow(child, false);
 
-  const thead = node.children.find((child) => {
-    return child.type === 'element' && (child).tagName === 'thead';
-  }) as HastElement | undefined;
-
-  // Process header rows first
-  if (thead) {
-    processTableSection(thead, rows, true);
-  }
-
-  // Process body rows
-  if (tbody) {
-    processTableSection(tbody, rows, false);
-  } else {
-    // No tbody, process tr directly under table
-    node.children.forEach((child) => {
-      if (child.type === 'element') {
-        const elem = child;
-
-        if (elem.tagName === 'tr') {
-          const row = parseHTMLTableRow(elem, false);
-
-          if (row) {
-            rows.push(row);
-          }
-        }
-      }
-    });
+      if (row) rows.push(row);
+    } else if (child.tagName === 'thead' || child.tagName === 'tbody' || child.tagName === 'tfoot') {
+      processTableSection(child, rows, child.tagName === 'thead');
+    }
   }
 
   if (rows.length === 0) return null;
@@ -64,7 +42,7 @@ export function parseHTMLTable(node: HastElement): ParsedBlock | null {
 }
 
 /**
- * Processes a table section (thead or tbody)
+ * Processes a table section (thead, tbody or tfoot)
  */
 function processTableSection(section: HastElement, rows: ParsedBlock[], isHeader: boolean): void {
   section.children.forEach((child) => {

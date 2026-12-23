@@ -1,4 +1,5 @@
-import { YDatabase, YDatabaseRowOrders, YDatabaseRowPlacements, YDatabaseView, YjsDatabaseKey } from '@/application/types';
+import { isAnchoredView, RowOrderEntry, viewRowOrdersJSON } from '@/application/database-yjs/row-placements-doc';
+import { YDatabase, YDatabaseRowOrders, YDatabaseView, YjsDatabaseKey } from '@/application/types';
 
 export interface RowOrderVisibilityEntry {
   id: string;
@@ -82,74 +83,21 @@ export function materializeVisibleRowOrders<T extends RowOrderVisibilityEntry>(
   return visibleRows;
 }
 
-// A view's placement map is a sibling of its row_orders array. Read both
-// from the same view even when a background loader outlives the active tab.
-export function getRowPlacements(orders?: YDatabaseRowOrders) {
-  const view = orders?.parent as YDatabaseView | null | undefined;
-
-  return view?.get(YjsDatabaseKey.row_placements);
-}
-
-function compareKeys(left: Uint8Array, right: Uint8Array) {
-  for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    if (left[i] !== right[i]) return left[i] - right[i];
-  }
-
-  return left.length - right.length;
-}
-
-// Match collab's anchored_order. An anchor owns the slot after its original
-// position, even when the anchor itself has moved or is soft-deleted.
-function placeRows<T extends RowOrderVisibilityEntry>(rows: T[], placements: YDatabaseRowPlacements): T[] {
-  if (!placements.size) return rows;
-  const canonical = new Map(rows.map((row) => [row.id, row]));
-  const moved = new Set<string>();
-  const slots = new Map<string, { row: T; key: Uint8Array }[]>();
-
-  placements.forEach((placement, id) => {
-    const row = canonical.get(id);
-    const anchor = placement?.a;
-    const key = placement?.p;
-
-    if (!row || (anchor !== '' && !canonical.has(anchor))) return;
-    if (!(key instanceof Uint8Array) || key[key.length - 1] !== 1) return;
-    const slot = slots.get(anchor) ?? [];
-
-    slot.push({ row, key });
-    slots.set(anchor, slot);
-    moved.add(id);
-  });
-
-  const result: T[] = [];
-  const appendSlot = (anchor: string) => {
-    const slot = slots.get(anchor);
-
-    if (!slot) return;
-    slot.sort((a, b) => compareKeys(a.key, b.key) || (a.row.id < b.row.id ? -1 : 1));
-    for (const { row } of slot) result.push(row);
-  };
-
-  appendSlot('');
-  for (const row of canonical.values()) {
-    if (!moved.has(row.id)) result.push(row);
-    appendSlot(row.id);
-  }
-
-  return result;
-}
-
-/** Only a placement map opts a view into canonical membership, including an empty map. */
+/**
+ * The rows a view shows, in its order: its own list, the canonical rows in placement order when
+ * it is anchored, or the default order when it has no rows of its own (`row-placements-doc.ts`).
+ * `fallback` stands in for a view that has no list to read yet.
+ */
 export function readVisibleRowOrders(
-  orders?: YDatabaseRowOrders,
-  inline?: YDatabaseRowOrders,
-  fallback?: { id: string; height: number; is_deleted?: boolean }[]
-) {
-  const placements = getRowPlacements(orders);
-  const canonical = inline?.toJSON() as typeof fallback;
+  database: YDatabase | undefined,
+  view: YDatabaseView | undefined,
+  fallback?: RowOrderEntry[]
+): RowOrderEntry[] | undefined {
+  const inline = getInlineViewRowOrders(database);
+  const canonical = inline?.toJSON() as RowOrderEntry[] | undefined;
+  // The inline view shows the canonical list itself, so that list is serialized once.
+  const showsInlineList = Boolean(canonical?.length) && !isAnchoredView(view) && view?.get(YjsDatabaseKey.row_orders) === inline;
+  const rows = showsInlineList ? canonical : viewRowOrdersJSON(database, view);
 
-  if (placements && canonical) return materializeVisibleRowOrders(placeRows(canonical, placements));
-
-  const selected = orders === inline ? canonical : (orders?.toJSON() as typeof fallback);
-
-  return materializeVisibleRowOrders(selected ?? fallback, canonical);
+  return materializeVisibleRowOrders(rows ?? fallback, canonical);
 }

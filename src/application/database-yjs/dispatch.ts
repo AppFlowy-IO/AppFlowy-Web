@@ -29,6 +29,7 @@ import {
   useRowMap,
   useSharedRoot,
 } from '@/application/database-yjs/context';
+import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import { initializeDashboardLayoutSetting, updateDashboardLayoutSetting } from '@/application/database-yjs/dashboard-layout';
 import {
   convertViewToDashboard,
@@ -42,7 +43,6 @@ import {
   DatabaseViewDocDeps,
   deleteDatabaseViewInDoc,
 } from '@/application/database-yjs/database-view-doc-ops';
-import { createDefaultDatabaseView } from '@/application/database-yjs/creation/create-default-view';
 import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   AITranslateLanguage,
@@ -57,6 +57,7 @@ import {
 } from '@/application/database-yjs/database.type';
 import { deleteReciprocalRelationField } from '@/application/database-yjs/dispatch/relation';
 import { useNewRowDispatch } from '@/application/database-yjs/dispatch/row';
+import { withAnchoredViewRepair } from '@/application/database-yjs/dispatch/utils';
 import {
   collectFormulaExternalReferences,
   evaluateFormulaCell,
@@ -125,6 +126,12 @@ import {
   migrateRollupFilters, migrateRollupsForRelation,
   rollupResultType,
 } from '@/application/database-yjs/rollup/filter';
+import {
+  databaseOfView,
+  fillDefaultOrder,
+  isAnchoredView,
+  reorderRowInAnchoredView,
+} from '@/application/database-yjs/row-placements-doc';
 import { waitForDatabaseRowHydration } from '@/application/database-yjs/row.hydration';
 import { useCalendarLayoutSetting, useFieldType } from '@/application/database-yjs/selector';
 import {
@@ -1557,6 +1564,15 @@ export function useToggleHideEmptyGroups() {
 }
 
 function reorderRow(rowId: string, beforeRowId: string | undefined, view: YDatabaseView) {
+  if (isAnchoredView(view)) {
+    // An anchored view has no row list to move in: the drag writes one placement.
+    reorderRowInAnchoredView(databaseOfView(view), view, rowId, beforeRowId);
+    return;
+  }
+
+  // A view that shows the default order has no entry to move: it gets that order as its list.
+  fillDefaultOrder(databaseOfView(view), view);
+
   const rows = view.get(YjsDatabaseKey.row_orders);
 
   if (!rows) {
@@ -1621,7 +1637,7 @@ export function useDeleteRowDispatch() {
       executeOperationWithAllViews(
         sharedRoot,
         database,
-        (view) => {
+        withAnchoredViewRepair(database, [rowId], (view) => {
           if (!view) {
             throw new Error(`Unable to delete row`);
           }
@@ -1635,7 +1651,7 @@ export function useDeleteRowDispatch() {
           const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
 
           rows.delete(sourceIndex);
-        },
+        }),
         'deleteRowDispatch'
       );
       void deleteOutboxByObjectId(rowId);
@@ -1656,7 +1672,7 @@ export function useBulkDeleteRowDispatch() {
       executeOperationWithAllViews(
         sharedRoot,
         database,
-        (view) => {
+        withAnchoredViewRepair(database, rowIds, (view) => {
           if (!view) {
             throw new Error(`Unable to bulk delete rows`);
           }
@@ -1675,7 +1691,7 @@ export function useBulkDeleteRowDispatch() {
               rows.delete(sourceIndex);
             }
           });
-        },
+        }),
         'bulkDeleteRowDispatch',
         historyGroup
       );

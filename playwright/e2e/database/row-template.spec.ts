@@ -46,6 +46,7 @@ import {
   expectDatabaseBlockViews,
   setDefaultTemplate,
 } from '../../support/row-template-helpers';
+import { openApplyDialog } from '../../support/row-template-repeat';
 
 // A draft and its tabs belong to the parent database archive until applied.
 // Neither the legacy Folder API nor the atomic creation API should see them.
@@ -545,13 +546,13 @@ test.describe('Database row templates (Desktop parity)', () => {
     await closeTemplateEditor(page);
     await openRowDetail(page);
     const row = RowDetailSelectors.modal(page);
-    const openApply = row.getByRole('button', { name: 'Apply template', exact: true });
+    // Apply template is an item of this menu, so its button gets the focus back.
+    const rowMenu = row.getByTestId('row-detail-more-actions');
 
     await expect(row).toHaveAttribute('data-peek-mode', 'side');
     await typeInRowDocument(page, 'Keep these notes');
     await expect(row.getByTestId('editor-content')).toContainText('Keep these notes');
-    await openApply.click();
-    const dialog = page.getByRole('dialog', { name: 'Apply template', exact: true });
+    const dialog = await openApplyDialog(page);
     const replace = dialog.getByRole('button', { name: 'Replace content' });
     const properties = dialog.getByRole('checkbox', { name: 'Apply saved properties', exact: true });
 
@@ -576,15 +577,15 @@ test.describe('Database row templates (Desktop parity)', () => {
     await expect(properties).toBeChecked();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(openApply).toBeFocused();
+    await expect(rowMenu).toBeFocused();
     await expect(row.getByTestId('editor-content')).toHaveText('Keep these notes');
 
-    await openApply.click();
+    await openApplyDialog(page);
     await expect(properties).not.toBeChecked();
     await expect(replace).toBeInViewport({ ratio: 1 });
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(openApply).toBeFocused();
+    await expect(rowMenu).toBeFocused();
     await expect(row.getByTestId('editor-content')).toHaveText('Keep these notes');
   });
 

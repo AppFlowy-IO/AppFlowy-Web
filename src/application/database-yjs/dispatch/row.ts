@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
@@ -49,6 +50,13 @@ import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/i
 import { createNumberGroupingPolicy } from '@/application/database-yjs/number-grouping';
 import { getRelationRowIdsFromCell } from '@/application/database-yjs/relation/cell';
 import { initialDatabaseRow } from '@/application/database-yjs/row';
+import {
+  databaseOfView,
+  fillDefaultOrder,
+  isAnchoredView,
+  reorderRowInAnchoredView,
+  viewMembershipRowOrders,
+} from '@/application/database-yjs/row-placements-doc';
 import { generateRowMeta, getMetaIdMap, getMetaJSON, getRowKey } from '@/application/database-yjs/row_meta';
 import { getPrimaryFieldId, useCalendarLayoutSetting, useDatabaseViewLayout } from '@/application/database-yjs/selector';
 import {
@@ -85,13 +93,14 @@ import {
   YSharedRoot,
 } from '@/application/types';
 import { isRecordNotFoundError } from '@/application/utils/error-utils';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
 import { populateNewRowCells, NewRowCellsData } from './new-row-cells';
 import { applyRelationReciprocalInserts } from './relation';
 import { removeRowsFromDatabase, softDeleteRowsInDatabase } from './row-lifecycle';
-import { executeOperationWithAllViews } from './utils';
+import { executeOperationWithAllViews, withAnchoredViewRepair } from './utils';
 
 export { collectNewRowPrefillFilters } from './new-row-cells';
 
@@ -99,6 +108,15 @@ export { collectNewRowPrefillFilters } from './new-row-cells';
  * Helper: Reorder a row within a view's row_orders
  */
 function reorderRow(rowId: string, beforeRowId: string | undefined, view: YDatabaseView) {
+  if (isAnchoredView(view)) {
+    // An anchored view has no row list to move in: the drag writes one placement.
+    reorderRowInAnchoredView(databaseOfView(view), view, rowId, beforeRowId);
+    return;
+  }
+
+  // A view that shows the default order has no entry to move: it gets that order as its list.
+  fillDefaultOrder(databaseOfView(view), view);
+
   const rows = view.get(YjsDatabaseKey.row_orders);
 
   if (!rows) {
@@ -350,7 +368,7 @@ export function useDeleteRowDispatch() {
       executeOperationWithAllViews(
         sharedRoot,
         database,
-        (view) => {
+        withAnchoredViewRepair(database, [rowId], (view) => {
           if (!view) {
             throw new Error(`Unable to delete row`);
           }
@@ -364,7 +382,7 @@ export function useDeleteRowDispatch() {
           const sourceIndex = rowArray.findIndex((row) => row.id === rowId);
 
           rows.delete(sourceIndex);
-        },
+        }),
         'deleteRowDispatch'
       );
       void deleteOutboxByObjectId(rowId);
@@ -385,7 +403,7 @@ export function useBulkDeleteRowDispatch() {
       executeOperationWithAllViews(
         sharedRoot,
         database,
-        (view) => {
+        withAnchoredViewRepair(database, rowIds, (view) => {
           if (!view) {
             throw new Error(`Unable to bulk delete rows`);
           }
@@ -404,7 +422,7 @@ export function useBulkDeleteRowDispatch() {
               rows.delete(sourceIndex);
             }
           });
-        },
+        }),
         'bulkDeleteRowDispatch',
         historyGroup
       );
@@ -564,6 +582,7 @@ export function useTrashAwareDeleteRowsDispatch() {
 }
 
 export function useNewRowDispatch() {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const createRow = useCreateRow();
   const guid = useDocGuid();
@@ -733,10 +752,9 @@ export function useNewRowDispatch() {
       // applies the latest draft and repairs links, without duplicating the row.
       const alreadyPublished =
         !!draft &&
-        currentView
-          .get(YjsDatabaseKey.row_orders)
-          .toArray()
-          .some((row) => row.id === rowId);
+        (viewMembershipRowOrders(databaseOfView(currentView), currentView)?.toArray() ?? []).some(
+          (row) => row.id === rowId
+        );
       const rowKey = getRowKey(guid, rowId);
       const selectedTemplate = await templatePromise;
 
@@ -820,6 +838,7 @@ export function useNewRowDispatch() {
               return activatedRowDoc;
             },
             template: selectedTemplate,
+            confirmDatabaseViewCreation,
             documentState: resolved?.documentState,
             historyGroup,
           });
@@ -866,6 +885,7 @@ export function useNewRowDispatch() {
       } catch (error) {
         // Relation follow-up is an ordinary edit after creation committed. A
         // failure must not invite a second create with a different row identity.
+        if (error instanceof DatabaseCopyCancelled) return null;
         if (committed) throw new CommittedRowActivationError(rowId, error);
         throw error;
       } finally {
@@ -875,6 +895,7 @@ export function useNewRowDispatch() {
     [
       bindViewSync,
       calendarSetting,
+      confirmDatabaseViewCreation,
       currentUser,
       actorUid,
       createRow,
@@ -897,6 +918,7 @@ export function useNewRowDispatch() {
 }
 
 export function useDuplicateRowDispatch() {
+  const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
   const createRow = useCreateRow();
@@ -1039,6 +1061,7 @@ export function useDuplicateRowDispatch() {
           documentState,
           historyGroup,
           preserveCellStorage: true,
+          confirmDatabaseViewCreation,
           template: documentState
             ? {
                 templateId: referenceRowId,
@@ -1101,6 +1124,7 @@ export function useDuplicateRowDispatch() {
         assertCurrent();
         return rowId;
       } catch (error) {
+        if (error instanceof DatabaseCopyCancelled) return null;
         if (committed) throw new CommittedRowActivationError(rowId, error);
         throw error;
       } finally {
@@ -1112,6 +1136,7 @@ export function useDuplicateRowDispatch() {
       actorUid,
       bindViewSync,
       checkIfRowDocumentExists,
+      confirmDatabaseViewCreation,
       createRow,
       database,
       databaseDoc,
