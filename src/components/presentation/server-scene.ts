@@ -50,6 +50,8 @@ export type SceneElement = ElementBase &
         palette?: string[];
         /** For a line chart whose values are far above zero. Without it the values start at zero. */
         value_axis?: ChartAxis;
+        /** Scene pixels, from render version 8. The rest of the chart grows with its labels. Without it they have 16. */
+        label_size?: number;
         unit: string;
         items: ChartItem[];
         font: string;

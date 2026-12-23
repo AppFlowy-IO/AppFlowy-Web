@@ -6,7 +6,7 @@ import type { ChartFormat } from './types';
 
 type Chart = Extract<SceneElement, { kind: 'chart' }>;
 
-/** Scene pixels. The exported chart writes 12 pt. */
+/** Usual size of the labels in scene pixels, for which the chart is laid out. The exported chart writes 12 pt. */
 const TEXT = 16;
 const LINE = TEXT * 1.15;
 /** A number that would have to be smaller than this at its mark is listed with its category. */
@@ -61,7 +61,11 @@ function ringPart(center: { x: number; y: number }, outer: number, inner: number
 
 /** Editable V6 charts use the plot and data allocated by the server. */
 export function CompositeChart({ chart, format }: { chart: Chart; format: ChartFormat }) {
-  const { width, height } = chart.bounds;
+  // The view box enlarges a chart with larger labels. Only its thin lines keep their width.
+  const zoom = (chart.label_size ?? TEXT) / TEXT;
+  const width = chart.bounds.width / zoom;
+  const height = chart.bounds.height / zoom;
+  const hairline = 1 / zoom;
   const valueAxis = chart.value_axis;
   const { kind, name } = format;
   const series = [{ name, items: chart.items }, ...format.series];
@@ -184,12 +188,12 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
           </foreignObject>
         </g>
       ))}
-      {(min < 0 || combo) && <line x1={0} x2={width} y1={baseline} y2={baseline} stroke={ink} />}
+      {(min < 0 || combo) && <line x1={0} x2={width} y1={baseline} y2={baseline} stroke={ink} strokeWidth={hairline} />}
       {steps.map((step, i) => (
         <g key={i}>
           {/* A grid would run through the numbers at the points. The line where the axis starts stays. */}
           {(i === 0 || !atMark) && (
-            <line x1={left} x2={width} y1={y(step)} y2={y(step)} stroke={ink} strokeOpacity={i === 0 ? 0.35 : 0.15} />
+            <line x1={left} x2={width} y1={y(step)} y2={y(step)} stroke={ink} strokeOpacity={i === 0 ? 0.35 : 0.15} strokeWidth={hairline} />
           )}
           <text x={left - 8} y={y(step)} dy='0.35em' textAnchor='end'>{print(step)}</text>
         </g>

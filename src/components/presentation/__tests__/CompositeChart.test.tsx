@@ -11,9 +11,9 @@ const point = (label: string, value: number, sourceId = label + value): ChartIte
 
 function draw(kind: ChartFormat['kind'], options: {
   unit?: string; names?: string[]; categories?: string[]; rows: number[][]; limit?: [string, number]; width?: number; height?: number;
-  axis?: ChartAxis;
+  axis?: ChartAxis; labelSize?: number;
 }) {
-  const { unit = '', names = ['Won', 'Lost', 'Open', 'Paused'], rows, limit, width = 480, height = 300, axis } = options;
+  const { unit = '', names = ['Won', 'Lost', 'Open', 'Paused'], rows, limit, width = 480, height = 300, axis, labelSize } = options;
   const categories = options.categories ?? rows[0].map((_, index) => 'Q' + (index + 1));
   const [items, ...more] = rows.map((row) => row.map((value, index) => point(categories[index], value)));
   const series = more.map((values, index) => ({ name: names[index + 1], items: values }));
@@ -22,7 +22,7 @@ function draw(kind: ChartFormat['kind'], options: {
   const format: ChartFormat = { kind, name: names[0], series };
   const chart: Chart = {
     id: 'chart', kind: 'chart', format, unit, items, bounds: { x: 0, y: 0, width, height }, font: 'Arial', color: '243B53',
-    accent: '454D85', palette: ['454D85', 'B4532A', '2F7D77', '7A5BB5', 'A8466D', '5B7BA6'], value_axis: axis,
+    accent: '454D85', palette: ['454D85', 'B4532A', '2F7D77', '7A5BB5', 'A8466D', '5B7BA6'], value_axis: axis, label_size: labelSize,
   };
   const { container } = render(<CompositeChart chart={chart} format={format} />);
   const svg = container.querySelector('svg')!;
@@ -232,6 +232,21 @@ describe('a line chart with a value axis', () => {
     expect(svg.querySelectorAll('line')).toHaveLength(numbers.length);
     expect(svg.querySelector('[title="Q1"]')!.closest('foreignObject')!.textContent).toMatch(/^(Q\d)+$/);
   });
+});
+
+test.each([
+  { kind: 'line', rows: [[62, 66, 71, 74]], axis: { from: 55, to: 75, step: 5 } },
+  { kind: 'column_line', rows: [[62, 66, 71, 74], [60, 65, 70, 75]], axis: undefined },
+] as const)('larger labels enlarge all of a $kind chart but its thin lines', ({ kind, rows, axis }) => {
+  const options = { rows: rows.map((row) => [...row]), axis };
+  const usual = draw(kind, { ...options, width: 480, height: 300, labelSize: 16 }).svg;
+  const large = draw(kind, { ...options, width: 720, height: 450, labelSize: 24 }).svg;
+  const thin = [...large.querySelectorAll('line[stroke-width="' + 16 / 24 + '"]')];
+
+  expect(large.getAttribute('viewBox')).toBe('0 0 480 300');
+  expect(thin).toHaveLength(1);
+  thin.forEach((line) => line.setAttribute('stroke-width', '1'));
+  expect(large.innerHTML).toBe(usual.innerHTML);
 });
 
 test.each([

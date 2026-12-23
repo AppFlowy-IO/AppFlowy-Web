@@ -193,8 +193,9 @@ are written. Numbers stand at their bar, column or point while they fit, and els
 The preview has a value axis only where the scene states one in `value_axis`, for lines far above
 zero. Then the plot starts at its first number, and it has a grid if the points have no numbers.
 Without it the preview lists the numbers of lines that PowerPoint shows on an axis. The legend prints
-the number of a threshold. Pie and doughnut charts have
-one series with one color per category. A placed image may render as an editable chart,
+the number of a threshold. `label_size` is the size of the labels in scene pixels. Such a chart is
+laid out for 16 px in a smaller frame, and its view box enlarges everything but the thin lines. Pie
+and doughnut charts have one series with one color per category. A placed image may render as an editable chart,
 table or KPI after Cloud checks the transcription. Use the scene for display and the
 original plan's asset reference for its citation. In a column_line chart the
 last series is the line, including a repeated threshold. Columns and the line share the same
