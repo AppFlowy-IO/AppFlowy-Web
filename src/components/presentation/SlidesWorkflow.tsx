@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Download, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import { presenterNotes, savedDeckScene } from './server-scene';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
+import SlideHistory, { EarlierVersion, isSameVersion, useEarlierSlides, type SlideHistoryActions } from './SlideHistory';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
 import {
@@ -103,6 +105,8 @@ export interface SlidesWorkflowProps {
   scope?: { workspaceId: string; pageId: string; userId?: string };
   generationStage?: GenerationStage;
   reuse?: { available: boolean; checking: boolean; error?: string; onOpen: () => void; onRetry: () => void };
+  /** Offers the other results of this page. */
+  history?: SlideHistoryActions;
 }
 
 function ownsSlideShortcut(surface: HTMLElement, target: Element) {
@@ -131,6 +135,9 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     exportReady = false,
     onDownload,
     initialAction,
+    activeDeck,
+    scope,
+    history,
   } = props;
   const [index, setIndex] = useState(0);
   const [presenting, setPresenting] = useState(initialAction === 'present');
@@ -174,6 +181,9 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     setDownloadError('');
     setDownloadUpgrade(false);
   }, [props.activeDeck?.id, props.activeDeck?.version]);
+  // Another deck starts at its first slide, before a frame of it is painted.
+  useLayoutEffect(() => setIndex(0), [activeDeck?.id, activeDeck?.version]);
+  const earlierSlides = useEarlierSlides(scope, stage === 'preview' ? history?.pageDeck : undefined);
   const selectedIndex = Math.min(index, Math.max(0, (plan?.slides.length ?? 1) - 1));
   const slide = plan?.slides[selectedIndex];
   const sceneSlide = scene?.slides.find((item) => item.id === slide?.id);
@@ -182,7 +192,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
 
   useEffect(() => {
     if (stage !== 'preview' || presenting || downloadOpen || !slideCount) return;
-    // The Generate button unmounts when preview opens; move its focus into the preview.
+    // The Generate button unmounts when preview opens, and "Back to latest" with the version that it leaves;
+    // move their focus into the preview.
     previewRef.current?.focus({ preventScroll: true });
     const navigate = (event: KeyboardEvent) => {
       if (
@@ -213,7 +224,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
 
     window.addEventListener('keydown', navigate);
     return () => window.removeEventListener('keydown', navigate);
-  }, [stage, presenting, downloadOpen, slideCount]);
+  }, [stage, presenting, downloadOpen, slideCount, activeDeck?.id, activeDeck?.version]);
 
   const exportLimit = props.maxExportSlides;
   const freeExportBlocked = props.isPro === false &&
@@ -285,11 +296,18 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           <header className='ps-preview-heading'>
             <div className='ps-preview-title'>
               <h2 title={plan.title}>{plan.title}</h2>
-              <p>
-                {style.name && <>{style.name} · </>}{t('presentation.deck.slideCount', { count: plan.slides.length })} · {origin}
+              <p aria-live='polite'>
+                {history && activeDeck && !isSameVersion(activeDeck, history.pageDeck) ? (
+                  <EarlierVersion deck={activeDeck} pageDeck={history.pageDeck} onLatest={history.onLatest} />
+                ) : (
+                  <>{style.name && <>{style.name} · </>}{t('presentation.deck.slideCount', { count: plan.slides.length })} · {origin}</>
+                )}
               </p>
             </div>
             <div className='ps-preview-actions' role='group' aria-label={t('presentation.deck.actions')}>
+              {history && scope && activeDeck && earlierSlides && (
+                <SlideHistory {...history} scope={scope} entries={earlierSlides} shown={activeDeck} />
+              )}
               <Button
                 variant='outline'
                 disabled={!props.canRegenerate}
