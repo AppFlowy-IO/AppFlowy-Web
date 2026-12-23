@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { analyzePresentationTemplate, deleteArtifact, importPresentationTemplate, reviewPresentationStyle } from '../presentation-client';

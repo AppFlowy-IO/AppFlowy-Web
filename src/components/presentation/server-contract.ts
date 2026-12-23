@@ -134,12 +134,18 @@ export interface ArtifactSummary {
   company?: boolean;
   id: string; kind: 'deck' | 'map' | 'style'; version: number; createdAt: string;
   origin: string | null; sourceRevision: string | null;
+  /** Whether this member made it. Null if no job did. An older server does not send it. */
+  own?: boolean | null;
 }
 export interface ArtifactPage { items: ArtifactSummary[]; nextCursor: string | null; }
 export interface PresentationSession {
   artifact: VersionedId | null; narrative: VersionedId | null; style: VersionedId | null;
   options: ServerGenerationOptions; mapStyle: MindMapStyle;
 }
-export interface StoredSession { workspaceId: string; actorId: string; revision: number; payload: PresentationSession; updatedAt: string; }
+export interface StoredSession {
+  workspaceId: string; actorId: string; revision: number; payload: PresentationSession;
+  /** When `payload.artifact` last changed. On an older server every saved setting moves it. */
+  updatedAt: string;
+}
 export interface TemplateCandidate { style: ReviewedStyle; warnings: string[]; requiresReview: boolean; }
 export interface ImportMapRequest extends Omit<AssessmentInput, 'style'> { id: string; map: MindMap; sourceMapping: Record<string, string>; style?: MindMapStyle; }

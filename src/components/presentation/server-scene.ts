@@ -86,3 +86,17 @@ export interface DeckScene {
   slides: SceneSlide[];
   warnings: string[];
 }
+
+const oneLine = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
+
+/**
+ * What the presenter reads, by paragraph: the talk track, then the text that the slide does not show.
+ * The notes of a scene can start with a copy of the slide, which the exported file leaves out too.
+ */
+export function presenterNotes(talk = '', slide?: SceneSlide): string[] {
+  const shown = slide?.elements.flatMap((element) => (element.kind === 'text' ? [element.text] : [])) ?? [];
+  const known = new Set([talk, ...shown].flatMap((text) => [text, ...text.split('\n')]).map(oneLine));
+  const rest = slide?.notes.split('\n').filter((line) => !line.trim() || !known.has(oneLine(line))) ?? [];
+
+  return [talk, rest.join('\n')].flatMap((text) => text.split(/\n{2,}/)).filter((paragraph) => paragraph.trim());
+}

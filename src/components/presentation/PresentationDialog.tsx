@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { getActiveRowPage } from '@/application/row-document/row-page-state';
 import { yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
@@ -10,6 +11,7 @@ import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 
 import { loadSourceSnapshot } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
 import { loadDocumentPresenter, loadPresentationStudio } from './presentation-preload';
 import PresentationLoading, { MindMapLoading, PresentationState } from './PresentationLoading';
 import PresentationShell from './PresentationShell';
@@ -50,6 +52,7 @@ export default function PresentationDialog({
   onClose,
   anchorEl,
 }: PresentationSourceProps & { mode: Mode; onClose: () => void; anchorEl?: HTMLElement | null }) {
+  const { t } = useTranslation();
   const view = useAppView(permissionViewId);
   const sourceView = useAppView(viewId);
   const rawCover = sourceView?.extra?.cover;
@@ -67,23 +70,24 @@ export default function PresentationDialog({
   const [readResult, setReadResult] = useState<{ identity: string; value: SourceRead }>();
   const read = readResult?.identity === identity ? readResult.value : undefined;
   const name = sourceView?.name;
-  const sourceTitle = useRef(title || name || 'Untitled');
+  const untitled = t('menuAppHeader.defaultNewPageName');
+  const sourceTitle = useRef(title || name || untitled);
 
-  sourceTitle.current = title || name || 'Untitled';
+  sourceTitle.current = title || name || untitled;
   const snapshot = useMemo(
     () =>
       read?.kind === 'document'
         ? snapshotFromSlate(
             viewId,
             // An empty row takes its title from the row, never from a view name.
-            title || read.rowTitle || (read.content && name) || 'Untitled',
+            title || read.rowTitle || (read.content && name) || untitled,
             read.content,
             isRow,
             read.properties,
             cover
           )
         : read?.snapshot,
-    [read, viewId, title, name, isRow, cover]
+    [read, viewId, title, name, untitled, isRow, cover]
   );
   const [error, setError] = useState('');
   const [setupPopover, setSetupPopover] = useState(false);
@@ -102,7 +106,7 @@ export default function PresentationDialog({
 
   const readSource = useCallback(
     async (signal?: AbortSignal): Promise<SourceRead> => {
-      if (!sourceReadable) throw new Error('You no longer have access to this source page.');
+      if (!sourceReadable) throw new Error(presentationMessage('pageAccess'));
       if (mode === 'slides') {
         // Open the scene immediately. The studio resolves citations once it knows the saved deck.
         return {
@@ -120,7 +124,7 @@ export default function PresentationDialog({
       }
 
       if (mode !== 'document') {
-        if (!workspaceId) throw new Error('Select a workspace before opening presentations.');
+        if (!workspaceId) throw new Error(presentationMessage('general'));
         // A row map may cite its properties. Read their current native revisions for the freshness check.
         const resolved = await loadSourceSnapshot(workspaceId, viewId, isRow ? { includeProperties: true } : undefined, signal);
 
@@ -141,10 +145,10 @@ export default function PresentationDialog({
             })
           : await readers.loadView(viewId, false, false);
 
-      if (!doc) throw new Error('The document snapshot is not available.');
+      if (!doc) throw new Error(presentationMessage('sourceMissing'));
       const content = yDocToSlateContent(doc);
 
-      if (!content) throw new Error('The source is still loading. Close this preview and try again.');
+      if (!content) throw new Error(presentationMessage('pageLoading'));
       return { kind: 'document', content, rowTitle: row?.title, properties: row?.getProperties?.() };
     },
     // Reader callbacks can change as background database rows load. Only the selected source
@@ -165,7 +169,7 @@ export default function PresentationDialog({
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
         setReadResult(undefined);
-        setError(e instanceof Error ? e.message : 'Unable to load the source.');
+        setError(e instanceof Error ? e.message : presentationMessage('general'));
       });
     return () => {
       controller.abort();
@@ -177,7 +181,7 @@ export default function PresentationDialog({
   }
 
   const failure =
-    error || (hasLoadedViewActionPermissions && !canRead ? 'You no longer have access to this source page.' : '');
+    error || (hasLoadedViewActionPermissions && !canRead ? presentationMessage('pageAccess') : '');
   // Mind maps and documents present full screen; a source that cannot open returns to the page
   // and says why there. The slides window is a dialog, so it shows the error in place.
   const fullScreenFailure = mode !== 'slides' && !!failure;
@@ -259,7 +263,7 @@ export default function PresentationDialog({
             mode === 'mindmap' ? (
               <MindMapLoading onClose={close} />
             ) : (
-              <PresentationLoading message='Loading presentation…' />
+              <PresentationLoading message={t('presentation.deck.opening')} />
             )
           }
         >
@@ -287,18 +291,18 @@ export default function PresentationDialog({
       ) : failure && !fullScreenFailure ? (
         <PresentationState
           variant='error'
-          title='Couldn’t open the presentation'
+          title={t('presentation.deck.openFailed')}
           message={failure}
           actions={
             <Button variant='outline' onClick={close}>
-              Back to page
+              {t('presentation.deck.backToPage')}
             </Button>
           }
         />
       ) : mode === 'mindmap' ? (
         <MindMapLoading onClose={close} />
       ) : (
-        <PresentationLoading message='Loading presentation…' onClose={mode === 'slides' ? undefined : close} />
+        <PresentationLoading message={t('presentation.deck.opening')} onClose={mode === 'slides' ? undefined : close} />
       )}
     </PresentationShell>
   );

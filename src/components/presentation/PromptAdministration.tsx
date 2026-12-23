@@ -16,6 +16,12 @@ import { Action, Notice } from './ui';
 
 import type { ActivePrompts, PromptBundle, PromptReference, PromptTest, PromptVersion } from './admin-client';
 
+/** Maintainers act on the reason code, which the sentence for readers leaves out. */
+function failureText(error: unknown): string {
+  if (error instanceof PresentationAPIError) return `${error.message} (${error.code})`;
+  return error instanceof Error ? error.message : 'Prompt maintenance failed.';
+}
+
 /** Separate maintainer surface; never imported by ordinary generation or presentation UI. */
 export default function PromptAdministration({ workspaceId }: { workspaceId: string }) {
   const [active, setActive] = useState<ActivePrompts>();
@@ -64,7 +70,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
         setNotice(
           error instanceof PresentationAPIError && error.status === 403
             ? 'Presentation prompt maintenance requires a server administrator account.'
-            : error.message
+            : failureText(error)
         );
       });
     return () => controller.abort();
@@ -84,7 +90,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
         if (!controller.signal.aborted) setHistory(value);
       })
       .catch((error: Error) => {
-        if (!controller.signal.aborted) setNotice(error.message);
+        if (!controller.signal.aborted) setNotice(failureText(error));
       });
     return () => controller.abort();
   }, [loaded, component]);
@@ -96,7 +102,7 @@ export default function PromptAdministration({ workspaceId }: { workspaceId: str
     try {
       await action();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Prompt maintenance failed.');
+      setNotice(failureText(error));
     } finally {
       setBusy(false);
     }

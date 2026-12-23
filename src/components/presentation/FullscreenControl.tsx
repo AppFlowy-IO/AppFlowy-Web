@@ -1,23 +1,19 @@
 import { Maximize, Minimize } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { Action } from './ui';
 
 import type { usePresentationFullscreen } from './usePresentationFullscreen';
 
-export default function FullscreenControl({
-  fullscreen,
-  enterLabel = 'Enter fullscreen',
-}: {
-  fullscreen: ReturnType<typeof usePresentationFullscreen>;
-  enterLabel?: string;
-}) {
-  const label = fullscreen.active ? 'Exit fullscreen' : enterLabel;
+export default function FullscreenControl({ fullscreen }: { fullscreen: ReturnType<typeof usePresentationFullscreen> }) {
+  const { t } = useTranslation();
+  const label = t(fullscreen.active ? 'presentation.fullscreen.exit' : 'presentation.fullscreen.enter');
 
   return (
     <div className='ps-fullscreen-control'>
       {fullscreen.error && (
         <span className='ps-fullscreen-error' role='alert'>
-          {fullscreen.error}
+          {t(`presentation.fullscreen.${fullscreen.error}`)}
         </span>
       )}
       <Action

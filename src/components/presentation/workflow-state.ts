@@ -1,3 +1,4 @@
+import { presentationMessage } from './presentation-errors';
 import { PresentationAPIError } from './server-client';
 
 import type { VersionedId } from './server-contract';
@@ -11,10 +12,6 @@ export function regenerationReference(deck: SavedDeck, source: PageSnapshot): Ve
     source.serverSource.revision !== source.revision ||
     deck.sourceRevision !== source.revision
   )
-    throw new PresentationAPIError(
-      'Select the original, unchanged source before regenerating this saved presentation.',
-      'SOURCE_REVISION_CONFLICT',
-      409
-    );
+    throw new PresentationAPIError(presentationMessage('sourceChanged'), 'SOURCE_REVISION_CONFLICT', 409);
   return { id: deck.id, version: deck.version };
 }

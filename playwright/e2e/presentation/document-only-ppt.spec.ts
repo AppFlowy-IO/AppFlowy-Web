@@ -242,14 +242,14 @@ test('changing instructions during analysis submits only the latest brief', asyn
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
 
-  await page.route('**/slides/assess', async (route) => {
+  await page.route('**/slides/assess*', async (route) => {
     await held;
     await route.fulfill({ json: { code: 0, data: {
       assessment: { condition: 'concise', recommendedSlideCount: 8 },
       sourceRevision: 'revision', promptBundleVersion: 'test', coverage: [],
     } } });
   }, { times: 1 });
-  const assessing = page.waitForRequest('**/slides/assess');
+  const assessing = page.waitForRequest('**/slides/assess*');
 
   await generate.click();
   const first = await assessing;

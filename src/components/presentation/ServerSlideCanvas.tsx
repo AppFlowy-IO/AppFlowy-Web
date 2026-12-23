@@ -12,9 +12,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { CompositeChart } from './CompositeChart';
+import { chartNumbers, textWidth, unitWord } from './chart-text';
+import { CompositeChart, Name } from './CompositeChart';
+import { slideFontFamily } from './font-family';
 import { getArtifactAsset, getArtifactScene } from './presentation-client';
+import { presentationMessage } from './presentation-errors';
+import { sceneFontRevision, subscribeToSceneFonts } from './scene-fonts';
 import { registerSceneTable } from './scene-tables';
 import { savedDeckScene } from './server-scene';
 
@@ -91,12 +96,12 @@ export function ServerSlideSceneProvider({
 
     async function load() {
       try {
-        if (!deck.version) throw new Error('The saved presentation has no server version. Reopen it to continue.');
+        if (!deck.version) throw new Error(presentationMessage('fileInvalid'));
         const version = deck.version;
         const scene = known ?? (await getArtifactScene(scope, deck.id, version, controller.signal));
 
         if (controller.signal.aborted) return;
-        if (!supported(scene)) throw new Error('This presentation scene requires a newer web client.');
+        if (!supported(scene)) throw new Error(presentationMessage('madeByNewerVersion'));
         const assets = new Map<string, Extract<SceneElement, { kind: 'image' }>>();
 
         scene.slides.forEach((slide) =>
@@ -143,7 +148,7 @@ export function ServerSlideSceneProvider({
           setState({
             key,
             images,
-            error: error instanceof Error ? error.message : 'Unable to load this presentation.',
+            error: error instanceof Error ? error.message : presentationMessage('fileInvalid'),
           });
           controller.abort();
         }
@@ -178,10 +183,12 @@ function SceneImage({
   element,
   box,
   images,
+  unavailable,
 }: {
   element: Extract<SceneElement, { kind: 'image' }>;
   box: CSSProperties;
   images: SceneState['images'];
+  unavailable: string;
 }) {
   const id = assetKey(element.asset_id, element.revision);
   const subscribe = useCallback((listener: () => void) => images.subscribe(id, listener), [images, id]);
@@ -194,7 +201,7 @@ function SceneImage({
   ) : (
     <div
       role='img'
-      aria-label={src === null ? 'Image unavailable' : element.attribution}
+      aria-label={src === null ? unavailable : element.attribution}
       aria-busy={src === undefined}
       style={{
         ...box,
@@ -206,7 +213,7 @@ function SceneImage({
         fontSize: '1.25cqw',
       }}
     >
-      {src === null && 'Image unavailable'}
+      {src === null && unavailable}
     </div>
   );
 }
@@ -233,7 +240,7 @@ function tableInk(surface: string, preferred: string) {
   return bg / 0.05 >= 1.05 / bg ? '#000000' : '#FFFFFF';
 }
 
-function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 'table' }>; box: CSSProperties }) {
+function NativeTable({ element, box, label }: { element: Extract<SceneElement, { kind: 'table' }>; box: CSSProperties; label?: string }) {
   const { width, height } = element.bounds;
   const table = useRef<HTMLTableElement>(null);
   const header = rgb(element.accent);
@@ -269,13 +276,14 @@ function NativeTable({ element, box }: { element: Extract<SceneElement, { kind: 
       <foreignObject width={width} height={height}>
         <table
           ref={table}
+          aria-label={label}
           style={{
             width: '100%',
             height: '100%',
             transformOrigin: 'top left',
             tableLayout: 'fixed',
             borderCollapse: 'collapse',
-            fontFamily: element.font,
+            fontFamily: slideFontFamily(element.font),
             lineHeight: 1.2,
             overflowWrap: 'anywhere',
             textAlign: 'left',
@@ -324,14 +332,20 @@ const shapeClips: Partial<Record<Extract<SceneElement, { kind: 'shape' }>['geome
 };
 
 type ChartElement = Extract<SceneElement, { kind: 'chart' }>;
+/** `widest` is the width in em of the longest number, which `print` keeps on one line. */
+type BarsProps = { element: ChartElement; max: number; widest: number; print: (value: number) => ReactNode };
 
 // Match the server's horizontal chart rows in scene pixels. Keep the number
 // outside the bar so even a zero or a short bar has a readable value.
-function HorizontalBars({ element, max }: { element: ChartElement; max: number }) {
+function HorizontalBars({ element, max, widest, print }: BarsProps) {
   const { width, height } = element.bounds;
   const row = height / Math.max(1, element.items.length);
   const start = width * 0.4;
-  const end = width * 0.84;
+  // A long number takes its room from the bars, and so does a word of the unit, up to 8 em.
+  const word = Math.max(...unitWord(element.unit).split(' ').map((part) => textWidth(part, element.font)));
+  const end = Math.min(width * 0.84, width - 12 - 16 * Math.max(widest, Math.min(word, 8)));
+  // Lines have empty edges, so a name may be a few pixels higher than its row.
+  const lines = row / 19.2 + 0.2;
   const labelStyle: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
@@ -347,9 +361,9 @@ function HorizontalBars({ element, max }: { element: ChartElement; max: number }
       <line x1={start} x2={start} y1={0} y2={height} stroke={rgb(element.color)} strokeWidth={1} />
       {element.items.map((item, index) => (
         <g key={index}>
-          <foreignObject x={0} y={index * row} width={start - 16} height={row}>
-            <div title={item.label} style={{ ...labelStyle, justifyContent: 'flex-end', textAlign: 'right' }}>
-              {item.label}
+          <foreignObject x={0} y={index * row} width={start} height={row}>
+            <div style={{ ...labelStyle, justifyContent: 'flex-end' }}>
+              <Name name={item.label} lines={lines} align='right' />
             </div>
           </foreignObject>
           <rect
@@ -361,8 +375,10 @@ function HorizontalBars({ element, max }: { element: ChartElement; max: number }
           />
           {element.labels !== false && (
             <foreignObject x={end + 12} y={index * row} width={width - end - 12} height={row}>
-              <div style={{ ...labelStyle, fontVariantNumeric: 'tabular-nums' }}>
-                {item.value} {element.unit}
+              <div style={labelStyle}>
+                {/* The number and the whole lines of its unit that fit. Letters stand a little out of lines this tight. */}
+                <div style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: Math.floor(row / 16.8 + 0.2),
+                  overflow: 'hidden', lineHeight: 1.05, margin: 'auto 0', padding: '1px 0 2px' }}>{print(item.value)}</div>
               </div>
             </foreignObject>
           )}
@@ -372,7 +388,7 @@ function HorizontalBars({ element, max }: { element: ChartElement; max: number }
   );
 }
 
-function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
+function ColumnBars({ element, max, widest, print }: BarsProps) {
   const min = Math.min(0, ...element.items.map((item) => item.value));
   const span = max - min || 1;
   // Use scene pixels so text scales uniformly with the slide, including narrower exhibit columns.
@@ -380,6 +396,8 @@ function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
   const plotHeight = height * 0.74;
   const baseline = (plotHeight * max) / span;
   const column = width / Math.max(1, element.items.length);
+  // The server reserves the lines by an average width. A name that needs more leaves one for the number.
+  const lines = (height - plotHeight - (element.labels === false ? 8 : 31.2)) / 19.2;
 
   return (
     <>
@@ -396,7 +414,9 @@ function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
               height={Math.max(1, Math.abs(y - baseline))}
               fill={rgb(element.accent)}
             />
-            <foreignObject x={index * column + 4} y={plotHeight + 8} width={column - 8} height={height - plotHeight - 8}>
+            {/* Browsers that round letters to whole pixels can draw a number wider than measured. It may use the gap. */}
+            <foreignObject x={index * column + 4} y={plotHeight + 8} width={column - 8} height={height - plotHeight - 8}
+              style={{ overflow: 'visible' }}>
               <div
                 style={{
                   fontSize: 16,
@@ -406,11 +426,9 @@ function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
                   color: rgb(element.color),
                 }}
               >
-                <div>{item.label}</div>
+                <Name name={item.label} lines={lines} />
                 {element.labels !== false && (
-                  <div style={{ marginTop: 4 }}>
-                    {item.value} {element.unit}
-                  </div>
+                  <div style={{ marginTop: 4, fontSize: Math.min(16, (column - 8) / widest) }}>{print(item.value)}</div>
                 )}
               </div>
             </foreignObject>
@@ -422,26 +440,43 @@ function ColumnBars({ element, max }: { element: ChartElement; max: number }) {
 }
 
 function NativeChart({ element }: { element: ChartElement }) {
+  // The texts have other widths when a web font arrives after the first drawing.
+  useSyncExternalStore(subscribeToSceneFonts, sceneFontRevision);
   if (element.format) return <CompositeChart chart={element} format={element.format} />;
   const max = Math.max(0, ...element.items.map((item) => item.value));
   const { width, height } = element.bounds;
+  const word = unitWord(element.unit);
+  const number = chartNumbers(element.unit, element.items);
+  const widest = Math.max(...element.items.map((item) => textWidth(number(item.value), element.font)));
+  // Only the unit may wrap. A number on two lines reads as two numbers.
+  const print = (value: number) => (
+    <>
+      <span style={{ whiteSpace: 'nowrap' }}>{number(value)}</span>
+      {word && ' ' + word}
+    </>
+  );
 
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
       role='img'
-      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${item.value}`).join(', ')}`}
-      style={{ width: '100%', height: '100%', fontFamily: element.font }}
+      aria-label={`${element.unit}: ${element.items.map((item) => `${item.label} ${number(item.value)}`).join(', ')}`}
+      style={{ width: '100%', height: '100%', fontFamily: slideFontFamily(element.font) }}
     >
       {element.horizontal
-        ? <HorizontalBars element={element} max={max} />
-        : <ColumnBars element={element} max={max} />}
+        ? <HorizontalBars element={element} max={max} widest={widest} print={print} />
+        : <ColumnBars element={element} max={max} widest={widest} print={print} />}
     </svg>
   );
 }
 
+/** The text box that the exported file also marks as the title of its slide. */
+const isTitle = (element: SceneElement): element is Extract<SceneElement, { kind: 'text' }> =>
+  element.kind === 'text' && element.id === 'title' && !!element.text.trim();
+
 /** Renders server geometry; local draft layout helpers are never used for saved previews. */
 function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; miniature?: boolean }) {
+  const { t } = useTranslation();
   const state = useContext(SceneContext);
   const scene = state?.scene;
   const slide = scene?.slides[index];
@@ -455,14 +490,23 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
   if (!state || !scene || !slide)
     return (
       <div role='status' className='ps-slide'>
-        Loading saved slide…
+        {t('presentation.deck.loadingSlide')}
       </div>
     );
+
+  const title = slide.elements.find(isTitle)?.text.trim();
+  // React escapes the title already.
+  const position = { number: index + 1, total: scene.slides.length, title, interpolation: { escapeValue: false } };
+  const label = t(title ? 'presentation.deck.titledSlide' : 'presentation.deck.slide', position);
+
   return (
     <div
       className={`ps-slide ps-scene ${miniature ? 'ps-miniature' : ''}`}
-      style={{ background: rgb(slide.background), fontFamily: scene.theme.font }}
+      style={{ background: rgb(slide.background), fontFamily: slideFontFamily(scene.theme.font) }}
+      {...(miniature ? {} : { role: 'group', 'aria-label': label })}
     >
+      {/* Read aloud when another slide comes up, also in fullscreen, where only the slide is left. */}
+      {!miniature && <span className='sr-only' aria-live='polite'>{label}</span>}
       {slide.elements.map((element) => {
         const box: CSSProperties = {
           position: 'absolute',
@@ -477,10 +521,11 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
           return (
             <p
               key={element.id}
+              {...(!miniature && isTitle(element) ? { role: 'heading', 'aria-level': 3 } : {})}
               style={{
                 ...box,
                 color: rgb(element.color),
-                fontFamily: element.font,
+                fontFamily: slideFontFamily(element.font),
                 fontSize: `${(element.size / scene.width) * 100}cqw`,
                 fontWeight: element.bold ? 700 : 400,
                 lineHeight: 1.25,
@@ -509,15 +554,18 @@ function ServerSlideCanvas({ index = 0, miniature = false }: { index?: number; m
             />
           );
         if (element.kind === 'image')
-          return <SceneImage key={element.id} element={element} box={box} images={state.images} />;
+          return (
+            <SceneImage key={element.id} element={element} box={box} images={state.images}
+              unavailable={t('presentation.deck.imageUnavailable')} />
+          );
 
         if (element.kind === 'chart')
           return (
-            <div key={element.id} style={{ ...box, fontFamily: element.font }}>
+            <div key={element.id} style={{ ...box, fontFamily: slideFontFamily(element.font) }}>
               <NativeChart element={element} />
             </div>
           );
-        return <NativeTable key={element.id} element={element} box={box} />;
+        return <NativeTable key={element.id} element={element} box={box} label={title} />;
       })}
     </div>
   );

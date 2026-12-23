@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { render, screen } from '@testing-library/react';
 import * as React from 'react';
 
@@ -118,7 +119,7 @@ test.each([1, 2])('source omissions are visible outside notes only for the selec
 test('saved evidence wins over newer live wording and is available for a deleted block', () => {
   const saved = { documentTitle: 'Original finance review', section: 'Budget', excerpt: 'Annual spend was $42M.' };
   const citations = { [removed]: saved, [cellId]: { ...saved, excerpt: 'Original figure 87' } };
-  const activeDeck = { id: 'deck', version: 1, scene: { workspaceId: 'workspace', id: 'deck', version: 1, value: { citations, slides: [{ id: slide.id, warnings: ['Layout adjusted'] }] } } } as unknown as SlidesWorkflowProps['activeDeck'];
+  const activeDeck = { id: 'deck', version: 1, scene: { workspaceId: 'workspace', id: 'deck', version: 1, value: { citations, slides: [{ id: slide.id, elements: [], notes: '', warnings: ['Layout adjusted'] }] } } } as unknown as SlidesWorkflowProps['activeDeck'];
   const warned = { ...slide, warnings: ['Original numbers from ' + removed + '.'] };
   const items = preview(sourceToSnapshot(editedPageSource), { activeDeck, plan: { title: 'Story', slides: [warned] } });
 

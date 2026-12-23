@@ -13,7 +13,9 @@ import {
   saveSession,
 } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
-import { flattenBlocks } from '../source';
+import * as slideSources from '../slide-sources';
+import { flattenBlocks, splitDocument } from '../source';
+import * as numbering from '../source-numbering';
 
 import type { JobStatus } from '../server-contract';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
@@ -67,7 +69,7 @@ jest.mock('../SlidesWorkflow', () => {
     },
   };
 });
-jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: () => [] }));
+jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: jest.fn(() => []) }));
 jest.mock('../DocumentPresenter', () => ({ __esModule: true, default: () => null, BlockContent: () => null }));
 jest.mock('../DocumentContentProvider', () => ({
   __esModule: true,
@@ -212,6 +214,22 @@ test('setup uses its footer progress and can cancel without a duplicate banner',
   expect(signal.aborted).toBe(true);
 });
 
+test('slide setup skips the document outline and mind map source indexes', async () => {
+  const describe = jest.spyOn(slideSources, 'describeSlideSources');
+  const identities = jest.spyOn(numbering, 'sourceIdentities');
+
+  try {
+    open();
+    await waitFor(() => expect(generateButton().disabled).toBe(false));
+    expect(splitDocument).not.toHaveBeenCalled();
+    expect(describe).not.toHaveBeenCalled();
+    expect(identities).not.toHaveBeenCalled();
+  } finally {
+    describe.mockRestore();
+    identities.mockRestore();
+  }
+});
+
 test('source content is not looked up while no source dialog is open', async () => {
   open();
   await waitFor(() => expect(generateButton().disabled).toBe(false));
@@ -277,6 +295,34 @@ test('a failed saved-deck lookup stops loading and can be retried', async () => 
   jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [], deck } as never);
   fireEvent.click(screen.getByText('Retry'));
   await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+});
+
+test('an unreadable deck opens the settings with a retry that can bring it back', async () => {
+  const unreadable = 'We couldn’t open the latest presentation for this page.';
+
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], warnings: [], unreadable } as never);
+  open();
+  await screen.findByText(unreadable);
+  expect(screen.getByTestId('stage').textContent).toBe('setup');
+  expect(screen.queryByRole('alert')).toBeNull();
+  // Generating a new one stays possible.
+  expect(generateButton().disabled).toBe(false);
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session: null, styles: [], warnings: [], deck } as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+  expect(screen.queryByText(unreadable)).toBeNull();
+});
+
+test('a new presentation ends the notice about the one that could not be opened', async () => {
+  const unreadable = 'We couldn’t open the latest presentation for this page.';
+
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], warnings: [], unreadable } as never);
+  run.mockResolvedValue({ deck: { ...deck, id: 'new-deck' }, status });
+  open();
+  await screen.findByText(unreadable);
+  fireEvent.click(generateButton());
+  await waitFor(() => expect(screen.getByTestId('stage').textContent).toBe('preview'));
+  expect(screen.queryByText(unreadable)).toBeNull();
 });
 
 test('a failed saved-map lookup returns to the page with a toast instead of a full-screen error', async () => {

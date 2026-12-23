@@ -1,3 +1,5 @@
+import { ReadableStream } from 'node:stream/web';
+
 import type { AxiosRequestConfig } from 'axios';
 
 import { deckBelongsToPage, listSavedDecks, loadPresentation, loadSavedDeck, loadSavedMap, runGeneration } from '../presentation-client';
@@ -122,6 +124,31 @@ test('opening the studio reads no deck catalog and reads the saved narrative as 
   expect(mockRequest).toHaveBeenCalledTimes(5);
 });
 
+test('slides start the page catalog while the session is pending and wait to choose a deck', async () => {
+  const session = deferred();
+  const items = ['other', 'selected'].map((id) => ({ id, version: 3, createdAt: '2026-10-28T00:00:00Z', own: false }));
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/session`) return session.promise;
+    if (config.url === `${root}/status`) return ok(status);
+    if (config.url === `${root}/styles`) return ok({ items: [], nextCursor: null });
+    if (config.url === `${root}/decks`) return ok({ items, nextCursor: null });
+    if (config.url === `${root}/artifacts/selected`) return ok(artifact('selected', plan));
+    if (config.url === `${root}/artifacts/selected/scene`) return ok(scene);
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+  const loading = loadPresentation(scope, undefined, true, false);
+
+  await settle();
+  const early = calls();
+
+  session.resolve(ok({ payload: { artifact: { id: 'selected', version: 3 } }, updatedAt: '2026-10-29T00:00:00Z' }));
+  await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' } });
+  expect(early).toContain(`GET ${root}/decks`);
+  expect(early.some((call) => call.includes('/artifacts/'))).toBe(false);
+  expect(calls().filter((call) => call.endsWith('/decks'))).toHaveLength(1);
+});
+
 test('PPT loads independently of a missing saved mind map without clearing its session pointer', async () => {
   const session = { payload: { narrative: { id: 'missing-map', version: 4 } } };
 
@@ -137,6 +164,176 @@ test('PPT loads independently of a missing saved mind map without clearing its s
   expect(loaded.mapArtifact).toBeUndefined();
   expect(calls().some((call) => call.includes('/artifacts/'))).toBe(false);
   expect(mockRequest).toHaveBeenCalledTimes(4);
+});
+
+describe.each([['that marks own decks', true], ['of an older release', false]])('the deck that opens on a server %s', (_, marks) => {
+  /** `own` is null for an imported deck, which no job made. */
+  const deck = (id: string, hour: number, own: boolean | null = true) => ({
+    id, kind: 'deck', version: 3, createdAt: `2026-10-28T${hour}:00:00Z`, origin: 'ai', sourceRevision: 'revision', company: false, own,
+  });
+  const selected = deck('selected', 10);
+
+  /** Cloud lists the decks of every member, but reports progress only to the author of a job. */
+  function serve(decks: ReturnType<typeof deck>[], { selects = 'selected', savedAt = '2026-10-28T12:00:00.123456Z', revision = 2, unreadable = [] as string[] } = {}) {
+    const listed = marks ? decks : decks.map(({ own: _own, ...item }) => item);
+
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      const [, kind, id, part] = config.url!.replace(root, '').split('/');
+
+      if (kind === 'status') return ok(status);
+      if (kind === 'session') return ok({ revision, updatedAt: savedAt, payload: { artifact: { id: selects, version: 3 } } });
+      if (kind === 'styles') return ok({ items: [], nextCursor: null });
+      // Two catalog pages, in no particular order of dates.
+      if (kind === 'decks') return ok(config.params.after ? { items: listed.slice(1), nextCursor: null } : { items: listed.slice(0, 1), nextCursor: 'more' });
+      if (part === 'scene' && unreadable.includes(id)) return denied();
+      const made = decks.find((item) => id === item.id || id === `job-of-${item.id}`);
+
+      if (kind === 'artifacts') return ok(part === 'scene' ? scene : { ...artifact(id, plan), generationJobId: made?.own === null ? null : `job-of-${id}` });
+      if (kind === 'jobs' && part === 'events' && made?.own) return Promise.resolve({
+        status: 200, headers: { 'content-type': 'text/event-stream' },
+        data: new ReadableStream({ start(stream) { stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ id, stage: 'done' })}\n\n`)); stream.close(); } }),
+      });
+      if (kind === 'jobs') return denied();
+      throw new Error(`Unexpected request ${config.url}`);
+    });
+    return loadPresentation(scope, undefined, true, false);
+  }
+
+  test('is one that finished after its panel closed instead of the older selection', async () => {
+    const loaded = await serve([selected, deck('finished', 13)]);
+
+    expect(loaded).toMatchObject({ deck: { id: 'finished', version: 3 }, own: true, unopened: true });
+  });
+
+  test('is one that finished before a setting was saved, because only a selection moves the date of the session', async () => {
+    const loaded = await serve([selected, deck('finished', 13)], { revision: 9 });
+
+    expect(loaded).toMatchObject({ deck: { id: 'finished' }, session: { revision: 9 }, unopened: true });
+  });
+
+  test('is the newest one when several finished', async () => {
+    const loaded = await serve([deck('newest', 15), deck('older', 13), selected]);
+
+    expect(loaded).toMatchObject({ deck: { id: 'newest' }, unopened: true });
+  });
+
+  test('is found behind a newer deck that another member made', async () => {
+    const loaded = await serve([deck('colleague', 15, false), selected, deck('finished', 13)]);
+
+    expect(loaded).toMatchObject({ deck: { id: 'finished' }, unopened: true });
+  });
+
+  test.each([['another member made', false], ['somebody imported', null]])('stays the selection when %s a newer one', async (_, own) => {
+    const loaded = await serve([selected, deck('colleague', 13, own)]);
+
+    expect(loaded).toMatchObject({ deck: { id: 'selected' }, own: true, unopened: false });
+  });
+
+  test('is the older selection when the finished one cannot be read', async () => {
+    const loading = serve([selected, deck('finished', 13)], { unreadable: ['finished'] });
+
+    await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' }, own: true, unopened: false, unreadable: expect.stringContaining('latest presentation') });
+  });
+
+  test('stays a selection made after another one finished, without further reads', async () => {
+    const loaded = await serve([selected, deck('finished', 13)], { savedAt: '2026-10-28T14:00:00Z' });
+
+    expect(loaded).toMatchObject({ deck: { id: 'selected' }, unopened: false });
+    expect(calls().some((call) => call.includes('finished'))).toBe(false);
+  });
+
+  test('is the member’s newest one when the session selects a deck of another page', async () => {
+    const loaded = await serve([deck('older', 10), deck('mine', 11), deck('colleague', 13, false)], { selects: 'other-page' });
+
+    // The next visit finds it in the same way, so the selection of the other page stays.
+    expect(loaded).toMatchObject({ deck: { id: 'mine' }, own: true, unopened: false });
+  });
+
+  test('is the page’s newest one when nothing is selected and the member made none', async () => {
+    const loaded = await serve([deck('older', 10, false), deck('newer', 11, false)], { selects: 'other-page' });
+
+    expect(loaded).toMatchObject({ deck: { id: 'newer' }, own: false, unopened: false, unreadable: '' });
+  });
+
+  test('is read once when it cannot be opened', async () => {
+    const loaded = await serve([deck('mine', 11), deck('older', 10, false)], { selects: 'other-page', unreadable: ['mine'] });
+
+    expect(loaded.deck).toBeUndefined();
+    expect(loaded).toMatchObject({ unopened: false, unreadable: expect.stringContaining('latest presentation') });
+    expect(calls().filter((call) => call.endsWith('/mine/scene'))).toHaveLength(1);
+  });
+
+  test('needs few reads on a page where other members keep making decks', async () => {
+    await serve([selected, ...[13, 14, 15, 16, 17].map((hour) => deck(`colleague-${hour}`, hour, false))]);
+    const reads = calls().filter((call) => call.includes('colleague')).map((call) => call.replace(`GET ${root}`, ''));
+
+    expect(reads.sort()).toEqual(marks ? [] : [
+      '/artifacts/colleague-15', '/artifacts/colleague-16', '/artifacts/colleague-17',
+      '/jobs/job-of-colleague-15/events', '/jobs/job-of-colleague-16/events', '/jobs/job-of-colleague-17/events',
+    ]);
+  });
+
+  test('does not wait for repeated reads of another member’s deck', async () => {
+    await serve([selected, deck('colleague', 13, false)]);
+    const reads = mockRequest.mock.calls.filter(([config]) => config.url.includes('colleague'));
+
+    // The app repeats a failed read for seven seconds. Only the deck that opens is worth that.
+    expect(reads).toHaveLength(marks ? 0 : 2);
+    expect(reads.every(([config]) => config.skipTransportRetry)).toBe(true);
+    expect(mockRequest.mock.calls.filter(([config]) => config.url.includes('selected')).some(([config]) => config.skipTransportRetry)).toBe(false);
+  });
+});
+
+describe('saved work that cannot be read', () => {
+  const unsupported = { status: 400, headers: {}, data: { code: 1008, message: 'UNSUPPORTED_RENDER_VERSION', reason: 'UNSUPPORTED_RENDER_VERSION', retryable: false } };
+  const unavailable = { status: 503, headers: {}, data: { code: 1032, message: 'PERSISTENCE_UNAVAILABLE', reason: 'PERSISTENCE_UNAVAILABLE', retryable: true } };
+  const template = (id: string) => ({ ...artifact(id, { reference: { id, version: 3 }, theme, templateSlides: [] }), origin: 'reviewed_style' });
+
+  /** A page with one selected deck and two templates. `broken` maps a path to its lasting failure. */
+  function serve(broken: Record<string, unknown>) {
+    const paths: Record<string, unknown> = {
+      '/status': status,
+      '/session': { revision: 2, updatedAt: '2026-10-28T12:00:00Z', payload: { artifact: { id: 'deck', version: 3 } } },
+      '/decks': { items: [{ ...artifact('deck', null), kind: 'deck' }], nextCursor: null },
+      '/styles': { items: [{ id: 'first', version: 3 }, { id: 'second', version: 3 }], nextCursor: null },
+      '/artifacts/deck': artifact('deck', plan),
+      '/artifacts/deck/scene': scene,
+      '/artifacts/first': template('first'),
+      '/artifacts/second': template('second'),
+    };
+
+    mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+      const path = config.url!.replace(root, '');
+
+      if (path in broken) return Promise.reject({ isAxiosError: true, response: broken[path] });
+      if (path in paths) return ok(paths[path]);
+      throw new Error(`Unexpected request ${path}`);
+    });
+    return loadPresentation(scope, undefined, true, false);
+  }
+
+  test('an unreadable deck leaves the rest of the panel usable', async () => {
+    const loaded = await serve({ '/artifacts/deck/scene': unsupported });
+
+    expect(loaded.deck).toBeUndefined();
+    expect(loaded).toMatchObject({ status, session: { revision: 2 }, unopened: false, unreadable: expect.stringContaining('couldn’t open the latest presentation') });
+    expect(loaded.styles.map((style) => style.id)).toEqual(['first', 'second']);
+  });
+
+  test('an unreadable template leaves the deck and the other templates usable', async () => {
+    const loaded = await serve({ '/artifacts/first': unavailable });
+
+    expect(loaded).toMatchObject({ deck: { id: 'deck' }, unreadable: expect.stringContaining('couldn’t load some of your templates') });
+    expect(loaded.styles.map((style) => style.id)).toEqual(['second']);
+  });
+
+  test('nothing is reported when everything can be read', async () => {
+    expect(await serve({})).toMatchObject({ deck: { id: 'deck' }, unreadable: '' });
+  });
+
+  test.each(['/status', '/session', '/decks', '/styles'])('a failed read of %s still fails the load', async (path) => {
+    await expect(serve({ [path]: unavailable })).rejects.toMatchObject({ code: 'PERSISTENCE_UNAVAILABLE' });
+  });
 });
 
 test('restores the selected version only from this page, otherwise its latest AI map across catalog pages', async () => {

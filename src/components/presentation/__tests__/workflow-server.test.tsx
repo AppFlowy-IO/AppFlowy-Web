@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as React from 'react';
 
@@ -467,9 +468,9 @@ test('workspace switch clears saved content while new authority is loading', asy
 
 test('reopened artifact can bind an exact server source hash but foreign or local snapshots cannot', () => {
   expect(regenerationReference({ ...deck, source: undefined }, source)).toEqual({ id: deck.id, version: 1 });
-  expect(() => regenerationReference(deck, { ...source, revision: 'other' })).toThrow('original');
-  expect(() => regenerationReference(deck, { ...source, serverSource: undefined })).toThrow('original');
-  expect(() => regenerationReference({ ...deck, version: undefined }, source)).toThrow('original');
+  expect(() => regenerationReference(deck, { ...source, revision: 'other' })).toThrow('Refresh it before continuing');
+  expect(() => regenerationReference(deck, { ...source, serverSource: undefined })).toThrow('Refresh it before continuing');
+  expect(() => regenerationReference({ ...deck, version: undefined }, source)).toThrow('Refresh it before continuing');
 });
 
 test('a late previous-actor response cannot restore private content or stale allowance', async () => {
@@ -656,6 +657,45 @@ test('closing the panel detaches, then reopening follows progress ahead of an ol
   await preview();
   expect(screen.getByTestId('deck').textContent).toBe('saved-deck:2');
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['opens in place of an older deck', { id: 'first', createdAt: '2026-10-28T10:00:00Z' }, true, { id: 'followed', version: 1 }],
+  ['leaves a later deck of the member open', { id: 'third', createdAt: '2026-10-28T12:00:00Z' }, true, { id: 'third', version: 1 }],
+  ['leaves a later version of its deck open', { id: 'followed', version: 2, createdAt: '2026-10-28T12:00:00Z' }, true, { id: 'followed', version: 2 }],
+  ['opens in place of a later deck of another member', { id: 'theirs', createdAt: '2026-10-28T12:00:00Z' }, false, { id: 'followed', version: 1 }],
+])('the deck of a followed job %s', async (_, found, own, expected) => {
+  const createdAt = '2026-10-28T11:00:00Z';
+
+  jest.mocked(pendingSlides).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'job' }) } as never);
+  jest.mocked(resumeSlideGeneration).mockResolvedValueOnce({
+    deck: { ...deck, id: 'followed', createdAt }, status, hidesLaterDeck: own && found.createdAt > createdAt,
+  } as never);
+  jest.mocked(loadPresentation).mockResolvedValueOnce({ status, session: null, styles: [], deck: { ...deck, ...found }, own } as never);
+  open();
+  await preview();
+  expect(screen.getByTestId('deck').textContent).toBe(`${expected.id}:${expected.version}`);
+  await waitFor(() => expect(saveSession).toHaveBeenCalled());
+  expect(jest.mocked(saveSession).mock.calls.map((call) => call[2].artifact)).toEqual([expected]);
+});
+
+test.each(['new', 'followed'])('the deck of a %s job that would hide a later one is shown but not selected', async (kind) => {
+  const result = { deck: { ...deck, id: 'mine' }, status, hidesLaterDeck: true };
+
+  if (kind === 'new') {
+    run.mockResolvedValue(result);
+    open();
+    await waitFor(() => expect(screen.getByText<HTMLButtonElement>('Generate').disabled).toBe(false));
+    fireEvent.click(screen.getByText('Generate'));
+  } else {
+    jest.mocked(pendingSlides).mockReturnValueOnce({ stage: 'checking', receipt: Promise.resolve({ jobId: 'job' }) } as never);
+    jest.mocked(resumeSlideGeneration).mockResolvedValueOnce(result as never);
+    open();
+  }
+
+  await preview();
+  expect(screen.getByTestId('deck').textContent).toBe('mine:1');
+  expect(saveSession).not.toHaveBeenCalled();
 });
 
 test.each([

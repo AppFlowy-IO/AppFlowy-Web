@@ -219,6 +219,8 @@ test('reopening after regeneration finishes opens the new version over the older
   await openRegeneration(page);
   await page.getByRole('button', { name: 'Regenerate presentation' }).click();
   await expect(page.locator('footer').getByRole('status')).toHaveText('Writing your slides…');
+  // The clicked button is gone. The dialog takes the focus back a moment later, and Escape needs it.
+  await page.waitForFunction(() => document.activeElement !== document.body);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   finished = true;
@@ -229,3 +231,28 @@ test('reopening after regeneration finishes opens the new version over the older
   expect(calls.generate).toHaveLength(1);
   expect(calls.errors).toEqual([]);
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test('a saved deck that cannot be read leaves the settings usable in ' + colorScheme, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme });
+    const calls = await openSavedDeck(page);
+
+    await page.route('**/artifacts/saved-deck/scene*', (route) => route.fulfill({
+      status: 400, json: { code: 1008, message: 'UNSUPPORTED_RENDER_VERSION', reason: 'UNSUPPORTED_RENDER_VERSION', retryable: false },
+    }));
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Reopen presentation' }).click();
+    const notice = page.getByRole('status').filter({ hasText: 'We couldn’t open the latest presentation for this page.' });
+
+    await expect(notice).toBeVisible();
+    await expect(page.getByText('UNSUPPORTED_RENDER_VERSION')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Additional instructions' })).toBeEditable();
+    await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('unreadable-deck.png') });
+    await page.unroute('**/artifacts/saved-deck/scene*');
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(calls.generate).toHaveLength(0);
+    expect(calls.errors).toEqual([]);
+  });
+}

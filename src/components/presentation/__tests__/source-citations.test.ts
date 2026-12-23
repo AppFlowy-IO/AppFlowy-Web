@@ -1,3 +1,4 @@
+import './init-presentation-i18n';
 import { sourceToSnapshot } from '../server-adapter';
 import { describeSlideSources } from '../slide-sources';
 import { citedBy, nameWrittenCitations, readableMap, resolveCitations } from '../source-citations';

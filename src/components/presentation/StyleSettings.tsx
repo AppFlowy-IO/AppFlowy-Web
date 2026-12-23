@@ -2,7 +2,8 @@ import { Check, Palette, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { analyzePresentationTemplate, deleteArtifact, importPresentationTemplate, reviewPresentationStyle } from './presentation-client';
-import { COMPANY_STYLE_MESSAGE, presentationUpgradeRequired, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
+import { presentationMessage } from './presentation-errors';
+import { presentationUpgradeRequired, templateUploadHint, templateUploadSizeMessage } from './presentation-policy';
 import PresentationPaywall from './PresentationPaywall';
 import SlideCanvas from './SlideCanvas';
 import { LAYOUTS, type PresentationStyle } from './types';
@@ -92,7 +93,7 @@ export default function StyleSettings({
     run(async (signal) => {
       if (!draft?.serverStyle || !draft.serverVersion) return;
       if (companyStyles === false) {
-        setStatus(COMPANY_STYLE_MESSAGE);
+        setStatus(presentationMessage('companyStyleNeedsPro'));
         setUpgradeRequired(true);
         return;
       }
@@ -335,7 +336,7 @@ export default function StyleSettings({
         </div>
       )}
       {status && (upgradeRequired && onUpgrade ? <PresentationPaywall message={status} onUpgrade={onUpgrade} /> : <Notice>{status}</Notice>)}
-      {editable && companyStyles === false && !upgradeRequired && onUpgrade && <PresentationPaywall message={COMPANY_STYLE_MESSAGE} onUpgrade={onUpgrade} />}
+      {editable && companyStyles === false && !upgradeRequired && onUpgrade && <PresentationPaywall message={presentationMessage('companyStyleNeedsPro')} onUpgrade={onUpgrade} />}
     </div>
   );
 }

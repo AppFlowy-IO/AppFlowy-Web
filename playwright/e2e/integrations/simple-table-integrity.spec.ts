@@ -1,5 +1,4 @@
 import { expect, Locator, Page } from '@playwright/test';
-import { expect, Page } from '@playwright/test';
 
 import { fixtureHTML, test as base } from '../../support/integrations-server';
 
@@ -239,13 +238,13 @@ test('rich table paste preserves links and nested marks at the caret and in adja
     const html =
       '<div><div><table><tbody><tr><td><a href="https://example.org/a"><b>One</b></a></td><td><i>Two</i></td></tr></tbody>' +
       '<tbody><tr><td></td><td><a href="https://example.org/b"><u>Four</u></a></td></tr></tbody>' +
-      '<tfoot><tr><td><strong>Total</strong></td></tr></tfoot></table></div></div>';
+      '<tfoot><tr><td>Final<br><strong>Total</strong></td></tr></tfoot></table></div></div>';
 
     return navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }) })]);
   });
   await page.keyboard.press('ControlOrMeta+v');
   const verify = async () => {
-    await check(page, [['AOnelpha', 'Two', 'Gamma'], ['', 'Four', 'Fox'], ['Total', 'Hat', 'Ink']]);
+    await check(page, [['AOnelpha', 'Two', 'Gamma'], ['', 'Four', 'Fox'], ['Final\nTotal', 'Hat', 'Ink']]);
     await expect(cell(page, 2, 0).locator('strong')).toHaveText('Total');
     await expect(cell(page, 0, 0).getByRole('link')).toHaveText('One');
     await expect(cell(page, 1, 1).getByRole('link')).toHaveText('Four');
@@ -490,7 +489,7 @@ test.describe('table interactions', () => {
         doc.transact(() => {
           for (const block of blocks.values()) {
             if (block.get('ty') !== type) continue;
-            const order = children.get(block.get('children'))!;
+            const order = children.get(block.get('children')!)!;
             const last = order.get(2);
 
             order.delete(2);

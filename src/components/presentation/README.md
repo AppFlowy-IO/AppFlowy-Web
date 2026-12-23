@@ -22,7 +22,7 @@ Presentation style management and prompt administration remain implemented witho
 
 ## Server integration
 
-[`server-client.ts`](./server-client.ts) uses the application's Axios instance, runtime server URL, token refresh, and signed-in session fencing. [`server-contract.ts`](./server-contract.ts) contains the wire DTOs. [`server-adapter.ts`](./server-adapter.ts) projects those DTOs into UI state. [`presentation-client.ts`](./presentation-client.ts) coordinates job polling, cancellation and artifact loading through those APIs.
+[`server-client.ts`](./server-client.ts) uses the application's Axios instance, runtime server URL, and token refresh. An answer still counts when another tab renews the member's sign-in during the request, and is dropped when somebody else signs in. If the renewal comes before the request is sent, the shared client holds it back, and the panel sends it again. [`server-contract.ts`](./server-contract.ts) contains the wire DTOs. [`server-adapter.ts`](./server-adapter.ts) projects those DTOs into UI state. [`presentation-client.ts`](./presentation-client.ts) coordinates job polling, cancellation and artifact loading through those APIs.
 
 All business calls are under `/api/presentation/{workspace_id}`:
 
@@ -37,7 +37,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
-| Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download` |
+| Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download`; the browser names the file after the deck |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
 
@@ -45,6 +45,22 @@ AI Slides opens the current page’s saved deck in preview. **Regenerate** opens
 **Regenerate presentation** skips both the background and submission-time saved-result checks,
 even with unchanged settings. It reads the current source and sends the saved deck ID and version
 when the source revision still matches. **Back to presentation** returns to the saved preview.
+
+The session selects the deck that opens. Opening a deck saves it there and moves the session's
+`updatedAt`. Saved settings do not move that date. A deck of the signed-in member that is newer
+therefore finished after its panel closed. It opens in place of the older selection, also in another
+tab or on another device, and becomes the selection. On an older server every saved setting moves
+the date and can hide such a deck.
+
+If the session selects no deck of this page, the member's newest deck opens, or else the newest one
+of another member. That does not change the selection. The deck list marks the member's decks with
+`own`. An older server does not, so there Web asks for the progress of a deck's job, which Cloud
+reports only to the author. It checks the three newest decks at most.
+
+One deck or template that cannot be read does not block the panel. Settings open without it, and a
+notice says what is missing and offers **Try again**. That reads the decks and templates once more
+and opens a deck that came back. Otherwise the settings and a template under review stay as they
+are. A failed status, session or catalog read still fails the whole load.
 
 Pages without a saved deck open settings directly. Initial slide generation and mind maps check
 for a successful result with the same source and settings before assessment. A match offers
@@ -61,14 +77,25 @@ same signed-in session. A pending slide job advertising `progressStream` also su
 `GET /jobs/{id}/events`. The shared authenticated client reads stage changes, including retry,
 correction and layout review. Short stages can be skipped. When the stream ends, stalls for 25
 seconds or sends an invalid event, Web reads the same job through the ordinary status endpoint.
-Older servers use polling throughout. Closing the slides panel, pressing Escape or navigating
+The server ends each stream after five minutes. Web opens another one if the last stayed open for
+a minute, and otherwise polls. Older servers use polling throughout. Web follows a job until the
+server reports its end, and polls every 30 seconds instead of 5 after ten minutes. It goes on when
+another tab renews the member's sign-in. Closing the slides panel, pressing Escape or navigating
 away stops observation. Only an explicit cancel requests deletion of the job. Reopening the
 same page in the same tab follows the original submission, including when the first POST is
 still pending. The panel shows preparation until the server grants a job ID. It checks status
-again on reopen and displays progress, the completed version, or the terminal error.
+again on reopen and displays progress, the completed version, or the terminal error. If the member
+made a later deck in another tab, that one stays open and selected. A deck that is read more than
+five minutes after it was made, for example because the computer slept, is compared with the page's
+decks once more. If the member made a later one meanwhile, the panel shows its own deck without
+selecting it, so the later one opens at the next visit.
 Only a worker recovery event shows “Resuming your presentation”.
 A 24-hour session storage record contains the job ID, request ID, request and settings hashes
 and timestamp scoped to account, workspace and page. No source or prompt text is stored.
+An unfinished request also keeps its ID for 24 hours, so sending the same request again continues
+its job. If that job has failed in the meantime, the click starts a new one instead of showing the
+old failure. A finished deck or map that Cloud refuses to show also ends the request, so the next
+click makes a new one.
 While reconnecting, Web restores the saved deck or workspace settings only when they match
 the submission's settings hash. If neither matches, the instructions stay blank. A reload can
 restore the job once the server has returned its ID. Opening a specific shared deck takes
@@ -94,8 +121,14 @@ discards late replies. An explicit click waits for any background lookup for the
 Once a job starts or a deck opens, settings stay locked until the operation finishes or is canceled.
 Background lookups pause during the job to avoid checking the same source twice.
 
-Session writes are scheduled by preference edits and merge only those fields into the latest saved
-payload. Opening a studio does not clear deck/narrative references or another mode's map style.
+Session writes are scheduled by preference edits and merged into the latest saved payload. Opening a
+studio does not clear deck/narrative references or another mode's map style.
+All tabs and devices of a member share one session. If another one saved first, Web reads the session
+again and saves once more on top of it. This tab still shows its older settings then, so from there on
+it saves only the settings that the member changes in it. The same holds for a tab that could not show
+the saved settings, for example because it followed a job with other ones. The template, the design
+mode and the palette are saved together. Opening a deck saves all settings of that deck. A deck or map
+that another tab opened after the one of this tab was made stays selected.
 
 **Present AI mind map** checks the current page’s map catalog. It restores the selected version
 if it belongs to this page, then falls back to the latest eligible map from the page. It skips
@@ -104,8 +137,9 @@ or after a synced source edit, Web looks for a matching AI result. An editor wit
 can generate once for that opening. The saved map stays visible while it updates and on failure.
 Retry starts another attempt. Imported maps keep their contents. Cloud’s `mapContentRevisions`
 lets Web check research-backed and manually styled AI maps without treating changed settings or
-expired research as an edit. On earlier Cloud versions Web checks the full source revision for AI
-maps generated without web search.
+expired research as an edit. A mentioned person or page that an older map did not record is no edit
+either. On earlier Cloud versions Web checks the full source revision for AI maps generated without
+web search.
 
 All new mind maps use AI. If usage cannot be checked or the workspace has no AI responses
 left, Web explains why generation is unavailable. If the model fails, the user can retry
@@ -153,7 +187,11 @@ including server labels/values when new keys have no client translation.
 For new automatic slide requests Web sends `?compositeSlides=true` to `/slides/assess`, `/generate`
 and `/reusable`. This lets Cloud reuse its assessment, including checked image data. Older Cloud installations can ignore this capability. Plan v3 supports a native
 table alongside a chart and an optional chart `format` for named series. `CompositeChart.tsx`
-draws up to four series inside the supplied scene bounds. Pie and doughnut charts have
+draws up to four series inside the supplied scene bounds. [`chart-text.ts`](./chart-text.ts) holds
+the text rules of the exported chart: which title, unit and category names appear, and how numbers
+are written. Numbers stand at their bar, column or point while they fit, and else with the category.
+The preview has no value axis, so it lists the numbers of lines that PowerPoint shows on an axis, and
+the legend prints the number of a threshold. Pie and doughnut charts have
 one series with one color per category. A placed image may render as an editable chart,
 table or KPI after Cloud checks the transcription. Use the scene for display and the
 original plan's asset reference for its citation. In a column_line chart the
@@ -177,12 +215,23 @@ Each asset revision publishes only to its own mounted image copies, so image arr
 leave unrelated images, text and slide geometry untouched. Presenter shortcuts preserve native
 Space activation on buttons and ignore handled events, modified keys and other dialogs.
 
+For a screen reader the full slide is a group named by its number and title, with the title as a
+heading. A chart has its names and numbers as its description, and a table keeps its column headers.
+A live region in the slide reads the name of each new slide; it is not in the presenter's footer,
+which fullscreen hides. A thumbnail has none of this, because its button names it.
+
+The texts of AI Slides belong in the locale files with a `presentation` section, each in all of
+those languages. `presentationErrors` has the sentences for failures; [`presentation-errors.ts`](./presentation-errors.ts)
+repeats the English ones for a locale that has not loaded. `panel-language.test.tsx` finds texts that
+are written in the code. The mind map, style settings and prompt administration are English only.
+
 ## Editing and compatibility
 
 Generation and regeneration open the finished preview directly. Editing the brief does not trigger an AI rewrite. Map style edits use expected-version checks. Rejected writes retain the accepted content. The root map label remains the approved source title.
 
-Cloud can return `PRESENTATION_FILE_INVALID` during template upload, preview or PowerPoint export.
-Web keeps the error code and displays a localized recovery suggestion for the operation that failed.
+Cloud can return `PRESENTATION_FILE_INVALID` during template upload, preview, generation or PowerPoint
+export. Web keeps the error code and displays a localized recovery suggestion for the operation that
+failed.
 
 Reopening an imported-template deck restores its exact immutable style version, including layouts,
 text slots and analysis; scene theme tokens alone do not constitute a complete template. A new
