@@ -109,6 +109,47 @@ describe('DatabaseContent', () => {
     );
   });
 
+  it('unmounts loaded embedded data on revocation and remounts only when granted again', () => {
+    const snapshot = normalizePublishedPageSnapshot(publishedDatabasePayload);
+
+    if (snapshot.kind !== 'database') throw new Error('Expected database snapshot');
+    const { doc } = createDatabaseYjsRenderDocsFromSnapshot(snapshot);
+    const props: ComponentProps<typeof DatabaseContent> = {
+      baseViewId: snapshot.view.viewId,
+      selectedViewId: snapshot.database.activeViewId,
+      hasDatabase: true,
+      notFound: false,
+      deletionStatus: 'none',
+      paddingStart: 0,
+      paddingEnd: 0,
+      width: 800,
+      doc,
+      workspaceId: 'workspace-id',
+      onOpenRowPage: jest.fn(),
+      loadViewMeta: jest.fn(),
+      databaseName: 'Hiring',
+      visibleViewIds: snapshot.database.visibleViewIds,
+      onChangeView: jest.fn(),
+      context: { variant: UIVariant.App } as DatabaseContextState,
+      databaseReadOnly: true,
+      databaseCanWrite: false,
+      databaseCanShare: false,
+    };
+    const { queryByTestId, getByText, rerender } = render(<DatabaseContent {...props} />);
+
+    expect(queryByTestId('database')).toBeTruthy();
+    rerender(<DatabaseContent {...props} access={{ settled: false, canRead: false }} />);
+    expect(queryByTestId('database')).toBeNull();
+    rerender(<DatabaseContent {...props} access={{ settled: true, canRead: false }} />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/permission to view/)).toBeTruthy();
+    rerender(<DatabaseContent {...props} noAccess />);
+    expect(queryByTestId('database')).toBeNull();
+    expect(getByText(/permission to view/)).toBeTruthy();
+    rerender(<DatabaseContent {...props} access={{ settled: true, canRead: true }} />);
+    expect(queryByTestId('database')).toBeTruthy();
+  });
+
   it('shows a no-access message instead of the generic error for permission failures', () => {
     const context = {
       readOnly: true,

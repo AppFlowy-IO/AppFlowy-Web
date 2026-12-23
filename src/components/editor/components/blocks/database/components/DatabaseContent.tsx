@@ -6,6 +6,8 @@ import { getPublishedDatabaseRenderRowMap } from '@/application/publish-snapshot
 import { LoadView, LoadViewMeta, UIVariant, YDoc } from '@/application/types';
 import { Database } from '@/components/database';
 
+import type { EmbeddedDatabasePermissionsStatus } from '../hooks/useEmbeddedDatabasePermissions';
+
 const EMBEDDED_DATABASE_FIXED_HEIGHT = 600;
 
 interface DatabaseContentProps {
@@ -22,6 +24,7 @@ interface DatabaseContentProps {
   hasDatabase: boolean;
   notFound: boolean;
   noAccess?: boolean;
+  access?: EmbeddedDatabasePermissionsStatus;
   deletionStatus?: 'none' | 'inTrash' | 'deleted' | null;
   paddingStart: number;
   paddingEnd: number;
@@ -54,6 +57,7 @@ export const DatabaseContent = ({
   hasDatabase,
   notFound,
   noAccess,
+  access,
   deletionStatus,
   paddingStart,
   paddingEnd,
@@ -81,9 +85,14 @@ export const DatabaseContent = ({
 }: DatabaseContentProps) => {
   const { t } = useTranslation();
   const isPublishVariant = context?.variant === UIVariant.Publish;
-  const initialRowMap = isPublishVariant ? getPublishedDatabaseRenderRowMap(doc) : undefined;
+  // A permission change can arrive while a valid local doc is still in
+  // memory. Unmount its rows, previews and editors immediately on denial.
+  const denied = noAccess || (access?.settled && access.canRead === false);
+  const canRender = !denied && access?.settled !== false;
 
-  if (selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
+  if (canRender && selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
+    const initialRowMap = isPublishVariant ? getPublishedDatabaseRenderRowMap(doc) : undefined;
+
     return (
       <div
         className={'relative'}
@@ -129,21 +138,19 @@ export const DatabaseContent = ({
   const getNotFoundMessage = () => {
     if (isPublishVariant) return t('publish.hasNotBeenPublished');
 
+    if (denied) return t('document.inlineDatabase.noAccess', "You don't have permission to view this database");
+
     switch (deletionStatus) {
       case 'inTrash':
         return t('document.inlineDatabase.viewInTrash', 'This referenced database is in Trash');
       case 'deleted':
         return t('document.inlineDatabase.viewDeleted', 'This referenced database was permanently deleted');
       default:
-        if (noAccess) {
-          return t('document.inlineDatabase.noAccess', "You don't have permission to view this database");
-        }
-
         return t('error.generalError');
     }
   };
 
-  const showError = notFound || noAccess || deletionStatus === 'inTrash' || deletionStatus === 'deleted';
+  const showError = notFound || denied || deletionStatus === 'inTrash' || deletionStatus === 'deleted';
 
   return (
     <div

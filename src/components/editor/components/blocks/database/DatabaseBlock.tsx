@@ -376,14 +376,16 @@ function DatabaseBlockBody({ node, children, editor, forwardedRef, readOnly, ...
           inheritedReadOnly={readOnly}
           publishCanWrite={context.canWrite}
           publishCanShare={context.canShare}
+          permissionOptions={{ allowCachedPermission: true, eventEmitter: context.eventEmitter }}
         >
-          {(databasePermissions) => (
+          {(databasePermissions, access) => (
             <DatabaseContent
               baseViewId={viewId}
               selectedViewId={selectedViewId}
               hasDatabase={hasDatabase}
               notFound={notFound}
               noAccess={noAccess}
+              access={access}
               deletionStatus={effectiveDeletionStatus}
               paddingStart={paddingStart}
               paddingEnd={paddingEnd}
