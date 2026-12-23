@@ -25,6 +25,12 @@ reviewed for wider use.
 | Selectable button group | Watching | 2 | Design and slide count in `SlideGenerationSetup` use outlined buttons with pressed states and semantic selection colors. | 2026-12-16 |
 | Presentation checkboxes | Watching | 2 | Template reuse and database properties use `Label`, native checkbox semantics and `CheckboxIndicator`. | 2026-12-16 |
 
+## Inline notices
+
+| Candidate | Status | Web uses | Composition and locations | First logged |
+| --- | --- | --- | --- | --- |
+| Dismissible warning | Watching | 2 | [ClientCompatibilityBanner](../../src/components/app/compatibility/ClientCompatibilityBanner.tsx) and [DeckSourceWarning](../../src/components/presentation/DeckSourceWarning.tsx) use a warning icon, a status message and a labeled ghost button to dismiss the notice. The deck preview combines warnings for the displayed version. | 2026-12-23 |
+
 ## Component gaps
 
 | Component | Gap | Current treatment |

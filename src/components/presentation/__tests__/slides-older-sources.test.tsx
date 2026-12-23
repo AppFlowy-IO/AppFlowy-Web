@@ -1,5 +1,5 @@
 import './init-presentation-i18n';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import * as React from 'react';
 
 import { sourceToSnapshot } from '../server-adapter';
@@ -55,7 +55,7 @@ const style = {
   id: 'theme', name: 'Theme', description: '', color: '#000000', background: '#ffffff', font: 'Arial', footer: '', guidelines: '',
 };
 
-function preview(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProps> = {}) {
+function workflow(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProps>) {
   const base = {
     scope: { workspaceId: 'workspace', pageId: 'page' },
     snapshot: sourceSnapshot,
@@ -71,7 +71,11 @@ function preview(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProp
     origin: 'Saved presentation',
   } as unknown as SlidesWorkflowProps;
 
-  render(<SlidesWorkflow {...base} {...props} />);
+  return <SlidesWorkflow {...base} {...props} />;
+}
+
+function preview(sourceSnapshot: PageSnapshot, props: Partial<SlidesWorkflowProps> = {}) {
+  render(workflow(sourceSnapshot, props));
   return screen.getAllByRole('listitem').map((item) => item.textContent);
 }
 
@@ -115,6 +119,67 @@ test.each([1, 2])('source omissions are visible outside notes only for the selec
   } else {
     expect(screen.queryByText(warning)).toBeNull();
   }
+});
+
+const imageWarning = 'Some source images are missing from the slides. Regenerate and specify which images to show.';
+const viewWarning = 'At least one database view has no cells cited in this deck. Regenerate and specify which rows or columns to include.';
+
+function warnedDeck(sourceWarnings: string[], version = 1) {
+  const scene = { workspaceId: 'workspace', id: 'deck', version, value: { slides: [], sourceWarnings } };
+
+  return { id: 'deck', version, scene } as unknown as SlidesWorkflowProps['activeDeck'];
+}
+
+test('the preview combines the page and image warnings with one action for editors', () => {
+  preview(sourceToSnapshot(editedPageSource), { activeDeck: warnedDeck([imageWarning]), canRegenerate: true });
+  expect(screen.getByRole('status').textContent).toBe(
+    'This presentation uses an earlier version of the page and omits some images. ' +
+    'Regenerate to use the latest content and specify which images to include.'
+  );
+  expect(screen.getByRole('button', { name: 'Dismiss presentation warning' })).toBeTruthy();
+});
+
+test('readers see every reason once without instructions for a disabled action', () => {
+  const detail = 'One source could not be read.';
+
+  preview(sourceToSnapshot(editedPageSource), { activeDeck: warnedDeck([imageWarning, viewWarning, detail, detail]) });
+  const message = screen.getByRole('status').textContent!;
+
+  expect(message).toContain('earlier version');
+  expect(message).toContain('omits some images');
+  expect(message).toContain('database view');
+  expect(message.split(detail)).toHaveLength(2);
+  expect(message).not.toMatch(/regenerate/i);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Regenerate' }).disabled).toBe(true);
+});
+
+test('a pending page check and an unrelated page never imply that this page changed', () => {
+  const source = sourceToSnapshot(editedPageSource);
+  const activeDeck = warnedDeck([imageWarning]);
+  const { rerender } = render(workflow(source, { activeDeck, sourceStatus: 'pending' }));
+
+  expect(screen.getByRole('status').textContent).toBe('Some source images were left out of the slides.');
+  rerender(workflow(source, { activeDeck, sourceStatus: 'other-page' }));
+  expect(screen.getByRole('status').textContent).toBe(
+    'This presentation was made from another page. Some source images were left out of the slides.'
+  );
+});
+
+test('dismissal lasts for the same warning and version, and new information is shown', () => {
+  const source = sourceToSnapshot(editedPageSource);
+  const view = (sourceChanged: boolean, version: number) =>
+    workflow(source, { sourceChanged, activeDeck: warnedDeck([imageWarning], version) });
+  const { rerender } = render(view(false, 1));
+  const dismiss = () => fireEvent.click(screen.getByRole('button', { name: 'Dismiss presentation warning' }));
+
+  dismiss();
+  rerender(view(false, 1));
+  expect(screen.queryByRole('status')).toBeNull();
+  rerender(view(true, 1));
+  expect(screen.getByRole('status').textContent).toContain('earlier version');
+  dismiss();
+  rerender(view(true, 2));
+  expect(screen.getByRole('status').textContent).toContain('earlier version');
 });
 
 test('saved evidence wins over newer live wording and is available for a deleted block', () => {

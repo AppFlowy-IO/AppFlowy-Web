@@ -9,7 +9,6 @@ import PresentationShell from '@/components/presentation/PresentationShell';
 import PresentationStudio from '@/components/presentation/PresentationStudio';
 import '@/styles/global.css';
 import '@/components/presentation/presentation.css';
-
 import type { PageSnapshot, SavedDeck } from '@/components/presentation/types';
 
 // All API calls are intercepted by Playwright; no workspace credentials or live AI.
@@ -20,7 +19,8 @@ const snapshot: PageSnapshot = {
 };
 // With `?shared=<deck id>` the studio receives the specified workspace deck.
 // Without a supplied deck, it restores the current page's own deck.
-const shared = new URLSearchParams(location.search).get('shared');
+const query = new URLSearchParams(location.search);
+const shared = query.get('shared');
 
 function Fixture() {
   const [setup, setSetup] = useState(true);
@@ -32,11 +32,12 @@ function Fixture() {
   }, []);
   if (shared && !deck) return null;
   if (!open) return <button onClick={() => setOpen(true)}>Reopen presentation</button>;
-  return <PresentationShell setup={setup} onClose={() => setOpen(false)}>
+  return <PresentationShell setup={setup} preview onClose={() => setOpen(false)}>
     <PresentationStudio workspaceId='workspace' userId='actor' snapshot={snapshot}
-      canWrite initialDeck={deck} onSetupChange={setSetup} />
+      canWrite={!query.has('readOnly')} initialDeck={deck} onSetupChange={setSetup} />
   </PresentationShell>;
 }
+
 // As in the app, the studio waits for its translations inside a boundary.
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter><AppTheme><Suspense fallback={null}><Fixture /></Suspense></AppTheme></BrowserRouter>

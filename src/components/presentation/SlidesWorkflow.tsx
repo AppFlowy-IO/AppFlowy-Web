@@ -15,6 +15,7 @@ import { ReactComponent as PresentIcon } from '@/assets/icons/full_screen.svg';
 import { ReactComponent as RegenerateIcon } from '@/assets/icons/regenerate.svg';
 import { Button } from '@/components/ui/button';
 
+import DeckSourceWarning from './DeckSourceWarning';
 import { exportFileName } from './export-file-name';
 import FullscreenControl from './FullscreenControl';
 import { PresentationAPIError } from './presentation-client';
@@ -152,6 +153,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   // An empty historical projection still means the original evidence was unavailable.
   // Never substitute today's wording for an omitted or deleted historical passage.
   const scene = savedDeckScene(props.activeDeck, props.scope?.workspaceId);
+  const pageWarning = sourceStatus === 'other-page' ? 'other-page' : sourceChanged && !sourceStatus ? 'changed' : undefined;
   const savedCitations = scene?.citations;
   const previewSources = useMemo(() => {
     if (stage !== 'preview' || !plan) return;
@@ -338,15 +340,14 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               </Button>
             </div>
           </header>
-          {sourceStatus === 'other-page' ? (
-            <Notice>{t('presentation.deck.otherPage')}</Notice>
-          ) : (
-            sourceChanged && !sourceStatus && <Notice>{t('presentation.deck.pageChanged')}</Notice>
-          )}
-          {!!scene?.sourceWarnings?.length && (
-            <Notice>
-              <span className='max-h-20 overflow-y-auto'>{scene.sourceWarnings.join(' ')}</span>
-            </Notice>
+          {(pageWarning || !!scene?.sourceWarnings?.length) && (
+            <DeckSourceWarning
+              key={JSON.stringify([scope?.workspaceId, activeDeck?.id, activeDeck?.version, pageWarning, scene?.sourceWarnings])}
+              page={pageWarning}
+              warnings={scene?.sourceWarnings}
+              canRegenerate={!!props.canRegenerate && !sourceStatus}
+              onDismiss={() => previewRef.current?.focus({ preventScroll: true })}
+            />
           )}
           <div className='ps-preview-layout'>
             <nav className='ps-thumbnails' aria-label={t('presentation.deck.slideList')}>
