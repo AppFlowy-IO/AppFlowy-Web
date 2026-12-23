@@ -1,7 +1,8 @@
 import { expect, Page } from '@playwright/test';
-import type * as Y from 'yjs';
 
 import { fixtureHTML, test as base } from '../../support/integrations-server';
+
+import type * as Y from 'yjs';
 
 const initial = [
   ['Alpha', 'Beta', 'Gamma'],
@@ -9,18 +10,30 @@ const initial = [
   ['Golf', 'Hat', 'Ink'],
 ];
 
-type Grid = { rows: string[][]; secondTable?: boolean; rowAligns?: Record<number, string>; widths?: Record<number, number> };
+type Grid = {
+  rows: string[][];
+  secondTable?: boolean;
+  styled?: boolean;
+  rowAligns?: Record<number, string>;
+  widths?: Record<number, number>;
+};
 const test = base.extend<{ grid: Grid; isolatedDraft: boolean }>({ grid: { rows: initial }, isolatedDraft: false });
-const seed = ({ rows, rowAligns, widths }: Grid) => ({
+const seed = ({ rows, rowAligns, widths, styled }: Grid) => ({
   type: 'simple_table',
-  data: { row_aligns: rowAligns, column_widths: widths },
+  data: { row_aligns: rowAligns, column_widths: widths, enable_header_row: styled, enable_header_column: styled },
   children: rows.map((row) => ({
     type: 'simple_table_row',
     data: {},
     children: row.map((text) => ({
       type: 'simple_table_cell',
-      data: {},
-      children: [{ type: 'paragraph', data: {}, children: [{ type: 'text', children: [{ text }] }] }],
+      data: styled && text === 'Echo' ? { bgColor: 'appflowy_them_color_tint1' } : {},
+      children: [
+        {
+          type: 'paragraph',
+          data: {},
+          children: [{ type: 'text', children: [styled && text === 'Echo' ? { text, italic: true } : { text }] }],
+        },
+      ],
     })),
   })),
 });
@@ -163,13 +176,103 @@ test('copy excludes cells outside the rectangle in plain text and HTML', async (
     const html = await (await item.getType('text/html')).text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
 
-    return Array.from(doc.querySelectorAll('tr'), (row) => Array.from(row.cells, (td) => td.textContent));
+    return {
+      hasFullTable: !!doc.querySelector('[data-appflowy-fragment]'),
+      rows: Array.from(doc.querySelectorAll('tr'), (row) => Array.from(row.cells, (td) => td.textContent)),
+    };
   });
 
-  expect(copied).toEqual([
+  expect(copied.hasFullTable).toBe(false);
+  expect(copied.rows).toEqual([
     ['Alpha', 'Beta'],
     ['Delta', 'Echo'],
   ]);
+});
+
+test.describe('full table clipboard', () => {
+  test.use({ grid: { rows: initial, widths: { 0: 240, 1: 180 }, rowAligns: { 1: 'center' }, styled: true } });
+
+  test('copy all cells preserves table settings and creates independent blocks', async ({ page }) => {
+    const sourceId = await cell(page, 0, 0).getAttribute('data-block-cell');
+    const sourceWidth = await cell(page, 0, 0).evaluate((td) => td.clientWidth);
+    const tint = await cell(page, 1, 1).evaluate((td) => td.style.backgroundColor);
+
+    expect(tint).toBeTruthy();
+    await drag(page, [2, 2], [0, 0]);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.getByRole('button', { name: 'Second page' }).click();
+    await page.getByText('Notes', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ControlOrMeta+v');
+
+    const verify = async () => {
+      await check(page, initial);
+      await expect(table(page)).toHaveClass(/enable-header-row/);
+      await expect(table(page)).toHaveClass(/enable-header-column/);
+      await expect(cell(page, 0, 0)).not.toHaveAttribute('data-block-cell', sourceId!);
+      await expect.poll(() => cell(page, 0, 0).evaluate((td) => td.clientWidth)).toBe(sourceWidth);
+      await expect(cell(page, 1, 1)).toHaveAttribute('data-table-cell-horizontal-align', 'center');
+      await expect(cell(page, 1, 1).locator('em')).toHaveText('Echo');
+      expect(await cell(page, 1, 1).evaluate((td) => td.style.backgroundColor)).toBe(tint);
+    };
+
+    await verify();
+    await undo(page);
+    await expect(table(page)).toHaveCount(0);
+    await redo(page);
+    await verify();
+    await page.reload();
+    await page.getByRole('button', { name: 'Second page' }).click();
+    await verify();
+  });
+});
+
+test('rich table paste preserves links and nested marks at the caret and in adjacent cells', async ({ page }) => {
+  await cell(page, 0, 0).locator('[data-slate-string]').click();
+  // Keep the new link's hover popover from covering the selection during history checks.
+  await page.mouse.move(20, 20);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.evaluate(() => {
+    const html =
+      '<div><div><table><tbody><tr><td><a href="https://example.org/a"><b>One</b></a></td><td><i>Two</i></td></tr></tbody>' +
+      '<tbody><tr><td></td><td><a href="https://example.org/b"><u>Four</u></a></td></tr></tbody>' +
+      '<tfoot><tr><td><strong>Total</strong></td></tr></tfoot></table></div></div>';
+
+    return navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }) })]);
+  });
+  await page.keyboard.press('ControlOrMeta+v');
+  const verify = async () => {
+    await check(page, [['AOnelpha', 'Two', 'Gamma'], ['', 'Four', 'Fox'], ['Total', 'Hat', 'Ink']]);
+    await expect(cell(page, 2, 0).locator('strong')).toHaveText('Total');
+    await expect(cell(page, 0, 0).getByRole('link')).toHaveText('One');
+    await expect(cell(page, 1, 1).getByRole('link')).toHaveText('Four');
+    await expect(cell(page, 0, 0).locator('strong')).toHaveText('One');
+    await expect(cell(page, 0, 1).locator('em')).toHaveText('Two');
+    await expect(cell(page, 1, 1).locator('u')).toHaveText('Four');
+    await expect(page.getByTestId('snapshot')).toContainText('https://example.org/a');
+    await expect(page.getByTestId('snapshot')).toContainText('https://example.org/b');
+  };
+
+  await verify();
+  await undo(page);
+  await check(page, initial);
+  await redo(page);
+  await verify();
+  await page.reload();
+  await verify();
+
+  // Copy just one row of rich cells into a different selected range.
+  await drag(page, [0, 1], [0, 0]);
+  await page.mouse.move(20, 20);
+  await page.keyboard.press('ControlOrMeta+c');
+  await drag(page, [2, 0], [2, 1]);
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(cell(page, 2, 0).getByRole('link')).toHaveText('One');
+  await expect(cell(page, 2, 0).locator('strong')).toHaveText('One');
+  await expect(cell(page, 2, 1).locator('em')).toHaveText('Two');
+  await expect(cell(page, 2, 2)).toHaveText('Ink');
 });
 
 test('bold toggles only the selected rectangle and survives undo and reload', async ({ page }) => {
@@ -386,7 +489,7 @@ test.describe('table interactions', () => {
         doc.transact(() => {
           for (const block of blocks.values()) {
             if (block.get('ty') !== type) continue;
-            const order = children.get(block.get('children')!)!;
+            const order = children.get(block.get('children'))!;
             const last = order.get(2);
 
             order.delete(2);
