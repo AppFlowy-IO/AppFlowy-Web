@@ -219,6 +219,8 @@ test('reopening after regeneration finishes opens the new version over the older
   await openRegeneration(page);
   await page.getByRole('button', { name: 'Regenerate presentation' }).click();
   await expect(page.locator('footer').getByRole('status')).toHaveText('Writing your slides…');
+  // The clicked button is gone. The dialog takes the focus back a moment later, and Escape needs it.
+  await page.waitForFunction(() => document.activeElement !== document.body);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   finished = true;
