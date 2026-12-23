@@ -7,7 +7,7 @@ import { Log } from '@/utils/log';
 import { getPlatform } from '@/utils/platform';
 
 import { CalendarContent } from './CalendarContent';
-import { CalendarUnsupportedPage } from './CalendarUnsupportedPage';
+import { MobileCalendar } from './MobileCalendar';
 import { StickyCalendarToolbar } from './StickyCalendarToolbar';
 import { StickyWeekHeader } from './StickyWeekHeader';
 import { CalendarViewType } from './types';
@@ -38,6 +38,10 @@ interface CalendarData {
  * Main Calendar component with separated toolbar and sticky header support
  */
 function Calendar() {
+  return getPlatform().isMobile ? <MobileCalendar /> : <DesktopCalendar />;
+}
+
+function DesktopCalendar() {
   const [calendarData, setCalendarData] = useState<CalendarData | null>(null);
   const normalToolbarRef = useRef<HTMLDivElement>(null);
 
@@ -58,16 +62,7 @@ function Calendar() {
     setDraggingRowId(null);
   }, []);
 
-  // Mobile detection
-  const [isMobile, setIsMobile] = useState(false);
   const { onRendered } = useDatabaseContext();
-
-  // Check for mobile device on component mount
-  useEffect(() => {
-    const { isMobile } = getPlatform();
-
-    setIsMobile(isMobile);
-  }, []);
 
   // Notify parent when calendar data is ready (rendered)
   useEffect(() => {
@@ -103,11 +98,6 @@ function Calendar() {
 
     setCalendarData(data);
   }, []);
-
-  // Return unsupported page for mobile devices
-  if (isMobile) {
-    return <CalendarUnsupportedPage />;
-  }
 
   return (
     <div
