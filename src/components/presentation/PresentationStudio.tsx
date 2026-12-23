@@ -692,6 +692,8 @@ export default function PresentationStudio({
   function openVersion(deck: SavedDeck, opensWith = pageDeck) {
     openDeck(deck, false);
     if (!opensWith || opensWith === deck) return;
+    // Nothing was read again, so what could not be read is still missing.
+    setUnreadable(unreadable);
     const settings = opensWith === pageDeck ? latest ?? { options: storedOptions, style } : opensWith;
 
     setLatest({
@@ -707,6 +709,7 @@ export default function PresentationStudio({
   function openLatest() {
     if (!latest) return;
     openDeck(latest.deck, false);
+    setUnreadable(unreadable);
     setOptions(latest.options);
     setStyle(latest.style);
   }
@@ -730,7 +733,7 @@ export default function PresentationStudio({
 
       setNotice(loaded.warnings.join(' '));
       setCompanyStyles(loaded.styles);
-      if (loaded.deck && loaded.deck.id !== activeDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
+      if (loaded.deck && loaded.deck.id !== pageDeck?.id) openDeck(loaded.deck, loaded.unopened && mapContext.current.canWrite);
       setUnreadable(loaded.unreadable);
     } catch (error) {
       if (!controller.signal.aborted) report(error);

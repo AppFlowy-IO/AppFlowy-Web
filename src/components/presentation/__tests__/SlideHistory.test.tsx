@@ -427,6 +427,41 @@ describe('an earlier version', () => {
     expect(title()).toBe('Winter menu');
     expect(subtitle()).toBe(line);
   });
+
+  test('does not hide that the latest could not be opened, and the next try opens it', async () => {
+    const failure = () => screen.queryByText(/couldn’t open the latest presentation/);
+    let broken = true;
+
+    results = [
+      result(1, 'Winter menu', at(12, 23, 18, 0), { id: 'winter', latest: true }),
+      ...results,
+      result(1, 'A first draft', at(10, 2, 9, 0, thisYear - 1), { id: 'draft', latest: true }),
+    ];
+    instead = (path) => {
+      if (broken && path.startsWith('/artifacts/winter')) throw refusal(503);
+      // The member opened an older deck last.
+      return path === '/session' ? { revision: 1, updatedAt: at(12, 23, 16, 0), payload: { artifact: { id: 'deck', version: 3 }, options } } : undefined;
+    };
+
+    render(<Page />);
+    await waitFor(() => expect(title()).toBe('Open in May'));
+    await waitFor(() => expect(history()).toBeTruthy());
+    expect(failure()).toBeTruthy();
+    await show('A first draft');
+    fireEvent.click(button('Try again'));
+    await waitFor(() => expect(button('Try again').disabled).toBe(false));
+    expect(title()).toBe('A first draft');
+    expect(failure()).toBeTruthy();
+    fireEvent.click(button('Back to latest'));
+    expect(title()).toBe('Open in May');
+    expect(failure()).toBeTruthy();
+    await show('A first draft');
+    broken = false;
+    fireEvent.click(button('Try again'));
+    await waitFor(() => expect(title()).toBe('Winter menu'));
+    expect(failure()).toBeNull();
+    expect(subtitle()).toBe('Paper · 3 slides · Saved presentation');
+  });
 });
 
 describe('the list', () => {
