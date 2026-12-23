@@ -57,7 +57,7 @@ export function NumberCell({
           ref={focusToEnd}
           fieldId={fieldId}
           rowId={rowId}
-          defaultValue={value}
+          defaultValue={cell?.data ?? ''}
           onExit={() => {
             setEditing?.(false);
           }}

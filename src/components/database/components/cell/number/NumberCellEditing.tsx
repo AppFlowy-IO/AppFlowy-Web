@@ -1,8 +1,10 @@
 import React, { forwardRef, memo, useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
-import EnhancedBigStats from '@/application/database-yjs/fields/number/EnhancedBigStats';
+import { parseNumberInput } from '@/application/database-yjs/fields/number/parse';
 import { FieldId } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 import { TextareaAutosize } from '@/components/ui/textarea-autosize';
 import { createHotkey, HOT_KEY_NAME } from '@/utils/hotkeys';
 
@@ -17,15 +19,25 @@ function NumberCellEditing ({
   fieldId: FieldId;
   onExit?: () => void;
 }, ref: React.Ref<HTMLTextAreaElement>) {
+  const { t } = useTranslation();
   const onUpdateCell = useUpdateCellDispatch(rowId, fieldId);
 
   const [inputValue, setInputValue] = useState<string>(defaultValue);
 
-  const handleUpdateCell = useCallback((value: string) => {
-    const decimalValue = EnhancedBigStats.parse(value);
+  const commit = useCallback((keepInvalidInput: boolean) => {
+    if (inputValue !== defaultValue) {
+      const decimal = inputValue.trim() === '' ? '' : parseNumberInput(inputValue);
 
-    void onUpdateCell(decimalValue || '');
-  }, [onUpdateCell]);
+      if (decimal === null) {
+        notify.error(t('board.numberGrouping.invalidNumber', 'Enter a number. Decimals are allowed.'));
+        if (keepInvalidInput) return;
+      } else {
+        void onUpdateCell(decimal);
+      }
+    }
+
+    onExit?.();
+  }, [defaultValue, inputValue, onExit, onUpdateCell, t]);
 
   return (
     <TextareaAutosize
@@ -41,23 +53,14 @@ function NumberCellEditing ({
       onKeyDown={e => {
         if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
           e.stopPropagation();
-          if (inputValue !== defaultValue) {
-            handleUpdateCell(inputValue);
-          }
-
-          onExit?.();
+          e.preventDefault();
+          commit(true);
         } else if (createHotkey(HOT_KEY_NAME.ESCAPE)(e.nativeEvent)) {
           e.stopPropagation();
           onExit?.();
         }
       }}
-      onBlur={() => {
-        if (inputValue !== defaultValue) {
-          handleUpdateCell(inputValue);
-        }
-
-        onExit?.();
-      }}
+      onBlur={() => commit(false)}
       variant={'ghost'}
       size={'sm'}
       className={'w-full px-0 rounded-none'}
