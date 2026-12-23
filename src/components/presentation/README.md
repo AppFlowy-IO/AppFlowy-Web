@@ -191,8 +191,9 @@ draws up to four series inside the supplied scene bounds. [`chart-text.ts`](./ch
 the text rules of the exported chart: which title, unit and category names appear, and how numbers
 are written. Numbers stand at their bar, column or point while they fit, and else with the category.
 The preview has a value axis only where the scene states one in `value_axis`, for lines far above
-zero. Then the plot starts at its first number, and it has a grid if the points have no numbers.
-Without it the preview lists the numbers of lines that PowerPoint shows on an axis. The legend prints
+zero. Then the plot starts at its first number, and it has a grid if the points have no numbers. The
+number of a point between two higher ones stands below it, clear of the steep line.
+Without that axis the preview lists the numbers of lines that PowerPoint shows on one. The legend prints
 the number of a threshold. `label_size` is the size of the labels in scene pixels. Such a chart is
 laid out for 16 px in a smaller frame, and its view box enlarges everything but the thin lines. Its
 names take only the space that they need. In older scenes they always have 42% of the width beside

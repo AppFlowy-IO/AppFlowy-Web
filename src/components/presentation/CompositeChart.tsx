@@ -234,9 +234,17 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
               const start = stacked ? values[i].slice(0, j).reduce((sum, q) => sum + q, 0) : 0;
               const number = atMark && numbers[i][j];
 
-              if (kind === 'line') return number && (
-                <text key={j} x={x(i)} y={y(v) - 11} textAnchor='middle' fontSize={markSize}>{number}</text>
-              );
+              if (kind === 'line') {
+                // On its own axis a line is steep, and would run through the number above a point between
+                // two higher ones. The axis starts far enough below that point for its number.
+                const low = valueAxis && values[i - 1]?.[j] > v && values[i + 1]?.[j] > v;
+
+                return number && (
+                  <text key={j} x={x(i)} y={low ? y(v) + 11 + 0.72 * markSize : y(v) - 11} textAnchor='middle'
+                    fontSize={markSize}>{number}</text>
+                );
+              }
+
               if (combo && j === last) return null;
               if (horizontal) {
                 const top = row + rowHeight * 0.16 + (stacked ? 0 : j * barHeight);

@@ -224,6 +224,20 @@ describe('a line chart with a value axis', () => {
     expect(place(lines[0], 'x1')).toBeGreaterThan(place(numbers[0], 'x'));
   });
 
+  test('has the number of a point between two higher ones below its steep line', () => {
+    const rows = [[74, 62, 75, 63, 70]];
+    // Whether each number is below its point.
+    const below = (axis?: ChartAxis) => {
+      const { svg } = draw('line', { unit: '%', rows, axis });
+      const points = [...svg.querySelectorAll('circle')].map((point) => place(point, 'cy'));
+
+      return [...svg.querySelectorAll('text[text-anchor="middle"]')].map((number, index) => place(number, 'y') > points[index]);
+    };
+
+    expect(below({ from: 55, to: 80, step: 5 })).toEqual([false, true, false, true, false]);
+    expect(below()).toEqual([false, false, false, false, false]);
+  });
+
   test.each([
     { rows: [[62, 66, 71, 74], [58, 63, 64, 69]], axis: { from: 50, to: 75, step: 5 }, numbers: ['50', '55', '60', '65', '70', '75'] },
     // These are too wide for their points.
