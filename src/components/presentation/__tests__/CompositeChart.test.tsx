@@ -257,9 +257,11 @@ test.each([
   { names: ['Paid', 'Trial', 'Free'], width: 427, height: 243 },
   { names: ['Paid', 'Trial', 'Free'], width: 405, height: 214 },
   { names: ['New customers', 'Renewals', 'Upgrades', 'Partners'], width: 405, height: 214 },
-])('the numbers beside a stacked bar leave a line for its name: $names, $width px', ({ names, width, height }) => {
+  { names: ['Paid', 'Trial', 'Free'], width: 480, height: 240, labelSize: 16 },
+  { names: ['New customers', 'Renewals', 'Upgrades', 'Partners'], width: 960, height: 480, labelSize: 24 },
+])('the numbers beside a stacked bar leave a line for its name: $names, $width px', ({ names, width, height, labelSize }) => {
   const rows = names.map(() => [1, 2, 3, 4, 5, 6].map(() => 24.5));
-  const { svg } = draw('stacked_bar', { unit: '%', names, rows, width, height });
+  const { svg } = draw('stacked_bar', { unit: '%', names, rows, width, height, labelSize });
   const name = svg.querySelector<HTMLElement>('[title="Q1"]')!;
   const row = name.closest('foreignObject')!;
   const line = parseFloat(name.parentElement!.style.lineHeight);
@@ -268,6 +270,39 @@ test.each([
   const numbersInLine = Math.floor((Number(row.getAttribute('width')) - 16 + 0.5 * size) / (4.6 * size));
 
   expect((1 + Math.ceil(names.length / numbersInLine)) * line).toBeLessThanOrEqual(Number(row.getAttribute('height')) + 0.01);
+});
+
+describe('the space for names in a chart with a label size', () => {
+  const height = (labelSize?: number, categories?: string[], rows = [[120, 98]]) => {
+    const { svg } = draw(rows.length > 1 ? 'line' : 'column', { rows, categories, labelSize });
+
+    return Number(svg.querySelector('[title^="Q"], [title^="Security"]')!.closest('foreignObject')!.getAttribute('height'));
+  };
+
+  test('is as high as their lines, and never higher than without the size', () => {
+    const long = ['Security review took longer than the procurement window allowed for this kind of contract in every region', 'Price'];
+
+    expect(height(16)).toBeCloseTo(16 * 1.15);
+    expect(height(16, ['Security review of the new contract', 'Price'])).toBeCloseTo(2 * 16 * 1.15);
+    // The numbers of two lines are listed below the name.
+    expect(height(16, undefined, [[120, 98], [40, 35]])).toBeCloseTo(3 * 16 * 1.15);
+    // 30% of the plot.
+    expect(height()).toBeCloseTo(73.2);
+    expect(height(16, long)).toBeCloseTo(73.2);
+  });
+
+  test('ends near the widest name beside bars, which fill the rest', () => {
+    const ends = (labelSize?: number, categories?: string[]) => {
+      const bar = draw('bar', { rows: [[120, 98]], categories, labelSize }).svg.querySelector('rect')!;
+      const [start, length] = ['x', 'width'].map((attribute) => Number(bar.getAttribute(attribute)));
+
+      return [start, start + length].map(Math.round);
+    };
+
+    expect(ends(16)).toEqual([38, 434]);
+    expect(ends()).toEqual([202, 434]);
+    expect(ends(16, ['Security review took longer than the procurement window allowed', 'Price'])).toEqual([202, 434]);
+  });
 });
 
 const years = [2022, 2023, 2024, 2025].map((year) => 'Average revenue per account ' + year);

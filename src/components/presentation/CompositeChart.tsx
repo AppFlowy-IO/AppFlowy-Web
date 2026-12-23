@@ -66,6 +66,8 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   const width = chart.bounds.width / zoom;
   const height = chart.bounds.height / zoom;
   const hairline = 1 / zoom;
+  // In a chart from before the label size, the names keep a fixed share of the frame.
+  const fitted = chart.label_size !== undefined;
   const valueAxis = chart.value_axis;
   const { kind, name } = format;
   const series = [{ name, items: chart.items }, ...format.series];
@@ -130,16 +132,22 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
   // lists it, because the line often runs through numbers that wide.
   const atMark = labelled && (markSize >= SMALLEST_NUMBER ||
     (kind !== 'line' && markSize >= Math.max(listSize(1), listSize(2))));
-  const barSpace = width * 0.57 - (atMark ? widest * markSize + 10 : 0);
   const count = atMark || valueAxis ? 0 : measured;
   const listRows = count && (listSize(2) > listSize(1) ? 2 : 1);
   const rowLine = Math.min(LINE, rowHeight / (listRows + 1));
+  const listWidth = count && Math.ceil(measured / listRows) * listed * Math.min(TEXT, listSize(listRows));
+  const widestLabel = Math.max(...labels.map((label) => textWidth(label, chart.font))) * TEXT;
+  // A name ends 18 px before the bars, which is room for its ellipsis.
+  const nameSpace = fitted ? Math.min(width * 0.42, Math.max(widestLabel, listWidth) + 18) : width * 0.42;
+  const barSpace = width * 0.99 - nameSpace - (atMark ? widest * markSize + 10 : 0);
 
   const total = sums.reduce((sum, v) => sum + v, 0) || 1;
   const radius = Math.min(plot * 0.34, width * 0.155) * 1.275;
   // Two lines of a name and every listed number fit under the plot. Their text shrinks only in a
   // frame too low for one line of the name and the numbers.
-  const axis = Math.max(plot * 0.3, Math.min(plot * 0.6, (count + 2) * LINE + 6));
+  const share = Math.max(plot * 0.3, Math.min(plot * 0.6, (count + 2) * LINE + 6));
+  const nameLines = Math.max(...labels.map((label) => textLines(label, (widthPerCategory - 8) / TEXT, chart.font)));
+  const axis = fitted ? Math.min(share, (count + nameLines) * LINE + 6) : share;
   const axisLine = Math.min(LINE, (axis - 6) / (count + 1));
   const bottom = header + plot - axis;
   const below = atMark && min < 0 ? LINE : 0;
@@ -235,9 +243,9 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
 
                 return (
                   <g key={j}>
-                    <rect x={width * 0.42 + (barSpace * start) / span} y={top}
+                    <rect x={nameSpace + (barSpace * start) / span} y={top}
                       width={(barSpace * v) / span} height={barHeight} fill={palette[j]} />
-                    {number && <text x={width * 0.42 + (barSpace * v) / span + 6} y={top + barHeight / 2} dy='0.35em'
+                    {number && <text x={nameSpace + (barSpace * v) / span + 6} y={top + barHeight / 2} dy='0.35em'
                       fontSize={markSize}>{number}</text>}
                   </g>
                 );
@@ -254,7 +262,7 @@ export function CompositeChart({ chart, format }: { chart: Chart; format: ChartF
               );
             })}
             {horizontal && (
-              <foreignObject x={0} y={row} width={width * 0.42 - 2} height={rowHeight}>
+              <foreignObject x={0} y={row} width={nameSpace - 2} height={rowHeight}>
                 <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', color: ink,
                   fontSize: rowLine / 1.15, lineHeight: rowLine + 'px' }}>
                   <Name name={label} lines={rowHeight / rowLine - listRows} align='right' />
