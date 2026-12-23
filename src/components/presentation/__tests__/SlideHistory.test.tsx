@@ -93,7 +93,7 @@ function serve({ method, url, params = {}, data }: AxiosRequestConfig): unknown 
 
   const entry = results.find((item) => item.id === id && (params.version ? item.version === params.version : item.latest));
 
-  if (part === 'feedback') return { version: params.version, rating: entry?.rating ?? null };
+  if (part === 'feedback') return data ?? { version: params.version, rating: entry?.rating ?? null };
   if (!entry) throw refusal(404, 'RESOURCE_NOT_FOUND');
   if (part === 'scene') return { schemaVersion: 1, width: 1280, height: 720, title: entry.title, theme, style: { id: '00000000-0000-0000-0000-000000000000', version: 1 }, warnings: [], slides: [] };
   return {
@@ -277,6 +277,10 @@ describe('an earlier version', () => {
     expect(within(screen.getByRole('navigation', { name: 'Slides' })).getAllByRole('button')).toHaveLength(2);
     expect(screen.getByText('Note 1 of version 2')).toBeTruthy();
     await waitFor(() => expect(requests('/feedback').map(({ params }) => params)).toEqual([{ version: 2 }]));
+    fireEvent.click(button('Good presentation'));
+    await waitFor(() => expect(button('Good presentation').getAttribute('aria-pressed')).toBe('true'));
+    await settle();
+    expect(requests('/artifacts/deck/feedback').at(-1)).toMatchObject({ method: 'PUT', data: { version: 2, rating: 'up' } });
     // The page still opens with its own deck the next time.
     expect(requests('/session')).toEqual([]);
 
