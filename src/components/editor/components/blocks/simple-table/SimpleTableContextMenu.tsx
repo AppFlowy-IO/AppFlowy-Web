@@ -8,7 +8,6 @@ import { CustomEditor } from '@/application/slate-yjs/command';
 import { alignTableAxis, canReorderTable, replaceTableCells } from '@/application/slate-yjs/utils/simple-table-operations';
 import { AlignType } from '@/application/types';
 import { ReactComponent as More } from '@/assets/icons/more.svg';
-import { ReactComponent as Palette } from '@/assets/icons/palette.svg';
 import type { SimpleTableNode } from '@/components/editor/editor.type';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu';
@@ -56,7 +55,7 @@ function Colors({
     <TableSubmenu
       label={label}
       axisMenu={axisMenu}
-      icon={axisMenu ? icons.color : <Palette className='h-5 w-5 text-icon-primary' />}
+      icon={axisMenu ? icons.color : text ? icons.textColor : icons.cellBackground}
     >
       <div className='simple-table-color-picker p-1.5'>
         <div className='mb-2 text-xs text-text-secondary'>
