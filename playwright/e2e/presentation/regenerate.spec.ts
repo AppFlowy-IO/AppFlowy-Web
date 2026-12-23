@@ -18,6 +18,15 @@ const originalPlan: ServerSlidePlan = {
     points: ['Run a morning pop-up.'], sourceIds: ['paragraph'], notes: '', warnings: [],
   })),
 };
+/** Empty cells of one color, so that any other color in the table is a fault. */
+const plainTable = {
+  id: 'table', kind: 'table', bounds: { x: 128, y: 240, width: 1024, height: 400 }, columns: ['', '', ''], rows: [['', '', '']],
+  font: 'Arial', color: 'FFFFFF', accent: '112233',
+  layout: {
+    widths: [290, 330, 404], heights: [150, 250], padding: [10, 5],
+    cells: Array(2).fill(Array(3).fill({ size: 24, bold: false, right: false, color: 'FFFFFF', fill: '112233' })),
+  },
+};
 
 async function openSavedDeck(page: Page, failFirstRead = false, sourceWarnings: string[] = []) {
   const savedPlan = originalPlan;
@@ -66,7 +75,7 @@ async function openSavedDeck(page: Page, failFirstRead = false, sourceWarnings: 
       slides: savedPlan.slides.map((slide) => ({
         id: slide.id, layout: slide.layout, background: 'FFFFFF', notes: '', sourceIds: [], warnings: [],
         elements: [{ id: 'title', kind: 'text', text: slide.title,
-          bounds: { x: 128, y: 72, width: 1024, height: 144 }, font: 'Arial', size: 48, bold: true, color: '112233' }],
+          bounds: { x: 128, y: 72, width: 1024, height: 144 }, font: 'Arial', size: 48, bold: true, color: '112233' }, plainTable],
       })),
     });
     if (path.endsWith('/feedback')) {
@@ -299,5 +308,26 @@ for (const width of [1440, 390]) {
 
     expect(notice.x).toBe(slides.x);
     expect(deck.x + deck.width - notice.x - notice.width).toBe(slides.x - deck.x);
+  });
+
+  test(`a table shows no lines between its cells in the slide and the thumbnails at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openSavedDeck(page);
+    const tables = await page.locator('.ps-scene table').all();
+
+    expect(tables).toHaveLength(3);
+    for (const table of tables) {
+      const { x, y, width, height } = (await table.boundingBox())!;
+      const picture = await page.screenshot({ clip: { x: x + 2, y: y + 2, width: width - 4, height: height - 4 } });
+      const reds = await page.evaluate(async (png) => {
+        const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+
+        context.drawImage(image, 0, 0);
+        return [...new Set(context.getImageData(0, 0, image.width, image.height).data.filter((_, i) => i % 4 === 0))];
+      }, picture.toString('base64'));
+
+      expect(Math.max(...reds) - Math.min(...reds)).toBeLessThan(5);
+    }
   });
 }
