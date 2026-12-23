@@ -14,6 +14,7 @@ it('offers only earlier choices and flags reordered or deleted choices', () => {
   const onChange = jest.fn();
   const rule = { mode: 'all' as const, conditions: [track] };
   const { rerender } = render(<ShowWhenEditor index={2} choices={choices} onChange={onChange} />);
+
   expect(screen.queryByText('skills')).toBeNull();
   fireEvent.change(screen.getByLabelText('Add condition'), { target: { value: '1' } });
   expect(onChange).toHaveBeenCalledWith(rule);
@@ -57,6 +58,7 @@ it.each(['all', 'any'] as const)('applies %s in order without allowing a hidden 
     attachment: { kind: 'files', files: [] },
   };
   const response = () => visibleResponse(questions, values, (q) => values[q.id]);
+
   expect(Boolean(response().answers.attachment)).toBe(mode === 'any');
   values.consent = { kind: 'checkbox', value: true };
   expect(response().answers.attachment).toBeTruthy();

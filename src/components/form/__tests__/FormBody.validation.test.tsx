@@ -67,6 +67,7 @@ describe('FormBody typed-answer validation', () => {
 
     try {
       const { rerender } = render(<FormBody token='shared' schema={schemaFor(question('text'))} refreshSchema={async () => latest} />);
+
       fireEvent.change(await questionInput('text'), { target: { value: 'keep' } });
       fireEvent.click(screen.getByTestId('public-form-submit'));
       await screen.findByText(/The form changed/);
