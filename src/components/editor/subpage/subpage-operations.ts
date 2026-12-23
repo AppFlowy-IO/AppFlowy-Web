@@ -1,6 +1,6 @@
 import { Element, Node } from 'slate';
 
-import { BlockType } from '@/application/types';
+import { BlockType, DatabaseCopyConfirmation } from '@/application/types';
 import { EditorContextState } from '@/components/editor/EditorContext';
 
 // A cut may be pasted into another open editor before its trash request finishes.
@@ -99,7 +99,12 @@ function prepareCutPage(sourceId: string, context: EditorContextState) {
 }
 
 /** Resolve all owned pages before inserting the fragment, keeping undo atomic. */
-export async function prepareSubpageFragment(nodes: Node[], context: EditorContextState, allowMove = false) {
+export async function prepareSubpageFragment(
+  nodes: Node[],
+  context: EditorContextState,
+  allowMove = false,
+  databaseCopyConfirmation: DatabaseCopyConfirmation = {}
+) {
   if (context.readOnly) throw new Error('The document is read-only');
   const compensations: { id: string; undo: () => Promise<void> }[] = [];
   const cuts = new Map<string, ReturnType<typeof prepareCutPage>>();
@@ -157,6 +162,7 @@ export async function prepareSubpageFragment(nodes: Node[], context: EditorConte
         } else {
           if (!context.duplicatePage) throw new Error('Duplicating subpages is unavailable');
           await context.duplicatePage(sourceId, {
+            databaseCopyConfirmation,
             parentViewId: context.viewId,
             includeChildren: true,
             openAfterDuplicate: false,
