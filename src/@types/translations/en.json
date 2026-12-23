@@ -6132,6 +6132,21 @@
       "thanks": "Thanks for your feedback",
       "failed": "Couldn’t save your feedback. Try again."
     },
+    "history": {
+      "open": "History",
+      "list": "Presentation history",
+      "latest": "Latest",
+      "edited": "Edited",
+      "otherMember": "By another member",
+      "loading": "Loading history…",
+      "empty": "No earlier versions yet.",
+      "failed": "Couldn’t load the history.",
+      "gone": "This version is no longer available.",
+      "openFailed": "Couldn’t open this version. Try again.",
+      "earlier": "Earlier version · {{date}}",
+      "other": "Other version · {{date}}",
+      "backToLatest": "Back to latest"
+    },
     "download": {
       "done": "PowerPoint downloaded. You can continue viewing and presenting this deck.",
       "title": "Your presentation, ready to go.",

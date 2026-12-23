@@ -2522,6 +2522,21 @@
       "thanks": "感謝你的意見回饋",
       "failed": "無法儲存你的意見回饋。請再試一次。"
     },
+    "history": {
+      "open": "歷史",
+      "list": "簡報歷史",
+      "latest": "最新",
+      "edited": "已編輯",
+      "otherMember": "由其他成員建立",
+      "loading": "正在載入歷史…",
+      "empty": "還沒有更早的版本。",
+      "failed": "無法載入歷史。",
+      "gone": "此版本已無法使用。",
+      "openFailed": "無法開啟此版本。請再試一次。",
+      "earlier": "更早的版本 · {{date}}",
+      "other": "其他版本 · {{date}}",
+      "backToLatest": "返回最新版本"
+    },
     "download": {
       "done": "PowerPoint 已下載。你可以繼續檢視和放映此簡報。",
       "title": "你的簡報已準備就緒。",

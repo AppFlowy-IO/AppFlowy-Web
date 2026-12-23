@@ -2197,3 +2197,37 @@
   max-height: 100vh;
   border: 0;
 }
+
+/* The rows in the list of the other results of a page. */
+#body .ps-history li > button {
+  @apply grid w-full items-center gap-x-2 rounded-300 px-2 py-1.5 text-left hover:bg-fill-content-hover;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#body .ps-history button:focus-visible {
+  @apply outline outline-2 -outline-offset-2 outline-border-theme-thick;
+}
+#body .ps-history-title {
+  @apply col-start-1 flex items-center gap-2 text-[14px] leading-[20px];
+}
+#body .ps-history-title > :first-child {
+  @apply truncate;
+}
+#body .ps-history-details {
+  @apply col-start-1 text-[12px] leading-[18px] text-text-secondary;
+}
+#body .ps-history-details > svg {
+  @apply ml-1.5 inline align-[-1px];
+}
+/* The tick of the open version, or the progress while another one opens. */
+#body .ps-history-details ~ * {
+  grid-area: 1 / 2 / 3;
+}
+#body .ps-history-details ~ svg {
+  @apply h-5 w-5 text-icon-info-thick;
+}
+#body .ps-history p {
+  @apply px-2 py-1.5 text-[12px] leading-[18px] text-text-secondary;
+}
+#body .ps-history li > p {
+  @apply pt-0 text-text-error;
+}

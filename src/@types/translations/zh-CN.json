@@ -2978,6 +2978,21 @@
       "thanks": "感谢你的反馈",
       "failed": "无法保存你的反馈。请重试。"
     },
+    "history": {
+      "open": "历史",
+      "list": "演示文稿历史",
+      "latest": "最新",
+      "edited": "已编辑",
+      "otherMember": "由其他成员创建",
+      "loading": "正在加载历史…",
+      "empty": "还没有更早的版本。",
+      "failed": "无法加载历史。",
+      "gone": "此版本已不可用。",
+      "openFailed": "无法打开此版本。请重试。",
+      "earlier": "更早的版本 · {{date}}",
+      "other": "其他版本 · {{date}}",
+      "backToLatest": "返回最新版本"
+    },
     "download": {
       "done": "PowerPoint 已下载。你可以继续查看和演示此演示文稿。",
       "title": "你的演示文稿已准备就绪。",
