@@ -258,6 +258,41 @@ describe('useBackgroundRowDocLoader', () => {
     }
   });
 
+  it('checks a batch of retries against one row list and drops rows removed during backoff', async () => {
+    jest.useFakeTimers();
+    const { databaseDoc, rowOrders, viewId } = createDatabaseFixture();
+    const ensureRow = jest.fn().mockRejectedValue(new Error('temporarily unavailable'));
+    const contextValue: DatabaseContextState = {
+      activeViewId: viewId, databaseDoc, databasePageId: viewId, readOnly: false,
+      rowMap: {}, workspaceId: 'workspace-id', seedsReady: true, blobPrefetchComplete: true, ensureRow,
+    };
+
+    rowOrders.push(['second', 'third'].map((id) => ({ id, height: 44 })));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={contextValue}>{children}</DatabaseContext.Provider>
+    );
+    const { unmount } = renderHook(() => useBackgroundRowDocLoader(true, 'batch-retry', 'live'), { wrapper });
+
+    try {
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      expect(ensureRow).toHaveBeenCalledTimes(3);
+      const reads = jest.spyOn(rowOrders, 'toJSON');
+
+      await act(async () => { await jest.advanceTimersByTimeAsync(ROW_SYNC_RETRY_DELAYS_MS[0] + 1); });
+      expect(ensureRow).toHaveBeenCalledTimes(6);
+      expect(reads.mock.calls.length).toBeLessThanOrEqual(1);
+
+      act(() => rowOrders.delete(1, 1));
+      ensureRow.mockClear();
+      await act(async () => { await jest.advanceTimersByTimeAsync(ROW_SYNC_RETRY_DELAYS_MS[1] + 1); });
+      expect(ensureRow.mock.calls.map(([id]) => id)).toEqual(['initial-row', 'third']);
+    } finally {
+      unmount();
+      databaseDoc.destroy();
+      jest.useRealTimers();
+    }
+  });
+
   it('stops connecting offscreen rows after the live consumer unmounts', async () => {
     const { databaseDoc, databaseId, rowOrders, viewId } = createDatabaseFixture();
     const rowIds = Array.from({ length: 25 }, (_, index) => `live-row-${index}`);

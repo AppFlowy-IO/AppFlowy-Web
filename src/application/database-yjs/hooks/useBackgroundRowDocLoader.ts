@@ -236,6 +236,8 @@ type LoaderStore = {
   pendingDestroyedDocs: Map<string, YDoc>;
   cachedRowDocPending: Map<string, Promise<YDoc | undefined>>;
   backgroundQueue: Set<string>;
+  /** Built only when retries need to check that their rows are still visible. */
+  retryRowIds?: ReadonlySet<string>;
   backgroundLoading: boolean;
   backgroundCancelled: boolean;
   backgroundRun: number;
@@ -503,6 +505,7 @@ function cancelBackgroundRun(store: LoaderStore, runId?: number) {
   store.backgroundRun += 1;
   store.backgroundCancelled = true;
   store.backgroundQueue.clear();
+  store.retryRowIds = undefined;
   store.backgroundLoading = false;
   clearPendingFlush(store);
 }
@@ -808,6 +811,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   // from a database lifecycle that never became active.
   useLayoutEffect(() => {
     setConsumerRows(store, consumer, rows);
+    if (store.database !== database || store.view !== view) store.retryRowIds = undefined;
     store.database = database;
     store.view = view;
     store.ensureRow = ensureRow;
@@ -846,7 +850,9 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   useEffect(() => {
     if (!active || !view) return;
 
+    store.retryRowIds = undefined;
     const handleRowOrdersChange = () => {
+      store.retryRowIds = undefined;
       setRowOrderRevision((revision) => revision + 1);
     };
 
@@ -860,7 +866,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       unobserveView();
       if (observesInlineRowOrders) inlineRowOrders.unobserveDeep(handleRowOrdersChange);
     };
-  }, [active, database, inlineRowOrders, rowOrders, view]);
+  }, [active, database, inlineRowOrders, rowOrders, store, view]);
 
   const scheduleFlush = useCallback(() => {
     if (store.flushHandle !== null) return;
@@ -1022,8 +1028,12 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     const runId = store.backgroundRun + 1;
     const isRunActive = () => store.backgroundRun === runId && !store.backgroundCancelled;
     const retryAttempts = new Map<string, number>();
-    const isRowStillOrdered = (rowId: string) =>
-      readVisibleRowOrders(store.database, store.view)?.some((row) => row.id === rowId) ?? false;
+    const isRowStillOrdered = (rowId: string) => {
+      // Rebuilding an anchored order for every failed row would make a batch of retries quadratic.
+      store.retryRowIds ??= new Set(readVisibleRowOrders(store.database, store.view)?.map(({ id }) => id));
+      return store.retryRowIds.has(rowId);
+    };
+
     // Every failed load ends here. A row still missing after its first retry,
     // or one that cannot be retried, settles for consumers that wait for every
     // row (Board grouping); later retries can still hydrate it.
@@ -1232,6 +1242,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       .finally(() => {
         if (store.backgroundRun === runId) {
           store.backgroundLoading = false;
+          store.retryRowIds = undefined;
         }
       });
 
