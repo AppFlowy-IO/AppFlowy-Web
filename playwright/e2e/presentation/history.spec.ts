@@ -97,6 +97,7 @@ test('the keyboard opens an earlier version, and Escape closes the list before t
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
   await expect(button).toBeFocused();
+  await expect(button).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
 
   await page.keyboard.press('Enter');
   await expect(rows).toHaveCount(30);
