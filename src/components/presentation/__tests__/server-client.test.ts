@@ -1167,6 +1167,24 @@ test('a stream that ended at the server limit is opened again, so the real stage
   }
 });
 
+test('a status error after a long stream delays reconnecting until Retry-After', async () => {
+  jest.useFakeTimers();
+  try {
+    mockRequest.mockResolvedValueOnce(lastingResponse('writing'))
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 429, headers: { 'retry-after': '8' } } })
+      .mockResolvedValue(response(job));
+    const finished = waitForJob(scope, live);
+
+    await jest.advanceTimersByTimeAsync(307_999);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(finished).resolves.toEqual(job);
+    expect(mockRequest.mock.calls.map(([config]) => config.url.split('/').pop())).toEqual(['events', id, id]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('a stream that ends early is not opened again while the job is polled', async () => {
   jest.useFakeTimers();
   try {

@@ -219,8 +219,8 @@ async function newestOwnDeck(scope: PresentationScope, decks: ArtifactSummary[],
  * was never opened. It comes before the selected deck. If the session selects nothing on this
  * page, the member's newest deck opens, and the newest one of another member only if there is none.
  */
-async function restorePageDeck(scope: PresentationScope, session: StoredSession | null | undefined, signal?: AbortSignal) {
-  const decks = await listPageDecks(scope, signal);
+async function restorePageDeck(scope: PresentationScope, sessionRead: Promise<StoredSession | null | undefined>, signal?: AbortSignal) {
+  const [session, decks] = await Promise.all([sessionRead, listPageDecks(scope, signal)]);
   // The session is workspace-wide. Only restore a deck in this page's authorized catalog.
   const selected = session ? decks.find((deck) => deck.id === session.payload.artifact?.id) : undefined;
   const own = await newestOwnDeck(scope, session && selected
@@ -308,7 +308,7 @@ export async function loadPresentation(scope: PresentationScope, signal?: AbortS
     getPresentationStatus(scope, signal, restoreDeck ? slideLookup(scope) : undefined), sessionRead, listStyles(scope, signal),
     // The saved map pointer restores the independent mind-map view, not PPT guidance.
     restoreMap ? sessionRead.then((stored) => loadSavedMap(scope, stored?.payload.narrative, signal)) : undefined,
-    restoreDeck ? sessionRead.then((stored) => restorePageDeck(scope, stored, signal)) : undefined,
+    restoreDeck ? restorePageDeck(scope, sessionRead, signal) : undefined,
   ]);
 
   return {
@@ -378,6 +378,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
   let job = initial;
   let delay = JOB_POLL_INITIAL_MS;
   let subscribe = initial.kind === 'slides' && initial.progressStream === true;
+  let retryStatus = false;
 
   try {
     for (;;) {
@@ -397,7 +398,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
         return job;
       }
 
-      if (subscribe) {
+      if (subscribe && !retryStatus) {
         const opened = Date.now();
 
         await watchSlideProgress(scope, job, signal, (stage) => {
@@ -415,6 +416,7 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
       try {
         const next = await getJob(scope, job.id, signal);
 
+        retryStatus = false;
         // A status read has no stage. Keep the last one until the next stream names it again.
         job = subscribe && !terminal(next) ? { ...next, progressStage: job.progressStage } : next;
         delay = Math.min(Math.round(delay * 1.5), longestDelay());
@@ -422,6 +424,8 @@ export async function waitForJob(scope: PresentationScope, initial: JobStatus, s
         // A failed status read does not end the durable job. Keep polling it, honoring any
         // server-requested delay; permanent errors and aborts still end the wait.
         if (!(error instanceof PresentationAPIError) || !error.retryable) throw error;
+        // Back off and confirm the job is still running before reopening a long-lived stream.
+        retryStatus = true;
         delay = Math.max(Math.min(delay * 2, longestDelay()), (error.retryAfterSecs ?? 0) * 1000);
       }
     }

@@ -124,6 +124,31 @@ test('opening the studio reads no deck catalog and reads the saved narrative as 
   expect(mockRequest).toHaveBeenCalledTimes(5);
 });
 
+test('slides start the page catalog while the session is pending and wait to choose a deck', async () => {
+  const session = deferred();
+  const items = ['other', 'selected'].map((id) => ({ id, version: 3, createdAt: '2026-10-28T00:00:00Z', own: false }));
+
+  mockRequest.mockImplementation((config: AxiosRequestConfig) => {
+    if (config.url === `${root}/session`) return session.promise;
+    if (config.url === `${root}/status`) return ok(status);
+    if (config.url === `${root}/styles`) return ok({ items: [], nextCursor: null });
+    if (config.url === `${root}/decks`) return ok({ items, nextCursor: null });
+    if (config.url === `${root}/artifacts/selected`) return ok(artifact('selected', plan));
+    if (config.url === `${root}/artifacts/selected/scene`) return ok(scene);
+    throw new Error(`Unexpected request ${config.url}`);
+  });
+  const loading = loadPresentation(scope, undefined, true, false);
+
+  await settle();
+  const early = calls();
+
+  session.resolve(ok({ payload: { artifact: { id: 'selected', version: 3 } }, updatedAt: '2026-10-29T00:00:00Z' }));
+  await expect(loading).resolves.toMatchObject({ deck: { id: 'selected' } });
+  expect(early).toContain(`GET ${root}/decks`);
+  expect(early.some((call) => call.includes('/artifacts/'))).toBe(false);
+  expect(calls().filter((call) => call.endsWith('/decks'))).toHaveLength(1);
+});
+
 test('PPT loads independently of a missing saved mind map without clearing its session pointer', async () => {
   const session = { payload: { narrative: { id: 'missing-map', version: 4 } } };
 
