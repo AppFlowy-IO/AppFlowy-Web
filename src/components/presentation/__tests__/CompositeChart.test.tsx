@@ -222,6 +222,9 @@ describe('a line chart with a value axis', () => {
     // The names stand below the plot and not below the numbers of the axis.
     expect(place(names, 'x')).toBe(place(lines[0], 'x1'));
     expect(place(lines[0], 'x1')).toBeGreaterThan(place(numbers[0], 'x'));
+    // Each point is above the middle of its name.
+    [...svg.querySelectorAll('circle')].forEach((point, index) =>
+      expect(place(point, 'cx')).toBeCloseTo(place(names, 'x') + (place(names, 'width') * (index + 0.5)) / 4));
   });
 
   test('has the number of a point between two higher ones below its steep line', () => {
