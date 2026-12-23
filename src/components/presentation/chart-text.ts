@@ -45,8 +45,8 @@ export function chartNumbers(unit: string, items: ChartItem[]) {
     return Math.abs(scaled - Math.round(scaled)) <= 2 * Number.EPSILON * Math.abs(scaled);
   }));
   const share = items.some(({ calculation }) => calculation?.some(({ operation }) => operation === 'share_with'));
-  const places = exact && share ? Math.min(exact, 2) : exact;
-  // A value with more places keeps all of its digits.
+  const places = share ? Math.min(exact ?? 2, 2) : exact;
+  // Outside a share chart a value with more places keeps all of its digits.
   const number = new Intl.NumberFormat('en-US', { minimumFractionDigits: places ?? 0, maximumFractionDigits: places ?? 20 });
 
   return (value: number) => (value < 0 ? '-' : '') + prefix + number.format(Math.abs(value)) + suffix;

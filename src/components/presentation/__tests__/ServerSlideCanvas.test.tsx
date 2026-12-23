@@ -327,18 +327,26 @@ test.each([undefined, { kind: 'column' as const, name: 'Revenue', series: [] }])
     const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
     const face = { status: 'loading' };
     const fonts = Object.assign(new EventTarget(), { [Symbol.iterator]: () => [face].values() });
+    const listen = jest.spyOn(fonts, 'addEventListener');
+    const remove = jest.spyOn(fonts, 'removeEventListener');
 
     Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
     try {
-      render(<Preview />);
-      const [chart] = await screen.findAllByRole('img', { name: /R125/ });
-      const before = chart.innerHTML;
+      const { unmount } = render(<Preview />);
+      const charts = await screen.findAllByRole('img', { name: /R125/ });
+      const before = charts.map((chart) => chart.innerHTML);
+
+      expect(charts).toHaveLength(2);
+      expect(listen).toHaveBeenCalledTimes(1);
 
       // The numbers are much wider in this font.
       jest.mocked(textWidth).mockReturnValue(40);
       face.status = 'loaded';
       act(() => { fonts.dispatchEvent(new Event('loadingdone')); });
-      expect(chart.innerHTML).not.toBe(before);
+      charts.forEach((chart, index) => expect(chart.innerHTML).not.toBe(before[index]));
+      unmount();
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith('loadingdone', listen.mock.calls[0][1]);
     } finally {
       jest.mocked(textWidth).mockImplementation(estimate);
       if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);

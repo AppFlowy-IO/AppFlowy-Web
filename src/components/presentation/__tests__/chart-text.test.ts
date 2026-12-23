@@ -30,6 +30,7 @@ describe('numbers of a chart', () => {
     // 13 of 32 are exactly 40.625%. 42 of 130 never end, so they are rounded to 32.31%.
     [[40.625, 32.31], ['40.63%', '32.31%']],
     [[62.5, 70], ['62.5%', '70.0%']],
+    [[100 / 3, 200 / 3], ['33.33%', '66.67%']],
   ])('the shares %p are %p', (values, expected) => {
     const shares = values.map((value) => ({ ...item('Q1', value), calculation: [{ operation: 'share_with' as const, sourceId: 'rest' }] }));
 
