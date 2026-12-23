@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import i18next from 'i18next';
 
 import { PresentationAPIError } from '../presentation-client';
@@ -71,6 +71,17 @@ test.each<[string, Partial<SlidesWorkflowProps>]>([
 ])('%s has its texts from the locale files', (_view, props) => {
   show(props);
   expect(untranslated()).toEqual([]);
+});
+
+test('source descriptions and missing citations follow a language change in an open preview', async () => {
+  const slide = { ...plan.slides[0], sourceIds: [page.pageId, 'missing'] };
+
+  show({ plan: { ...plan, slides: [slide] }, activeDeck: { ...deck, scene: undefined } });
+  expect(screen.getByText('«Document title»')).toBeTruthy();
+  expect(screen.getByText('«Source unavailable»')).toBeTruthy();
+  await act(async () => { await i18next.changeLanguage('en'); });
+  expect(screen.getByText('Document title')).toBeTruthy();
+  expect(screen.getByText('Source unavailable')).toBeTruthy();
 });
 
 test('an export says how it goes in the language of the reader', async () => {

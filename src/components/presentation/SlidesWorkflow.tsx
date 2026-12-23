@@ -136,34 +136,25 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   // Never substitute today's wording for an omitted or deleted historical passage.
   const scene = savedDeckScene(props.activeDeck, props.scope?.workspaceId);
   const savedCitations = scene?.citations;
-  const citations = useMemo(
-    () => resolveCitations(plan?.slides.flatMap(slideSourceIds) ?? [], sourceSnapshot),
-    [plan, sourceSnapshot]
-  );
-  const sourceDetails = useMemo(() => {
-    if (!savedCitations) return citedBy(describeSlideSources(sourceSnapshot), citations);
-
-    return new Map(Object.entries(savedCitations).map(([id, citation]) => [id, {
-      ...citation,
-      saved: true,
-      canOpen: !!citation.url || citations.has(id),
-      excerpt: citation.excerpt,
-    }]));
-  }, [sourceSnapshot, citations, savedCitations]);
-  const identities = useMemo(() => {
-    const known = citedBy(sourceIdentities(sourceSnapshot), citations);
+  const previewSources = useMemo(() => {
+    if (stage !== 'preview' || !plan) return;
+    const citations = resolveCitations(plan.slides.flatMap(slideSourceIds), sourceSnapshot);
+    const details = savedCitations
+      ? new Map(Object.entries(savedCitations).map(([id, citation]) => [id, {
+        ...citation,
+        saved: true,
+        canOpen: !!citation.url || citations.has(id),
+      }]))
+      : citedBy(describeSlideSources(sourceSnapshot, t), citations);
+    const identities = citedBy(sourceIdentities(sourceSnapshot), citations);
 
     // Measurements and line ranges may share a navigation target but have distinct saved excerpts.
     for (const id of Object.keys(savedCitations ?? {})) {
-      if (/:(?:figure|lines):\d+-\d+$/.test(id)) known.set(id, JSON.stringify(['span', id]));
+      if (/:(?:figure|lines):\d+-\d+$/.test(id)) identities.set(id, JSON.stringify(['span', id]));
     }
 
-    return known;
-  }, [sourceSnapshot, citations, savedCitations]);
-  const sourceReferences = useMemo(
-    () => numberSlideSources(plan, sourceDetails, identities),
-    [plan, sourceDetails, identities]
-  );
+    return { details, references: numberSlideSources(plan, details, identities, t) };
+  }, [stage, plan, sourceSnapshot, savedCitations, t]);
 
   useEffect(() => () => downloadController.current?.abort(), []);
   useEffect(() => {
@@ -251,7 +242,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     setDownloadUpgrade(false);
     try {
       const result = await onDownload(requestId, controller.signal, (job) => {
-        if (job.state === 'failed' || job.state === 'canceled') retryId.current = undefined;
+        // An earlier deck's cancellation can arrive after a new download has started.
+        if (retryId.current === requestId && (job.state === 'failed' || job.state === 'canceled')) retryId.current = undefined;
       });
 
       if (controller.signal.aborted) return;
@@ -283,7 +275,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     <div className='ps-slides-workflow'>
       {stage === 'setup' ? (
         <SlideGenerationSetup props={props} scope={props.scope} />
-      ) : plan && slide ? (
+      ) : plan && slide && previewSources ? (
         <div className='ps-deck-preview' ref={previewRef} tabIndex={-1}>
           <header className='ps-preview-heading'>
             <div className='ps-preview-title'>
@@ -382,7 +374,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                 {(savedCitations || (!props.loadingSources && !props.onRetrySources)) && (
                   <SourceLinks
                     ids={slideSourceIds(slide)}
-                    references={sourceReferences}
+                    references={previewSources.references}
                     isPending={(id) => !!props.loadingSources && !savedCitations?.[id]?.url}
                     onSource={onSource}
                   />
@@ -391,7 +383,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
                   <p key={i} className='ps-notes'>{paragraph}</p>
                 ))}
                 {[...new Set([...slide.warnings, ...(sceneSlide?.warnings ?? [])])].map((warning) => (
-                  <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, sourceDetails)}</Notice>
+                  <Notice key={warning}>{nameWrittenCitations(warning, sourceSnapshot, previewSources.details)}</Notice>
                 ))}
               </details>
             </div>

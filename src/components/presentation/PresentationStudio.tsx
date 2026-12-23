@@ -284,11 +284,10 @@ export default function PresentationStudio({
 
   mapContext.current = context;
   const currentMap = currentArtifact?.content;
-  const mapReferences = useMemo(
-    () => (currentMap ? resolveMapReferences(currentMap, snapshot) : new Map<string, string>()),
-    [currentMap, snapshot]
+  const sourceHeadings = useMemo(
+    () => mode === 'source' ? documentOutline(splitDocument(snapshot)).headings : [],
+    [mode, snapshot]
   );
-  const sourceHeadings = useMemo(() => documentOutline(splitDocument(snapshot)).headings, [snapshot]);
   const sourceMatches =
     !!activeDeck?.version && !!snapshot.serverSource && activeDeck.sourceRevision === snapshot.revision;
   // Another revision means a changed page only when the page was read under the deck's own
@@ -973,27 +972,30 @@ export default function PresentationStudio({
   const noticeInMap = (mapPresentationOpen || mode === 'mindmap') && !currentArtifact && !upgradeRequired && notice === mapStatus.message;
   // A saved map can be older than the page. Its sources are described and numbered by what
   // the page has for them now; one that the page no longer has says so, never a guess.
-  const pageSources = useMemo(() => describeSlideSources(snapshot), [snapshot]);
-  const mapSourceDetails = useMemo(() => {
-    const details = citedBy(pageSources, mapReferences);
+  const showMap = mode === 'mindmap' || mapPresentationOpen;
+  const mapPreview = useMemo(() => {
+    if (!showMap || !currentMap?.nodes.length) return;
+    const references = resolveMapReferences(currentMap, snapshot);
+    const pageSources = describeSlideSources(snapshot, t);
+    const details = citedBy(pageSources, references);
 
-    if (!snapshot.serverSource) return details;
-    for (const id of currentMap?.nodes.flatMap((node) => node.sourceIds) ?? []) {
-      if (!details.has(id))
-        details.set(id, { documentTitle: t('presentation.source.missing'), excerpt: t('presentation.source.notFoundNow') });
+    if (snapshot.serverSource) {
+      for (const node of currentMap.nodes) {
+        for (const id of node.sourceIds) {
+          if (!details.has(id))
+            details.set(id, { documentTitle: t('presentation.source.missing'), excerpt: t('presentation.source.notFoundNow') });
+        }
+      }
     }
 
-    return details;
-  }, [snapshot, pageSources, mapReferences, currentMap, t]);
-  const mapSourceIdentities = useMemo(
-    () => citedBy(sourceIdentities(snapshot), mapReferences),
-    [snapshot, mapReferences]
-  );
-  // Shown only: saving a map style saves the map as it is stored.
-  const shownMap = useMemo(
-    () => (currentMap ? readableMap(currentMap, snapshot, pageSources) : undefined),
-    [currentMap, snapshot, pageSources]
-  );
+    return {
+      references,
+      details,
+      identities: citedBy(sourceIdentities(snapshot), references),
+      // Saving a style still uses the original map.
+      map: readableMap(currentMap, snapshot, pageSources),
+    };
+  }, [showMap, currentMap, snapshot, t]);
   const refreshFailed = !!(mapGenerationError || reuse.error);
   const refreshMessage = !mapNeedsRefresh ? undefined
     : refreshFailed ? 'Couldn’t update this mind map. Showing the saved version.'
@@ -1007,13 +1009,13 @@ export default function PresentationStudio({
     } else defaultMapAction.current?.();
   };
 
-  const mapViewer = currentMap?.nodes.length && shownMap ? (
+  const mapViewer = currentMap && mapPreview ? (
     <MindMapViewer
       // Another map starts with its own view state; edits keep the artifact ID, so they keep it.
       key={currentArtifact?.id}
-      map={shownMap}
-      sourceDetails={mapSourceDetails}
-      sourceIdentities={mapSourceIdentities}
+      map={mapPreview.map}
+      sourceDetails={mapPreview.details}
+      sourceIdentities={mapPreview.identities}
       origin={currentArtifact?.origin === 'ai' || currentArtifact?.mapContentRevisions ? 'ai' : 'imported'}
       onUpgrade={upgrade}
       canUsePaidStyles={capabilities?.mindmapStyles}
@@ -1051,7 +1053,7 @@ export default function PresentationStudio({
       }}
       onSource={(id) => {
         // Where the page has the cited source now, also for a map made before the page changed.
-        const current = mapReferences.get(id);
+        const current = mapPreview.references.get(id);
 
         if (current) source(current);
         else setMissingSource({ open: true, pageRead: !!snapshot.serverSource });

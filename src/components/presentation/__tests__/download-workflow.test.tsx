@@ -239,6 +239,27 @@ test('the downloaded file is named after the deck', async () => {
   click.mockRestore();
 });
 
+test('a late cancellation from the previous deck leaves the current download retry intact', async () => {
+  const download = jest.fn()
+    .mockImplementationOnce(() => new Promise(() => undefined))
+    .mockRejectedValue(new PresentationAPIError('No connection.', 'TRANSPORT_ERROR', 0, true));
+  const view = render(<SlidesWorkflow {...props(download)} />);
+
+  fireEvent.click(screen.getByText('Export PPTX'));
+  fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
+  const [, signal, onJob] = download.mock.calls[0];
+
+  view.rerender(<SlidesWorkflow {...props(download, 'deck-two')} />);
+  expect(signal.aborted).toBe(true);
+  fireEvent.click(screen.getByText('Download PowerPoint (.pptx)'));
+  const retry = await screen.findByText('Retry download');
+
+  onJob({ state: 'canceled' });
+  fireEvent.click(retry);
+  await screen.findByText('Retry download');
+  expect(download.mock.calls[2][0]).toBe(download.mock.calls[1][0]);
+});
+
 test('confirmed canceled export releases its request identity for the next attempt', async () => {
   const download = jest.fn().mockImplementation((_id, _signal, onJob) => {
     onJob({ state: 'canceled' });

@@ -46,11 +46,10 @@ export function SourceLinks({
   onSource: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const numbers = new Map([...references].map(([id, reference]) => [id, reference.number]));
 
   return (
     <div className='ps-source-links' role='group' aria-label={t('presentation.source.list')}>
-      {uniqueNumberedSources(ids, numbers).map((id) => {
+      {uniqueNumberedSources(ids, references).map((id) => {
         const reference = references.get(id);
 
         if (!reference) return null;

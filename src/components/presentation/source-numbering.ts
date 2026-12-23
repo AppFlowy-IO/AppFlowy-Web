@@ -75,11 +75,12 @@ export function numberSourceIds(ids: Iterable<string>, identities?: ReadonlyMap<
 }
 
 /** Show one badge per source even when a node/slide repeats its ID or uses multiple aliases. */
-export function uniqueNumberedSources(ids: string[], numbers: ReadonlyMap<string, number>): string[] {
+export function uniqueNumberedSources(ids: string[], numbers: ReadonlyMap<string, number | { number: number }>): string[] {
   const seen = new Set<number>();
 
   return ids.filter((id) => {
-    const number = numbers.get(id);
+    const entry = numbers.get(id);
+    const number = typeof entry === 'number' ? entry : entry?.number;
 
     if (number === undefined || seen.has(number)) return false;
     seen.add(number);

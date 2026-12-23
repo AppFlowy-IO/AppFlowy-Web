@@ -1,4 +1,4 @@
-import { t } from 'i18next';
+import { t as translate } from 'i18next';
 
 import { cellText } from './server-adapter';
 import { numberSourceIds } from './source-numbering';
@@ -34,7 +34,7 @@ function mediaKind(mediaType: string) {
 }
 
 /** Resolve readable passages once per snapshot, including nested table cells and row properties. */
-export function describeSlideSources(snapshot: PageSnapshot): ReadonlyMap<string, SourceDetails> {
+export function describeSlideSources(snapshot: PageSnapshot, t = translate): ReadonlyMap<string, SourceDetails> {
   const details = new Map<string, SourceDetails>();
   const documentTitle = snapshot.title;
 
@@ -207,7 +207,8 @@ export function slideSourceIds(slide: Slide): string[] {
 export function numberSlideSources(
   plan: StoryPlan | undefined,
   details: ReadonlyMap<string, SourceDetails>,
-  identities?: ReadonlyMap<string, string>
+  identities?: ReadonlyMap<string, string>,
+  t = translate
 ): ReadonlyMap<string, SlideSourceReference> {
   const numbers = numberSourceIds(plan?.slides.flatMap(slideSourceIds) ?? [], identities);
 

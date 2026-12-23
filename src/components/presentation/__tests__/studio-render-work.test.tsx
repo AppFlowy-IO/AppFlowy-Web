@@ -13,7 +13,9 @@ import {
   saveSession,
 } from '../presentation-client';
 import PresentationStudio from '../PresentationStudio';
-import { flattenBlocks } from '../source';
+import * as slideSources from '../slide-sources';
+import { flattenBlocks, splitDocument } from '../source';
+import * as numbering from '../source-numbering';
 
 import type { JobStatus } from '../server-contract';
 import type { SlidesWorkflowProps } from '../SlidesWorkflow';
@@ -67,7 +69,7 @@ jest.mock('../SlidesWorkflow', () => {
     },
   };
 });
-jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: () => [] }));
+jest.mock('../source', () => ({ flattenBlocks: jest.fn(() => []), splitDocument: jest.fn(() => []) }));
 jest.mock('../DocumentPresenter', () => ({ __esModule: true, default: () => null, BlockContent: () => null }));
 jest.mock('../DocumentContentProvider', () => ({
   __esModule: true,
@@ -210,6 +212,22 @@ test('setup uses its footer progress and can cancel without a duplicate banner',
 
   fireEvent.click(screen.getByText('Cancel setup'));
   expect(signal.aborted).toBe(true);
+});
+
+test('slide setup skips the document outline and mind map source indexes', async () => {
+  const describe = jest.spyOn(slideSources, 'describeSlideSources');
+  const identities = jest.spyOn(numbering, 'sourceIdentities');
+
+  try {
+    open();
+    await waitFor(() => expect(generateButton().disabled).toBe(false));
+    expect(splitDocument).not.toHaveBeenCalled();
+    expect(describe).not.toHaveBeenCalled();
+    expect(identities).not.toHaveBeenCalled();
+  } finally {
+    describe.mockRestore();
+    identities.mockRestore();
+  }
 });
 
 test('source content is not looked up while no source dialog is open', async () => {
