@@ -1,7 +1,15 @@
 import React, { lazy, Suspense, useCallback, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { CoverType, ViewIconType, ViewLayout, ViewMetaCover, ViewMetaIcon, ViewMetaProps } from '@/application/types';
+import {
+  CoverType,
+  ViewComponentProps,
+  ViewIconType,
+  ViewLayout,
+  ViewMetaCover,
+  ViewMetaIcon,
+  ViewMetaProps,
+} from '@/application/types';
 import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
 import { notify } from '@/components/_shared/notify';
 import PageIcon from '@/components/_shared/view-icon/PageIcon';
@@ -11,6 +19,7 @@ import ViewCover from '@/components/view-meta/ViewCover';
 import { ColorEnum } from '@/utils/color';
 import { clampCoverOffset, resolveViewCover } from '@/utils/cover';
 
+const DatabaseTitle = lazy(() => import('./DatabaseTitle'));
 const AddIconCover = lazy(() => import('@/components/view-meta/AddIconCover'));
 
 const normalizeCover = (cover?: ViewMetaCover | null): ViewMetaCover | null => {
@@ -37,7 +46,8 @@ export function ViewMetaPreview({
   onFocus,
   updatePageIcon,
   updatePageName,
-}: ViewMetaProps) {
+  databaseTitleContext,
+}: ViewMetaProps & { databaseTitleContext?: ViewComponentProps }) {
   const [cover, setCover] = React.useState<ViewMetaCover | null>(normalizeCover(coverProp));
   const [icon, setIcon] = React.useState<ViewMetaIcon | null>(iconProp || null);
   const [focusedTitleViewId, setFocusedTitleViewId] = React.useState<string>();
@@ -245,7 +255,23 @@ export function ViewMetaPreview({
                 </div>
               </CustomIconPopover>
             ) : null}
-            {!readOnly && viewId ? (
+            {databaseTitleContext && viewId && (updatePage || extra?.title_rich_text) ? (
+              <Suspense fallback={<span>{name}</span>}>
+                <DatabaseTitle
+                  key={JSON.stringify([databaseTitleContext.workspaceId, viewId])}
+                  context={databaseTitleContext}
+                  viewId={viewId}
+                  name={name || ''}
+                  extra={extra}
+                  icon={icon}
+                  updatePage={updatePage}
+                  updatePageName={updatePageName}
+                  readOnly={readOnly || databaseTitleContext.canWrite === false || !updatePage}
+                  autoFocus={autoFocusTitle && focusedTitleViewId !== viewId}
+                  onFocus={handleTitleFocus}
+                />
+              </Suspense>
+            ) : !readOnly && viewId ? (
               <>
                 <TitleEditable
                   // Permission revalidation temporarily mounts the read-only

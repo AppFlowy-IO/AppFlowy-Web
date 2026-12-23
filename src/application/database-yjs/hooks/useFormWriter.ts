@@ -17,6 +17,7 @@ const NOOP_WRITER: FormWriter = {
   resolveAutoCreate: noop,
   reorderQuestion: noop,
   setRequired: noop,
+  setShowWhen: noop,
   setDescriptionVisible: noop,
   setDescription: noop,
   setLongAnswer: noop,

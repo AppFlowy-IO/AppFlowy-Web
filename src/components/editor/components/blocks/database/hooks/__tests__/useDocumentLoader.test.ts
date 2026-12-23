@@ -703,3 +703,26 @@ it('retains shared database sync without taking the hosting page view identity',
     doc.destroy();
   }
 });
+
+describe('switching embedded database sources', () => {
+  it.each([true, false])('detaches the last source before the new request settles (same view ID %s)', async (reuseViewId) => {
+    const projects = createDoc('projects');
+    const pending = deferred<YDoc>();
+    const loadView = jest.fn().mockResolvedValueOnce(projects).mockReturnValueOnce(pending.promise);
+    const { result, rerender } = renderHook(
+      ({ viewId, databaseId }) => useDocumentLoader({ viewId, databaseId, loadView }),
+      { initialProps: { viewId: 'projects-grid', databaseId: 'projects' } }
+    );
+
+    await waitFor(() => expect(result.current.doc).toBe(projects));
+    rerender({ viewId: reuseViewId ? 'projects-grid' : 'bugs-board', databaseId: 'bugs' });
+    expect(result.current.doc).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    const bugs = createDoc('bugs');
+
+    await act(async () => pending.resolve(bugs));
+    expect(result.current.doc).toBe(bugs);
+    expect(result.current.loading).toBe(false);
+  });
+});

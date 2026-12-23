@@ -18,6 +18,7 @@ import * as Y from 'yjs';
 
 import { DatabaseCopyCancelled } from '@/application/database-block';
 import { resolveUserAttributionUid, touchRowAttribution } from '@/application/database-yjs/attribution';
+import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { setCellStoredType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
@@ -581,7 +582,7 @@ export function useTrashAwareDeleteRowsDispatch() {
   );
 }
 
-export function useNewRowDispatch() {
+export function useNewRowDispatch(action: 'row' | 'calendar-event' = 'row') {
   const confirmDatabaseViewCreation = useAnchoredViewPrompt();
   const database = useDatabase();
   const createRow = useCreateRow();
@@ -594,6 +595,7 @@ export function useNewRowDispatch() {
   // The filters the view applies right now: a widget's private ones and the
   // dashboard's global filters too, so a new row stays visible (WP07 P0-5).
   const filters = useEffectiveViewFilters();
+  const context = useDatabaseContext();
   const {
     navigateToRow,
     databaseDoc,
@@ -603,9 +605,11 @@ export function useNewRowDispatch() {
     bindViewSync,
     loadRowDocument,
     workspaceId,
-    readOnly,
     canWrite,
-  } = useDatabaseContext();
+  } = context;
+  // A mobile page stays read-only outside event controls. Recompute this
+  // with each render so a permission change also stops an in-flight create.
+  const readOnly = action === 'calendar-event' ? !canEditCalendarEvents(context, layout) : context.readOnly;
   const rowMap = useRowMap();
   const currentUser = useCurrentUserOptional();
   const actorUid = resolveUserAttributionUid(currentUser);

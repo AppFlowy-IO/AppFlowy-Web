@@ -1,6 +1,8 @@
 import * as Y from 'yjs';
 
+import { readShowWhen } from '@/application/database-yjs/form-conditions';
 import { DatabaseViewLayout, YDatabaseFormFieldSettings, YDatabaseView, YjsDatabaseKey } from '@/application/types';
+import type { ShowWhen } from '@/application/types/form';
 
 /// Sentinels reserved by the cloud's biz layer
 /// (`appflowy-cloud/src/biz/forms/share.rs` — `FORM_DECIDED_SENTINEL`
@@ -14,6 +16,7 @@ export const FORM_DESCRIPTION_SENTINEL = '__form_description__';
 /// constants in `libs/collab/src/database/views/form_field_settings.rs`
 /// — keep these in lockstep with the rust side.
 export const FORM_INCLUDED = 'included';
+export const FORM_SHOW_WHEN = 'show_when';
 export const FORM_REQUIRED = 'required';
 export const FORM_DESCRIPTION_VISIBLE = 'description_visible';
 export const FORM_DESCRIPTION = 'description';
@@ -29,6 +32,7 @@ export const FORM_ORDER_LEGACY = 0xffff_ffff;
 
 export interface FormQuestionEntry {
   fieldId: string;
+  showWhen?: ShowWhen;
   included: boolean;
   required: boolean;
   descriptionVisible: boolean;
@@ -114,6 +118,7 @@ function decodeEntry(fieldId: string, raw: Y.Map<unknown>): FormQuestionEntry {
     // the projection-model hadn't shipped yet — treat as "this field is a
     // question" so reads degrade gracefully.
     included: asBool(raw.get(FORM_INCLUDED), true),
+    showWhen: readShowWhen(raw.get(FORM_SHOW_WHEN)),
     required: asBool(raw.get(FORM_REQUIRED), false),
     descriptionVisible: asBool(raw.get(FORM_DESCRIPTION_VISIBLE), false),
     description: asString(raw.get(FORM_DESCRIPTION)),

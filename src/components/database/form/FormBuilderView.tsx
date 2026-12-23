@@ -9,19 +9,14 @@ import {
 } from 'react-beautiful-dnd';
 import { createPortal } from 'react-dom';
 
-import {
-  useDatabaseFields,
-  useDatabaseFieldsVersion,
-  useFormLayoutSnapshot,
-  useFormWriter,
-} from '@/application/database-yjs';
+import { useFormWriter } from '@/application/database-yjs';
 import { useDatabaseContextOptional } from '@/application/database-yjs/context';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { useAddSelectOptionDispatch } from '@/application/database-yjs/dispatch';
-import { isFormQuestionFieldType } from '@/application/database-yjs/form-field-types';
 import type { FormWriter } from '@/application/database-yjs/form-writer';
 import { YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import type { YDatabaseField } from '@/application/types';
+import type { ShowWhen } from '@/application/types/form';
 
 import { FormAccessBanner } from './FormAccessBanner';
 import { FormAutoCreate } from './FormAutoCreate';
@@ -33,6 +28,8 @@ import { FormQuestionTypePicker } from './FormQuestionTypePicker';
 import { FormRespondentTitle } from './FormRespondentTitle';
 import { FormShareButton } from './FormShareButton';
 import { FormShareProvider, useFormShareContextOptional } from './FormShareContext';
+import { ShowWhenEditor, type BranchChoice } from './ShowWhenEditor';
+import { useFormQuestions } from './useFormQuestions';
 
 import type { AddFormSelectOption } from './FormSelectOptionsEditor';
 
@@ -62,9 +59,7 @@ export function FormBuilderView() {
 function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; standalone?: boolean }) {
   const ctx = useDatabaseContextOptional();
   const isHistory = ctx?.dataSource?.type === 'history';
-  const snapshot = useFormLayoutSnapshot();
-  const fields = useDatabaseFields();
-  const fieldsVersion = useDatabaseFieldsVersion();
+  const { snapshot, fields, fieldsVersion, resolved, choices, brokenQuestion } = useFormQuestions();
   const writer = useFormWriter();
   const addSelectOption = useAddSelectOptionDispatch();
   const databaseId = ctx?.databaseDoc
@@ -104,49 +99,6 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
   }, [activeViewId, databaseId, loadView]);
   const autoCreateDismissed = dismissedHydrationRequest === ensureFormHydrated;
   const autoCreatePending = !readOnly && !snapshot.decided && !autoCreateDismissed;
-
-  // Resolve every `field_id` in the projection to its on-disk field.
-  // Orphans (entries whose underlying field was deleted from a Grid
-  // tab) are skipped in render; the next mutation prunes them via
-  // the rust orphan-removal pass on the server side. We don't auto-
-  // purge here because that would race with concurrent writes from
-  // other clients.
-  //
-  // `fieldsVersion` is included in the deps because the `fields` Y.Map
-  // identity is stable across mutations — without the version bump,
-  // renaming or retyping an off-form field would never refresh the
-  // resolved name surfaced on the question card.
-  const resolved = useMemo(() => {
-    if (!fields) return [];
-    return snapshot.questions
-      .map((q) => {
-        const field = fields.get(q.fieldId);
-
-        if (!field) return null;
-        const fieldType = Number(field.get(YjsDatabaseKey.type)) as FieldType;
-
-        // The legacy opt-out snapshot contains every field-order entry, while
-        // the cloud exposes only respondent-editable field kinds. Apply the
-        // shared cloud/desktop type allow-list before rendering authoring
-        // cards so computed fields and the Form respondent field stay hidden.
-        if (!isFormQuestionFieldType(fieldType)) return null;
-
-        return {
-          questionId: q.fieldId,
-          name: field.get(YjsDatabaseKey.name) ?? '',
-          fieldType,
-          required: q.required,
-          description: q.description,
-          descriptionVisible: q.descriptionVisible,
-          longAnswer: q.longAnswer,
-          isRichText: fieldType === FieldType.RichText,
-          selectField: fieldType === FieldType.SingleSelect || fieldType === FieldType.MultiSelect ? field : undefined,
-        };
-      })
-      .filter((v): v is NonNullable<typeof v> => v !== null);
-    // `fieldsVersion` is an invalidation token (see useDatabaseFieldsVersion).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, fields, fieldsVersion]);
 
   // Drag-to-reorder hook. `react-beautiful-dnd` passes the source +
   // destination as zero-based indices into the visible item list; we
@@ -201,7 +153,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
         {!isHistory && standalone && (
           <header className='flex items-center justify-end gap-2'>
             <FormPreviewButton snapshot={snapshot} fieldsMap={fields} fieldsVersion={fieldsVersion} />
-            <FormShareButton />
+            <FormShareButton brokenQuestion={brokenQuestion} />
           </header>
         )}
         <section data-testid='form-respondent-copy' className='flex flex-col gap-1 py-2'>
@@ -218,7 +170,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
             onChange={writer.setFormDescription}
           />
         </section>
-        {!isHistory && <FormAccessBanner />}
+        {!isHistory && <FormAccessBanner brokenQuestion={brokenQuestion} />}
         {autoCreatePending && (
           <FormAutoCreate
             snapshot={snapshot}
@@ -249,6 +201,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
         ) : (
           <DraggableQuestionList
             questions={resolved}
+            choices={choices}
             onReorder={handleReorder}
             writer={writer}
             addSelectOption={addSelectOption}
@@ -264,6 +217,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
 
 type ResolvedQuestion = {
   questionId: string;
+  showWhen?: ShowWhen;
   name: string;
   fieldType: FieldType;
   required: boolean;
@@ -293,12 +247,14 @@ type ResolvedQuestion = {
  */
 function DraggableQuestionList({
   questions,
+  choices,
   onReorder,
   writer,
   addSelectOption,
   canWriteRef,
 }: {
   questions: ResolvedQuestion[];
+  choices: BranchChoice[];
   onReorder: (result: DropResult) => void;
   writer: FormWriter;
   addSelectOption: AddFormSelectOption;
@@ -337,6 +293,9 @@ function DraggableQuestionList({
                       writer={writer}
                       canWriteRef={canWriteRef}
                     />
+                    <ShowWhenEditor index={idx} rule={q.showWhen} choices={choices} onChange={(rule) => {
+                      if (canWriteRef.current) writer.setShowWhen(q.questionId, rule);
+                    }} />
                   </PortaledDraggable>
                 )}
               </Draggable>

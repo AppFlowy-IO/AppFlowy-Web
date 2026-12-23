@@ -1,8 +1,7 @@
 import { Dialog } from '@mui/material';
-import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { lazy, Suspense, useCallback, useState } from 'react';
-import { toast } from 'sonner';
 import { ErrorBoundary } from 'react-error-boundary';
+import { toast } from 'sonner';
 
 import { FieldType } from '@/application/database-yjs/database.type';
 import type { FormLayoutSnapshot } from '@/application/database-yjs/form-questions';
@@ -15,9 +14,11 @@ import {
   type PublicQuestion,
   type PublicQuestionKind,
 } from '@/application/types/form';
+import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
+import { Button } from '@/components/ui/button';
+
 import { previewFieldType } from './form-preview-field-type';
 import { FormQuestionTitle } from './FormQuestionTitle';
-import { Button } from '@/components/ui/button';
 
 const FormBody = lazy(() =>
   import('@/components/form/FormBody').then(({ FormBody: Component }) => ({
@@ -147,6 +148,7 @@ export function buildFormPreviewSchema(snapshot: FormLayoutSnapshot, fieldsMap: 
       description: q.descriptionVisible ? q.description : undefined,
       kind,
       required: q.required,
+      show_when: q.showWhen,
       long_answer: q.longAnswer,
       max_selections: undefined,
       options: previewOptions,
@@ -197,7 +199,7 @@ function toPublicKind(ty: FieldType): PublicQuestionKind | null {
  * select share the same `options` shape in the YJS collab; the
  * `type_option` map is keyed by the field-type number-as-string.
  */
-function extractOptions(field: YDatabaseField): PublicOption[] | undefined {
+export function extractOptions(field: YDatabaseField): PublicOption[] | undefined {
   const typeOption = field.get(YjsDatabaseKey.type_option);
 
   if (!typeOption) return undefined;

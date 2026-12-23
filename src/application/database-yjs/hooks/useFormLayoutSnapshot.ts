@@ -25,6 +25,7 @@ function questionsEqual(a: FormQuestionEntry, b: FormQuestionEntry): boolean {
     a.fieldId === b.fieldId &&
     a.included === b.included &&
     a.required === b.required &&
+    JSON.stringify(a.showWhen) === JSON.stringify(b.showWhen) &&
     a.descriptionVisible === b.descriptionVisible &&
     a.description === b.description &&
     a.longAnswer === b.longAnswer &&

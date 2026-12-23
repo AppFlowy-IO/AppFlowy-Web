@@ -6,6 +6,8 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import { debounce } from 'lodash-es';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { useTranslation } from 'react-i18next';
+
 import './FullCalendar.styles.scss';
 
 import { useDatabaseContext } from '@/application/database-yjs';
@@ -117,7 +119,8 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
   } = useCalendarHandlers();
 
   // Get calendar data and setup
-  const { events, emptyEvents, loading, firstDayOfWeek } = useFullCalendarSetup(
+  const { t } = useTranslation();
+  const { events, emptyEvents, loading, failed, retry, firstDayOfWeek } = useFullCalendarSetup(
     newEventRowIds,
     openEventRowId,
     updateEventRowIds,
@@ -554,6 +557,14 @@ export function CalendarContent({ onDataChange, normalToolbarRef, onDragEnd }: C
             fixedMirrorParent={document.body}
             dragScroll={true}
           />
+          {failed && (
+            <div role='alert' className='absolute left-2 top-2 z-10 rounded bg-surface-primary p-2 shadow'>
+              {t('calendar.loadFailed', 'Some events could not be loaded.')}
+              <button type='button' className='ml-2 underline' onClick={retry}>
+                {t('button.retry', 'Retry')}
+              </button>
+            </div>
+          )}
           {/* Rows still loading: the month is not the result yet, so it never reads as empty. */}
           {loading ? <RowsLoadingPill testId={'calendar-loading-indicator'} /> : null}
         </div>

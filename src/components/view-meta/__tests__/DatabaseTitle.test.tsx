@@ -1,0 +1,239 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Editor, Transforms } from 'slate';
+
+import { MentionType, ViewComponentProps, ViewLayout, ViewMetaProps } from '@/application/types';
+
+import { TitleAutoFocusContext } from '../TitleAutoFocusContext';
+import ViewMetaPreview from '../ViewMetaPreview';
+
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/components/_shared/cutsom-icon', () => ({ CustomIconPopover: () => null }));
+jest.mock('@/components/_shared/view-icon/PageIcon', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/view-meta/AddIconCover', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/view-meta/ViewCover', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/editor/EditorContext', () => ({ EditorContextProvider: ({ children }: { children: React.ReactNode }) => children }));
+jest.mock('@/components/editor/components/leaf/mention/MentionLeaf', () => ({
+  MentionLeaf: ({ mention, children }: { mention?: { date?: string }; children: React.ReactNode }) => (
+    <span data-testid={mention ? 'mention' : undefined} data-date={mention?.date}>
+      {children}
+    </span>
+  ),
+}));
+jest.mock('@/components/editor/components/panels/mention-panel/MentionPanel', () => ({
+  MentionPanel: ({ include }: { include: string[] }) => {
+    mockEditor = jest.requireActual('slate-react').useSlateStatic();
+    const { activePanel } = jest.requireActual('@/components/editor/components/panels/Panels.hooks').usePanelContext();
+
+    return activePanel === 'mention' ? <div data-testid='mention-choices'>{include.join(',')}</div> : null;
+  },
+}));
+
+let mockEditor: Editor | undefined;
+const date = '2026-06-20T12:00:00.000Z';
+const name = 'Launch review @June 20';
+const stored = JSON.stringify({
+  v: 1,
+  text: name,
+  delta: [{ insert: 'Launch review ' }, { insert: '@', attributes: { mention: { type: 'date', date } } }],
+});
+const updatePage = jest.fn().mockResolvedValue(undefined);
+const props = {
+  viewId: 'database',
+  name,
+  layout: ViewLayout.Grid,
+  workspaceId: 'workspace',
+  readOnly: false,
+  extra: { database_id: 'records', title_rich_text: stored },
+  updatePage,
+};
+
+function heading(options: Partial<ViewMetaProps> = {}, canWrite = true, autoFocus = false) {
+  const context = { workspaceId: 'workspace', canWrite } as ViewComponentProps;
+
+  return (
+    <TitleAutoFocusContext.Provider value={autoFocus}>
+      <ViewMetaPreview {...props} {...options} databaseTitleContext={context} />
+    </TitleAutoFocusContext.Provider>
+  );
+}
+
+beforeEach(() => {
+  updatePage.mockClear();
+  mockEditor = undefined;
+});
+
+it('focuses the database title when opening a page with no active editor', async () => {
+  render(heading({}, true, true));
+  const title = await screen.findByTestId('page-title-input', {}, { timeout: 6000 });
+
+  await waitFor(() => expect(document.activeElement).toBe(title));
+});
+
+it('takes focus from the database dialog when the title finishes loading', async () => {
+  const { rerender } = render(<div role='dialog' tabIndex={-1} />);
+
+  screen.getByRole('dialog').focus();
+  rerender(
+    <div role='dialog' tabIndex={-1}>
+      {heading({}, true, true)}
+    </div>
+  );
+
+  const title = await screen.findByTestId('page-title-input');
+
+  expect(document.activeElement).toBe(title);
+});
+
+it.each(['input', 'button'])('leaves focus on the %s selected before the title loads', async (tag) => {
+  const target = document.createElement(tag);
+
+  document.body.append(target);
+  try {
+    target.focus();
+    render(heading({}, true, true));
+    await screen.findByTestId('page-title-input', {}, { timeout: 6000 });
+    expect(document.activeElement).toBe(target);
+  } finally {
+    target.remove();
+  }
+});
+
+it('renders a stored date even when the viewer cannot edit', async () => {
+  render(heading({}, false));
+  expect((await screen.findByTestId('mention', {}, { timeout: 6000 })).getAttribute('data-date')).toBe(date);
+  expect(document.querySelector('[contenteditable=true]')).toBeNull();
+  expect(mockEditor).toBeUndefined();
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('discards the previous formatting after a plain rename or a switch to another view', async () => {
+  const { rerender } = render(heading());
+
+  await screen.findByTestId('mention', {}, { timeout: 6000 });
+  rerender(heading({ name: 'New plain title' }));
+  await screen.findByText('New plain title');
+  expect(screen.queryByTestId('mention')).toBeNull();
+  rerender(heading({ viewId: 'second', name: 'Another page', extra: null }));
+  await screen.findByText('Another page');
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('keeps the readable name and the reminder identity in one update to the container', async () => {
+  render(heading({ name: 'Launch ', extra: { database_id: 'records' } as ViewMetaProps['extra'] }));
+  const title = await screen.findByTestId('page-title-input');
+
+  title.focus();
+  expect(mockEditor).toBeDefined();
+  await act(async () => {
+    const editor = mockEditor!;
+
+    Transforms.select(editor, Editor.end(editor, []));
+    Transforms.insertNodes(editor, {
+      text: '@',
+      mention: { type: MentionType.Date, date, include_time: true, reminder_id: 'reminder', reminder_option: 'atTime' },
+    });
+  });
+  fireEvent.blur(title);
+  await waitFor(() => expect(updatePage).toHaveBeenCalledTimes(1));
+  const [id, payload] = updatePage.mock.calls[0];
+
+  expect(id).toBe('database');
+  expect(payload.name).toMatch(/^Launch @.+/);
+  expect(payload.extra.database_id).toBe('records');
+  expect(JSON.parse(payload.extra.title_rich_text)).toMatchObject({
+    text: payload.name,
+    delta: [{ insert: 'Launch ' }, { attributes: { mention: { date, reminder_id: 'reminder' } } }],
+  });
+});
+
+it('opens the four heading targets on @ and cancels with Escape', async () => {
+  render(heading({ name: 'Launch ', extra: null }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText('@');
+  });
+  expect((await screen.findByTestId('mention-choices')).textContent).toBe('date,reminder,person,page');
+  fireEvent.keyDown(title, { key: 'Escape' });
+  expect(screen.queryByTestId('mention-choices')).toBeNull();
+});
+
+it('drops a pending draft on permission loss without sending a rename', async () => {
+  const { rerender } = render(heading({ name: 'Launch', extra: null }));
+
+  await screen.findByTestId('page-title-input');
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText(' project');
+  });
+  rerender(heading({ name: 'Launch', extra: null }, false));
+  await screen.findByText('Launch');
+  expect(document.querySelector('[contenteditable=true]')).toBeNull();
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('keeps an unfinished search private across debounce, blur and unmount', async () => {
+  const updatePageName = jest.fn().mockResolvedValue(undefined);
+  const { unmount } = render(heading({ name: 'Launch ', extra: null, updatePageName }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText('@');
+  });
+  await screen.findByTestId('mention-choices');
+  await act(async () => { mockEditor!.insertText('TestQuery'); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 750)); });
+  expect(screen.queryByTestId('mention-choices')).toBeTruthy();
+  fireEvent.blur(title);
+  unmount();
+  expect(updatePageName).not.toHaveBeenCalled();
+  expect(updatePage).not.toHaveBeenCalled();
+});
+
+it('opens the mention picker after an amount in a plain heading', async () => {
+  render(heading({ name: 'Budget $500 ', extra: null }));
+  await screen.findByTestId('page-title-input');
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText('@');
+  });
+  expect(await screen.findByTestId('mention-choices')).toBeTruthy();
+});
+
+it('submits a queued rename once after an earlier request fails during navigation', async () => {
+  let rejectFirst!: (error: Error) => void;
+  const updatePageName = jest.fn().mockReturnValueOnce(new Promise((_, reject) => { rejectFirst = reject; }));
+  const { unmount } = render(heading({ name: 'Launch', extra: null, updatePageName }));
+  const title = await screen.findByTestId('page-title-input');
+
+  await act(async () => {
+    Transforms.select(mockEditor!, Editor.end(mockEditor!, []));
+    mockEditor!.insertText(' notes');
+  });
+  fireEvent.blur(title);
+  await waitFor(() => expect(updatePageName).toHaveBeenCalledTimes(1));
+  await act(async () => { mockEditor!.insertText(' v2'); });
+  unmount();
+  await act(async () => { rejectFirst(new Error('offline')); });
+  expect(updatePageName.mock.calls).toEqual([['database', 'Launch notes'], ['database', 'Launch notes v2']]);
+});
+
+it('copies permission-safe page and person labels after reopening a heading', async () => {
+  const text = 'Launch @Person @Page';
+  const delta = [
+    { insert: 'Launch ' },
+    { insert: '@', attributes: { mention: { type: 'person', person_id: 'hidden-person-id' } } },
+    { insert: ' ' },
+    { insert: '@', attributes: { mention: { type: 'page', page_id: 'hidden-page-id' } } },
+  ];
+
+  render(heading({ name: text, extra: { ...props.extra, title_rich_text: JSON.stringify({ v: 1, text, delta }) } }));
+  await screen.findByTestId('page-title-input');
+  await act(async () => { Transforms.select(mockEditor!, Editor.range(mockEditor!, [])); });
+  const setData = jest.fn();
+
+  mockEditor!.setFragmentData({ setData } as unknown as DataTransfer);
+  expect(setData).toHaveBeenLastCalledWith('text/plain', 'Launch @grid.field.personFieldName @editor.page');
+});

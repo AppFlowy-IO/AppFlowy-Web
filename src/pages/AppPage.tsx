@@ -519,6 +519,8 @@ function AppPage() {
     if (!viewId) return false;
     return getViewCanWriteStatus(viewId, outline, view, objectPermission);
   }, [objectPermission, outline, view, viewId]);
+  const canEditMobileCalendar =
+    isReadOnly && !!viewId && canWrite && !getViewReadOnlyStatus(viewId, outline, view, objectPermission, 'calendar');
   const canShare = objectPermission.can_share;
 
   // The doc's label is read on every render: a shared database doc can be relabelled in place.
@@ -556,6 +558,7 @@ function AppPage() {
           readOnly={isReadOnly}
           canComment={canComment}
           canWrite={canWrite}
+          canEditMobileCalendar={canEditMobileCalendar}
           canShare={canShare}
           viewMeta={viewMeta}
           navigateToView={toView}
@@ -609,6 +612,7 @@ function AppPage() {
         readOnly={isReadOnly}
         canComment={canComment}
         canWrite={canWrite}
+        canEditMobileCalendar={canEditMobileCalendar}
         canShare={canShare}
         viewMeta={viewMeta}
         navigateToView={toView}
@@ -659,6 +663,7 @@ function AppPage() {
     workspaceId,
     requestInstance,
     isReadOnly,
+    canEditMobileCalendar,
     canComment,
     canWrite,
     canShare,

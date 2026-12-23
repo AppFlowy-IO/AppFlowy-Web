@@ -1,0 +1,94 @@
+.mobile-calendar {
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  max-width: 44rem;
+  margin-inline: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  --accent: var(--text-theme-on-fill, #1562bc);
+}
+.mobile-calendar header,
+.mobile-calendar li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.mobile-calendar header {
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+}
+.mobile-calendar strong {
+  flex: 1 1 8rem;
+  font-size: 1rem;
+}
+.mobile-calendar button,
+.mobile-calendar label {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.25rem;
+  border-radius: 0.5rem;
+  touch-action: manipulation;
+  color: inherit;
+}
+.mobile-calendar header button,
+.mobile-calendar label,
+.mobile-calendar p button {
+  min-width: 44px;
+  color: var(--accent);
+}
+.mobile-calendar button:focus-visible,
+.mobile-calendar label:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.mobile-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.mobile-calendar-days button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.25;
+}
+.mobile-calendar-days small,
+.mobile-calendar li small {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.mobile-calendar-days [aria-current] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.mobile-calendar-days [aria-pressed='true'] {
+  color: white;
+  background: var(--accent);
+}
+.mobile-calendar ul {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.mobile-calendar li {
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.mobile-calendar li button {
+  flex: 1;
+  text-align: start;
+  padding-block: 0.6rem;
+}
+.mobile-calendar label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.mobile-calendar input[type='date'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}

@@ -620,3 +620,27 @@ describe('Multi-hop conversion data preservation', () => {
     expect(backToNumber.get(YjsDatabaseKey.data)).toBe(originalData);
   });
 });
+
+describe('localized amounts in a saved row', () => {
+  it.each([
+    [NumberFormat.Num, '1234567.89'],
+    [NumberFormat.USD, '$1,234,567.89'],
+    [NumberFormat.EUR, '€1.234.567,89'],
+  ] as const)('survives a Yjs round trip and undo in format %s', (format, expected) => {
+    const field = createField(FieldType.Number);
+    const cell = createCell('42', FieldType.Number);
+    const undo = new Y.UndoManager(cell);
+    const value = EnhancedBigStats.parse('1.234.567,89');
+
+    cell.set(YjsDatabaseKey.data, value);
+    const reopened = new Y.Doc();
+
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(cell.doc!));
+    const restored = reopened.getMap('cell') as YDatabaseCell;
+
+    expect(restored.get(YjsDatabaseKey.data)).toBe('1234567.89');
+    expect(EnhancedBigStats.parse(getCellDataText(restored, field), format)).toBe(expected);
+    undo.undo();
+    expect(getCellDataText(cell, field)).toBe('42');
+  });
+});

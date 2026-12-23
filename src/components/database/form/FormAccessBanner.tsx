@@ -18,7 +18,7 @@ import { FormSharePopover } from './FormSharePopover';
  * popover as the toolbar's `Share form` button — two anchors, one
  * menu definition.
  */
-export function FormAccessBanner() {
+export function FormAccessBanner({ brokenQuestion }: { brokenQuestion?: number }) {
   const share = useFormShareContext();
   // `AuthInternalContext` is provided by `AppAuthLayer`; outside of
   // that (e.g. the publish/embed surface) it's null. Read defensively
@@ -29,6 +29,20 @@ export function FormAccessBanner() {
   const tier = share.info?.tier;
   const anonymous = share.info?.anonymous ?? false;
   const submissionAccess = share.info?.submission_access ?? 'none';
+
+  if (brokenQuestion) {
+    return (
+      <div role='alert' className='flex items-center justify-between gap-2'>
+        Review the Show when rule on question {brokenQuestion} before sharing.
+        {share.canUpdateSettings && tier && tier !== 'closed' && (
+          <Button size='sm' disabled={share.isSaving} onClick={() => void share.setTier('closed')}>
+            Close form
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   const url = share.resolveShareUrl();
   const isPublic = tier === 'public';
   const hasUnavailableLink = !share.isLoading && (share.info === null || !url);

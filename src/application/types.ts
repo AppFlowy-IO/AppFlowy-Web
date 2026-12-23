@@ -2121,6 +2121,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** Database heading mentions. The envelope is valid only while its text matches the page name. */
+  title_rich_text?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 
@@ -2557,6 +2560,8 @@ export interface ViewComponentProps {
   canComment?: boolean;
   /** Canonical server write permission, independent from locks/mobile UI. */
   canWrite?: boolean;
+  /** Only overrides mobile presentation for event actions on unlocked pages. */
+  canEditMobileCalendar?: boolean;
   /** Canonical server share-management permission. Never infer this from editability. */
   canShare?: boolean;
   navigateToView?: (viewId: string, blockId?: string) => Promise<void>;

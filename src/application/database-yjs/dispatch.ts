@@ -11,7 +11,7 @@ import {
   insertBoardInitializationValue,
   setBoardInitializationValue,
 } from '@/application/database-yjs/board-initialization';
-import { CalendarLayoutUpdate, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
+import { CalendarLayoutUpdate, canEditCalendarEvents, updateCalendarLayoutSetting } from '@/application/database-yjs/calendar-layout';
 import { cloneDatabaseCell } from '@/application/database-yjs/cell.clone';
 import { normalizeLegacyCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
@@ -2181,8 +2181,10 @@ export function useDeletePropertyDispatch() {
 }
 
 export function useCreateCalendarEvent() {
-  const newRowDispatch = useNewRowDispatch();
+  const newRowDispatch = useNewRowDispatch('calendar-event');
+  const context = useDatabaseContext();
   const currentView = useDatabaseView();
+  const writable = canEditCalendarEvents(context, Number(currentView?.get(YjsDatabaseKey.layout)));
   const sharedRoot = useSharedRoot();
   const enhanceCalendarLayoutByFieldExists = useEnhanceCalendarLayoutByFieldExists();
   const calendarSetting = useCalendarLayoutSetting();
@@ -2200,6 +2202,9 @@ export function useCreateCalendarEvent() {
       if (!currentView) {
         throw new Error('Current view not found');
       }
+
+      // Check access before repairing the layout, which can create a field.
+      if (!writable) throw new Error('This database is no longer writable.');
 
       const historyGroup = createDatabaseHistoryGroup();
 
@@ -2251,7 +2256,7 @@ export function useCreateCalendarEvent() {
 
       return rowId;
     },
-    [newRowDispatch, currentView, enhanceCalendarLayoutByFieldExists, calendarSetting, sharedRoot]
+    [newRowDispatch, currentView, enhanceCalendarLayoutByFieldExists, calendarSetting, sharedRoot, writable]
   );
 }
 

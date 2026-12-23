@@ -1,6 +1,6 @@
 import EventEmitter from 'events';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { deleteCollabDB } from '@/application/db';
 import { BindViewSync, LoadView, YDoc, YDocWithMeta } from '@/application/types';
@@ -67,16 +67,20 @@ export function useDocumentLoader({
   scheduleDeferredCleanup,
   eventEmitter,
 }: UseDocumentLoaderProps): UseDocumentLoaderResult {
-  const [doc, setDoc] = useState<YDoc | null>(null);
-  // The view `doc` was loaded for. Views of one database share a doc whose own
-  // `view_id` names whichever view loaded it last.
-  const [loadedViewId, setLoadedViewId] = useState<string | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [noAccess, setNoAccess] = useState(false);
-  const [offline, setOffline] = useState(false);
-  // The view whose load settled last (loaded, or failed for good). Derived
-  // rather than toggled: a load that ends where it began changes no state.
-  const [settledViewId, setSettledViewId] = useState<string | null>(null);
+  // A doc can be shared by several views and its own view_id is mutable.
+  // Scope the result to the requested source so a switch cannot render or
+  // bind the previous database, even on the render before effect cleanup.
+  const source = useMemo(() => ({ viewId, databaseId }), [viewId, databaseId]);
+  const [loadedDoc, setDoc] = useState<YDoc | null>(null);
+  const [settled, setSettled] = useState<typeof source>();
+  const [missing, setMissing] = useState<typeof source>();
+  const [denied, setDenied] = useState<typeof source>();
+  const [offlineSource, setOfflineSource] = useState<typeof source>();
+  const doc = settled === source ? loadedDoc : null;
+  const notFound = missing === source;
+  const noAccess = denied === source;
+  const offline = offlineSource === source;
+  const setNotFound = useCallback((value: boolean) => setMissing(value ? source : undefined), [source]);
   // Bumped by the `online` event to load again after an offline failure.
   const [reloadToken, setReloadToken] = useState(0);
   const [syncBound, setSyncBound] = useState(false);
@@ -154,12 +158,11 @@ export function useDocumentLoader({
 
         Log.debug('[useDocumentLoader] loaded doc', { viewId, hasDoc: !!loadedDoc });
         setDoc(loadedDoc);
-        setLoadedViewId(viewId);
         setNotFound(false);
-        setNoAccess(false);
-        setOffline(false);
+        setDenied(undefined);
+        setOfflineSource(undefined);
         setSyncBound(false);
-        setSettledViewId(viewId);
+        setSettled(source);
       } catch (error) {
         if (signal.aborted) return;
 
@@ -176,10 +179,11 @@ export function useDocumentLoader({
           void deleteCollabDB(databaseId ?? viewId, { destroyDoc: true }).catch(() => undefined);
         }
 
-        setNoAccess(isPermissionDenied);
-        setOffline(!isPermissionDenied && isOfflineError(error));
+        setDoc(null);
+        setDenied(isPermissionDenied ? source : undefined);
+        setOfflineSource(!isPermissionDenied && isOfflineError(error) ? source : undefined);
         setNotFound(true);
-        setSettledViewId(viewId);
+        setSettled(source);
       }
     };
 
@@ -188,7 +192,7 @@ export function useDocumentLoader({
     return () => {
       controller.abort();
     };
-  }, [viewId, databaseId, loadWithRetry, reloadToken]);
+  }, [viewId, databaseId, loadWithRetry, reloadToken, source, setNotFound]);
 
   // Back online: try the failed load once more, so the source recovers without a reload.
   useEffect(() => {
@@ -223,7 +227,7 @@ export function useDocumentLoader({
   // other view of the database, and releases it when it unmounts or its doc
   // changes. The sync layer drops the database once its last owner has left.
   useEffect(() => {
-    if (!doc || !bindViewSync || !scheduleDeferredCleanup || loadedViewId !== viewId) return;
+    if (!doc || !bindViewSync || !scheduleDeferredCleanup) return;
 
     const docWithMeta = doc as YDocWithMeta;
     const wasBound = docWithMeta._syncBound === true;
@@ -237,10 +241,10 @@ export function useDocumentLoader({
     const objectId = syncContext.doc.guid;
 
     return () => scheduleDeferredCleanup(objectId);
-  }, [doc, bindViewSync, scheduleDeferredCleanup, loadedViewId, viewId]);
+  }, [doc, bindViewSync, scheduleDeferredCleanup]);
 
   useEffect(() => {
-    if (!eventEmitter) return;
+    if (!eventEmitter || settled !== source) return;
 
     const handleCollabDocReset = ({ objectId, viewId: resetViewId, doc: nextDoc }: CollabDocResetPayload) => {
       setDoc((currentDoc) => {
@@ -270,7 +274,7 @@ export function useDocumentLoader({
     };
 
     return subscribeCollabDocReset(eventEmitter, handleCollabDocReset);
-  }, [eventEmitter, viewId]);
+  }, [eventEmitter, viewId, settled, source]);
 
-  return { doc, notFound, noAccess, offline, loading: Boolean(viewId) && settledViewId !== viewId, setNotFound };
+  return { doc, notFound, noAccess, offline, loading: Boolean(viewId) && settled !== source, setNotFound };
 }

@@ -1,0 +1,273 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { createEditor, Editor, Transforms } from 'slate';
+import { HistoryEditor, withHistory } from 'slate-history';
+import { Editable, ReactEditor, RenderLeafProps, Slate, useSlateStatic, withReact } from 'slate-react';
+
+import { richTextDeltaKey } from '@/application/database-yjs/fields/text/rich-text';
+import { Mention, MentionTargetKind, MentionType, ViewComponentProps, ViewMetaProps } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
+import {
+  richTextToSlateValue,
+  slateValueToRichText,
+  withRichTextCell,
+} from '@/components/database/components/cell/text/rich-text/rich-text-slate';
+import { MentionLeaf } from '@/components/editor/components/leaf/mention/MentionLeaf';
+import { MentionPanel } from '@/components/editor/components/panels/mention-panel/MentionPanel';
+import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
+import { PanelProvider, PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { EditorContextProvider } from '@/components/editor/EditorContext';
+
+import { encodeDatabaseTitle, readDatabaseTitle } from './database-title-value';
+
+const triggers = [PanelType.Mention];
+const kinds = [MentionTargetKind.Date, MentionTargetKind.Reminder, MentionTargetKind.Person, MentionTargetKind.Page];
+
+type TitleProps = Pick<ViewMetaProps, 'extra' | 'updatePage' | 'updatePageName' | 'onFocus'> & {
+  icon?: ViewMetaProps['icon'] | null;
+  viewId: string;
+  name: string;
+  context: ViewComponentProps;
+  autoFocus: boolean;
+  readOnly: boolean;
+};
+
+function renderLeaf({ attributes, leaf, text, children }: RenderLeafProps) {
+  const mention = leaf.mention as Mention | undefined;
+
+  if (!mention) return <span {...attributes}>{children}</span>;
+  const date = mention.type === MentionType.Date && mention.date ? new Date(mention.date) : undefined;
+  const overdue = date && mention.reminder_id && date.getTime() < Date.now();
+
+  return (
+    <span
+      {...attributes}
+      className='relative inline-block'
+      title={date?.toLocaleString()}
+      style={overdue ? ({ '--text-primary': 'var(--text-error)' } as React.CSSProperties) : undefined}
+    >
+      <MentionLeaf text={text} mention={mention}>
+        {children}
+      </MentionLeaf>
+    </span>
+  );
+}
+
+function TitleInput({
+  viewId,
+  readOnly,
+  autoFocus,
+  onFocus,
+  flush,
+  onSearchChange,
+}: Pick<TitleProps, 'viewId' | 'readOnly' | 'autoFocus' | 'onFocus'> & {
+  flush: () => void;
+  onSearchChange: (active: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const { activePanel } = usePanelContext();
+  const editor = useSlateStatic();
+
+  useEffect(() => {
+    if (!autoFocus || readOnly) return;
+    const title = ReactEditor.toDOMNode(editor, editor);
+
+    // Focus may still be on the body or the opening dialog's container.
+    // Leave it alone if a cell editor or restore control already has it.
+    if (document.activeElement?.contains(title)) title.focus({ preventScroll: true });
+  }, [autoFocus, editor, readOnly]);
+
+  useLayoutEffect(() => {
+    onSearchChange(activePanel === PanelType.Mention);
+  }, [activePanel, onSearchChange]);
+
+  return (
+    <>
+      <Editable
+        id={`editor-title-${viewId}`}
+        data-testid='page-title-input'
+        className='relative min-w-0 flex-1 whitespace-pre-wrap break-words outline-none'
+        placeholder={t('menuAppHeader.defaultNewPageName')}
+        onFocus={onFocus}
+        readOnly={readOnly}
+        renderLeaf={renderLeaf}
+        onBlur={flush}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || activePanel !== undefined) return true;
+          if (event.key === 'Enter' || event.key === 'Escape') {
+            event.preventDefault();
+            event.currentTarget.blur();
+            return true;
+          }
+        }}
+      />
+      {!readOnly && (
+        <MentionPanel include={kinds} notifyOnInsert={false} canCreatePages={false} hideNotificationToggle />
+      )}
+    </>
+  );
+}
+
+export default function DatabaseTitle(props: TitleProps) {
+  const { context, name, viewId, extra } = props;
+  const { t } = useTranslation();
+  const incoming = useMemo(() => readDatabaseTitle(name, extra?.title_rich_text), [name, extra?.title_rich_text]);
+  const readOnly = props.readOnly || incoming.newer;
+  const current = useRef({ ...props, readOnly, t });
+  const [editor] = useState(() => {
+    const value = withRichTextCell(withReact(withHistory(createEditor())), {
+      singleLine: true,
+      inlineMarkdown: false,
+      plainTextOf: (delta) => encodeDatabaseTitle(delta, {
+        page: current.current.t('editor.page'),
+        person: current.current.t('grid.field.personFieldName'),
+      }).name,
+    });
+
+    // The title only accepts plain clipboard text. Other editors can put
+    // equations, links and unrelated formatting in an AppFlowy fragment.
+    value.insertData = (data) => value.insertText(data.getData('text/plain'));
+
+    // The shared picker flushes the document editor before insertion. This
+    // editor commits the whole heading and has no Yjs document to flush.
+    return Object.assign(value, { flushLocalChanges: () => undefined });
+  });
+  const [initial] = useState(() => richTextToSlateValue(incoming.delta));
+  const searching = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const dirty = useRef(false);
+  const pending = useRef<string[]>([]);
+  const saving = useRef(false);
+  const hasRichText = useRef(Boolean(extra?.title_rich_text));
+
+  current.current = { ...props, readOnly, t };
+
+  // Keep writes in order even on a slow connection. A rename from the
+  // sidebar or a different client invalidates stale formatting on read.
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current);
+    if (searching.current || saving.current || !dirty.current) return;
+    const { updatePage, updatePageName, viewId, readOnly, extra, icon, t } = current.current;
+
+    if (readOnly || !updatePage) return;
+    const delta = slateValueToRichText(editor.children);
+    const value = encodeDatabaseTitle(delta, {
+      page: t('editor.page'),
+      person: t('grid.field.personFieldName'),
+    });
+    const key = JSON.stringify([value.name, value.richText]);
+
+    dirty.current = false;
+    saving.current = true;
+    pending.current = [...pending.current.slice(-15), key];
+    try {
+      if (!value.richText && !hasRichText.current && updatePageName) {
+        await updatePageName(viewId, value.name);
+      } else {
+        await updatePage(viewId, {
+          name: value.name,
+          icon: icon ?? undefined,
+          extra: { ...extra, title_rich_text: value.richText },
+        });
+        hasRichText.current = Boolean(value.richText);
+      }
+    } catch {
+      pending.current = pending.current.filter((item) => item !== key);
+      notify.error(t('grid.row.textSaveFailed'));
+      // A newer draft may already have blurred or unmounted. Only that
+      // draft gets an immediate attempt. Otherwise wait for the next edit.
+      if (!dirty.current) {
+        dirty.current = true;
+        return;
+      }
+    } finally {
+      saving.current = false;
+    }
+
+    if (dirty.current) void flush();
+  }, [editor]);
+
+  const scheduleSave = useCallback(() => {
+    clearTimeout(timer.current);
+    if (dirty.current && !searching.current) timer.current = setTimeout(() => void flush(), 650);
+  }, [flush]);
+
+  // The picker inserts its search into Slate temporarily. The shared
+  // outline must never receive the query during debounce, blur or unmount.
+  const onSearchChange = useCallback((active: boolean) => {
+    searching.current = active;
+    scheduleSave();
+  }, [scheduleSave]);
+
+  useEffect(
+    () => () => {
+      void flush();
+    },
+    [flush]
+  );
+
+  useEffect(() => {
+    const acknowledged = pending.current.lastIndexOf(JSON.stringify([name, extra?.title_rich_text || '']));
+
+    if (acknowledged >= 0 && !readOnly) {
+      pending.current.splice(0, acknowledged + 1);
+      return;
+    }
+
+    if (dirty.current && !readOnly) return;
+    dirty.current = false;
+    hasRichText.current = Boolean(extra?.title_rich_text);
+    pending.current = [];
+    if (richTextDeltaKey(slateValueToRichText(editor.children)) === richTextDeltaKey(incoming.delta)) return;
+
+    editor.history = { undos: [], redos: [] };
+    HistoryEditor.withoutSaving(editor, () => {
+      Editor.withoutNormalizing(editor, () => {
+        Transforms.deselect(editor);
+        Transforms.removeNodes(editor, { at: [0] });
+        Transforms.insertNodes(editor, richTextToSlateValue(incoming.delta), { at: [0] });
+      });
+    });
+  }, [editor, incoming, readOnly, name, extra?.title_rich_text]);
+
+  return (
+    <EditorContextProvider
+      workspaceId={context.workspaceId}
+      viewId={viewId}
+      readOnly={readOnly}
+      navigateToView={context.navigateToView}
+      loadViewMeta={context.loadViewMeta}
+      loadView={context.loadView}
+      loadViews={context.loadViews}
+      openPageModal={context.openPageModal}
+      searchMentions={context.searchMentions}
+      getMentionUser={context.getMentionUser}
+      getSubscriptions={context.getSubscriptions}
+      eventEmitter={context.eventEmitter}
+      mentionContext={{ ...context.mentionContext, view_id: viewId }}
+    >
+      <Slate
+        editor={editor}
+        initialValue={initial}
+        onValueChange={(nodes) => {
+          if (readOnly || !editor.operations.some((op) => op.type !== 'set_selection')) return;
+          dirty.current =
+            richTextDeltaKey(slateValueToRichText(nodes)) !== richTextDeltaKey(incoming.delta) ||
+            pending.current.length > 0;
+          scheduleSave();
+        }}
+      >
+        <PanelProvider editor={editor} triggers={triggers} triggerAtWordStart inlineEquations={false}>
+          <TitleInput
+            viewId={viewId}
+            readOnly={readOnly}
+            autoFocus={props.autoFocus}
+            onFocus={props.onFocus}
+            flush={flush}
+            onSearchChange={onSearchChange}
+          />
+        </PanelProvider>
+      </Slate>
+    </EditorContextProvider>
+  );
+}
