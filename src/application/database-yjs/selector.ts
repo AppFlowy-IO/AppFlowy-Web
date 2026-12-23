@@ -5026,23 +5026,20 @@ export function useDashboardDisplaySettings() {
   );
 }
 
-export function getPrimaryFieldId(database: YDatabase) {
+export function getPrimaryFieldId(database: YDatabase | undefined) {
   const fields = database?.get(YjsDatabaseKey.fields);
 
-  return Array.from(fields?.keys() || []).find((fieldId) => {
-    return fields?.get(fieldId)?.get(YjsDatabaseKey.is_primary);
-  });
+  if (!fields) return undefined;
+  for (const fieldId of fields.keys()) {
+    if (fields.get(fieldId)?.get(YjsDatabaseKey.is_primary)) return fieldId;
+  }
+
+  return undefined;
 }
 
 export function usePrimaryFieldId() {
-  const database = useDatabase();
-  const [primaryFieldId, setPrimaryFieldId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPrimaryFieldId(getPrimaryFieldId(database) || null);
-  }, [database]);
-
-  return primaryFieldId;
+  // Yjs can hydrate or replace fields without replacing the database map.
+  return useDatabaseSelector(getPrimaryFieldId) || null;
 }
 
 function readRowMeta(rowId: string, rowDoc: YDoc | null): RowMeta | null {
