@@ -209,14 +209,18 @@ describe('a line chart with a value axis', () => {
     const [start, end] = [numbers[0], numbers[4]].map((number) => place(number, 'y'));
     const points = [...svg.querySelectorAll('circle')].map((point) => place(point, 'cy'));
     const lines = [...svg.querySelectorAll('line')];
+    const names = svg.querySelector('[title="Q1"]')!.closest('foreignObject')!;
 
     expect(numbers.map((number) => number.textContent)).toEqual(['55%', '60%', '65%', '70%', '75%']);
+    // The axis takes all of the plot, from the names up to the room for a number below the title.
+    expect(start).toBeCloseTo(place(names, 'y') - 6);
+    expect(end).toBeCloseTo(36 + 26);
     [62, 66, 71, 74].forEach((value, index) => expect(points[index]).toBeCloseTo(start + ((value - 55) / 20) * (end - start)));
     // The points have their numbers, so there is no grid.
     expect(svg.textContent).toContain('62%');
     expect(lines.map((line) => place(line, 'y1'))).toEqual([start]);
     // The names stand below the plot and not below the numbers of the axis.
-    expect(place(svg.querySelector('[title="Q1"]')!.closest('foreignObject')!, 'x')).toBe(place(lines[0], 'x1'));
+    expect(place(names, 'x')).toBe(place(lines[0], 'x1'));
     expect(place(lines[0], 'x1')).toBeGreaterThan(place(numbers[0], 'x'));
   });
 
