@@ -295,6 +295,7 @@ for (const width of [1440, 390]) {
     await expect(row.getByRole('status')).toHaveText('Couldn’t save your feedback. Try again.');
     expect(await places()).toEqual(before);
     await expect(bad).toBeFocused();
+    await expect(bad).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
     // The focus opens the tooltip, which must not hide the message.
     const message = (await row.getByRole('status').boundingBox())!;
 
