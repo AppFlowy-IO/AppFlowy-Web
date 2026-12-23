@@ -22,6 +22,7 @@ function createWriter(): jest.Mocked<FormWriter> {
     resolveAutoCreate: jest.fn(),
     reorderQuestion: jest.fn(),
     setRequired: jest.fn(),
+    setShowWhen: jest.fn(),
     setDescriptionVisible: jest.fn(),
     setDescription: jest.fn(),
     setLongAnswer: jest.fn(),

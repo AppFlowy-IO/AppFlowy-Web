@@ -22,17 +22,19 @@ import { isFormQuestionFieldType } from '@/application/database-yjs/form-field-t
 import type { FormWriter } from '@/application/database-yjs/form-writer';
 import { YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import type { YDatabaseField } from '@/application/types';
+import type { ShowWhen } from '@/application/types/form';
 
 import { FormAccessBanner } from './FormAccessBanner';
 import { FormAutoCreate } from './FormAutoCreate';
 import { FormFormDescription } from './FormFormDescription';
-import { FormPreviewButton } from './FormPreviewButton';
+import { FormPreviewButton, extractOptions } from './FormPreviewButton';
 import { FormQuestionCard } from './FormQuestionCard';
 import { FormQuestionCardReadOnly } from './FormQuestionCardReadOnly';
 import { FormQuestionTypePicker } from './FormQuestionTypePicker';
 import { FormRespondentTitle } from './FormRespondentTitle';
 import { FormShareButton } from './FormShareButton';
 import { FormShareProvider, useFormShareContextOptional } from './FormShareContext';
+import { ShowWhenEditor, invalidRule, type BranchChoice } from './ShowWhenEditor';
 
 import type { AddFormSelectOption } from './FormSelectOptionsEditor';
 
@@ -136,6 +138,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
           name: field.get(YjsDatabaseKey.name) ?? '',
           fieldType,
           required: q.required,
+          showWhen: q.showWhen,
           description: q.description,
           descriptionVisible: q.descriptionVisible,
           longAnswer: q.longAnswer,
@@ -147,6 +150,28 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
     // `fieldsVersion` is an invalidation token (see useDatabaseFieldsVersion).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot, fields, fieldsVersion]);
+
+  const choices = useMemo(() => {
+    const result: BranchChoice[] = [];
+
+    resolved.forEach(({ questionId, name, fieldType, selectField }, index) => {
+      if (fieldType === FieldType.Checkbox) {
+        result.push({ index, label: name + ' is checked', condition: { question_id: questionId, operator: 'checked' } });
+      } else if (selectField) {
+        const operator = fieldType === FieldType.SingleSelect ? 'equals' : 'contains';
+
+        for (const option of extractOptions(selectField) ?? []) {
+          result.push({
+            index,
+            label: [name, operator, option.label].join(' '),
+            condition: { question_id: questionId, operator, option_id: option.id },
+          });
+        }
+      }
+    });
+    return result;
+  }, [resolved]);
+  const broken = resolved.findIndex((q, index) => invalidRule(q.showWhen, choices, index));
 
   // Drag-to-reorder hook. `react-beautiful-dnd` passes the source +
   // destination as zero-based indices into the visible item list; we
@@ -201,7 +226,9 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
         {!isHistory && standalone && (
           <header className='flex items-center justify-end gap-2'>
             <FormPreviewButton snapshot={snapshot} fieldsMap={fields} fieldsVersion={fieldsVersion} />
-            <FormShareButton />
+            {broken < 0 ? <FormShareButton /> : (
+              <span role='alert'>Review the Show when rule on question {broken + 1} before sharing.</span>
+            )}
           </header>
         )}
         <section data-testid='form-respondent-copy' className='flex flex-col gap-1 py-2'>
@@ -249,6 +276,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
         ) : (
           <DraggableQuestionList
             questions={resolved}
+            choices={choices}
             onReorder={handleReorder}
             writer={writer}
             addSelectOption={addSelectOption}
@@ -264,6 +292,7 @@ function FormBuilderBody({ readOnly, standalone = false }: { readOnly: boolean; 
 
 type ResolvedQuestion = {
   questionId: string;
+  showWhen?: ShowWhen;
   name: string;
   fieldType: FieldType;
   required: boolean;
@@ -293,12 +322,14 @@ type ResolvedQuestion = {
  */
 function DraggableQuestionList({
   questions,
+  choices,
   onReorder,
   writer,
   addSelectOption,
   canWriteRef,
 }: {
   questions: ResolvedQuestion[];
+  choices: BranchChoice[];
   onReorder: (result: DropResult) => void;
   writer: FormWriter;
   addSelectOption: AddFormSelectOption;
@@ -337,6 +368,9 @@ function DraggableQuestionList({
                       writer={writer}
                       canWriteRef={canWriteRef}
                     />
+                    <ShowWhenEditor index={idx} rule={q.showWhen} choices={choices} onChange={(rule) => {
+                      if (canWriteRef.current) writer.setShowWhen(q.questionId, rule);
+                    }} />
                   </PortaledDraggable>
                 )}
               </Draggable>

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 
+import { visibleResponse } from '@/application/database-yjs/form-conditions';
 import {
   requestPublicFormUploadUrl,
   submitPublicForm,
@@ -51,6 +52,7 @@ export function FormBody({
   previewMode = false,
   renderQuestionTitle,
   onPreviewSubmit,
+  refreshSchema,
 }: {
   token: string;
   schema: PublicFormSchema;
@@ -66,12 +68,17 @@ export function FormBody({
   previewMode?: boolean;
   renderQuestionTitle?: (question: PublicQuestion) => React.ReactNode;
   onPreviewSubmit?: () => void;
+  refreshSchema?: () => Promise<PublicFormSchema | undefined>;
 }) {
-  const [answers, setAnswers] = useState<Record<string, FormAnswerValue>>(() => seedAnswers(schema.questions));
+  const [draft, setAnswers] = useState<Record<string, FormAnswerValue>>({});
+  const { visible, answers } = useMemo(
+    () => visibleResponse(schema.questions, draft, defaultAnswer),
+    [schema.questions, draft]
+  );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const questionsRef = useRef<HTMLFieldSetElement>(null);
   const pendingInvalidQuestionRef = useRef<string>();
-  const fieldErrorCount = Object.keys(fieldErrors).length;
+  const fieldErrorCount = visible.filter((question) => fieldErrors[question.id]).length;
   const [submitState, setSubmitState] = useState<
     | { kind: 'idle' }
     | { kind: 'submitting' }
@@ -104,7 +111,7 @@ export function FormBody({
   const handleChange = useCallback((questionId: string, value: FormAnswerValue) => {
     if (submittingRef.current) return;
 
-    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+    setAnswers((prev) => visibleResponse(schema.questions, { ...prev, [questionId]: value }, defaultAnswer).answers);
     // Clear any inline error as the user starts editing the field —
     // standard form pattern; avoids the "red ink lingers while typing"
     // anti-pattern.
@@ -115,7 +122,7 @@ export function FormBody({
       delete next[questionId];
       return next;
     });
-  }, []);
+  }, [schema.questions]);
 
   const reportFieldErrors = useCallback(
     (errors: Record<string, string>) => {
@@ -156,7 +163,7 @@ export function FormBody({
     // the user sees "Required" instantly. The server re-validates and is
     // the authority; we treat its `field_errors` as the source of truth
     // when it disagrees.
-    const localErrors = collectLocalErrors(schema.questions, answers);
+    const localErrors = collectLocalErrors(visible, answers);
 
     if (Object.keys(localErrors).length > 0) {
       reportFieldErrors(localErrors);
@@ -201,6 +208,19 @@ export function FormBody({
     submittingRef.current = true;
     setSubmitState({ kind: 'submitting' });
 
+    // A respondent may be working from an older schema. Keep compatible
+    // answers but require review before a second submission.
+    const reviewNewSchema = async (current: Record<string, FormAnswerValue>) => {
+      const latest = await refreshSchema?.().catch(() => undefined);
+
+      if (!latest) return false;
+      setAnswers(visibleResponse(latest.questions, current, defaultAnswer).answers);
+      setFieldErrors({});
+      submittingRef.current = false;
+      setSubmitState({ kind: 'error', message: 'The form changed. Review the updated questions before submitting again.' });
+      return true;
+    };
+
     try {
       const uploadResult = await uploadPendingFileAnswers(token, answers);
       const uploadedAnswers = uploadResult.answers;
@@ -225,6 +245,7 @@ export function FormBody({
       const res: FormSubmitResponse = await submitPublicForm(token, payload, idempotencyKey);
 
       if (res.kind === 'invalid') {
+        if (await reviewNewSchema(uploadedAnswers)) return;
         submittingRef.current = false;
         reportFieldErrors(res.field_errors);
         setSubmitState({ kind: 'idle' });
@@ -247,6 +268,8 @@ export function FormBody({
       setSubmitState({ kind: 'submitted' });
     } catch (err) {
       const publicError = err as Partial<PublicFormAPIError>;
+
+      if (publicError.publicCode === 'invalid_answers' && await reviewNewSchema(answers)) return;
       const retryAfterSecs = publicError.retryAfterSecs;
       const hasRetryDelay = typeof retryAfterSecs === 'number' && Number.isFinite(retryAfterSecs) && retryAfterSecs > 0;
       const showRetryCountdown = hasRetryDelay && publicError.publicCode !== 'user_rate_limited';
@@ -266,11 +289,11 @@ export function FormBody({
       submittingRef.current = false;
       setSubmitState({ kind: 'error', message, loginUrl: publicError.loginUrl });
     }
-  }, [answers, onPreviewSubmit, previewMode, reportFieldErrors, retryBlocked, schema.questions, token]);
+  }, [answers, onPreviewSubmit, previewMode, reportFieldErrors, retryBlocked, visible, token, refreshSchema]);
 
   const handleSubmitAnother = useCallback(() => {
     submittingRef.current = false;
-    setAnswers(seedAnswers(schema.questions));
+    setAnswers({});
     setFieldErrors({});
     setSubmitState({ kind: 'idle' });
     setRetryBlocked(false);
@@ -280,7 +303,7 @@ export function FormBody({
     }
 
     idempotencyAttemptRef.current = null;
-  }, [schema.questions]);
+  }, []);
 
   if (submitState.kind === 'submitted') {
     return (
@@ -327,7 +350,12 @@ export function FormBody({
         className='m-0 min-w-0 border-0 p-0'
       >
         <div className={previewMode ? 'flex flex-col gap-3' : 'flex flex-col gap-6'}>
-          {schema.questions.map((q) => (
+          {schema.questions.some((question) => question.show_when) && (
+            <span className='sr-only' role='status' aria-live='polite'>
+              {visible.filter((q) => q.show_when).map((q) => q.label).join(', ')}
+            </span>
+          )}
+          {visible.map((q) => (
             <FormQuestion
               renderTitle={renderQuestionTitle}
               key={q.id}
@@ -511,16 +539,6 @@ function submittedFileAttachment(attachment: FormFileAttachment): FormFileAttach
     name: attachment.name,
     size: attachment.size,
   };
-}
-
-function seedAnswers(questions: PublicQuestion[]): Record<string, FormAnswerValue> {
-  const out: Record<string, FormAnswerValue> = {};
-
-  for (const q of questions) {
-    out[q.id] = defaultAnswer(q);
-  }
-
-  return out;
 }
 
 function defaultAnswer(q: PublicQuestion): FormAnswerValue {
