@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -15,7 +15,8 @@ import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewC
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { runAfterFeaturePrompt } from '@/components/feature-prompts/FeaturePromptProvider';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { LinkDatabaseContext } from './LinkDatabaseContext';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Progress } from '@/components/ui/progress';
 import { getErrorMessage } from '@/utils/errors';
 
@@ -233,6 +234,7 @@ export function AddViewButton({ databasePageId, onBeforeAddView, onAfterAddView,
   });
 
   const trigger = useRef<HTMLButtonElement>(null);
+  const link = useContext(LinkDatabaseContext);
 
   return (
     <DropdownMenu open={menuOpen} onOpenChange={(open) => open ? openMenu(trigger.current) : setMenuOpen(false)}>
@@ -273,6 +275,11 @@ export function AddViewButton({ databasePageId, onBeforeAddView, onAfterAddView,
             {label}
           </DatabaseViewCreationItem>
         ))}
+        {link?.viewId === databasePageId && (
+          <DropdownMenuItem onSelect={link.open}>
+            {t('document.inlineDatabase.linkAnother', 'Link another database')}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

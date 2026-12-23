@@ -5,6 +5,7 @@ import {
   createDatabaseNodeData,
   createLoadingDatabaseNodeData,
   getLegacyTabIds,
+  getLinkedSources,
   hasLegacyTabMembership,
   isLoadingDatabaseBlock,
   removeViewId,
@@ -13,6 +14,24 @@ import {
 } from '../databaseBlockUtils';
 
 describe('database block view ID compatibility', () => {
+  it('ignores malformed, duplicate and cross-bound database references', () => {
+    const tasks = { database_id: 'tasks', view_ids: ['board', 'list'] };
+
+    expect(getLinkedSources({
+      database_id: 'projects',
+      view_ids: ['grid'],
+      linked_sources: [
+        { database_id: 'projects', view_ids: ['extra'] },
+        { database_id: 'other', view_ids: ['grid'] },
+        { database_id: 'other', view_ids: [] },
+        tasks,
+        { database_id: 'tasks', view_ids: ['calendar'] },
+        { database_id: 'other', view_ids: ['board'] },
+        { database_id: 'invalid', view_ids: [null as unknown as string] },
+      ],
+    })).toEqual([tasks]);
+  });
+
   it('inherits tabs only when the block has a primary ID and no explicit list', () => {
     expect(hasLegacyTabMembership({ view_id: 'first' })).toBe(true);
     expect(hasLegacyTabMembership({})).toBe(false);

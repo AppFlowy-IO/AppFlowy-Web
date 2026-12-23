@@ -345,7 +345,15 @@ export interface TableCellBlockData extends BlockData {
   colBackgroundColor: string;
 }
 
+// Each linked source owns its embedded views. Keep the original view_ids
+// single-source for clients which only understand one database per block.
+export interface LinkedDatabaseSource {
+  database_id: string;
+  view_ids: string[];
+}
+
 export interface DatabaseNodeData extends BlockData {
+  linked_sources?: LinkedDatabaseSource[];
   view_id?: ViewId;
   view_ids?: ViewId[];
   parent_id?: ViewId;

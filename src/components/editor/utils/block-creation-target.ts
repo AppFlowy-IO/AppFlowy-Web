@@ -4,6 +4,7 @@ import { isDatabaseBlockType } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { BlockType } from '@/application/types';
+import { getLinkedSources, getViewIds } from '@/components/editor/components/blocks/database/utils/databaseBlockUtils';
 import { DatabaseNode } from '@/components/editor/editor.type';
 
 /** Creation belongs to the live editor, not the menu that starts and then closes it. */
@@ -50,8 +51,8 @@ export function captureExistingDatabaseBlock(
 ): (() => void) | undefined {
   const matches = (node: DatabaseNode) =>
     node.data.parent_id === parentId &&
-    node.data.database_id === databaseId &&
-    (node.data.view_ids?.length ? node.data.view_ids : [node.data.view_id]).includes(viewId);
+    ((node.data.database_id === databaseId && getViewIds(node.data).includes(viewId)) ||
+      getLinkedSources(node.data).some((source) => source.database_id === databaseId && source.view_ids.includes(viewId)));
 
   for (const [node] of Editor.nodes<DatabaseNode>(editor, {
     at: [],
