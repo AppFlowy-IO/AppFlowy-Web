@@ -1,5 +1,5 @@
-import { act, renderHook } from '@testing-library/react';
-import { type ReactNode } from 'react';
+import { act, fireEvent, renderHook } from '@testing-library/react';
+import { Fragment, type ReactNode } from 'react';
 import * as Y from 'yjs';
 
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs';
@@ -13,6 +13,7 @@ import {
 import { DashboardRow } from '@/application/database-yjs/dashboard.type';
 import { getOrCreateDatabaseHistoryManager } from '@/application/database-yjs/history';
 import { YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 import { DashboardProvider, useDashboardContext } from '../DashboardContext';
 import { useOwnedWidgetViews } from '../hooks/useOwnedWidgetViews';
@@ -71,7 +72,8 @@ function createDoc(rows: DashboardRow[]) {
   return { doc, database, views, view };
 }
 
-function render(doc: YDoc, options: { readOnly?: boolean; updatePage?: jest.Mock } = {}) {
+function render(doc: YDoc, options: { readOnly?: boolean; updatePage?: jest.Mock; withReminder?: boolean } = {}) {
+  const Reminder = options.withReminder ? FreshDesktopReminder : Fragment;
   const updatePage = options.updatePage ?? jest.fn().mockResolvedValue(undefined);
   const value: DatabaseContextState = {
     readOnly: options.readOnly ?? false,
@@ -85,7 +87,7 @@ function render(doc: YDoc, options: { readOnly?: boolean; updatePage?: jest.Mock
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <DatabaseContext.Provider value={value}>
-      <DashboardProvider>{children}</DashboardProvider>
+      <Reminder><DashboardProvider>{children}</DashboardProvider></Reminder>
     </DatabaseContext.Provider>
   );
 
@@ -185,12 +187,21 @@ describe('useOwnedWidgetViews: duplicate (WP05 §1.4)', () => {
 
   it('copies the view as an owned, numbered view and inserts the copy next to the source', async () => {
     const { doc, database } = createDoc([widgetRow('r1', 1)]);
-    const { result } = render(doc);
+    const { result } = render(doc, { withReminder: true });
 
-    await act(async () => {
-      await result.current.ownedViews.duplicateWidget('r1-w0');
-    });
+    for (const choice of ['cancel', 'continue'] as const) {
+      let copy!: Promise<void>;
 
+      act(() => { copy = result.current.ownedViews.duplicateWidget('r1-w0'); });
+      const button = await desktopReminderButton(choice);
+
+      expect(duplicateMock).not.toHaveBeenCalled();
+      expect(stored(database)[0].widgets).toHaveLength(1);
+      fireEvent.click(button);
+      await act(async () => { await copy; });
+    }
+
+    expect(duplicateMock).toHaveBeenCalledTimes(1);
     expect(duplicateMock).toHaveBeenCalledWith(
       expect.objectContaining({ databaseDoc: doc }),
       expect.objectContaining({ sourceViewId: 'r1-v0', databaseId: DATABASE_ID, owner: DASHBOARD, numbered: true })

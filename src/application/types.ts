@@ -756,6 +756,7 @@ export enum YjsDatabaseKey {
   layout_settings = 'layout_settings',
   modified_at = 'modified_at',
   row_orders = 'row_orders',
+  /// Present on an anchored view, which lists no rows; see `database-yjs/row-placements.ts`.
   row_placements = 'row_placements',
   sorts = 'sorts',
   height = 'height',
@@ -1161,6 +1162,7 @@ export interface YDatabaseView extends Y.Map<unknown> {
 
   get(key: YjsDatabaseKey.row_orders): YDatabaseRowOrders;
 
+  /// Present only on an anchored view. Read it through `database-yjs/row-placements-doc.ts`.
   get(key: YjsDatabaseKey.row_placements): YDatabaseRowPlacements | undefined;
 
   get(key: YjsDatabaseKey.calculations): YDatabaseCalculations;
@@ -1176,13 +1178,14 @@ export interface YDatabaseView extends Y.Map<unknown> {
 
 export type YDatabaseFieldOrders = Y.Array<{ id: FieldId }>; // [ { id: FieldId } ]
 
-export type YDatabaseRowPlacements = Y.Map<{ a: string; p: Uint8Array }>;
-
 export type YDatabaseRowOrders = Y.Array<{
   id: RowId;
   height: number;
   is_deleted?: boolean;
 }>; // [ { id: RowId, height: number, is_deleted?: boolean } ]
+
+/// row id -> { a: anchor row id, or '' for the start slot, p: order key }
+export type YDatabaseRowPlacements = Y.Map<{ a: string; p: Uint8Array }>;
 
 export type YDatabaseGroups = Y.Array<YDatabaseGroup>;
 
@@ -2650,7 +2653,13 @@ export interface DuplicatePageOptions {
   source?: number;
 }
 
+/** Reuse one compatibility decision across all page copies in an editor gesture. */
+export interface DatabaseCopyConfirmation {
+  decision?: boolean | Promise<boolean>;
+}
+
 export interface DuplicatePageOperationOptions extends DuplicatePageOptions {
+  databaseCopyConfirmation?: DatabaseCopyConfirmation;
   /** Registers the created view for cleanup; duplication may still fail after this callback. */
   onDuplicated?: (viewId: string) => void;
   /**

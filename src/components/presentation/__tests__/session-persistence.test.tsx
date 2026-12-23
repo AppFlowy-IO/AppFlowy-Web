@@ -227,6 +227,15 @@ test('a long restored instruction waits for correction before saving or checking
   }
 });
 
+test('editing after a failed settings read does not overwrite an unknown revision', async () => {
+  jest.mocked(loadPresentation).mockResolvedValue({ status, session: undefined, styles: [], warnings: [] } as never);
+  open();
+  await advance(2000);
+  fireEvent.click(screen.getByText('Allow web search'));
+  await advance(2000);
+  expect(saveSession).not.toHaveBeenCalled();
+});
+
 test('a changed preference is written once', async () => {
   jest
     .mocked(loadPresentation)

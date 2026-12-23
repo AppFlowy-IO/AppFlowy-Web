@@ -5631,6 +5631,7 @@
     "finishRowPageFirst": "ページやデータベースを挿入する前に、この行ページにコンテンツを追加してください。"
   },
   "presentationErrors": {
+    "settingsUnavailable": "プレゼンテーションの設定を読み込めませんでした。続行できますが、設定の変更は保存されません。",
     "accountingUnavailable": "AI の残り利用枠を確認できません。数分後にもう一度お試しください。",
     "fileInvalid": "プレゼンテーションを表示できませんでした。もう一度開いてください。",
     "templateInvalid": "テンプレートをインポートできませんでした。有効な .pptx または .potx ファイルを選択してください。",

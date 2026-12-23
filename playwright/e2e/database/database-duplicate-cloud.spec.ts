@@ -20,6 +20,7 @@ import {
   PageSelectors,
   ViewActionSelectors,
 } from '../../support/selectors';
+import { setDesktopReminderHistory } from '../../support/auth-utils';
 import { openCopiedPage } from '../../support/duplicate-test-helpers';
 import { expandSpaceByName } from '../../support/page-utils';
 import { testLog } from '../../support/test-helpers';
@@ -133,6 +134,7 @@ test.describe('Cloud Database Duplication', () => {
     testLog.info('[STEP 9] Waiting for data sync');
     await expect(PageSelectors.names(page).first()).toBeAttached({ timeout: 60000 });
     await page.waitForTimeout(5000);
+    await setDesktopReminderHistory(page, 'upgraded');
 
     // And: any existing duplicate databases are cleaned up
     testLog.info('[STEP 10] Cleaning up existing duplicate databases');

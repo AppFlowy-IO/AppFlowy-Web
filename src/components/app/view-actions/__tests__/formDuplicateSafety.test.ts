@@ -45,7 +45,7 @@ describe('generic Form deep-duplicate safety', () => {
       expect(loadFreshView).not.toHaveBeenCalled();
       await expect(assertGenericDeepDuplicateIsSafe({
         workspaceId: 'ws', viewId: 'ordinary', knownView: ordinary, loadFreshView,
-      })).resolves.toBeUndefined();
+      })).resolves.toBe(ordinary);
       expect(loadFreshView).toHaveBeenCalledTimes(1);
     } finally {
       online.mockRestore();

@@ -1,11 +1,14 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { PageService } from '@/application/services/domains';
+import { getView } from '@/application/services/js-services/http/view-api';
 import { ViewLayout, type View } from '@/application/types';
 import MoreActionsContent from '@/components/app/header/MoreActionsContent';
 import MoreSpaceActions from '@/components/app/view-actions/MoreSpaceActions';
 import SpaceSidebarActions from '@/components/app/view-actions/SpaceSidebarActions';
 import ViewActionsPopover from '@/components/app/view-actions/ViewActionsPopover';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 import type { ReactNode } from 'react';
 
@@ -23,6 +26,13 @@ const mockDocumentView: View = {
   view_id: 'view-1',
 };
 let mockCurrentView: View = mockDocumentView;
+let mockPageIsBlocked = false;
+
+jest.mock('@/application/services/domains', () => ({
+  PageService: { duplicate: jest.fn() },
+  ViewService: { invalidateCache: jest.fn() },
+}));
+jest.mock('@/application/services/js-services/http/view-api', () => ({ getView: jest.fn() }));
 const mockSpaceView = {
   ...mockDocumentView,
   extra: {
@@ -85,12 +95,12 @@ jest.mock('@/components/ui/switch', () => ({
 
 jest.mock('@/components/app/app-overlay/AppOverlayContext', () => ({
   useAppOverlayContext: () => ({
-    hideBlockingLoader: jest.fn(),
+    hideBlockingLoader: () => { mockPageIsBlocked = false; },
     openCreateSpaceModal: jest.fn(),
     openDeleteModal: jest.fn(),
     openDeleteSpaceModal: jest.fn(),
     openManageSpaceModal: jest.fn(),
-    showBlockingLoader: jest.fn(),
+    showBlockingLoader: () => { mockPageIsBlocked = true; },
   }),
 }));
 
@@ -145,6 +155,56 @@ describe('view action permission gates', () => {
       hasLoadedSpaceActionPermissions: true,
       isLoadingSpaceActionPermissions: false,
     });
+  });
+
+  it.each(['page', 'space'])('checks the loaded %s subtree before duplicating a nested database', async (target) => {
+    const parent = target === 'page' ? mockDocumentView : mockSpaceView;
+    const grid = { ...mockDocumentView, view_id: 'nested-grid', layout: ViewLayout.Grid };
+
+    jest.mocked(getView).mockResolvedValue({
+      ...parent, children: [{ ...mockDocumentView, view_id: 'nested-document', children: [grid] }],
+    });
+    jest.mocked(PageService.duplicate).mockClear();
+    render(target === 'page'
+      ? <MoreActionsContent viewId={parent.view_id} canDuplicateActions canManageActions={false} canUsePageHistory={false} />
+      : <MoreSpaceActions view={parent} onClose={jest.fn()} canManageActions={false} canOpenManageActions isLoadingActions={false} />,
+    { wrapper: FreshDesktopReminder });
+    const trigger = screen.getByTestId(target === 'page' ? 'more-page-duplicate' : 'space-action-duplicate');
+
+    fireEvent.click(trigger);
+    fireEvent.click(await desktopReminderButton('cancel'));
+    expect(PageService.duplicate).not.toHaveBeenCalled();
+    await waitFor(() => expect(trigger.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(trigger);
+    const confirm = await desktopReminderButton('continue');
+
+    expect(PageService.duplicate).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(PageService.duplicate).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(PageService.duplicate).mock.calls[0].slice(0, 2)).toEqual(['workspace-1', parent.view_id]);
+  });
+
+  it('blocks the page from the click on Duplicate until the copy is done, except for the notice', async () => {
+    let finishCheck!: (source: View) => void;
+    let blockedWhileCopying = false;
+
+    jest.mocked(getView).mockReturnValue(new Promise((resolve) => { finishCheck = resolve; }));
+    jest.mocked(PageService.duplicate).mockReset().mockImplementation(async () => { blockedWhileCopying = mockPageIsBlocked; });
+    render(
+      <MoreActionsContent viewId='view-1' canDuplicateActions canManageActions={false} canUsePageHistory={false} />,
+      { wrapper: FreshDesktopReminder }
+    );
+
+    fireEvent.click(screen.getByTestId('more-page-duplicate'));
+    expect(mockPageIsBlocked).toBe(true);
+    finishCheck({ ...mockDocumentView, children: [{ ...mockDocumentView, view_id: 'grid', layout: ViewLayout.Grid }] });
+    const confirm = await desktopReminderButton('continue');
+
+    expect(mockPageIsBlocked).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(PageService.duplicate).toHaveBeenCalledTimes(1));
+    expect(blockedWhileCopying).toBe(true);
+    await waitFor(() => expect(mockPageIsBlocked).toBe(false));
   });
 
   it('disables generic deep duplication for a Form page with a clear explanation', () => {

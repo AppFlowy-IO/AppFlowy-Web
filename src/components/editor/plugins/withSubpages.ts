@@ -2,6 +2,7 @@ import { t } from 'i18next';
 import { Editor, Element } from 'slate';
 import { ReactEditor } from 'slate-react';
 
+import { DatabaseCopyCancelled } from '@/application/database-block';
 import { YjsEditor } from '@/application/slate-yjs';
 import { SOFT_BREAK_TYPES } from '@/application/slate-yjs/command/const';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
@@ -88,7 +89,9 @@ export function withSubpages<T extends ReactEditor>(editor: T, getContext: () =>
         else await prepared.rollback();
       }
     })()
-      .catch((error) => notify.error(getErrorMessage(error)))
+      .catch((error) => {
+        if (!(error instanceof DatabaseCopyCancelled)) notify.error(getErrorMessage(error));
+      })
       .finally(() => target.unref());
   };
 

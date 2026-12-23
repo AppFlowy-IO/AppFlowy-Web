@@ -296,6 +296,8 @@ Then('the {string} widget shows no data', async ({ page }, view: string) => {
 Then('the {string} chart total is {string}', async ({ page }, view: string, total: string) => {
   const widget = widgetLocator(page, view);
 
+  // A widget below the fold is drawn once it is in view.
+  await widget.scrollIntoViewIfNeeded(WAIT);
   await expect(widget.locator('.recharts-pie')).toBeVisible(WAIT);
   // The centre keeps the raw total, and prints it with R-FORMAT `center` (compact from 10,000 on:
   // "300,000" shows "300K"). The use-case Number properties have no format, and a whole-number

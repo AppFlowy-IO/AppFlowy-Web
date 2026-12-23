@@ -177,7 +177,10 @@ export const getPresentationStatus = (
 export const resolveSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
   presentationRequest<SourceEnvelope>({ url: `${base(scope)}/sources`, method: 'POST', data: input, signal });
 export const assessSources = (scope: WorkspaceScope, input: AssessmentInput, signal?: AbortSignal) =>
-  presentationRequest<AssessmentResponse>({ url: `${base(scope)}/slides/assess`, method: 'POST', data: input, signal });
+  presentationRequest<AssessmentResponse>({
+    url: `${base(scope)}/slides/assess`, method: 'POST', data: input,
+    params: input.style ? undefined : { compositeSlides: true }, signal,
+  });
 export const submitGeneration = (scope: WorkspaceScope, input: GenerationRequest, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/generate`, method: 'POST', data: input, skipTransportRetry: input.task === 'slides', params: input.task === 'slides' && !input.style ? { compositeSlides: true } : undefined, signal });
 export const getJob = (scope: WorkspaceScope, id: string, signal?: AbortSignal) =>

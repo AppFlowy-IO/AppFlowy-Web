@@ -1,4 +1,5 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, renderHook } from '@testing-library/react';
+import { Fragment } from 'react';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
@@ -9,6 +10,7 @@ import { FieldType, FilterType } from '@/application/database-yjs/database.type'
 import * as history from '@/application/database-yjs/history';
 import { createViewConditionsOverlay } from '@/application/database-yjs/view-conditions-overlay';
 import { DatabaseViewLayout, YDatabase, YDatabaseView, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import { desktopReminderButton, FreshDesktopReminder } from '@/components/feature-prompts/__tests__/desktopReminder';
 
 import { useSaveDrillAsView } from '../useSaveDrillAsView';
 
@@ -72,7 +74,8 @@ function createViewUpdate(databaseDoc: YDoc, viewId: string): number[] {
   return Array.from(Y.encodeStateAsUpdate(serverDoc, stateVector));
 }
 
-function setup(drillFilters: Record<string, unknown>[], containerViewId: string | null = 'container') {
+function setup(drillFilters: Record<string, unknown>[], containerViewId: string | null = 'container', withReminder = false) {
+  const Reminder = withReminder ? FreshDesktopReminder : Fragment;
   const fixture = createDrillFixture();
   const fieldSettings = fixture.view.get(YjsDatabaseKey.field_settings) as unknown as Y.Map<Y.Map<unknown>>;
   const setting = new Y.Map<unknown>();
@@ -132,7 +135,7 @@ function setup(drillFilters: Record<string, unknown>[], containerViewId: string 
         containerViewId,
         onClose,
       }),
-    { wrapper: ({ children }) => <DatabaseWrapper value={context}>{children}</DatabaseWrapper> }
+    { wrapper: ({ children }) => <Reminder><DatabaseWrapper value={context}>{children}</DatabaseWrapper></Reminder> }
   );
 
   const savedView = () =>
@@ -192,6 +195,21 @@ describe('useSaveDrillAsView', () => {
     expect(plain(fixture.view, YjsDatabaseKey.filters)).toEqual([]);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(navigateToView).toHaveBeenCalledWith(NEW_VIEW_ID);
+  });
+
+  it.each(['cancel', 'continue'] as const)('waits for %s before saving the drill as a view', async (choice) => {
+    const { result, createDatabaseView, savedView, onClose } = setup([], 'container', true);
+    let saving!: Promise<string | null>;
+
+    act(() => { saving = result.current('Drill results'); });
+    const button = await desktopReminderButton(choice);
+
+    expect(createDatabaseView).not.toHaveBeenCalled();
+    expect(savedView()).toBeUndefined();
+    fireEvent.click(button);
+    await act(async () => { expect(await saving).toBe(choice === 'cancel' ? null : NEW_VIEW_ID); });
+    expect(createDatabaseView).toHaveBeenCalledTimes(choice === 'cancel' ? 0 : 1);
+    expect(onClose).toHaveBeenCalledTimes(choice === 'cancel' ? 0 : 1);
   });
 
   it('appends the global and category filters to an And root', async () => {

@@ -319,6 +319,11 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               </Notice>
             )
           )}
+          {!!scene?.sourceWarnings?.length && (
+            <Notice>
+              <span className='max-h-20 overflow-y-auto'>{scene.sourceWarnings.join(' ')}</span>
+            </Notice>
+          )}
           <div className='ps-preview-layout'>
             <nav className='ps-thumbnails' aria-label='Slides'>
               {plan.slides.map((s, i) => (

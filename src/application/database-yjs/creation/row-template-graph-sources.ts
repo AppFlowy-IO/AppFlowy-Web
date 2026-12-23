@@ -1,8 +1,9 @@
 import * as Y from 'yjs';
 
 import { atomicRead } from '@/application/atomic-creation';
+import { convertAnchoredViewsToArray } from '@/application/database-yjs/row-placements-doc';
 import { readCollabStates } from '@/application/services/js-services/http/collab-api';
-import { Types, View } from '@/application/types';
+import { Types, View, YDatabase } from '@/application/types';
 import { isEmbeddedDatabaseViewWithoutChildren } from '@/application/view-utils';
 
 import {
@@ -204,6 +205,11 @@ export class TemplateSources {
     );
 
     try {
+      const root = doc.getMap('data').get('database');
+
+      // This document is a private copy. A copy of a Database lists the rows of every view, so
+      // an anchored view is written out as an array before the copy is read as plain data.
+      if (root instanceof Y.Map) doc.transact(() => convertAnchoredViewsToArray(root as unknown as YDatabase));
       const archive = captureDatabaseArchive(doc, id);
       const after = await this.restore(id);
 

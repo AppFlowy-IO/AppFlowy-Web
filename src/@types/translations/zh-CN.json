@@ -2768,6 +2768,7 @@
     "menuName": "时间线"
   },
   "presentationErrors": {
+    "settingsUnavailable": "无法加载演示文稿设置。你可以继续操作，但对设置的更改不会保存。",
     "accountingUnavailable": "暂时无法查询 AI 剩余额度。请几分钟后重试。",
     "fileInvalid": "无法显示此演示文稿，请尝试重新打开。",
     "templateInvalid": "无法导入此模板，请选择有效的 .pptx 或 .potx 文件。",

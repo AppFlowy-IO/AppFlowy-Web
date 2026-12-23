@@ -187,8 +187,10 @@ function DatabaseRowModal({
                       setDuplicateLoading(true);
                       try {
                         if (!(await prepare()) || currentRow.current !== rowId) return;
-                        await duplicateRow?.(rowId);
-                        if (currentRow.current === rowId) closeImmediately();
+                        const copy = await duplicateRow?.(rowId);
+
+                        // `null`: the person cancelled the copy.
+                        if (copy !== null && currentRow.current === rowId) closeImmediately();
                       } catch (error) {
                         toast.error(error instanceof Error ? error.message : t('error.generalError'));
                       } finally {

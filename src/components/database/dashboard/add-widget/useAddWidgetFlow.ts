@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
@@ -26,6 +27,8 @@ import {
   YDoc,
   YjsDatabaseKey,
 } from '@/application/types';
+import { runAfterFeaturePrompt } from '@/components/feature-prompts/FeaturePromptProvider';
+import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { getWorkspacePlanPolicy } from '@/application/workspace-plan-policy';
 import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { getErrorMessage } from '@/utils/errors';
@@ -113,6 +116,7 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
   bindFlowView: (api: AddFlowViewApi | null) => void;
 } {
   const { t } = useTranslation();
+  const confirmViewCreation = useAnchoredViewPrompt();
   const latest = useRef({ ...options, t });
 
   latest.current = { ...options, t };
@@ -289,6 +293,15 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
                 return effect.viewId;
               }
 
+              if (!(await confirmViewCreation())) {
+                if (sameScope() && layoutSwitches.current.get(effect.viewId) === switching) {
+                  handle?.dispatch({ type: 'layout_failed', viewId: effect.viewId, layout: previousLayout });
+                }
+
+                return undefined;
+              }
+
+              if (!sameScope() || layoutSwitches.current.get(effect.viewId) !== switching) return undefined;
               const viewId = await current.ownedViews.createWidgetView({
                 databaseId: current.hostDatabaseId,
                 anchorViewId: effect.viewId,
@@ -406,7 +419,7 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
           break;
       }
     },
-    [createDefaultView, label, nameFor, renameHostView, settingsRequests]
+    [confirmViewCreation, createDefaultView, label, nameFor, renameHostView, settingsRequests]
   );
 
   const runEffectRef = useRef(runEffect);
@@ -447,26 +460,34 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
       const current = latest.current;
 
       if (!current.canEnterEdit || startingRef.current || handle.getState().kind === 'creating') return;
-      const rows = current.getRows();
-      const widgetId = generateDashboardId('w');
+      const existingOnly = typeof navigator !== 'undefined' && !navigator.onLine;
+      const decision = existingOnly || confirmViewCreation();
 
-      const resolvedPlacement = resolveAddPlacement(rows, placement) ?? { type: 'new_row' as const };
+      runAfterFeaturePrompt(decision, () => {
+        if (!latest.current.canEnterEdit || latest.current.hostDoc !== current.hostDoc) return;
+        const rows = current.getRows();
+        const widgetId = generateDashboardId('w');
 
-      // The editor started building: Edit mode stays whatever the sync brings (R-MODE).
-      current.pinEditing();
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        handle.dispatch({ type: 'start', placement: resolvedPlacement, widgetId, spec: 'grid', existingOnly: true });
-        return;
-      }
+        const resolvedPlacement = resolveAddPlacement(rows, placement) ?? { type: 'new_row' as const };
 
-      startingRef.current = true;
-      void resolveSpec()
-        .then((spec) => handle.dispatch({ type: 'start', placement: resolvedPlacement, widgetId, spec }))
-        .finally(() => {
-          startingRef.current = false;
-        });
+        // After a dialog, this runs outside the click. Commit Edit mode before
+        // the synchronous Yjs row update can end automatic editing.
+        if (typeof decision === 'boolean') current.pinEditing();
+        else flushSync(current.pinEditing);
+        if (existingOnly) {
+          handle.dispatch({ type: 'start', placement: resolvedPlacement, widgetId, spec: 'grid', existingOnly: true });
+          return;
+        }
+
+        startingRef.current = true;
+        void resolveSpec()
+          .then((spec) => handle.dispatch({ type: 'start', placement: resolvedPlacement, widgetId, spec }))
+          .finally(() => {
+            startingRef.current = false;
+          });
+      });
     },
-    [handle, resolveSpec]
+    [confirmViewCreation, handle, resolveSpec]
   );
 
   const preload = useCallback(() => {
@@ -476,10 +497,16 @@ export function useAddWidgetFlow(options: UseAddWidgetFlowOptions): {
 
   const createInDatabase = useCallback(
     (databaseId: string, anchorViewId: string, layout: DatabaseViewLayout) => {
-      anchorsByDatabaseRef.current.set(databaseId, anchorViewId);
-      handle.dispatch({ type: 'create_in_database', databaseId, layout });
+      const source = handle.getState();
+
+      if (source.kind !== 'open') return;
+      runAfterFeaturePrompt(confirmViewCreation(), () => {
+        if (source !== handle.getState()) return;
+        anchorsByDatabaseRef.current.set(databaseId, anchorViewId);
+        handle.dispatch({ type: 'create_in_database', databaseId, layout });
+      });
     },
-    [handle]
+    [confirmViewCreation, handle]
   );
 
   const openSourcePanel = useCallback((widgetId: string) => latest.current.openSourcePanel(widgetId), []);

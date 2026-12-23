@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { expect } from '@playwright/test';
 
+import { more } from '../../support/image';
 import { fixtureHTML, test } from '../../support/integrations-server';
 
 const png = Buffer.from(
@@ -62,11 +63,11 @@ for (const stillInside of [true, false]) {
       await expect(toolbar).toHaveCSS('opacity', stillInside ? '1' : '0');
       if (!stillInside) await block.hover();
       await expect(toolbar).toHaveCSS('opacity', '1');
-      await block.getByRole('button', { name: 'Image options', exact: true }).click();
-
+      // Waits until the menu has grown open. Its rows move until then, and a click can miss.
+      const menu = await more(page);
       const downloading = page.waitForEvent('download');
 
-      await page.getByTestId('image-menu').getByRole('button', { name: 'Download', exact: true }).click();
+      await menu.getByRole('button', { name: 'Download', exact: true }).click();
       const download = await downloading;
 
       expect(download.suggestedFilename()).toBe('hover-image.png');

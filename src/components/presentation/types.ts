@@ -126,7 +126,7 @@ export interface ChartItem {
   }[];
 }
 export interface ChartFormat {
-  kind: 'bar' | 'column' | 'doughnut' | 'line' | 'stacked_bar' | 'column_line';
+  kind: 'bar' | 'column' | 'doughnut' | 'pie' | 'line' | 'stacked_bar' | 'column_line';
   name: string;
   series: { name: string; items: ChartItem[] }[];
 }
