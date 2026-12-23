@@ -295,6 +295,14 @@ for (const width of [1440, 390]) {
     await expect(row.getByRole('status')).toHaveText('Couldn’t save your feedback. Try again.');
     expect(await places()).toEqual(before);
     await expect(bad).toBeFocused();
+    // The focus opens the tooltip, which must not hide the message.
+    const message = (await row.getByRole('status').boundingBox())!;
+
+    await expect.poll(async () => {
+      const { y, height } = (await page.locator('[data-slot=tooltip-content]').boundingBox())!;
+
+      return y + height;
+    }).toBeLessThanOrEqual(message.y);
     await expect(good).toHaveAttribute('aria-pressed', 'true');
     expect(calls.errors).toEqual([]);
   });

@@ -1944,6 +1944,10 @@
     text-align: center;
     white-space: normal;
   }
+  /* The label is right above the buttons here, so their tooltips go above the label. */
+  .ps-feedback-tooltip {
+    translate: 0 -22px;
+  }
 }
 @media (max-width: 620px) {
   .ps-ppt-preview-popover .ps-preview-heading {

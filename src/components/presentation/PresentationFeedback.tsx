@@ -85,7 +85,7 @@ export default function PresentationFeedback({ workspaceId, id, version }: Versi
               <Icon size={16} fill={rating === value ? 'currentColor' : 'none'} />
             </Button>
           </TooltipTrigger>
-          <TooltipContent sideOffset={6} className='z-[1500]'>
+          <TooltipContent sideOffset={6} className='ps-feedback-tooltip z-[1500]'>
             {t(`presentation.feedback.${name}`)}
           </TooltipContent>
         </Tooltip>
