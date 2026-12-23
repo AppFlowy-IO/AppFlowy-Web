@@ -92,7 +92,7 @@ function createFixture() {
   return { field, rowDoc, wrapper };
 }
 
-function createCalendarFixture({ rowDocLoaded = true }: { rowDocLoaded?: boolean } = {}) {
+function createCalendarFixture({ rowDocLoaded = true, date = '2025-01-02', storedType = FieldType.RichText } = {}) {
   const calendarFieldId = 'calendar-field-id';
   const primaryFieldId = 'primary-field-id';
   const databaseDoc = new Y.Doc({ guid: databaseId }) as YDoc;
@@ -140,7 +140,7 @@ function createCalendarFixture({ rowDocLoaded = true }: { rowDocLoaded?: boolean
   sharedRoot.set(YjsEditorKey.database, database);
 
   const rowDoc = createRowDoc(rowId, databaseId, {
-    [calendarFieldId]: { fieldType: FieldType.RichText, data: '2025-01-02' },
+    [calendarFieldId]: { fieldType: storedType, data: date },
     [primaryFieldId]: { fieldType: FieldType.MultiSelect, data: 'title-option' },
   });
   const contextValue = {
@@ -231,6 +231,30 @@ describe('field-schema-aware selectors', () => {
     await waitFor(() => expect(result.current.events).toHaveLength(1));
     expect(result.current.failed).toBe(false);
     expect(result.current.emptyEvents).toEqual([]);
+  });
+
+  it.each(['2025-03-09', 'Nov 2, 2025', '1999-12-31'])(
+    'keeps the wall date of a converted date-only value (%s) without rewriting the row',
+    async (date) => {
+      const { wrapper, rowDoc } = createCalendarFixture({ date });
+      const before = Y.encodeStateAsUpdate(rowDoc);
+      const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+      const expected = new Date(date.includes('-') ? date + 'T00:00:00' : date);
+
+      await waitFor(() => expect(result.current.events[0]?.start).toEqual(expected));
+      expect(Y.encodeStateAsUpdate(rowDoc)).toEqual(before);
+    }
+  );
+
+  it.each([
+    [FieldType.RichText, '2025-01-02 00:00:00'],
+    [FieldType.RichText, '1735776000'],
+    [FieldType.DateTime, '1735776000'],
+  ] as const)('keeps an explicit instant from field %s with value %s', async (storedType, date) => {
+    const { wrapper } = createCalendarFixture({ date, storedType });
+    const { result } = renderHook(() => useCalendarEventsSelector(), { wrapper });
+
+    await waitFor(() => expect(result.current.events[0]?.start?.getTime()).toBe(1735776000000));
   });
 
   it('recomputes lazy calendar values and clears stale events for an incompatible target type', async () => {

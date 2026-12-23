@@ -21,6 +21,7 @@ import { BOARD_GROUPABLE_FIELD_TYPES, resolveDefaultBoardGroup } from '@/applica
 import { readBoardGroupCalculation } from '@/application/database-yjs/board-group-calculation';
 import { isUngroupedColumnHidden, resolveBoardColumnVisibility } from '@/application/database-yjs/board-visibility';
 import { createCalendarLayoutStore } from '@/application/database-yjs/calendar-layout';
+import { getStoredCellFieldType } from '@/application/database-yjs/cell.field-type';
 import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse';
 import { DateTimeCell, FormulaCell, RollupCell } from '@/application/database-yjs/cell.type';
 import { hasRowConditionData, invalidateRowConditionCache } from '@/application/database-yjs/condition-value-cache';
@@ -67,6 +68,7 @@ import {
   parseSelectOptionTypeOptions,
   SelectOption,
 } from '@/application/database-yjs/fields';
+import { calendarDateFromText } from '@/application/database-yjs/fields/date/desktop-parse';
 import {
   combineFilters,
   filterBy,
@@ -4900,14 +4902,20 @@ export function useDateFieldEventsSelector(fieldId: string) {
             rowId: row.id,
           });
         } else if (value) {
+          const localDay =
+            cell && getStoredCellFieldType(cell, fieldType) === FieldType.RichText
+              ? calendarDateFromText(cell.get(YjsDatabaseKey.data))
+              : undefined;
+          const start = localDay ?? getDate(value.data);
+
           newEvents.push({
             id: `${row.id}`,
-            start: getDate(value.data),
+            start,
             isRange: value.isRange || false,
             end:
               value.endTimestamp && value.isRange
                 ? getDate(value.endTimestamp)
-                : dayjs(getDate(value.data)).add(30, 'minute').toDate(),
+                : dayjs(start).add(30, 'minute').toDate(),
             title,
             allDay,
             rowId: row.id,
