@@ -11,7 +11,7 @@ import { templateUploadSizeMessage } from './presentation-policy';
 import type {
   Artifact, ArtifactPage, AssessmentInput, AssessmentResponse, DeckFeedback, GenerationRequest, JobStatus,
   MindMapStyle, PresentationScope, PresentationSession, PresentationStatus, ReviewedStyle,
-  ServerSlidePlan, SourceEnvelope, StoredSession, TemplateCandidate, VersionedId,
+  ServerSlidePlan, SlideHistoryPage, SourceEnvelope, StoredSession, TemplateCandidate, VersionedId,
 } from './server-contract';
 import type { DeckScene } from './server-scene';
 import type { MindMap } from './types';
@@ -164,6 +164,9 @@ export const getDeckFeedback = (scope: WorkspaceScope, id: string, version: numb
   presentationRequest<DeckFeedback>({ url: `${base(scope)}/artifacts/${segment(id)}/feedback`, params: { version }, signal });
 export const saveDeckFeedback = (scope: WorkspaceScope, id: string, { version, rating }: DeckFeedback) =>
   presentationRequest<DeckFeedback>({ url: `${base(scope)}/artifacts/${segment(id)}/feedback`, method: 'PUT', data: { version, rating } });
+
+export const listSlideHistory = (scope: PresentationScope, after?: string, limit = 30, signal?: AbortSignal) =>
+  presentationRequest<SlideHistoryPage>({ url: `${base(scope)}/slides/history`, params: { pageId: scope.pageId, after, limit }, signal });
 
 export const submitExport = (scope: WorkspaceScope, artifact: VersionedId, requestId: string, signal?: AbortSignal) =>
   presentationRequest<JobStatus>({ url: `${base(scope)}/download`, method: 'POST', data: { requestId, artifact }, signal }, 'export');

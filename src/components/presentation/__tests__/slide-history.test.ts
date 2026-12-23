@@ -1,0 +1,146 @@
+import type { AxiosRequestConfig } from 'axios';
+
+import { findEarlierSlides, readSlideHistory, type SlideHistoryRows } from '../slide-history';
+
+import type { SlideHistoryEntry } from '../server-contract';
+
+const mockRequest = jest.fn();
+
+jest.mock('@/application/services/js-services/http', () => ({ getAxiosInstance: () => ({ request: mockRequest }) }));
+jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => ({ generation: 0, userId: 'member' }),
+  isTokenSessionCurrent: () => true,
+}));
+
+const scope = { workspaceId: 'workspace', pageId: 'page' };
+const signal = new AbortController().signal;
+const refusal = (status: number, reason?: string) => ({
+  isAxiosError: true,
+  response: { status, headers: {}, data: reason ? { code: 1008, message: reason, reason, retryable: false } : '' },
+});
+
+/** A page with this many results. The server reads `limit` of them and leaves out what the member cannot read. */
+function serve(total: number, unreadable: number[] = [], prefix = 'cursor') {
+  mockRequest.mockImplementation(async ({ params }: AxiosRequestConfig) => {
+    if (params.after && !params.after.startsWith(prefix)) throw refusal(400, 'INVALID_CURSOR');
+    const start = params.after ? Number(params.after.slice(prefix.length)) : 0;
+    const read = Array.from({ length: total }, (_, index) => index).slice(start, start + params.limit);
+    const items = read.filter((index) => !unreadable.includes(index)).map((index): SlideHistoryEntry => ({
+      id: 'deck', version: total - index, latest: !index, title: 'Harbour café', slideCount: 7, pageIds: ['page'],
+      edit: false, own: true, createdAt: '2026-12-23T14:05:00Z',
+    }));
+
+    return { status: 200, headers: {}, data: { code: 0, data: { items, nextCursor: read.length === params.limit ? `${prefix}${start + params.limit}` : null } } };
+  });
+}
+
+const versions = ({ entries }: SlideHistoryRows) => entries.map((entry) => entry.version);
+const requests = () => mockRequest.mock.calls.splice(0).map(([config]) => config.params);
+const range = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => from - index);
+
+beforeEach(() => mockRequest.mockReset());
+
+describe('the first entries of a page with more than one result', () => {
+  test('two entries of this page are enough to tell', async () => {
+    serve(40);
+    expect(await findEarlierSlides(scope, signal)).toEqual([expect.objectContaining({ version: 40 }), expect.objectContaining({ version: 39 })]);
+    expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/api/presentation/workspace/slides/history', params: { pageId: 'page', after: undefined, limit: 2 }, signal,
+    }));
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([0, 1])('with %i results there is nothing earlier', async (total) => {
+    serve(total);
+    expect(await findEarlierSlides(scope, signal)).toBeUndefined();
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  test('entries that the member cannot read count neither as a result nor as the end', async () => {
+    serve(5, [0, 1, 2]);
+    expect(await findEarlierSlides(scope, signal)).toHaveLength(2);
+    expect(requests()).toEqual([
+      { pageId: 'page', after: undefined, limit: 2 },
+      { pageId: 'page', after: 'cursor2', limit: 100 },
+    ]);
+    serve(5, [0, 2, 3, 4]);
+    expect(await findEarlierSlides(scope, signal)).toBeUndefined();
+  });
+
+  test('a server without the route has no history, while any other failure leaves it open', async () => {
+    mockRequest.mockRejectedValue(refusal(404));
+    expect(await findEarlierSlides(scope, signal)).toBeUndefined();
+    for (const failure of [refusal(503), refusal(500, 'STORE_FAILED'), { isAxiosError: true }]) {
+      mockRequest.mockRejectedValue(failure);
+      expect(await findEarlierSlides(scope, signal)).toEqual([]);
+    }
+  });
+
+  test('an answer that nobody waits for any more tells nothing', async () => {
+    const closed = new AbortController();
+
+    mockRequest.mockImplementation(async () => {
+      closed.abort();
+      throw refusal(404);
+    });
+    await expect(findEarlierSlides(scope, closed.signal)).rejects.toThrow();
+  });
+});
+
+describe('the rows of the list', () => {
+  test('come in steps of 30 up to the end', async () => {
+    serve(62);
+    let rows = await readSlideHistory(scope, signal);
+
+    expect(versions(rows)).toEqual(range(62, 33));
+    rows = await readSlideHistory(scope, signal, rows);
+    expect(versions(rows)).toEqual(range(62, 3));
+    rows = await readSlideHistory(scope, signal, rows);
+    expect(versions(rows)).toEqual(range(62, 1));
+    expect(rows.after).toBeUndefined();
+    expect(requests()).toEqual([undefined, 'cursor30', 'cursor60'].map((after) => ({ pageId: 'page', after, limit: 30 })));
+  });
+
+  test('go on after a step in which the member can read nothing', async () => {
+    serve(70, range(59, 0));
+    expect(versions(await readSlideHistory(scope, signal))).toEqual(range(10, 1));
+    expect(mockRequest).toHaveBeenCalledTimes(3);
+    serve(30, range(29, 0));
+    expect(await readSlideHistory(scope, signal)).toEqual({ entries: [], after: undefined });
+  });
+
+  test('start again from the top when the cursor has expired', async () => {
+    serve(40);
+    const rows = await readSlideHistory(scope, signal);
+
+    serve(41, [], 'later');
+    const again = await readSlideHistory(scope, signal, rows);
+
+    expect(versions(again)).toEqual(range(41, 12));
+    expect(versions(await readSlideHistory(scope, signal, again))).toEqual(range(41, 1));
+  });
+
+  test('do not start again without end', async () => {
+    serve(40);
+    const rows = await readSlideHistory(scope, signal);
+
+    requests();
+    // Every cursor is refused, and the member can read nothing on the first page.
+    mockRequest.mockImplementation(async ({ params }: AxiosRequestConfig) => {
+      if (mockRequest.mock.calls.length > 9) throw refusal(503);
+      if (params.after) throw refusal(400, 'INVALID_CURSOR');
+      return { status: 200, headers: {}, data: { code: 0, data: { items: [], nextCursor: 'refused' } } };
+    });
+    await expect(readSlideHistory(scope, signal, rows)).rejects.toMatchObject({ code: 'INVALID_CURSOR' });
+    expect(requests().map(({ after }) => after)).toEqual(['cursor30', undefined, 'refused']);
+  });
+
+  test('report any other failure', async () => {
+    serve(40);
+    const rows = await readSlideHistory(scope, signal);
+
+    mockRequest.mockRejectedValue(refusal(503));
+    await expect(readSlideHistory(scope, signal, rows)).rejects.toMatchObject({ status: 503 });
+    await expect(readSlideHistory(scope, signal)).rejects.toMatchObject({ status: 503 });
+  });
+});

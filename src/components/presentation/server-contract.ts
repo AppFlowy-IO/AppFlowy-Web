@@ -140,6 +140,18 @@ export interface ArtifactSummary {
 export interface ArtifactPage { items: ArtifactSummary[]; nextCursor: string | null; }
 /** A member's own vote on one version of a deck. Null means no vote. */
 export interface DeckFeedback { version: number; rating: 'up' | 'down' | null; }
+/** One generated result of a page. It opens by `id` and `version`, also after a later one replaced it. */
+export interface SlideHistoryEntry extends VersionedId {
+  /** Whether its own deck shows this version now. A page can have several decks. */
+  latest: boolean;
+  title: string; slideCount: number; pageIds: string[]; createdAt: string;
+  /** Only selected slides of the version before were generated again. */
+  edit: boolean;
+  own: boolean;
+  /** This member's own vote. An older server does not send it. */
+  rating?: DeckFeedback['rating'];
+}
+export interface SlideHistoryPage { items: SlideHistoryEntry[]; nextCursor: string | null; }
 export interface PresentationSession {
   artifact: VersionedId | null; narrative: VersionedId | null; style: VersionedId | null;
   options: ServerGenerationOptions; mapStyle: MindMapStyle;
