@@ -69,6 +69,21 @@ it('focuses the database title when opening a page with no active editor', async
   await waitFor(() => expect(document.activeElement).toBe(title));
 });
 
+it('takes focus from the database dialog when the title finishes loading', async () => {
+  const { rerender } = render(<div role='dialog' tabIndex={-1} />);
+
+  screen.getByRole('dialog').focus();
+  rerender(
+    <div role='dialog' tabIndex={-1}>
+      {heading({}, true, true)}
+    </div>
+  );
+
+  const title = await screen.findByTestId('page-title-input');
+
+  expect(document.activeElement).toBe(title);
+});
+
 it.each(['input', 'button'])('leaves focus on the %s selected before the title loads', async (tag) => {
   const target = document.createElement(tag);
 

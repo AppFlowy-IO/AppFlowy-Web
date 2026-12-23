@@ -69,10 +69,12 @@ function TitleInput({
   const editor = useSlateStatic();
 
   useEffect(() => {
-    // The title loads lazily. A cell editor or restore dialog may already own the cursor.
-    if (autoFocus && !readOnly && document.activeElement === document.body) {
-      ReactEditor.toDOMNode(editor, editor).focus({ preventScroll: true });
-    }
+    if (!autoFocus || readOnly) return;
+    const title = ReactEditor.toDOMNode(editor, editor);
+
+    // Focus may still be on the body or the opening dialog's container.
+    // Leave it alone if a cell editor or restore control already has it.
+    if (document.activeElement?.contains(title)) title.focus({ preventScroll: true });
   }, [autoFocus, editor, readOnly]);
 
   useLayoutEffect(() => {

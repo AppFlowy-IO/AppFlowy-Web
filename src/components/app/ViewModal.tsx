@@ -606,7 +606,6 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       onClose={handleClose}
       fullWidth={true}
       keepMounted={false}
-      disableAutoFocus={true}
       // Comment controls use viewport coordinates and therefore portal to the
       // body. Relax focus enforcement only while an external comment surface
       // needs focus; otherwise the modal keeps its normal focus boundary.
