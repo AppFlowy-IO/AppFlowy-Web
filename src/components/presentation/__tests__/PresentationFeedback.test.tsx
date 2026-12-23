@@ -153,21 +153,24 @@ test.each([
   expect(pressed()).toEqual([]);
 });
 
-test('each version starts from its own vote, and late answers for the earlier one change nothing', async () => {
+test.each([
+  ['version', deck(4)],
+  ['deck', { ...deck(3), id: 'other' }],
+])('another %s starts from its own vote, and late answers for the earlier one change nothing', async (_case, next) => {
   const view = await open('up');
   const late = answer(save);
 
   fireEvent.click(thumb('Bad'));
   const stored = answer(load);
 
-  view.rerender(preview({ activeDeck: deck(4) }));
+  view.rerender(preview({ activeDeck: next }));
   expect(row()).toBeNull();
   await late.fail(new Error());
-  await stored.give(null, 4);
+  await stored.give(null, next.version);
   expect(pressed()).toEqual([]);
   expect(label()).toBe('Rate this presentation');
   fireEvent.click(thumb('Good'));
-  expect(save).toHaveBeenLastCalledWith('workspace', 'deck', { version: 4, rating: 'up' });
+  expect(save).toHaveBeenLastCalledWith('workspace', next.id, { version: next.version, rating: 'up' });
   await act(async () => undefined);
   expect(pressed()).toEqual(['Good presentation']);
 });
