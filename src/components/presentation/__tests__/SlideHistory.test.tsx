@@ -264,8 +264,13 @@ describe('an earlier version', () => {
     await open();
     fireEvent.click(button('Next slide'));
     expect(screen.getByText('2 / 3')).toBeTruthy();
+    const slides = screen.getByRole('navigation', { name: 'Slides' });
+    const slide = document.querySelector('.ps-preview-main')!;
+
+    slides.scrollTop = slides.scrollLeft = slide.scrollTop = 300;
     forget();
     await show('A shorter plan');
+    expect([slides.scrollTop, slides.scrollLeft, slide.scrollTop]).toEqual([0, 0, 0]);
     expect(title()).toBe('A shorter plan');
     expect(subtitle()).toBe('Earlier version · Dec 23, 9:02 AMBack to latest');
     expect(screen.getByText('1 / 2')).toBeTruthy();

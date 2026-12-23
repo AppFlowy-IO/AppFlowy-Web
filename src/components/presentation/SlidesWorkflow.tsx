@@ -181,8 +181,13 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     setDownloadError('');
     setDownloadUpgrade(false);
   }, [props.activeDeck?.id, props.activeDeck?.version]);
-  // Another deck starts at its first slide, before a frame of it is painted.
-  useLayoutEffect(() => setIndex(0), [activeDeck?.id, activeDeck?.version]);
+  // Another deck starts at its first slide and at the top, before a frame of it is painted.
+  useLayoutEffect(() => {
+    setIndex(0);
+    previewRef.current?.querySelectorAll('.ps-thumbnails, .ps-preview-main').forEach((element) => {
+      element.scrollTop = element.scrollLeft = 0;
+    });
+  }, [activeDeck?.id, activeDeck?.version]);
   const earlierSlides = useEarlierSlides(scope, stage === 'preview' ? history?.pageDeck : undefined);
   const selectedIndex = Math.min(index, Math.max(0, (plan?.slides.length ?? 1) - 1));
   const slide = plan?.slides[selectedIndex];
