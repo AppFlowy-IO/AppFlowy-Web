@@ -2,9 +2,12 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ReactComponent as DownloadIcon } from '@/assets/icons/download.svg';
+import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as TickIcon } from '@/assets/icons/tick.svg';
 import { ReactComponent as HistoryIcon } from '@/assets/icons/time.svg';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAppLocale } from '@/i18n/useAppLocale';
 
@@ -31,6 +34,8 @@ interface Props extends SlideHistoryActions {
   /** The newest entries, which are known before the list is read. */
   entries: SlideHistoryEntry[];
   shown: Version;
+  /** Missing while this member cannot download slides of this page. */
+  onDownload?: (entry: SlideHistoryEntry) => void;
 }
 
 /** A link button in a line of text, as large as that text. */
@@ -59,7 +64,7 @@ export function useEarlierSlides(scope?: PresentationScope, pageDeck?: Version):
   return due && known?.entries ? [] : known?.entries;
 }
 
-function useVersionDate(): (createdAt: string) => string {
+export function useVersionDate(): (createdAt: string) => string {
   const { i18n } = useTranslation();
   const appLocale = useAppLocale();
   // "en" does not say whose English: the browser decides between "23 Dec, 14:05" and "Dec 23, 2:05 PM".
@@ -120,6 +125,37 @@ export default function SlideHistory(props: Props) {
   );
 }
 
+/** What can be done with a version that is not opened first. */
+function VersionMenu({ label, container, onDownload }: {
+  label: string;
+  container?: Element | null;
+  onDownload: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant='ghost'
+          size='icon'
+          // A finger needs more room than the icon. Beside it, a tap opens the version.
+          className="relative mr-1 text-text-secondary before:absolute before:-inset-2 before:content-['']"
+          aria-label={label}
+        >
+          <MoreIcon aria-hidden='true' />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='end' container={container} className='z-[1500] min-w-[160px]'>
+        <DropdownMenuItem onSelect={onDownload}>
+          <DownloadIcon aria-hidden='true' />
+          {t('button.download')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function SlideHistoryList({
   scope,
   entries,
@@ -127,6 +163,7 @@ function SlideHistoryList({
   pageDeck,
   onOpen,
   onLatest,
+  onDownload,
   container,
   onClose,
 }: Props & { container?: Element | null; onClose: () => void }) {
@@ -222,9 +259,14 @@ function SlideHistoryList({
     setRead({ known: rows.after ? rows : undefined });
   }
 
-  function move(event: KeyboardEvent<HTMLElement>) {
-    const buttons = [...event.currentTarget.querySelectorAll('button')];
-    const index = buttons.findIndex((button) => button === document.activeElement);
+  // The keys of a menu come here as well, although it is not inside the list.
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    // Escape closes the menu or the list. The dialog around them would close with it, and also if one of them has just
+    // opened and does not listen yet.
+    if (event.key === 'Escape') event.stopPropagation();
+    if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([aria-haspopup])')];
+    const index = buttons.findIndex((button) => button.parentElement!.contains(document.activeElement));
     const targets: Record<string, number | undefined> = {
       ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1,
     };
@@ -244,42 +286,55 @@ function SlideHistoryList({
       collisionBoundary={container}
       collisionPadding={8}
       aria-label={t('presentation.history.list')}
-      className='ps-history z-[1500] max-h-[min(400px,var(--radix-popover-content-available-height))] w-[340px] max-w-[var(--radix-popover-content-available-width)] overflow-y-auto border border-border-primary p-2 text-text-primary'
+      className='ps-history z-[1500] max-h-[min(400px,var(--radix-popover-content-available-height))] w-[372px] max-w-[var(--radix-popover-content-available-width)] overflow-y-auto border border-border-primary p-2 text-text-primary'
       // Escape closes the list and not the dialog around it.
       onEscapeKeyDown={(event) => event.stopPropagation()}
-      onKeyDown={move}
+      onKeyDown={onKeyDown}
     >
       <ul>
         {rows.entries.map((entry) => {
           const key = versionKey(entry);
+          const date = formatDate(entry.createdAt);
           const isShown = isSameVersion(entry, shown);
           const Thumb = entry.rating === 'up' ? ThumbsUp : ThumbsDown;
           const problem = clicked?.key === key && clicked.state !== 'loading' ? clicked.state : undefined;
 
           return (
             <li key={key}>
-              <button type='button' aria-current={isShown || undefined} onClick={() => void show(entry)}>
-                <span className='ps-history-title'>
-                  <span title={entry.title}>{entry.title}</span>{' '}
-                  {entry.latest && entry.id === pageDeck.id && <span className='ps-tag'>{t('presentation.history.latest')}</span>}
-                </span>{' '}
-                <span className='ps-history-details'>
-                  {[
-                    t('presentation.deck.slideCount', { count: entry.slideCount }),
-                    formatDate(entry.createdAt),
-                    entry.edit && t('presentation.history.edited'),
-                    !entry.own && t('presentation.history.otherMember'),
-                  ].filter(Boolean).join(' · ')}
-                  {entry.rating && (
-                    <Thumb size={12} fill='currentColor' role='img' aria-label={t(`presentation.feedback.${entry.rating === 'up' ? 'good' : 'bad'}`)} />
+              <div className='ps-history-row'>
+                <button type='button' aria-current={isShown || undefined} onClick={() => void show(entry)}>
+                  <span className='ps-history-title'>
+                    <span title={entry.title}>{entry.title}</span>{' '}
+                    {entry.latest && entry.id === pageDeck.id && <span className='ps-tag'>{t('presentation.history.latest')}</span>}
+                  </span>{' '}
+                  <span className='ps-history-details'>
+                    {[
+                      t('presentation.deck.slideCount', { count: entry.slideCount }),
+                      date,
+                      entry.edit && t('presentation.history.edited'),
+                      !entry.own && t('presentation.history.otherMember'),
+                    ].filter(Boolean).join(' · ')}
+                    {entry.rating && (
+                      <Thumb size={12} fill='currentColor' role='img' aria-label={t(`presentation.feedback.${entry.rating === 'up' ? 'good' : 'bad'}`)} />
+                    )}
+                  </span>
+                  {clicked?.key === key && clicked.state === 'loading' ? (
+                    <span className={spinner} aria-hidden='true' />
+                  ) : (
+                    isShown && <TickIcon aria-hidden='true' />
                   )}
-                </span>
-                {clicked?.key === key && clicked.state === 'loading' ? (
-                  <span className={spinner} aria-hidden='true' />
-                ) : (
-                  isShown && <TickIcon aria-hidden='true' />
+                </button>
+                {onDownload && (
+                  <VersionMenu
+                    label={[t('button.more'), entry.title, date].join(' · ')}
+                    container={container}
+                    onDownload={() => {
+                      onClose();
+                      onDownload(entry);
+                    }}
+                  />
                 )}
-              </button>
+              </div>
               {problem && <p role='alert'>{t(`presentation.history.${problem}`)}</p>}
             </li>
           );

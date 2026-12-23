@@ -75,11 +75,13 @@ async function openPreview(page: Page) {
   }));
   await page.goto('/history-fixture');
   await expect(page.getByRole('heading', { name: titleOf(LATEST), level: 2 })).toBeVisible({ timeout: 30_000 });
+  const list = page.getByRole('dialog', { name: 'Presentation history' });
+
   return {
     errors,
+    list,
     button: page.getByRole('button', { name: 'History', exact: true }),
-    list: page.getByRole('dialog', { name: 'Presentation history' }),
-    rows: page.getByRole('dialog', { name: 'Presentation history' }).getByRole('listitem').getByRole('button'),
+    rows: list.locator('.ps-history-row > button:first-child'),
   };
 }
 

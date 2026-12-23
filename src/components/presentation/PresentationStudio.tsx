@@ -1274,12 +1274,12 @@ export default function PresentationStudio({
                   }}
                   exportReady={!!activeDeck?.version && !!status && canWrite}
                   initialAction={initialAction}
-                  onDownload={async (requestId, signal, onJob) => {
-                    if (!canWrite || !activeDeck?.version)
+                  onDownload={async (requestId, signal, onJob, deck = activeDeck) => {
+                    if (!canWrite || !deck?.version)
                       throw new Error(presentationMessage('editorNeeded'));
                     const result = await exportDeck(
                       scope,
-                      { id: activeDeck.id, version: activeDeck.version },
+                      { id: deck.id, version: deck.version },
                       requestId,
                       signal,
                       onJob

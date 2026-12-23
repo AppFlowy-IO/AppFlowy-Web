@@ -115,12 +115,12 @@ const forget = () => mockRequest.mockClear();
 const onClose = jest.fn();
 
 /** The dialog of a page as the app shows it. */
-function Page({ deck }: { deck?: SavedDeck }) {
+function Page({ deck, canWrite = true }: { deck?: SavedDeck; canWrite?: boolean }) {
   const [setup, setSetup] = useState(false);
 
   return (
     <PresentationShell setup={setup} preview onClose={onClose}>
-      <PresentationStudio workspaceId='workspace' userId='member' snapshot={page} canWrite initialDeck={deck} onSetupChange={setSetup} />
+      <PresentationStudio workspaceId='workspace' userId='member' snapshot={page} canWrite={canWrite} initialDeck={deck} onSetupChange={setSetup} />
     </PresentationShell>
   );
 }
@@ -134,14 +134,16 @@ const rows = () => [...list()!.querySelectorAll('li')].map(text);
 const told = (role: 'alert' | 'status') => list()!.querySelector<HTMLElement>(`[role='${role}']`);
 const title = () => text(document.querySelector('.ps-preview-title h2'));
 const subtitle = () => text(document.querySelector('.ps-preview-title p'));
-/** The row of a title. */
+/** The button that opens the version with this title. */
 const row = (name: string) => within(list()!).getByRole<HTMLButtonElement>('button', { name: (text) => text.startsWith(name) });
+/** These buttons of all rows. */
+const openers = () => [...list()!.querySelectorAll<HTMLButtonElement>('.ps-history-row > button:first-child')];
 
 /** Lets the page take in the answers that are there. */
 const settle = () => act(async () => undefined);
 
-async function open() {
-  render(<Page />);
+async function open(canWrite?: boolean) {
+  render(<Page canWrite={canWrite} />);
   await waitFor(() => expect(title()).toBe(results[0].title));
   await waitFor(() => expect(requests('/slides/history')).toHaveLength(1));
   await settle();
@@ -157,6 +159,22 @@ async function show(name: string) {
   fireEvent.click(row(name));
   await waitFor(() => expect(list()).toBeNull());
   await settle();
+}
+
+const dots = (name: string) => list()!.querySelector<HTMLButtonElement>(`[aria-label^='More · ${name} · ']`)!;
+const items = () => [...document.querySelectorAll<HTMLElement>('[role=menu] [role=menuitem]')];
+
+/** Opens the menu with the keyboard, because jsdom does not know the pointer events that open it. */
+async function openMenu(name: string) {
+  dots(name).focus();
+  fireEvent.keyDown(dots(name), { key: 'Enter' });
+  await waitFor(() => expect(items()).not.toEqual([]));
+}
+
+async function choose(name: string, action: 'Download') {
+  await openMenu(name);
+  fireEvent.click(items().find((item) => text(item) === action)!);
+  await waitFor(() => expect(items()).toEqual([]));
 }
 
 beforeAll(() => {
@@ -243,7 +261,7 @@ describe('a row', () => {
       'A shorter plan 2 slides · Dec 23, 9:02 AM · Edited',
       `First ideas 1 slide · Nov 30, ${thisYear - 1}, 4:30 PM`,
     ]);
-    expect(within(list()!).getAllByRole('button').map((item) => item.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
+    expect(openers().map((item) => item.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
     expect(within(row('Open in May')).getByRole('img', { name: 'Good presentation' })).toBeTruthy();
     expect(within(row('Budget')).getByRole('img', { name: 'Bad presentation' })).toBeTruthy();
     expect(within(row('A shorter plan')).queryByRole('img')).toBeNull();
@@ -630,11 +648,12 @@ test('a double click reads a version only once', async () => {
   expect(requests('/artifacts/deck')).toHaveLength(1);
 });
 
+const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+
 test('the arrows move over the rows, and Escape closes the list but not the presentation', async () => {
   await open();
   await openList();
-  const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
-  const focused = () => within(list()!).getAllByRole('button').findIndex((item) => item === document.activeElement);
+  const focused = () => openers().findIndex((item) => item === document.activeElement);
 
   await waitFor(() => expect(focused()).toBe(0));
   for (const [key, index] of [['ArrowDown', 1], ['ArrowDown', 2], ['ArrowDown', 2], ['ArrowUp', 1], ['End', 2], ['Home', 0], ['ArrowUp', 0]] as const) {
@@ -643,12 +662,164 @@ test('the arrows move over the rows, and Escape closes the list but not the pres
     expect(focused()).toBe(index);
   }
 
+  // Tab leads to the three dots of a row. The arrows go on from that row.
+  dots('First ideas').focus();
+  press('ArrowUp');
+  expect(focused()).toBe(1);
   press('Escape');
   await waitFor(() => expect(list()).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(history()));
   expect(onClose).not.toHaveBeenCalled();
   press('Escape');
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test('Escape does not close the presentation while a new menu does not listen yet', async () => {
+  const listen = document.addEventListener.bind(document);
+
+  await open();
+  await openList();
+  const deaf = jest.spyOn(document, 'addEventListener').mockImplementation((type: string, ...rest: [EventListener]) => {
+    if (type !== 'keydown') listen(type, ...rest);
+  });
+
+  await openMenu('A shorter plan');
+  deaf.mockRestore();
+  press('Escape');
+  expect(items()).toHaveLength(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('the three dots of a row', () => {
+  test('offer a download, and do not open the version', async () => {
+    await open();
+    await openList();
+    forget();
+    fireEvent.click(dots('A shorter plan'));
+    await openMenu('A shorter plan');
+    expect(items().map(text)).toEqual(['Download']);
+    press('Escape');
+    await waitFor(() => expect(items()).toEqual([]));
+    await waitFor(() => expect(document.activeElement).toBe(dots('A shorter plan')));
+    expect(mockRequest).not.toHaveBeenCalled();
+    expect(list()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test('are not there for a member who can only read the page', async () => {
+    await open(false);
+    await openList();
+    expect(list()!.querySelectorAll('[aria-haspopup=menu]')).toHaveLength(0);
+  });
+
+  test('say which version they are for', async () => {
+    await open();
+    await openList();
+    expect(dots('A shorter plan').getAttribute('aria-label')).toBe('More · A shorter plan · Dec 23, 9:02 AM');
+  });
+});
+
+describe('a download from the list', () => {
+  const dialog = () => document.querySelector('.ps-download-dialog');
+  const start = (name = 'Download PowerPoint (.pptx)') => {
+    fireEvent.click(button(name));
+    return settle();
+  };
+
+  const downloads = () => requests('/download').filter(({ method }) => method === 'POST').map(({ data }) => [data.artifact.version, data.requestId]);
+
+  test('is for the version of its row, while the one on the screen stays', async () => {
+    let id = 0;
+    const ids = jest.spyOn(crypto, 'randomUUID').mockImplementation(() => `0-0-0-0-${++id}`);
+    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const files = () => click.mock.instances.map((link) => (link as unknown as HTMLAnchorElement).download);
+    let answer: () => unknown = () => { throw refusal(503); };
+
+    Object.assign(URL, { createObjectURL: () => 'blob:file', revokeObjectURL: () => undefined });
+    instead = (path) => (path === '/download' ? answer() : undefined);
+    try {
+      await open();
+      await openList();
+      await choose('A shorter plan', 'Download');
+      expect(list()).toBeNull();
+      expect(title()).toBe('Open in May');
+      expect(text(dialog())).toContain('A shorter plan · Dec 23, 9:02 AM');
+      await start();
+      // The first request may have reached the server. The next one must not count as a second export.
+      answer = () => ({ id: 'export', kind: 'export', state: 'succeeded' });
+      await start('Retry download');
+      expect(downloads()).toEqual([[2, '0-0-0-0-1'], [2, '0-0-0-0-1']]);
+      expect(files()).toEqual(['A shorter plan.pptx']);
+      await waitFor(() => expect(dialog()).toBeNull());
+      expect(title()).toBe('Open in May');
+
+      // The button above the slides is for the version on the screen again.
+      fireEvent.click(button('Export PPTX'));
+      expect(text(dialog())).not.toContain('A shorter plan');
+      await start();
+      expect(downloads().at(-1)).toEqual([3, '0-0-0-0-2']);
+      expect(files().at(-1)).toBe('Open in May.pptx');
+    } finally {
+      ids.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  test('of the version on the screen is the same as with the button above the slides', async () => {
+    await open();
+    await openList();
+    await choose('Open in May', 'Download');
+    const shown = text(dialog());
+
+    fireEvent.click(button('Back to preview'));
+    await waitFor(() => expect(dialog()).toBeNull());
+    fireEvent.click(button('Export PPTX'));
+    expect(text(dialog())).toBe(shown);
+  });
+
+  test('starts anew for another version after a failure', async () => {
+    let id = 0;
+    const ids = jest.spyOn(crypto, 'randomUUID').mockImplementation(() => `0-0-0-0-${++id}`);
+
+    instead = (path) => { if (path === '/download') throw refusal(503); };
+
+    try {
+      await open();
+      for (const name of ['A shorter plan', 'First ideas']) {
+        await openList();
+        await choose(name, 'Download');
+        expect(text(dialog())).not.toContain('Try again later');
+        await start();
+        expect(text(dialog())).toContain('Try again later');
+        fireEvent.click(button('Back to preview'));
+        await waitFor(() => expect(dialog()).toBeNull());
+      }
+
+      expect(downloads()).toEqual([[2, '0-0-0-0-1'], [1, '0-0-0-0-2']]);
+    } finally {
+      ids.mockRestore();
+    }
+  });
+
+  test('counts the slides of that version for the limit of a free workspace', async () => {
+    const limit = () => text(dialog())!.includes('for a deck of at most 2 slides');
+
+    instead = (path) => (path === '/status' ? {
+      ...serve({ url: '/api/presentation/workspace/status' }) as object, plan: 'free', isPro: false, exportAvailable: true, maxExportSlides: 2,
+    } : undefined);
+    await open();
+    for (const [name, limited] of [['Open in May', true], ['A shorter plan', false]] as const) {
+      await openList();
+      await choose(name, 'Download');
+      expect(limit()).toBe(limited);
+      await start();
+      expect(limit()).toBe(limited);
+      fireEvent.click(button('Back to preview'));
+      await waitFor(() => expect(dialog()).toBeNull());
+    }
+
+    expect(downloads().map(([version]) => version)).toEqual([2]);
+  });
 });
 
 test('every text of the history has a translation', async () => {
@@ -668,10 +839,10 @@ test('every text of the history has a translation', async () => {
     await waitFor(() => expect(within(shown()).queryByRole('status')).toBeNull());
     expect(untranslated(shown())).toEqual([]);
     results = results.filter((entry) => entry.version !== 2);
-    fireEvent.click(within(shown()).getAllByRole('button')[1]);
+    fireEvent.click(openers()[1]);
     await within(shown()).findByRole('alert');
     expect(untranslated(shown())).toEqual([]);
-    fireEvent.click(within(shown()).getAllByRole('button')[2]);
+    fireEvent.click(openers()[2]);
     await screen.findByRole('button', { name: '«Back to latest»' });
     expect(untranslated(screen.getByRole('heading', { level: 2 }).parentElement!)).toEqual([]);
     expect(untranslated(actions())).toEqual([]);

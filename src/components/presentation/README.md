@@ -59,6 +59,9 @@ with its own deck. **Regenerate** shows the settings of the version on the scree
 replaces the deck that the page opens with: Cloud refuses a result for a version that is no longer
 the current one.
 
+The three dots of an entry open a menu. **Download** opens the dialog of **Export PPTX** for that
+version without showing it.
+
 The list costs nothing until it opens. Once the deck is on the screen, one question for two entries
 tells whether there is anything earlier, and nothing waits for the answer. With one result, or on an
 older server that answers 404, the button stays hidden. The list reads 30 entries at a time while it

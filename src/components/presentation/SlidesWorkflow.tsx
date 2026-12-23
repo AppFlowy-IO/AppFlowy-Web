@@ -26,8 +26,8 @@ import { presenterNotes, savedDeckScene } from './server-scene';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
-import { isSameVersion } from './slide-history';
-import SlideHistory, { EarlierVersion, useEarlierSlides, type SlideHistoryActions } from './SlideHistory';
+import { isSameVersion, type Version } from './slide-history';
+import SlideHistory, { EarlierVersion, useEarlierSlides, useVersionDate, type SlideHistoryActions } from './SlideHistory';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
 import {
@@ -45,7 +45,7 @@ import {
 import { Action, Notice, SourceLinks } from './ui';
 import { usePresentationFullscreen } from './usePresentationFullscreen';
 
-import type { JobStatus } from './server-contract';
+import type { JobStatus, SlideHistoryEntry } from './server-contract';
 
 /** The exact source and settings assessed for one Generate click. */
 export interface PreparedSlideGeneration {
@@ -101,7 +101,9 @@ export interface SlidesWorkflowProps {
   onDownload?: (
     requestId: string,
     signal: AbortSignal,
-    onJob?: (job: JobStatus) => void
+    onJob?: (job: JobStatus) => void,
+    /** Another version than the one on the screen. */
+    version?: Version
   ) => Promise<{ blob: Blob; fileName: string }>;
   initialAction?: DeckAction;
   scope?: { workspaceId: string; pageId: string; userId?: string };
@@ -144,6 +146,9 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const [index, setIndex] = useState(0);
   const [presenting, setPresenting] = useState(initialAction === 'present');
   const [downloadOpen, setDownloadOpen] = useState(initialAction === 'download');
+  // The version from the history that the download is for. Without it, it is for the one on the screen.
+  const [chosen, setChosen] = useState<SlideHistoryEntry>();
+  const formatDate = useVersionDate();
   const [notice, setNotice] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
@@ -176,6 +181,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     return { details, references: numberSlideSources(plan, details, identities, t) };
   }, [stage, plan, sourceSnapshot, savedCitations, t]);
 
+  const { id: downloadId, version: downloadVersion } = chosen ?? activeDeck ?? {};
+
   useEffect(() => () => downloadController.current?.abort(), []);
   useEffect(() => {
     downloadController.current?.abort();
@@ -183,7 +190,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
     setDownloading(false);
     setDownloadError('');
     setDownloadUpgrade(false);
-  }, [props.activeDeck?.id, props.activeDeck?.version]);
+  }, [downloadId, downloadVersion]);
   // Another deck starts at its first slide and at the top, before a frame of it is painted.
   useLayoutEffect(() => {
     setIndex(0);
@@ -236,9 +243,15 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
 
   const exportLimit = props.maxExportSlides;
   const freeExportBlocked = props.isPro === false &&
-    (props.exportAvailable === false || (exportLimit !== undefined && (plan?.slides.length ?? 0) > exportLimit));
+    (props.exportAvailable === false || (exportLimit !== undefined && (chosen?.slideCount ?? slideCount) > exportLimit));
   const exportMessage = exportLimit === undefined
     ? t('presentation.download.freeLimit') : t('presentation.download.freeLimitSlides', { count: exportLimit });
+
+  function openDownload(version?: SlideHistoryEntry) {
+    setChosen(version && activeDeck && !isSameVersion(version, activeDeck) ? version : undefined);
+    setDownloadOpen(true);
+    setNotice('');
+  }
 
   function closeDownload() {
     downloadController.current?.abort();
@@ -268,14 +281,14 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       const result = await onDownload(requestId, controller.signal, (job) => {
         // An earlier deck's cancellation can arrive after a new download has started.
         if (retryId.current === requestId && (job.state === 'failed' || job.state === 'canceled')) retryId.current = undefined;
-      });
+      }, chosen);
 
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(result.blob);
       const link = document.createElement('a');
 
       link.href = url;
-      link.download = exportFileName(plan?.title ?? '', result.fileName);
+      link.download = exportFileName((chosen ?? plan)?.title ?? '', result.fileName);
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
       retryId.current = undefined;
@@ -314,7 +327,13 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
             </div>
             <div className='ps-preview-actions' role='group' aria-label={t('presentation.deck.actions')}>
               {history && scope && activeDeck && earlierSlides && (
-                <SlideHistory {...history} scope={scope} entries={earlierSlides} shown={activeDeck} />
+                <SlideHistory
+                  {...history}
+                  scope={scope}
+                  entries={earlierSlides}
+                  shown={activeDeck}
+                  onDownload={exportReady ? openDownload : undefined}
+                />
               )}
               <Button
                 variant='outline'
@@ -327,10 +346,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               <Button
                 variant='outline'
                 disabled={!exportReady}
-                onClick={() => {
-                  setDownloadOpen(true);
-                  setNotice('');
-                }}
+                onClick={() => openDownload()}
               >
                 <DownloadIcon className='h-4 w-4' aria-hidden='true' />
                 {t('presentation.deck.export')}
@@ -440,7 +456,9 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           <h2>{t(!lab && !exportReady ? 'presentation.download.unavailable' : 'presentation.download.title')}</h2>
           <p>{t(!lab && !exportReady ? 'presentation.download.accessNeeded' : 'presentation.download.description')}</p>
           {!exportReady && <Notice>{t('presentation.download.reload')}</Notice>}
-          {style.compatibilityWarnings?.map((w) => (
+          {chosen && <p>{chosen.title} · {formatDate(chosen.createdAt)}</p>}
+          {!chosen && style.compatibilityWarnings?.map((w) => (
+
             <Notice key={w}>{w}</Notice>
           ))}
           {!downloadError && freeExportBlocked && (
