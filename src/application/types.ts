@@ -2121,6 +2121,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** Database heading mentions. The envelope is valid only while its text matches the page name. */
+  title_rich_text?: string;
+
   /** The database_id that this view is linked to. */
   database_id?: string;
 

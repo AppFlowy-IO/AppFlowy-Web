@@ -573,7 +573,8 @@ function DatabaseView(props: DatabaseViewProps) {
         <>
           <ViewMetaPreview
             {...pageMeta}
-            readOnly={props.readOnly}
+            databaseTitleContext={props}
+            readOnly={props.readOnly || props.canWrite === false}
             updatePage={props.updatePage}
             updatePageIcon={props.updatePageIcon}
             updatePageName={props.updatePageName}
