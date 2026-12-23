@@ -68,13 +68,13 @@ export function visibleResponse(
 
     // A freshly projected form can have fewer options than the open draft.
     if (
-      question.options &&
+      question.kind === 'single_select' &&
       value?.kind === 'single_select' &&
-      !question.options.map((o) => o.id).includes(value.option_id ?? '')
+      !(question.options ?? []).map((o) => o.id).includes(value.option_id ?? '')
     ) {
       value = initial;
-    } else if (question.options && value?.kind === 'multi_select') {
-      const choices = new Set(question.options.map((o) => o.id));
+    } else if (question.kind === 'multi_select' && value?.kind === 'multi_select') {
+      const choices = new Set((question.options ?? []).map((o) => o.id));
 
       value = { ...value, option_ids: value.option_ids.filter((id) => choices.has(id)) };
     }

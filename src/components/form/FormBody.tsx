@@ -210,11 +210,13 @@ export function FormBody({
 
     // A respondent may be working from an older schema. Keep compatible
     // answers but require review before a second submission.
-    const reviewNewSchema = async (current: Record<string, FormAnswerValue>) => {
+    const reviewNewSchema = async () => {
       const latest = await refreshSchema?.().catch(() => undefined);
 
       if (!latest) return false;
-      setAnswers(visibleResponse(latest.questions, current, defaultAnswer).answers);
+      // Use the state after the upload queue settled, including successful
+      // siblings of a rejected attachment. Reusing the initial draft uploads twice.
+      setAnswers((current) => visibleResponse(latest.questions, current, defaultAnswer).answers);
       setFieldErrors({});
       submittingRef.current = false;
       setSubmitState({ kind: 'error', message: 'The form changed. Review the updated questions before submitting again.' });
@@ -245,7 +247,7 @@ export function FormBody({
       const res: FormSubmitResponse = await submitPublicForm(token, payload, idempotencyKey);
 
       if (res.kind === 'invalid') {
-        if (await reviewNewSchema(uploadedAnswers)) return;
+        if (await reviewNewSchema()) return;
         submittingRef.current = false;
         reportFieldErrors(res.field_errors);
         setSubmitState({ kind: 'idle' });
@@ -269,7 +271,7 @@ export function FormBody({
     } catch (err) {
       const publicError = err as Partial<PublicFormAPIError>;
 
-      if (publicError.publicCode === 'invalid_answers' && await reviewNewSchema(answers)) return;
+      if (publicError.publicCode === 'invalid_answers' && await reviewNewSchema()) return;
       const retryAfterSecs = publicError.retryAfterSecs;
       const hasRetryDelay = typeof retryAfterSecs === 'number' && Number.isFinite(retryAfterSecs) && retryAfterSecs > 0;
       const showRetryCountdown = hasRetryDelay && publicError.publicCode !== 'user_rate_limited';

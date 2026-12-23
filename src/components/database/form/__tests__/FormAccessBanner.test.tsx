@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { FormAccessBanner } from '../FormAccessBanner';
 import { FormShareState } from '../useFormShare';
@@ -39,6 +39,17 @@ function shareState(overrides: Partial<FormShareState> = {}): FormShareState {
 }
 
 describe('FormAccessBanner', () => {
+  it('blocks publishing a broken rule but lets the owner disable the link', () => {
+    const state = shareState();
+
+    mockUseFormShareContext.mockReturnValue(state);
+    render(<FormAccessBanner brokenQuestion={2} />);
+    expect(screen.getByRole('alert').textContent).toContain('question 2');
+    expect(screen.queryByText('Change')).toBeNull();
+    fireEvent.click(screen.getByText('Close form'));
+    expect(state.setTier).toHaveBeenCalledWith('closed');
+  });
+
   it('does not present an active share as healthy when its respondent URL is invalid', () => {
     mockUseFormShareContext.mockReturnValue(shareState({ resolveShareUrl: () => '' }));
 
