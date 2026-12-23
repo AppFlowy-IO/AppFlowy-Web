@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 
 import {
+  DatabaseViewLayout,
   YDatabase,
   YDatabaseCalendarLayoutSetting,
   YDatabaseLayoutSettings,
@@ -10,6 +11,18 @@ import {
 } from '@/application/types';
 
 import { CalendarLayout, CalendarLayoutSetting } from './database.type';
+
+import type { DatabaseContextState } from './context';
+
+// Only event actions may lift the mobile presentation restriction. A grid
+// or a different tab must never inherit the calendar's write access.
+export function canEditCalendarEvents(
+  { readOnly, canWrite, canEditMobileCalendar }: Pick<DatabaseContextState, 'readOnly' | 'canWrite' | 'canEditMobileCalendar'>,
+  layout: DatabaseViewLayout | null
+) {
+  if (readOnly === false) return canWrite !== false;
+  return layout === DatabaseViewLayout.Calendar && canWrite === true && canEditMobileCalendar === true;
+}
 
 function integer(value: unknown, min: number, max: number): number | undefined {
   if (typeof value !== 'number' && typeof value !== 'bigint') return undefined;

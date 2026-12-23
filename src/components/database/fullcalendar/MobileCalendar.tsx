@@ -10,11 +10,11 @@ import {
   useCreateCalendarEvent,
   useDatabaseContext,
   useFieldSelector,
-  useReadOnly,
 } from '@/application/database-yjs';
+import { canEditCalendarEvents } from '@/application/database-yjs/calendar-layout';
 import { useUpdateStartEndTimeCells } from '@/application/database-yjs/dispatch/cell';
 import { useDatabaseHistory } from '@/application/database-yjs/history';
-import { YjsDatabaseKey } from '@/application/types';
+import { DatabaseViewLayout, YjsDatabaseKey } from '@/application/types';
 import { dateToUnixTimestamp } from '@/utils/time';
 
 import { dateKey, monthAgenda, moveCalendarEvent } from './mobileDates';
@@ -24,13 +24,13 @@ const fullDate = (date: Dayjs) => date.toDate().toLocaleDateString(undefined, { 
 
 export function MobileCalendar() {
   const { t } = useTranslation();
-  const { navigateToRow, canWrite, canEditMobileCalendar, onRendered } = useDatabaseContext();
-  const readOnly = useReadOnly();
+  const context = useDatabaseContext();
+  const { navigateToRow, onRendered } = context;
   const setting = useCalendarLayoutSetting();
   const fieldId = setting?.fieldId ?? '';
   const { field } = useFieldSelector(fieldId);
   const editable =
-    ((!readOnly && canWrite !== false) || (canEditMobileCalendar && canWrite)) &&
+    canEditCalendarEvents(context, DatabaseViewLayout.Calendar) &&
     !!field &&
     Number(field.get(YjsDatabaseKey.type)) === FieldType.DateTime;
   const { events, emptyEvents, loading, failed, retry } = useCalendarEventsSelector();

@@ -14,6 +14,7 @@ import {
   useMoveCardDispatch,
   useNewFormQuestionDispatch,
   useNewPropertyDispatch,
+  useNewRowDispatch,
   useSwitchPropertyType,
   useUpdateCellDispatch,
   useUpdateDatabaseLayout,
@@ -707,6 +708,36 @@ describe('database history production dispatch policies', () => {
     expect(getSelectOptionIds(selectField)).toEqual(['cell-option']);
     expect(columns.toJSON().map(({ id }) => id)).toEqual(['cell-option']);
     expect(getCellData(rowDoc)).toBe('cell-option');
+  });
+
+  it.each([
+    { canWrite: true, canEditMobileCalendar: true, allowed: true },
+    { canWrite: true, canEditMobileCalendar: false, allowed: false },
+    { canWrite: false, canEditMobileCalendar: true, allowed: false },
+  ])('limits mobile creation to authorized calendar events ($canWrite, $canEditMobileCalendar)', async ({
+    canWrite, canEditMobileCalendar, allowed,
+  }) => {
+    const fixture = createFixture([[fieldId, createField(fieldId, FieldType.DateTime)]]);
+    const createRow = jest.fn().mockResolvedValue(new Y.Doc() as YDoc);
+
+    fixture.view.set(YjsDatabaseKey.layout, DatabaseViewLayout.Calendar);
+    updateCalendarLayoutSetting(fixture.view, { fieldId });
+    const hook = renderHook(() => ({ addEvent: useCreateCalendarEvent(), addRow: useNewRowDispatch() }), {
+      wrapper: createWrapper(fixture.databaseDoc, {}, { createRow, readOnly: true, canWrite, canEditMobileCalendar }),
+    });
+
+    await act(async () => {
+      await expect(hook.result.current.addRow({})).rejects.toThrow('no longer writable');
+      const event = hook.result.current.addEvent({ startTimestamp: '100', includeTime: false });
+
+      if (allowed) await expect(event).resolves.toBeTruthy();
+      else await expect(event).rejects.toThrow('no longer writable');
+    });
+    expect(fixture.rowOrders).toHaveLength(allowed ? 1 : 0);
+    if (allowed) {
+      void act(() => getOrCreateDatabaseHistoryManager(fixture.databaseDoc).undo());
+      expect(fixture.rowOrders).toHaveLength(0);
+    }
   });
 
   it('undoes and redoes first-event calendar setup and row insertion as one action', async () => {

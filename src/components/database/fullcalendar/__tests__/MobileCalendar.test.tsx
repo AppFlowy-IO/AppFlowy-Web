@@ -35,11 +35,16 @@ let mockReadOnly = true;
 let mockCalendarWrite = false;
 
 jest.mock('@/application/database-yjs', () => ({
-  useDatabaseContext: () => ({ navigateToRow: mockOpen, onRendered: mockRendered, canWrite: !mockReadOnly || mockCalendarWrite, canEditMobileCalendar: mockCalendarWrite }),
+  useDatabaseContext: () => ({
+    navigateToRow: mockOpen,
+    onRendered: mockRendered,
+    readOnly: mockReadOnly,
+    canWrite: !mockReadOnly || mockCalendarWrite,
+    canEditMobileCalendar: mockCalendarWrite,
+  }),
   useCalendarEventsSelector: () => mockData,
   useCalendarLayoutSetting: () => ({ fieldId: 'due', firstDayOfWeek: 1 }),
   useCreateCalendarEvent: () => mockCreate,
-  useReadOnly: () => mockReadOnly,
   useFieldSelector: () => ({ field: { get: () => 2 } }),
   FieldType: { DateTime: 2 },
 }));
