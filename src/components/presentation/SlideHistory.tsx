@@ -59,7 +59,8 @@ export function useEarlierSlides(scope?: PresentationScope, pageDeck?: Version):
     return () => controller.abort();
   }, [due, key, scope]);
 
-  return known?.entries;
+  // The rows from before another deck are out of date. That there are several stays true.
+  return due && known?.entries ? [] : known?.entries;
 }
 
 function useVersionDate(): (createdAt: string) => string {

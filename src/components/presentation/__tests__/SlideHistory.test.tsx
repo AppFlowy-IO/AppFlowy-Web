@@ -343,6 +343,31 @@ describe('an earlier version', () => {
     expect(row('The new plan').getAttribute('aria-current')).toBe('true');
   });
 
+  test('is also the version that a new result has just replaced, before the server has listed that result', async () => {
+    const answers: Array<(value?: unknown) => void> = [];
+    const regenerate = async () => {
+      fireEvent.click(button('Regenerate'));
+      await waitFor(() => expect(button('Regenerate presentation').disabled).toBe(false));
+      fireEvent.click(button('Regenerate presentation'));
+      await waitFor(() => expect(title()).toBe('The new plan'));
+    };
+
+    await open();
+    instead = (path) => (path === '/slides/history' ? new Promise((resolve) => { answers.push(resolve); }) : undefined);
+    await regenerate();
+    fireEvent.click(history()!);
+    // The rows that are known would show the replaced version as the latest.
+    expect(rows()).toEqual([]);
+    expect(text(told('status'))).toBe('Loading history…');
+    await act(async () => answers.forEach((give) => give()));
+    expect(rows().map((line) => line!.includes('Latest'))).toEqual([true, false, false, false]);
+    fireEvent.click(row('Open in May'));
+    await waitFor(() => expect(subtitle()).toBe('Earlier version · Dec 23, 2:05 PMBack to latest'));
+    await regenerate();
+    expect(requests('/generate').map(({ data }) => data.artifact.version)).toEqual([3, 4]);
+    await settle();
+  });
+
   test('does not make a new result replace the deck of a page that has changed', async () => {
     pageRevision = 'edited';
     await open();
