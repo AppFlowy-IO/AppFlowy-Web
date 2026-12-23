@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { Calendar } from '../FullCalendar';
+import { MobileCalendar } from '../MobileCalendar';
 
 const mockOpen = jest.fn();
 const mockCreate = jest.fn();
@@ -31,12 +32,17 @@ const mockData = {
   ],
   emptyEvents: [{ rowId: 'pending', title: 'Unscheduled task', allDay: true }],
 };
+let mockView = 'calendar';
+let mockWorkspace = 'team';
 let mockReadOnly = true;
 let mockCalendarWrite = false;
 
 jest.mock('@/application/database-yjs', () => ({
   useDatabaseContext: () => ({
     navigateToRow: mockOpen,
+    activeViewId: mockView,
+    workspaceId: mockWorkspace,
+    databasePageId: 'course',
     onRendered: mockRendered,
     readOnly: mockReadOnly,
     canWrite: !mockReadOnly || mockCalendarWrite,
@@ -61,6 +67,8 @@ jest.mock('../CalendarContent', () => ({ CalendarContent: () => null }));
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date(2026, 11, 18, 12));
   jest.clearAllMocks();
+  mockView = 'calendar';
+  mockWorkspace = expect.getState().currentTestName ?? 'team';
   mockReadOnly = true;
   mockCalendarWrite = false;
   mockData.loading = false;
@@ -94,6 +102,57 @@ it('browses a crowded day, a three-day range and an undated row without write co
   expect(screen.queryByText('Add event')).toBeNull();
   expect(screen.queryByLabelText(/Move/)).toBeNull();
   expect(screen.queryByText('Undo')).toBeNull();
+});
+
+it('returns to the selected day and scroll position once the agenda has loaded', () => {
+  const first = render(<Calendar />);
+
+  tap(/December 19, 2026/);
+  screen.getByRole('region').scrollTop = 216;
+  tap(/Lab/);
+  first.unmount();
+
+  mockData.loading = true;
+  const reopened = render(<MobileCalendar />);
+
+  expect(screen.getByRole('button', { name: /December 19, 2026/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('region').scrollTop).toBe(0);
+  mockData.loading = false;
+  reopened.rerender(<MobileCalendar />);
+  expect(screen.getByRole('region').scrollTop).toBe(216);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /Lab/ }));
+  reopened.unmount();
+  render(<Calendar />);
+  expect(screen.getByText('Deadline 30')).toBeTruthy();
+});
+
+it.each(['view', 'workspace'])('does not restore another %s’s calendar position', (scope) => {
+  const first = render(<Calendar />);
+
+  tap(/December 19, 2026/);
+  tap(/Lab/);
+  first.unmount();
+  if (scope === 'view') mockView = 'other';
+  else mockWorkspace = 'other';
+  render(<Calendar />);
+  expect(screen.getByText('Deadline 30')).toBeTruthy();
+});
+
+it('uses a single tab stop and arrow keys across weeks and months', () => {
+  render(<Calendar />);
+  const day = screen.getByRole('button', { name: /December 18, 2026/ });
+
+  day.focus();
+  expect(screen.getByRole('button', { name: /December 19, 2026/ }).tabIndex).toBe(-1);
+  for (const key of ['ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    fireEvent.keyDown(document.activeElement!, { key });
+  }
+
+  const january = screen.getByRole('button', { name: /January 1, 2027/ });
+
+  expect(document.activeElement).toBe(january);
+  expect(january.tabIndex).toBe(0);
+  expect(january.getAttribute('aria-pressed')).toBe('true');
 });
 
 it('crosses the year boundary and returns to today', () => {

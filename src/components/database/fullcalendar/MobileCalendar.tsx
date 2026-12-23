@@ -1,5 +1,5 @@
 import dayjs, { Dayjs } from 'dayjs';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -22,7 +22,19 @@ import './MobileCalendar.css';
 
 const fullDate = (date: Dayjs) => date.toDate().toLocaleDateString(undefined, { dateStyle: 'full' });
 
+// Mobile row pages can unmount the calendar. Retain only the latest return
+// position for this history entry, never the contents of the row.
+type Position = { scope: string; date: Dayjs; top: number; rowId: string };
+let returnPosition: Position | undefined;
+
 export function MobileCalendar() {
+  const { workspaceId, databasePageId, activeViewId } = useDatabaseContext();
+  const scope = JSON.stringify([window.history.state?.key, workspaceId, databasePageId, activeViewId]);
+
+  return <Agenda key={scope} scope={scope} />;
+}
+
+function Agenda({ scope }: { scope: string }) {
   const { t } = useTranslation();
   const context = useDatabaseContext();
   const { navigateToRow, onRendered } = context;
@@ -34,7 +46,42 @@ export function MobileCalendar() {
     !!field &&
     Number(field.get(YjsDatabaseKey.type)) === FieldType.DateTime;
   const { events, emptyEvents, loading, failed, retry } = useCalendarEventsSelector();
-  const [selected, select] = useState(() => dayjs().startOf('day'));
+  const section = useRef<HTMLElement>(null);
+  const restore = useRef(returnPosition?.scope === scope ? returnPosition : undefined);
+  const [selected, setSelected] = useState(() => restore.current?.date ?? dayjs().startOf('day'));
+  const focusDay = useRef(false);
+
+  function select(date: Dayjs) {
+    restore.current = undefined;
+    if (returnPosition?.scope === scope) returnPosition = undefined;
+    setSelected(date);
+  }
+
+  function openRow(rowId: string) {
+    if (!navigateToRow) return;
+    returnPosition = { scope, date: selected, top: section.current?.scrollTop ?? 0, rowId };
+    navigateToRow(rowId);
+  }
+
+  useLayoutEffect(() => {
+    if (focusDay.current) {
+      section.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
+      focusDay.current = false;
+    }
+
+    const saved = restore.current;
+
+    if (!saved || !section.current || loading || failed) return;
+    if (saved === returnPosition) returnPosition = undefined;
+    restore.current = undefined;
+    const buttons = section.current.querySelectorAll<HTMLButtonElement>('[data-calendar-row]');
+
+    Array.from(buttons)
+      .find((item) => item.dataset.calendarRow === saved.rowId)
+      ?.focus({ preventScroll: true });
+    section.current.scrollTop = saved.top;
+  }, [selected, loading, failed]);
+
   const month = selected.format('YYYY-MM');
   const days = useMemo(() => monthAgenda(events, dayjs(month + '-01')), [month, events]);
   const agenda = days.get(selected.format(dateKey)) ?? [];
@@ -67,7 +114,7 @@ export function MobileCalendar() {
       } else {
         const rowId = await create({ startTimestamp: dateToUnixTimestamp(selected.toDate()), includeTime: false });
 
-        if (rowId) navigateToRow?.(rowId);
+        if (rowId) openRow(rowId);
         else setSaveFailed(true);
       }
     } catch {
@@ -88,7 +135,7 @@ export function MobileCalendar() {
 
     return (
       <li key={event.rowId}>
-        <button type='button' onClick={() => navigateToRow?.(event.rowId)}>
+        <button type='button' data-calendar-row={event.rowId} onClick={() => openRow(event.rowId)}>
           <span>{title}</span>
           {event.start && (
             <small>
@@ -122,7 +169,12 @@ export function MobileCalendar() {
   }
 
   return (
-    <section className='mobile-calendar' aria-label={t('calendar.title', 'Calendar')} contentEditable={false}>
+    <section
+      ref={section}
+      className='mobile-calendar'
+      aria-label={t('calendar.title', 'Calendar')}
+      contentEditable={false}
+    >
       <header>
         <strong aria-live='polite'>
           {first.toDate().toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
@@ -145,7 +197,19 @@ export function MobileCalendar() {
           ›
         </button>
       </header>
-      <div className='mobile-calendar-days'>
+      <div
+        className='mobile-calendar-days'
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          const step = { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 }[event.key];
+
+          if (!step) return;
+          event.preventDefault();
+          event.stopPropagation();
+          focusDay.current = true;
+          select(selected.add(step, 'day'));
+        }}
+      >
         {Array.from({ length: 7 }, (_, index) => (
           <small key={index} aria-hidden>
             {first
@@ -166,6 +230,7 @@ export function MobileCalendar() {
               aria-label={fullDate(day) + ' · ' + count + ' ' + t('calendar.events', 'events')}
               aria-current={day.isSame(dayjs(), 'day') ? 'date' : undefined}
               aria-pressed={day.isSame(selected, 'day')}
+              tabIndex={day.isSame(selected, 'day') ? 0 : -1}
               onClick={() => select(day)}
             >
               {index + 1}
