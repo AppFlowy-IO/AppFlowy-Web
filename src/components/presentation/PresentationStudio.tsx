@@ -32,6 +32,7 @@ import {
   editMap,
   exportDeck,
   getSession,
+  loadPageDeck,
   loadPresentation,
   PresentationAPIError,
   resumeSlideGeneration,
@@ -48,6 +49,7 @@ import PresentationLoading, { MindMapLoading, PresentationState } from './Presen
 import PresentationPaywall from './PresentationPaywall';
 import { savedDeckScene } from './server-scene';
 import { instructionLength, MAX_INSTRUCTION_CHARACTERS } from './slide-guidance';
+import { isSameVersion, type Version } from './slide-history';
 import { describeSlideSources, slideSourceIds } from './slide-sources';
 import SlidesWorkflow, { type PreparedSlideGeneration } from './SlidesWorkflow';
 import { flattenBlocks, splitDocument } from './source';
@@ -66,6 +68,7 @@ import type {
   PresentationSession,
   PresentationStatus,
   ServerGenerationOptions,
+  SlideHistoryEntry,
   StoredSession,
   VersionedId,
 } from './server-contract';
@@ -230,11 +233,14 @@ export default function PresentationStudio({
   preferences.current = { options, style };
   const [companyStyles, setCompanyStyles] = useState<PresentationStyle[]>([]);
   const [activeDeck, setActiveDeck] = useState<SavedDeck | undefined>(initialDeck);
-  // What the page opens with and its settings here, while an earlier version is on the screen.
+  // What the page opens with and its settings here, while an earlier version is on the screen. The deck is missing
+  // after somebody deleted it, if the one that the page opens with instead could not be read.
   const [latest, setLatest] = useState<{
-    deck: SavedDeck; options: GenerationOptions; style: PresentationStyle; keepSavedSettings: boolean;
+    deck?: SavedDeck; options: GenerationOptions; style: PresentationStyle; keepSavedSettings: boolean;
   }>();
-  const pageDeck = latest?.deck ?? activeDeck;
+  const pageDeck = latest ? latest.deck : activeDeck;
+  // The versions that were deleted here. Rows that were read before still have them.
+  const [deletedSlides, setDeletedSlides] = useState<SlideHistoryEntry[]>([]);
   const [mapArtifact, setMapArtifact] = useState<Artifact<MindMap>>();
   const [loadedIdentity, setLoadedIdentity] = useState<string>();
   // The page whose saved map has been read. A studio opened for slides reads it only once the
@@ -707,11 +713,49 @@ export default function PresentationStudio({
   }
 
   function openLatest() {
-    if (!latest) return;
+    if (!latest?.deck) return;
     openDeck(latest.deck, false);
     setUnreadable(unreadable);
     setOptions(latest.options);
     setStyle(latest.style);
+  }
+
+  /** A version was deleted in the history. The page goes on with what is left. */
+  async function slidesDeleted(deleted: SlideHistoryEntry) {
+    const exists = (version?: Version | null) => !!version && !isSameVersion(version, deleted);
+    const known = session.current;
+
+    // The server refuses to save settings together with a deck that is gone.
+    if (known && !exists(known.payload.artifact)) session.current = { ...known, payload: { ...known.payload, artifact: null } };
+    if (!exists(activeDeck) || !exists(pageDeck)) await openWhatIsLeft(exists(activeDeck), exists(pageDeck));
+    setDeletedSlides((versions) => [...versions, deleted]);
+  }
+
+  /**
+   * Reads what the page opens with now, by the rule of its first load, and shows it. A version on the screen that still
+   * exists stays there. The deletion is done, so without an answer the page says that it could not open the latest.
+   */
+  async function openWhatIsLeft(shownExists: boolean, pageDeckExists: boolean) {
+    const epoch = scopeEpoch.current;
+    const loaded = await loadPageDeck(scope).catch(() => undefined);
+    const deck = loaded?.deck;
+
+    if (scopeEpoch.current !== epoch) return;
+    // Nobody knows better than before.
+    if (!loaded && pageDeckExists) return openLatest();
+    if (latest && activeDeck && shownExists) {
+      if (deck && isSameVersion(activeDeck, deck)) {
+        keepSavedSettings.current = latest.keepSavedSettings;
+        setLatest(undefined);
+      } else setLatest({ ...latest, deck, ...(deck && { options: deck.options ?? latest.options, style: deck.style }) });
+    } else if (!deck) {
+      // Nothing is left, or nothing can be read. Opening the page anew shows which.
+      setLoadAttempt((value) => value + 1);
+      return;
+    } else if (latest?.deck && isSameVersion(latest.deck, deck)) openLatest();
+    else openDeck(deck, !!loaded?.unopened && mapContext.current.canWrite);
+
+    setUnreadable(deck && !loaded?.unreadable ? '' : presentationMessage('deckUnreadable'));
   }
 
   /** Reads again what could not be read. The settings and a template under review stay as they are. */
@@ -1313,7 +1357,7 @@ export default function PresentationStudio({
                   // Share can open a deck of another page, which has a history of its own.
                   history={
                     pageDeck?.version && pageDeck.id !== initialDeck?.id
-                      ? { pageDeck, onOpen: openVersion, onLatest: openLatest }
+                      ? { pageDeck, deleted: deletedSlides, onOpen: openVersion, onLatest: openLatest, onDeleted: slidesDeleted }
                       : undefined
                   }
                 />

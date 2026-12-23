@@ -208,8 +208,8 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   useEffect(() => {
     if (stage !== 'preview' || presenting || downloadOpen || !slideCount) return;
     // The Generate button unmounts when preview opens, and "Back to latest" with the version that it leaves;
-    // move their focus into the preview.
-    previewRef.current?.focus({ preventScroll: true });
+    // move their focus into the preview. A deletion in the history can change the deck as well, but the list stays open.
+    if (!document.querySelector('.ps-history')) previewRef.current?.focus({ preventScroll: true });
     const navigate = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -458,7 +458,6 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
           {!exportReady && <Notice>{t('presentation.download.reload')}</Notice>}
           {chosen && <p>{chosen.title} · {formatDate(chosen.createdAt)}</p>}
           {!chosen && style.compatibilityWarnings?.map((w) => (
-
             <Notice key={w}>{w}</Notice>
           ))}
           {!downloadError && freeExportBlocked && (

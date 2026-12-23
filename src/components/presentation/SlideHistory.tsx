@@ -2,6 +2,7 @@ import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DownloadIcon } from '@/assets/icons/download.svg';
 import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
 import { ReactComponent as TickIcon } from '@/assets/icons/tick.svg';
@@ -11,10 +12,12 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAppLocale } from '@/i18n/useAppLocale';
 
+import DeleteSlidesConfirm from './DeleteSlidesConfirm';
 import { loadSavedDeck, PresentationAPIError } from './presentation-client';
 import { spinner } from './PresentationLoading';
 import {
-  findSlideHistory, isSameVersion, readSlideHistory, versionKey, type SlideHistoryRows, type Version,
+  deleteSlides, findSlideHistory, isSameVersion, readSlideHistory, versionKey, withoutDeleted,
+  type SlideHistoryRows, type Version,
 } from './slide-history';
 
 import type { PresentationScope, SlideHistoryEntry } from './server-contract';
@@ -24,9 +27,13 @@ import type { SavedDeck } from './types';
 export interface SlideHistoryActions {
   /** What the page opens with, also while an earlier version is on the screen. */
   pageDeck: SavedDeck;
+  /** The versions that were deleted here. The rows can come from before. */
+  deleted: SlideHistoryEntry[];
   /** Shows a version. `pageDeck` comes along if the page opens with another version than this tab knew. */
   onOpen: (deck: SavedDeck, pageDeck?: SavedDeck) => void;
   onLatest: () => void;
+  /** A version was deleted. The promise ends when the page shows what is left. */
+  onDeleted: (entry: SlideHistoryEntry) => Promise<void>;
 }
 
 interface Props extends SlideHistoryActions {
@@ -126,10 +133,11 @@ export default function SlideHistory(props: Props) {
 }
 
 /** What can be done with a version that is not opened first. */
-function VersionMenu({ label, container, onDownload }: {
+function VersionMenu({ label, container, onDownload, onDelete }: {
   label: string;
   container?: Element | null;
-  onDownload: () => void;
+  onDownload?: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -146,11 +154,25 @@ function VersionMenu({ label, container, onDownload }: {
           <MoreIcon aria-hidden='true' />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='end' container={container} className='z-[1500] min-w-[160px]'>
-        <DropdownMenuItem onSelect={onDownload}>
+      <DropdownMenuContent
+        align='end'
+        container={container}
+        className='z-[1500] min-w-[160px]'
+        onCloseAutoFocus={(event) => {
+          // The question that an item opened has the focus already.
+          if (document.activeElement?.closest('[role="dialog"]')) event.preventDefault();
+        }}
+      >
+        <DropdownMenuItem disabled={!onDownload} onSelect={onDownload}>
           <DownloadIcon aria-hidden='true' />
           {t('button.download')}
         </DropdownMenuItem>
+        {onDelete && (
+          <DropdownMenuItem variant='destructive' onSelect={onDelete}>
+            <DeleteIcon aria-hidden='true' />
+            {t('button.delete')}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -158,11 +180,13 @@ function VersionMenu({ label, container, onDownload }: {
 
 function SlideHistoryList({
   scope,
-  entries,
+  entries: known,
   shown,
   pageDeck,
+  deleted,
   onOpen,
   onLatest,
+  onDeleted,
   onDownload,
   container,
   onClose,
@@ -170,13 +194,16 @@ function SlideHistoryList({
   const { t } = useTranslation();
   const formatDate = useVersionDate();
   const list = useRef<HTMLDivElement>(null);
-  const [rows, setRows] = useState<SlideHistoryRows>({ entries });
+  const [rows, setRows] = useState<SlideHistoryRows>({ entries: known });
+  const entries = useMemo(() => withoutDeleted(rows.entries, deleted), [rows, deleted]);
   // The read that runs or ran last: the rows after the known ones, or the first rows.
   const [read, setRead] = useState<{ known?: SlideHistoryRows }>({});
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   // The row that was clicked last, while its deck loads or after that failed.
   const [clicked, setClicked] = useState<{ key: string; state: 'loading' | 'gone' | 'openFailed' }>();
   const opening = useRef<AbortController>();
+  // The version that the member may delete after a question, and its place in the list.
+  const [asked, setAsked] = useState<{ entry: SlideHistoryEntry; index: number }>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -208,7 +235,7 @@ function SlideHistoryList({
     readOn();
     element.addEventListener('scroll', readOn);
     return () => element.removeEventListener('scroll', readOn);
-  }, [rows, state]);
+  }, [rows, entries, state]);
 
   useLayoutEffect(() => {
     // The focused row or button can go away. The keyboard stays in the list then.
@@ -225,7 +252,7 @@ function SlideHistoryList({
     opening.current?.abort();
     if (isSameVersion(entry, shown)) return onClose();
     // Another tab can have replaced the deck of the page, or made a later one. That is what the page opens with now.
-    const replaced = rows.entries.find((item) => item.latest && item.id === pageDeck.id && item.version !== pageDeck.version);
+    const replaced = entries.find((item) => item.latest && item.id === pageDeck.id && item.version !== pageDeck.version);
     const isPageDeck = entry === replaced || (entry.latest && entry.own && isLater(entry, pageDeck));
 
     if (!replaced && isSameVersion(entry, pageDeck)) {
@@ -259,10 +286,31 @@ function SlideHistoryList({
     setRead({ known: rows.after ? rows : undefined });
   }
 
-  // The keys of a menu come here as well, although it is not inside the list.
+  function ask(entry: SlideHistoryEntry, index: number) {
+    // A version that still opens would close the list, and the question with it.
+    opening.current?.abort();
+    setClicked(undefined);
+    setAsked({ entry, index });
+  }
+
+  async function remove(entry: SlideHistoryEntry) {
+    await deleteSlides(scope, entry);
+    await onDeleted(entry);
+    setAsked(undefined);
+  }
+
+  /** The row can be gone. Then the next one is in its place, so that the keyboard goes on from there. */
+  function focusRow(index: number) {
+    const items = list.current?.querySelectorAll('li');
+    const buttons = items?.[Math.min(index, items.length - 1)]?.querySelectorAll('button');
+
+    (buttons?.[buttons.length - 1] ?? list.current)?.focus();
+  }
+
+  // The keys of a menu and of the question come here as well, although they are not inside the list.
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    // Escape closes the menu or the list. The dialog around them would close with it, and also if one of them has just
-    // opened and does not listen yet.
+    // Escape closes the menu, the question or the list. The dialog around them would close with it, and also if one of
+    // them has just opened and does not listen yet.
     if (event.key === 'Escape') event.stopPropagation();
     if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
     const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([aria-haspopup])')];
@@ -292,7 +340,7 @@ function SlideHistoryList({
       onKeyDown={onKeyDown}
     >
       <ul>
-        {rows.entries.map((entry) => {
+        {entries.map((entry, index) => {
           const key = versionKey(entry);
           const date = formatDate(entry.createdAt);
           const isShown = isSameVersion(entry, shown);
@@ -324,14 +372,15 @@ function SlideHistoryList({
                     isShown && <TickIcon aria-hidden='true' />
                   )}
                 </button>
-                {onDownload && (
+                {(onDownload || entry.canDelete) && (
                   <VersionMenu
                     label={[t('button.more'), entry.title, date].join(' · ')}
                     container={container}
-                    onDownload={() => {
+                    onDownload={onDownload && (() => {
                       onClose();
                       onDownload(entry);
-                    }}
+                    })}
+                    onDelete={entry.canDelete ? () => ask(entry, index) : undefined}
                   />
                 )}
               </div>
@@ -346,12 +395,22 @@ function SlideHistoryList({
           {t('presentation.history.loading')}
         </p>
       )}
-      {state === 'ready' && !rows.entries.length && <p role='status'>{t('presentation.history.empty')}</p>}
+      {state === 'ready' && !entries.length && <p role='status'>{t('presentation.history.empty')}</p>}
       {state === 'failed' && (
         <p role='alert'>
           {t('presentation.history.failed')}{' '}
           <Button variant='link' className={inlineLink} onClick={retry}>{t('presentation.retry')}</Button>
         </p>
+      )}
+      {asked && (
+        <DeleteSlidesConfirm
+          title={asked.entry.title}
+          date={formatDate(asked.entry.createdAt)}
+          container={container}
+          onDelete={() => remove(asked.entry)}
+          onClose={() => setAsked(undefined)}
+          onCloseAutoFocus={() => focusRow(asked.index)}
+        />
       )}
     </PopoverContent>
   );

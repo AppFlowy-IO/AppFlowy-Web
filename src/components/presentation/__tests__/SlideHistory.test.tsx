@@ -41,7 +41,7 @@ const options = {
 const thisYear = new Date().getFullYear();
 const at = (month: number, day: number, hour: number, minute: number, year = thisYear) => new Date(year, month - 1, day, hour, minute).toISOString();
 const result = (version: number, title: string, createdAt: string, more: Partial<Result> = {}): Result => ({
-  id: 'deck', version, title, createdAt, latest: false, slideCount: 3, pageIds: ['page'], edit: false, own: true, ...more,
+  id: 'deck', version, title, createdAt, latest: false, slideCount: 3, pageIds: ['page'], edit: false, own: true, canDelete: more.own !== false, ...more,
 });
 const refusal = (status: number, reason?: string) => ({
   isAxiosError: true,
@@ -89,6 +89,17 @@ function serve({ method, url, params = {}, data }: AxiosRequestConfig): unknown 
   }
 
   if (path === '/download') return { id: 'export', kind: 'export', state: 'failed' };
+  if (method === 'DELETE') {
+    const gone = results.find((item) => item.id === id && part === `versions/${item.version}`);
+
+    if (!gone) throw refusal(404, 'RESOURCE_NOT_FOUND');
+    results = results.filter((item) => item !== gone);
+    const before = results.find((item) => item.id === id);
+
+    if (gone.latest && before) before.latest = true;
+    return { deleted: true };
+  }
+
   if (!id) return path === '/styles' ? { items: [], nextCursor: null } : null;
 
   const entry = results.find((item) => item.id === id && (params.version ? item.version === params.version : item.latest));
@@ -171,11 +182,24 @@ async function openMenu(name: string) {
   await waitFor(() => expect(items()).not.toEqual([]));
 }
 
-async function choose(name: string, action: 'Download') {
+async function choose(name: string, action: 'Download' | 'Delete') {
   await openMenu(name);
   fireEvent.click(items().find((item) => text(item) === action)!);
   await waitFor(() => expect(items()).toEqual([]));
 }
+
+const question = () => document.querySelector<HTMLElement>('[data-slot=dialog-content]');
+const answer = (name: string) => [...question()!.querySelectorAll('button')].find((item) => text(item) === name)!;
+
+/** Deletes a version and waits until the page shows what is left. */
+async function remove(name: string) {
+  await choose(name, 'Delete');
+  fireEvent.click(answer('Delete'));
+  await waitFor(() => expect(question()).toBeNull());
+  await settle();
+}
+
+const deletions = () => mockRequest.mock.calls.filter(([{ method }]) => method === 'DELETE').map(([{ url }]) => url.split('/artifacts/')[1]);
 
 beforeAll(() => {
   window.ResizeObserver = class { observe() { /* jsdom has no layout. */ } unobserve() { /* jsdom has no layout. */ } disconnect() { /* jsdom has no layout. */ } };
@@ -540,6 +564,16 @@ describe('the list', () => {
     await waitFor(() => expect(rows()).toHaveLength(70));
   });
 
+  test('reads on when a deletion leaves it too short to scroll', async () => {
+    layout(1500);
+    await open();
+    await openList();
+    expect(rows()).toHaveLength(30);
+    layout(500);
+    await remove('Plan 69');
+    await waitFor(() => expect(rows().length).toBeGreaterThan(30));
+  });
+
   test('starts again from the top, without an error, when its cursor has expired', async () => {
     layout(1500);
     await open();
@@ -675,6 +709,32 @@ test('the arrows move over the rows, and Escape closes the list but not the pres
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+test('Escape closes the menu, the question, the list and the presentation, one after the other', async () => {
+  await open();
+  await openList();
+  await openMenu('A shorter plan');
+  press('Escape');
+  await waitFor(() => expect(items()).toEqual([]));
+  await openMenu('A shorter plan');
+  const back = jest.fn();
+
+  dots('A shorter plan').addEventListener('focus', back);
+  fireEvent.click(items()[1]);
+  await waitFor(() => expect(question()!.contains(document.activeElement)).toBe(true));
+  await act(() => new Promise((resolve) => { setTimeout(resolve, 10); }));
+  // The closed menu does not take the focus back from the question.
+  expect(back).not.toHaveBeenCalled();
+  press('Escape');
+  await waitFor(() => expect(question()).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(dots('A shorter plan')));
+  press('Escape');
+  await waitFor(() => expect(list()).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(history()));
+  expect(onClose).not.toHaveBeenCalled();
+  press('Escape');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 test('Escape does not close the presentation while a new menu does not listen yet', async () => {
   const listen = document.addEventListener.bind(document);
 
@@ -687,30 +747,36 @@ test('Escape does not close the presentation while a new menu does not listen ye
   await openMenu('A shorter plan');
   deaf.mockRestore();
   press('Escape');
-  expect(items()).toHaveLength(1);
+  expect(items()).toHaveLength(2);
   expect(onClose).not.toHaveBeenCalled();
 });
 
 describe('the three dots of a row', () => {
-  test('offer a download, and do not open the version', async () => {
-    await open();
+  test.each([
+    ['can edit the page and may delete the slides', true, true, ['Download', 'Delete']],
+    ['can edit the page only', true, false, ['Download']],
+    ['works with an older server, which cannot delete a version', true, undefined, ['Download']],
+    ['can only read the page, but may delete the slides', false, true, ['Download (off)', 'Delete']],
+  ])('offer what a member can do who %s', async (_, canWrite, canDelete, offered) => {
+    results.forEach((entry, index) => { entry.canDelete = index === 1 ? canDelete : !canDelete; });
+    await open(canWrite);
     await openList();
     forget();
     fireEvent.click(dots('A shorter plan'));
     await openMenu('A shorter plan');
-    expect(items().map(text)).toEqual(['Download']);
-    press('Escape');
-    await waitFor(() => expect(items()).toEqual([]));
-    await waitFor(() => expect(document.activeElement).toBe(dots('A shorter plan')));
+    expect(items().map((item) => text(item)! + (item.getAttribute('aria-disabled') ? ' (off)' : ''))).toEqual(offered);
+    fireEvent.click(items()[0]);
+    await settle();
+    // Nothing of this opens the version.
     expect(mockRequest).not.toHaveBeenCalled();
-    expect(list()).toBeTruthy();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(title()).toBe('Open in May');
   });
 
-  test('are not there for a member who can only read the page', async () => {
+  test('are not there for a member who can do neither', async () => {
+    results[1].canDelete = false;
     await open(false);
     await openList();
-    expect(list()!.querySelectorAll('[aria-haspopup=menu]')).toHaveLength(0);
+    expect([...list()!.querySelectorAll('[aria-haspopup=menu]')]).toEqual([dots('Open in May'), dots('First ideas')]);
   });
 
   test('say which version they are for', async () => {
@@ -823,6 +889,286 @@ describe('a download from the list', () => {
   });
 });
 
+describe('a deletion', () => {
+  const brief = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Additional instructions' });
+  /** The version that new slides would replace. */
+  const replaced = async () => {
+    forget();
+    fireEvent.click(button('Regenerate'));
+    await waitFor(() => expect(button('Regenerate presentation').disabled).toBe(false));
+    fireEvent.click(button('Regenerate presentation'));
+    await waitFor(() => expect(requests('/generate')).toHaveLength(1));
+    await settle();
+    return requests('/generate')[0].data.artifact;
+  };
+
+  test('asks first, and says what is lost for whom', async () => {
+    await open();
+    await openList();
+    await choose('A shorter plan', 'Delete');
+    expect(screen.getByRole('dialog', { name: 'Delete these slides?' })).toBe(question());
+    expect(text(question())).toContain(
+      '“A shorter plan” from Dec 23, 9:02 AM will be deleted for everyone who can open this page. This can’t be undone.'
+    );
+    fireEvent.click(answer('Cancel'));
+    await waitFor(() => expect(question()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(dots('A shorter plan')));
+    expect(rows()).toHaveLength(3);
+    expect(deletions()).toEqual([]);
+  });
+
+  test('happens once, and the keyboard goes on with the next row', async () => {
+    let finish: (value?: unknown) => void = () => undefined;
+
+    await open();
+    await openList();
+    list()!.scrollTop = 40;
+    await choose('A shorter plan', 'Delete');
+    instead = (path) => (path.includes('/versions/') ? new Promise((resolve) => { finish = resolve; }) : undefined);
+    forget();
+    fireEvent.click(answer('Delete'));
+    fireEvent.click(answer('Delete'));
+    fireEvent.keyDown(question()!, { key: 'Escape' });
+    expect(answer('Delete').disabled).toBe(true);
+    expect(answer('Cancel').disabled).toBe(true);
+    expect(rows()).toHaveLength(3);
+    await act(async () => finish());
+    expect(deletions()).toEqual(['deck/versions/2']);
+    expect(question()).toBeNull();
+    expect(rows()).toEqual(['Open in May Latest 3 slides · Dec 23, 2:05 PM', `First ideas 1 slide · Nov 30, ${thisYear - 1}, 4:30 PM`]);
+    expect(list()!.scrollTop).toBe(40);
+    await waitFor(() => expect(document.activeElement).toBe(dots('First ideas')));
+    // The page still opens with the same deck, so nothing else is read.
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(title()).toBe('Open in May');
+    // After the last row comes the one before it.
+    instead = () => undefined;
+    await remove('First ideas');
+    await waitFor(() => expect(document.activeElement).toBe(dots('Open in May')));
+  });
+
+  test('that fails says why in the question, and can be tried again', async () => {
+    let failure: unknown = refusal(409, 'ARTIFACT_IN_USE');
+
+    instead = (path) => { if (failure && path.includes('/versions/')) throw failure; };
+
+    await open();
+    await openList();
+    await choose('A shorter plan', 'Delete');
+    const reason = async () => {
+      fireEvent.click(answer('Delete'));
+      await waitFor(() => expect(answer('Delete').disabled).toBe(false));
+      return question()!.querySelector('[role=alert]')!.textContent;
+    };
+
+    expect(await reason()).toMatch(/^New slides are being made from this version/);
+    failure = { isAxiosError: true };
+    expect(await reason()).toMatch(/^We couldn’t connect/);
+    expect(rows()).toHaveLength(3);
+    failure = undefined;
+    fireEvent.click(answer('Delete'));
+    await waitFor(() => expect(question()).toBeNull());
+    expect(rows()).toHaveLength(2);
+    await settle();
+  });
+
+  test('of slides that somebody else has deleted meanwhile is done as well', async () => {
+    await open();
+    await openList();
+    results = results.filter((entry) => entry.version !== 2);
+    await remove('A shorter plan');
+    expect(rows()).toHaveLength(2);
+  });
+
+  test('of the latest shows the version before it, until nothing is left', async () => {
+    await open();
+    await openList();
+    forget();
+    const preview = jest.spyOn(document.querySelector<HTMLElement>('.ps-deck-preview')!, 'focus');
+
+    await remove('Open in May');
+    expect(title()).toBe('A shorter plan');
+    // A screen reader would begin to read the slides, while the member is still in the list.
+    expect(preview).not.toHaveBeenCalled();
+    expect(subtitle()).toBe('Paper · 2 slides · Saved presentation');
+    expect(rows()[0]).toBe('A shorter plan Latest 2 slides · Dec 23, 9:02 AM · Edited');
+    expect(openers().map((item) => item.getAttribute('aria-current'))).toEqual(['true', null]);
+    await waitFor(() => expect(document.activeElement).toBe(dots('A shorter plan')));
+    // The vote is for the version on the screen.
+    await waitFor(() => expect(requests('/feedback').map(({ params }) => params)).toEqual([{ version: 2 }]));
+
+    await remove('A shorter plan');
+    expect(title()).toBe('First ideas');
+    expect(rows()).toEqual([`First ideas Latest 1 slide · Nov 30, ${thisYear - 1}, 4:30 PM`]);
+
+    await remove('First ideas');
+    expect(await screen.findByRole('button', { name: 'Generate presentation' })).toBeTruthy();
+    expect(list()).toBeNull();
+    expect(deletions()).toEqual(['deck/versions/3', 'deck/versions/2', 'deck/versions/1']);
+  });
+
+  test('of the latest leaves an earlier version on the screen, and new slides replace what is the latest now', async () => {
+    await open();
+    await show('First ideas');
+    await openList();
+    await remove('Open in May');
+    expect(title()).toBe('First ideas');
+    expect(subtitle()).toBe(`Earlier version · Nov 30, ${thisYear - 1}, 4:30 PMBack to latest`);
+    expect(rows().map((line) => line!.includes('Latest'))).toEqual([true, false]);
+    fireEvent.click(history()!);
+    forget();
+    fireEvent.click(button('Back to latest'));
+    expect(title()).toBe('A shorter plan');
+    await settle();
+    // Only the vote on it is read.
+    expect(mockRequest.mock.calls.map(([{ url }]) => url).filter((url) => /artifacts/.test(url) && !/feedback/.test(url))).toEqual([]);
+    await show('First ideas');
+    expect(await replaced()).toEqual({ id: 'deck', version: 2 });
+  });
+
+  test('can make the version on the screen the latest', async () => {
+    await open();
+    await show('A shorter plan');
+    await openList();
+    await remove('Open in May');
+    expect(subtitle()).toBe('Paper · 2 slides · Saved presentation');
+    // Its settings count now, as those of any latest version. A change is saved with them.
+    fireEvent.click(button('Regenerate'));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Allow web search' }));
+    const saves = () => requests('/session').filter(({ method }) => method === 'PUT').map(({ data }) => data.session.options);
+
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]).toMatchObject({ allowWebSearch: true, instructions: 'Two slides' });
+    fireEvent.click(button('Back to presentation'));
+    expect(await replaced()).toEqual({ id: 'deck', version: 2 });
+  });
+
+  test('of an earlier version on the screen leads back to the latest, with the typed settings', async () => {
+    await open();
+    fireEvent.click(button('Regenerate'));
+    fireEvent.change(await brief(), { target: { value: 'For the neighbours' } });
+    fireEvent.click(button('Back to presentation'));
+    await show('First ideas');
+    await openList();
+    await remove('First ideas');
+    expect(title()).toBe('Open in May');
+    expect(subtitle()).toBe('Paper · 3 slides · Saved presentation');
+    expect(rows()).toHaveLength(2);
+    fireEvent.click(button('Regenerate'));
+    expect((await brief()).value).toBe('For the neighbours');
+  });
+
+  test('of the deck that the page opens with shows the newest one that is left', async () => {
+    results = [result(1, 'Winter menu', at(12, 24, 8, 0), { id: 'winter', latest: true }), ...results];
+    await open();
+    await openList();
+    await remove('Winter menu');
+    expect(title()).toBe('Open in May');
+    expect(rows()).toHaveLength(3);
+    expect(rows()[0]).toContain('Open in May Latest');
+  });
+
+  describe('that is done, while nobody can read what is left,', () => {
+    const notice = () => screen.queryByText(/couldn’t open the latest presentation/);
+    let broken: boolean;
+
+    beforeEach(() => {
+      broken = false;
+      instead = (path) => {
+        if (path.includes('/versions/')) broken = true;
+        else if (broken && path === '/decks') throw refusal(400);
+      };
+    });
+
+    test('keeps an earlier version on the screen, says so, and the next try opens the latest', async () => {
+      await open();
+      await show('First ideas');
+      await openList();
+      await remove('Open in May');
+      expect(title()).toBe('First ideas');
+      expect(notice()).toBeTruthy();
+      // Nobody knows which version new slides would replace, or what "Back to latest" would open.
+      expect(history()).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Back to latest' })).toBeNull();
+      broken = false;
+      fireEvent.click(button('Try again'));
+      await waitFor(() => expect(title()).toBe('A shorter plan'));
+      expect(notice()).toBeNull();
+      await openList();
+      expect(rows()).toHaveLength(2);
+    });
+
+    test('goes back to the latest from an earlier version that was deleted', async () => {
+      await open();
+      await show('First ideas');
+      await openList();
+      await remove('First ideas');
+      expect(title()).toBe('Open in May');
+      expect(notice()).toBeNull();
+      expect(rows()).toHaveLength(2);
+    });
+
+    test('says that the slides could not be opened, and the next try opens what is left', async () => {
+      await open();
+      await openList();
+      await remove('Open in May');
+      const again = await screen.findByRole('button', { name: 'Retry' });
+
+      expect(title()).toBeUndefined();
+      broken = false;
+      fireEvent.click(again);
+      await waitFor(() => expect(title()).toBe('A shorter plan'));
+    });
+  });
+
+  test('takes the deck out of the settings, which the server would refuse otherwise', async () => {
+    instead = (path, params) => (path === '/session' && !('session' in params) && !requests('/session').some(({ method }) => method === 'PUT')
+      ? { revision: 1, updatedAt: at(12, 23, 16, 0), payload: { artifact: { id: 'deck', version: 3 }, options } } : undefined);
+    await open();
+    await openList();
+    await remove('Open in May');
+    fireEvent.click(button('Regenerate'));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Allow web search' }));
+    await waitFor(() => expect(requests('/session').some(({ method }) => method === 'PUT')).toBe(true));
+    expect(requests('/session').at(-1)!.data.session.artifact).toBeNull();
+  });
+
+  test('is not undone by rows from before, in this list and in the next one', async () => {
+    let late: (value: unknown) => void = () => undefined;
+
+    await open();
+    const before = serve({ url: '/api/presentation/workspace/slides/history', params: { limit: 30 } });
+
+    instead = (path) => (path === '/slides/history' ? new Promise((resolve) => { late = resolve; }) : undefined);
+    fireEvent.click(history()!);
+    expect(rows()).toHaveLength(2);
+    await remove('A shorter plan');
+    expect(rows()).toHaveLength(1);
+    await act(async () => late(before));
+    expect(rows()).toHaveLength(2);
+    expect(rows().join()).not.toContain('A shorter plan');
+    fireEvent.click(history()!);
+    await waitFor(() => expect(list()).toBeNull());
+    fireEvent.click(history()!);
+    expect(rows()).toHaveLength(1);
+    await act(async () => late(before));
+    expect(rows().join()).not.toContain('A shorter plan');
+  });
+
+  test('stays in question while another version still opens', async () => {
+    let opened: (value?: unknown) => void = () => undefined;
+
+    await open();
+    await openList();
+    instead = (path, { version }) => (path === '/artifacts/deck' && version === 1 ? new Promise((resolve) => { opened = resolve; }) : undefined);
+    fireEvent.click(row('First ideas'));
+    await choose('A shorter plan', 'Delete');
+    await act(async () => opened());
+    expect(question()).toBeTruthy();
+    expect(title()).toBe('Open in May');
+  });
+});
+
 test('every text of the history has a translation', async () => {
   const digits = (entry: Result, index: number): Result => ({ ...entry, title: String(index), rating: index ? 'up' : 'down', own: !index });
 
@@ -839,6 +1185,20 @@ test('every text of the history has a translation', async () => {
 
     await waitFor(() => expect(within(shown()).queryByRole('status')).toBeNull());
     expect(untranslated(shown())).toEqual([]);
+    const more = list()!.querySelectorAll('[aria-haspopup=menu]')[1];
+
+    fireEvent.keyDown(more, { key: 'Enter' });
+    await waitFor(() => expect(items()).toHaveLength(2));
+    expect(untranslated(items()[0].parentElement!)).toEqual([]);
+    fireEvent.click(items()[1]);
+    await waitFor(() => expect(question()).toBeTruthy());
+    instead = (path) => { if (path.includes('/versions/')) throw refusal(409, 'ARTIFACT_IN_USE'); };
+
+    fireEvent.click(answer('«Delete»'));
+    await waitFor(() => expect(question()!.querySelector('[role=alert]')).toBeTruthy());
+    expect(untranslated(question()!)).toEqual([]);
+    fireEvent.click(answer('«Cancel»'));
+    await waitFor(() => expect(question()).toBeNull());
     results = results.filter((entry) => entry.version !== 2);
     fireEvent.click(openers()[1]);
     await within(shown()).findByRole('alert');

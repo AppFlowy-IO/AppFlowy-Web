@@ -2546,7 +2546,9 @@
       "openFailed": "無法開啟此版本。請再試一次。",
       "earlier": "更早的版本 · {{date}}",
       "other": "其他版本 · {{date}}",
-      "backToLatest": "返回最新版本"
+      "backToLatest": "返回最新版本",
+      "deleteTitle": "刪除這些投影片？",
+      "deleteText": "「{{title}}」（{{date}}）將被刪除，所有能開啟此頁面的人都無法再查看。此操作無法復原。"
     },
     "download": {
       "done": "PowerPoint 已下載。你可以繼續檢視和放映此簡報。",

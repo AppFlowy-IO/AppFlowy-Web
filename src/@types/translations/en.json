@@ -6156,7 +6156,9 @@
       "openFailed": "Couldn’t open this version. Try again.",
       "earlier": "Earlier version · {{date}}",
       "other": "Other version · {{date}}",
-      "backToLatest": "Back to latest"
+      "backToLatest": "Back to latest",
+      "deleteTitle": "Delete these slides?",
+      "deleteText": "“{{title}}” from {{date}} will be deleted for everyone who can open this page. This can’t be undone."
     },
     "download": {
       "done": "PowerPoint downloaded. You can continue viewing and presenting this deck.",

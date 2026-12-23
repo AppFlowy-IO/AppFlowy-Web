@@ -3002,7 +3002,9 @@
       "openFailed": "无法打开此版本。请重试。",
       "earlier": "更早的版本 · {{date}}",
       "other": "其他版本 · {{date}}",
-      "backToLatest": "返回最新版本"
+      "backToLatest": "返回最新版本",
+      "deleteTitle": "删除这些幻灯片？",
+      "deleteText": "“{{title}}”（{{date}}）将被删除，所有能打开此页面的人都无法再查看。此操作无法撤销。"
     },
     "download": {
       "done": "PowerPoint 已下载。你可以继续查看和演示此演示文稿。",

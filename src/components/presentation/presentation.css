@@ -2200,8 +2200,10 @@
   border: 0;
 }
 
-/* The list of the other results gives the focus back to its button, which has to show it. */
-#body .ps-preview-heading button:focus-visible {
+/* The list of the other results gives the focus back to its button, which has to show it. The question before a deletion
+   has to show which button Enter presses. */
+#body .ps-preview-heading button:focus-visible,
+#body .ps-delete-slides button:focus-visible {
   @apply outline outline-2 outline-offset-2 outline-border-theme-thick;
 }
 /* The rows in the list of the results of a page. The button that opens a version, and its menu. */

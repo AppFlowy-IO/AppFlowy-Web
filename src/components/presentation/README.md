@@ -61,7 +61,12 @@ replaces the deck that the page opens with: Cloud refuses a result for a version
 the current one.
 
 The three dots of an entry open a menu. **Download** opens the dialog of **Export PPTX** for that
-version without showing it.
+version without showing it. **Delete** is only there if the server says `canDelete`: for the member
+who made the slides and for owners of the workspace. It asks first
+([`DeleteSlidesConfirm.tsx`](./DeleteSlidesConfirm.tsx)), and the list stays open for the next one.
+If the deleted version was on the screen, or was the one that the page opens with, Web reads what the
+page opens with now, by the same rule as a new visit. An earlier version on the screen stays there.
+If nothing is left, the settings open.
 
 The list costs nothing until it opens. Once the deck is on the screen, one question for two entries
 tells whether there is a history, and nothing waits for the answer. On an older server that answers
