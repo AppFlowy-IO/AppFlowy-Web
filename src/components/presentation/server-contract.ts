@@ -138,6 +138,8 @@ export interface ArtifactSummary {
   own?: boolean | null;
 }
 export interface ArtifactPage { items: ArtifactSummary[]; nextCursor: string | null; }
+/** A member's own vote on one version of a deck. Null means no vote. */
+export interface DeckFeedback { version: number; rating: 'up' | 'down' | null; }
 export interface PresentationSession {
   artifact: VersionedId | null; narrative: VersionedId | null; style: VersionedId | null;
   options: ServerGenerationOptions; mapStyle: MindMapStyle;

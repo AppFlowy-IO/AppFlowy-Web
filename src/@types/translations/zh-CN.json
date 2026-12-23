@@ -2971,6 +2971,13 @@
       "backToPage": "返回页面",
       "comparePlans": "请打开工作区的账单设置来比较套餐。"
     },
+    "feedback": {
+      "rate": "评价此演示文稿",
+      "good": "演示文稿不错",
+      "bad": "演示文稿不佳",
+      "thanks": "感谢你的反馈",
+      "failed": "无法保存你的反馈。请重试。"
+    },
     "download": {
       "done": "PowerPoint 已下载。你可以继续查看和演示此演示文稿。",
       "title": "你的演示文稿已准备就绪。",

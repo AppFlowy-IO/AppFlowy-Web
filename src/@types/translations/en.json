@@ -6125,6 +6125,13 @@
       "backToPage": "Back to page",
       "comparePlans": "Open workspace billing to compare plans."
     },
+    "feedback": {
+      "rate": "Rate this presentation",
+      "good": "Good presentation",
+      "bad": "Bad presentation",
+      "thanks": "Thanks for your feedback",
+      "failed": "Couldn’t save your feedback. Try again."
+    },
     "download": {
       "done": "PowerPoint downloaded. You can continue viewing and presenting this deck.",
       "title": "Your presentation, ready to go.",

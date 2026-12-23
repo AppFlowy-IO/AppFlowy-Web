@@ -2515,6 +2515,13 @@
       "backToPage": "返回頁面",
       "comparePlans": "請開啟工作區的帳單設定來比較方案。"
     },
+    "feedback": {
+      "rate": "評價此簡報",
+      "good": "簡報不錯",
+      "bad": "簡報不佳",
+      "thanks": "感謝你的意見回饋",
+      "failed": "無法儲存你的意見回饋。請再試一次。"
+    },
     "download": {
       "done": "PowerPoint 已下載。你可以繼續檢視和放映此簡報。",
       "title": "你的簡報已準備就緒。",

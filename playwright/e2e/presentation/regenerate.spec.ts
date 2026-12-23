@@ -69,6 +69,10 @@ async function openSavedDeck(page: Page, failFirstRead = false) {
           bounds: { x: 128, y: 72, width: 1024, height: 144 }, font: 'Arial', size: 48, bold: true, color: '112233' }],
       })),
     });
+    if (path.endsWith('/feedback')) {
+      return reply(request.method() === 'PUT' ? request.postDataJSON() : { version, rating: null });
+    }
+
     if (path.endsWith('/sources')) {
       calls.reads++;
       if (failFirstRead && calls.reads === 1) return route.fulfill({ json: { code: 500, message: 'Read failed' } });
@@ -253,6 +257,36 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('heading', { name: originalPlan.title, exact: true })).toBeVisible();
     await expect(notice).toHaveCount(0);
     expect(calls.generate).toHaveLength(0);
+    expect(calls.errors).toEqual([]);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`a vote keeps the thumbs in place, the arrow keys on the slides and the focus on its thumb at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const calls = await openSavedDeck(page);
+    const row = page.getByRole('group', { name: 'Rate this presentation', exact: true });
+    const good = row.getByRole('button', { name: 'Good presentation', exact: true });
+    const bad = row.getByRole('button', { name: 'Bad presentation', exact: true });
+    const places = async () => [await good.boundingBox(), await bad.boundingBox()];
+
+    await expect(good).toBeEnabled();
+    const before = await places();
+
+    await good.click();
+    await expect(row.getByRole('status')).toHaveText('Thanks for your feedback');
+    expect(await places()).toEqual(before);
+    // The disabled button lost the focus, and the dialog takes it back a moment later.
+    await page.waitForFunction(() => document.activeElement !== document.body);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByText('2 / 2', { exact: true })).toBeVisible();
+
+    await page.route('**/artifacts/saved-deck/feedback', (route) => route.fulfill({ status: 503 }));
+    await bad.press('Space');
+    await expect(row.getByRole('status')).toHaveText('Couldn’t save your feedback. Try again.');
+    expect(await places()).toEqual(before);
+    await expect(bad).toBeFocused();
+    await expect(good).toHaveAttribute('aria-pressed', 'true');
     expect(calls.errors).toEqual([]);
   });
 }

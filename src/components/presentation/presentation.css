@@ -1870,6 +1870,42 @@
 .ps-deck-preview .ps-muted {
   color: var(--text-secondary);
 }
+.ps-feedback {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+  /* The slides already have an empty space below them. */
+  margin-top: -20px;
+  padding: 0 24px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+/* The first label keeps its width in every state and a longer one grows to the left, so the buttons never move. */
+.ps-feedback::before {
+  content: attr(aria-label);
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.ps-feedback > [role='status'] {
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  right: 0;
+  white-space: nowrap;
+}
+#body .ps-feedback button[aria-pressed='true'] {
+  @apply bg-fill-theme-select text-text-action;
+}
+/* A low window takes the height of the feedback row from above the slides, so that the arrows below them stay in view. */
+@media (max-height: 860px) {
+  .ps-preview-layout {
+    padding-top: 8px;
+  }
+}
 @media (max-width: 800px) {
   .ps-preview-heading {
     flex-wrap: wrap;
@@ -1884,6 +1920,22 @@
   .ps-preview-layout {
     padding: 16px;
     gap: 16px;
+  }
+  .ps-feedback {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: -8px;
+    padding: 0 16px 8px;
+  }
+  .ps-feedback::before {
+    content: none;
+  }
+  .ps-feedback > [role='status'] {
+    position: static;
+    flex-basis: 100%;
+    text-align: center;
+    white-space: normal;
   }
 }
 @media (max-width: 620px) {
@@ -2002,6 +2054,7 @@
 }
 /* Match the #body scope of Tailwind utilities on shared controls. */
 #body .ps-ppt-setup :is(button, summary):focus-visible,
+#body .ps-feedback button:focus-visible,
 .ps-ppt-upload:has(input:focus-visible) {
   @apply outline outline-2 outline-offset-2 outline-border-theme-thick;
 }

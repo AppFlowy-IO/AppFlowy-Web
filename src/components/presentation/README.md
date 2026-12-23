@@ -37,6 +37,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Map edits and explicit imports | `/map/{id}`, `/map/import` |
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
+| Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
 | Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download`; the browser names the file after the deck |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
@@ -45,6 +46,9 @@ AI Slides opens the current page’s saved deck in preview. **Regenerate** opens
 **Regenerate presentation** skips both the background and submission-time saved-result checks,
 even with unchanged settings. It reads the current source and sends the saved deck ID and version
 when the source revision still matches. **Back to presentation** returns to the saved preview.
+
+Under the slides, every member who can read the deck may give this version a thumbs up or down, change
+the vote or take it back. A server without votes answers 404, and the row stays hidden.
 
 The session selects the deck that opens. Opening a deck saves it there and moves the session's
 `updatedAt`. Saved settings do not move that date. A deck of the signed-in member that is newer

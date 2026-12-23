@@ -18,6 +18,7 @@ import { exportFileName } from './export-file-name';
 import FullscreenControl from './FullscreenControl';
 import { PresentationAPIError } from './presentation-client';
 import { presentationUpgradeRequired } from './presentation-policy';
+import PresentationFeedback from './PresentationFeedback';
 import PresentationPaywall from './PresentationPaywall';
 import { presenterNotes, savedDeckScene } from './server-scene';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
@@ -392,6 +393,14 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
               </details>
             </div>
           </div>
+          {!lab && props.scope && !!props.activeDeck?.version && (
+            <PresentationFeedback
+              key={`${props.activeDeck.id}:${props.activeDeck.version}`}
+              workspaceId={props.scope.workspaceId}
+              id={props.activeDeck.id}
+              version={props.activeDeck.version}
+            />
+          )}
         </div>
       ) : null}
       {notice && !downloadOpen && <Notice>{notice}</Notice>}

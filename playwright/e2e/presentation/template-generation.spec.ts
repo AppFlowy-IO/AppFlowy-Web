@@ -97,6 +97,7 @@ async function openTemplateSetup(page: Page, failFirstAnalysis: boolean, themes 
       slides: [{ ...plan.slides[0], background: 'FFFFFF', elements: [{ id: 'title', kind: 'text', text: 'Launch milestones',
         bounds: { x: 100, y: 100, width: 900, height: 100 }, font: 'Arial', size: 48, color: '1F7A8C' }] }],
     });
+    if (endpoint === 'artifacts/deck/feedback') return reply({ version: 1, rating: null });
     if (endpoint === `artifacts/${templateId}`) return reply({ origin: 'reviewed_style', content: approved });
     errors.push(endpoint);
     return route.abort();
