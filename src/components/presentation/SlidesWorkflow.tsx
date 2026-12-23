@@ -104,6 +104,15 @@ export interface SlidesWorkflowProps {
   reuse?: { available: boolean; checking: boolean; error?: string; onOpen: () => void; onRetry: () => void };
 }
 
+function ownsSlideShortcut(surface: HTMLElement, target: Element) {
+  const dialog = surface.closest('[role="dialog"]');
+
+  if (!dialog) return surface.contains(target) || target === document.body;
+  // MUI moves focus just outside the dialog paper when a navigation button becomes disabled.
+  if (target === dialog.parentElement && target.matches('[role="presentation"]')) return true;
+  return target.closest('[role="dialog"]') === dialog;
+}
+
 export default function SlidesWorkflow(props: SlidesWorkflowProps) {
   const { t } = useTranslation();
   const {
@@ -188,12 +197,7 @@ export default function SlidesWorkflow(props: SlidesWorkflowProps) {
       const target = event.target instanceof Element ? event.target : null;
       const preview = previewRef.current;
 
-      if (!target || !preview) return;
-      const dialog = preview.closest('[role="dialog"]');
-
-      // Do not navigate behind a separate dialog or while interacting elsewhere in the lab.
-      if (dialog ? target.closest('[role="dialog"]') !== dialog : !preview.contains(target) && target !== document.body)
-        return;
+      if (!target || !preview || !ownsSlideShortcut(preview, target)) return;
       if (
         target.closest(
           'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="menu"], [role="listbox"], [role="tablist"]'
@@ -472,15 +476,8 @@ function DeckPresenter({ plan, initialIndex, onClose }: { plan: StoryPlan; initi
       const presenter = ref.current;
 
       if (!presenter) return;
-      const dialog = presenter.closest('[role="dialog"]');
-
-      // Keep shortcuts in this presentation, including when fullscreen leaves focus on the body.
-      if (
-        target &&
-        target !== document.body &&
-        (dialog ? target.closest('[role="dialog"]') !== dialog : !presenter.contains(target))
-      )
-        return;
+      // Fullscreen can leave focus on the body.
+      if (target && target !== document.body && !ownsSlideShortcut(presenter, target)) return;
       if (
         target?.closest(
           'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="menu"], [role="listbox"], [role="tablist"]'

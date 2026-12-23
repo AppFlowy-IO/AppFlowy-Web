@@ -36,6 +36,8 @@ test('presenter buttons retain native Space activation and arrows keep navigatin
   await presenter.getByRole('button', { name: 'Previous slide', exact: true }).focus();
   await page.keyboard.press('Space');
   await expect(presenter).toContainText('1 / 3');
+  // MUI returns focus to this container once the Previous button is disabled.
+  await page.locator('.MuiDialog-container').filter({ has: presenter }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(presenter).toContainText('2 / 3');
   await presenter.getByRole('button', { name: 'Enter fullscreen', exact: true }).focus();

@@ -23,7 +23,7 @@ jest.mock('../presentation-client', () => ({
 jest.mock('@mui/material/Dialog', () => ({
   __esModule: true,
   default: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-    open ? <div role='dialog'>{children}</div> : null,
+    open ? <div role='presentation' tabIndex={-1}><div role='dialog'>{children}</div></div> : null,
 }));
 jest.mock('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -385,6 +385,15 @@ test('unhandled presentation keys still navigate from the slide surface', () => 
   fireEvent.keyDown(presenter, { key: 'PageDown' });
   expect(presenter.textContent).toContain('3 / 3');
   fireEvent.keyDown(screen.getByRole('button', { name: 'Exit presentation' }), { key: 'ArrowLeft' });
+  expect(presenter.textContent).toContain('2 / 3');
+});
+
+test('arrows still navigate when the dialog takes focus from a disabled slide button', () => {
+  const presenter = presentDeck();
+  const container = presenter.closest<HTMLElement>('[role="presentation"]')!;
+
+  container.focus();
+  fireEvent.keyDown(container, { key: 'ArrowRight' });
   expect(presenter.textContent).toContain('2 / 3');
 });
 
