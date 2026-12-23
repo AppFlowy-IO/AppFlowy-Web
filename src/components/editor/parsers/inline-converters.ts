@@ -26,6 +26,11 @@ function parseInlineStyle(style: string): Record<string, string> {
  * @returns Array of inline format specifications
  */
 export function extractInlineFormatsFromHAST(node: HastElement, baseOffset = 0): InlineFormat[] {
+  return extractInlineContentFromHAST(node, baseOffset).formats;
+}
+
+/** Collect text and marks in the same pass so both count each soft break as one character. */
+export function extractInlineContentFromHAST(node: HastElement, baseOffset = 0) {
   const formats: InlineFormat[] = [];
   let currentOffset = baseOffset;
 
@@ -53,6 +58,8 @@ export function extractInlineFormatsFromHAST(node: HastElement, baseOffset = 0):
     // Element node - add formatting and recurse
     if (n.type === 'element') {
       const elem = n;
+
+      if (elem.tagName === 'br') return walkNode({ type: 'text', value: '\n' }, parentFormats);
       const newFormats = new Set(parentFormats);
 
       // Check inline styles for formatting
@@ -178,8 +185,7 @@ export function extractInlineFormatsFromHAST(node: HastElement, baseOffset = 0):
     return '';
   }
 
-  walkNode(node);
-  return formats;
+  return { text: walkNode(node), formats };
 }
 
 /**
@@ -193,6 +199,7 @@ export function extractTextFromHAST(node: HastElement | HastText): string {
   }
 
   if (node.type === 'element') {
+    if (node.tagName === 'br') return '\n';
     return node.children.map((child) => extractTextFromHAST(child as HastElement | HastText)).join('');
   }
 

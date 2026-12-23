@@ -182,6 +182,22 @@ describe('table-parser', () => {
       expect(firstCellContent?.formats.some((f) => f.type === 'bold')).toBe(true);
     });
 
+    it('keeps a line break in a rich cell and offsets the following mark', () => {
+      const element = (tagName: string, children: HastElement['children']): HastElement =>
+        ({ type: 'element', tagName, properties: {}, children });
+      const cell = element('td', [
+        { type: 'text', value: 'One' },
+        element('br', []),
+        element('strong', [{ type: 'text', value: 'Two' }]),
+      ]);
+      const table = parseHTMLTable(element('table', [element('tr', [cell])]));
+
+      expect(table?.children[0].children[0].children[0]).toMatchObject({
+        text: 'One\nTwo',
+        formats: [{ type: 'bold', start: 4, end: 7 }],
+      });
+    });
+
     it('should return null for non-table element', () => {
       const node: HastElement = {
         type: 'element',

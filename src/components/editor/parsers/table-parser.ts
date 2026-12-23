@@ -1,7 +1,7 @@
 
 import { BlockData, BlockType } from '@/application/types';
 
-import { extractInlineFormatsFromHAST, extractTextFromHAST } from './inline-converters';
+import { extractInlineContentFromHAST } from './inline-converters';
 import { extractInlineFormatsFromMDAST, extractTextFromMDAST } from './mdast-utils';
 import { ParsedBlock } from './types';
 
@@ -80,8 +80,7 @@ function parseHTMLTableRow(node: HastElement, isHeader: boolean): ParsedBlock | 
             {
               type: BlockType.Paragraph,
               data: {},
-              text: extractTextFromHAST(elem),
-              formats: extractInlineFormatsFromHAST(elem),
+              ...extractInlineContentFromHAST(elem),
               children: [],
             },
           ],
