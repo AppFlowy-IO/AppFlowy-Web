@@ -38,6 +38,7 @@ All business calls are under `/api/presentation/{workspace_id}`:
 | Upload/review a PowerPoint template | Binary `POST /template`, version-checked `PUT /styles/{id}/review` |
 | Saved slide rendering/private images | `/artifacts/{id}/scene` and `/assets/{asset_id}` |
 | Rate a deck version | `GET` and `PUT /artifacts/{id}/feedback` |
+| List every result of a page, also the replaced versions | `GET /slides/history`, newest first, paged by `nextCursor` |
 | Export an immutable deck version | `POST /download`, job polling, binary `/exports/{id}/download`; the browser names the file after the deck |
 
 Generation submits source IDs, native revision fences, options, and immutable artifact/style references. It does not submit client roles, plan scenarios, usage counters, raw editor contents, or provider credentials. Generated artifacts are already saved by Cloud and are never reimported to simulate saving. Technical retries reuse their operation identity; new requests get a new identity. Cancellation attempts to cancel the durable server job.
@@ -49,6 +50,20 @@ when the source revision still matches. **Back to presentation** returns to the 
 
 Under the slides, every member who can read the deck may give this version a thumbs up or down, change
 the vote or take it back. A server without votes answers 404, and the row stays hidden.
+
+**History** in the header of the preview lists every result that was made from the page, also the
+versions that a later one replaced ([`SlideHistory.tsx`](./SlideHistory.tsx)). A click shows that
+version in the same dialog, and the line below the title offers **Back to latest**. Export, Present
+and the vote belong to the version on the screen. The session is not told, so the page still opens
+with its own deck. **Regenerate** shows the settings of the version on the screen, but the result
+replaces the deck that the page opens with: Cloud refuses a result for a version that is no longer
+the current one.
+
+The list costs nothing until it opens. Once the deck is on the screen, one question for two entries
+tells whether there is anything earlier, and nothing waits for the answer. With one result, or on an
+older server that answers 404, the button stays hidden. The list reads 30 entries at a time while it
+scrolls, and starts again from the top when its cursor has expired. A deck from Share has no
+**History**, because it can come from another page.
 
 The session selects the deck that opens. Opening a deck saves it there and moves the session's
 `updatedAt`. Saved settings do not move that date. A deck of the signed-in member that is newer
