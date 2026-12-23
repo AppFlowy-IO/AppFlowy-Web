@@ -10,12 +10,12 @@ import { useAppLocale } from '@/i18n/useAppLocale';
 
 import { loadSavedDeck, PresentationAPIError } from './presentation-client';
 import { spinner } from './PresentationLoading';
-import { findEarlierSlides, readSlideHistory, type SlideHistoryRows } from './slide-history';
+import {
+  findEarlierSlides, isSameVersion, readSlideHistory, versionKey, type SlideHistoryRows, type Version,
+} from './slide-history';
 
 import type { PresentationScope, SlideHistoryEntry } from './server-contract';
 import type { SavedDeck } from './types';
-
-type Version = Pick<SavedDeck, 'id' | 'version'>;
 
 /** What the studio does with the history of its page. */
 export interface SlideHistoryActions {
@@ -33,12 +33,8 @@ interface Props extends SlideHistoryActions {
   shown: Version;
 }
 
-const versionKey = (deck: Version) => `${deck.id}:${deck.version}`;
-
 /** A link button in a line of text, as large as that text. */
 const inlineLink = 'p-0 text-[length:inherit] leading-[inherit]';
-
-export const isSameVersion = (a: Version, b: Version) => versionKey(a) === versionKey(b);
 
 const isLater = (a: Pick<SavedDeck, 'createdAt'>, b: Pick<SavedDeck, 'createdAt'>) => Date.parse(a.createdAt) > Date.parse(b.createdAt);
 

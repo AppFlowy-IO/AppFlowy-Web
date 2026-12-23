@@ -26,7 +26,8 @@ import { presenterNotes, savedDeckScene } from './server-scene';
 import ServerSlideCanvas, { ServerSlideSceneProvider } from './ServerSlideCanvas';
 import { describeSlideSources, numberSlideSources, slideSourceIds } from './slide-sources';
 import SlideGenerationSetup from './SlideGenerationSetup';
-import SlideHistory, { EarlierVersion, isSameVersion, useEarlierSlides, type SlideHistoryActions } from './SlideHistory';
+import { isSameVersion } from './slide-history';
+import SlideHistory, { EarlierVersion, useEarlierSlides, type SlideHistoryActions } from './SlideHistory';
 import { citedBy, nameWrittenCitations, resolveCitations } from './source-citations';
 import { sourceIdentities } from './source-numbering';
 import {

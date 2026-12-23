@@ -2,6 +2,13 @@
 import { listSlideHistory, PresentationAPIError } from './server-client';
 
 import type { PresentationScope, SlideHistoryEntry } from './server-contract';
+import type { SavedDeck } from './types';
+
+export type Version = Pick<SavedDeck, 'id' | 'version'>;
+
+export const versionKey = (deck: Version) => `${deck.id}:${deck.version}`;
+
+export const isSameVersion = (a: Version, b: Version) => versionKey(a) === versionKey(b);
 
 export interface SlideHistoryRows {
   entries: SlideHistoryEntry[];
