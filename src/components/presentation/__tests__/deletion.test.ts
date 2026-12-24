@@ -70,7 +70,7 @@ describe('a request that was refused', () => {
   const missing = new PresentationAPIError('Refused', 'RESOURCE_NOT_FOUND', 404);
 
   test('failed because its template is deleted if the server says so', async () => {
-    await expect(templateWasDeleted(scope, new PresentationAPIError('Refused', 'TEMPLATE_DELETED', 409), known)).resolves.toBe(true);
+    await expect(templateWasDeleted(scope, new PresentationAPIError('Refused', 'TEMPLATE_DELETED', 404), known)).resolves.toBe(true);
     expect(requests()).toEqual([]);
   });
 

@@ -87,7 +87,7 @@ async function openPage(page: Page, { madeWith }: { madeWith?: Template } = {}) 
 
     const template = templates.find(({ id }) => endpoint === `artifacts/${id}`);
 
-    if (!template) return refuse(404, 'RESOURCE_NOT_FOUND');
+    if (!template) return refuse(404, endpoint.startsWith('artifacts/') ? 'TEMPLATE_DELETED' : 'RESOURCE_NOT_FOUND');
     const { id, version, name } = template;
 
     if (request.method() === 'DELETE') {
